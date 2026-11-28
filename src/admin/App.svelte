@@ -56,7 +56,7 @@ import {
   type LinkTarget,
   linkSuggestions,
 } from '../core/index.ts';
-import { api, signedIn, type Doc, type Kind, type PostInfo, type State, type TranslationInfo } from './api.ts';
+import { api, signedIn, type Doc, type Kind, type PostInfo, type State, type TranslationInfo, type UploadStatus } from './api.ts';
 import Icon from './Icon.svelte';
 import { applyScheme, storedScheme } from './SchemeChoice.svelte';
 import ContentList from './ContentList.svelte';
@@ -85,6 +85,9 @@ import Messages from './Messages.svelte';
 import Orders from './Orders.svelte';
 import Coupons from './Coupons.svelte';
 import Backups from './Backups.svelte';
+import StaticHost from './StaticHost.svelte';
+import UploadBar from './UploadBar.svelte';
+import type { UploadRecord } from '../site/upload.ts';
 import Stats from './Stats.svelte';
 import Forms from './Forms.svelte';
 import Comments from './Comments.svelte';
@@ -197,6 +200,54 @@ const home = $derived<typeof view>(designing ? 'types' : sectioning ? 'sections'
 const owner = $derived(site?.me.role === 'owner');
 /** The owner and the editors write the whole site; an author and a contributor only their own entries (ADR 0055 d1). */
 const staff = $derived(site?.me.role === 'owner' || site?.me.role === 'editor');
+
+/** Where the site stands on its static host (ADR 0086 d4), for whoever publishes; null on a site Uhlaka serves. */
+let upload = $state<UploadStatus | null>(null);
+/** The upload pressed for, said in its panel once it is done. */
+let uploadDone = $state<UploadRecord | null>(null);
+let uploadPressed = false;
+let uploadTimer: ReturnType<typeof setTimeout> | undefined;
+/** What the snackbar says after Publish on such a site, and whether it offers the button. */
+let published = $state<{ text: string; button: boolean } | null>(null);
+let publishedTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Asks again: each second while an upload waits or goes, otherwise now and then, for one made by itself. */
+async function followUpload(): Promise<void> {
+  clearTimeout(uploadTimer);
+  if (!staff) return;
+  const before = upload?.running ?? null;
+  try {
+    upload = await api.uploadStatus();
+  } catch {
+    upload = null;
+    return;
+  }
+  if (before && !upload.running && uploadPressed) {
+    uploadPressed = false;
+    uploadDone = upload.last;
+  }
+  if (upload.reach !== 'files') return;
+  uploadTimer = setTimeout(() => void followUpload(), upload.running || upload.queued ? 1000 : 15_000);
+}
+async function uploadNow(): Promise<void> {
+  uploadDone = null;
+  uploadPressed = true;
+  published = null;
+  try {
+    upload = await api.uploadNow();
+  } catch (error) {
+    fail(error);
+  }
+  void followUpload();
+}
+/** Said after Publish on a site that is files on a host (ADR 0086 d4). */
+function saidPublished(): void {
+  if (!upload || upload.reach !== 'files' || !upload.host) return;
+  published = upload.auto ? { text: t.deploy.published, button: false } : { text: t.deploy.publishedManual, button: true };
+  clearTimeout(publishedTimer);
+  publishedTimer = setTimeout(() => (published = null), 8000);
+  setTimeout(() => void followUpload(), 300);
+}
 /** A contributor publishes nothing: their entries are sent for review (ADR 0055 d4). */
 const contributor = $derived(site?.me.role === 'contributor');
 /** The entries a list shows: all of them, or for an author and a contributor their own. */
@@ -627,6 +678,7 @@ async function publish(): Promise<void> {
     if (saving !== 'saved') return;
     const { pages, sections, posts, entries, templates } = await api.publish(page.slug, kind);
     site = { ...site, pages, sections, posts, entries, templates };
+    saidPublished();
   } catch (error) {
     fail(error);
   }
@@ -827,6 +879,7 @@ async function toggleDesign(): Promise<void> {
 async function publishTheme(): Promise<void> {
   try {
     site = await api.publishTheme();
+    saidPublished();
   } catch (error) {
     fail(error);
   }
@@ -848,6 +901,7 @@ onMount(() => {
     try {
       site = await api.state();
       await open('');
+      void followUpload();
       // An author and a contributor start at their own entries: the pages are not theirs (ADR 0055 d1).
       signedIn.staff = staff;
       if (!staff) view = `list:${types.find((ty) => ty.id === POSTS_TYPE)?.id ?? types[0]?.id ?? ''}`;
@@ -874,6 +928,9 @@ onMount(() => {
     <nav class="rail" aria-label={t.nav.label} hidden={view === 'edit'}>
       <!-- The way out to the site, as visitors see it, in a tab of its own (like the admin bar elsewhere). -->
       <a class="site" href="/" target="_blank" rel="noopener" data-view-site><strong>{site.site.name}</strong><small>{t.nav.viewSite} ↗</small></a>
+      {#if upload?.reach === 'files'}
+        <div class="uploads"><UploadBar status={upload} done={uploadDone} inline onupload={uploadNow} onclose={() => (uploadDone = null)} onsettings={() => ((design = ''), (view = 'settings'))} /></div>
+      {/if}
       <!-- In groups, each named by what it holds (ADR 0082 d5). -->
       <span class="group">{t.nav.groups.content}</span>
       {#if staff}
@@ -945,6 +1002,7 @@ onMount(() => {
       <section class="screen settings" data-screen="settings">
         <h1>{t.site.heading}</h1>
         <p class="hint" data-panel-intro="site">{t.site.intro}</p>
+        {#if owner}<StaticHost site={site.site} onaddress={(url) => site && editSite({ ...site.site, url })} onchanged={followUpload} />{/if}
         <SitePanel site={site.site} languages={site.languages} onchange={editSite} onadminlanguage={setAdminLanguage} shop={site.shop} onshop={reload} />
       </section>
     {:else if view === 'layouts'}
@@ -998,6 +1056,9 @@ onMount(() => {
       {/if}
     {/if}
     {#if failure && view !== 'edit'}<p class="bad toast" role="alert">{failure}</p>{/if}
+    {#if published && upload?.host}
+      <p class="toast published" role="status" data-published-note>{published.text}{#if published.button}<button type="button" class="primary" onclick={uploadNow} data-published-upload>{say(t.deploy.upload, { host: upload.host.name })}</button>{/if}</p>
+    {/if}
     {#if site.shared.kind === 'valkey' && !site.shared.up && view !== 'edit'}<p class="bad toast" role="alert" data-valkey-down>{t.performance.warning}</p>{/if}
     {#if site.backupFailed && view !== 'edit' && view !== 'backups'}<p class="bad toast" role="alert" data-backup-failed>{t.backups.warning}</p>{/if}
 
@@ -1024,6 +1085,7 @@ onMount(() => {
       {#if site.themeChanged}<button type="button" onclick={publishTheme} title={t.theme.changed} data-publish-theme>{t.theme.publish}</button>{/if}
       {/if}
       {#if publicPath && info?.published}<a class="out" href={publicPath} target="_blank" rel="noopener" title={t.bar.viewPageHint} data-view-page>{t.bar.viewPage} ↗</a>{/if}
+      {#if upload?.reach === 'files'}<UploadBar status={upload} done={uploadDone} onupload={uploadNow} onclose={() => (uploadDone = null)} onsettings={() => ((design = ''), (view = 'settings'))} />{/if}
       <span class="sep"></span>
       <span class="state" data-review-state={review?.state ?? ''}>{review ? (review.state === 'waiting' ? t.review.waiting : t.review.returned) : !info?.published ? t.bar.draft : info.changed || saving !== 'saved' ? t.bar.changed : t.bar.published}</span>
       {#if contributor}
@@ -1381,6 +1443,8 @@ onMount(() => {
   :global(.editor .bar button.on) { background: var(--secondary-container); border-color: transparent; color: var(--on-secondary-container); }
   .stack > :global(.screen) { overflow-y: visible; }
   /* The message at the bottom. */
+  .toast.published { gap: var(--sp-3); z-index: 40; }
+  .uploads { padding: var(--sp-1) var(--sp-3) var(--sp-3); }
   .toast { position: fixed; inset-block-end: var(--sp-4); inset-inline-end: var(--sp-4); display: flex; align-items: center; min-height: 48px; padding: var(--sp-2) var(--sp-4); border-radius: var(--shape-xs); background: var(--inverse-surface); color: var(--inverse-on-surface); box-shadow: var(--elev-3); }
   .builder { display: grid; min-width: 0; height: 100vh; grid-template: 'bar bar bar' auto 'left canvas right' 1fr / 15rem 1fr 20rem; }
   .builder[hidden] { display: none; }

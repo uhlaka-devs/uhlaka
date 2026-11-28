@@ -8,6 +8,7 @@
  *   uhlaka edit <site.db> [port]          open the visual editor in a browser
  *   uhlaka theme <site.db> <theme.json>   set and publish the site's theme
  *   uhlaka export <site.db> <folder>      write the published site as static files
+ *   uhlaka upload <site.db>               send what changed to the static host set in Settings (ADR 0086)
  *   uhlaka import <site.db> <export.xml>  bring in a WordPress site (add --no-images to skip copying images)
  *   uhlaka forms <site.db> [port]         receive what visitors send through the site's forms (ADR 0019)
  *   uhlaka run <site.db> [--port=4323] [--host=127.0.0.1]
@@ -37,6 +38,7 @@ import { planImport } from '../import/wxr.ts';
 import { exportedFiles, exportSite } from './export.ts';
 import { isContentFile, readContentFile, runContentImport } from '../import/uhlaka.ts';
 import { exportContent } from './transfer.ts';
+import { hostName, uploads } from './upload.ts';
 import { zipFiles } from './zip.ts';
 import { startForms } from './forms.ts';
 import { startRuntime } from './runtime.ts';
@@ -66,6 +68,7 @@ Usage:
   ${NAME} theme <site.db> <theme.json>
   ${NAME} export <site.db> <folder | site.zip>
   ${NAME} export <site.db> <content.uhlaka.json> [--parts=pages,sections,forms,design,type:posts,shop,visitors,orders]
+  ${NAME} upload <site.db>
   ${NAME} forms <site.db> [port]
   ${NAME} run <site.db> [--port=4323] [--host=127.0.0.1]
   ${NAME} import <site.db> <export.xml> [--no-images] [--types=portfolio,team] [--categories=projects]
@@ -226,6 +229,23 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
         const count = await backups(store, { dir, log: (line) => console.log(line) }).restore(name);
         console.log(`Put back ${count} rows into ${shown}.`);
       }
+    } finally {
+      await store.close();
+    }
+    return;
+  }
+  if (command === 'upload' && dbPath) {
+    // Deploy as static site (ADR 0086 d1): what changed since the last upload, sent to the host set in Settings.
+    if (missing()) throw new Error(`${shown} does not exist`);
+    const store = await Store.open(dbPath);
+    try {
+      const sender = uploads(store, { log: () => {} });
+      const set = await sender.settings();
+      if (!set.host) throw new Error('no static host is set: choose one in Settings → Deploy as static site');
+      console.log(`Uploading ${shown} to ${hostName(set.host)}…`);
+      const done = await sender.upload('');
+      if (!done.ok) throw new Error(`the site was not uploaded: ${done.error}`);
+      console.log(`Uploaded: ${done.files} files, ${done.changed} changed, ${done.removed} removed. The site is at ${done.address}.`);
     } finally {
       await store.close();
     }

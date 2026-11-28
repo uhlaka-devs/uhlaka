@@ -15,6 +15,14 @@ export type { SearchReport, SearchRow, SeoRow };
 /** Search Console as the admin shows it (ADR 0077 d3). */
 export type SearchConsoleState = { connected: false } | { connected: true; email: string; property: string; report?: SearchReport; error?: string };
 export type { BackupSettings, BackupsShown };
+import type { UploadProblem, UploadSettings, UploadShown, UploadStatus } from '../site/upload.ts';
+export type { UploadProblem, UploadSettings, UploadShown, UploadStatus };
+/** A site on Netlify the key reaches (ADR 0086 d3). */
+export interface HostSite {
+  id: string;
+  name: string;
+  address: string;
+}
 
 export type { ImportPreview, ImportProgress };
 import type { Comment, Message, NotFound, Role, User } from '../site/store.ts';
@@ -465,6 +473,12 @@ export const api = {
   /** The statistics of a range (ADR 0053); the browser's time zone goes with it, and becomes the statistics' own when the owner asks. */
   stats: () => call<StatsState>('GET', `/api/stats?zone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`),
   installStats: (sha256: string) => call<StatsState>('POST', `/api/stats/install?sha256=${sha256}&zone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`),
+  deploy: () => call<UploadShown>('GET', '/api/upload'),
+  setDeploy: (settings: UploadSettings) => call<UploadShown>('PUT', '/api/upload', { settings }),
+  testDeploy: (settings: UploadSettings) => call<{ test: { ok: boolean; problem: UploadProblem | ''; error: string } }>('POST', '/api/upload/test', { settings }),
+  hostSites: (settings: UploadSettings, create = false) => call<{ sites: HostSite[]; made?: HostSite }>('POST', '/api/upload/sites', { settings, create }),
+  uploadStatus: () => call<UploadStatus>('GET', '/api/upload/status'),
+  uploadNow: () => call<UploadStatus>('POST', '/api/upload/now'),
   backups: () => call<BackupsShown>('GET', '/api/backups'),
   setBackups: (settings: BackupSettings) => call<BackupsShown>('PUT', '/api/backups', { settings }),
   backUpNow: () => call<BackupsShown>('POST', '/api/backups'),
