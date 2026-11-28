@@ -11,7 +11,18 @@ import type { Site } from '../core/index.ts';
 import { api, type HostSite, type UploadSettings, type UploadShown } from './api.ts';
 import { say, t } from './messages.ts';
 
-let { site, onaddress, onchanged }: { site: Site; onaddress?: (url: string) => void; onchanged?: () => void } = $props();
+let {
+  site,
+  last = '',
+  onaddress,
+  onchanged,
+}: {
+  site: Site;
+  /** When the last upload ended: the history is read again after each. */
+  last?: string;
+  onaddress?: (url: string) => void;
+  onchanged?: () => void;
+} = $props();
 
 const NETLIFY_TOKENS = 'https://app.netlify.com/user/applications#personal-access-tokens';
 const EMPTY_HOST = { kind: 'netlify' as const, folder: '', token: '', siteId: '', siteName: '', address: '', label: '' };
@@ -69,6 +80,15 @@ onMount(() =>
     if (settings?.reach === 'files') await readLoses();
   }),
 );
+
+// An upload ended (by the button, or by itself): its line joins the history.
+let seen = '';
+$effect(() => {
+  const at = last;
+  if (!at || at === seen || !shown) return;
+  seen = at;
+  void api.deploy().then((next) => shown && (shown = { ...shown, history: next.history, status: next.status }));
+});
 
 const host = $derived(settings?.host ?? null);
 /** A folder needs no key and no site: its second step is the folder itself, and there is no third. */

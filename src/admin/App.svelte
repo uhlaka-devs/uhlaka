@@ -1020,7 +1020,7 @@ onMount(() => {
           <section class="screen settings" data-screen="settings">
             <h1>{t.site.heading}</h1>
             <p class="hint" data-panel-intro="site">{t.site.intro}</p>
-            {#if owner}<StaticHost site={site.site} onaddress={(url) => site && editSite({ ...site.site, url })} onchanged={followUpload} />{/if}
+            {#if owner}<StaticHost site={site.site} last={upload?.last?.at ?? ''} onaddress={(url) => site && editSite({ ...site.site, url })} onchanged={followUpload} />{/if}
             <SitePanel site={site.site} languages={site.languages} onchange={editSite} onadminlanguage={setAdminLanguage} shop={site.shop} onshop={reload} />
           </section>
         {:else if view === 'layouts'}

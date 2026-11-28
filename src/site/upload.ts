@@ -114,7 +114,8 @@ export const UPLOAD_DELAY_MS = 30_000;
 export const HISTORY_KEPT = 20;
 /** The file a folder (and, later, an FTP account) keeps of what is in it, so a second computer knows (d5). */
 export const SENT_FILE = '.uhlaka-upload.json';
-const NETLIFY = 'https://api.netlify.com/api/v1';
+/** Netlify's API; UHLAKA_NETLIFY_API puts a stand-in in its place, for the tests in a browser. */
+const netlifyBase = (): string => process.env.UHLAKA_NETLIFY_API || 'https://api.netlify.com/api/v1';
 
 const text = (value: unknown, max = 500): string => (typeof value === 'string' ? value.trim().slice(0, max) : '');
 
@@ -297,7 +298,7 @@ async function netlifyError(response: Response, what: string): Promise<UploadErr
 export function netlifyApi(token: string, fetcher: Fetch = fetch) {
   const call = async (method: string, path: string, body?: unknown, raw?: Uint8Array): Promise<Response> => {
     try {
-      return await fetcher(`${NETLIFY}${path}`, {
+      return await fetcher(`${netlifyBase()}${path}`, {
         method,
         headers: { authorization: `Bearer ${token}`, ...(raw ? { 'content-type': 'application/octet-stream' } : body !== undefined ? { 'content-type': 'application/json' } : {}) },
         ...(raw ? { body: raw as BodyInit } : body !== undefined ? { body: JSON.stringify(body) } : {}),
