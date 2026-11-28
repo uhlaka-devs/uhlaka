@@ -77,7 +77,8 @@ export interface UploadRecord {
 
 /** What is happening now, for the panel that says it in words. */
 export interface UploadProgress {
-  step: 'preparing' | 'sending' | 'finishing';
+  /** Checking the site (a link that leads nowhere stops it), counting what changed, sending it, making it live. */
+  step: 'checking' | 'preparing' | 'sending' | 'finishing';
   files: number;
   changed: number;
   removed: number;
@@ -203,7 +204,8 @@ export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 /** A host: whether it takes the key, what it has, and how the files reach it. */
 export interface Host {
-  test(): Promise<void>;
+  /** Whether it takes what is sent; says whose account, or where, when it does. */
+  test(): Promise<string>;
   /** What the host says it holds, when it keeps the list itself (a folder does); null otherwise. */
   holds(): Promise<Record<string, string> | null>;
   send(plan: UploadPlan, progress: (sent: number) => void): Promise<{ address: string }>;
@@ -234,6 +236,7 @@ export function folderHost(settings: HostSettings): Host {
       } catch (error) {
         throw new UploadError('folder', `Uhlaka may not write in the folder: ${error instanceof Error ? error.message : String(error)}`);
       }
+      return folder;
     },
     holds: async () => {
       if (!existsSync(list)) return null;
@@ -312,7 +315,7 @@ export function netlifyApi(token: string, fetcher: Fetch = fetch) {
   const site = (s: NetlifySite) => ({ id: String(s.id), name: String(s.name), address: String(s.ssl_url || s.url || '').replace(/\/+$/, '') });
   return {
     /** Whether the token works. */
-    user: () => asked<{ email?: string }>('GET', '/user', 'Netlify refused the key'),
+    user: () => asked<{ email?: string; full_name?: string; slug?: string }>('GET', '/user', 'Netlify refused the key'),
     /** The sites the token reaches, for the owner to choose from (d3). */
     sites: async () => (await asked<NetlifySite[]>('GET', '/sites?filter=all&per_page=100', 'Netlify did not list the sites')).map(site),
     /** A new site, named after Uhlaka's; Netlify adds to a name already taken. */
@@ -342,8 +345,9 @@ export function netlifyHost(settings: HostSettings, fetcher: Fetch = fetch, wait
   return {
     test: async () => {
       if (!settings.token) throw new UploadError('key', 'give the key first');
-      await api.user();
+      const user = await api.user();
       if (settings.siteId) await api.asked('GET', `/sites/${settings.siteId}`, 'Netlify has no such site for this key');
+      return String(user.full_name || user.slug || user.email || '');
     },
     holds: async () => null,
     send: async (plan, progress) => {
@@ -404,6 +408,8 @@ export function uploads(
   let progress: UploadProgress | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let queued: number | null = null;
+  /** The version whose upload by itself was cancelled: nothing goes by itself until the site changes again. */
+  let held = '';
   /** The comparison, kept for the version of the site and of the list it was made for. */
   let counted: { key: string; pending: UploadStatus['pending']; blocked: string } | null = null;
 
@@ -461,7 +467,7 @@ export function uploads(
   /** Builds the site, checks it, and sends what changed (d4, d5). One at a time. */
   async function upload(by = ''): Promise<UploadRecord> {
     if (running) return running;
-    progress = { step: 'preparing', files: 0, changed: 0, removed: 0, sent: 0 };
+    progress = { step: 'checking', files: 0, changed: 0, removed: 0, sent: 0 };
     running = (async (): Promise<UploadRecord> => {
       if (timer) clearTimeout(timer);
       timer = null;
@@ -478,6 +484,7 @@ export function uploads(
         } catch (error) {
           throw new UploadError('check', message(error));
         }
+        progress = { step: 'preparing', files: built.size, changed: 0, removed: 0, sent: 0 };
         const plan = planUpload(built, await before(set.host));
         record.files = plan.files.size;
         record.changed = plan.changed.length;
@@ -534,6 +541,7 @@ export function uploads(
   function listen(): () => void {
     const off = store.onTouch(() => {
       counted = null;
+      held = '';
       void settings().then((set) => {
         if (set.reach === 'files' && set.host && set.auto) soon();
       });
@@ -553,11 +561,20 @@ export function uploads(
     if (set.reach !== 'files' || !set.host || !set.auto) return;
     const sent = await sentList();
     // A host never uploaded to waits for the first press; one up to date waits for a change.
-    if (!sent || sent.host !== hostKey(set.host) || sent.version === (await store.siteVersion())) return;
+    const version = await store.siteVersion();
+    if (!sent || sent.host !== hostKey(set.host) || sent.version === version || held === version) return;
     // One that just failed is tried again after an hour, or at the next publish.
     const last = (await history())[0];
     if (last && !last.ok && Date.parse(last.at) > Date.now() - 60 * 60_000) return;
     soon();
+  }
+
+  /** "Cancel" in the snackbar after Publish: the upload waiting to go by itself does not, until the next change. */
+  async function cancel(): Promise<void> {
+    if (timer) clearTimeout(timer);
+    timer = null;
+    queued = null;
+    held = await store.siteVersion();
   }
 
   const json = (data: unknown, status = 200): Response =>
@@ -584,6 +601,9 @@ export function uploads(
       switch (route) {
         case 'GET /api/upload/status':
           return json(await status());
+        case 'POST /api/upload/cancel':
+          await cancel();
+          return json(await status());
         case 'POST /api/upload/now': {
           // Answered at once: the panel follows it through the status.
           void upload(by);
@@ -605,8 +625,8 @@ export function uploads(
           const { host } = await withKey(body.settings);
           if (!host) return json({ test: { ok: false, problem: 'site', error: 'choose where the site goes first' } });
           try {
-            await hostFor(host).test();
-            return json({ test: { ok: true, problem: '', error: '' } });
+            const who = await hostFor(host).test();
+            return json({ test: { ok: true, problem: '', error: '', who } });
           } catch (error) {
             return json({ test: { ok: false, problem: problemOf(error), error: message(error) } });
           }
@@ -628,7 +648,7 @@ export function uploads(
     }
   }
 
-  return { api, status, upload, listen, tick, settings };
+  return { api, status, upload, listen, tick, cancel, settings };
 }
 
 export type Uploads = ReturnType<typeof uploads>;

@@ -219,6 +219,27 @@ describe('by itself, after a publish', () => {
     await store.close();
   });
 
+  test('cancelled, the waiting upload does not go, and the clock leaves it until the next change', async () => {
+    const { store } = await site();
+    const folder = join(dir, `cancel-${made}`);
+    await store.setUploadSettings({ reach: 'files', host: { kind: 'folder', folder }, auto: true });
+    const sender = uploads(store, { delayMs: 50, log: () => {} });
+    expect((await sender.upload()).ok).toBe(true);
+    const off = sender.listen();
+    await store.publish((await store.savePage({ slug: 'patru', title: 'Patru', blocks: [] })).slug);
+    await Bun.sleep(5);
+    await sender.cancel();
+    await sender.tick();
+    await Bun.sleep(150);
+    expect(existsSync(join(folder, 'patru/index.html'))).toBe(false);
+    expect((await sender.status()).queued).toBeNull();
+    await store.publish((await store.savePage({ slug: 'cinci', title: 'Cinci', blocks: [] })).slug);
+    await Bun.sleep(300);
+    expect(existsSync(join(folder, 'patru/index.html'))).toBe(true);
+    off();
+    await store.close();
+  });
+
   test('turned off, a publish uploads nothing', async () => {
     const { store } = await site();
     const folder = join(dir, `manual-${made}`);
@@ -242,6 +263,7 @@ describe('the admin', () => {
     expect(ownerOnly('POST', '/api/upload/sites')).toBe(true);
     expect(ownerOnly('GET', '/api/upload/status')).toBe(false);
     expect(ownerOnly('POST', '/api/upload/now')).toBe(false);
+    expect(ownerOnly('POST', '/api/upload/cancel')).toBe(false);
   });
 
   test('settings saved with *** keep the key, the sites are listed, and the key is in no backup', async () => {
@@ -258,7 +280,7 @@ describe('the admin', () => {
       ).then((r) => r.json())) as Record<string, any>;
     try {
       const settings = { reach: 'files', auto: true, host: { kind: 'netlify', token: 'good', siteId: '', siteName: '', address: '', folder: '', label: '' } };
-      expect((await call('/api/upload/test', 'POST', { settings })).test).toEqual({ ok: true, problem: '', error: '' });
+      expect((await call('/api/upload/test', 'POST', { settings })).test).toEqual({ ok: true, problem: '', error: '', who: 'ana@example.com' });
       expect((await call('/api/upload/sites', 'POST', { settings })).sites).toEqual([{ id: 's1', name: 'atelier-ana', address: 'https://atelier-ana.netlify.app' }]);
       const made = await call('/api/upload/sites', 'POST', { settings, create: true });
       expect(made.made.name).toBe('atelier-ana');
