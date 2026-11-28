@@ -1,6 +1,6 @@
 # ADR 0086 — Deploy as static site: the site uploaded to its host from the admin, only what changed
 
-- **Status:** Accepted (David, 2026-11-28: "publica pe gazda era ceea ce voiam sa iti propun si eu … plus ca ar trebui si toate celelalte 3"; the names of d1: "deploy as static site to host? ce zici?", then, on the button carrying the host's name: "da, dar banuiesc ca nu ramane numele netlify. ca poate vrea pe cloudflare. sau github pages, sau altceva gazuit propriu"; on the record as written, with d6 as a choice that is never the default and the upload after each publish on by default: "perfect")
+- **Status:** Accepted (David, 2026-11-28: "publica pe gazda era ceea ce voiam sa iti propun si eu … plus ca ar trebui si toate celelalte 3"; the names of d1: "deploy as static site to host? ce zici?", then, on the button carrying the host's name: "da, dar banuiesc ca nu ramane numele netlify. ca poate vrea pe cloudflare. sau github pages, sau altceva gazuit propriu"; on the record as written, with d6 as a choice that is never the default and the upload after each publish on by default: "perfect", then "merg pe recomandarile tale")
 - **Date:** 2026-11-28
 - **Builds on:** ADR 0044 d3 (the static export, an option that says what it loses), ADR 0057 d4 (the site as files in a ZIP), ADR 0029 (the check before publishing), ADR 0019 (the form service), ADR 0051 (backups), ADR 0039 (publish later), ADR 0082 (Settings, the navigation)
 - **Changes:** ADR 0019's "no outside form service" becomes the default rather than the only choice (d6)
