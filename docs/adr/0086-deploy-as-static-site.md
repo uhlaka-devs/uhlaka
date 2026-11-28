@@ -1,6 +1,6 @@
 # ADR 0086 — Deploy as static site: the site uploaded to its host from the admin, only what changed
 
-- **Status:** Accepted (David, 2026-11-28: "publica pe gazda era ceea ce voiam sa iti propun si eu … plus ca ar trebui si toate celelalte 3"; the names of d1: "deploy as static site to host? ce zici?", then, on the button carrying the host's name: "da, dar banuiesc ca nu ramane numele netlify. ca poate vrea pe cloudflare. sau github pages, sau altceva gazuit propriu"; on the record as written, with d6 as a choice that is never the default and the upload after each publish on by default: "perfect", then "merg pe recomandarile tale")
+- **Status:** Accepted (David, 2026-11-28: "publica pe gazda era ceea ce voiam sa iti propun si eu … plus ca ar trebui si toate celelalte 3"; the names of d1: "deploy as static site to host? ce zici?", then, on the button carrying the host's name: "da, dar banuiesc ca nu ramane numele netlify. ca poate vrea pe cloudflare. sau github pages, sau altceva gazuit propriu"; on the record as written, with d6 as a choice that is never the default and the upload after each publish on by default: "perfect", then "merg pe recomandarile tale"; d9, the files in a storage of their own, proposed after his question on Cloudflare: "da, te rog")
 - **Date:** 2026-11-28
 - **Builds on:** ADR 0044 d3 (the static export, an option that says what it loses), ADR 0057 d4 (the site as files in a ZIP), ADR 0029 (the check before publishing), ADR 0019 (the form service), ADR 0051 (backups), ADR 0039 (publish later), ADR 0082 (Settings, the navigation)
 - **Changes:** ADR 0019's "no outside form service" becomes the default rather than the only choice (d6)
@@ -14,8 +14,9 @@ also learns what does not work on such a host only at the end, in the export
 screen, after the form or the search box is already on the page. And a site
 built on a laptop lives only on that laptop.
 
-This record proposes four things: upload the site to its host with one button,
-sending only what changed (d1 to d5); let forms send to an outside service
+This record proposes five things: upload the site to its host with one button,
+sending only what changed (d1 to d5), with the files in a storage of their
+own when the host is too small for them (d9); let forms send to an outside service
 when there is no server (d6); say in the editor what a static host will not
 do, where it is used (d7); and keep a copy of a site that lives on one
 computer (d8).
@@ -215,6 +216,33 @@ back. So:
   at night; on such a site it also runs when Uhlaka starts and the last copy
   is older than a day.
 
+### d9. The files in a storage of their own, when the host is too small
+
+A host that serves pages well may be small for files: Cloudflare Pages takes
+25 MiB a file and 20,000 files, GitHub Pages about 1 GB in all. Deploy as
+static site has, off by default, **Keep the files in a separate storage**:
+any S3 storage (Cloudflare R2, Amazon S3, Backblaze B2 and others), set as the
+backup's copy is (ADR 0051 d4: address, bucket, region, key, secret shown as
+`***`), with the public address the files are served from
+(`https://media.example.com`).
+
+- With it on, the pictures, documents, sound and video go to that storage, and
+  the host gets only the pages, the stylesheet and the site's data. Every
+  address of a file in the pages, the feeds, the sitemap and the JSON points to
+  the storage's public address.
+- Only what changed is sent there too: a file's name is made from its bytes,
+  so one that is already in the storage is not sent again. A file no page uses
+  any more is removed after the upload that stops using it.
+- It is offered by itself, with a link to turn it on, when the check before
+  uploading finds a file over the host's limit or a site larger than it
+  allows. A beginner who never meets a limit never sees it.
+- The screen says what the storage needs: a public address on a domain of the
+  owner's. Cloudflare's own `r2.dev` address is for trying, not for a site, and
+  the screen says so when it is given.
+- **Test** writes a small file, reads it back from the public address and
+  removes it, so a bucket that is not public is found before a page points to
+  it.
+
 ## Order of work
 
 1. d1 to d5 for **a folder** and **Netlify** first, with the button and the
@@ -224,6 +252,7 @@ back. So:
 3. FTP, FTPS and SFTP.
 4. d7 (the marks in the editor) and d8 (the copy elsewhere).
 5. d6.
+6. d9.
 
 ## Settled with the owner
 
