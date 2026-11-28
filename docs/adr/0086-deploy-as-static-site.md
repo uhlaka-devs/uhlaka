@@ -1,9 +1,9 @@
 # ADR 0086 — Deploy as static site: the site uploaded to its host from the admin, only what changed
 
-- **Status:** Proposed (David, 2026-11-28: "publica pe gazda era ceea ce voiam sa iti propun si eu … plus ca ar trebui si toate celelalte 3. ce propui?"). The names of d1 were chosen by David the same evening ("deploy as static site to host? ce zici?", then, on the button carrying the host's name: "da, dar banuiesc ca nu ramane numele netlify. ca poate vrea pe cloudflare. sau github pages, sau altceva gazuit propriu"). d6, which changes ADR 0019, and the default of d4 wait for his answer.
+- **Status:** Accepted (David, 2026-11-28: "publica pe gazda era ceea ce voiam sa iti propun si eu … plus ca ar trebui si toate celelalte 3"; the names of d1: "deploy as static site to host? ce zici?", then, on the button carrying the host's name: "da, dar banuiesc ca nu ramane numele netlify. ca poate vrea pe cloudflare. sau github pages, sau altceva gazuit propriu"; on the record as written, with d6 as a choice that is never the default and the upload after each publish on by default: "perfect")
 - **Date:** 2026-11-28
 - **Builds on:** ADR 0044 d3 (the static export, an option that says what it loses), ADR 0057 d4 (the site as files in a ZIP), ADR 0029 (the check before publishing), ADR 0019 (the form service), ADR 0051 (backups), ADR 0039 (publish later), ADR 0082 (Settings, the navigation)
-- **Changes, if accepted:** ADR 0019's "no outside form service" becomes the default rather than the only choice (d6)
+- **Changes:** ADR 0019's "no outside form service" becomes the default rather than the only choice (d6)
 
 A person who wants a simple site on a static host does all of it by hand
 today: build it in an admin on their own computer, download a ZIP from
@@ -211,15 +211,15 @@ back. So:
 2. Cloudflare Pages and GitHub Pages.
 3. FTP, FTPS and SFTP.
 4. d7 (the marks in the editor) and d8 (the copy elsewhere).
-5. d6, if accepted.
+5. d6.
 
-## Open questions, for the owner
+## Settled with the owner
 
-- **d6 changes ADR 0019**, which chose "no third party" on purpose. It is
-  proposed only as a choice the owner makes, never the default.
-- **Upload by itself** (d4) is proposed on by default: a beginner expects
-  that publishing a page shows it. Off, a person decides when visitors see a
-  batch of changes.
+- **d6 changes ADR 0019**, which chose "no third party" on purpose: an outside
+  form service is a choice the owner makes, never the default.
+- **Upload by itself** (d4) is on by default: a beginner expects that
+  publishing a page shows it. Off, a person decides when visitors see a batch
+  of changes.
 
 ## Known gaps
 
