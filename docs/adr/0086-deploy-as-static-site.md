@@ -142,6 +142,18 @@ How each host takes it:
   with that said.
 - **A folder**: the same, in the folder.
 
+**Pictures, documents, sound and video** go as any other file: each picture
+with the smaller copies the pages offer (ADR 0005), each under the name made
+from its bytes (ADR 0057 d2). A picture that did not change is never sent
+again; a changed one has a new name, so no visitor's browser keeps the old
+one. Each host has its own limits, and the check before uploading (d4) says,
+before anything is sent, which file passes one and what to do (a smaller
+video, or a player from YouTube or Vimeo):
+
+- Cloudflare Pages: 25 MiB a file, 20,000 files a site on the free plan.
+- GitHub Pages: 100 MB a file, and a site of about 1 GB.
+- Netlify, FTP, SFTP and a folder: what the account allows.
+
 Only what visitors see goes: never the content file, a backup, a page behind a
 password, or the database.
 
