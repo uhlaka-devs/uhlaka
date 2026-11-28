@@ -1,0 +1,232 @@
+# ADR 0086 — Put online: a static site sent to its host from the admin, only what changed
+
+- **Status:** Proposed (David, 2026-11-28: "publica pe gazda era ceea ce voiam sa iti propun si eu … plus ca ar trebui si toate celelalte 3. ce propui?"). The name (d1), and d6, which changes ADR 0019, wait for his answer.
+- **Date:** 2026-11-28
+- **Builds on:** ADR 0044 d3 (the static export, an option that says what it loses), ADR 0057 d4 (the site as files in a ZIP), ADR 0029 (the check before publishing), ADR 0019 (the form service), ADR 0051 (backups), ADR 0039 (publish later), ADR 0082 (Settings, the navigation)
+- **Changes, if accepted:** ADR 0019's "no outside form service" becomes the default rather than the only choice (d6)
+
+A person who wants a simple site on a static host does all of it by hand
+today: build it in an admin on their own computer, download a ZIP from
+Export, unpack it, upload it to Netlify, Cloudflare Pages, GitHub Pages or an
+FTP account, and, after every change, all of it again. These are the hardest
+steps for a beginner, and they are steps Uhlaka can take for them. The person
+also learns what does not work on such a host only at the end, in the export
+screen, after the form or the search box is already on the page. And a site
+built on a laptop lives only on that laptop.
+
+This record proposes four things: put the site online with one button,
+sending only what changed (d1 to d5); let forms send to an outside service
+when there is no server (d6); say in the editor what a static host will not
+do, where it is used (d7); and keep a copy of a site that lives on one
+computer (d8).
+
+The site served by Uhlaka stays the way (ADR 0044). Nothing here changes a
+served site, which never sees any of it unless its owner chooses files.
+
+## Decisions
+
+### d1. One name: **Put online** (Romanian *Pune online*)
+
+The admin already says **Publish** for a page: published means "ready, in my
+Uhlaka". Calling the second step "publish on the host" would give a beginner
+two publishings and no way to tell them apart. The proposal is two words that
+say two things:
+
+- **Published**: what the page is in Uhlaka, as today.
+- **Online**: what visitors see on the host. The button that gets it there is
+  **Put online**; the place it goes is the **host** (*gazda*).
+
+So the admin can say "3 published changes are not online yet", which a person
+understands without knowing what a static host is. Other names weighed:
+*Publică pe gazdă* (two publishings), *Trimite pe gazdă*, *Urcă pe gazdă*
+(correct, but name the transport, not the result), *Push as static site*
+(English, and a developer's word). The command line gets the same name:
+`uhlaka online <site>`.
+
+### d2. Settings says how visitors get the site, once
+
+Settings gains its first question, **How visitors reach the site**:
+
+- **Served by Uhlaka** (recommended, the default): as today. Nothing below
+  appears.
+- **Files on a static host**: a host that only serves files. Choosing it
+  opens the host's setup (d3) and turns on what d4, d7 and d8 describe.
+
+The choice is the site's, not the installation's: a site on a server can be
+put online on a static host too (a team that edits on its own server and
+serves the public from Cloudflare Pages), and a laptop can still serve a site
+to itself while it is built. A served site that switches to files is told
+first, in the same list as the export screen, what it will lose.
+
+### d3. The host, set once, in three steps
+
+**Settings → Host** asks, one step at a time:
+
+1. **Where**: Netlify, Cloudflare Pages, GitHub Pages, an FTP or SFTP
+   account, or a folder on this computer (for a host Uhlaka does not know: a
+   synced folder, a USB stick, a web server's folder).
+2. **The key**: for each host, the one value it needs and, beside the field,
+   how to get it, in three numbered lines with a link to that host's page
+   (Netlify: a personal access token; Cloudflare: an API token with Pages
+   permission and the account; GitHub: a token for one repository, with the
+   branch; FTP/SFTP: the address, the user, the password or key, the folder).
+   **Test** says at once whether it works, and what is wrong when it does not.
+3. **Which site**: a site, project or repository the key can reach, chosen
+   from a list, or a new one made with the site's name. The host's own address
+   (`*.netlify.app`, `*.pages.dev`, `*.github.io`) is shown, and the site's
+   public address in Settings is offered as that address when it is empty, so
+   the sitemap and feeds are right.
+
+The key is kept as the S3 secret is (ADR 0051 d4): shown back as `***`, never
+in a backup file, a content file or an export, and only the owner sees or
+changes the host.
+
+### d4. Put online: a button in the admin's top bar, and by itself after publishing
+
+On a site with files on a host, the admin's top bar shows where the site
+stands, always in the same place:
+
+- **Everything is online** (with the time of the last time), or
+- **3 changes not online** and the **Put online** button beside it.
+
+Pressing it builds the site, runs the check before publishing (a link that
+leads nowhere stops it, as it stops the export, ADR 0029 d2), and sends it.
+A short panel shows what happens in words: "Preparing 214 files… 6 changed, 1
+removed… Sending… Done: the site is online at https://…", with the address as
+a link. A failure says which step failed and what to do ("Netlify refused the
+key: make a new one in Settings → Host"), and nothing on the host is left
+half done (d5).
+
+**By itself.** Settings → Host has **Put online after each publish**, on by
+default. After a page, an entry, the style or a setting is published, Uhlaka
+waits half a minute (so that five quick publishings go as one) and puts the
+site online. The snackbar after **Publish** then says "Published. It will be
+online in a moment." With it off, it says "Published. **Put online**".
+
+**Publish later** (ADR 0039) on a static host works only while Uhlaka is
+running. A page set for an hour when the laptop is closed is published and put
+online at the next start, and the page's schedule says so when the site is
+files on a host.
+
+**History.** The host's screen lists the last twenty times the site went
+online: when, by whom, how many files changed, and whether it worked.
+
+### d5. Only what changed is sent
+
+Uhlaka already builds the whole site as files in memory (the export). For
+each file it keeps a hash, and after every time the site goes online it
+remembers, for that host, the list it sent: address → hash. The next time it
+compares, and sends only the files that are new or changed, and removes the
+ones that are gone. The "3 changes not online" of d4 is the same comparison,
+made after each publish.
+
+How each host takes it:
+
+- **Netlify** and **Cloudflare Pages** take a list of every file with its hash
+  and answer with the ones they lack, so only those are uploaded, even from a
+  computer that never sent this site before. Each is a new deploy that
+  replaces the old one at once: visitors never see half a site.
+- **GitHub Pages**: one commit on the chosen branch with the changed files and
+  the removed ones, made through GitHub's API (no git needed on the computer).
+- **FTP and SFTP**: the list is kept on the host too, as
+  `.uhlaka-online.json`, so a second computer knows what is there. New files
+  are sent first, the pages last, and the removed ones after, so that a
+  visitor in the middle of it does not meet a link to a file not yet there.
+  Plain FTP sends the password unencrypted; it is offered after FTPS and SFTP,
+  with that said.
+- **A folder**: the same, in the folder.
+
+Only what visitors see goes: never the content file, a backup, a page behind a
+password, or the database.
+
+### d6. Forms may send to an outside service (changes ADR 0019)
+
+ADR 0019 chose a form service of our own, so no visitor's message goes to a
+third party, and `uhlaka forms` is that service. On a static host it still
+needs a server that runs. For a site that has none, Settings → Forms gains a
+third answer to **Where messages go**:
+
+- **To Uhlaka** (a served site; the default, as today);
+- **To my own Uhlaka form service** (`uhlaka forms`, as today);
+- **To an outside form service**: the address the service gives (Formspree,
+  Basin, Getform, Web3Forms and others take an ordinary HTML form). The form
+  is drawn with that address; each field is sent under its label, the consent
+  with its words, and the address to come back to after sending, for the
+  services that take one.
+
+Chosen, the screen says plainly what changes: the messages are kept by that
+service, in an account of the owner's, and are not in Uhlaka's Messages; the
+service is a third party that holds visitors' data, so the site's privacy
+page should name it. It is never the default. Comments have no such service
+and still need a Uhlaka server. A file sent with a form goes only to a service
+that takes files, and the check says so otherwise.
+
+### d7. The editor says what a static host will not do, where it is used
+
+On a site with files on a host, the same list the export screen shows
+(search, comments, forms with no service, pages behind a password, pages for
+members, statistics, the addresses extensions answer at, the visitor's
+language) is said where each one is chosen, not only at the end:
+
+- In **Add a block**, the blocks that will not work carry a small mark and one
+  line why ("Search needs a server; a static host cannot answer it"). They can
+  still be added.
+- On the page, such a block shows a band, in the editor only, with the same
+  line and, for a form, **Choose where messages go**.
+- The password of a page, members only, and statistics are greyed in their
+  place, with the same line.
+- The check before going online (d4) lists them once more, and a site that
+  uses none of them is told nothing.
+
+One list, in `check.ts`, feeds all of these, so they can never disagree.
+
+### d8. A site on one computer is told to keep a copy
+
+A site whose database is on the person's own computer (the installer's "only
+this computer", or SQLite in a folder) and is put on a static host lives
+only on that computer: the host holds pages, not something Uhlaka can take
+back. So:
+
+- The last step of the host's setup (d3) says so and offers a copy elsewhere:
+  any **S3 storage** (as today), or a **folder** the person chooses, such as
+  one their Dropbox, OneDrive, iCloud or Google Drive keeps in sync (new: the
+  same backup file, written there).
+- Until a copy elsewhere is set, the Backups screen and the top bar's status
+  say "Your site exists only on this computer", with **Keep a copy**.
+- The nightly backup (ADR 0051 d2) runs at night only on a computer that is on
+  at night; on such a site it also runs when Uhlaka starts and the last copy
+  is older than a day.
+
+## Order of work
+
+1. d1 to d5 for **a folder** and **Netlify** first, with the button and the
+   status in the top bar: the whole way, end to end, on the simplest host and
+   the most common one.
+2. Cloudflare Pages and GitHub Pages.
+3. FTP, FTPS and SFTP.
+4. d7 (the marks in the editor) and d8 (the copy elsewhere).
+5. d6, if accepted.
+
+## Open questions, for the owner
+
+- **The name** of d1: *Pune online* / *Put online* is proposed.
+- **d6 changes ADR 0019**, which chose "no third party" on purpose. It is
+  proposed only as a choice the owner makes, never the default.
+- **Put online by itself** (d4) is proposed on by default: a beginner expects
+  that publishing a page shows it. Off, a person decides when visitors see a
+  batch of changes.
+
+## Known gaps
+
+- Cloudflare Pages' upload of files is the API Wrangler uses; Cloudflare
+  documents uploading through Wrangler rather than the API itself, so it may
+  change under us. Wrangler is not required on the computer.
+- SFTP needs a library Bun does not ship; FTP too. Which one, and its licence,
+  is settled in the work of step 3.
+- Signing in to a host with its own "Connect" button (OAuth) instead of a key
+  needs Uhlaka registered as an app with each host, and a key works without
+  it. Left for later.
+- Going back to an earlier version of the site online is done as today: bring
+  the version back in Versions (ADR 0028), then put online.
+- Search on a static host (an index and a small script in the page) is not
+  proposed: it would be a second script on the site (ADR 0074 d4).
