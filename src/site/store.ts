@@ -474,6 +474,9 @@ let decoy: Promise<string> | null = null;
 /** A type's page is cleaned as a page's blocks are: the same rules, the same limits. */
 const cleanTemplate = (blocks: unknown[]): Block[] => normalizePage({ slug: '', title: 'template', blocks }).page.blocks;
 
+/** When the last file an extension made was kept, so that the next one sorts after it (saveExtensionFile). */
+let lastFileTime = 0;
+
 export class Store {
   readonly kind: DatabaseKind;
   private readonly dialect: Dialect;
@@ -2547,7 +2550,9 @@ export class Store {
 
   /** Keeps a file an extension made for an order (ADR 0076 d4.4); its id. */
   async saveExtensionFile(file: { extension: string; order: string; name: string; type: string; buyer: boolean; bytes: Uint8Array }, at = new Date()): Promise<string> {
-    const id = `${at.getTime().toString(36).padStart(9, '0')}${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+    // The id sorts as the files were made: two made in the same millisecond take the next one, so "oldest first" holds.
+    lastFileTime = Math.max(at.getTime(), lastFileTime + 1);
+    const id = `${lastFileTime.toString(36).padStart(9, '0')}${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
     await this.run('INSERT INTO extension_files (id, extension, order_id, name, type, buyer, size, bytes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [
       id,
       file.extension,
