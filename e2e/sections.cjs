@@ -127,12 +127,13 @@ const PORT = 4399;
     await page.locator('[data-layout-remove]').click();
     await page.getByText('give it another layout').waitFor();
     assert(true, 'a layout a page is drawn in is not deleted');
+    // The layout of a type's entries is chosen in its template, in Design (ADR 0088).
     await page.locator('[data-nav="types"]').click();
-    await page.locator('[data-type="posts"] button.open').click();
+    await page.locator('[data-template="posts"]').click();
+    await page.locator('[data-template-tab="entry"]').click();
     await page.locator('[data-type-layout]').selectOption('article');
-    await page.locator('[data-type-save]').click();
-    await page.locator('[data-new-type]').waitFor();
-    assert(true, 'a content type picks the layout of its entries');
+    await page.waitForFunction(async (t) => (await (await fetch('/api/state', { headers: { 'x-uhlaka-token': t } })).json()).site.types.some((ty) => ty.id === 'posts' && ty.layout === 'article'), new URL(url).hash.split('token=')[1]);
+    assert(true, 'a content type\'s template picks the layout of its entries');
     assert(errors.length === 0, `no errors in the browser ${errors.join(' | ')}`);
   } catch (error) {
     if (shots) await browser.contexts()[0]?.pages()[0]?.screenshot({ path: join(shots, 'failure.png') }).catch(() => {});

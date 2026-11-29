@@ -88,4 +88,5 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0084 — The admin's design system: Material 3's principles, one file of tokens](0084-the-admins-design-system.md)
 - [ADR 0085 — Everything a theme offers, in one style: five stages, the header first](0085-everything-a-theme-offers.md)
 - [ADR 0086 — Deploy as static site: the site uploaded to its host from the admin, only what changed](0086-deploy-as-static-site.md)
+- [ADR 0087 — The kind of site is chosen where Uhlaka is downloaded](0087-the-kind-of-site-chosen-at-download.md)
 - [ADR 0088 — Templates: how each content type looks, in Design](0088-templates.md)

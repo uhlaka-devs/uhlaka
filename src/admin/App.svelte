@@ -56,7 +56,7 @@ import {
   type LinkTarget,
   linkSuggestions,
 } from '../core/index.ts';
-import { api, signedIn, type Doc, type Kind, type PostInfo, type State, type TranslationInfo } from './api.ts';
+import { api, signedIn, type Doc, type Kind, type PostInfo, type State, type TranslationInfo, type UploadStatus } from './api.ts';
 import Icon from './Icon.svelte';
 import { applyScheme, storedScheme } from './SchemeChoice.svelte';
 import ContentList from './ContentList.svelte';
@@ -85,6 +85,9 @@ import Messages from './Messages.svelte';
 import Orders from './Orders.svelte';
 import Coupons from './Coupons.svelte';
 import Backups from './Backups.svelte';
+import StaticHost from './StaticHost.svelte';
+import UploadBar from './UploadBar.svelte';
+import type { UploadRecord } from '../site/upload.ts';
 import Stats from './Stats.svelte';
 import Forms from './Forms.svelte';
 import Comments from './Comments.svelte';
@@ -131,7 +134,7 @@ const linkTargets = $derived.by((): LinkTarget[] => {
 });
 const fixed = $derived(translation !== null && !translation.split);
 /** Which section of the admin is showing: a list, or the builder with one page or post open. */
-let view = $state<'settings' | 'pages' | 'sections' | 'forms' | 'layouts' | 'media' | 'messages' | 'orders' | 'coupons' | 'backups' | 'stats' | 'seo' | 'comments' | 'people' | 'me' | 'review' | 'types' | 'import' | 'export' | 'extensions' | 'edit' | `list:${string}` | `ext:${string}`>('pages');
+let view = $state<'settings' | 'pages' | 'sections' | 'forms' | 'layouts' | 'media' | 'messages' | 'orders' | 'coupons' | 'backups' | 'stats' | 'seo' | 'comments' | 'people' | 'me' | 'review' | 'types' | 'import' | 'export' | 'deploy' | 'extensions' | 'edit' | `list:${string}` | `ext:${string}`>('pages');
 let selected = $state<string | null>(null);
 /** The form the Forms screen opens on, when a form block asked for it (ADR 0049). */
 let formAsked = $state('');
@@ -199,6 +202,65 @@ const home = $derived<typeof view>(designing ? 'types' : sectioning ? 'sections'
 const owner = $derived(site?.me.role === 'owner');
 /** The owner and the editors write the whole site; an author and a contributor only their own entries (ADR 0055 d1). */
 const staff = $derived(site?.me.role === 'owner' || site?.me.role === 'editor');
+
+/** Where the site stands on its static host (ADR 0086 d4), for whoever publishes; null on a site Uhlaka serves. */
+let upload = $state<UploadStatus | null>(null);
+/** The upload pressed for, said in its panel once it is done. */
+let uploadDone = $state<UploadRecord | null>(null);
+let uploadPressed = false;
+let uploadTimer: ReturnType<typeof setTimeout> | undefined;
+/** What the snackbar says after Publish on such a site, and whether it offers the button. */
+let published = $state<{ text: string; button: boolean; cancel?: boolean } | null>(null);
+let publishedTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Asks again: each second while an upload waits or goes, otherwise now and then, for one made by itself. */
+async function followUpload(): Promise<void> {
+  clearTimeout(uploadTimer);
+  if (!staff) return;
+  const before = upload?.running ?? null;
+  try {
+    upload = await api.uploadStatus();
+  } catch {
+    upload = null;
+    return;
+  }
+  if (before && !upload.running && uploadPressed) {
+    uploadPressed = false;
+    uploadDone = upload.last;
+  }
+  if (upload.reach !== 'files') return;
+  uploadTimer = setTimeout(() => void followUpload(), upload.running || upload.queued ? 1000 : 15_000);
+}
+async function uploadNow(): Promise<void> {
+  uploadDone = null;
+  uploadPressed = true;
+  published = null;
+  try {
+    upload = await api.uploadNow();
+  } catch (error) {
+    fail(error);
+  }
+  void followUpload();
+}
+/** "Cancel" in the snackbar: the upload waiting to go by itself does not, until the next change. */
+async function cancelUpload(): Promise<void> {
+  clearTimeout(publishedTimer);
+  try {
+    upload = await api.cancelUpload();
+    published = { text: t.deploy.cancelled, button: true };
+    publishedTimer = setTimeout(() => (published = null), 8000);
+  } catch (error) {
+    fail(error);
+  }
+}
+/** Said after Publish on a site that is files on a host (ADR 0086 d4). */
+function saidPublished(): void {
+  if (!upload || upload.reach !== 'files' || !upload.host) return;
+  published = upload.auto ? { text: t.deploy.published, button: false, cancel: true } : { text: t.deploy.publishedManual, button: true };
+  clearTimeout(publishedTimer);
+  publishedTimer = setTimeout(() => (published = null), 8000);
+  setTimeout(() => void followUpload(), 300);
+}
 /** A contributor publishes nothing: their entries are sent for review (ADR 0055 d4). */
 const contributor = $derived(site?.me.role === 'contributor');
 /** The entries a list shows: all of them, or for an author and a contributor their own. */
@@ -487,8 +549,14 @@ async function openDesign(part: DesignPart): Promise<void> {
   view = 'edit';
   if (design === part) return;
   design = part;
-  if (part === 'templates') await showTemplate(templateType);
   await draw();
+}
+
+/** Templates from outside the builder (the navigation, a content type): the canvas shows an entry of the type. */
+async function openTemplates(id = templateType): Promise<void> {
+  templateType = id;
+  await showTemplate(id);
+  await openDesign('templates');
 }
 
 /** A template is seen on one of its type's entries (ADR 0088): the canvas opens the first, when the type has one. */
@@ -504,7 +572,7 @@ async function showTemplate(id: string): Promise<void> {
  * the one before, and a screen opens in a new tab. The key stays where it is.
  */
 const AT = 'at';
-const SCREENS = new Set(['pages', 'sections', 'forms', 'layouts', 'media', 'messages', 'orders', 'coupons', 'backups', 'stats', 'comments', 'people', 'me', 'review', 'types', 'import', 'export', 'extensions']);
+const SCREENS = new Set(['pages', 'sections', 'forms', 'layouts', 'media', 'messages', 'orders', 'coupons', 'backups', 'stats', 'comments', 'people', 'me', 'review', 'types', 'import', 'export', 'deploy', 'extensions']);
 /** A list asked to start a new page or entry at once (`#at=new/page`), until it has. */
 let adding = $state('');
 /** Set while an address is being followed, so following it does not write a new one. */
@@ -637,6 +705,7 @@ async function publish(): Promise<void> {
     if (saving !== 'saved') return;
     const { pages, sections, posts, entries, templates } = await api.publish(page.slug, kind);
     site = { ...site, pages, sections, posts, entries, templates };
+    saidPublished();
   } catch (error) {
     fail(error);
   }
@@ -837,6 +906,7 @@ async function toggleDesign(): Promise<void> {
 async function publishTheme(): Promise<void> {
   try {
     site = await api.publishTheme();
+    saidPublished();
   } catch (error) {
     fail(error);
   }
@@ -858,10 +928,13 @@ onMount(() => {
     try {
       site = await api.state();
       await open('');
+      await followUpload();
       // An author and a contributor start at their own entries: the pages are not theirs (ADR 0055 d1).
       signedIn.staff = staff;
       if (!staff) view = `list:${types.find((ty) => ty.id === POSTS_TYPE)?.id ?? types[0]?.id ?? ''}`;
       await follow();
+      // A static site with no host yet opens where the host is set (ADR 0087 d2).
+      if (owner && view === 'pages' && upload?.reach === 'files' && !upload.host) view = 'deploy';
       routed = true;
     } catch (error) {
       fail(error);
@@ -903,7 +976,7 @@ onMount(() => {
         <button type="button" onclick={() => openDesign('header')} data-nav="header"><Icon name="panel-top" />{t.look.parts.header}</button>
         <button type="button" onclick={() => openDesign('footer')} data-nav="footer"><Icon name="panel-bottom" />{t.look.parts.footer}</button>
         <button type="button" aria-current={view === 'layouts' ? 'page' : undefined} onclick={() => (view = 'layouts')} data-nav="layouts"><Icon name="layout-dashboard" />{t.nav.layouts}</button>
-        <button type="button" onclick={() => openDesign('templates')} data-nav="templates"><Icon name="layout-list" />{t.look.parts.templates}</button>
+        <button type="button" onclick={() => openTemplates()} data-nav="templates"><Icon name="layout-list" />{t.look.parts.templates}</button>
       {/if}
       {#if staff}
       <span class="group">{t.nav.groups.people}</span>
@@ -932,6 +1005,8 @@ onMount(() => {
         <button type="button" aria-current={view === 'types' ? 'page' : undefined} onclick={() => (view = 'types')} data-nav="types"><Icon name="database" />{t.ctypes.heading}</button>
         <button type="button" aria-current={view === 'import' ? 'page' : undefined} onclick={() => (view = 'import')} data-nav="import"><Icon name="upload" />{t.nav.import}</button>
         <button type="button" aria-current={view === 'export' ? 'page' : undefined} onclick={() => (view = 'export')} data-nav="export"><Icon name="download" />{t.nav.export}</button>
+        <!-- Only on a site of files on a host (ADR 0086 d2): a served site sees nothing of hosts. -->
+        {#if owner && upload?.reach === 'files'}<button type="button" aria-current={view === 'deploy' ? 'page' : undefined} onclick={() => (view = 'deploy')} data-nav="deploy"><Icon name="cloud-upload" />{t.deploy.heading}</button>{/if}
         <button type="button" aria-current={view === 'extensions' || view.startsWith('ext:') ? 'page' : undefined} onclick={() => (view = 'extensions')} data-nav="extensions"><Icon name="puzzle" />{t.ext.heading}</button>
         <button type="button" aria-current={view === 'backups' ? 'page' : undefined} onclick={() => (view = 'backups')} data-nav="backups"><Icon name="archive" />{t.nav.backups}</button>
         <button type="button" aria-current={view === 'settings' ? 'page' : undefined} onclick={() => ((design = ''), (view = 'settings'))} data-nav="settings"><Icon name="settings" />{t.nav.settings}</button>
@@ -944,70 +1019,92 @@ onMount(() => {
       {/if}
     </nav>
 
-    {#if view === 'pages'}
-      <div class="stack">
-        <ContentList kind="page" items={site.pages} site={site.site} adding={adding === 'page'} onadding={() => (adding = '')} onopen={(slug) => edit(slug, 'page')} layouts={site.site.layouts ?? READY_LAYOUTS} oncreate={(title, layout) => createPage(title, 'page', layout)} ontranslate={translatePage} />
-        <SiteCheck />
+    {#if view !== 'edit'}
+    <div class="main">
+      {#if upload?.reach === 'files'}
+        <!-- The top bar on a site that is files on a host: where it stands, always in the same place (ADR 0086 d4). -->
+        <header class="topbar" data-topbar>
+          <strong class="brand">UH</strong><span class="where">{site.site.name}</span><span class="grow"></span>
+          <UploadBar status={upload} done={uploadDone} onupload={uploadNow} onclose={() => (uploadDone = null)} onsettings={() => (view = 'deploy')} />
+        </header>
+      {/if}
+      <div class="content">
+        {#if view === 'pages'}
+          <div class="stack">
+            <ContentList kind="page" items={site.pages} site={site.site} adding={adding === 'page'} onadding={() => (adding = '')} onopen={(slug) => edit(slug, 'page')} layouts={site.site.layouts ?? READY_LAYOUTS} oncreate={(title, layout) => createPage(title, 'page', layout)} ontranslate={translatePage} />
+            <SiteCheck />
+          </div>
+        {:else if view === 'sections'}
+          <Sections sections={site.sections} site={site.site} onopen={(slug) => edit(slug, SECTION_KIND)} oncreate={(title) => createPage(title, SECTION_KIND)} ontranslate={(slug, language) => translatePage(slug, language, SECTION_KIND)} />
+        {:else if view === 'settings'}
+          <section class="screen settings" data-screen="settings">
+            <h1>{t.site.heading}</h1>
+            <p class="hint" data-panel-intro="site">{t.site.intro}</p>
+            <SitePanel site={site.site} languages={site.languages} onchange={editSite} onadminlanguage={setAdminLanguage} shop={site.shop} onshop={reload} />
+          </section>
+        {:else if view === 'layouts'}
+          <Layouts site={site.site} sections={site.sections} onsave={saveLayouts} />
+        {:else if view === 'types'}
+          <ContentTypes site={site.site} shop={site.shop.on} counts={Object.fromEntries(types.map((ty) => [ty.id, site?.entries[ty.id]?.length ?? 0]))} templates={site.templates} terms={Object.fromEntries(types.map((ty) => [ty.id, [...new Set((site?.entries[ty.id] ?? []).flatMap((e) => e.terms ?? []))]]))} onsave={saveTypes} ontemplate={(id) => openTemplates(id)} />
+        {:else if view.startsWith('list:')}
+          {@const listed = types.find((ty) => `list:${ty.id}` === view)}
+          {#if listed}
+            {#key listed.id}
+              <ContentList kind={listed.id} type={listed} adding={adding === listed.id} onadding={() => (adding = '')} items={listedOf(listed.id)} people={site.people} site={site.site} onopen={(slug) => edit(slug, listed.id)} oncreate={(title) => createPage(title, listed.id)} ontranslate={(slug, language) => translatePage(slug, language, listed.id)} />
+            {/key}
+          {/if}
+        {:else if view === 'media'}
+          <MediaLibrary />
+        {:else if view === 'forms'}
+          {#key formAsked}<Forms site={site.site} open={formAsked} onchange={(forms) => site && (site = { ...site, forms: forms.map((f) => ({ name: f.name, title: f.title })) })} />{/key}
+        {:else if view === 'messages'}
+          <Messages />
+        {:else if view === 'orders'}
+          <Orders />
+        {:else if view === 'coupons'}
+          <Coupons currency={site.site.business?.currency || 'RON'} />
+        {:else if view === 'deploy' && owner && upload?.reach === 'files'}
+          <section class="screen" data-screen="deploy">
+            <h1>{t.deploy.heading}</h1>
+            <p class="hint">{t.deploy.intro}</p>
+            <StaticHost site={site.site} last={upload?.last?.at ?? ''} onaddress={(url) => site && editSite({ ...site.site, url })} onchanged={followUpload} />
+          </section>
+        {:else if view === 'backups'}
+          <Backups />
+        {:else if view === 'stats'}
+          <Stats onchange={(next) => site && (site = { ...site, extensions: next })} />
+          <SearchConsole {owner} />
+        {:else if view === 'seo'}
+          <SeoTable extensions={site.extensions} onopen={(slug, kind) => edit(slug, kind)} />
+        {:else if view === 'comments'}
+          <Comments site={site.site} entries={site.entries} />
+        {:else if view === 'import'}
+          <ImportScreen ondone={reload} />
+        {:else if view === 'export'}
+          <ExportScreen site={site.site} />
+        {:else if view === 'people'}
+          <People />
+        {:else if view === 'review'}
+          <Reviews {types} entries={site.entries} people={site.people} onopen={(slug, of) => edit(slug, of)} />
+        {:else if view === 'me'}
+          <Profile me={site.me} onsaved={(next) => (site = next)} />
+        {:else if view === 'extensions'}
+          <Extensions extensions={site.extensions} shop={site.shop.on} onchange={(next) => site && (site = { ...site, extensions: next })} onopen={(name, screen) => (view = `ext:${name}/${screen}`)} onparts={reload} onsettings={() => ((design = ''), (view = 'settings'))} />
+        {:else if view.startsWith('ext:')}
+          {@const [name, screen] = view.slice(4).split('/')}
+          {@const extension = site.extensions.find((e) => e.name === name)}
+          {@const found = extension ? findView(extension.views ?? [], screen ?? '') : null}
+          {#if extension && found}
+            {#key view}<ExtensionScreen {extension} doc={found.view === found.doc ? found.doc : { ...found.view, spec: found.doc.spec, id: screen ?? '', title: found.view.title ?? found.doc.title }} onnavigate={(id) => (view = `ext:${extension.name}/${id}`)} />{/key}
+          {/if}
+        {/if}
       </div>
-    {:else if view === 'sections'}
-      <Sections sections={site.sections} site={site.site} onopen={(slug) => edit(slug, SECTION_KIND)} oncreate={(title) => createPage(title, SECTION_KIND)} ontranslate={(slug, language) => translatePage(slug, language, SECTION_KIND)} />
-    {:else if view === 'settings'}
-      <section class="screen settings" data-screen="settings">
-        <h1>{t.site.heading}</h1>
-        <p class="hint" data-panel-intro="site">{t.site.intro}</p>
-        <SitePanel site={site.site} languages={site.languages} onchange={editSite} onadminlanguage={setAdminLanguage} shop={site.shop} onshop={reload} />
-      </section>
-    {:else if view === 'layouts'}
-      <Layouts site={site.site} sections={site.sections} onsave={saveLayouts} />
-    {:else if view === 'types'}
-      <ContentTypes site={site.site} shop={site.shop.on} counts={Object.fromEntries(types.map((ty) => [ty.id, site?.entries[ty.id]?.length ?? 0]))} templates={site.templates} terms={Object.fromEntries(types.map((ty) => [ty.id, [...new Set((site?.entries[ty.id] ?? []).flatMap((e) => e.terms ?? []))]]))} onsave={saveTypes} ontemplate={(id) => ((templateType = id), openDesign('templates'))} />
-    {:else if view.startsWith('list:')}
-      {@const listed = types.find((ty) => `list:${ty.id}` === view)}
-      {#if listed}
-        {#key listed.id}
-          <ContentList kind={listed.id} type={listed} adding={adding === listed.id} onadding={() => (adding = '')} items={listedOf(listed.id)} people={site.people} site={site.site} onopen={(slug) => edit(slug, listed.id)} oncreate={(title) => createPage(title, listed.id)} ontranslate={(slug, language) => translatePage(slug, language, listed.id)} />
-        {/key}
-      {/if}
-    {:else if view === 'media'}
-      <MediaLibrary />
-    {:else if view === 'forms'}
-      {#key formAsked}<Forms site={site.site} open={formAsked} onchange={(forms) => site && (site = { ...site, forms: forms.map((f) => ({ name: f.name, title: f.title })) })} />{/key}
-    {:else if view === 'messages'}
-      <Messages />
-    {:else if view === 'orders'}
-      <Orders />
-    {:else if view === 'coupons'}
-      <Coupons currency={site.site.business?.currency || 'RON'} />
-    {:else if view === 'backups'}
-      <Backups />
-    {:else if view === 'stats'}
-      <Stats onchange={(next) => site && (site = { ...site, extensions: next })} />
-      <SearchConsole {owner} />
-    {:else if view === 'seo'}
-      <SeoTable extensions={site.extensions} onopen={(slug, kind) => edit(slug, kind)} />
-    {:else if view === 'comments'}
-      <Comments site={site.site} entries={site.entries} />
-    {:else if view === 'import'}
-      <ImportScreen ondone={reload} />
-    {:else if view === 'export'}
-      <ExportScreen site={site.site} />
-    {:else if view === 'people'}
-      <People />
-    {:else if view === 'review'}
-      <Reviews {types} entries={site.entries} people={site.people} onopen={(slug, of) => edit(slug, of)} />
-    {:else if view === 'me'}
-      <Profile me={site.me} onsaved={(next) => (site = next)} />
-    {:else if view === 'extensions'}
-      <Extensions extensions={site.extensions} shop={site.shop.on} onchange={(next) => site && (site = { ...site, extensions: next })} onopen={(name, screen) => (view = `ext:${name}/${screen}`)} onparts={reload} onsettings={() => ((design = ''), (view = 'settings'))} />
-    {:else if view.startsWith('ext:')}
-      {@const [name, screen] = view.slice(4).split('/')}
-      {@const extension = site.extensions.find((e) => e.name === name)}
-      {@const found = extension ? findView(extension.views ?? [], screen ?? '') : null}
-      {#if extension && found}
-        {#key view}<ExtensionScreen {extension} doc={found.view === found.doc ? found.doc : { ...found.view, spec: found.doc.spec, id: screen ?? '', title: found.view.title ?? found.doc.title }} onnavigate={(id) => (view = `ext:${extension.name}/${id}`)} />{/key}
-      {/if}
+    </div>
     {/if}
     {#if failure && view !== 'edit'}<p class="bad toast" role="alert">{failure}</p>{/if}
+    {#if published && upload?.host}
+      <p class="toast published" role="status" data-published-note>{published.text}{#if published.button}<button type="button" class="text" onclick={uploadNow} data-published-upload>{say(t.deploy.upload, { host: upload.host.name })}</button>{:else if published.cancel}<button type="button" class="text" onclick={cancelUpload} data-published-cancel>{t.deploy.cancel}</button>{/if}</p>
+    {/if}
     {#if site.shared.kind === 'valkey' && !site.shared.up && view !== 'edit'}<p class="bad toast" role="alert" data-valkey-down>{t.performance.warning}</p>{/if}
     {#if site.backupFailed && view !== 'edit' && view !== 'backups'}<p class="bad toast" role="alert" data-backup-failed>{t.backups.warning}</p>{/if}
 
@@ -1034,6 +1131,7 @@ onMount(() => {
       {#if site.themeChanged}<button type="button" onclick={publishTheme} title={t.theme.changed} data-publish-theme>{t.theme.publish}</button>{/if}
       {/if}
       {#if publicPath && info?.published}<a class="out" href={publicPath} target="_blank" rel="noopener" title={t.bar.viewPageHint} data-view-page>{t.bar.viewPage} ↗</a>{/if}
+      {#if upload?.reach === 'files'}<UploadBar status={upload} done={uploadDone} compact onupload={uploadNow} onclose={() => (uploadDone = null)} onsettings={() => (view = 'deploy')} />{/if}
       <span class="sep"></span>
       <span class="state" data-review-state={review?.state ?? ''}>{review ? (review.state === 'waiting' ? t.review.waiting : t.review.returned) : !info?.published ? t.bar.draft : info.changed || saving !== 'saved' ? t.bar.changed : t.bar.published}</span>
       {#if contributor}
@@ -1106,7 +1204,7 @@ onMount(() => {
           bind:templateType
           ontype={showTemplate}
           custom={site.templates}
-          onpage={(id) => edit(id, `template:${id}`)}
+          onpage={(id) => ((design = ''), edit(id, `template:${id}`))}
           onpart={(part) => openDesign(part)}
           onsite={editSite}
           ontheme={editTheme}
@@ -1395,6 +1493,14 @@ onMount(() => {
   :global(.editor .bar button.on) { background: var(--secondary-container); border-color: transparent; color: var(--on-secondary-container); }
   .stack > :global(.screen) { overflow-y: visible; }
   /* The message at the bottom. */
+  .toast.published { gap: var(--sp-3); z-index: 40; }
+  .main { display: flex; flex-direction: column; min-width: 0; height: 100vh; }
+  .content { flex: 1; min-height: 0; overflow-y: auto; }
+  .topbar { display: flex; align-items: center; gap: var(--sp-3); min-height: 3.5rem; padding: var(--sp-2) var(--sp-6); border-bottom: 1px solid var(--outline-variant); background: var(--surface); }
+  .topbar .brand { color: var(--primary); font: var(--title-m); font-weight: 800; }
+  .topbar .where { font: var(--title-s); }
+  .topbar .grow { flex: 1; }
+  :global(.editor .toast button.text) { min-height: 0; padding: 0 var(--sp-2); border: 0; color: var(--inverse-primary, var(--primary-container)); font-weight: 700; }
   .toast { position: fixed; inset-block-end: var(--sp-4); inset-inline-end: var(--sp-4); display: flex; align-items: center; min-height: 48px; padding: var(--sp-2) var(--sp-4); border-radius: var(--shape-xs); background: var(--inverse-surface); color: var(--inverse-on-surface); box-shadow: var(--elev-3); }
   .builder { display: grid; min-width: 0; height: 100vh; grid-template: 'bar bar bar' auto 'left canvas right' 1fr / 15rem 1fr 20rem; }
   .builder[hidden] { display: none; }

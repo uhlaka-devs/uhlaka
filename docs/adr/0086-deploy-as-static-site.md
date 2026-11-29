@@ -1,8 +1,9 @@
 # ADR 0086 — Deploy as static site: the site uploaded to its host from the admin, only what changed
 
-- **Status:** Accepted (David, 2026-11-28: "publica pe gazda era ceea ce voiam sa iti propun si eu … plus ca ar trebui si toate celelalte 3"; the names of d1: "deploy as static site to host? ce zici?", then, on the button carrying the host's name: "da, dar banuiesc ca nu ramane numele netlify. ca poate vrea pe cloudflare. sau github pages, sau altceva gazuit propriu"; on the record as written, with d6 as a choice that is never the default and the upload after each publish on by default: "perfect", then "merg pe recomandarile tale"; d9, the files in a storage of their own, proposed after his question on Cloudflare: "da, te rog")
+- **Status:** Accepted (David, 2026-11-28: "publica pe gazda era ceea ce voiam sa iti propun si eu … plus ca ar trebui si toate celelalte 3"; the names of d1: "deploy as static site to host? ce zici?", then, on the button carrying the host's name: "da, dar banuiesc ca nu ramane numele netlify. ca poate vrea pe cloudflare. sau github pages, sau altceva gazuit propriu"; on the record as written, with d6 as a choice that is never the default and the upload after each publish on by default: "perfect", then "merg pe recomandarile tale"; d9, the files in a storage of their own, proposed after his question on Cloudflare: "da, te rog"; d2 changed and d10 added on 2026-11-29, before step 1 was merged: the choice made once, when the site is made, and an import from an existing installation, "da")
 - **Date:** 2026-11-28
 - **Builds on:** ADR 0044 d3 (the static export, an option that says what it loses), ADR 0057 d4 (the site as files in a ZIP), ADR 0029 (the check before publishing), ADR 0019 (the form service), ADR 0051 (backups), ADR 0039 (publish later), ADR 0082 (Settings, the navigation)
+- **Changed by:** ADR 0087 (d2: the kind of site set by the way it is made)
 - **Changes:** ADR 0019's "no outside form service" becomes the default rather than the only choice (d6)
 
 A person who wants a simple site on a static host does all of it by hand
@@ -33,8 +34,8 @@ Uhlaka". The step after it, which sends the site's files to another host, is
 named for what it does, in English first, since every other language of the
 admin is translated from it:
 
-- **Deploy as static site** (*Publicare ca site static*) is the part of
-  Settings where the site is set to go to a host as files (d2, d3).
+- **Deploy as static site** (*Publicare ca site static*) is the screen where
+  a site of files sets its host and sees its uploads (d2, d3).
 - **Upload to <host>** (*Încarcă pe <gazdă>*) is the button, with the name of
   the host chosen: *Upload to Netlify*, *Upload to Cloudflare Pages*, *Upload
   to GitHub Pages*. For FTP, SFTP or a folder, it carries the name the owner
@@ -50,24 +51,46 @@ Other names weighed: *Put online* (says the result, not that files are sent),
 host*, and *Deploy* alone on the button (the hosts' own word, but a
 developer's, and translated badly). The command line: `uhlaka upload <site>`.
 
-### d2. Settings says how visitors get the site, once
+### d2. A site is dynamic or static from the way it was made
 
-Settings gains its first question, **How visitors reach the site**:
+*Changed twice with David before step 1 was merged. On 2026-11-29 the choice
+moved from Settings to a first screen in the browser ("cred ca separarea ar
+trebui de la instalare … un site deja creat are logica sa fie mutat?"), and
+was named **Dynamic site** / **Static site** ("Served by Uhlaka" and "Files on
+a host" misled, since Uhlaka is behind both). The same day that screen went
+too: the kind is chosen where Uhlaka is downloaded, ADR 0087.*
 
-- **Served by Uhlaka** (recommended, the default): as today. Nothing below
-  appears.
-- **Files on a static host**: a host that only serves files. Choosing it
-  opens the host's setup (d3) and turns on what d4, d7 and d8 describe.
+The two kinds, in the words ADR 0087's download page uses:
 
-The choice is the site's, not the installation's: a site on a server can be
-uploaded to a static host too (a team that edits on its own server and
-serves the public from Cloudflare Pages), and a laptop can still serve a site
-to itself while it is built. A served site that switches to files is told
-first, in the same list as the export screen, what it will lose.
+- **Dynamic site** (*Site dinamic*), the default: "A complete site, on a
+  server. Forms, shop, accounts, bookings." Uhlaka keeps running at the site's
+  address, as today (ADR 0044).
+- **Static site** (*Site static*): "You build it on your computer and upload
+  it to any host. Just pages, fast and cheap." Uhlaka makes the pages and
+  uploads them; what needs a server does not work there.
+
+Nothing in the admin asks it. The way a site is made sets it (ADR 0087 d5): the
+desktop app and `uhlaka` on one's computer make a static site; the installer on
+a server or in Docker, and a platform, make a dynamic one;
+`uhlaka init <site> --mode=served|files` says it for a script. A site made
+before this record is dynamic. A static site's admin opens at the host's steps
+(d3) while no host is set, and its top bar says so.
+
+Afterwards the admin shows only what belongs to the choice: on a dynamic site
+nothing of hosts or uploads appears anywhere; on a static site, the
+navigation gains **Deploy as static site**, its own screen with the host's
+steps, the upload by itself and the history (d3, d4). **Settings does not
+carry the kind**, and there is no switch: a site moves to the other kind by
+the import of d10, into a new installation of the other kind.
+
+Weighed: the choice in Settings, changed at any time (the first version of
+step 1), which mixed the two kinds on one screen; and a first screen in the
+browser, which asked after the way of installing had already decided it
+(ADR 0087).
 
 ### d3. The host, set once, in three steps
 
-**Settings → Deploy as static site** asks, one step at a time:
+**Deploy as static site** (its own screen in the navigation of a static site) asks, one step at a time:
 
 1. **Where**: Netlify, Cloudflare Pages, GitHub Pages, an FTP or SFTP
    account, or a folder on this computer (for a host Uhlaka does not know: a
@@ -102,7 +125,7 @@ leads nowhere stops it, as it stops the export, ADR 0029 d2), and sends it.
 A short panel shows what happens in words: "Preparing 214 files… 6 changed, 1
 removed… Sending… Done: the site is uploaded, at https://…", with the address as
 a link. A failure says which step failed and what to do ("Netlify refused the
-key: make a new one in Settings → Deploy as static site"), and nothing on the host is left
+key: make a new one in Deploy as static site"), and nothing on the host is left
 half done (d5).
 
 **By itself.** Deploy as static site has **Upload after each publish**, on by
@@ -243,16 +266,34 @@ backup's copy is (ADR 0051 d4: address, bucket, region, key, secret shown as
   removes it, so a bucket that is not public is found before a page points to
   it.
 
+### d10. Import from an existing Uhlaka installation
+
+*David, 2026-11-29: "nu am putea avea in instalator un ecran de import from
+previous uhlaka install?", then "da".*
+
+A new installation offers, beside starting a new site, **Import from an
+existing Uhlaka installation**: a backup file (ADR 0051), or the address of the
+old installation and its owner's sign-in. The pages, sections, entries,
+pictures and files, the style and the settings come over; the way visitors
+reach the site is the new installation's (d2). The same screen moves a site to
+another server, from a laptop to a server when it needs forms or a shop, from a
+server to a static host, and brings back a site from its backup.
+
+What does not come over is said before it starts: the key of a static host
+(it is never in a backup, d3), and, from a served site to a static one, what a
+static host does not do (d2's list).
+
 ## Order of work
 
 1. d1 to d5 for **a folder** and **Netlify** first, with the button and the
    status in the top bar: the whole way, end to end, on the simplest host and
-   the most common one.
+   the most common one; d2's kind of site with it.
 2. Cloudflare Pages and GitHub Pages.
 3. FTP, FTPS and SFTP.
 4. d7 (the marks in the editor) and d8 (the copy elsewhere).
 5. d6.
 6. d9.
+7. d10, the import, as work of its own with the installer (ADR 0048).
 
 ## Settled with the owner
 
