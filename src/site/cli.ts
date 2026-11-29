@@ -9,7 +9,7 @@
  *   uhlaka edit <site.db> [port]          open the visual editor in a browser
  *   uhlaka theme <site.db> <theme.json>   set and publish the site's theme
  *   uhlaka export <site.db> <folder>      write the published site as static files
- *   uhlaka upload <site.db>               send what changed to the static host set in Settings (ADR 0086)
+ *   uhlaka upload <site.db>               send what changed to the static host set in Deploy as static site (ADR 0086)
  *   uhlaka import <site.db> <export.xml>  bring in a WordPress site (add --no-images to skip copying images)
  *   uhlaka forms <site.db> [port]         receive what visitors send through the site's forms (ADR 0019)
  *   uhlaka run <site.db> [--port=4323] [--host=127.0.0.1]
@@ -244,13 +244,13 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
     return;
   }
   if (command === 'upload' && dbPath) {
-    // Deploy as static site (ADR 0086 d1): what changed since the last upload, sent to the host set in Settings.
+    // Deploy as static site (ADR 0086 d1): what changed since the last upload, sent to the host set in Deploy as static site.
     if (missing()) throw new Error(`${shown} does not exist`);
     const store = await Store.open(dbPath);
     try {
       const sender = uploads(store, { log: () => {} });
       const set = await sender.settings();
-      if (!set.host) throw new Error('no static host is set: choose one in Settings → Deploy as static site');
+      if (!set.host) throw new Error('no static host is set: choose one in the editor, under Deploy as static site');
       console.log(`Uploading ${shown} to ${hostName(set.host)}…`);
       const done = await sender.upload('');
       if (!done.ok) throw new Error(`the site was not uploaded: ${done.error}`);

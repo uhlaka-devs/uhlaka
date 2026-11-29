@@ -42,7 +42,7 @@ async function site(): Promise<{ store: Store; path: string }> {
   await store.publish((await store.savePage({ slug: 'despre', title: 'Despre', blocks: [] })).slug);
   return { store, path };
 }
-const host = (patch: Partial<HostSettings>): HostSettings => ({ kind: 'folder', folder: '', token: '', siteId: '', siteName: '', address: '', label: '', ...patch });
+const host = (patch: Partial<HostSettings>): HostSettings => ({ kind: 'folder', folder: '', token: '', siteId: '', siteName: '', address: '', label: '', branch: '', ...patch });
 
 describe('the settings', () => {
   test('anything missing or wrong is the default, and the upload after each publish is on', () => {
@@ -50,13 +50,18 @@ describe('the settings', () => {
     expect(DEFAULT_UPLOAD_SETTINGS.auto).toBe(true);
     expect(normalizeUploadSettings({ reach: 'files', host: { kind: 'ftp' } }).host).toBeNull();
     const kept = normalizeUploadSettings({ reach: 'files', auto: false, host: { kind: 'netlify', token: ' t0k ', siteId: 'ab/../c', address: 'javascript:alert(1)', folder: '/tmp' } });
-    expect(kept).toEqual({ reach: 'files', auto: false, host: host({ kind: 'netlify', token: 't0k', siteId: 'ab..c' }) });
+    expect(kept).toEqual({ reach: 'files', auto: false, host: host({ kind: 'netlify', token: 't0k', siteId: 'ab/c' }) });
+    // An account and a project, an owner and a repository: one slash, nothing that climbs.
+    expect(normalizeUploadSettings({ host: { kind: 'cloudflare', siteId: 'acc1/../../x/atelier' } }).host?.siteId).toBe('acc1/x');
+    expect(normalizeUploadSettings({ host: { kind: 'github', siteId: 'ana/site', branch: '../gh-pages' } }).host).toMatchObject({ siteId: 'ana/site', branch: 'gh-pages' });
   });
 
   test('the key is shown back as ***, and the button carries the host\'s name or the one given', () => {
     const set = normalizeUploadSettings({ reach: 'files', host: { kind: 'netlify', token: 'secret' } });
     expect(shownUploadSettings(set).host?.token).toBe('***');
     expect(hostName(host({ kind: 'netlify' }))).toBe('Netlify');
+    expect(hostName(host({ kind: 'cloudflare' }))).toBe('Cloudflare Pages');
+    expect(hostName(host({ kind: 'github' }))).toBe('GitHub Pages');
     expect(hostName(host({ folder: '/srv/www/atelier-ana.ro' }))).toBe('atelier-ana.ro');
     expect(hostName(host({ folder: '/srv/www/site', label: 'Atelier' }))).toBe('Atelier');
   });
