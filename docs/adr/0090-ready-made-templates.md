@@ -133,12 +133,12 @@ The program's ready-made templates are offered for the extension's types too.
 
 In [`docs/adr/0090/`](0090/), on the builder's Design panel:
 
-1. `01-lista-gata-facute.png` — the list tab of a type the owner made
+1. `01-list-ready-made.png` — the list tab of a type the owner made
    ("Projects"), with Ready-made at the top.
-2. `02-ales-revista.png` — after a click on Magazine: the page changes, Undo.
-3. `03-al-tau.png` — a choice changed afterwards: "Yours, started from Magazine".
-4. `04-intrarea.png` — the entry tab, Big cover applied.
-5. `05-stil-studio.png` — the same panel under the dark Studio style: the
+2. `02-magazine-chosen.png` — after a click on Magazine: the page changes, Undo.
+3. `03-yours.png` — a choice changed afterwards: "Yours, started from Magazine".
+4. `04-entry.png` — the entry tab, Big cover applied.
+5. `05-studio-style.png` — the same panel under the dark Studio style: the
    pictures follow the style.
-6. `06-extensie-cursuri.png` — the Courses type, with the extension's own
+6. `06-courses-extension.png` — the Courses type, with the extension's own
    ready-made templates after the program's.
