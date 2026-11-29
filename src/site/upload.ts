@@ -98,8 +98,6 @@ export interface UploadStatus {
   reach: 'served' | 'files';
   /** False until a new site's owner says how visitors reach it (d2). */
   chosen: boolean;
-  /** Uhlaka runs on the person's own computer, not as a server: the first screen offers files. */
-  local: boolean;
   /** The host's kind and the name on its button; null while none is set. */
   host: { kind: HostKind; name: string } | null;
   auto: boolean;
@@ -411,8 +409,6 @@ export function uploads(
     claim?: (key: string, ms: number) => Promise<boolean>;
     delayMs?: number;
     log?: (line: string) => void;
-    /** On the person's own computer, with no accounts: said to the first screen (d2). */
-    local?: boolean;
   } = {},
 ) {
   const fetcher = options.fetch ?? ((url: string, init?: RequestInit) => fetch(url, init));
@@ -470,7 +466,6 @@ export function uploads(
     return {
       reach: set.reach,
       chosen: set.chosen,
-      local: options.local ?? false,
       host: set.host ? { kind: set.host.kind, name: hostName(set.host) } : null,
       auto: set.auto,
       pending: waiting,

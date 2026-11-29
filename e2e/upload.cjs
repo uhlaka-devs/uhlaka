@@ -1,6 +1,6 @@
 /**
  * Deploy as static site in a real browser (ADR 0086): a new site's first
- * screen asks how visitors reach it, then the host in three steps, Netlify's
+ * screen asks whether it is dynamic or static, then the host in three steps, Netlify's
  * key tested and its sites listed (a small Netlify in this script); its own
  * screen in the navigation, a folder set and uploaded to from the top bar,
  * the panel's steps, Publish with Cancel and with the button, a check that
@@ -81,10 +81,9 @@ function fakeNetlify() {
     page.on('pageerror', (e) => errors.push(String(e)));
     await page.goto(url);
 
-    // The first screen: files are offered on one's own computer, served is one click away.
+    // The first screen: a dynamic site unless a static one is chosen.
     await page.locator('[data-site-mode]').waitFor();
-    assert((await page.locator('[data-deploy-reach="files"]').getAttribute('aria-checked')) === 'true', 'on this computer, the first screen offers files on a host');
-    await page.locator('[data-deploy-reach="served"]').click();
+    assert((await page.locator('[data-deploy-reach="served"]').getAttribute('aria-checked')) === 'true', 'the first screen starts at a dynamic site');
     await page.locator('[data-site-mode-served]').waitFor();
     await page.locator('[data-deploy-reach="files"]').click();
     await page.locator('[data-deploy-loses]').waitFor();
@@ -193,7 +192,6 @@ function fakeNetlify() {
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(await served.url);
-    await page.locator('[data-deploy-reach="served"]').click();
     await page.locator('[data-site-mode-served]').click();
     await page.locator('[data-nav="pages"]').waitFor();
     assert((await page.locator('[data-site-mode], [data-nav="deploy"], [data-topbar]').count()) === 0, 'a served site shows no host screen and no top bar after its first screen');
@@ -206,6 +204,7 @@ function fakeNetlify() {
 
     // Files with the host left for later: the top bar leads to it.
     await page.goto(await later.url);
+    await page.locator('[data-deploy-reach="files"]').click();
     await page.locator('[data-site-mode-next]').click();
     await page.locator('[data-deploy-later]').click();
     await page.locator('[data-topbar] [data-upload-settings]').click();

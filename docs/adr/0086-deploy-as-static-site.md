@@ -58,27 +58,33 @@ on the import below, "da". It was first a question at the top of Settings,
 which could be changed at any time.*
 
 A new site asks, on a screen of its own, before anything else in the admin,
-**How visitors reach the site**:
+**What kind of site is it?** (*Ce fel de site este?*):
 
-- **Served by Uhlaka**: Uhlaka keeps running at the site's address and shows
-  visitors its pages. Forms, search, the shop, comments and visitor accounts
-  work.
-- **Files on a static host**: Uhlaka makes the pages and uploads them to
-  Netlify, Cloudflare Pages, GitHub Pages, an FTP account or a folder. The
-  site stays up when Uhlaka is closed; what needs a server does not work there
-  (the list of the export screen, said under the choice).
+- **Dynamic site** (*Site dinamic*), the default: "A complete site, on a
+  server. Forms, shop, accounts, bookings." (*Site complet, pe server.
+  Formulare, magazin, conturi, rezervări.*) Uhlaka keeps running at the site's
+  address, as today (ADR 0044).
+- **Static site** (*Site static*): "You build it on your computer and upload
+  it to any host. Just pages, fast and cheap." (*Îl construiești pe
+  calculatorul tău și îl încarci pe orice gazdă. Doar pagini, rapid și
+  ieftin.*) Uhlaka makes the pages and uploads them to Netlify, Cloudflare
+  Pages, GitHub Pages, an FTP account or a folder; what needs a server does not
+  work there (the list of the export screen, said under the choice).
+
+*The names, David, 2026-11-29: "Served by Uhlaka" and "Files on a host" misled,
+since Uhlaka is behind both ("de fapt ambele sunt servite de uhlaka dar prin
+mecanisme diferite"); "Dynamic site" and "Static site", with the lines above,
+and dynamic by default: "da".* The default does not depend on where Uhlaka is
+installed.
 
 The screen comes after the first page of ADR 0048 d4 on a server (the
 owner's account, the site's name and language), and on the first opening of
-the admin on one's own computer, where there is no first page. Its choice is
-made for the person from where Uhlaka was installed, and they can change it
-before going on: **files** on one's own computer, which cannot keep a site
-open for visitors, **served** on a server. With files chosen, the host's steps
-(d3) follow on the same screen, with **Choose the host later**; until a host is
-set, the top bar says so and leads to it.
+the admin on one's own computer, where there is no first page. With static
+chosen, the host's steps (d3) follow on the same screen, with **Choose the
+host later**; until a host is set, the top bar says so and leads to it.
 
-Afterwards the admin shows only what belongs to the choice: on a served site
-nothing of hosts or uploads appears anywhere; on a site of files, the
+Afterwards the admin shows only what belongs to the choice: on a dynamic site
+nothing of hosts or uploads appears anywhere; on a static site, the
 navigation gains **Deploy as static site**, its own screen with the host's
 steps, the upload by itself and the history (d3, d4). **Settings does not
 carry the choice**, and there is no switch: a site moves to the other way by

@@ -277,7 +277,7 @@ describe('the admin', () => {
       // A site made before the record never asked: it is served, and stays so.
       expect((await put({ reach: 'files', host: null })).settings).toMatchObject({ reach: 'served', chosen: true });
       await store.setUploadSettings(ASK_UPLOAD_SETTINGS);
-      expect((await put({ reach: 'files', host: null })).status).toMatchObject({ reach: 'files', chosen: true, local: true, host: null });
+      expect((await put({ reach: 'files', host: null })).status).toMatchObject({ reach: 'files', chosen: true, host: null });
       expect((await put({ reach: 'served', host: null })).settings.reach).toBe('files');
     } finally {
       editor.stop();

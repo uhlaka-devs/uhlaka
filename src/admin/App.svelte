@@ -936,7 +936,7 @@ onMount(() => {
   <p class="notice">{failure || '…'}</p>
 {:else if owner && upload && !upload.chosen}
   <!-- A new site's first screen: how visitors reach it, asked once (ADR 0086 d2). -->
-  <div class="editor"><SiteMode site={site.site} status={upload} ondone={() => void followUpload()} /></div>
+  <div class="editor"><SiteMode site={site.site} ondone={() => void followUpload()} /></div>
 {:else}
   <div class="editor admin" class:building={view === 'edit'}>
     <!-- Like a page builder elsewhere, the builder takes the whole window: the page needs the width. -->

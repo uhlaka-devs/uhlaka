@@ -1,18 +1,18 @@
 <script lang="ts">
 /**
- * A new site's first screen (ADR 0086 d2): how visitors reach it, asked once,
- * before anything else in the admin. The choice is made for the person from
- * where Uhlaka runs: files on their own computer, served on a server. With
- * files, the host's steps follow (d3), or are left for later. After it, the
- * admin shows only what belongs to the choice, and Settings does not carry it.
+ * A new site's first screen (ADR 0086 d2): a dynamic site or a static one,
+ * asked once, before anything else in the admin; dynamic unless the person
+ * chooses otherwise. With static, the host's steps follow (d3), or are left
+ * for later. After it, the admin shows only what belongs to the choice, and
+ * Settings does not carry it.
  */
 import { onMount } from 'svelte';
 import type { Site } from '../core/index.ts';
-import { api, type UploadStatus } from './api.ts';
+import { api } from './api.ts';
 import StaticHost from './StaticHost.svelte';
 import { say, t } from './messages.ts';
 
-let { site, status, ondone }: { site: Site; status: UploadStatus; ondone: () => void } = $props();
+let { site, ondone }: { site: Site; ondone: () => void } = $props();
 
 let reach = $state<'served' | 'files'>('served');
 let step = $state(1);
@@ -22,7 +22,6 @@ let problem = $state('');
 let loses = $state<string[] | null>(null);
 
 onMount(() => {
-  reach = status.local ? 'files' : 'served';
   void api
     .check()
     .then((answer) => (loses = answer.check.server ?? []))
@@ -58,7 +57,6 @@ async function keep(chosen: 'served' | 'files'): Promise<void> {
           <strong>{t.deploy.files}</strong><small>{t.deploy.filesHint}</small>
         </button>
       </div>
-      <p class="note" data-site-mode-where>{status.local ? t.deploy.firstLocal : t.deploy.firstServer}</p>
       {#if reach === 'files' && loses}
         <div class:loses={loses.length > 0} data-deploy-loses>
           {#if loses.length}
@@ -93,7 +91,6 @@ async function keep(chosen: 'served' | 'files'): Promise<void> {
   h1 { margin: 0 0 var(--sp-3); font: var(--headline-s); }
   .step { margin: 0 0 var(--sp-1); color: var(--on-surface-variant); font: var(--label-l); }
   .hint { color: var(--on-surface-variant); font-size: var(--size-m); }
-  .note { margin: var(--sp-2) 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--shape-sm); background: var(--primary-container); color: var(--on-primary-container); font-size: var(--size-m); }
   .cards { display: grid; gap: var(--sp-2); margin: var(--sp-2) 0 var(--sp-3); }
   .cards.two { grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
   :global(.editor) .card { display: grid; justify-content: stretch; justify-items: start; align-content: start; gap: var(--sp-1); min-height: 5rem; padding: var(--sp-3); border: 1px solid var(--outline-variant); border-radius: var(--shape-sm); background: var(--surface); color: var(--on-surface); font: var(--title-s); text-align: start; }
