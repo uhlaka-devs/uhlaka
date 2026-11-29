@@ -3,7 +3,7 @@
  * and with the same rules as a WordPress export (ADR 0009, ADR 0012): read
  * and shown first, then written; nothing already in the site is replaced,
  * and what was left as it was is said. The one exception is asked for by name
- * (ADR 0090): the entries of the content types in `replace` take the file's
+ * (ADR 0092): the entries of the content types in `replace` take the file's
  * version, for a site whose entries are written somewhere else.
  */
 import { type Audience, type Coupon, fromOldName, isObject, normalizeShopSettings, OLD_NAME, normalizeAudience, normalizeLevels, normalizePost, normalizeTypes, POSTS_TYPE, READY_LAYOUTS, reservedSlugs, type ContentType, type Layout, type Site } from '../core/index.ts';
@@ -164,7 +164,7 @@ const reason = (error: unknown): string => (error instanceof Error ? error.messa
 /**
  * Writes what the file holds into the site. `fresh`: take the old site's
  * settings, menu, layouts and theme too, in place of this one's. `replace`:
- * the content types whose entries already here take the file's version (ADR 0090).
+ * the content types whose entries already here take the file's version (ADR 0092).
  */
 export async function runContentImport(store: Store, file: ContentFile, options: { fresh: boolean; replace?: string[]; onImage?: (done: number, total: number) => void }): Promise<ImportReport> {
   const replace = new Set(options.replace ?? []);

@@ -1,4 +1,4 @@
-# ADR 0090 — An import that replaces a content type's entries, for a site whose entries are written elsewhere
+# ADR 0092 — An import that replaces a content type's entries, for a site whose entries are written elsewhere
 
 - **Status:** Proposed. Asked by Elena on 2026-11-29: "cred ca de fapt ca ar trebui adusa pe uhlaka.org de fiecare data cand se modifica in repo" (the documentation should reach uhlaka.org every time it changes in its repository)
 - **Date:** 2026-11-29

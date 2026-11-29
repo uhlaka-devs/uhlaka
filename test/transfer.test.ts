@@ -213,7 +213,7 @@ describe('the content in one file (ADR 0057 d1)', () => {
     }
   });
 
-  test('asked to replace a content type, its entries take the file\'s version (ADR 0090)', async () => {
+  test('asked to replace a content type, its entries take the file\'s version (ADR 0092)', async () => {
     const file = readContentFile(JSON.stringify(await exportContent(store)));
     const other = await Store.open(':memory:');
     try {
