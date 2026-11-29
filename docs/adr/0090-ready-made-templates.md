@@ -133,10 +133,10 @@ The program's ready-made templates are offered for the extension's types too.
 
 In [`docs/adr/0090/`](0090/), on the builder's Design panel:
 
-1. `01-list-ready-made.png` — the list tab of a type the owner made
+1. `01-ready-made-list.png` — the list tab of a type the owner made
    ("Projects"), with Ready-made at the top.
 2. `02-magazine-chosen.png` — after a click on Magazine: the page changes, Undo.
-3. `03-yours.png` — a choice changed afterwards: "Yours, started from Magazine".
+3. `03-your-own.png` — a choice changed afterwards: "Yours, started from Magazine".
 4. `04-entry.png` — the entry tab, Big cover applied.
 5. `05-studio-style.png` — the same panel under the dark Studio style: the
    pictures follow the style.
