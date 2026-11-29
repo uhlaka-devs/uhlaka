@@ -2,9 +2,11 @@
  * A Uhlaka content file brought back in (ADR 0057 d2), from the same screen
  * and with the same rules as a WordPress export (ADR 0009, ADR 0012): read
  * and shown first, then written; nothing already in the site is replaced,
- * and what was left as it was is said.
+ * and what was left as it was is said. The one exception is asked for by name
+ * (ADR 0092): the entries of the content types in `replace` take the file's
+ * version, for a site whose entries are written somewhere else.
  */
-import { type Audience, type Coupon, fromOldName, isObject, normalizeShopSettings, OLD_NAME, normalizeAudience, normalizeLevels, normalizeTypes, POSTS_TYPE, READY_LAYOUTS, reservedSlugs, type ContentType, type Layout, type Site } from '../core/index.ts';
+import { type Audience, type Coupon, fromOldName, isObject, normalizeShopSettings, OLD_NAME, normalizeAudience, normalizeLevels, normalizePost, normalizeTypes, POSTS_TYPE, READY_LAYOUTS, reservedSlugs, type ContentType, type Layout, type Site } from '../core/index.ts';
 import { CONTENT_FORMAT, type ContentDoc, type ContentFile } from '../site/transfer.ts';
 import { cleanEmail, type Store } from '../site/store.ts';
 import { normalizeVisitorSettings } from '../parts/visitors/gate.ts';
@@ -161,9 +163,11 @@ const reason = (error: unknown): string => (error instanceof Error ? error.messa
 
 /**
  * Writes what the file holds into the site. `fresh`: take the old site's
- * settings, menu, layouts and theme too, in place of this one's.
+ * settings, menu, layouts and theme too, in place of this one's. `replace`:
+ * the content types whose entries already here take the file's version (ADR 0092).
  */
-export async function runContentImport(store: Store, file: ContentFile, options: { fresh: boolean; onImage?: (done: number, total: number) => void }): Promise<ImportReport> {
+export async function runContentImport(store: Store, file: ContentFile, options: { fresh: boolean; replace?: string[]; onImage?: (done: number, total: number) => void }): Promise<ImportReport> {
+  const replace = new Set(options.replace ?? []);
   const notes: string[] = [];
   const kept: string[] = [];
   const failed: string[] = [];
@@ -322,7 +326,9 @@ export async function runContentImport(store: Store, file: ContentFile, options:
 
   let posts = 0;
   let entries = 0;
+  let updated = 0;
   const arrived = new Set<string>();
+  const left: string[] = [];
   for (const { type, template, entries: own } of file.types) {
     if (!brought.includes(type.id)) continue;
     if ((template.draft || template.published) && (await store.template(type.id)) === null) {
@@ -332,21 +338,40 @@ export async function runContentImport(store: Store, file: ContentFile, options:
       }
       await store.setTemplate(type.id, template.draft);
     }
+    // Replaced, the file is where these entries are written: what is here takes its version, the one before kept in History.
+    const replaced = replace.has(type.id);
     for (const doc of own) {
       const title = String((doc.draft as { title?: unknown }).title ?? doc.slug);
-      if (await store.entryDraft(type.id, doc.slug)) {
+      const draft = await store.entryDraft(type.id, doc.slug);
+      const here = !!draft;
+      if (here && !replaced) {
         kept.push(`"${title}" (${type.name})`);
         continue;
+      }
+      // An entry the file has as it is here is left alone, so bringing the same file again adds nothing to its History.
+      if (draft) {
+        const as = (d: unknown): string => JSON.stringify(d && normalizePost(local({ ...(d as object), slug: doc.slug }), draft.date, type).post);
+        const published = await store.publishedEntry(type.id, doc.slug);
+        if (as(doc.draft) === JSON.stringify(draft) && (doc.published ? as(doc.published) : 'null') === JSON.stringify(published)) continue;
       }
       try {
         const author = people.get(doc.author ?? '') ?? '';
         if (!(await bring(type.id, doc, (d) => store.saveEntry(type.id, d, author), (slug) => store.publishEntry(type.id, slug)))) drafts++;
-        arrived.add(`${type.id}/${doc.slug}`);
-        if (type.id === POSTS_TYPE) posts++;
-        else entries++;
+        // A comment is brought with its entry only once, when the entry arrives.
+        if (here) updated++;
+        else {
+          arrived.add(`${type.id}/${doc.slug}`);
+          if (type.id === POSTS_TYPE) posts++;
+          else entries++;
+        }
       } catch (error) {
         failed.push(`"${title}" (${type.name}: ${reason(error)})`);
       }
+    }
+    // What the file no longer has is not removed: it is named, for the owner to remove or keep.
+    if (replaced) {
+      const inFile = new Set(own.map((d) => d.slug));
+      for (const entry of await store.entries(type.id)) if (!inFile.has(entry.slug)) left.push(`"${entry.title}" (${type.name})`);
     }
   }
   let comments = 0;
@@ -407,7 +432,9 @@ export async function runContentImport(store: Store, file: ContentFile, options:
   if (comments) notes.push(`${comments === 1 ? 'One comment came' : `${comments} comments came`} with the entries, approved, without the addresses they were sent from.`);
   if (addedPeople) notes.push(`${addedPeople === 1 ? 'One person who wrote there was' : `${addedPeople} people who wrote there were`} added under People, without access, so their entries keep their names. Invite them from there if they should write here again.`);
   if (dropped.size) notes.push(`This site does not have ${[...dropped].join(', ')}, so the translations into ${dropped.size === 1 ? 'it' : 'them'} stayed behind. Add the language in Settings and import again to bring them.`);
+  if (updated) notes.push(`${updated === 1 ? 'One entry already here was' : `${updated} entries already here were`} replaced by the file's version; the one before is in its History.`);
+  if (left.length) notes.push(`Here but no longer in the file, and left as they were: ${left.slice(0, 10).join(', ')}${left.length > 10 ? ` and ${left.length - 10} more` : ''}.`);
   if (kept.length) notes.push(`Already in this site under the same address, and left as they were: ${kept.slice(0, 10).join(', ')}${kept.length > 10 ? ` and ${kept.length - 10} more` : ''}.`);
   if (failed.length) notes.push(`Could not be brought: ${failed.slice(0, 10).join(', ')}${failed.length > 10 ? ` and ${failed.length - 10} more` : ''}.`);
-  return { pages, posts, entries, drafts, images, redirects, menu, notes };
+  return { pages, posts, entries, updated, drafts, images, redirects, menu, notes };
 }

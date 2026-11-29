@@ -213,6 +213,47 @@ describe('the content in one file (ADR 0057 d1)', () => {
     }
   });
 
+  test('asked to replace a content type, its entries take the file\'s version (ADR 0092)', async () => {
+    const file = readContentFile(JSON.stringify(await exportContent(store)));
+    const other = await Store.open(':memory:');
+    try {
+      await runContentImport(other, file, { fresh: true });
+      const versions = async () => (await other.versions('projects', 'bridge')).length;
+      const before = await versions();
+      // The same file again, asked to replace: nothing differs, so nothing is written or kept twice.
+      const same = await runContentImport(other, file, { fresh: false, replace: ['projects'] });
+      expect(same.updated).toBe(0);
+      expect(await versions()).toBe(before);
+      // The entry changed where it is written, and one the file no longer has.
+      const changed = structuredClone(file);
+      const projects = changed.types.find((t) => t.type.id === 'projects');
+      if (!projects?.entries[0]) throw new Error('the fixture has a project');
+      const bridge = projects.entries[0];
+      bridge.draft = { ...(bridge.draft as object), title: 'A bridge of oak' };
+      bridge.published = bridge.draft;
+      await other.saveEntry('projects', { slug: 'old-one', title: 'An old one', blocks: [] });
+      // Not asked to replace, it is left as it was.
+      const kept = await runContentImport(other, changed, { fresh: false });
+      expect(kept.updated).toBe(0);
+      expect((await other.publishedEntry('projects', 'bridge'))?.title).toBe('A bridge');
+      const replaced = await runContentImport(other, changed, { fresh: false, replace: ['projects'] });
+      expect(replaced).toMatchObject({ updated: 1, entries: 0 });
+      expect((await other.publishedEntry('projects', 'bridge'))?.title).toBe('A bridge of oak');
+      expect((await other.entryDraft('projects', 'bridge'))?.title).toBe('A bridge of oak');
+      expect(await versions()).toBe(before + 1);
+      const notes = replaced.notes.join(' ');
+      expect(notes).toContain("One entry already here was replaced by the file's version");
+      expect(notes).toContain('no longer in the file, and left as they were: "An old one" (Projects)');
+      expect(await other.entryDraft('projects', 'old-one')).not.toBeNull();
+      // The comment came once, with the entry, not again with its new version.
+      expect(await other.comments()).toHaveLength(1);
+      // The pages are not replaced: only the content types named.
+      expect(notes).toContain('the page "Home"');
+    } finally {
+      await other.close();
+    }
+  });
+
   test('into a site that has its own: added beside, translations into a language it lacks stay behind', async () => {
     const file = readContentFile(JSON.stringify(await exportContent(store)));
     const other = await Store.open(':memory:');

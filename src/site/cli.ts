@@ -73,7 +73,7 @@ Usage:
   ${NAME} forms <site.db> [port]
   ${NAME} run <site.db> [--port=4323] [--host=127.0.0.1]
   ${NAME} import <site.db> <export.xml> [--no-images] [--types=portfolio,team] [--categories=projects]
-  ${NAME} import <site.db> <content.uhlaka.json>
+  ${NAME} import <site.db> <content.uhlaka.json> [--replace=docs,posts]
   ${NAME} extension <site.db> list
   ${NAME} extension <site.db> install <file> [--yes]
   ${NAME} extension <site.db> on|off|remove <name>
@@ -294,8 +294,8 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
           await store.publishTheme();
         }
         if (content.media.length) console.log(`Storing ${content.media.length} files...`);
-        const report = await runContentImport(store, content, { fresh });
-        console.log(`Imported ${report.pages} pages, ${report.posts} posts${report.entries ? ` and ${report.entries} entries of other types` : ''} into ${shown} (${report.drafts} of them as drafts), with ${report.images} files.${report.menu ? ' The menu came over too.' : ''}`);
+        const report = await runContentImport(store, content, { fresh, replace: listed('--replace') });
+        console.log(`Imported ${report.pages} pages, ${report.posts} posts${report.entries ? ` and ${report.entries} entries of other types` : ''} into ${shown} (${report.drafts} of them as drafts), with ${report.images} files.${report.updated ? ` ${report.updated === 1 ? 'One entry already there' : `${report.updated} entries already there`} took the file's version.` : ''}${report.menu ? ' The menu came over too.' : ''}`);
         if (report.notes.length) console.log(`\nWhat to know:\n${report.notes.map((n) => `  - ${n}`).join('\n')}`);
         console.log(`\nNext: ${NAME} edit ${shown}`);
         return;
