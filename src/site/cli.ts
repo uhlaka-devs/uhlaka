@@ -4,10 +4,12 @@
  *
  *   uhlaka                                the site here (site.db, made if new) in the editor; with
  *                                         --public=URL or UHLAKA_PUBLIC, served with accounts
- *   uhlaka init <site.db> [--if-new]      a new site with sample pages
+ *   uhlaka init <site.db> [--if-new] [--mode=served|files]
+ *                                         a new site with sample pages; dynamic unless --mode=files (ADR 0087)
  *   uhlaka edit <site.db> [port]          open the visual editor in a browser
  *   uhlaka theme <site.db> <theme.json>   set and publish the site's theme
  *   uhlaka export <site.db> <folder>      write the published site as static files
+ *   uhlaka upload <site.db>               send what changed to the static host set in Settings (ADR 0086)
  *   uhlaka import <site.db> <export.xml>  bring in a WordPress site (add --no-images to skip copying images)
  *   uhlaka forms <site.db> [port]         receive what visitors send through the site's forms (ADR 0019)
  *   uhlaka run <site.db> [--port=4323] [--host=127.0.0.1]
@@ -37,6 +39,7 @@ import { planImport } from '../import/wxr.ts';
 import { exportedFiles, exportSite } from './export.ts';
 import { isContentFile, readContentFile, runContentImport } from '../import/uhlaka.ts';
 import { exportContent } from './transfer.ts';
+import { DEFAULT_UPLOAD_SETTINGS, hostName, uploads } from './upload.ts';
 import { zipFiles } from './zip.ts';
 import { startForms } from './forms.ts';
 import { startRuntime } from './runtime.ts';
@@ -58,7 +61,7 @@ Usage:
   ${NAME}                      the site in this folder (site.db, made if new) in the editor
   ${NAME} --public=https://cms.example.com [--port=4321] [--host=127.0.0.1]
                               the same, served for others, with accounts
-  ${NAME} init <site.db> [--if-new]
+  ${NAME} init <site.db> [--if-new] [--mode=served|files]
   ${NAME} edit <site.db> [port]
   ${NAME} serve <site.db> --public=https://cms.example.com [--port=4321] [--host=127.0.0.1]
   ${NAME} setup-link <site.db> --public=https://cms.example.com
@@ -66,6 +69,7 @@ Usage:
   ${NAME} theme <site.db> <theme.json>
   ${NAME} export <site.db> <folder | site.zip>
   ${NAME} export <site.db> <content.uhlaka.json> [--parts=pages,sections,forms,design,type:posts,shop,visitors,orders]
+  ${NAME} upload <site.db>
   ${NAME} forms <site.db> [port]
   ${NAME} run <site.db> [--port=4323] [--host=127.0.0.1]
   ${NAME} import <site.db> <export.xml> [--no-images] [--types=portfolio,team] [--categories=projects]
@@ -82,9 +86,13 @@ Usage:
 UHLAKA_SITE and UHLAKA_PUBLIC stand for the site and the public address when they are not given.
 Backups are kept in UHLAKA_BACKUPS, or in "backups" beside the site's file.`;
 
-/** Fills a new site with the sample pages and posts. False when it already holds one: then nothing is written. */
-async function fill(store: Store): Promise<boolean> {
+/**
+ * Fills a new site with the sample pages and posts. False when it already holds one: then nothing is written.
+ * Its kind (ADR 0087 d5): static when made on one's own computer, dynamic when served; a script may say which.
+ */
+async function fill(store: Store, mode: 'served' | 'files' = 'served'): Promise<boolean> {
   if (!(await store.isEmpty())) return false;
+  await store.setUploadSettings({ ...DEFAULT_UPLOAD_SETTINGS, reach: mode });
   await store.setSite(DEMO_SITE);
   await store.setTheme(DEFAULT_THEME);
   await store.publishTheme();
@@ -138,10 +146,11 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
   // Without a command: the site here, made if new, edited on this computer or served for others.
   if (!words.length) {
     const site = process.env.UHLAKA_SITE || 'site.db';
-    const store = await Store.open(site);
-    if (await fill(store)) console.log(`Created ${shownAddress(site)} with ${DEMO_PAGES.length} sample pages; change them, or remove them, in the editor.`);
-    await store.close();
     const served = option('public') || process.env.UHLAKA_PUBLIC;
+    const store = await Store.open(site);
+    // On one's own computer a new site is static; served for others, dynamic (ADR 0087 d5).
+    if (await fill(store, served ? 'served' : 'files')) console.log(`Created ${shownAddress(site)} with ${DEMO_PAGES.length} sample pages; change them, or remove them, in the editor.`);
+    await store.close();
     return main(served ? ['serve', site, `--public=${served}`, ...flags.filter((f) => !f.startsWith('--public='))] : ['edit', site, ...(option('port') ? [option('port')] : [])]);
   }
   const [command, dbPath, extra] = words;
@@ -160,9 +169,12 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
   if (command === 'init' && dbPath) {
     // --if-new: an installer runs it every time, and a site that is there is left as it is.
     const ifNew = flags.includes('--if-new');
+    // --mode: the kind of site (ADR 0087 d5); dynamic by default, as the installer's server and Docker make it.
+    const mode = option('mode') || 'served';
+    if (mode !== 'served' && mode !== 'files') throw new Error('--mode is served or files');
     if (databaseKind(dbPath) === 'sqlite' && !missing() && !ifNew) throw new Error(`${shown} already exists`);
     const store = await Store.open(dbPath);
-    const made = await fill(store);
+    const made = await fill(store, mode);
     await store.close();
     if (made) console.log(`Created ${shown} with ${DEMO_PAGES.length} pages and ${DEMO_POSTS.length} blog posts.`);
     else if (ifNew) console.log(`${shown} already holds a site; it was left as it is.`);
@@ -226,6 +238,23 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
         const count = await backups(store, { dir, log: (line) => console.log(line) }).restore(name);
         console.log(`Put back ${count} rows into ${shown}.`);
       }
+    } finally {
+      await store.close();
+    }
+    return;
+  }
+  if (command === 'upload' && dbPath) {
+    // Deploy as static site (ADR 0086 d1): what changed since the last upload, sent to the host set in Settings.
+    if (missing()) throw new Error(`${shown} does not exist`);
+    const store = await Store.open(dbPath);
+    try {
+      const sender = uploads(store, { log: () => {} });
+      const set = await sender.settings();
+      if (!set.host) throw new Error('no static host is set: choose one in Settings → Deploy as static site');
+      console.log(`Uploading ${shown} to ${hostName(set.host)}…`);
+      const done = await sender.upload('');
+      if (!done.ok) throw new Error(`the site was not uploaded: ${done.error}`);
+      console.log(`Uploaded: ${done.files} files, ${done.changed} changed, ${done.removed} removed. The site is at ${done.address}.`);
     } finally {
       await store.close();
     }

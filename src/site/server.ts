@@ -47,6 +47,7 @@ import { STATS, type Store, type User, writesAll } from './store.ts';
 import { reportsOf, rowWrites } from '../view/index.ts';
 import { newer } from './update.ts';
 import { exportedFiles, fullCheck, publishedSite } from './export.ts';
+import { type Fetch, uploads } from './upload.ts';
 import { indexNow } from './indexnow.ts';
 import { seoRows, setSeo } from './seo-table.ts';
 import { cleanSearchConsole, type SearchReport, searchReport } from './search-console.ts';
@@ -238,6 +239,10 @@ export async function startEditor(
     backups?: string;
     /** Where a copy of each backup is sent; S3 unless a test gives its own. */
     backupRemote?: (s3: S3Settings) => Remote;
+    /** How the static host is reached (ADR 0086); the network unless a test gives its own. */
+    uploadFetch?: Fetch;
+    /** How long an upload by itself waits after a publish (ADR 0086 d4). */
+    uploadDelayMs?: number;
     /** How Google is asked for the Search Console report; the tests give their own. */
     searchConsoleFetch?: (url: string, init: RequestInit) => Promise<Response>;
     /** How IndexNow is told; the tests give their own. */
@@ -357,6 +362,8 @@ export async function startEditor(
       type,
     ).post;
   const extensions = extensionHost(store, { spawn: options.spawnExtension, log: options.log });
+  // Deploy as static site (ADR 0086): the site sent to its host, by the button or after each publish.
+  const uploaded = uploads(store, { fetch: options.uploadFetch, delayMs: options.uploadDelayMs, claim: (key, ms) => shared.claim(key, ms), log: options.log });
   const backed = options.backups ? backups(store, { dir: options.backups, remote: options.backupRemote, claim: (key, ms) => shared.claim(key, ms), log: options.log }) : null;
   // The site itself, at the same address as its admin, as WordPress serves both (ADR 0044).
   const shop = shopGate(store);
@@ -917,6 +924,7 @@ export async function startEditor(
     if (url.pathname.startsWith('/api/import')) return importApi(request, url);
     if (url.pathname.startsWith('/api/export/') && request.method === 'GET') return exportApi(url);
     if (url.pathname === '/api/stats' || url.pathname === '/api/stats/install') return statsApi(request, url, me);
+    if (url.pathname === '/api/upload' || url.pathname.startsWith('/api/upload/')) return uploaded.api(request, url, me);
     if (url.pathname === '/api/backups' || url.pathname.startsWith('/api/backups/')) return backed ? backed.api(request, url) : json({ error: 'backups are not kept here' }, 404);
     if (url.pathname === '/api/messages') {
       const email = url.searchParams.get('email') ?? '';
@@ -1448,6 +1456,7 @@ export async function startEditor(
   // So are the extensions' jobs, and what happens here is told to the extensions that listen (ADR 0041).
   // A backup that is due is made beside them, without holding up a publication (ADR 0051 d2).
   const jobs = async (now: Date): Promise<void> => {
+    void uploaded.tick().catch((error: unknown) => (options.log ?? console.log)(`The site was not uploaded: ${error instanceof Error ? error.message : String(error)}`));
     if (backed) void backed.tick(now).catch((error: unknown) => (options.log ?? console.log)(`The backup could not be made: ${error instanceof Error ? error.message : String(error)}`));
     await extensions.jobs(now);
     // What visitor accounts and the shop wait for: mail to send, accounts never confirmed, carts forgotten (ADR 0064, ADR 0065).
@@ -1457,6 +1466,7 @@ export async function startEditor(
   // Search engines told of what is published, when the owner asks for it (ADR 0063 d2).
   const told = indexNow(store, { files: () => publishedSite(store, true), claim: (key, ms) => shared.claim(key, ms), fetch: options.indexNowFetch, log: options.log });
   const unlisten = extensions.listen();
+  const unlistenUpload = uploaded.listen();
   return {
     url: people ? `${publicAddress}/admin/` : `http://127.0.0.1:${port}/admin/#token=${token}`,
     setupUrl: people ? await people.setupLink() : '',
@@ -1467,6 +1477,7 @@ export async function startEditor(
       clock.stop();
       told.stop();
       unlisten();
+      unlistenUpload();
       site.stop();
       extensions.close();
       shared.close();

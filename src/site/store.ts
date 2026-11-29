@@ -482,6 +482,7 @@ export class Store {
   private readonly dialect: Dialect;
 
   private readonly listeners = new Set<(event: SiteEvent) => void>();
+  private readonly touched = new Set<() => void>();
 
   private constructor(private readonly sql: SQL, kind: DatabaseKind) {
     this.kind = kind;
@@ -2634,6 +2635,45 @@ export class Store {
   /** Says that what visitors see has changed. */
   async touch(): Promise<void> {
     await this.setMeta('published:version', crypto.randomUUID());
+    for (const listener of this.touched) {
+      try {
+        listener();
+      } catch {
+        // What visitors see has changed; a listener that throws is its own to answer for.
+      }
+    }
+  }
+
+  /** Hears, in this process, each change to what visitors see: the upload to a static host waits on it (ADR 0086 d4). */
+  onTouch(listener: () => void): () => void {
+    this.touched.add(listener);
+    return () => this.touched.delete(listener);
+  }
+
+  /** How the site goes to a static host (ADR 0086 d2, d3), with its key; never in a backup. */
+  async uploadSettings(): Promise<unknown> {
+    return this.getMeta(UPLOAD_SETTINGS);
+  }
+
+  async setUploadSettings(value: unknown): Promise<void> {
+    await this.setMeta(UPLOAD_SETTINGS, value);
+  }
+
+  /** What was last sent to the host, address by address (ADR 0086 d5), and the last twenty uploads (d4). */
+  async uploadSent(): Promise<unknown> {
+    return this.getMeta(UPLOAD_SENT);
+  }
+
+  async setUploadSent(value: unknown): Promise<void> {
+    await this.setMeta(UPLOAD_SENT, value);
+  }
+
+  async uploadHistory(): Promise<unknown> {
+    return this.getMeta(UPLOAD_HISTORY);
+  }
+
+  async setUploadHistory(value: unknown): Promise<void> {
+    await this.setMeta(UPLOAD_HISTORY, value);
   }
 
   /** Valkey's address set in Settings → Performance (ADR 0044 d4); UHLAKA_VALKEY_URL, when set, comes first. */
@@ -2922,8 +2962,12 @@ export const NOT_FOUND_KEPT = 500;
 /** Where the backup settings and the last backup are kept; neither is in a backup (ADR 0051 d1). */
 const BACKUP_SETTINGS = 'backups';
 const BACKUP_LAST = 'backups:last';
+/** Where the static host is set, what was sent to it, and how the uploads went (ADR 0086); the key is never in a backup (d3). */
+const UPLOAD_SETTINGS = 'upload';
+const UPLOAD_SENT = 'upload:sent';
+const UPLOAD_HISTORY = 'upload:history';
 /** Meta that belongs to the server the site runs on, not to the site. */
-const NOT_BACKED_UP_META = [BACKUP_SETTINGS, BACKUP_LAST, 'valkey'];
+const NOT_BACKED_UP_META = [BACKUP_SETTINGS, BACKUP_LAST, 'valkey', UPLOAD_SETTINGS, UPLOAD_SENT, UPLOAD_HISTORY];
 /** The statistics extension (ADR 0062 d8), whose rows the totals kept before it are moved into. */
 export const STATS = 'stats';
 /** Every table a backup holds, in the order it is written and read back. Sessions and one-time links are not in it. */
