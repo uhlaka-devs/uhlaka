@@ -63,6 +63,18 @@ export function meaningsFor(schema: EntrySchema | undefined, kind: TypeFieldKind
 /** The field of a type that means this, if one does. */
 export const fieldMeaning = (type: ContentType, meaning: FieldMeaning): TypeField | undefined => type.fields.find((f) => f.means === meaning);
 
+/** A list of entries (ADR 0085 d7, a type's template since ADR 0088): one under another (as before), the picture beside, a grid, a grid of boxes. */
+export const LIST_LOOKS = ['stack', 'side', 'grid', 'cards'] as const;
+export type ListLook = (typeof LIST_LOOKS)[number];
+/** What a card may leave out; absent: it shows all of them. */
+export const CARD_PARTS = ['picture', 'meta', 'excerpt'] as const;
+export type CardPart = (typeof CARD_PARTS)[number];
+/** The excerpt's length: as before, or two lines. */
+export const EXCERPT_LENGTHS = ['long', 'short'] as const;
+/** Where an entry's picture sits: under its title (as before), above it, behind it, or not at all. */
+export const ENTRY_COVERS = ['below', 'above', 'behind', 'none'] as const;
+export type EntryCover = (typeof ENTRY_COVERS)[number];
+
 export interface ContentType {
   /** Stable name entries are stored under. */
   id: string;
@@ -87,8 +99,30 @@ export interface ContentType {
   schema?: EntrySchema;
   /** Its entries are products the shop sells (ADR 0065 d1): said to search engines as products, priced by the shop. */
   sells?: true;
-  /** What an entry shows besides its words (ADR 0085 d7); absent: the author's box only, as before. */
+  /** How its list looks (its template, ADR 0088); absent: one under another, every part of a card shown. */
+  list?: ListTemplate;
+  /** What an entry shows besides its words and where its picture sits (ADR 0085 d7, ADR 0088); absent: the author's box only, the picture under the title. */
   entry?: EntryExtras;
+}
+
+/** A list of a type's entries (ADR 0088): its look, what a card leaves out, the excerpt's length, a "Read more". */
+export interface ListTemplate {
+  look?: Exclude<ListLook, 'stack'>;
+  hide?: CardPart[];
+  excerpt?: 'short';
+  more?: true;
+}
+
+/** A type's list, cleaned: only what differs from one under another with every part shown is kept. */
+export function cleanListTemplate(raw: unknown): { list?: ListTemplate } {
+  if (!isObject(raw)) return {};
+  const list: ListTemplate = {};
+  if (typeof raw.look === 'string' && raw.look !== LIST_LOOKS[0] && (LIST_LOOKS as readonly string[]).includes(raw.look)) list.look = raw.look as ListTemplate['look'];
+  const hide = Array.isArray(raw.hide) ? CARD_PARTS.filter((p) => (raw.hide as unknown[]).includes(p)) : [];
+  if (hide.length) list.hide = hide;
+  if (raw.excerpt === 'short') list.excerpt = 'short';
+  if (raw.more === true) list.more = true;
+  return Object.keys(list).length ? { list } : {};
 }
 
 /** The extras of an entry of a type, each on only when set (the author's box: off only when set). */
@@ -98,6 +132,8 @@ export interface EntryExtras {
   nextPrev?: true;
   share?: true;
   contents?: true;
+  /** Where its picture sits (ADR 0088); absent: under the title. */
+  cover?: Exclude<EntryCover, 'below'>;
   /** A section drawn after each entry's blocks (ADR 0085 d8): a sign-up, "Call us". Absent: none. */
   section?: string;
 }
@@ -109,6 +145,7 @@ export function cleanEntryExtras(raw: unknown): { entry?: EntryExtras } {
   const entry: EntryExtras = {};
   for (const key of ['readingTime', 'nextPrev', 'share', 'contents'] as const) if (raw[key] === true) entry[key] = true;
   if (raw.author === false) entry.author = false;
+  if (typeof raw.cover === 'string' && raw.cover !== ENTRY_COVERS[0] && (ENTRY_COVERS as readonly string[]).includes(raw.cover)) entry.cover = raw.cover as EntryExtras['cover'];
   if (slugify(raw.section)) entry.section = slugify(raw.section);
   return Object.keys(entry).length ? { entry } : {};
 }
@@ -233,6 +270,7 @@ export function normalizeTypes(input: unknown): ContentType[] {
       fields: cleanFields(raw.fields),
       ...(slugify(raw.layout) ? { layout: slugify(raw.layout) } : {}),
       ...(raw.comments === true ? { comments: true as const } : {}),
+      ...cleanListTemplate(raw.list),
       ...cleanEntryExtras(raw.entry),
       ...(isObject(raw.translations) && Object.keys(raw.translations).length ? { translations: normalizeTypeTranslations(raw.translations) } : {}),
       // A type that sells is one of products (ADR 0065 d1).

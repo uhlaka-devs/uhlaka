@@ -2,17 +2,17 @@
 /**
  * Design (ADR 0082): the one place for how the site looks and what it says
  * around every page. Five parts: the style of the
- * whole site, the header with its menu, text and buttons, the blog and the
- * pages of their own (ADR 0085 d7), and the footer. A click on the header
- * or the footer in the canvas opens its part.
+ * whole site, the header with its menu, text and buttons, the footer, and
+ * the templates of the content types the site has (ADR 0088). A click on
+ * the header or the footer in the canvas opens its part.
  */
 import type { MenuList, Site, Theme } from '../core/index.ts';
 import type { PageInfo, SectionInfo } from './api.ts';
-import BlogPanel from './BlogPanel.svelte';
 import FooterPanel from './FooterPanel.svelte';
 import HeaderPanel from './HeaderPanel.svelte';
 import PagePanel from './PagePanel.svelte';
 import { t } from './messages.ts';
+import TemplatesPanel from './TemplatesPanel.svelte';
 import TextPanel from './TextPanel.svelte';
 import ThemeBuilder from './ThemeBuilder.svelte';
 import { DESIGN_PARTS, type DesignPart } from './themeEdit.ts';
@@ -28,6 +28,10 @@ let {
   sections = [],
   shop = false,
   handPicked = 0,
+  templateType = $bindable(''),
+  custom = {},
+  onpage,
+  ontype,
   onpart,
   onsite,
   ontheme,
@@ -47,6 +51,14 @@ let {
   /** Whether the shop is on: the header may then show the cart. */
   shop?: boolean;
   handPicked?: number;
+  /** The content type whose template is open (ADR 0088). */
+  templateType?: string;
+  /** Which types have a page of their own (ADR 0015). */
+  custom?: Record<string, { custom: boolean }>;
+  /** Opens a type's own page in the builder. */
+  onpage: (id: string) => void;
+  /** Another type's template was chosen: the canvas shows one of its entries. */
+  ontype?: (id: string) => void;
   onpart: (part: DesignPart) => void;
   onsite: (site: Site) => void;
   ontheme: (theme: Theme) => void;
@@ -77,8 +89,8 @@ let {
     <TextPanel {theme} {ontheme} />
   {:else if part === 'header'}
     <HeaderPanel {site} {theme} {pages} {lists} {sections} {shop} {onsite} {ontheme} />
-  {:else if part === 'blog'}
-    <BlogPanel {site} {theme} {sections} {shop} {onsite} {ontheme} />
+  {:else if part === 'templates'}
+    <TemplatesPanel {site} {theme} {sections} {shop} {custom} {onsite} {ontheme} {onpage} {ontype} bind:type={templateType} />
   {:else}
     <FooterPanel {site} {theme} {sections} {onsite} {ontheme} />
   {/if}

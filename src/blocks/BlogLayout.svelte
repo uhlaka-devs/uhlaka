@@ -62,7 +62,7 @@ const shownNumbers = $derived.by(() => {
 
 <Shell {site} {menu} current={current ?? listPath(kind)} layout={kind.layout}>
   <Breadcrumbs {crumbs} language={site.language} />
-  <section class="b blog">
+  <section class="b blog" data-look={kind.list?.look} data-hide={kind.list?.hide?.join(' ') || undefined} data-excerpt={kind.list?.excerpt} data-more={kind.list?.more ? '' : undefined}>
     <div class="b-in">
       {#if person}
         <div class="author-head" data-author-page>

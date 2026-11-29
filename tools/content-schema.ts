@@ -287,6 +287,25 @@ export function contentSchema(): Schema {
           feed: { type: 'boolean' },
           comments: { const: true },
           sells: { type: 'boolean', description: 'Its entries are products, each with a `product` (ADR 0065 d1). Only while the shop is on.' },
+          layout: { type: 'string', pattern: SLUG, description: 'The layout its pages are drawn in (ADR 0035); left out: the standard one.' },
+          list: {
+            type: 'object',
+            description: 'Its template, the list (ADR 0088); left out: one under another, every part of a card shown.',
+            properties: { look: { enum: ['stack', 'side', 'grid', 'cards'] }, hide: { type: 'array', items: { enum: ['picture', 'meta', 'excerpt'] } }, excerpt: { enum: ['long', 'short'] }, more: { type: 'boolean' } },
+          },
+          entry: {
+            type: 'object',
+            description: 'Its template, the entry (ADR 0085 d7, ADR 0088); left out: the picture under the title, the author\'s box only.',
+            properties: {
+              cover: { enum: ['below', 'above', 'behind', 'none'] },
+              readingTime: { type: 'boolean' },
+              author: { type: 'boolean' },
+              nextPrev: { type: 'boolean' },
+              share: { type: 'boolean' },
+              contents: { type: 'boolean' },
+              section: { type: 'string', description: 'A section drawn after each entry.' },
+            },
+          },
           fields: {
             type: 'array',
             items: {

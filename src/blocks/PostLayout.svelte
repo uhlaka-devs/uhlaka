@@ -78,7 +78,7 @@ setEntry({ post, type: type ?? postsType(), language: site.language, editing: ed
 
 <Shell {site} {menu} current={listPath(kind)} {editing} {lists} layout={kind.layout}>
   <Breadcrumbs {crumbs} language={site.language} />
-  <article class="post">
+  <article class="post" data-cover={kind.entry?.cover}>
     {#if template}
       {#if editing && !designing}
         <Frozen>{#each template as block (block.id)}<BlockView {block} />{/each}</Frozen>

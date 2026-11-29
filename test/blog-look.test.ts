@@ -15,40 +15,33 @@ const css = (layout: Record<string, unknown>): string => themeCss(withLayout(lay
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-blog-look-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
 
-describe('a list of entries and an entry in the style', () => {
-  test('the names are read, the first of each list kept as an absence, anything else refused', () => {
-    const { theme, issues } = withLayout({ list: { look: 'cards', hide: ['meta', 'picture'], excerpt: 'short', more: true }, entry: { cover: 'behind' } });
-    expect(issues).toEqual([]);
-    expect(theme?.layout.list).toEqual({ look: 'cards', hide: ['picture', 'meta'], excerpt: 'short', more: true });
-    expect(theme?.layout.entry).toEqual({ cover: 'behind' });
-    expect(withLayout({ list: { look: 'stack', hide: [], excerpt: 'long', more: false }, entry: { cover: 'below' } }).theme?.layout).toMatchObject({ list: {}, entry: {} });
-    for (const [layout, path] of [
-      [{ list: { look: 'masonry' } }, 'layout.list.look'],
-      [{ list: { hide: ['title'] } }, 'layout.list.hide'],
-      [{ list: { hide: 'picture' } }, 'layout.list.hide'],
-      [{ list: { excerpt: 'medium' } }, 'layout.list.excerpt'],
-      [{ list: { more: 'yes' } }, 'layout.list.more'],
-      [{ list: { columns: 3 } }, 'layout.list.columns'],
-      [{ entry: { cover: 'left' } }, 'layout.entry.cover'],
-      [{ entry: { share: true } }, 'layout.entry.share'],
-    ] as const) {
-      expect(withLayout(layout).issues.map((i) => i.path)).toContain(path);
-    }
+describe("a type's template (ADR 0088)", () => {
+  test('a type keeps its list and its picture, the first of each list kept as an absence, anything else dropped', () => {
+    const [kind] = normalizeTypes([{ id: 'work', name: 'Work', list: { look: 'cards', hide: ['meta', 'picture', 'title'], excerpt: 'short', more: true }, entry: { cover: 'behind' } }]);
+    expect(kind?.list).toEqual({ look: 'cards', hide: ['picture', 'meta'], excerpt: 'short', more: true });
+    expect(kind?.entry).toEqual({ cover: 'behind' });
+    const [plainType] = normalizeTypes([{ id: 'work', name: 'Work', list: { look: 'stack', hide: [], excerpt: 'long', more: false }, entry: { cover: 'below' } }]);
+    expect(plainType).not.toContainKeys(['list', 'entry']);
+    const [odd] = normalizeTypes([{ id: 'work', name: 'Work', list: { look: 'masonry', hide: 'picture', more: 'yes' }, entry: { cover: 'left' } }]);
+    expect(odd).not.toContainKeys(['list', 'entry']);
   });
 
-  test('each name is written once as CSS, and a style without them writes none of it', () => {
-    const none = css({});
-    for (const absent of ['.post-picture img{', '.post-more{display:block', 'line-clamp', '.post-cover{order:-1', '.post-head:has(.post-cover)']) expect(none).not.toContain(absent);
-    expect(css({ list: { look: 'grid' } })).toContain('.posts{grid-template-columns:repeat(auto-fill,minmax(min(16rem,100%),1fr))}');
-    expect(css({ list: { look: 'side' } })).toContain('.post-card.has-picture>.post-picture{grid-column:1;grid-row:1/span 5}');
-    expect(css({ list: { look: 'cards' } })).toContain('background-color:var(--t-color-surface)');
-    expect(css({ list: { hide: ['picture', 'excerpt'] } })).toContain('.post-card>.post-picture,.post-card>.post-excerpt{display:none}');
-    const all = css({ list: { excerpt: 'short', more: true }, entry: { cover: 'above' } });
-    expect(all).toContain('line-clamp:2');
-    expect(all).toContain('.post-more{display:block}');
-    expect(all).toContain('.post-head .post-cover{order:-1');
-    expect(css({ entry: { cover: 'none' } })).toContain('.post-head .post-cover{display:none}');
-    expect(css({ entry: { cover: 'behind' } })).toContain('.post-head:has(.post-cover)::before');
+  test('a style no longer holds them: it is told they are not a part of it', () => {
+    for (const part of ['list', 'entry']) expect(withLayout({ [part]: {} }).issues.map((i) => i.path)).toContain(`layout.${part}`);
+    expect(css({})).not.toContain('.post-card{');
+  });
+
+  test('the list and the entry carry their type\'s choices, which the base stylesheet draws', async () => {
+    const site = normalizeSite({ name: 'S' });
+    const posts = [{ slug: 'one', title: 'One', date: '2026-11-01', blocks: [], categories: [], tags: [], cover: { src: '/media/a.jpg', alt: '' } }] as unknown as Post[];
+    const [kind] = normalizeTypes([{ id: 'work', name: 'Work', path: 'work', list: { look: 'grid', hide: ['meta', 'excerpt'], excerpt: 'short', more: true }, entry: { cover: 'above' } }]);
+    const html = renderBlogList(site, { heading: 'Work', path: '/work/', posts }, [], kind);
+    expect(html).toContain('class="b blog" data-look="grid" data-hide="meta excerpt" data-excerpt="short" data-more=""');
+    expect(renderBlogList(site, { heading: 'Blog', path: '/blog/', posts }, [])).toContain('<section class="b blog">');
+    const entry = renderPost(site, parseTheme(plain).theme as Theme, posts[0] as Post, [], kind);
+    expect(entry).toContain('<article class="post" data-cover="above">');
+    const base = await Bun.file(new URL('../src/blocks/base.css', import.meta.url)).text();
+    for (const rule of ['.blog:is([data-look=grid],[data-look=cards]) .posts{grid-template-columns', '.blog[data-look=side] .post-card.has-picture>.post-picture{grid-column:1', '.blog[data-look=cards] .post-card{', '.blog[data-hide~=picture] .post-card>.post-picture', '.blog[data-excerpt=short] .post-excerpt{', '.blog[data-more] .post-more{display:block}', '.post[data-cover=above] .post-head .post-cover{order:-1', '.post[data-cover=none] .post-head .post-cover{display:none}', '.post[data-cover=behind] .post-head:has(.post-cover)::before']) expect(base).toContain(rule);
   });
 
   test('a list is numbered, with the pages around this one and the first and the last', () => {
