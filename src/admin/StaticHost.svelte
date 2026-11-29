@@ -1,11 +1,9 @@
 <script lang="ts">
 /**
- * Deploy as static site (ADR 0086 d3, d4): the host of a site that is files,
- * set in three steps (where, the key, which site), one at a time; the upload
- * by itself after each publish; the last uploads. Its own screen in the
- * navigation, and, with `first`, the end of a new site's first screen (d2),
- * where it is saved with **Done** or left for later. The owner's only; the key
- * is shown back as `***`.
+ * Deploy as static site (ADR 0086 d3, d4): the host of a static site, set in
+ * three steps (where, the key, which site), one at a time; the upload by
+ * itself after each publish; the last uploads. Its own screen in the
+ * navigation of a static site. The owner's only; the key is shown back as `***`.
  */
 import { onMount } from 'svelte';
 import type { Site } from '../core/index.ts';
@@ -15,19 +13,14 @@ import { say, t } from './messages.ts';
 let {
   site,
   last = '',
-  first = false,
   onaddress,
   onchanged,
-  onlater,
 }: {
   site: Site;
   /** When the last upload ended: the history is read again after each. */
   last?: string;
-  /** On a new site's first screen: saved with Done, which opens the admin, or left for later. */
-  first?: boolean;
   onaddress?: (url: string) => void;
   onchanged?: () => void;
-  onlater?: () => void;
 } = $props();
 
 const NETLIFY_TOKENS = 'https://app.netlify.com/user/applications#personal-access-tokens';
@@ -73,8 +66,6 @@ async function attempt(what: string, work: () => Promise<void>): Promise<void> {
 onMount(() =>
   void attempt('load', async () => {
     show(await api.deploy());
-    // On the first screen the way is files: it is saved with the host.
-    if (first && settings) settings = { ...settings, reach: 'files' };
   }),
 );
 
@@ -107,7 +98,7 @@ function kind(next: 'netlify' | 'folder'): void {
 const save = () =>
   attempt('save', async () => {
     show(await api.setDeploy(settings as UploadSettings));
-    if (!first) note = t.deploy.saved;
+    note = t.deploy.saved;
     onchanged?.();
   });
 const test = () =>
@@ -211,11 +202,10 @@ const [netlifyBefore, netlifyAfter] = t.deploy.netlify1.split('{link}');
       {#if host && step < steps.length}
         <button type="button" onclick={() => (step += 1)} data-deploy-next>{t.deploy.next}</button>
       {/if}
-      <button type="button" class="primary" onclick={save} disabled={busy !== '' || (first && !host)} data-deploy-save>{first ? t.deploy.firstDone : t.deploy.save}</button>
-      {#if first}<button type="button" class="quiet" onclick={() => onlater?.()} disabled={busy !== ''} data-deploy-later>{t.deploy.firstLater}</button>{/if}
+      <button type="button" class="primary" onclick={save} disabled={busy !== ''} data-deploy-save>{t.deploy.save}</button>
     </div>
 
-    {#if shown && !first}
+    {#if shown}
       <h4>{t.deploy.history}</h4>
       {#if shown.history.length === 0}
         <p class="hint">{t.deploy.historyEmpty}</p>

@@ -85,7 +85,6 @@ import Messages from './Messages.svelte';
 import Orders from './Orders.svelte';
 import Coupons from './Coupons.svelte';
 import Backups from './Backups.svelte';
-import SiteMode from './SiteMode.svelte';
 import StaticHost from './StaticHost.svelte';
 import UploadBar from './UploadBar.svelte';
 import type { UploadRecord } from '../site/upload.ts';
@@ -913,11 +912,13 @@ onMount(() => {
     try {
       site = await api.state();
       await open('');
-      void followUpload();
+      await followUpload();
       // An author and a contributor start at their own entries: the pages are not theirs (ADR 0055 d1).
       signedIn.staff = staff;
       if (!staff) view = `list:${types.find((ty) => ty.id === POSTS_TYPE)?.id ?? types[0]?.id ?? ''}`;
       await follow();
+      // A static site with no host yet opens where the host is set (ADR 0087 d2).
+      if (owner && view === 'pages' && upload?.reach === 'files' && !upload.host) view = 'deploy';
       routed = true;
     } catch (error) {
       fail(error);
@@ -934,9 +935,6 @@ onMount(() => {
 
 {#if !site || !page}
   <p class="notice">{failure || '…'}</p>
-{:else if owner && upload && !upload.chosen}
-  <!-- A new site's first screen: how visitors reach it, asked once (ADR 0086 d2). -->
-  <div class="editor"><SiteMode site={site.site} ondone={() => void followUpload()} /></div>
 {:else}
   <div class="editor admin" class:building={view === 'edit'}>
     <!-- Like a page builder elsewhere, the builder takes the whole window: the page needs the width. -->

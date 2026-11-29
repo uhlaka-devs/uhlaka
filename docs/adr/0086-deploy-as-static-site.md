@@ -3,7 +3,8 @@
 - **Status:** Accepted (David, 2026-11-28: "publica pe gazda era ceea ce voiam sa iti propun si eu … plus ca ar trebui si toate celelalte 3"; the names of d1: "deploy as static site to host? ce zici?", then, on the button carrying the host's name: "da, dar banuiesc ca nu ramane numele netlify. ca poate vrea pe cloudflare. sau github pages, sau altceva gazuit propriu"; on the record as written, with d6 as a choice that is never the default and the upload after each publish on by default: "perfect", then "merg pe recomandarile tale"; d9, the files in a storage of their own, proposed after his question on Cloudflare: "da, te rog"; d2 changed and d10 added on 2026-11-29, before step 1 was merged: the choice made once, when the site is made, and an import from an existing installation, "da")
 - **Date:** 2026-11-28
 - **Builds on:** ADR 0044 d3 (the static export, an option that says what it loses), ADR 0057 d4 (the site as files in a ZIP), ADR 0029 (the check before publishing), ADR 0019 (the form service), ADR 0051 (backups), ADR 0039 (publish later), ADR 0082 (Settings, the navigation)
-- **Changes:** ADR 0048 d4 (the first page is followed by d2's screen); ADR 0019's "no outside form service" becomes the default rather than the only choice (d6)
+- **Changed by:** ADR 0087 (d2: the kind of site set by the way it is made)
+- **Changes:** ADR 0019's "no outside form service" becomes the default rather than the only choice (d6)
 
 A person who wants a simple site on a static host does all of it by hand
 today: build it in an admin on their own computer, download a ZIP from
@@ -50,59 +51,46 @@ Other names weighed: *Put online* (says the result, not that files are sent),
 host*, and *Deploy* alone on the button (the hosts' own word, but a
 developer's, and translated badly). The command line: `uhlaka upload <site>`.
 
-### d2. How visitors reach the site is chosen once, when the site is made
+### d2. A site is dynamic or static from the way it was made
 
-*Changed by David, 2026-11-29, before step 1 was merged: "cred ca separarea
-ar trebui de la instalare … un site deja creat are logica sa fie mutat?", and,
-on the import below, "da". It was first a question at the top of Settings,
-which could be changed at any time.*
+*Changed twice with David before step 1 was merged. On 2026-11-29 the choice
+moved from Settings to a first screen in the browser ("cred ca separarea ar
+trebui de la instalare … un site deja creat are logica sa fie mutat?"), and
+was named **Dynamic site** / **Static site** ("Served by Uhlaka" and "Files on
+a host" misled, since Uhlaka is behind both). The same day that screen went
+too: the kind is chosen where Uhlaka is downloaded, ADR 0087.*
 
-A new site asks, on a screen of its own, before anything else in the admin,
-**What kind of site is it?** (*Ce fel de site este?*):
+The two kinds, in the words ADR 0087's download page uses:
 
 - **Dynamic site** (*Site dinamic*), the default: "A complete site, on a
-  server. Forms, shop, accounts, bookings." (*Site complet, pe server.
-  Formulare, magazin, conturi, rezervări.*) Uhlaka keeps running at the site's
+  server. Forms, shop, accounts, bookings." Uhlaka keeps running at the site's
   address, as today (ADR 0044).
 - **Static site** (*Site static*): "You build it on your computer and upload
-  it to any host. Just pages, fast and cheap." (*Îl construiești pe
-  calculatorul tău și îl încarci pe orice gazdă. Doar pagini, rapid și
-  ieftin.*) Uhlaka makes the pages and uploads them to Netlify, Cloudflare
-  Pages, GitHub Pages, an FTP account or a folder; what needs a server does not
-  work there (the list of the export screen, said under the choice).
+  it to any host. Just pages, fast and cheap." Uhlaka makes the pages and
+  uploads them; what needs a server does not work there.
 
-*The names, David, 2026-11-29: "Served by Uhlaka" and "Files on a host" misled,
-since Uhlaka is behind both ("de fapt ambele sunt servite de uhlaka dar prin
-mecanisme diferite"); "Dynamic site" and "Static site", with the lines above,
-and dynamic by default: "da".* The default does not depend on where Uhlaka is
-installed.
-
-The screen comes after the first page of ADR 0048 d4 on a server (the
-owner's account, the site's name and language), and on the first opening of
-the admin on one's own computer, where there is no first page. With static
-chosen, the host's steps (d3) follow on the same screen, with **Choose the
-host later**; until a host is set, the top bar says so and leads to it.
+Nothing in the admin asks it. The way a site is made sets it (ADR 0087 d5): the
+desktop app and `uhlaka` on one's computer make a static site; the installer on
+a server or in Docker, and a platform, make a dynamic one;
+`uhlaka init <site> --mode=served|files` says it for a script. A site made
+before this record is dynamic. A static site's admin opens at the host's steps
+(d3) while no host is set, and its top bar says so.
 
 Afterwards the admin shows only what belongs to the choice: on a dynamic site
 nothing of hosts or uploads appears anywhere; on a static site, the
 navigation gains **Deploy as static site**, its own screen with the host's
 steps, the upload by itself and the history (d3, d4). **Settings does not
-carry the choice**, and there is no switch: a site moves to the other way by
-the import of d10, into a new installation made the other way.
-
-`uhlaka init <site> --mode=served|files` answers the question for a script
-(ADR 0048 d5). The site made by the installer, or by `uhlaka` in an empty
-folder, asks it; a site that is already there, made before this record, is
-served, as it was, and is not asked.
+carry the kind**, and there is no switch: a site moves to the other kind by
+the import of d10, into a new installation of the other kind.
 
 Weighed: the choice in Settings, changed at any time (the first version of
-step 1). It mixed the two ways on one screen, and a site that changes
-its way is rarer than one that is made once and kept: the owner's reading was
-that the two are separate from the start.
+step 1), which mixed the two kinds on one screen; and a first screen in the
+browser, which asked after the way of installing had already decided it
+(ADR 0087).
 
 ### d3. The host, set once, in three steps
 
-**Deploy as static site** (on the first screen of d2, then on its own screen in the navigation) asks, one step at a time:
+**Deploy as static site** (its own screen in the navigation of a static site) asks, one step at a time:
 
 1. **Where**: Netlify, Cloudflare Pages, GitHub Pages, an FTP or SFTP
    account, or a folder on this computer (for a host Uhlaka does not know: a
@@ -299,7 +287,7 @@ static host does not do (d2's list).
 
 1. d1 to d5 for **a folder** and **Netlify** first, with the button and the
    status in the top bar: the whole way, end to end, on the simplest host and
-   the most common one; d2's first screen with it.
+   the most common one; d2's kind of site with it.
 2. Cloudflare Pages and GitHub Pages.
 3. FTP, FTPS and SFTP.
 4. d7 (the marks in the editor) and d8 (the copy elsewhere).

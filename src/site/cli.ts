@@ -5,7 +5,7 @@
  *   uhlaka                                the site here (site.db, made if new) in the editor; with
  *                                         --public=URL or UHLAKA_PUBLIC, served with accounts
  *   uhlaka init <site.db> [--if-new] [--mode=served|files]
- *                                         a new site with sample pages; with --if-new and no --mode, its first screen asks how it is reached
+ *                                         a new site with sample pages; dynamic unless --mode=files (ADR 0087)
  *   uhlaka edit <site.db> [port]          open the visual editor in a browser
  *   uhlaka theme <site.db> <theme.json>   set and publish the site's theme
  *   uhlaka export <site.db> <folder>      write the published site as static files
@@ -39,7 +39,7 @@ import { planImport } from '../import/wxr.ts';
 import { exportedFiles, exportSite } from './export.ts';
 import { isContentFile, readContentFile, runContentImport } from '../import/uhlaka.ts';
 import { exportContent } from './transfer.ts';
-import { ASK_UPLOAD_SETTINGS, DEFAULT_UPLOAD_SETTINGS, hostName, uploads } from './upload.ts';
+import { DEFAULT_UPLOAD_SETTINGS, hostName, uploads } from './upload.ts';
 import { zipFiles } from './zip.ts';
 import { startForms } from './forms.ts';
 import { startRuntime } from './runtime.ts';
@@ -88,11 +88,11 @@ Backups are kept in UHLAKA_BACKUPS, or in "backups" beside the site's file.`;
 
 /**
  * Fills a new site with the sample pages and posts. False when it already holds one: then nothing is written.
- * How visitors reach it (ADR 0086 d2) is asked on the admin's first screen, or answered here for a script.
+ * Its kind (ADR 0087 d5): static when made on one's own computer, dynamic when served; a script may say which.
  */
-async function fill(store: Store, mode: 'ask' | 'served' | 'files' = 'ask'): Promise<boolean> {
+async function fill(store: Store, mode: 'served' | 'files' = 'served'): Promise<boolean> {
   if (!(await store.isEmpty())) return false;
-  await store.setUploadSettings(mode === 'ask' ? ASK_UPLOAD_SETTINGS : { ...DEFAULT_UPLOAD_SETTINGS, reach: mode });
+  await store.setUploadSettings({ ...DEFAULT_UPLOAD_SETTINGS, reach: mode });
   await store.setSite(DEMO_SITE);
   await store.setTheme(DEFAULT_THEME);
   await store.publishTheme();
@@ -146,10 +146,11 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
   // Without a command: the site here, made if new, edited on this computer or served for others.
   if (!words.length) {
     const site = process.env.UHLAKA_SITE || 'site.db';
-    const store = await Store.open(site);
-    if (await fill(store)) console.log(`Created ${shownAddress(site)} with ${DEMO_PAGES.length} sample pages; change them, or remove them, in the editor.`);
-    await store.close();
     const served = option('public') || process.env.UHLAKA_PUBLIC;
+    const store = await Store.open(site);
+    // On one's own computer a new site is static; served for others, dynamic (ADR 0087 d5).
+    if (await fill(store, served ? 'served' : 'files')) console.log(`Created ${shownAddress(site)} with ${DEMO_PAGES.length} sample pages; change them, or remove them, in the editor.`);
+    await store.close();
     return main(served ? ['serve', site, `--public=${served}`, ...flags.filter((f) => !f.startsWith('--public='))] : ['edit', site, ...(option('port') ? [option('port')] : [])]);
   }
   const [command, dbPath, extra] = words;
@@ -168,9 +169,9 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
   if (command === 'init' && dbPath) {
     // --if-new: an installer runs it every time, and a site that is there is left as it is.
     const ifNew = flags.includes('--if-new');
-    // --mode: how visitors reach it, answered for a script; the installer's site asks it on its first screen (ADR 0086 d2).
-    const mode = option('mode') || (ifNew ? 'ask' : 'served');
-    if (mode !== 'ask' && mode !== 'served' && mode !== 'files') throw new Error('--mode is served or files');
+    // --mode: the kind of site (ADR 0087 d5); dynamic by default, as the installer's server and Docker make it.
+    const mode = option('mode') || 'served';
+    if (mode !== 'served' && mode !== 'files') throw new Error('--mode is served or files');
     if (databaseKind(dbPath) === 'sqlite' && !missing() && !ifNew) throw new Error(`${shown} already exists`);
     const store = await Store.open(dbPath);
     const made = await fill(store, mode);
