@@ -85,6 +85,8 @@ export interface Site {
   extensionBlocks?: Record<string, ExtensionBlockDef>;
   /** The picture of a link preview for every page that has none of its own (ADR 0050 d2). */
   shareImage?: ImageValue;
+  /** The site's icon, in the browser's tab and on a phone's home screen (ADR 0091). Absent: none. */
+  icon?: ImageValue;
   /** False: the breadcrumbs are said to search engines and not shown (ADR 0050 d4). Absent: shown. */
   breadcrumbs?: false;
   /** False: the home page always opens in the main language (ADR 0071 d4). Absent: a first visit opens it in the visitor's language. */
@@ -209,6 +211,7 @@ export function normalizeSite(input: unknown): Site {
     ...siteLanguages(raw),
     ...(Array.isArray(raw.layouts) ? { layouts: normalizeLayouts(raw.layouts) } : {}),
     ...(cleanImage(raw.shareImage) ? { shareImage: cleanImage(raw.shareImage) as ImageValue } : {}),
+    ...(cleanImage(raw.icon) ? { icon: cleanImage(raw.icon) as ImageValue } : {}),
     ...(raw.breadcrumbs === false ? { breadcrumbs: false as const } : {}),
     ...(raw.visitorLanguage === false ? { visitorLanguage: false as const } : {}),
     ...cleanVerify(raw.verify),

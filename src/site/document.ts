@@ -155,6 +155,13 @@ function structured(site: Site, data: Record<string, unknown>[] | undefined): st
   return `<script type="application/ld+json">${json}</script>`;
 }
 
+/** The type of an icon, from its file's ending, when a browser needs it said. */
+function iconType(src: string): string {
+  const ending = /\.([a-z0-9]+)(?:[?#]|$)/i.exec(src)?.[1]?.toLowerCase();
+  const type = ending === 'svg' ? 'image/svg+xml' : ending === 'png' ? 'image/png' : ending === 'ico' ? 'image/x-icon' : '';
+  return type ? ` type="${type}"` : '';
+}
+
 function documentHtml(site: Site, head: Head, body: string, css: string): string {
   const canonical = site.url ? `${site.url}${head.path}` : '';
   // A page without a picture of its own has the site's (ADR 0050 d2).
@@ -170,6 +177,9 @@ function documentHtml(site: Site, head: Head, body: string, css: string): string
     head.path === '/' && site.verify?.bing ? `<meta name="msvalidate.01" content="${esc(site.verify.bing)}">` : '',
     head.description ? `<meta name="description" content="${esc(head.description)}">` : '',
     canonical ? `<link rel="canonical" href="${esc(canonical)}">` : '',
+    // The site's icon, in the tab and on a phone's home screen (ADR 0091): one picture, said for both.
+    site.icon?.src ? `<link rel="icon" href="${esc(site.icon.src)}"${iconType(site.icon.src)}>` : '',
+    site.icon?.src ? `<link rel="apple-touch-icon" href="${esc(site.icon.src)}">` : '',
     `<meta property="og:title" content="${esc(head.shareTitle)}">`,
     head.description ? `<meta property="og:description" content="${esc(head.description)}">` : '',
     canonical ? `<meta property="og:url" content="${esc(canonical)}">` : '',
