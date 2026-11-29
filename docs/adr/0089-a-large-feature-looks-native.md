@@ -1,9 +1,9 @@
 # ADR 0089 — A large feature looks like it was always there: the rule for every large extension, with courses as the example
 
-- **Status:** Proposed (asked by David, 2026-11-29: "cum poate fi implementat ca atunci când uhlaka îl va utiliza să nu pară că este ceva adăugat peste, ci să pară că fiind nativ? asta este cea mai mare problemă din punctul meu de vedere legat de wordpress. magazinul, lms-ul, arată de parcă sunt adăugate peste el"). Not accepted until David confirms it.
+- **Status:** Accepted (David, 2026-11-29: "da", on the two questions put with the proposal: access to a lesson by "those enrolled in this course" (d7), and the order of d9, steps 1 to 3 first, then courses). Asked by David the same day: "cum poate fi implementat ca atunci când uhlaka îl va utiliza să nu pară că este ceva adăugat peste, ci să pară că fiind nativ? asta este cea mai mare problemă din punctul meu de vedere legat de wordpress. magazinul, lms-ul, arată de parcă sunt adăugate peste el"
 - **Date:** 2026-11-29
 - **Builds on:** ADR 0015 (a page for each content type), ADR 0026 (extensions), ADR 0031 (screens as data), ADR 0052 (links between entries), ADR 0062 (extensions 3), ADR 0064 (visitor accounts), ADR 0065 (the shop), ADR 0073 (add a block in groups), ADR 0076 (what stays in the program; d3 puts courses in an extension), ADR 0082 (Design and Settings), ADR 0084 (the admin's design system), ADR 0088 (templates)
-- **Changes, if accepted:** ADR 0031 (a screen names where it shows), ADR 0062 d6 (blocks are listed by what they do), ADR 0073 d1 (no group "from extensions"), ADR 0076 d5 (the order of courses and a forum)
+- **Changes:** ADR 0031 (a screen names where it shows), ADR 0062 d6 (blocks are listed by what they do), ADR 0073 d1 (no group "from extensions"), ADR 0076 d5 (the order of courses and a forum)
 - **Sketches:** [`docs/adr/0089/`](0089/)
 
 In WordPress a shop or a course plugin brings its own menu in the admin, its

@@ -90,4 +90,4 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0086 — Deploy as static site: the site uploaded to its host from the admin, only what changed](0086-deploy-as-static-site.md)
 - [ADR 0087 — The kind of site is chosen where Uhlaka is downloaded](0087-the-kind-of-site-chosen-at-download.md)
 - [ADR 0088 — Templates: how each content type looks, in Design](0088-templates.md)
-- [ADR 0089 — A large feature looks like it was always there: the rule for every large extension, with courses as the example](0089-a-large-feature-looks-native.md) (proposed)
+- [ADR 0089 — A large feature looks like it was always there: the rule for every large extension, with courses as the example](0089-a-large-feature-looks-native.md)
