@@ -85,6 +85,7 @@ import Messages from './Messages.svelte';
 import Orders from './Orders.svelte';
 import Coupons from './Coupons.svelte';
 import Backups from './Backups.svelte';
+import SiteMode from './SiteMode.svelte';
 import StaticHost from './StaticHost.svelte';
 import UploadBar from './UploadBar.svelte';
 import type { UploadRecord } from '../site/upload.ts';
@@ -134,7 +135,7 @@ const linkTargets = $derived.by((): LinkTarget[] => {
 });
 const fixed = $derived(translation !== null && !translation.split);
 /** Which section of the admin is showing: a list, or the builder with one page or post open. */
-let view = $state<'settings' | 'pages' | 'sections' | 'forms' | 'layouts' | 'media' | 'messages' | 'orders' | 'coupons' | 'backups' | 'stats' | 'seo' | 'comments' | 'people' | 'me' | 'review' | 'types' | 'import' | 'export' | 'extensions' | 'edit' | `list:${string}` | `ext:${string}`>('pages');
+let view = $state<'settings' | 'pages' | 'sections' | 'forms' | 'layouts' | 'media' | 'messages' | 'orders' | 'coupons' | 'backups' | 'stats' | 'seo' | 'comments' | 'people' | 'me' | 'review' | 'types' | 'import' | 'export' | 'deploy' | 'extensions' | 'edit' | `list:${string}` | `ext:${string}`>('pages');
 let selected = $state<string | null>(null);
 /** The form the Forms screen opens on, when a form block asked for it (ADR 0049). */
 let formAsked = $state('');
@@ -556,7 +557,7 @@ async function openDesign(part: DesignPart): Promise<void> {
  * the one before, and a screen opens in a new tab. The key stays where it is.
  */
 const AT = 'at';
-const SCREENS = new Set(['pages', 'sections', 'forms', 'layouts', 'media', 'messages', 'orders', 'coupons', 'backups', 'stats', 'comments', 'people', 'me', 'review', 'types', 'import', 'export', 'extensions']);
+const SCREENS = new Set(['pages', 'sections', 'forms', 'layouts', 'media', 'messages', 'orders', 'coupons', 'backups', 'stats', 'comments', 'people', 'me', 'review', 'types', 'import', 'export', 'deploy', 'extensions']);
 /** A list asked to start a new page or entry at once (`#at=new/page`), until it has. */
 let adding = $state('');
 /** Set while an address is being followed, so following it does not write a new one. */
@@ -933,6 +934,9 @@ onMount(() => {
 
 {#if !site || !page}
   <p class="notice">{failure || '…'}</p>
+{:else if owner && upload && !upload.chosen}
+  <!-- A new site's first screen: how visitors reach it, asked once (ADR 0086 d2). -->
+  <div class="editor"><SiteMode site={site.site} status={upload} ondone={() => void followUpload()} /></div>
 {:else}
   <div class="editor admin" class:building={view === 'edit'}>
     <!-- Like a page builder elsewhere, the builder takes the whole window: the page needs the width. -->
@@ -987,6 +991,8 @@ onMount(() => {
         <button type="button" aria-current={view === 'types' ? 'page' : undefined} onclick={() => (view = 'types')} data-nav="types"><Icon name="database" />{t.ctypes.heading}</button>
         <button type="button" aria-current={view === 'import' ? 'page' : undefined} onclick={() => (view = 'import')} data-nav="import"><Icon name="upload" />{t.nav.import}</button>
         <button type="button" aria-current={view === 'export' ? 'page' : undefined} onclick={() => (view = 'export')} data-nav="export"><Icon name="download" />{t.nav.export}</button>
+        <!-- Only on a site of files on a host (ADR 0086 d2): a served site sees nothing of hosts. -->
+        {#if owner && upload?.reach === 'files'}<button type="button" aria-current={view === 'deploy' ? 'page' : undefined} onclick={() => (view = 'deploy')} data-nav="deploy"><Icon name="cloud-upload" />{t.deploy.heading}</button>{/if}
         <button type="button" aria-current={view === 'extensions' || view.startsWith('ext:') ? 'page' : undefined} onclick={() => (view = 'extensions')} data-nav="extensions"><Icon name="puzzle" />{t.ext.heading}</button>
         <button type="button" aria-current={view === 'backups' ? 'page' : undefined} onclick={() => (view = 'backups')} data-nav="backups"><Icon name="archive" />{t.nav.backups}</button>
         <button type="button" aria-current={view === 'settings' ? 'page' : undefined} onclick={() => ((design = ''), (view = 'settings'))} data-nav="settings"><Icon name="settings" />{t.nav.settings}</button>
@@ -1005,7 +1011,7 @@ onMount(() => {
         <!-- The top bar on a site that is files on a host: where it stands, always in the same place (ADR 0086 d4). -->
         <header class="topbar" data-topbar>
           <strong class="brand">UH</strong><span class="where">{site.site.name}</span><span class="grow"></span>
-          <UploadBar status={upload} done={uploadDone} onupload={uploadNow} onclose={() => (uploadDone = null)} onsettings={() => ((design = ''), (view = 'settings'))} />
+          <UploadBar status={upload} done={uploadDone} onupload={uploadNow} onclose={() => (uploadDone = null)} onsettings={() => (view = 'deploy')} />
         </header>
       {/if}
       <div class="content">
@@ -1020,7 +1026,6 @@ onMount(() => {
           <section class="screen settings" data-screen="settings">
             <h1>{t.site.heading}</h1>
             <p class="hint" data-panel-intro="site">{t.site.intro}</p>
-            {#if owner}<StaticHost site={site.site} last={upload?.last?.at ?? ''} onaddress={(url) => site && editSite({ ...site.site, url })} onchanged={followUpload} />{/if}
             <SitePanel site={site.site} languages={site.languages} onchange={editSite} onadminlanguage={setAdminLanguage} shop={site.shop} onshop={reload} />
           </section>
         {:else if view === 'layouts'}
@@ -1044,6 +1049,12 @@ onMount(() => {
           <Orders />
         {:else if view === 'coupons'}
           <Coupons currency={site.site.business?.currency || 'RON'} />
+        {:else if view === 'deploy' && owner && upload?.reach === 'files'}
+          <section class="screen" data-screen="deploy">
+            <h1>{t.deploy.heading}</h1>
+            <p class="hint">{t.deploy.intro}</p>
+            <StaticHost site={site.site} last={upload?.last?.at ?? ''} onaddress={(url) => site && editSite({ ...site.site, url })} onchanged={followUpload} />
+          </section>
         {:else if view === 'backups'}
           <Backups />
         {:else if view === 'stats'}
@@ -1106,7 +1117,7 @@ onMount(() => {
       {#if site.themeChanged}<button type="button" onclick={publishTheme} title={t.theme.changed} data-publish-theme>{t.theme.publish}</button>{/if}
       {/if}
       {#if publicPath && info?.published}<a class="out" href={publicPath} target="_blank" rel="noopener" title={t.bar.viewPageHint} data-view-page>{t.bar.viewPage} ↗</a>{/if}
-      {#if upload?.reach === 'files'}<UploadBar status={upload} done={uploadDone} compact onupload={uploadNow} onclose={() => (uploadDone = null)} onsettings={() => ((design = ''), (view = 'settings'))} />{/if}
+      {#if upload?.reach === 'files'}<UploadBar status={upload} done={uploadDone} compact onupload={uploadNow} onclose={() => (uploadDone = null)} onsettings={() => (view = 'deploy')} />{/if}
       <span class="sep"></span>
       <span class="state" data-review-state={review?.state ?? ''}>{review ? (review.state === 'waiting' ? t.review.waiting : t.review.returned) : !info?.published ? t.bar.draft : info.changed || saving !== 'saved' ? t.bar.changed : t.bar.published}</span>
       {#if contributor}

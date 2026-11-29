@@ -363,7 +363,7 @@ export async function startEditor(
     ).post;
   const extensions = extensionHost(store, { spawn: options.spawnExtension, log: options.log });
   // Deploy as static site (ADR 0086): the site sent to its host, by the button or after each publish.
-  const uploaded = uploads(store, { fetch: options.uploadFetch, delayMs: options.uploadDelayMs, claim: (key, ms) => shared.claim(key, ms), log: options.log });
+  const uploaded = uploads(store, { local: !people, fetch: options.uploadFetch, delayMs: options.uploadDelayMs, claim: (key, ms) => shared.claim(key, ms), log: options.log });
   const backed = options.backups ? backups(store, { dir: options.backups, remote: options.backupRemote, claim: (key, ms) => shared.claim(key, ms), log: options.log }) : null;
   // The site itself, at the same address as its admin, as WordPress serves both (ADR 0044).
   const shop = shopGate(store);

@@ -4,7 +4,8 @@
  *
  *   uhlaka                                the site here (site.db, made if new) in the editor; with
  *                                         --public=URL or UHLAKA_PUBLIC, served with accounts
- *   uhlaka init <site.db> [--if-new]      a new site with sample pages
+ *   uhlaka init <site.db> [--if-new] [--mode=served|files]
+ *                                         a new site with sample pages; with --if-new and no --mode, its first screen asks how it is reached
  *   uhlaka edit <site.db> [port]          open the visual editor in a browser
  *   uhlaka theme <site.db> <theme.json>   set and publish the site's theme
  *   uhlaka export <site.db> <folder>      write the published site as static files
@@ -38,7 +39,7 @@ import { planImport } from '../import/wxr.ts';
 import { exportedFiles, exportSite } from './export.ts';
 import { isContentFile, readContentFile, runContentImport } from '../import/uhlaka.ts';
 import { exportContent } from './transfer.ts';
-import { hostName, uploads } from './upload.ts';
+import { ASK_UPLOAD_SETTINGS, DEFAULT_UPLOAD_SETTINGS, hostName, uploads } from './upload.ts';
 import { zipFiles } from './zip.ts';
 import { startForms } from './forms.ts';
 import { startRuntime } from './runtime.ts';
@@ -60,7 +61,7 @@ Usage:
   ${NAME}                      the site in this folder (site.db, made if new) in the editor
   ${NAME} --public=https://cms.example.com [--port=4321] [--host=127.0.0.1]
                               the same, served for others, with accounts
-  ${NAME} init <site.db> [--if-new]
+  ${NAME} init <site.db> [--if-new] [--mode=served|files]
   ${NAME} edit <site.db> [port]
   ${NAME} serve <site.db> --public=https://cms.example.com [--port=4321] [--host=127.0.0.1]
   ${NAME} setup-link <site.db> --public=https://cms.example.com
@@ -85,9 +86,13 @@ Usage:
 UHLAKA_SITE and UHLAKA_PUBLIC stand for the site and the public address when they are not given.
 Backups are kept in UHLAKA_BACKUPS, or in "backups" beside the site's file.`;
 
-/** Fills a new site with the sample pages and posts. False when it already holds one: then nothing is written. */
-async function fill(store: Store): Promise<boolean> {
+/**
+ * Fills a new site with the sample pages and posts. False when it already holds one: then nothing is written.
+ * How visitors reach it (ADR 0086 d2) is asked on the admin's first screen, or answered here for a script.
+ */
+async function fill(store: Store, mode: 'ask' | 'served' | 'files' = 'ask'): Promise<boolean> {
   if (!(await store.isEmpty())) return false;
+  await store.setUploadSettings(mode === 'ask' ? ASK_UPLOAD_SETTINGS : { ...DEFAULT_UPLOAD_SETTINGS, reach: mode });
   await store.setSite(DEMO_SITE);
   await store.setTheme(DEFAULT_THEME);
   await store.publishTheme();
@@ -163,9 +168,12 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
   if (command === 'init' && dbPath) {
     // --if-new: an installer runs it every time, and a site that is there is left as it is.
     const ifNew = flags.includes('--if-new');
+    // --mode: how visitors reach it, answered for a script; the installer's site asks it on its first screen (ADR 0086 d2).
+    const mode = option('mode') || (ifNew ? 'ask' : 'served');
+    if (mode !== 'ask' && mode !== 'served' && mode !== 'files') throw new Error('--mode is served or files');
     if (databaseKind(dbPath) === 'sqlite' && !missing() && !ifNew) throw new Error(`${shown} already exists`);
     const store = await Store.open(dbPath);
-    const made = await fill(store);
+    const made = await fill(store, mode);
     await store.close();
     if (made) console.log(`Created ${shown} with ${DEMO_PAGES.length} pages and ${DEMO_POSTS.length} blog posts.`);
     else if (ifNew) console.log(`${shown} already holds a site; it was left as it is.`);

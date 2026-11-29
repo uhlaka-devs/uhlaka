@@ -43,9 +43,17 @@ export interface UploadSettings {
   reach: 'served' | 'files';
   host: HostSettings | null;
   auto: boolean;
+  /**
+   * Whether the way was chosen (d2): a new site asks it once, on a screen of
+   * its own, and then keeps it. A site made before the record never asked, and
+   * is served.
+   */
+  chosen: boolean;
 }
 
-export const DEFAULT_UPLOAD_SETTINGS: UploadSettings = { reach: 'served', host: null, auto: true };
+export const DEFAULT_UPLOAD_SETTINGS: UploadSettings = { reach: 'served', host: null, auto: true, chosen: true };
+/** What a new site holds until its owner answers d2's screen. */
+export const ASK_UPLOAD_SETTINGS: UploadSettings = { ...DEFAULT_UPLOAD_SETTINGS, chosen: false };
 
 /** What was sent to a host, address by address. */
 export interface SentList {
@@ -88,6 +96,10 @@ export interface UploadProgress {
 /** What the top bar is told (d4): where the site stands. */
 export interface UploadStatus {
   reach: 'served' | 'files';
+  /** False until a new site's owner says how visitors reach it (d2). */
+  chosen: boolean;
+  /** Uhlaka runs on the person's own computer, not as a server: the first screen offers files. */
+  local: boolean;
   /** The host's kind and the name on its button; null while none is set. */
   host: { kind: HostKind; name: string } | null;
   auto: boolean;
@@ -136,7 +148,7 @@ export function normalizeUploadSettings(input: unknown): UploadSettings {
           label: text(h.label, 60),
         }
       : null;
-  return { reach: raw.reach === 'files' ? 'files' : 'served', host, auto: raw.auto === undefined ? true : raw.auto === true };
+  return { reach: raw.reach === 'files' ? 'files' : 'served', host, auto: raw.auto === undefined ? true : raw.auto === true, chosen: raw.chosen !== false };
 }
 
 /** The settings as the admin is shown them: the key left out. */
@@ -399,6 +411,8 @@ export function uploads(
     claim?: (key: string, ms: number) => Promise<boolean>;
     delayMs?: number;
     log?: (line: string) => void;
+    /** On the person's own computer, with no accounts: said to the first screen (d2). */
+    local?: boolean;
   } = {},
 ) {
   const fetcher = options.fetch ?? ((url: string, init?: RequestInit) => fetch(url, init));
@@ -455,6 +469,8 @@ export function uploads(
     const { pending: waiting, blocked } = await pending(set);
     return {
       reach: set.reach,
+      chosen: set.chosen,
+      local: options.local ?? false,
       host: set.host ? { kind: set.host.kind, name: hostName(set.host) } : null,
       auto: set.auto,
       pending: waiting,
@@ -616,6 +632,9 @@ export function uploads(
           const body = (await request.json()) as { settings?: unknown };
           const next = await withKey(body.settings);
           const before = await settings();
+          // The way is chosen once (d2): after that, only the host and the upload by itself change.
+          if (before.chosen) next.reach = before.reach;
+          next.chosen = true;
           await store.setUploadSettings(next);
           // A new host starts from what it holds: nothing of the old one is assumed.
           if (next.host && (!before.host || hostKey(before.host) !== hostKey(next.host))) counted = null;

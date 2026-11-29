@@ -13,6 +13,7 @@ import { main } from '../src/site/cli.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
 import {
+  ASK_UPLOAD_SETTINGS,
   DEFAULT_UPLOAD_SETTINGS,
   folderHost,
   hashOf,
@@ -50,7 +51,8 @@ describe('the settings', () => {
     expect(DEFAULT_UPLOAD_SETTINGS.auto).toBe(true);
     expect(normalizeUploadSettings({ reach: 'files', host: { kind: 'ftp' } }).host).toBeNull();
     const kept = normalizeUploadSettings({ reach: 'files', auto: false, host: { kind: 'netlify', token: ' t0k ', siteId: 'ab/../c', address: 'javascript:alert(1)', folder: '/tmp' } });
-    expect(kept).toEqual({ reach: 'files', auto: false, host: host({ kind: 'netlify', token: 't0k', siteId: 'ab..c' }) });
+    expect(kept).toEqual({ reach: 'files', auto: false, chosen: true, host: host({ kind: 'netlify', token: 't0k', siteId: 'ab..c' }) });
+    expect(normalizeUploadSettings({ chosen: false }).chosen).toBe(false);
   });
 
   test('the key is shown back as ***, and the button carries the host\'s name or the one given', () => {
@@ -266,8 +268,26 @@ describe('the admin', () => {
     expect(ownerOnly('POST', '/api/upload/cancel')).toBe(false);
   });
 
+  test('the way is chosen once, on the first screen, and then kept', async () => {
+    const { store } = await site();
+    const editor = await startEditor(store, { listen: false, log: () => {} });
+    const put = async (settings: unknown) =>
+      (await editor.fetch(new Request('http://127.0.0.1:4321/api/upload', { method: 'PUT', headers: { host: '127.0.0.1:4321', 'x-uhlaka-token': editor.token, 'content-type': 'application/json' }, body: JSON.stringify({ settings }) })).then((r) => r.json())) as Record<string, any>;
+    try {
+      // A site made before the record never asked: it is served, and stays so.
+      expect((await put({ reach: 'files', host: null })).settings).toMatchObject({ reach: 'served', chosen: true });
+      await store.setUploadSettings(ASK_UPLOAD_SETTINGS);
+      expect((await put({ reach: 'files', host: null })).status).toMatchObject({ reach: 'files', chosen: true, local: true, host: null });
+      expect((await put({ reach: 'served', host: null })).settings.reach).toBe('files');
+    } finally {
+      editor.stop();
+      await store.close();
+    }
+  });
+
   test('settings saved with *** keep the key, the sites are listed, and the key is in no backup', async () => {
     const { store } = await site();
+    await store.setUploadSettings(ASK_UPLOAD_SETTINGS);
     const fake = fakeNetlify();
     const editor = await startEditor(store, { listen: false, uploadFetch: fake.fetcher, log: () => {} });
     const call = async (path: string, method = 'GET', body?: unknown) =>
@@ -300,6 +320,19 @@ describe('the admin', () => {
       await store.close();
     }
   });
+});
+
+test('uhlaka init asks the way on the first screen, or takes it from --mode', async () => {
+  const ask = join(dir, 'init-ask.db');
+  const files = join(dir, 'init-files.db');
+  await main(['init', ask, '--if-new']);
+  await main(['init', files, '--mode=files']);
+  await expect(main(['init', join(dir, 'init-bad.db'), '--mode=ftp'])).rejects.toThrow('--mode');
+  for (const [path, want] of [[ask, { reach: 'served', chosen: false }], [files, { reach: 'files', chosen: true }]] as const) {
+    const store = await Store.open(path);
+    expect(normalizeUploadSettings(await store.uploadSettings())).toMatchObject(want);
+    await store.close();
+  }
 });
 
 test('uhlaka upload sends the site to the host set', async () => {

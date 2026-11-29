@@ -1,8 +1,10 @@
 /**
- * Deploy as static site in a real browser (ADR 0086): Settings in three
- * steps, Netlify's key tested and its sites listed (a small Netlify in this
- * script), a folder set and uploaded to from the top bar, the panel's steps,
- * Publish with Cancel and with the button, a check that stops an upload.
+ * Deploy as static site in a real browser (ADR 0086): a new site's first
+ * screen asks how visitors reach it, then the host in three steps, Netlify's
+ * key tested and its sites listed (a small Netlify in this script); its own
+ * screen in the navigation, a folder set and uploaded to from the top bar,
+ * the panel's steps, Publish with Cancel and with the button, a check that
+ * stops an upload. A served site sees none of it.
  *
  *   node e2e/upload.cjs [folder for screenshots]
  */
@@ -22,8 +24,8 @@ const assert = (condition, message) => {
 };
 const PORT = 4451;
 
-function edit(db, env = {}) {
-  const server = spawn('bun', ['src/site/cli.ts', 'edit', db, String(PORT)], { cwd: root, env: { ...process.env, ...env } });
+function edit(db, env = {}, port = PORT) {
+  const server = spawn('bun', ['src/site/cli.ts', 'edit', db, String(port)], { cwd: root, env: { ...process.env, ...env } });
   const url = new Promise((resolve, reject) => {
     let out = '';
     server.stdout.on('data', (chunk) => {
@@ -65,7 +67,9 @@ function fakeNetlify() {
   const db = join(dir, 'site.db');
   const out = join(dir, 'out');
   const shots = process.argv[2];
-  cli('init', db);
+  cli('init', db, '--if-new');
+  cli('init', join(dir, 'served.db'), '--if-new');
+  cli('init', join(dir, 'later.db'), '--if-new');
   const netlify = await fakeNetlify();
   const editor = edit(db, { UHLAKA_NETLIFY_API: `http://127.0.0.1:${netlify.port}/api/v1` });
   const url = await editor.url;
@@ -77,11 +81,19 @@ function fakeNetlify() {
     page.on('pageerror', (e) => errors.push(String(e)));
     await page.goto(url);
 
-    // Settings: the site served by Uhlaka, until files on a host are chosen.
-    await page.locator('[data-nav="settings"]').click();
+    // The first screen: files are offered on one's own computer, served is one click away.
+    await page.locator('[data-site-mode]').waitFor();
+    assert((await page.locator('[data-deploy-reach="files"]').getAttribute('aria-checked')) === 'true', 'on this computer, the first screen offers files on a host');
+    await page.locator('[data-deploy-reach="served"]').click();
+    await page.locator('[data-site-mode-served]').waitFor();
     await page.locator('[data-deploy-reach="files"]').click();
     await page.locator('[data-deploy-loses]').waitFor();
+    if (shots) await page.screenshot({ path: join(shots, 'upload-first.png') });
+    await page.locator('[data-site-mode-next]').click();
     assert((await page.locator('[data-deploy-host="cloudflare"]').isDisabled()) && !(await page.locator('[data-deploy-host="netlify"]').isDisabled()), 'the hosts of later steps are shown and cannot be chosen yet');
+    assert(await page.locator('[data-deploy-save]').isDisabled(), 'Done waits for a host');
+    await page.locator('[data-site-mode-back]').click();
+    await page.locator('[data-site-mode-next]').click();
 
     // Netlify: the key, tested; the sites listed, a new one made, its address offered.
     await page.locator('[data-deploy-host="netlify"]').click();
@@ -100,11 +112,19 @@ function fakeNetlify() {
     await page.locator('[data-deploy-new-site]').click();
     await page.locator('[data-deploy-address]').filter({ hasText: 'atelier-nord-2.netlify.app' }).waitFor();
     assert((await page.locator('[data-deploy-site]').inputValue()) === 's2', 'a new site is made with the site\'s name, and chosen');
-    if (await page.locator('[data-deploy-use-address]').count()) await page.locator('[data-deploy-use-address]').click();
+    if (shots) await page.screenshot({ path: join(shots, 'upload-first-host.png') });
     await page.locator('[data-deploy-save]').click();
-    await page.locator('[data-deploy-note]').waitFor();
     await page.locator('[data-topbar] [data-upload-bar]').waitFor();
-    assert((await page.locator('[data-topbar]').textContent()).includes('Netlify'), 'the top bar shows Upload to Netlify');
+    assert((await page.locator('[data-topbar]').textContent()).includes('Netlify'), 'Done opens the admin, and the top bar shows Upload to Netlify');
+
+    // Settings carries no choice of the way; the host has a screen of its own.
+    await page.locator('[data-nav="settings"]').click();
+    await page.locator('[data-screen="settings"]').waitFor();
+    assert((await page.locator('[data-deploy-reach], [data-deploy]').count()) === 0, 'Settings says nothing of the way or the host');
+    await page.locator('[data-nav="deploy"]').click();
+    await page.locator('[data-screen="deploy"] [data-deploy]').waitFor();
+    if (await page.locator('[data-deploy-step="3"]').count()) await page.locator('[data-deploy-step="3"]').click();
+    if (await page.locator('[data-deploy-use-address]').count()) await page.locator('[data-deploy-use-address]').click();
     if (shots) await page.screenshot({ path: join(shots, 'upload-netlify.png') });
 
     // A folder: its step, a test, saved; the key of Netlify forgotten with it.
@@ -164,8 +184,37 @@ function fakeNetlify() {
     if (shots) await browser.contexts()[0]?.pages()[0]?.screenshot({ path: join(shots, 'failure.png') }).catch(() => {});
     throw error;
   } finally {
-    await browser.close();
     editor.server.kill();
+  }
+
+  // A site whose owner chooses served on the first screen: nothing of hosts anywhere after it.
+  const served = edit(join(dir, 'served.db'), {}, PORT + 1);
+  const later = edit(join(dir, 'later.db'), {}, PORT + 2);
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(await served.url);
+    await page.locator('[data-deploy-reach="served"]').click();
+    await page.locator('[data-site-mode-served]').click();
+    await page.locator('[data-nav="pages"]').waitFor();
+    assert((await page.locator('[data-site-mode], [data-nav="deploy"], [data-topbar]').count()) === 0, 'a served site shows no host screen and no top bar after its first screen');
+    await page.locator('[data-nav="settings"]').click();
+    await page.locator('[data-screen="settings"]').waitFor();
+    assert((await page.locator('[data-deploy-reach]').count()) === 0, 'and its Settings has no switch');
+    await page.reload();
+    await page.locator('[data-nav="pages"]').waitFor();
+    assert((await page.locator('[data-site-mode]').count()) === 0, 'the first screen is asked once');
+
+    // Files with the host left for later: the top bar leads to it.
+    await page.goto(await later.url);
+    await page.locator('[data-site-mode-next]').click();
+    await page.locator('[data-deploy-later]').click();
+    await page.locator('[data-topbar] [data-upload-settings]').click();
+    await page.locator('[data-screen="deploy"] [data-deploy-host="netlify"]').waitFor();
+    assert(true, 'a host chosen later is asked for in the top bar, which leads to its screen');
+  } finally {
+    await browser.close();
+    served.server.kill();
+    later.server.kill();
     netlify.server.close();
   }
   rmSync(dir, { recursive: true, force: true });
