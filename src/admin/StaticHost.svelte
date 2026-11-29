@@ -29,16 +29,12 @@ const KEYS = {
   cloudflare: { link: 'https://dash.cloudflare.com/profile/api-tokens', shown: 'dash.cloudflare.com', placeholder: '', lines: () => [t.deploy.cloudflare1, t.deploy.cloudflare2, t.deploy.cloudflare3] },
   github: { link: 'https://github.com/settings/personal-access-tokens/new', shown: 'github.com', placeholder: 'github_pat_…', lines: () => [t.deploy.github1, t.deploy.github2, t.deploy.github3] },
 } as const;
-type Kind = keyof typeof KEYS | 'folder';
-const EMPTY_HOST = { kind: 'netlify' as const, folder: '', token: '', siteId: '', siteName: '', address: '', label: '', branch: '' };
-/** The hosts of the record, in its order; the ones not built yet are shown, and cannot be chosen. */
-const HOSTS = [
-  { id: 'netlify', ready: true },
-  { id: 'cloudflare', ready: true },
-  { id: 'github', ready: true },
-  { id: 'ftp', ready: false },
-  { id: 'folder', ready: true },
-] as const;
+type Kind = keyof typeof KEYS | 'ftp' | 'folder';
+/** How Uhlaka reaches an account on a server, the encrypted first (ADR 0086 d5). */
+const PROTOCOLS = ['sftp', 'ftps', 'ftp'] as const;
+const EMPTY_HOST = { kind: 'netlify' as const, folder: '', token: '', siteId: '', siteName: '', address: '', label: '', branch: '', protocol: '' as const, server: '', port: 0, user: '', pin: '' };
+/** The hosts of the record, in its order. */
+const HOSTS = ['netlify', 'cloudflare', 'github', 'ftp', 'folder'] as const;
 
 let shown = $state<UploadShown | null>(null);
 let settings = $state<UploadSettings | null>(null);
@@ -46,7 +42,9 @@ let step = $state(1);
 let busy = $state('');
 let problem = $state('');
 let note = $state('');
-let tested = $state<{ ok: boolean; error: string; who?: string } | null>(null);
+let tested = $state<{ ok: boolean; error: string; who?: string; pin?: string; untrusted?: string } | null>(null);
+/** SFTP: a private key pasted in place of the password. */
+let withKey = $state(false);
 let sites = $state<HostSite[] | null>(null);
 
 const when = (iso: string): string => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -86,7 +84,9 @@ $effect(() => {
 
 const host = $derived(settings?.host ?? null);
 /** A folder needs no key and no site: its second step is the folder itself, and there is no third. */
-const steps = $derived(host?.kind === 'folder' ? [t.deploy.steps.where, t.deploy.steps.folder] : [t.deploy.steps.where, t.deploy.steps.key, t.deploy.steps.site]);
+const steps = $derived(
+  host?.kind === 'folder' ? [t.deploy.steps.where, t.deploy.steps.folder] : host?.kind === 'ftp' ? [t.deploy.steps.where, t.deploy.steps.account] : [t.deploy.steps.where, t.deploy.steps.key, t.deploy.steps.site],
+);
 const setHost = (patch: Partial<NonNullable<UploadSettings['host']>>): void => {
   if (!settings) return;
   settings = { ...settings, host: { ...EMPTY_HOST, ...(settings.host ?? {}), ...patch } };
@@ -95,7 +95,7 @@ const setHost = (patch: Partial<NonNullable<UploadSettings['host']>>): void => {
 function kind(next: Kind): void {
   if (!settings) return;
   // Another host starts from nothing of the old one's, its key least of all.
-  if (host?.kind !== next) settings = { ...settings, host: { ...EMPTY_HOST, kind: next } };
+  if (host?.kind !== next) settings = { ...settings, host: { ...EMPTY_HOST, kind: next, ...(next === 'ftp' ? { protocol: 'sftp' as const } : {}) } };
   sites = null;
   tested = null;
   step = 2;
@@ -110,7 +110,14 @@ const save = () =>
 const test = () =>
   attempt('test', async () => {
     tested = (await api.testDeploy(settings as UploadSettings)).test;
+    // The server's key, met for the first time: kept, and checked at each upload after.
+    if (tested.ok && tested.pin && settings?.host && !settings.host.pin) settings = { ...settings, host: { ...settings.host, pin: tested.pin } };
   });
+/** A certificate this computer does not trust, trusted by the owner for its fingerprint, and tested again. */
+function trust(pin: string): void {
+  setHost({ pin });
+  void test();
+}
 const loadSites = (create = false) =>
   attempt('sites', async () => {
     const answer = await api.hostSites(settings as UploadSettings, create);
@@ -121,10 +128,10 @@ function pick(id: string): void {
   const chosen = sites?.find((s) => s.id === id);
   setHost({ siteId: chosen?.id ?? '', siteName: chosen?.name ?? '', address: chosen?.address ?? '' });
 }
-const testedSays = (result: { ok: boolean; error: string; who?: string }): string =>
-  !result.ok ? say(t.deploy.untested, { error: result.error }) : !result.who ? t.deploy.tested : host?.kind === 'folder' ? say(t.deploy.testedWhere, { who: result.who }) : say(t.deploy.testedWho, { who: result.who });
+const testedSays = (result: { ok: boolean; error: string; who?: string; untrusted?: string }): string =>
+  result.untrusted ? say(t.deploy.untrustedCert, { error: result.error }) : !result.ok ? say(t.deploy.untested, { error: result.error }) : !result.who ? t.deploy.tested : host?.kind === 'folder' || host?.kind === 'ftp' ? say(t.deploy.testedWhere, { who: result.who }) : say(t.deploy.testedWho, { who: result.who });
 /** The host's key, when it takes one; its name, said in the texts that name it. */
-const keyed = $derived(host && host.kind !== 'folder' ? KEYS[host.kind as keyof typeof KEYS] : null);
+const keyed = $derived(host && host.kind in KEYS ? KEYS[host.kind as keyof typeof KEYS] : null);
 const hostTitle = $derived(host ? t.deploy.hosts[host.kind as keyof typeof t.deploy.hosts] : '');
 /** A line split at its link, so that the link sits where the line puts it. */
 const linked = (line: string): [string, string] => {
@@ -155,18 +162,17 @@ const underName = $derived.by(() => {
 
     {#if step === 1}
       <div class="cards three" role="radiogroup" aria-label={t.deploy.steps.where}>
-        {#each HOSTS as h (h.id)}
+        {#each HOSTS as id (id)}
           <button
             type="button"
             class="card"
-            class:sel={host?.kind === h.id}
+            class:sel={host?.kind === id}
             role="radio"
-            aria-checked={host?.kind === h.id}
-            disabled={!h.ready}
-            onclick={() => h.ready && kind(h.id as Kind)}
-            data-deploy-host={h.id}>
-            <strong>{t.deploy.hosts[h.id]}</strong>
-            {#if !h.ready}<small>{t.deploy.soon}</small>{:else if h.id === 'folder'}<small>{t.deploy.folderCardHint}</small>{/if}
+            aria-checked={host?.kind === id}
+            onclick={() => kind(id)}
+            data-deploy-host={id}>
+            <strong>{t.deploy.hosts[id]}</strong>
+            {#if id === 'folder'}<small>{t.deploy.folderCardHint}</small>{:else if id === 'ftp'}<small>{t.deploy.ftpCardHint}</small>{/if}
           </button>
         {/each}
       </div>
@@ -183,6 +189,57 @@ const underName = $derived.by(() => {
         <button type="button" onclick={test} disabled={busy !== '' || !host.folder.trim()} data-deploy-test>{busy === 'test' ? t.deploy.testing : t.deploy.test}</button>
         {#if tested}<span class="chip" class:good={tested.ok} class:bad={!tested.ok} role="status" data-deploy-tested>{#if tested.ok}✓ {/if}{testedSays(tested)}</span>{/if}
       </div>
+    {:else if step === 2 && host?.kind === 'ftp'}
+      <div class="cards three" role="radiogroup" aria-label={t.deploy.protocol}>
+        {#each PROTOCOLS as p (p)}
+          <button type="button" class="card" class:sel={host.protocol === p} role="radio" aria-checked={host.protocol === p} onclick={() => setHost({ protocol: p, pin: '' })} data-deploy-protocol={p}>
+            <strong>{t.deploy.protocols[p]}</strong><small>{t.deploy.protocolHints[p]}</small>
+          </button>
+        {/each}
+      </div>
+      {#if host.protocol === 'ftp'}<p class="warn" role="note" data-deploy-plain>{t.deploy.plainWarning}</p>{/if}
+      <div class="pair">
+        <label class="field"><span>{t.deploy.server}</span>
+          <input type="text" class="mono" value={host.server} placeholder="ftp.atelier-ana.ro" oninput={(e) => setHost({ server: e.currentTarget.value.trim(), pin: '' })} data-deploy-server />
+        </label>
+        <label class="field port"><span>{t.deploy.port}</span>
+          <input type="number" min="1" max="65535" value={host.port || ''} placeholder={host.protocol === 'sftp' ? '22' : '21'} oninput={(e) => setHost({ port: Number(e.currentTarget.value) || 0, pin: '' })} data-deploy-port />
+        </label>
+      </div>
+      <label class="field"><span>{t.deploy.user}</span>
+        <input type="text" class="mono" autocomplete="off" value={host.user} oninput={(e) => setHost({ user: e.currentTarget.value.trim() })} data-deploy-user />
+      </label>
+      {#if host.protocol === 'sftp' && withKey}
+        <label class="field"><span>{t.deploy.privateKey}</span>
+          <textarea class="mono" rows="4" value={host.token} placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" oninput={(e) => setHost({ token: e.currentTarget.value })} data-deploy-private-key></textarea>
+        </label>
+      {:else}
+        <label class="field"><span>{t.deploy.password}</span>
+          <input type="password" autocomplete="new-password" value={host.token} oninput={(e) => setHost({ token: e.currentTarget.value })} data-deploy-token />
+        </label>
+      {/if}
+      {#if host.protocol === 'sftp'}
+        <button type="button" class="quiet" onclick={() => (withKey = !withKey)} data-deploy-use-key>{withKey ? t.deploy.usePassword : t.deploy.useKey}</button>
+      {/if}
+      <label class="field"><span>{t.deploy.remoteFolder}</span>
+        <input type="text" class="mono" value={host.folder} placeholder="public_html" oninput={(e) => setHost({ folder: e.currentTarget.value.trim() })} data-deploy-remote-folder />
+        <small>{t.deploy.remoteFolderHint}</small>
+      </label>
+      <label class="field"><span>{t.deploy.label}</span>
+        <input type="text" maxlength="60" value={host.label} placeholder="atelier-ana.ro" oninput={(e) => setHost({ label: e.currentTarget.value })} data-deploy-label />
+        <small>{t.deploy.remoteLabelHint}</small>
+      </label>
+      <div class="row">
+        <button type="button" onclick={test} disabled={busy !== '' || !host.server || !host.user} data-deploy-test>{busy === 'test' ? t.deploy.testing : t.deploy.test}</button>
+        {#if tested}<span class="chip" class:good={tested.ok} class:bad={!tested.ok} role="status" data-deploy-tested>{#if tested.ok}✓ {/if}{testedSays(tested)}</span>{/if}
+      </div>
+      {#if tested?.untrusted}
+        <p class="hint" data-deploy-untrusted>{say(t.deploy.trustHint, { pin: tested.untrusted })}
+          <button type="button" class="quiet" onclick={() => trust(tested?.untrusted ?? '')} data-deploy-trust>{t.deploy.trust}</button>
+        </p>
+      {/if}
+      {#if host.pin}<p class="hint pin" data-deploy-pin>{say(host.protocol === 'sftp' ? t.deploy.pinnedKey : t.deploy.pinnedCert, { pin: host.pin })}</p>{/if}
+      <small class="hint">{t.deploy.keyKept}</small>
     {:else if step === 2 && host && keyed}
       <label class="field"><span>{say(t.deploy.token, { host: hostTitle })}</span>
         <input type="password" class="mono" autocomplete="new-password" value={host.token} placeholder={keyed.placeholder} oninput={(e) => setHost({ token: e.currentTarget.value.trim() })} data-deploy-token />
@@ -266,7 +323,6 @@ const underName = $derived.by(() => {
   :global(.editor) .card { display: grid; justify-content: stretch; justify-items: start; align-content: start; gap: 2px; min-height: 3.5rem; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--outline-variant); border-radius: var(--shape-sm); background: var(--surface); color: var(--on-surface); font: var(--title-s); text-align: start; }
   :global(.editor) .card small { font: var(--body-s); color: var(--on-surface-variant); }
   :global(.editor) .card.sel { border: 2px solid var(--primary); background: var(--primary-container); color: var(--on-primary-container); }
-  :global(.editor) .card:disabled { opacity: 0.55; cursor: default; }
   .tabs { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: var(--sp-3) 0 var(--sp-2); }
   :global(.editor) .tab { min-height: 2rem; padding: 0 var(--sp-3); border: 0; border-radius: var(--shape-full); background: var(--surface-container); color: var(--on-surface); font: var(--label-l); }
   :global(.editor) .tab.on { background: var(--primary); color: var(--on-primary); }
@@ -282,5 +338,8 @@ const underName = $derived.by(() => {
   .history li { display: grid; gap: 0.1rem; padding: var(--sp-1) 0; border-bottom: 1px solid var(--outline-variant); font-size: var(--size-m); }
   .good { color: var(--success); font-size: var(--size-m); }
   .bad { color: var(--error); font-size: var(--size-m); }
+  .pair { display: grid; grid-template-columns: 1fr 7rem; gap: var(--sp-2); }
+  textarea.mono { font-size: var(--size-s); }
+  .pin { overflow-wrap: anywhere; }
   .warn { padding: var(--sp-2) var(--sp-3); border-radius: var(--shape-sm); background: var(--error-container); color: var(--on-error-container); font-size: var(--size-m); }
 </style>
