@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (David, 2026-11-29: "da", on the two questions put with the proposal: access to a lesson by "those enrolled in this course" (d7), and the order of d9, steps 1 to 3 first, then courses). Asked by David the same day: "cum poate fi implementat ca atunci când uhlaka îl va utiliza să nu pară că este ceva adăugat peste, ci să pară că fiind nativ? asta este cea mai mare problemă din punctul meu de vedere legat de wordpress. magazinul, lms-ul, arată de parcă sunt adăugate peste el"
 - **Date:** 2026-11-29
+- **Amended:** 2026-11-29, d1: the owner names the types a feature makes before they are made (David: "la instalare oare nu ar fi bine ca utilizatorul sa aleaga numele?", then "da")
 - **Builds on:** ADR 0015 (a page for each content type), ADR 0026 (extensions), ADR 0031 (screens as data), ADR 0052 (links between entries), ADR 0062 (extensions 3), ADR 0064 (visitor accounts), ADR 0065 (the shop), ADR 0073 (add a block in groups), ADR 0076 (what stays in the program; d3 puts courses in an extension), ADR 0082 (Design and Settings), ADR 0084 (the admin's design system), ADR 0088 (templates)
 - **Changes:** ADR 0031 (a screen names where it shows), ADR 0062 d6 (blocks are listed by what they do), ADR 0073 d1 (no group "from extensions"), ADR 0076 d5 (the order of courses and a forum)
 - **Sketches:** [`docs/adr/0089/`](0089/)
@@ -45,6 +46,15 @@ sells (ADR 0065 d1): turning the feature on makes the type ("Courses",
 moves it like any type. The trait adds the extension's fields to the entries
 of that type; the extension keeps in its collections only what is not
 content (who enrolled, who finished what).
+
+**The owner names them first** (amended 2026-11-29). When turning a feature
+on would make types, a short step comes before they are made: one field for
+each type, filled with the name the feature proposes ("Courses", "Lessons")
+in the admin's language, and its address made from it. The owner keeps the
+names or writes their own ("Workshops", "Modules"), then confirms; nothing is
+made before that. The rule is the same for every extension that brings types,
+ours or another's, and a type with that trait already on the site is used as
+it is, without asking. The names can still be changed later, as any type's.
 
 Turned off or removed, the entries stay ordinary entries: nothing a visitor
 reads is lost with an extension.
@@ -151,7 +161,9 @@ side menu has no group an extension added.
 ## Courses, worked through
 
 **Turning it on.** The owner installs "Courses" (or turns it on, if it ships
-with the program like the statistics). The admin gains, and only gains:
+with the program like the statistics), and is asked the names of its two
+types, "Courses" and "Lessons" already written in (d1). The admin gains, and
+only gains:
 
 - in **Content**, "Courses" and, under it, "Lessons": two types, made with
   the traits `course` and `lesson`. A lesson has the field "Course" (a link
@@ -231,7 +243,8 @@ Each step is its own pull request, with its documentation:
 2. **Pages of the site** for the cart, checkout, an order and My account (d5).
 3. **Sections of My account** (d6), the shop's orders moved to one.
 4. **Traits from an extension**: fields on entries, columns, parts of the
-   entry, template choices (d1, d5).
+   entry, template choices (d1, d5), and the step that asks the names of the
+   types a feature makes (d1).
 5. **Parts and blocks that depend on the visitor**, and access by a trait
    (d5, d7).
 6. **Courses**, the extension, as above; then the forum, bookings and the

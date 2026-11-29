@@ -6,7 +6,7 @@ is delivered.
 
 1. Pack it: `bun tools/pack-extension.ts extensions/fancourier`, then install
    the file in Extensions.
-2. In Extensions → Fan Courier, add the account of the contract: the user and
+2. In Settings → Shop → Delivery, under Fan Courier, add the account of the contract: the user and
    password of selfawb.ro, and the client id (in selfawb.ro, under the
    account's details).
 3. Choose the price of delivery:
@@ -20,7 +20,8 @@ is delivered.
    one, a parcel weighs what the settings say (1 kg unless changed).
 
 In the Orders screen, **Make the AWB** makes it, puts the label (PDF) on the
-order and gives the order its tracking number. With "Make the AWB by itself"
+order and gives the order its tracking number; the order's page shows the
+shipment, under "Fan Courier shipments". With "Make the AWB by itself"
 on, it is made when the order is paid, or as soon as it is placed when it is
 paid on delivery; the cash to collect is the order's total, sent as Fan
 Courier's "Cont Colector" service. To a FANbox, the service is "FANbox".

@@ -96,8 +96,10 @@ it apart is how, and the difference is in the details.
   and address in each language, and in each language only what is translated.
 
 **Extensions and AI**
-- Extensions as a single file, accepted for what they ask, with their own
-  screens, pages, scheduled jobs and events.
+- Extensions as a single file, accepted for what they ask, with screens,
+  pages, scheduled jobs and events. What an extension adds goes where the
+  admin already has a place for it (Settings, an order's page, Statistics,
+  Add a block), so it looks as if it was always there.
 - AI writing as an extension, with your own key (Claude, OpenAI or Ollama): a
   block written or rewritten, a page translated, a description suggested. Each
   comes back as a change for you to accept.

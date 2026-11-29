@@ -82,7 +82,7 @@ describe('a package', () => {
           'nonsense',
         ],
         actions: [{ name: 'go', on: 'everywhere', reads: ['users'], writes: ['rows'] }, { name: 'go' }, { name: 'each', on: 'block', each: 'language' }, { name: 'no-dash' }, 7],
-        views: [{ spec: 'uhlaka.view/1', id: 'bad.users', title: 'Users', type: 'list', collection: 'users' }],
+        views: [{ spec: 'uhlaka.view/1', id: 'bad.users', title: 'Users', place: 'settings', type: 'list', collection: 'users' }],
       },
     });
     expect(bad.pkg).toBeNull();

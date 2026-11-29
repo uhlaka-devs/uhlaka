@@ -32,7 +32,7 @@ describe('the name (ADR 0066)', () => {
   test('an extension packed as thecms installs, screens and all', () => {
     const text = readFileSync(resolve(import.meta.dir, '../extensions/stats/stats.uhlaka-extension'), 'utf8');
     const old = asThecms(text);
-    expect(old).toContain('"thecms.extension/3"');
+    expect(old).toContain('"thecms.extension/5"');
     const { pkg, problems } = parseExtension(JSON.parse(old));
     expect(problems).toEqual([]);
     expect(pkg?.manifest.uhlakaMinVersion).toBe('0.1.0');
