@@ -245,6 +245,17 @@ describe('the content in one file (ADR 0057 d1)', () => {
       expect(notes).toContain("One entry already here was replaced by the file's version");
       expect(notes).toContain('no longer in the file, and left as they were: "An old one" (Projects)');
       expect(await other.entryDraft('projects', 'old-one')).not.toBeNull();
+      // An entry kept here as a draft takes the file's words and stays a draft.
+      await other.saveEntry('projects', { slug: 'held', title: 'Held back', blocks: [] });
+      const withHeld = structuredClone(changed);
+      const heldDoc = { ...bridge, slug: 'held', draft: { ...(bridge.draft as object), slug: 'held', title: 'Held, rewritten' } };
+      heldDoc.published = heldDoc.draft;
+      withHeld.types.find((t) => t.type.id === 'projects')?.entries.push(heldDoc);
+      const held = await runContentImport(other, withHeld, { fresh: false, replace: ['projects'] });
+      expect(held.updated).toBe(1);
+      expect((await other.entryDraft('projects', 'held'))?.title).toBe('Held, rewritten');
+      expect(await other.publishedEntry('projects', 'held')).toBeNull();
+      expect((await runContentImport(other, withHeld, { fresh: false, replace: ['projects'] })).updated).toBe(0);
       // The comment came once, with the entry, not again with its new version.
       expect(await other.comments()).toHaveLength(1);
       // The pages are not replaced: only the content types named.
