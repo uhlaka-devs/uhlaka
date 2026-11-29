@@ -1952,6 +1952,7 @@ export class Store {
     if (mediaNameOf(site.logoDark?.src ?? '') === name) titles.push('the header (logo for the dark)');
     if (mediaNameOf(site.background?.src ?? '') === name) titles.push('the picture around the page, in Design');
     if (mediaNameOf(site.shareImage?.src ?? '') === name) titles.push('the picture for sharing, in Settings');
+    if (mediaNameOf(site.icon?.src ?? '') === name) titles.push('the icon of the site, in Settings');
     for (const row of await this.rows<{ draft: string; published: string | null }>('SELECT draft, published FROM pages ORDER BY position, slug')) {
       const copies = [row.draft, row.published].filter((c): c is string => c !== null).map((c) => normalizePage(JSON.parse(c)).page);
       if (copies.some((page) => [...mediaSources(page.blocks), page.shareImage?.src ?? ''].some((src) => mediaNameOf(src) === name))) titles.push((copies[0] as Page).title);

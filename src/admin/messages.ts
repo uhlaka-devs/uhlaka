@@ -1061,6 +1061,8 @@ export const en = {
     sharing: 'Search and sharing',
     shareImage: 'Picture when a page is shared',
     shareImageHint: 'Used by every page that has no picture of its own: it shows in link previews on social networks and in messages.',
+    icon: 'Icon of the site',
+    iconHint: 'Shown in the browser\'s tab and on a phone\'s home screen. A square picture, at least 180 pixels wide.',
     breadcrumbs: 'Show the breadcrumbs (Home › Blog › Post)',
     breadcrumbsHint: 'Shown above posts, entries and their lists. Turned off, search engines are still told where each page is.',
     visitorLanguage: 'Open the home page in the visitor\'s language',

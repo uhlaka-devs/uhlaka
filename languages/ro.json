@@ -1002,6 +1002,8 @@
   "admin.site.sharing": "Căutare și distribuire",
   "admin.site.shareImage": "Imaginea când o pagină e distribuită",
   "admin.site.shareImageHint": "Folosită de fiecare pagină care nu are una a ei: apare în previzualizările linkurilor pe rețelele sociale și în mesaje.",
+  "admin.site.icon": "Iconița site-ului",
+  "admin.site.iconHint": "Apare în tabul browserului și pe ecranul principal al telefonului. O imagine pătrată, de cel puțin 180 de pixeli.",
   "admin.site.breadcrumbs": "Arată firul de navigare (Acasă › Blog › Articol)",
   "admin.site.visitorLanguage": "Deschide pagina de start în limba vizitatorului",
   "admin.site.visitorLanguageHint": "La prima vizită, pagina de start se deschide în limba cerută de browser, dacă site-ul o are. Vizitatorul care alege o limbă din antet o păstrează. Linkurile spre alte pagini și motoarele de căutare nu sunt trimise niciodată în altă parte.",
