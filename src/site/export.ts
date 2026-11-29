@@ -359,6 +359,7 @@ export async function buildSite(
   if (site.logoDark) shown.push(['the header (logo for the dark)', site.logoDark.src]);
   if (site.background) shown.push(['the picture around the page', site.background.src]);
   if (site.shareImage) shown.push(['the picture for sharing, in Settings', site.shareImage.src]);
+  if (site.icon) shown.push(['the icon of the site, in Settings', site.icon.src]);
   for (const [where, src] of shown) {
     const name = mediaNameOf(src);
     if (!name || files.has(src.slice(1))) continue;

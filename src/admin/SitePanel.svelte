@@ -104,6 +104,10 @@ import Redirects from './Redirects.svelte';
   <ImageField label={t.site.shareImage} value={site.shareImage ?? null} onchange={(image) => set({ shareImage: image.src ? image : undefined })} />
   <small>{t.site.shareImageHint}</small>
 </div>
+<div class="field">
+  <ImageField label={t.site.icon} value={site.icon ?? null} onchange={(image) => set({ icon: image.src ? image : undefined })} />
+  <small>{t.site.iconHint}</small>
+</div>
 <label class="check">
   <input type="checkbox" checked={site.breadcrumbs !== false} onchange={(e) => set({ breadcrumbs: e.currentTarget.checked ? undefined : false })} data-site-breadcrumbs />
   <span>{t.site.breadcrumbs}</span>
