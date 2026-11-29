@@ -20,6 +20,9 @@ in the site take the file's version: its draft, and what is published when the
 file has it published. Nothing else changes: pages, sections, forms, settings,
 theme and every other content type keep d2's rule.
 
+- An entry the site keeps as a draft (never published, or taken back) stays
+  a draft: its draft takes the file's words, and it is not published. The
+  owner publishes it when it is ready.
 - An entry the file has as it is in the site is left alone, so the same file
   brought every few minutes writes nothing and adds nothing to History.
 - What an entry had published before is kept in its History, as after any

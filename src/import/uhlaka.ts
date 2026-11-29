@@ -348,15 +348,17 @@ export async function runContentImport(store: Store, file: ContentFile, options:
         kept.push(`"${title}" (${type.name})`);
         continue;
       }
+      // An entry kept here as a draft stays one: replacing brings its words, never publishes it (ADR 0092 d1).
+      const held = !!draft && !(await store.publishedEntry(type.id, doc.slug));
       // An entry the file has as it is here is left alone, so bringing the same file again adds nothing to its History.
       if (draft) {
         const as = (d: unknown): string => JSON.stringify(d && normalizePost(local({ ...(d as object), slug: doc.slug }), draft.date, type).post);
         const published = await store.publishedEntry(type.id, doc.slug);
-        if (as(doc.draft) === JSON.stringify(draft) && (doc.published ? as(doc.published) : 'null') === JSON.stringify(published)) continue;
+        if (as(doc.draft) === JSON.stringify(draft) && (held || (doc.published ? as(doc.published) : 'null') === JSON.stringify(published))) continue;
       }
       try {
         const author = people.get(doc.author ?? '') ?? '';
-        if (!(await bring(type.id, doc, (d) => store.saveEntry(type.id, d, author), (slug) => store.publishEntry(type.id, slug)))) drafts++;
+        if (!(await bring(type.id, doc, (d) => store.saveEntry(type.id, d, author), (slug) => store.publishEntry(type.id, slug), !held))) drafts++;
         // A comment is brought with its entry only once, when the entry arrives.
         if (here) updated++;
         else {
