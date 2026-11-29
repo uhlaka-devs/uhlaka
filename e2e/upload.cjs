@@ -147,7 +147,7 @@ function fakeNetlify() {
     if (shots) await page.screenshot({ path: join(shots, 'upload-done.png') });
     await page.locator('[data-upload-close]:visible').click();
     await bar.locator('[data-upload-done]').waitFor();
-    await page.locator('[data-deploy-history] [data-upload-record="ok"]').waitFor();
+    await page.locator('[data-deploy-history] [data-upload-record="ok"]').first().waitFor();
     assert(true, 'everything is uploaded, and the upload is in the history');
 
     // Publish in the editor: the snackbar says it goes by itself, and Cancel holds it.
