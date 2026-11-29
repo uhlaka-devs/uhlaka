@@ -6,10 +6,23 @@
  * nothing of the shop is loaded on the server.
  */
 import { INVOICES_WHEN, moneyOf, type ShippingMethod, type ShopSettings, typedMoney } from '../core/index.ts';
-import { api } from './api.ts';
+import { api, type ExtensionInfo } from './api.ts';
+import PlacedViews from './PlacedViews.svelte';
 import { t } from './messages.ts';
 
-let { settings, onchange }: { settings: ShopSettings; /** Told once the server has saved: turning the shop on may add a type. */ onchange: () => void } = $props();
+let {
+  settings,
+  onchange,
+  extensions = [],
+  onopen,
+}: {
+  settings: ShopSettings;
+  /** Told once the server has saved: turning the shop on may add a type. */
+  onchange: () => void;
+  /** The extensions, whose payments, delivery and invoices settings are drawn with the shop's own (ADR 0089 d2). */
+  extensions?: readonly ExtensionInfo[];
+  onopen?: (name: string, view: string) => void;
+} = $props();
 let problem = $state('');
 
 async function save(patch: Partial<ShopSettings>): Promise<void> {
@@ -73,6 +86,7 @@ const rates = (typed: string): number[] => typed.split(/[;,\s]+/).filter(Boolean
     <input type="checkbox" checked={settings.cod} onchange={(e) => save({ cod: e.currentTarget.checked })} data-shop-cod />
     <span>{t.shop.cod}</span>
   </label>
+  <PlacedViews {extensions} place="settings.payments" level={4} {onopen} />
 
   <h4>{t.shop.shipping}</h4>
   <small>{t.shop.shippingHint}</small>
@@ -86,6 +100,7 @@ const rates = (typed: string): number[] => typed.split(/[;,\s]+/).filter(Boolean
     </div>
   {/each}
   <button type="button" onclick={addMethod} data-shop-add-method>{t.shop.addMethod}</button>
+  <PlacedViews {extensions} place="settings.delivery" level={4} {onopen} />
   {#if !(settings.transfer.on || settings.cod) || !settings.shipping.length}<p class="bad" data-shop-no-way>{t.shop.noWay}</p>{/if}
 
   <label class="field">
@@ -114,6 +129,7 @@ const rates = (typed: string): number[] => typed.split(/[;,\s]+/).filter(Boolean
     </select>
     <small>{t.shop.invoicesHint}</small>
   </label>
+  <PlacedViews {extensions} place="settings.invoices" level={4} {onopen} />
   <small>{t.shop.staticHint}</small>
 {/if}
 {#if problem}<p class="bad" role="alert">{problem}</p>{/if}

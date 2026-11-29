@@ -7,8 +7,18 @@
  */
 import { onMount } from 'svelte';
 import { moneyText, ORDER_STATES, type OrderState } from '../core/index.ts';
-import { api, type Order, type OrderAction, type OrderFile, type OrderInvoices, type OrderListed } from './api.ts';
+import PlacedViews from './PlacedViews.svelte';
+import { api, type ExtensionInfo, type Order, type OrderAction, type OrderFile, type OrderInvoices, type OrderListed } from './api.ts';
 import { adminLanguage, say, t } from './messages.ts';
+
+let {
+  extensions = [],
+  onopen,
+}: {
+  /** The extensions, whose sections of an order (its payment, its shipment) are drawn on its page (ADR 0089 d2). */
+  extensions?: readonly ExtensionInfo[];
+  onopen?: (name: string, view: string) => void;
+} = $props();
 
 let orders = $state.raw<OrderListed[] | null>(null);
 let filter = $state('');
@@ -181,6 +191,7 @@ onMount(() => void list());
       {/if}
     {/if}
     {#if note}<p role="status">{note}</p>{/if}
+    {#key `${o.id}/${note}`}<PlacedViews {extensions} place="orders" context={{ order: o.id }} level={4} {onopen} />{/key}
     {#if files.length}
       <h4>{t.orders.files}</h4>
       <ul class="files" data-order-files>

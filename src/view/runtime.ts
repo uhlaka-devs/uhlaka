@@ -26,38 +26,46 @@ export function shownFields(fields: FieldRef[] | undefined, declared: { key: str
 
 const today = (): string => new Date().toISOString().slice(0, 10);
 
-/** A value with its references filled from a row: unresolved (undefined) when there is no row to read. */
-export function resolveValue(value: Value, row: Record<string, unknown> | null): unknown {
+/** Where a view is drawn: on an order's page, the order's id. */
+export interface ViewContext {
+  order?: string;
+}
+
+/** A value with its references filled from a row and the place: unresolved (undefined) when there is nothing to read. */
+export function resolveValue(value: Value, row: Record<string, unknown> | null, context: ViewContext = {}): unknown {
   if (value !== null && typeof value === 'object') {
     if ('$record' in value) return row ? (row[value.$record] ?? null) : undefined;
+    if ('$order' in value) return context.order;
     return today();
   }
   return value;
 }
 
 /** A button's input, filled from the row it is on. */
-export function resolveInput(input: Record<string, Value> | undefined, row: Record<string, unknown> | null): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(input ?? {}).map(([key, value]) => [key, resolveValue(value, row)]));
+export function resolveInput(input: Record<string, Value> | undefined, row: Record<string, unknown> | null, context: ViewContext = {}): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(input ?? {}).map(([key, value]) => [key, resolveValue(value, row, context)]));
 }
 
 const compare = (a: unknown, b: unknown): number => (typeof a === 'number' && typeof b === 'number' ? a - b : String(a ?? '').localeCompare(String(b ?? ''), undefined, { numeric: true }));
 
 /** Whether a row meets every condition. */
-export function matches(row: Record<string, unknown>, conditions: Condition[] | undefined): boolean {
+export function matches(row: Record<string, unknown>, conditions: Condition[] | undefined, context: ViewContext = {}): boolean {
   return (conditions ?? []).every(({ field, op, value }) => {
     const have = row[field] ?? null;
     if (op === 'null') return have === null || have === '';
     if (op === 'not_null') return have !== null && have !== '';
     if (op === 'in' || op === 'not_in') return (value as Literal[]).some((v) => v === have) === (op === 'in');
-    const want = resolveValue(value as Value, row);
+    const want = resolveValue(value as Value, row, context);
+    // A place not known here (no order open) keeps nothing, rather than everything.
+    if (want === undefined) return false;
     const order = compare(have, want);
     return { eq: have === want, neq: have !== want, lt: order < 0, lte: order <= 0, gt: order > 0, gte: order >= 0 }[op];
   });
 }
 
 /** A list's rows: those its filter keeps, in its order. */
-export function listRows<T extends Record<string, unknown>>(rows: T[], filter: Condition[] | undefined, sort: string | undefined): T[] {
-  const kept = rows.filter((row) => matches(row, filter));
+export function listRows<T extends Record<string, unknown>>(rows: T[], filter: Condition[] | undefined, sort: string | undefined, context: ViewContext = {}): T[] {
+  const kept = rows.filter((row) => matches(row, filter, context));
   if (!sort) return kept;
   const [key, way] = sort.startsWith('-') ? [sort.slice(1), -1] : [sort, 1];
   return [...kept].sort((a, b) => way * compare(a[key], b[key]));
