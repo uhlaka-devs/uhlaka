@@ -1,7 +1,9 @@
 /**
  * Deploy as static site in a real browser (ADR 0086, 0087): a static site
  * opens at its host's screen, the host in three steps, Netlify's key tested
- * and its sites listed (a small Netlify in this script); a folder set and
+ * and its sites listed (a small Netlify in this script), the same for
+ * Cloudflare Pages and GitHub Pages, GitHub's branch and the warning of a
+ * site under a repository's name; a folder set and
  * uploaded to from the top bar, the panel's steps, Publish with Cancel and
  * with the button, a check that stops an upload. A dynamic site sees none of it.
  *
@@ -61,6 +63,49 @@ function fakeNetlify() {
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, port: server.address().port })));
 }
 
+/** Cloudflare as far as the settings speak to it: the accounts, the projects, a new one. */
+function fakeCloudflare() {
+  const projects = [{ name: 'atelier-nord', subdomain: 'atelier-nord.pages.dev' }];
+  const server = createServer((request, response) => {
+    const chunks = [];
+    request.on('data', (c) => chunks.push(c));
+    request.on('end', () => {
+      const send = (status, result, errors = []) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ success: status < 300, result, errors }));
+      if (request.headers.authorization !== 'Bearer good') return send(403, null, [{ message: 'Authentication error' }]);
+      const path = request.url.replace(/^\/client\/v4/, '');
+      if (path.startsWith('/accounts?')) return send(200, [{ id: 'acc1', name: 'Ana' }]);
+      if (request.method === 'GET' && path === '/accounts/acc1/pages/projects') return send(200, projects);
+      if (request.method === 'POST' && path === '/accounts/acc1/pages/projects') {
+        const { name } = JSON.parse(Buffer.concat(chunks).toString());
+        if (projects.some((p) => p.name === name)) return send(409, null, [{ message: 'A project with this name already exists' }]);
+        const made = { name, subdomain: `${name}.pages.dev` };
+        projects.push(made);
+        return send(200, made);
+      }
+      const one = projects.find((p) => path === `/accounts/acc1/pages/projects/${p.name}`);
+      if (one) return send(200, one);
+      return send(404, null, [{ message: 'Not Found' }]);
+    });
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, port: server.address().port })));
+}
+
+/** GitHub as far as the settings speak to it: the account and the repositories it may write to. */
+function fakeGithub() {
+  const server = createServer((request, response) => {
+    request.resume();
+    request.on('end', () => {
+      const send = (status, body) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+      if (request.headers.authorization !== 'Bearer good') return send(401, { message: 'Bad credentials' });
+      if (request.url === '/user') return send(200, { login: 'ana', name: 'Ana' });
+      if (request.url.startsWith('/user/repos')) return send(200, [{ full_name: 'ana/atelier-nord', permissions: { push: true } }, { full_name: 'ana/ana.github.io', permissions: { push: true } }, { full_name: 'ion/read-only', permissions: { push: false } }]);
+      if (request.url.startsWith('/repos/ana/')) return send(200, { full_name: request.url.split('/').slice(2, 4).join('/') });
+      return send(404, { message: 'Not Found' });
+    });
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, port: server.address().port })));
+}
+
 (async () => {
   const dir = mkdtempSync(join(tmpdir(), 'uhlaka-e2e-upload-'));
   const db = join(dir, 'site.db');
@@ -69,7 +114,13 @@ function fakeNetlify() {
   cli('init', db, '--mode=files');
   cli('init', join(dir, 'served.db'));
   const netlify = await fakeNetlify();
-  const editor = edit(db, { UHLAKA_NETLIFY_API: `http://127.0.0.1:${netlify.port}/api/v1` });
+  const cloudflare = await fakeCloudflare();
+  const github = await fakeGithub();
+  const editor = edit(db, {
+    UHLAKA_NETLIFY_API: `http://127.0.0.1:${netlify.port}/api/v1`,
+    UHLAKA_CLOUDFLARE_API: `http://127.0.0.1:${cloudflare.port}/client/v4`,
+    UHLAKA_GITHUB_API: `http://127.0.0.1:${github.port}`,
+  });
   const url = await editor.url;
 
   const browser = await coverage.launch(chromium, 'upload');
@@ -82,7 +133,7 @@ function fakeNetlify() {
     // A static site with no host opens where the host is set; Settings says nothing of the kind.
     await page.locator('[data-screen="deploy"] [data-deploy]').waitFor();
     assert((await page.locator('[data-topbar] [data-upload-settings]').count()) === 1, 'a static site opens at its host, and its top bar asks for one');
-    assert((await page.locator('[data-deploy-host="cloudflare"]').isDisabled()) && !(await page.locator('[data-deploy-host="netlify"]').isDisabled()), 'the hosts of later steps are shown and cannot be chosen yet');
+    assert((await page.locator('[data-deploy-host="ftp"]').isDisabled()) && !(await page.locator('[data-deploy-host="cloudflare"]').isDisabled()) && !(await page.locator('[data-deploy-host="github"]').isDisabled()), 'Cloudflare Pages and GitHub Pages may be chosen; FTP is shown and cannot be chosen yet');
     if (shots) await page.screenshot({ path: join(shots, 'upload-first.png') });
 
     // Netlify: the key, tested; the sites listed, a new one made, its address offered.
@@ -106,6 +157,53 @@ function fakeNetlify() {
     await page.locator('[data-deploy-save]').click();
     await page.locator('[data-topbar] [data-upload-bar]').filter({ hasText: 'Netlify' }).waitFor();
     assert(true, 'saved, the top bar shows Upload to Netlify');
+
+    // Cloudflare Pages: its own key, its own lines, the accounts named, the projects listed.
+    await page.locator('[data-deploy-step="1"]').click();
+    await page.locator('[data-deploy-host="cloudflare"]').click();
+    assert((await page.locator('[data-deploy-token]').inputValue()) === '', 'another host starts without the old one\'s key');
+    assert((await page.locator('[data-deploy] .steps a').getAttribute('href')).includes('dash.cloudflare.com'), 'the key\'s lines lead to Cloudflare');
+    await page.locator('[data-deploy-token]').fill('bad');
+    await page.locator('[data-deploy-test]').click();
+    await page.locator('[data-deploy-tested]').filter({ hasText: '403' }).waitFor();
+    await page.locator('[data-deploy-token]').fill('good');
+    await page.locator('[data-deploy-test]').click();
+    await page.locator('[data-deploy-tested]').filter({ hasText: 'Ana' }).waitFor();
+    assert(true, 'Cloudflare: a refused key is said, a good one names the account');
+    if (shots) await page.screenshot({ path: join(shots, 'upload-cloudflare-key.png') });
+    await page.locator('[data-deploy-next]').click();
+    await page.locator('[data-deploy-sites]').click();
+    await page.locator('[data-deploy-site]').selectOption('acc1/atelier-nord');
+    await page.locator('[data-deploy-address]').filter({ hasText: 'atelier-nord.pages.dev' }).waitFor();
+    await page.locator('[data-deploy-new-site]').click();
+    await page.locator('[data-deploy-address]').filter({ hasText: /atelier-nord-\w{6}\.pages\.dev/ }).waitFor();
+    assert((await page.locator('[data-deploy-site]').inputValue()).startsWith('acc1/'), 'Cloudflare: the projects listed, a new one made and chosen');
+    assert((await page.locator('[data-deploy-branch], [data-deploy-under-name]').count()) === 0, 'Cloudflare asks for no branch and warns of no path');
+    if (shots) await page.screenshot({ path: join(shots, 'upload-cloudflare-site.png') });
+
+    // GitHub Pages: the key, the repositories it may write to, the branch, the warning of a path under the repository's name.
+    await page.locator('[data-deploy-step="1"]').click();
+    await page.locator('[data-deploy-host="github"]').click();
+    assert((await page.locator('[data-deploy] .steps a').getAttribute('href')).includes('github.com'), 'the key\'s lines lead to GitHub');
+    await page.locator('[data-deploy-token]').fill('good');
+    await page.locator('[data-deploy-test]').click();
+    await page.locator('[data-deploy-tested]').filter({ hasText: 'ana' }).waitFor();
+    if (shots) await page.screenshot({ path: join(shots, 'upload-github-key.png') });
+    await page.locator('[data-deploy-next]').click();
+    await page.locator('[data-deploy-sites]').click();
+    const repos = await page.locator('[data-deploy-site] option').allTextContents();
+    assert(repos.includes('ana/atelier-nord') && !repos.includes('ion/read-only'), 'GitHub: only the repositories the key may write to');
+    await page.locator('[data-deploy-site]').selectOption('ana/atelier-nord');
+    await page.locator('[data-deploy-address]').filter({ hasText: 'ana.github.io/atelier-nord' }).waitFor();
+    assert((await page.locator('[data-deploy-under-name]').textContent()).includes('ana.github.io') && (await page.locator('[data-deploy-use-address]').count()) === 0, 'a site under the repository\'s name is warned of, and its address is not offered as the site\'s');
+    await page.locator('[data-deploy-branch]').fill('site');
+    if (shots) await page.screenshot({ path: join(shots, 'upload-github-site.png') });
+    await page.locator('[data-deploy-site]').selectOption('ana/ana.github.io');
+    await page.locator('[data-deploy-address]').filter({ hasText: 'https://ana.github.io' }).waitFor();
+    assert((await page.locator('[data-deploy-under-name]').count()) === 0, 'the owner\'s own repository serves from the root, and is not warned of');
+    await page.locator('[data-deploy-save]').click();
+    await page.locator('[data-topbar] [data-upload-bar]').filter({ hasText: 'GitHub Pages' }).waitFor();
+    assert(true, 'saved, the top bar shows Upload to GitHub Pages');
 
     // Settings says nothing of the kind of site or the host; the host has a screen of its own.
     await page.locator('[data-nav="settings"]').click();
@@ -208,6 +306,8 @@ function fakeNetlify() {
     served.server.kill();
     later.kill();
     netlify.server.close();
+    cloudflare.server.close();
+    github.server.close();
   }
   rmSync(dir, { recursive: true, force: true });
   console.log('\nDeploy as static site works.');

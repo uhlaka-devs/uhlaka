@@ -16,13 +16,8 @@ export type { SearchReport, SearchRow, SeoRow };
 export type SearchConsoleState = { connected: false } | { connected: true; email: string; property: string; report?: SearchReport; error?: string };
 export type { BackupSettings, BackupsShown };
 import type { UploadProblem, UploadSettings, UploadShown, UploadStatus } from '../site/upload.ts';
-export type { UploadProblem, UploadSettings, UploadShown, UploadStatus };
-/** A site on Netlify the key reaches (ADR 0086 d3). */
-export interface HostSite {
-  id: string;
-  name: string;
-  address: string;
-}
+import type { HostSite } from '../site/hosts.ts';
+export type { HostSite, UploadProblem, UploadSettings, UploadShown, UploadStatus };
 
 export type { ImportPreview, ImportProgress };
 import type { Comment, Message, NotFound, Role, User } from '../site/store.ts';

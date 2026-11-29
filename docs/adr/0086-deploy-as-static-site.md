@@ -287,8 +287,8 @@ static host does not do (d2's list).
 
 1. d1 to d5 for **a folder** and **Netlify** first, with the button and the
    status in the top bar: the whole way, end to end, on the simplest host and
-   the most common one; d2's kind of site with it.
-2. Cloudflare Pages and GitHub Pages.
+   the most common one; d2's kind of site with it. *Built.*
+2. Cloudflare Pages and GitHub Pages. *Built.*
 3. FTP, FTPS and SFTP.
 4. d7 (the marks in the editor) and d8 (the copy elsewhere).
 5. d6.
@@ -307,7 +307,23 @@ static host does not do (d2's list).
 
 - Cloudflare Pages' upload of files is the API Wrangler uses; Cloudflare
   documents uploading through Wrangler rather than the API itself, so it may
-  change under us. Wrangler is not required on the computer.
+  change under us. Wrangler is not required on the computer. Wrangler names
+  each file by a BLAKE3 hash of its bytes; Bun has no BLAKE3, so Uhlaka names
+  them by SHA-256 cut to the same 32 letters. Cloudflare takes either: the
+  name is only a key. A site uploaded by Wrangler and then by Uhlaka sends
+  every file once more, the first time.
+- GitHub Pages serves a repository's site under its name
+  (`owner.github.io/repo/`), where the site's links from the root lead
+  nowhere. Uhlaka does not rewrite them: step 3 of the screen says so, and
+  offers the two ways that work, an address of the site's own (sent to
+  GitHub as `CNAME`) or a repository named `owner.github.io`. If an own
+  address is not set, the host's address is not offered as the site's.
+- The host's limits on one file (25 MiB on Cloudflare Pages, 100 MB on
+  GitHub) are said when the upload reaches that file, not yet by the check
+  before uploading (d4).
+- GitHub Pages is turned on for the branch by Uhlaka when the key may do it;
+  when it may not, the upload stops and says to turn it on in the
+  repository's Settings → Pages.
 - SFTP needs a library Bun does not ship; FTP too. Which one, and its licence,
   is settled in the work of step 3.
 - Signing in to a host with its own "Connect" button (OAuth) instead of a key

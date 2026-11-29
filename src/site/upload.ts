@@ -9,8 +9,8 @@
  * removes the ones that are gone; "3 changes not uploaded" is the same
  * comparison, made without sending anything.
  *
- * Hosts in this step: a folder on this computer, and Netlify (d5). Cloudflare
- * Pages, GitHub Pages, FTP and SFTP follow in their own steps.
+ * Hosts: a folder on this computer and Netlify here, Cloudflare Pages and
+ * GitHub Pages in hosts.ts (d5). FTP and SFTP follow in their own step.
  */
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, rename, rm, rmdir } from 'node:fs/promises';
@@ -18,24 +18,31 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { exportedFiles } from './export.ts';
 import type { Store, User } from './store.ts';
 import { HIDDEN } from './backup.ts';
+import { cloudflareHost, GITHUB_BRANCH, githubHost, type HostSite } from './hosts.ts';
 
 /** The hosts that can be chosen now. */
-export const HOST_KINDS = ['netlify', 'folder'] as const;
+export const HOST_KINDS = ['netlify', 'cloudflare', 'github', 'folder'] as const;
 export type HostKind = (typeof HOST_KINDS)[number];
 
-/** The host, as set in Settings → Deploy as static site (d3). */
+/** The host, as set in Deploy as static site (d3). */
 export interface HostSettings {
   kind: HostKind;
   /** A folder: where on this computer. */
   folder: string;
-  /** Netlify: the personal access token, shown back as `***`. */
+  /** The host's key (Netlify, Cloudflare, GitHub), shown back as `***`. */
   token: string;
-  /** Netlify: the site chosen, its name, and the host's own address for it. */
+  /**
+   * The site chosen, its name, and the host's own address for it: a Netlify
+   * site's id, a Cloudflare account and project (`account/project`), a GitHub
+   * repository (`owner/name`).
+   */
   siteId: string;
   siteName: string;
   address: string;
   /** The name on the button for a host Uhlaka does not name itself (d1); a folder's own name when empty. */
   label: string;
+  /** GitHub: the branch GitHub Pages serves, `gh-pages` when none is given. */
+  branch: string;
 }
 
 /** How visitors reach the site (d2), the host, and whether each publish is uploaded by itself (d4). */
@@ -129,11 +136,21 @@ export function normalizeUploadSettings(input: unknown): UploadSettings {
       ? {
           kind,
           folder: kind === 'folder' ? text(h.folder, 1000) : '',
-          token: kind === 'netlify' ? text(h.token, 300) : '',
-          siteId: kind === 'netlify' ? text(h.siteId, 100).replace(/[^a-zA-Z0-9_.-]/g, '') : '',
-          siteName: kind === 'netlify' ? text(h.siteName, 100) : '',
+          token: kind !== 'folder' ? text(h.token, 300) : '',
+          // An id goes into the host's addresses: only what such an id holds, and one slash for an account or an owner.
+          siteId:
+            kind === 'folder'
+              ? ''
+              : text(h.siteId, 200)
+                  .split('/')
+                  .map((part) => part.replace(/[^a-zA-Z0-9_.-]/g, ''))
+                  .filter((part) => part && !/^\.+$/.test(part))
+                  .slice(0, 2)
+                  .join('/'),
+          siteName: kind !== 'folder' ? text(h.siteName, 100) : '',
           address: /^https?:\/\/[^\s"<>]+$/.test(text(h.address)) ? text(h.address).replace(/\/+$/, '') : '',
           label: text(h.label, 60),
+          branch: kind === 'github' ? text(h.branch, 100).replace(/[^a-zA-Z0-9_./-]/g, '').replace(/\.\.+/g, '.').replace(/^[/.]+|\/+$/g, '') : '',
         }
       : null;
   return { reach: raw.reach === 'files' ? 'files' : 'served', host, auto: raw.auto === undefined ? true : raw.auto === true };
@@ -149,11 +166,14 @@ const folderName = (folder: string): string => folder.split(/[\\/]+/).filter(Boo
 /** The name on the button (d1): the host's own, or the one the owner gave, or the folder's. */
 export function hostName(host: HostSettings): string {
   if (host.kind === 'netlify') return 'Netlify';
+  if (host.kind === 'cloudflare') return 'Cloudflare Pages';
+  if (host.kind === 'github') return 'GitHub Pages';
   return host.label || folderName(host.folder) || 'folder';
 }
 
 /** Which host a list of what was sent belongs to: the same site on another host starts again. */
-const hostKey = (host: HostSettings): string => (host.kind === 'netlify' ? `netlify:${host.siteId}` : `folder:${resolve(host.folder)}`);
+const hostKey = (host: HostSettings): string =>
+  host.kind === 'folder' ? `folder:${resolve(host.folder)}` : host.kind === 'github' ? `github:${host.siteId}@${host.branch || GITHUB_BRANCH}` : `${host.kind}:${host.siteId}`;
 
 /** A file's hash, as Netlify asks for it: SHA-1, in hex. */
 export const hashOf = (bytes: Uint8Array): string => new Bun.CryptoHasher('sha1').update(bytes).digest('hex');
@@ -173,13 +193,13 @@ export interface UploadPlan {
  * that a visitor in the middle of it does not meet a link to a file not yet
  * there; the ones gone are removed after.
  */
-export function planUpload(built: Map<string, string | Uint8Array>, before: Record<string, string>): UploadPlan {
+export function planUpload(built: Map<string, string | Uint8Array>, before: Record<string, string>, hash: (bytes: Uint8Array) => string = hashOf): UploadPlan {
   const files = new Map<string, Uint8Array>();
   const hashes: Record<string, string> = {};
   for (const [path, contents] of built) {
     const bytes = bytesOf(contents);
     files.set(path, bytes);
-    hashes[path] = hashOf(bytes);
+    hashes[path] = hash(bytes);
   }
   const page = (path: string): number => (path.endsWith('.html') ? 1 : 0);
   const changed = Object.keys(hashes)
@@ -210,6 +230,13 @@ export interface Host {
   /** What the host says it holds, when it keeps the list itself (a folder does); null otherwise. */
   holds(): Promise<Record<string, string> | null>;
   send(plan: UploadPlan, progress: (sent: number) => void): Promise<{ address: string }>;
+  /** How it names a file's contents, when not by SHA-1 of the bytes (GitHub: git's own id). */
+  hash?: (bytes: Uint8Array) => string;
+  /** Files of its own beside the site's, such as GitHub's `.nojekyll` and the domain it serves. */
+  extras?: (site: { url: string }) => Map<string, string>;
+  /** The sites, projects or repositories the key reaches (d3, step 3), and a new one named after the site. */
+  sites?: () => Promise<HostSite[]>;
+  create?: (name: string) => Promise<HostSite>;
 }
 
 /** Inside the folder, never above it: an address that climbs out is refused. */
@@ -351,6 +378,8 @@ export function netlifyHost(settings: HostSettings, fetcher: Fetch = fetch, wait
       return String(user.full_name || user.slug || user.email || '');
     },
     holds: async () => null,
+    sites: () => api.sites(),
+    create: (name) => api.create(name),
     send: async (plan, progress) => {
       if (!settings.token) throw new UploadError('key', 'give the key first');
       if (!settings.siteId) throw new UploadError('site', 'choose the Netlify site first');
@@ -402,7 +431,16 @@ export function uploads(
   } = {},
 ) {
   const fetcher = options.fetch ?? ((url: string, init?: RequestInit) => fetch(url, init));
-  const hostFor = options.host ?? ((settings: HostSettings): Host => (settings.kind === 'netlify' ? netlifyHost(settings, fetcher) : folderHost(settings)));
+  const hostFor =
+    options.host ??
+    ((settings: HostSettings): Host =>
+      settings.kind === 'netlify' ? netlifyHost(settings, fetcher) : settings.kind === 'cloudflare' ? cloudflareHost(settings, fetcher) : settings.kind === 'github' ? githubHost(settings, fetcher) : folderHost(settings));
+  /** The site as the host gets it: the export's files, and the host's own beside them. */
+  const builtFor = async (host: Host): Promise<Map<string, string | Uint8Array>> => {
+    const built = await exportedFiles(store);
+    for (const [path, contents] of host.extras?.({ url: (await store.site()).url ?? '' }) ?? []) built.set(path, contents);
+    return built;
+  };
   const log = options.log ?? ((line: string) => console.log(line));
   const delay = options.delayMs ?? UPLOAD_DELAY_MS;
   let running: Promise<UploadRecord> | null = null;
@@ -441,7 +479,8 @@ export function uploads(
     if (counted?.key === key) return counted;
     let result: { pending: UploadStatus['pending']; blocked: string };
     try {
-      const plan = planUpload(await exportedFiles(store), await before(set.host));
+      const host = hostFor(set.host);
+      const plan = planUpload(await builtFor(host), await before(set.host), host.hash);
       result = { pending: { changed: plan.changed.length, removed: plan.removed.length }, blocked: '' };
     } catch (error) {
       result = { pending: null, blocked: message(error) };
@@ -476,22 +515,23 @@ export function uploads(
       const set = await settings();
       const record: UploadRecord = { at: new Date().toISOString(), by, host: set.host ? hostName(set.host) : '', files: 0, changed: 0, removed: 0, ok: false, problem: '', error: '', address: '' };
       try {
-        if (!set.host) throw new UploadError('site', 'choose where the site goes first, in Settings → Deploy as static site');
+        if (!set.host) throw new UploadError('site', 'choose where the site goes first, in Deploy as static site');
         const version = await store.siteVersion();
+        const host = hostFor(set.host);
         let built: Map<string, string | Uint8Array>;
         try {
           // The check before publishing stops it, as it stops the export (ADR 0029 d2).
-          built = await exportedFiles(store);
+          built = await builtFor(host);
         } catch (error) {
           throw new UploadError('check', message(error));
         }
         progress = { step: 'preparing', files: built.size, changed: 0, removed: 0, sent: 0 };
-        const plan = planUpload(built, await before(set.host));
+        const plan = planUpload(built, await before(set.host), host.hash);
         record.files = plan.files.size;
         record.changed = plan.changed.length;
         record.removed = plan.removed.length;
         progress = { step: 'sending', files: record.files, changed: record.changed, removed: record.removed, sent: 0 };
-        const done = await hostFor(set.host).send(plan, (sent) => {
+        const done = await host.send(plan, (sent) => {
           if (progress) progress = { ...progress, sent };
         });
         progress = { ...progress, step: 'finishing' };
@@ -638,10 +678,11 @@ export function uploads(
           // The sites the key reaches, or a new one made with the site's name (d3, step 3).
           const body = (await request.json()) as { settings?: unknown; create?: unknown };
           const { host } = await withKey(body.settings);
-          if (!host || host.kind !== 'netlify' || !host.token) return json({ error: 'give the key first' }, 400);
-          const netlify = netlifyApi(host.token, fetcher);
-          if (body.create === true) return json({ made: await netlify.create((await store.site()).name), sites: await netlify.sites() });
-          return json({ sites: await netlify.sites() });
+          if (!host || host.kind === 'folder' || !host.token) return json({ error: 'give the key first' }, 400);
+          const at = hostFor(host);
+          if (!at.sites || !at.create) return json({ error: 'this host has no sites to choose from' }, 400);
+          if (body.create === true) return json({ made: await at.create((await store.site()).name), sites: await at.sites() });
+          return json({ sites: await at.sites() });
         }
         default:
           return json({ error: 'not found' }, 404);

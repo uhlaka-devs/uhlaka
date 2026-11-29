@@ -53,7 +53,7 @@ export const FRESH_MS = 1000;
 /** How long a built page is kept where the processes share it: a version nobody asks for any more is gone after this. */
 export const PAGE_MS = 3_600_000;
 
-const TYPES: Record<string, string> = {
+export const TYPES: Record<string, string> = {
   html: 'text/html; charset=utf-8',
   css: 'text/css; charset=utf-8',
   xml: 'application/xml; charset=utf-8',

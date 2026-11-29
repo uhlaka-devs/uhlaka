@@ -23,13 +23,19 @@ let {
   onchanged?: () => void;
 } = $props();
 
-const NETLIFY_TOKENS = 'https://app.netlify.com/user/applications#personal-access-tokens';
-const EMPTY_HOST = { kind: 'netlify' as const, folder: '', token: '', siteId: '', siteName: '', address: '', label: '' };
+/** The hosts that take a key: where it is made, how it looks, and the three lines that say how. */
+const KEYS = {
+  netlify: { link: 'https://app.netlify.com/user/applications#personal-access-tokens', shown: 'app.netlify.com', placeholder: 'nfp_…', lines: () => [t.deploy.netlify1, t.deploy.netlify2, t.deploy.netlify3] },
+  cloudflare: { link: 'https://dash.cloudflare.com/profile/api-tokens', shown: 'dash.cloudflare.com', placeholder: '', lines: () => [t.deploy.cloudflare1, t.deploy.cloudflare2, t.deploy.cloudflare3] },
+  github: { link: 'https://github.com/settings/personal-access-tokens/new', shown: 'github.com', placeholder: 'github_pat_…', lines: () => [t.deploy.github1, t.deploy.github2, t.deploy.github3] },
+} as const;
+type Kind = keyof typeof KEYS | 'folder';
+const EMPTY_HOST = { kind: 'netlify' as const, folder: '', token: '', siteId: '', siteName: '', address: '', label: '', branch: '' };
 /** The hosts of the record, in its order; the ones not built yet are shown, and cannot be chosen. */
 const HOSTS = [
   { id: 'netlify', ready: true },
-  { id: 'cloudflare', ready: false },
-  { id: 'github', ready: false },
+  { id: 'cloudflare', ready: true },
+  { id: 'github', ready: true },
   { id: 'ftp', ready: false },
   { id: 'folder', ready: true },
 ] as const;
@@ -86,7 +92,7 @@ const setHost = (patch: Partial<NonNullable<UploadSettings['host']>>): void => {
   settings = { ...settings, host: { ...EMPTY_HOST, ...(settings.host ?? {}), ...patch } };
   tested = null;
 };
-function kind(next: 'netlify' | 'folder'): void {
+function kind(next: Kind): void {
   if (!settings) return;
   // Another host starts from nothing of the old one's, its key least of all.
   if (host?.kind !== next) settings = { ...settings, host: { ...EMPTY_HOST, kind: next } };
@@ -117,8 +123,26 @@ function pick(id: string): void {
 }
 const testedSays = (result: { ok: boolean; error: string; who?: string }): string =>
   !result.ok ? say(t.deploy.untested, { error: result.error }) : !result.who ? t.deploy.tested : host?.kind === 'folder' ? say(t.deploy.testedWhere, { who: result.who }) : say(t.deploy.testedWho, { who: result.who });
-/** The first line of the Netlify steps, with the link where the record's sketch puts it. */
-const [netlifyBefore, netlifyAfter] = t.deploy.netlify1.split('{link}');
+/** The host's key, when it takes one; its name, said in the texts that name it. */
+const keyed = $derived(host && host.kind !== 'folder' ? KEYS[host.kind as keyof typeof KEYS] : null);
+const hostTitle = $derived(host ? t.deploy.hosts[host.kind as keyof typeof t.deploy.hosts] : '');
+/** A line split at its link, so that the link sits where the line puts it. */
+const linked = (line: string): [string, string] => {
+  const [before = '', after = ''] = line.split('{link}');
+  return [before, after];
+};
+/**
+ * GitHub Pages serves a project's site under the repository's name, where the
+ * site's links from the root lead nowhere: said, unless the site has an
+ * address of its own (sent as CNAME) or the repository is owner.github.io.
+ */
+const underName = $derived.by(() => {
+  if (host?.kind !== 'github' || !host.address) return '';
+  let path = '/';
+  try { path = new URL(host.address).pathname; } catch { return ''; }
+  const own = !!site.url && !/\.github\.io$/i.test(new URL(site.url, 'https://x').hostname);
+  return path === '/' || own ? '' : say(t.deploy.subpath, { address: host.address, owner: host.siteId.split('/')[0] ?? '' });
+});
 </script>
 
 <section class="deploy" data-deploy>
@@ -139,7 +163,7 @@ const [netlifyBefore, netlifyAfter] = t.deploy.netlify1.split('{link}');
             role="radio"
             aria-checked={host?.kind === h.id}
             disabled={!h.ready}
-            onclick={() => h.ready && kind(h.id as 'netlify' | 'folder')}
+            onclick={() => h.ready && kind(h.id as Kind)}
             data-deploy-host={h.id}>
             <strong>{t.deploy.hosts[h.id]}</strong>
             {#if !h.ready}<small>{t.deploy.soon}</small>{:else if h.id === 'folder'}<small>{t.deploy.folderCardHint}</small>{/if}
@@ -159,23 +183,24 @@ const [netlifyBefore, netlifyAfter] = t.deploy.netlify1.split('{link}');
         <button type="button" onclick={test} disabled={busy !== '' || !host.folder.trim()} data-deploy-test>{busy === 'test' ? t.deploy.testing : t.deploy.test}</button>
         {#if tested}<span class="chip" class:good={tested.ok} class:bad={!tested.ok} role="status" data-deploy-tested>{#if tested.ok}✓ {/if}{testedSays(tested)}</span>{/if}
       </div>
-    {:else if step === 2 && host?.kind === 'netlify'}
-      <label class="field"><span>{t.deploy.token}</span>
-        <input type="password" class="mono" autocomplete="new-password" value={host.token} placeholder="nfp_…" oninput={(e) => setHost({ token: e.currentTarget.value.trim() })} data-deploy-token />
+    {:else if step === 2 && host && keyed}
+      <label class="field"><span>{say(t.deploy.token, { host: hostTitle })}</span>
+        <input type="password" class="mono" autocomplete="new-password" value={host.token} placeholder={keyed.placeholder} oninput={(e) => setHost({ token: e.currentTarget.value.trim() })} data-deploy-token />
       </label>
       <ol class="steps">
-        <li>{netlifyBefore}<a href={NETLIFY_TOKENS} target="_blank" rel="noopener">app.netlify.com</a>{netlifyAfter}</li>
-        <li>{t.deploy.netlify2}</li>
-        <li>{t.deploy.netlify3}</li>
+        {#each keyed.lines() as line, i (i)}
+          {@const [before, after] = linked(line)}
+          <li>{before}{#if line.includes('{link}')}<a href={keyed.link} target="_blank" rel="noopener">{keyed.shown}</a>{/if}{after}</li>
+        {/each}
       </ol>
       <div class="row">
         <button type="button" onclick={test} disabled={busy !== '' || !host.token} data-deploy-test>{busy === 'test' ? t.deploy.testing : t.deploy.test}</button>
         {#if tested}<span class="chip" class:good={tested.ok} class:bad={!tested.ok} role="status" data-deploy-tested>{#if tested.ok}✓ {/if}{testedSays(tested)}</span>{/if}
       </div>
       <small class="hint">{t.deploy.keyKept}</small>
-    {:else if step === 3 && host?.kind === 'netlify'}
+    {:else if step === 3 && host && keyed}
       {#if sites}
-        <label class="field"><span>{t.deploy.sitePick}</span>
+        <label class="field"><span>{say(t.deploy.sitePick, { host: hostTitle })}</span>
           <select value={host.siteId} onchange={(e) => pick(e.currentTarget.value)} data-deploy-site>
             <option value="">{t.deploy.siteNone}</option>
             {#each sites as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
@@ -185,14 +210,21 @@ const [netlifyBefore, netlifyAfter] = t.deploy.netlify1.split('{link}');
         <p data-deploy-site-chosen><strong>{host.siteName}</strong></p>
       {/if}
       <div class="row">
-        <button type="button" onclick={() => loadSites()} disabled={busy !== '' || !host.token} data-deploy-sites>{t.deploy.sitesLoad}</button>
+        <button type="button" onclick={() => loadSites()} disabled={busy !== '' || !host.token} data-deploy-sites>{say(t.deploy.sitesLoad, { host: hostTitle })}</button>
         <button type="button" onclick={() => loadSites(true)} disabled={busy !== '' || !host.token} data-deploy-new-site>{t.deploy.siteNew}</button>
       </div>
+      {#if host.kind === 'github'}
+        <label class="field"><span>{t.deploy.branch}</span>
+          <input type="text" class="mono" maxlength="100" value={host.branch} placeholder="gh-pages" oninput={(e) => setHost({ branch: e.currentTarget.value.trim() })} data-deploy-branch />
+          <small>{t.deploy.branchHint}</small>
+        </label>
+      {/if}
       {#if host.address}
-        <p class="hint" data-deploy-address>{say(t.deploy.hostAddress, { address: host.address })}
-          {#if !site.url}<button type="button" class="quiet" onclick={() => onaddress?.(host.address)} data-deploy-use-address>{t.deploy.useAddress}</button>{/if}
+        <p class="hint" data-deploy-address>{say(t.deploy.hostAddress, { host: hostTitle, address: host.address })}
+          {#if !site.url && !underName}<button type="button" class="quiet" onclick={() => onaddress?.(host.address)} data-deploy-use-address>{t.deploy.useAddress}</button>{/if}
         </p>
       {/if}
+      {#if underName}<p class="warn" role="note" data-deploy-under-name>{underName}</p>{/if}
     {/if}
 
     <label class="check"><input type="checkbox" bind:checked={settings.auto} data-deploy-auto /> {t.deploy.auto}</label>
@@ -250,4 +282,5 @@ const [netlifyBefore, netlifyAfter] = t.deploy.netlify1.split('{link}');
   .history li { display: grid; gap: 0.1rem; padding: var(--sp-1) 0; border-bottom: 1px solid var(--outline-variant); font-size: var(--size-m); }
   .good { color: var(--success); font-size: var(--size-m); }
   .bad { color: var(--error); font-size: var(--size-m); }
+  .warn { padding: var(--sp-2) var(--sp-3); border-radius: var(--shape-sm); background: var(--error-container); color: var(--on-error-container); font-size: var(--size-m); }
 </style>
