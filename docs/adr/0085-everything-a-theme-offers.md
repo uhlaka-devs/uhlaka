@@ -257,6 +257,8 @@ stack typed in. This is its own pull request, after the one for d5.
 
 *Accepted (David, 2026-11-28, on the decision cards: what an entry shows is its type's; starter sites are a separate work, after stage 5).*
 
+*Changed by [ADR 0088](0088-templates.md): the list's look and the entry's picture are each type's, not the style's, and "Blog and pages" became Design → Templates, one for each content type.*
+
 How a list and an entry **look** is the style's (`layout.list`, `layout.entry`),
 from closed lists, so a ready-made style gives a blog a finished look; what an
 entry **shows besides its words** is its type's, because a blog wants a reading

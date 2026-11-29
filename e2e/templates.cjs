@@ -48,7 +48,10 @@ const assert = (condition, message) => {
     await page.goto(url);
 
     // Design the page every post is shown in.
+    // A type's own page is opened from its template, in Design (ADR 0088).
     await page.locator('[data-nav="types"]').click();
+    await page.locator('[data-template="posts"]').click();
+    await page.locator('[data-template-tab="entry"]').click();
     await page.locator('[data-design="posts"]').click();
     await canvas.locator('.b-entry h1').first().waitFor();
     assert((await page.locator('.bar .doc').innerText()) === 'Post page', 'the page of posts opens in the builder');

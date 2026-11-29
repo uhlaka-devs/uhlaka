@@ -2,12 +2,11 @@
 /**
  * The content types of the site (ADR 0010): what kinds of entry it keeps
  * besides pages. A type is made here from a name and a few choices; nothing
- * about it is code.
+ * about it is code. It says what an entry holds; how it looks is its
+ * template, in Design (ADR 0088).
  */
-import { type ContentType, contentTypes, ENTRY_EXTRAS, ENTRY_SCHEMAS, type EntrySchema, type FieldMeaning, meaningsFor, languageName, prefixOf, READY_LAYOUTS, type TypeTranslation, STANDARD, type Site, slugify, TYPE_FIELD_KINDS, type TypeField, type TypeFieldKind } from '../core/index.ts';
-import type { SectionInfo } from './api.ts';
+import { type ContentType, contentTypes, ENTRY_SCHEMAS, type EntrySchema, type FieldMeaning, meaningsFor, languageName, prefixOf, type TypeTranslation, type Site, slugify, TYPE_FIELD_KINDS, type TypeField, type TypeFieldKind } from '../core/index.ts';
 import Audience from './Audience.svelte';
-import { layoutName } from './layouts.ts';
 import { say, t } from './messages.ts';
 
 let {
@@ -16,13 +15,10 @@ let {
   templates = {},
   terms = {},
   onsave,
-  ondesign,
+  ontemplate,
   shop = false,
-  sections = [],
 }: {
   site: Site;
-  /** The sections a type may draw after each entry (ADR 0085 d8). */
-  sections?: SectionInfo[];
   /** The shop is on (ADR 0065 d10): a type may sell. */
   shop?: boolean;
   counts: Record<string, number>;
@@ -32,8 +28,8 @@ let {
   terms?: Record<string, string[]>;
   /** Resolves to a reason when the site refuses. */
   onsave: (types: ContentType[]) => Promise<string>;
-  /** Opens the page a type shows its entries in. */
-  ondesign: (id: string) => void;
+  /** Opens a type's template, in Design (ADR 0088). */
+  ontemplate: (id: string) => void;
 } = $props();
 
 /** The type being made or changed, as it is being typed; null while the list shows. */
@@ -56,23 +52,6 @@ const targets = $derived(contentTypes(site).map((type) => (type.id === editing &
 /** A field of another kind: a choice starts with two choices to change, a link with the first type to link to. */
 const kindChange = (kind: TypeFieldKind): Partial<TypeField> =>
   kind === 'choice' ? { kind, options: ['1', '2'] } : kind === 'entries' ? { kind, to: targets[0]?.id ?? '' } : { kind };
-/** One extra of an entry (ADR 0085 d7): kept only while it differs from before (the author's box on, the rest off). */
-const setExtra = (key: (typeof ENTRY_EXTRAS)[number], on: boolean): void => {
-  const entry: Record<string, boolean | string> = { ...(draft?.entry ?? {}) };
-  if (key === 'author') {
-    if (on) delete entry.author;
-    else entry.author = false;
-  } else if (on) entry[key] = true;
-  else delete entry[key];
-  patch({ entry: Object.keys(entry).length ? (entry as ContentType['entry']) : undefined });
-};
-/** The section drawn after each entry (ADR 0085 d8), or none. */
-const setSection = (slug: string): void => {
-  const entry = { ...(draft?.entry ?? {}) };
-  if (slug) entry.section = slug;
-  else delete entry.section;
-  patch({ entry: Object.keys(entry).length ? entry : undefined });
-};
 const patchField = (i: number, change: Partial<TypeField>): void => patch({ fields: (draft?.fields ?? []).map((f, j) => (j === i ? { ...f, ...change } : f)) });
 
 /** A type's name, address and words in a language, as typed (ADR 0054 d3). */
@@ -115,7 +94,7 @@ async function remove(): Promise<void> {
             </td>
             <td class="quiet">/{type.path}/</td>
             <td class="quiet">{say(t.ctypes.entries, { count: counts[type.id] ?? 0 })}</td>
-            <td class="end"><button type="button" onclick={() => ondesign(type.id)} data-design={type.id}>{t.design.open}</button>{#if templates[type.id]?.custom}<small>{t.design.custom}</small>{/if}</td>
+            <td class="end"><button type="button" onclick={() => ontemplate(type.id)} data-template={type.id}>{t.templates.open}</button>{#if templates[type.id]?.custom}<small>{t.design.custom}</small>{/if}</td>
           </tr>
         {/each}
       </tbody>
@@ -146,29 +125,8 @@ async function remove(): Promise<void> {
       <label class="check"><input type="checkbox" checked={draft.categories} onchange={(e) => patch({ categories: e.currentTarget.checked })} data-type-categories /><span>{t.ctypes.categories}</span></label>
       <label class="check" class:off={!draft.dated}><input type="checkbox" disabled={!draft.dated} checked={draft.feed} onchange={(e) => patch({ feed: e.currentTarget.checked })} /><span>{t.ctypes.feed}</span></label>
       <label class="check"><input type="checkbox" checked={draft.comments === true} onchange={(e) => patch({ comments: e.currentTarget.checked ? true : undefined })} data-type-comments /><span>{t.ctypes.comments}</span></label>
-      <fieldset class="field" data-type-entry>
-        <legend>{t.ctypes.entryShows}</legend>
-        {#each ENTRY_EXTRAS as key (key)}
-          <label class="check"><input type="checkbox" checked={key === 'author' ? draft.entry?.author !== false : draft.entry?.[key] === true} onchange={(e) => setExtra(key, e.currentTarget.checked)} data-type-extra={key} /><span>{t.ctypes.extras[key]}</span></label>
-        {/each}
-        {#if sections.length || draft.entry?.section}
-          <label class="field">
-            <span>{t.ctypes.afterSection}</span>
-            <select value={draft.entry?.section ?? ''} onchange={(e) => setSection(e.currentTarget.value)} data-type-section>
-              <option value="">{t.blogLook.noSection}</option>
-              {#each sections as section (section.slug)}<option value={section.slug}>{section.title}</option>{/each}
-            </select>
-          </label>
-        {/if}
-      </fieldset>
       {#if editing}{#key editing}<Audience kind="type" key={editing} />{/key}{/if}
 
-      <label class="field">
-        <span>{t.layouts.ofType}</span>
-        <select value={draft.layout ?? STANDARD} onchange={(e) => patch({ layout: e.currentTarget.value === STANDARD ? undefined : e.currentTarget.value })} data-type-layout>
-          {#each site.layouts ?? READY_LAYOUTS as layout (layout.id)}<option value={layout.id}>{layoutName(layout)}</option>{/each}
-        </select>
-      </label>
 
       {#if shop || draft.sells}
         <label class="check"><input type="checkbox" checked={draft.sells === true} onchange={(e) => patch(e.currentTarget.checked ? { sells: true, schema: 'product' } : { sells: undefined })} data-type-sells /><span>{t.shop.sells}</span></label>
@@ -222,6 +180,7 @@ async function remove(): Promise<void> {
         </div>
       {/each}
       <button type="button" onclick={() => patch({ fields: [...(draft?.fields ?? []), { key: '', label: '', kind: 'text' }] })} data-type-add-field>+ {t.ctypes.addField}</button>
+      {#if editing}<p><button type="button" class="link" onclick={() => ontemplate(editing)} data-type-template>{t.templates.open} →</button></p>{/if}
 
       {#each site.languages as language (language)}
         {@const own = translationOf(language)}

@@ -197,27 +197,37 @@ const assert = (condition, message) => {
     await page.waitForFunction(() => getComputedStyle(document.querySelector('iframe').contentDocument.querySelector('h1')).textTransform === 'none');
     assert(true, 'and back as it was, each name of before kept as an absence');
 
-    // The blog and the pages of their own (ADR 0085 d7): the list's look and an entry's picture are the style's.
     // The style reaches the canvas as its stylesheet, asked again whenever the style changes.
     const canvasCss = () => page.evaluate(async () => { const link = document.querySelector('iframe').contentDocument.querySelector('link[href^="/admin/site.css"]'); return link ? (await fetch(link.href)).text() : ''; });
     const cssHas = async (test) => { for (let i = 0; i < 60; i++) { if (test(await canvasCss())) return true; await page.waitForTimeout(250); } return false; };
-    await page.locator('[data-design-part="blog"]').click();
+
+    // Templates (ADR 0088): the list and the entry of each content type, in Design, kept with the type and drawn by the
+    // base stylesheet from the list's and the entry's own attributes, so the site shows them at once.
+    const siteHas = async (path, test) => { for (let i = 0; i < 60; i++) { if (test(await page.evaluate(async (p) => (await fetch(p)).text(), path))) return true; await page.waitForTimeout(250); } return false; };
+    await page.locator('[data-design-part="templates"]').click();
+    assert((await page.locator('[data-template-type] option').allInnerTexts()).join() === 'Blog', 'one template for each content type the site has');
     await page.locator('[data-list="cards"]').check({ force: true });
-    await page.locator('[data-entry-cover]').selectOption('behind');
-    await page.locator('[data-blog-more] > summary').click();
     await page.locator('[data-card-part="meta"]').uncheck();
     await page.locator('[data-list-short]').check();
     await page.locator('[data-list-more]').check();
     await page.locator('[data-site-section="notFound"]').selectOption('');
-    await cssHas((css) => css.includes('.post-head:has(.post-cover)::before') && css.includes('.post-more{display:block}'));
-    const blogCss = await canvasCss();
-    assert(blogCss.includes('.post-card>.post-meta{display:none}') && blogCss.includes('line-clamp:2') && blogCss.includes('.post-head:has(.post-cover)::before'), 'cards, a shorter excerpt, "Read more" and the picture behind the title, from the Blog panel');
-    await page.locator('[data-list="stack"]').check({ force: true });
+    assert(await siteHas('/blog/', (html) => html.includes('class="b blog" data-look="cards" data-hide="meta" data-excerpt="short" data-more=""')), 'cards, no date, a shorter excerpt and "Read more", from the template of the blog');
+    await page.locator('[data-template-tab="entry"]').click();
+    await page.locator('[data-entry-cover]').selectOption('behind');
+    assert(await siteHas('/blog/a-table-for-twelve/', (html) => html.includes('<article class="post" data-cover="behind">')), 'and the picture behind the title of each post');
+    // What each entry shows besides its words (ADR 0085 d7): the type's choice, the author's box on as before.
+    await page.locator('[data-type-extra="readingTime"]').check();
+    await page.locator('[data-type-extra="author"]').uncheck();
+    assert(await siteHas('/blog/a-table-for-twelve/', (html) => html.includes('class="post-reading"') && !html.includes('post-bio')), 'a template chooses what its entries show: the reading time on, the author off');
+    await page.locator('[data-type-extra="readingTime"]').uncheck();
+    await page.locator('[data-type-extra="author"]').check();
     await page.locator('[data-entry-cover]').selectOption('below');
+    await page.locator('[data-template-tab="list"]').click();
+    await page.locator('[data-list="stack"]').check({ force: true });
     await page.locator('[data-card-part="meta"]').check();
     await page.locator('[data-list-short]').uncheck();
     await page.locator('[data-list-more]').uncheck();
-    assert(await cssHas((css) => !css.includes('.post-more{display:block}') && !css.includes('line-clamp') && !css.includes('.post-cover)::before')), 'and back as it was');
+    assert(await siteHas('/blog/', (html) => html.includes('<section class="b blog">')), 'and back as it was');
 
     // The page around the blocks (ADR 0085 d8): in a box, a colour around it, motion and a sidebar that stays, all the style's.
     await page.locator('[data-design-part="style"]').click();
@@ -665,13 +675,6 @@ const assert = (condition, message) => {
     await page.locator('[data-type-singular]').fill('Project');
     await page.locator('[data-type-add-field]').click();
     await page.locator('[data-type-field] input').fill('Client');
-    // What each entry shows besides its words (ADR 0085 d7): the type's choice, the author's box on as before.
-    await page.locator('[data-type-extra="readingTime"]').check();
-    await page.locator('[data-type-extra="nextPrev"]').check();
-    await page.locator('[data-type-extra="nextPrev"]').uncheck();
-    await page.locator('[data-type-extra="author"]').uncheck();
-    await page.locator('[data-type-extra="author"]').check();
-    assert(await page.locator('[data-type-extra="author"]').isChecked() && await page.locator('[data-type-extra="readingTime"]').isChecked(), 'a type chooses what its entries show: the reading time on, the author as before');
     await page.locator('[data-type-save]').click();
     await page.locator('[data-type="projects"]').waitFor();
     assert((await page.locator('[data-type="projects"]').innerText()).includes('/projects/'), 'a content type is made from a name and gets an address');

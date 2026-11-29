@@ -146,7 +146,9 @@ let design = $state<'' | DesignPart>('');
 /** The canvas shows the header as on the site, sticky included, while Design is open. */
 const themeMode = $derived(design !== '');
 /** The site's own words are being edited (Settings, or Design's header or footer): the admin keeps what is typed. */
-const siteMode = $derived(view === 'settings' || design === 'header' || design === 'blog' || design === 'footer');
+/** The content type whose template is open in Design (ADR 0088). */
+let templateType = $state('');
+const siteMode = $derived(view === 'settings' || design === 'header' || design === 'templates' || design === 'footer');
 let past = $state.raw<Block[][]>([]);
 let future = $state.raw<Block[][]>([]);
 
@@ -548,6 +550,20 @@ async function openDesign(part: DesignPart): Promise<void> {
   if (design === part) return;
   design = part;
   await draw();
+}
+
+/** Templates from outside the builder (the navigation, a content type): the canvas shows an entry of the type. */
+async function openTemplates(id = templateType): Promise<void> {
+  templateType = id;
+  await showTemplate(id);
+  await openDesign('templates');
+}
+
+/** A template is seen on one of its type's entries (ADR 0088): the canvas opens the first, when the type has one. */
+async function showTemplate(id: string): Promise<void> {
+  const of = id || types[0]?.id || '';
+  const first = site?.entries[of]?.[0];
+  if (first && (kind !== of || page?.slug !== first.slug)) await open(first.slug, of);
 }
 
 /**
@@ -958,9 +974,9 @@ onMount(() => {
         <span class="group">{t.nav.groups.design}</span>
         <button type="button" onclick={() => openDesign('style')} data-nav="theme"><Icon name="palette" />{t.look.parts.style}</button>
         <button type="button" onclick={() => openDesign('header')} data-nav="header"><Icon name="panel-top" />{t.look.parts.header}</button>
-        <button type="button" onclick={() => openDesign('blog')} data-nav="blog"><Icon name="newspaper" />{t.look.parts.blog}</button>
         <button type="button" onclick={() => openDesign('footer')} data-nav="footer"><Icon name="panel-bottom" />{t.look.parts.footer}</button>
         <button type="button" aria-current={view === 'layouts' ? 'page' : undefined} onclick={() => (view = 'layouts')} data-nav="layouts"><Icon name="layout-dashboard" />{t.nav.layouts}</button>
+        <button type="button" onclick={() => openTemplates()} data-nav="templates"><Icon name="layout-list" />{t.look.parts.templates}</button>
       {/if}
       {#if staff}
       <span class="group">{t.nav.groups.people}</span>
@@ -1029,7 +1045,7 @@ onMount(() => {
         {:else if view === 'layouts'}
           <Layouts site={site.site} sections={site.sections} onsave={saveLayouts} />
         {:else if view === 'types'}
-          <ContentTypes site={site.site} shop={site.shop.on} sections={site.sections} counts={Object.fromEntries(types.map((ty) => [ty.id, site?.entries[ty.id]?.length ?? 0]))} templates={site.templates} terms={Object.fromEntries(types.map((ty) => [ty.id, [...new Set((site?.entries[ty.id] ?? []).flatMap((e) => e.terms ?? []))]]))} onsave={saveTypes} ondesign={(id) => edit(id, `template:${id}`)} />
+          <ContentTypes site={site.site} shop={site.shop.on} counts={Object.fromEntries(types.map((ty) => [ty.id, site?.entries[ty.id]?.length ?? 0]))} templates={site.templates} terms={Object.fromEntries(types.map((ty) => [ty.id, [...new Set((site?.entries[ty.id] ?? []).flatMap((e) => e.terms ?? []))]]))} onsave={saveTypes} ontemplate={(id) => openTemplates(id)} />
         {:else if view.startsWith('list:')}
           {@const listed = types.find((ty) => `list:${ty.id}` === view)}
           {#if listed}
@@ -1185,6 +1201,10 @@ onMount(() => {
           sections={site.sections}
           shop={site.shop.on}
           handPicked={page ? countFreeColors(page.blocks) : 0}
+          bind:templateType
+          ontype={showTemplate}
+          custom={site.templates}
+          onpage={(id) => ((design = ''), edit(id, `template:${id}`))}
           onpart={(part) => openDesign(part)}
           onsite={editSite}
           ontheme={editTheme}
