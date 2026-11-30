@@ -273,8 +273,10 @@ export interface PublicBlockField {
  * The groups of "Add a block" (ADR 0073) an extension's block may name
  * (ADR 0089 d4): it is listed with the blocks that do what it does, never in a
  * group of extensions. The admin's `blockGroups.ts` has the same ids.
+ * `learning` has no block of the program's: it is shown only while an
+ * extension that is on puts one there (courses, ADR 0089 step 6).
  */
-export const BLOCK_GROUP_IDS = ['text', 'media', 'ready', 'forms', 'lists', 'layout'] as const;
+export const BLOCK_GROUP_IDS = ['text', 'media', 'ready', 'forms', 'lists', 'layout', 'learning'] as const;
 export type BlockGroupId = (typeof BLOCK_GROUP_IDS)[number];
 
 /**
@@ -427,6 +429,12 @@ export interface ExtensionType {
   parts: TraitPart[];
   /** The columns its trait adds to the admin's list of the type ("Learners"), each answered by an action. */
   columns: TraitColumn[];
+  /**
+   * Made by it, the type starts with "Who sees it" set to the choice it
+   * answers with `access.check` (lessons: "Those enrolled in this course",
+   * ADR 0089 d7, step 6). The owner may change it, as any type's.
+   */
+  guarded: boolean;
 }
 
 /** A field a trait adds to its type's entries: a type's field, kept on the type with the trait's mark. */
@@ -469,7 +477,7 @@ function extensionTypes(m: Record<string, unknown>, problems: string[], actions:
       problems.push(`types.${trait}: a type needs the name it proposes`);
       continue;
     }
-    out.push({ trait, name, singular: text(raw.singular, 60) || name, dated: raw.dated === true, categories: raw.categories === true, ...traitParts(raw, `types.${trait}`, problems, actions) });
+    out.push({ trait, name, singular: text(raw.singular, 60) || name, dated: raw.dated === true, categories: raw.categories === true, ...traitParts(raw, `types.${trait}`, problems, actions), guarded: raw.guarded === true });
   }
   if (out.length > MAX_EXTENSION_TYPES) problems.push(`types: at most ${MAX_EXTENSION_TYPES}`);
   // A link leads to another of its types, by its trait.

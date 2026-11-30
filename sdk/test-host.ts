@@ -35,6 +35,8 @@ export interface TestHostOptions {
   site?: { name: string; language: string; languages: string[] };
   /** The published pages and entries. */
   published?: Awaited<ReturnType<ExtensionHost['published']>>;
+  /** The entries of the types with its traits, by trait (`lesson`), for `host.entries`. */
+  entries?: Record<string, Awaited<ReturnType<ExtensionHost['entries']>>>;
   /** The pictures of the library, by address. */
   pictures?: Record<string, { type: string; data: string }>;
 }
@@ -148,6 +150,7 @@ export function testHost(options: TestHostOptions = {}) {
     site: async () => options.site ?? { name: 'A site', language: 'en', languages: [] },
     picture: async (src) => options.pictures?.[src] ?? null,
     published: async () => options.published ?? [],
+    entries: async (trait) => options.entries?.[trait] ?? [],
     members: {
       get: async (id) => members.find((m) => m.id === id) ?? null,
       find: async (email) => members.find((m) => m.email === email.toLowerCase()) ?? null,

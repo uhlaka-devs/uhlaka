@@ -31,8 +31,8 @@ describe('a manifest', () => {
     const { pkg, problems } = parseExtension(JSON.parse(PACKAGE));
     expect(problems).toEqual([]);
     expect(pkg!.manifest.types).toEqual([
-      { trait: 'course', name: 'Courses', singular: 'Course', dated: false, categories: true, fields: [], parts: [], columns: [] },
-      { trait: 'lesson', name: 'Lessons', singular: 'Lesson', dated: false, categories: false, fields: [], parts: [], columns: [] },
+      { trait: 'course', name: 'Courses', singular: 'Course', dated: false, categories: true, fields: [], parts: [], columns: [], guarded: false },
+      { trait: 'lesson', name: 'Lessons', singular: 'Lesson', dated: false, categories: false, fields: [], parts: [], columns: [], guarded: false },
     ]);
     expect(extensionAsks(pkg!.manifest).types).toEqual(['Courses', 'Lessons']);
   });
