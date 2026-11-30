@@ -64,9 +64,13 @@ const PORT = 4397;
 
     // Off, it has no screen; on again, its screen keeps its settings, and a secret is never shown again.
     await page.locator('[data-extension-on]').uncheck();
-    await page.locator('[data-extension-view]').first().waitFor({ state: 'detached' });
+    await page.locator('[data-extension-place]').first().waitFor({ state: 'detached' });
     await page.locator('[data-extension-on]').check();
-    await page.locator('[data-extension-view="shout.settings"]').click();
+    // Extensions opens nothing: it says where each screen shows, and the link goes there (ADR 0089 d2).
+    assert((await page.locator('[data-extension="shout"] [data-extension-where]').innerText()).includes('Settings: Settings'), 'Extensions says where its screens show');
+    await page.locator('[data-extension-place="shout.settings"]').click();
+    await page.locator('[data-screen="settings"] [data-placed="shout/shout.settings"]').waitFor();
+    assert(!(await page.locator('[data-placed="shout/shout.settings"]').innerText()).includes('Shout'), 'its screen is a section of Settings, without the extension\'s name');
     await page.locator('[data-extension-add]').click();
     await page.locator('[data-extension-save]').click();
     await page.getByText('Name is needed').waitFor();
@@ -108,15 +112,15 @@ const PORT = 4397;
     await page.locator('[data-view-id="shout.log"] [data-row]').waitFor({ state: 'detached' });
     assert(true, 'a row goes only after a second yes');
     await page.locator('[data-nav="extensions"]').click();
-    await page.locator('[data-extension-view="shout.settings"]').click();
-    await page.locator('[data-view-button="open/"]').click();
+    await page.locator('[data-extension-place="shout.settings"]').click();
+    await page.locator('[data-placed="shout/shout.settings"] [data-view-button="open/"]').click();
     await page.locator('[data-view-id="shout.log"]').waitFor();
     assert(true, 'an action that answers with a view opens it');
 
     // Tabs: one view at a time; a form over an action asks its questions and runs it.
     await page.locator('[data-nav="extensions"]').click();
-    await page.locator('[data-extension-view="shout.more"]').click();
-    await page.locator('[data-view-id="shout.log"]').waitFor();
+    await page.locator('[data-extension-place="shout.more"]').click();
+    await page.locator('[data-placed="shout/shout.more"] [data-view-id="shout.log"]').waitFor();
     await page.locator('[data-view-tab="1"]').click();
     await page.locator('[data-view-form="rotate"] [data-ask="note"]').fill('again');
     await page.locator('[data-view-submit]').click();
@@ -216,6 +220,7 @@ const PORT = 4397;
     await page.locator('[data-add-extension="news/signup"]').click();
     await canvas.locator('form[data-extension-block="news/signup"] input[name="email"]').waitFor();
     assert((await page.locator('[data-field-extension]').inputValue()) === 'news/signup', 'its block is in the list by its own name, drawn on the page, and named in the block\'s settings');
+    assert((await page.locator('[data-block-group="forms"] [data-add-extension="news/signup"]').count()) === 1 && (await page.locator('[data-block-group="extensions"]').count()) === 0, 'a block of the third format is listed with the forms, and Add a block has no group of extensions');
     if (shots) await page.screenshot({ path: join(shots, 'extension-public-block.png') });
     await page.locator('button[title="Undo"]').click();
     await canvas.locator('form[data-extension-block]').waitFor({ state: 'detached' });
@@ -223,14 +228,16 @@ const PORT = 4397;
     // Its screens (ADR 0062 d7): a report from what an action answers, for the time chosen; a calendar of its rows by month.
     await page.locator('[data-back]').click();
     await page.locator('[data-nav="extensions"]').click();
-    await page.locator('[data-extension-view="news.report"]').click();
+    await page.locator('[data-extension-place="news.report"]').click();
+    // A report of the third format is a tab of Statistics, beside the visits.
+    await page.locator('[data-stats-tab="news/news.report"]').click();
     await page.locator('[data-report-total="0"]', { hasText: '1' }).waitFor();
     await page.locator('[data-report-range="7"]').click();
     await page.locator('[data-report-total="0"]', { hasText: '7' }).waitFor();
     assert((await page.locator('[data-report-chart] rect').count()) === 2 && (await page.locator('[data-report-list="0"]').innerText()).includes('/'), 'a report shows its numbers, chart and lists for the time chosen');
     if (shots) await page.screenshot({ path: join(shots, 'extension-report.png') });
     await page.locator('[data-nav="extensions"]').click();
-    await page.locator('[data-extension-view="news.calendar"]').click();
+    await page.locator('[data-extension-place="news.calendar"]').click();
     const today = new Date().toISOString().slice(0, 10);
     await page.locator(`[data-calendar-add="${today}"]`).click();
     assert((await page.locator('[data-field="starts"]').inputValue()) === `${today}T09:00`, 'a row added on a day starts on that day');

@@ -4,9 +4,10 @@
  * ("YouTube", "map", "FAQ"). Only the admin's way of listing them: a block
  * is the same wherever it is listed.
  */
-import type { BlockType } from '../core/index.ts';
+import type { BlockGroupId, BlockType } from '../core/index.ts';
 
-export const BLOCK_GROUPS: { id: string; types: BlockType[] }[] = [
+/** The groups, by the ids an extension's block names (`BLOCK_GROUP_IDS`, ADR 0089 d4). */
+export const BLOCK_GROUPS: { id: BlockGroupId; types: BlockType[] }[] = [
   { id: 'text', types: ['text', 'buttons', 'table', 'code'] },
   { id: 'media', types: ['image', 'gallery', 'video', 'audio', 'files', 'embed'] },
   { id: 'ready', types: ['hero', 'services', 'pricing', 'testimonials', 'faq', 'contact'] },

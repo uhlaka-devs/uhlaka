@@ -30,13 +30,13 @@
   ],
   "views": [
     {
-      "spec": "uhlaka.view/1", "id": "shout.settings", "title": "Settings", "type": "list", "collection": "settings",
+      "spec": "uhlaka.view/1", "id": "shout.settings", "title": "Settings", "place": "settings", "type": "list", "collection": "settings",
       "fields": ["name", "key", { "field": "style", "display": "badge", "tones": { "stars": "warning" } }],
       "rowActions": [{ "label": "New key", "action": "rotate", "input": { "id": { "$record": "id" } }, "prompt": ["note"], "confirm": "Make a new key?", "tone": "danger", "when": [{ "field": "loud", "op": "eq", "value": true }] }],
       "actions": [{ "label": "See the log", "navigate": "shout.log" }, { "label": "Open the log", "action": "open" }]
     },
     {
-      "spec": "uhlaka.view/1", "id": "shout.more", "title": "More", "type": "tabs",
+      "spec": "uhlaka.view/1", "id": "shout.more", "title": "More", "place": "settings", "type": "tabs",
       "views": [
         { "type": "list", "id": "shout.log", "title": "Log", "collection": "log", "create": false, "edit": false },
         { "type": "form", "id": "shout.ask", "title": "Ask", "action": "rotate", "submit": "Make it" }

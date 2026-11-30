@@ -7,7 +7,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cleanBlockPost, EXTENSION_FORMAT, EXTENSION_FORMAT_2, extensionAsks, normalizeBlocks, parseExtension } from '../src/core/index.ts';
+import { cleanBlockPost, EXTENSION_FORMAT, EXTENSION_FORMAT_2, EXTENSION_FORMAT_4, extensionAsks, normalizeBlocks, parseExtension } from '../src/core/index.ts';
 import { extensionHost } from '../src/site/extensions.ts';
 import { FRESH_MS, startRuntime } from '../src/site/runtime.ts';
 import { Store } from '../src/site/store.ts';
@@ -51,6 +51,7 @@ const manifest = {
     {
       name: 'signup',
       label: 'Newsletter sign-up',
+      group: 'forms',
       fields: [
         { key: 'email', label: 'E-mail', kind: 'email', required: true },
         { key: 'plan', label: 'How often', kind: 'select', options: ['weekly', 'quiet'] },
@@ -99,7 +100,7 @@ describe('a block an extension declares', () => {
   test('is read in the third format, shown before installing, and posts to one of its routes that takes POST', () => {
     const { pkg, problems } = parseExtension(JSON.parse(PACKAGE));
     expect(problems).toEqual([]);
-    expect(pkg!.manifest.blocks[0]).toMatchObject({ name: 'signup', label: 'Newsletter sign-up', route: 'signup', submit: 'Sign up' });
+    expect(pkg!.manifest.blocks[0]).toMatchObject({ name: 'signup', label: 'Newsletter sign-up', group: 'forms', route: 'signup', submit: 'Sign up' });
     expect(pkg!.manifest.blocks[0]!.fields.map((f) => `${f.key}:${f.kind}:${f.required}`)).toEqual(['email:email:true', 'plan:select:false', 'agree:consent:true', 'name:text:false', 'note:textarea:false', 'phone:phone:false', 'people:number:false', 'from:date:false']);
     expect(extensionAsks(pkg!.manifest).blocks).toEqual(['Newsletter sign-up']);
 
@@ -108,10 +109,12 @@ describe('a block an extension declares', () => {
       manifest: {
         ...manifest,
         blocks: [
-          { name: 'a', label: 'Too short a name', fields: [], route: 'signup' },
-          { name: 'by-get', fields: [], route: 'hook' },
-          { name: 'nowhere', fields: [], route: 'missing' },
-          { name: 'odd', fields: [{ key: 'back', kind: 'text' }, { key: 'size', kind: 'colour' }, { key: 'pick', kind: 'select' }], route: 'signup' },
+          { name: 'a', label: 'Too short a name', group: 'forms', fields: [], route: 'signup' },
+          { name: 'by-get', group: 'forms', fields: [], route: 'hook' },
+          { name: 'nowhere', group: 'forms', fields: [], route: 'missing' },
+          { name: 'odd', group: 'forms', fields: [{ key: 'back', kind: 'text' }, { key: 'size', kind: 'colour' }, { key: 'pick', kind: 'select' }], route: 'signup' },
+          { name: 'apart', fields: [], route: 'signup' },
+          { name: 'own-group', group: 'extensions', fields: [], route: 'signup' },
         ],
       },
       code: CODE,
@@ -123,7 +126,12 @@ describe('a block an extension declares', () => {
       'odd: a field\'s key is lower case letters, digits and _, and not back, block, form, website ("back")',
       'odd.size: a block\'s field is one of text, textarea, email, phone, number, date, select, consent',
       'odd.pick: a choice needs its options',
+      'the block "apart" names its group of "Add a block": one of text, media, ready, forms, lists, layout',
+      'the block "own-group" names its group of "Add a block": one of text, media, ready, forms, lists, layout',
     ]);
+    // Before the fifth format a block named no group: it is a form, listed with the forms (ADR 0089 d4).
+    const { group: _, ...ungrouped } = manifest.blocks[0]!;
+    expect(parseExtension({ format: EXTENSION_FORMAT_4, manifest: { ...manifest, blocks: [ungrouped] }, code: CODE }).pkg!.manifest.blocks[0]!.group).toBe('forms');
     // The second format has no blocks: what it says of them is not read.
     expect(parseExtension({ format: EXTENSION_FORMAT_2, manifest, code: CODE }).pkg!.manifest.blocks).toEqual([]);
   });

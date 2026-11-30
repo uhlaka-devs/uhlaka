@@ -18,6 +18,8 @@ export interface ImportReport {
   posts: number;
   /** Entries of the content types the import added. */
   entries: number;
+  /** Entries already in the site that took the file's version (ADR 0092); only a content file asked to replace has them. */
+  updated?: number;
   /** Of those, how many were left unpublished. */
   drafts: number;
   images: number;
