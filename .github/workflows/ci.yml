@@ -92,6 +92,7 @@ jobs:
           node e2e/palettes.cjs
           node e2e/admin-bar.cjs
           node e2e/upload.cjs
+          node e2e/extension-types.cjs
       # The whole source tree, both kinds of test together. Below the floor, or a file no test measures, fails the build.
       - name: Coverage
         shell: bash
