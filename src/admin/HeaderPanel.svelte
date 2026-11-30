@@ -13,6 +13,7 @@ import MenuBuilder from './MenuBuilder.svelte';
 import { say, t } from './messages.ts';
 import StyleEditor from './StyleEditor.svelte';
 import { tryTheme } from './themeEdit.ts';
+import NeedsServer from './NeedsServer.svelte';
 
 let {
   site,
@@ -129,6 +130,7 @@ onMount(() => {
   <input type="checkbox" role="switch" checked={site.header?.search === true} onchange={(e) => setHeader({ search: e.currentTarget.checked })} data-site-search />
   <span><strong>{t.layout.search}</strong><small>{t.layout.searchHint}</small></span>
 </label>
+{#if site.header?.search === true}<NeedsServer what="search" />{/if}
 <label class="switch" data-header-cart class:off={!shop}>
   <input type="checkbox" role="switch" checked={site.header?.cart === true} disabled={!shop} onchange={(e) => setHeader({ cart: e.currentTarget.checked })} data-site-cart />
   <span><strong>{t.layout.cart}</strong><small>{shop ? t.layout.cartHint : t.layout.cartOff}</small></span>

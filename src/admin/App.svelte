@@ -63,6 +63,7 @@ import ContentList from './ContentList.svelte';
 import Layouts from './Layouts.svelte';
 import { layoutName } from './layouts.ts';
 import { BLOCK_GROUPS, BLOCK_WORDS, matches } from './blockGroups.ts';
+import { blockNeeds as needsOf, giveStaticSite } from './staticSite.ts';
 import Extensions from './Extensions.svelte';
 import ExtensionScreen from './ExtensionScreen.svelte';
 import { findView, type ViewPlace } from '../view/index.ts';
@@ -138,6 +139,13 @@ let view = $state<'settings' | 'pages' | 'sections' | 'forms' | 'layouts' | 'med
 let selected = $state<string | null>(null);
 /** The form the Forms screen opens on, when a form block asked for it (ADR 0049). */
 let formAsked = $state('');
+/** A type opened from the side menu (ADR 0094): '' for "+ New type", an id for its gear; `n` opens it again when asked twice; `from` is the screen to go back to. */
+let typeAsked = $state<{ id?: string; n: number; from: typeof view }>({ n: 0, from: 'pages' });
+/** Opens a type's fields, or a new type, from the side menu. */
+const askType = (id: string): void => {
+  typeAsked = { id, n: typeAsked.n + 1, from: view === 'types' ? typeAsked.from : view };
+  view = 'types';
+};
 let tab = $state<'content' | 'style'>('content');
 let saving = $state<'saved' | 'saving' | 'unsaved' | 'error'>('saved');
 let failure = $state('');
@@ -205,6 +213,14 @@ const staff = $derived(site?.me.role === 'owner' || site?.me.role === 'editor');
 
 /** Where the site stands on its static host (ADR 0086 d4), for whoever publishes; null on a site Uhlaka serves. */
 let upload = $state<UploadStatus | null>(null);
+// What a static host will not do is said where it is chosen (ADR 0086 d7): the screens below read this.
+const staticSite = $state({ on: false, formsElsewhere: false });
+giveStaticSite(staticSite);
+$effect(() => {
+  staticSite.on = upload?.reach === 'files';
+  staticSite.formsElsewhere = (site?.site.forms ?? '') !== '';
+});
+const blockNeeds = (type: string) => needsOf(staticSite, type);
 /** The upload pressed for, said in its panel once it is done. */
 let uploadDone = $state<UploadRecord | null>(null);
 let uploadPressed = false;
@@ -333,12 +349,49 @@ const fail = (error: unknown): void => {
   failure = error instanceof Error ? error.message : String(error);
 };
 
+/** The blocks on the page a static host cannot answer, by id, and what for (ADR 0086 d7): a band on each, in the editor only. */
+function serverMarks(blocks: readonly Block[]): Record<string, string> {
+  const marks: Record<string, string> = {};
+  const walk = (list: readonly Block[]): void => {
+    for (const b of list) {
+      const need = blockNeeds(b.type);
+      if (need) marks[b.id] = need;
+      if (b.children) walk(b.children);
+    }
+  };
+  walk(blocks);
+  return marks;
+}
+
+/** "Choose where messages go", from a form's band: Settings, at the form service. */
+function openFormService(): void {
+  if (!owner) return;
+  design = '';
+  view = 'settings';
+  requestAnimationFrame(() => {
+    const field = document.querySelector<HTMLInputElement>('[data-site-forms]');
+    field?.scrollIntoView({ block: 'center' });
+    field?.focus();
+  });
+}
+
 async function draw(): Promise<void> {
   if (!page || !frameReady || !frame?.contentWindow) return;
   try {
     const { body, css } = await api.render(page, kind);
     frame.contentWindow.postMessage(
-      { type: 'render', body, css, selected, themeVersion, scheme: previewScheme, themeMode, labels: { types: t.types, fields: t.fields, empty: t.empty, actions: t.actions, format: t.format } },
+      {
+        type: 'render',
+        body,
+        css,
+        selected,
+        themeVersion,
+        scheme: previewScheme,
+        themeMode,
+        labels: { types: t.types, fields: t.fields, empty: t.empty, actions: t.actions, format: t.format },
+        needs: serverMarks(page.blocks),
+        needsLabels: { ...t.staticMarks },
+      },
       location.origin,
     );
   } catch (error) {
@@ -507,6 +560,8 @@ function onFrameMessage(event: MessageEvent): void {
   } else if (message.type === 'site') {
     // Edit where you click (ADR 0082 d3): the header or the footer, whole.
     if (owner) openDesign(message.part === 'footer' ? 'footer' : 'header');
+  } else if (message.type === 'forms-service') {
+    openFormService();
   } else if (message.type === 'select') {
     selected = message.id;
   } else if (message.type === 'edit' && message.id) {
@@ -981,14 +1036,26 @@ onMount(() => {
     <nav class="rail" aria-label={t.nav.label} hidden={view === 'edit'}>
       <!-- The way out to the site, as visitors see it, in a tab of its own (like the admin bar elsewhere). -->
       <a class="site" href="/" target="_blank" rel="noopener" data-view-site><strong>{site.site.name}</strong><small>{t.nav.viewSite} ↗</small></a>
-      <!-- In groups, each named by what it holds (ADR 0082 d5). -->
+      <!-- In groups, each named by what it holds (ADR 0082 d5). Content types come first: they are the site's own (ADR 0094). -->
+      {#if owner}
+        <!-- The group's name leads to all the types at once, with their templates. -->
+        <button type="button" class="group" aria-current={view === 'types' && typeAsked.id === undefined ? 'page' : undefined} onclick={() => ((typeAsked = { n: typeAsked.n + 1, from: view }), (view = 'types'))} data-nav="types">{t.nav.groups.types}</button>
+      {:else if types.length}
+        <span class="group">{t.nav.groups.types}</span>
+      {/if}
+      {#each types as ty (ty.id)}
+        <span class="type" data-nav-type={ty.id}>
+          <button type="button" aria-current={view === `list:${ty.id}` || (view === 'types' && typeAsked.id === ty.id) ? 'page' : undefined} onclick={() => (view = `list:${ty.id}`)} data-nav={ty.id}><Icon name={ty.id === POSTS_TYPE ? 'newspaper' : 'folder'} />{ty.name}</button>
+          {#if owner}<button type="button" class="gear" onclick={() => askType(ty.id)} aria-label={say(t.nav.typeFields, { type: ty.name })} title={say(t.nav.typeFields, { type: ty.name })} data-type-gear={ty.id}><Icon name="settings" /></button>{/if}
+        </span>
+      {/each}
+      {#if owner}
+        <button type="button" class="new-type" aria-current={view === 'types' && typeAsked.id === '' ? 'page' : undefined} onclick={() => askType('')} data-nav="new-type"><Icon name="plus" />{t.nav.newType}</button>
+      {/if}
       <span class="group">{t.nav.groups.content}</span>
       {#if staff}
       <button type="button" aria-current={view === 'pages' ? 'page' : undefined} onclick={() => (view = 'pages')} data-nav="pages"><Icon name="file-text" />{t.nav.pages}</button>
       {/if}
-      {#each types as ty (ty.id)}
-        <button type="button" aria-current={view === `list:${ty.id}` ? 'page' : undefined} onclick={() => (view = `list:${ty.id}`)} data-nav={ty.id}><Icon name={ty.id === POSTS_TYPE ? 'newspaper' : 'folder'} />{ty.name}</button>
-      {/each}
       {#if staff}
       <button type="button" aria-current={view === 'sections' ? 'page' : undefined} onclick={() => (view = 'sections')} data-nav="sections"><Icon name="layout-template" />{t.nav.sections}</button>
       {/if}
@@ -1026,7 +1093,6 @@ onMount(() => {
       <button type="button" aria-current={view === 'seo' ? 'page' : undefined} onclick={() => (view = 'seo')} data-nav="seo"><Icon name="search" />{t.nav.seo}</button>
       {/if}
       {#if owner}
-        <button type="button" aria-current={view === 'types' ? 'page' : undefined} onclick={() => (view = 'types')} data-nav="types"><Icon name="database" />{t.ctypes.heading}</button>
         <button type="button" aria-current={view === 'import' ? 'page' : undefined} onclick={() => (view = 'import')} data-nav="import"><Icon name="upload" />{t.nav.import}</button>
         <button type="button" aria-current={view === 'export' ? 'page' : undefined} onclick={() => (view = 'export')} data-nav="export"><Icon name="download" />{t.nav.export}</button>
         <!-- Only on a site of files on a host (ADR 0086 d2): a served site sees nothing of hosts. -->
@@ -1049,6 +1115,7 @@ onMount(() => {
         <!-- The top bar on a site that is files on a host: where it stands, always in the same place (ADR 0086 d4). -->
         <header class="topbar" data-topbar>
           <strong class="brand">UH</strong><span class="where">{site.site.name}</span><span class="grow"></span>
+          {#if site.alone}<button type="button" class="alone" onclick={() => (view = 'backups')} title={t.backups.keepCopy} data-site-alone>{t.backups.alone} · {t.backups.keepCopy}</button>{/if}
           <UploadBar status={upload} done={uploadDone} onupload={uploadNow} onclose={() => (uploadDone = null)} onsettings={() => (view = 'deploy')} />
         </header>
       {/if}
@@ -1069,7 +1136,7 @@ onMount(() => {
         {:else if view === 'layouts'}
           <Layouts site={site.site} sections={site.sections} onsave={saveLayouts} />
         {:else if view === 'types'}
-          <ContentTypes site={site.site} shop={site.shop.on} counts={Object.fromEntries(types.map((ty) => [ty.id, site?.entries[ty.id]?.length ?? 0]))} templates={site.templates} terms={Object.fromEntries(types.map((ty) => [ty.id, [...new Set((site?.entries[ty.id] ?? []).flatMap((e) => e.terms ?? []))]]))} onsave={saveTypes} ontemplate={(id) => openTemplates(id)} />
+          {#key typeAsked.n}<ContentTypes open={typeAsked.id} onclose={(id) => (view = id && types.some((ty) => ty.id === id) ? `list:${id}` : typeAsked.from === 'types' ? 'pages' : typeAsked.from)} site={site.site} shop={site.shop.on} counts={Object.fromEntries(types.map((ty) => [ty.id, site?.entries[ty.id]?.length ?? 0]))} templates={site.templates} terms={Object.fromEntries(types.map((ty) => [ty.id, [...new Set((site?.entries[ty.id] ?? []).flatMap((e) => e.terms ?? []))]]))} onsave={saveTypes} ontemplate={(id) => openTemplates(id)} />{/key}
         {:else if view.startsWith('list:')}
           {@const listed = types.find((ty) => `list:${ty.id}` === view)}
           {#if listed}
@@ -1092,10 +1159,10 @@ onMount(() => {
             <h1>{t.deploy.heading}</h1>
             <p class="hint">{t.deploy.intro}</p>
             {#if !upload?.host}<p class="hint" data-deploy-moving>{t.deploy.moving} <button type="button" class="move-link" onclick={() => (view = 'backups')} data-deploy-move>{t.deploy.moveLink}</button></p>{/if}
-            <StaticHost site={site.site} last={upload?.last?.at ?? ''} onaddress={(url) => site && editSite({ ...site.site, url })} onchanged={followUpload} />
+            <StaticHost site={site.site} last={upload?.last?.at ?? ''} alone={site.alone} onkeep={() => (view = 'backups')} onaddress={(url) => site && editSite({ ...site.site, url })} onchanged={followUpload} />
           </section>
         {:else if view === 'backups'}
-          <Backups staticSite={upload?.reach === 'files'} />
+          <Backups alone={site.alone} staticSite={upload?.reach === 'files'} onchanged={reload} />
         {:else if view === 'stats'}
           <Stats onchange={(next) => site && (site = { ...site, extensions: next })} onopen={openExtensionView} />
           <SearchConsole {owner} />
@@ -1178,13 +1245,14 @@ onMount(() => {
                 <button
                   type="button"
                   draggable="true"
-                  title={t.blockHints[type] ?? ''}
+                  title={blockNeeds(type) ? t.staticMarks[blockNeeds(type) ?? ''] : (t.blockHints[type] ?? '')}
+                  data-needs-server={blockNeeds(type) ?? undefined}
                   ondragstart={(e) => {
                     e.dataTransfer?.setData('application/x-uhlaka-type', type);
                     if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy';
                   }}
                   onclick={() => add(type)}
-                  data-add={type}>{t.blockNames[type] ?? t.types[type] ?? type}</button>
+                  data-add={type}>{t.blockNames[type] ?? t.types[type] ?? type}{#if blockNeeds(type)}<span class="needs-server" aria-label={t.staticMarks.badge}>!</span>{/if}</button>
               </li>
             {/each}
             {#each group.extensions as one (one.id)}
@@ -1500,7 +1568,17 @@ onMount(() => {
   /* The menu at the side: a light surface, a pill behind the screen you are on. */
   .rail { display: flex; flex-direction: column; gap: 2px; padding: var(--sp-3); overflow-y: auto; background: var(--surface-low); color: var(--on-surface-variant); }
   .rail .group { margin: var(--sp-4) var(--sp-4) var(--sp-1); font: var(--label-m); letter-spacing: 0.04em; text-transform: uppercase; color: var(--on-surface-variant); }
-  .rail .group:first-of-type { margin-top: var(--sp-1); }
+  .rail .site + .group { margin-top: var(--sp-1); }
+  /* The name of the first group leads to all the types: it looks like the other names, and shows it can be pressed. */
+  :global(.editor .rail button.group) { min-height: 0; margin: var(--sp-1) var(--sp-4) var(--sp-1); padding: var(--sp-1) 0; border-radius: var(--shape-xs, 4px); font: var(--label-m); letter-spacing: 0.04em; text-transform: uppercase; }
+  :global(.editor .rail button.group:hover) { text-decoration: underline; background: none !important; }
+  :global(.editor .rail button.group[aria-current='page']) { background: none; color: var(--on-surface); }
+  /* A type, and its gear at the end: the fields are a click away, never in Tools. */
+  .rail .type { display: flex; align-items: center; }
+  :global(.editor .rail .type button:first-child) { flex: 1; min-width: 0; }
+  :global(.editor .rail .type button.gear) { flex: none; justify-content: center; width: var(--target); padding: 0; opacity: 0.7; }
+  :global(.editor .rail .type button.gear:hover) { opacity: 1; }
+  :global(.editor .rail button.new-type) { color: var(--primary); }
   .rail .me { padding: 0 var(--sp-4); color: var(--on-surface-variant); font: var(--body-s); overflow-wrap: anywhere; }
   .rail .site { display: grid; gap: 2px; padding: var(--sp-2) var(--sp-4) var(--sp-3); margin-bottom: var(--sp-2); border-radius: var(--shape-md); color: var(--on-surface); font: var(--title-m); text-decoration: none; overflow-wrap: anywhere; }
   .rail .site small { font: var(--body-s); color: var(--on-surface-variant); }
@@ -1526,6 +1604,7 @@ onMount(() => {
   .topbar .brand { color: var(--primary); font: var(--title-m); font-weight: 800; }
   .topbar .where { font: var(--title-s); }
   .topbar .grow { flex: 1; }
+  .topbar .alone { padding: var(--sp-1) var(--sp-3); border: 1px solid var(--warning); border-radius: var(--shape-full); background: var(--warning-container); color: var(--on-surface); font: var(--label-l); white-space: nowrap; }
   :global(.editor .toast button.text) { min-height: 0; padding: 0 var(--sp-2); border: 0; color: var(--inverse-primary, var(--primary-container)); font-weight: 700; }
   .toast { position: fixed; inset-block-end: var(--sp-4); inset-inline-end: var(--sp-4); display: flex; align-items: center; min-height: 48px; padding: var(--sp-2) var(--sp-4); border-radius: var(--shape-xs); background: var(--inverse-surface); color: var(--inverse-on-surface); box-shadow: var(--elev-3); }
   .builder { display: grid; min-width: 0; height: 100vh; grid-template: 'bar bar bar' auto 'left canvas right' 1fr / 15rem 1fr 20rem; }
@@ -1570,6 +1649,8 @@ onMount(() => {
   /* The blocks to add: small cards, not pills. */
   .library button { width: 100%; height: 100%; min-height: var(--target); padding: var(--sp-2) var(--sp-3); justify-content: flex-start; border-color: var(--outline-variant); border-radius: var(--shape-sm); color: var(--on-surface); font: var(--body-m); text-align: start; line-height: 1.25; }
   .library button:hover:not(:disabled) { background-color: color-mix(in oklch, var(--on-surface) var(--state-hover), transparent); }
+  /* A block a static host cannot answer (ADR 0086 d7): a small mark, the reason in its title. It can still be added. */
+  .library .needs-server { display: inline-grid; place-items: center; flex: none; width: 1.1rem; height: 1.1rem; margin-inline-start: auto; border-radius: 50%; background: var(--warning-container); color: var(--on-surface); font: var(--label-s); }
   /* Tabs: an indicator under the chosen one. */
   .tabs { display: flex; margin-bottom: var(--sp-4); border-bottom: 1px solid var(--outline-variant); }
   .tabs button { flex: 1; position: relative; min-height: 48px; border: 0; border-radius: 0; color: var(--on-surface-variant); font: var(--title-s); }

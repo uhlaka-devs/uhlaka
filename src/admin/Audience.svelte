@@ -8,8 +8,11 @@
 import type { Audience, Audiences, Level } from '../core/index.ts';
 import { api } from './api.ts';
 import { t } from './messages.ts';
+import NeedsServer from './NeedsServer.svelte';
+import { needs, staticSite } from './staticSite.ts';
 
 let { kind, key }: { kind: 'page' | 'entry' | 'type'; key: string } = $props();
+const where = staticSite();
 
 let levels = $state<Level[] | null>(null);
 let audience = $state<Audience | null>(null);
@@ -53,8 +56,9 @@ function toggle(id: string, on: boolean): void {
 </script>
 
 {#if levels !== null}
-  <div class="audience" data-audience={kind}>
+  <div class="audience" class:dim={needs(where, 'members')} data-audience={kind}>
     <h3>{t.audience.heading}</h3>
+    <NeedsServer what="members" />
     <label class="check"><input type="radio" name={`audience-${kind}-${key}`} checked={audience === null} onchange={() => choose(null)} data-audience-who="everyone" /><span>{t.audience.everyone}</span></label>
     <label class="check"><input type="radio" name={`audience-${kind}-${key}`} checked={audience?.who === 'signed'} onchange={() => choose({ who: 'signed' })} data-audience-who="signed" /><span>{t.audience.signed}</span></label>
     {#if levels.length}
@@ -87,4 +91,6 @@ function toggle(id: string, on: boolean): void {
   .check span { margin: 0; }
   .levels { display: grid; gap: 0.2rem; padding-inline-start: var(--sp-6); }
   .good { color: var(--success); }
+  /* On a static site it is greyed, still usable (ADR 0086 d7). */
+  .dim > :not(h3, :global(.needs)) { opacity: 0.6; }
 </style>

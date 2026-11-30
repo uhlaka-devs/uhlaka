@@ -8,8 +8,8 @@
  * made on SQLite goes back into Postgres or MySQL.
  */
 import { once } from 'node:events';
-import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { createGunzip, createGzip } from 'node:zlib';
 import { fromOldName } from '../core/index.ts';
@@ -46,6 +46,12 @@ export interface BackupSettings {
   offset: number;
   keep: number;
   s3: S3Settings | null;
+  /**
+   * A folder a copy of each backup is written to (ADR 0086 d8), such as one a
+   * sync app keeps elsewhere (Dropbox, OneDrive, iCloud Drive, Google Drive):
+   * the whole path, or empty for none.
+   */
+  folder: string;
 }
 
 /** How the last backup went (ADR 0051 d6). */
@@ -58,6 +64,9 @@ export interface LastBackup {
   /** Whether the copy reached the S3 storage: `none` when there is none. */
   sent: 'yes' | 'failed' | 'none';
   sendError: string;
+  /** Whether the copy was written in the folder (ADR 0086 d8): `none` when there is none. Missing on a backup made before. */
+  copied?: 'yes' | 'failed' | 'none';
+  copyError?: string;
 }
 
 export interface BackupFile {
@@ -66,7 +75,7 @@ export interface BackupFile {
   at: string;
 }
 
-export const DEFAULT_BACKUP_SETTINGS: BackupSettings = { on: true, every: 'day', hour: 3, offset: 0, keep: 7, s3: null };
+export const DEFAULT_BACKUP_SETTINGS: BackupSettings = { on: true, every: 'day', hour: 3, offset: 0, keep: 7, s3: null, folder: '' };
 
 const text = (value: unknown, max = 500): string => (typeof value === 'string' ? value.trim().slice(0, max) : '');
 const whole = (value: unknown, min: number, max: number, fallback: number): number => {
@@ -98,6 +107,38 @@ export function normalizeBackupSettings(input: unknown): BackupSettings {
     offset: whole(raw.offset, -14 * 60, 14 * 60, d.offset),
     keep: whole(raw.keep, KEEP_MIN, KEEP_MAX, d.keep),
     s3,
+    folder: cleanFolder(raw.folder),
+  };
+}
+
+/** A folder for the copy: a whole path, or nothing; one given from where the program runs is not a place a person chose. */
+export function cleanFolder(value: unknown): string {
+  const given = text(value, 1000);
+  return given && isAbsolute(given) ? resolve(given) : '';
+}
+
+/** Whether a copy of the backups is kept off this computer's own folder (ADR 0086 d8): an S3 storage, or a folder chosen. */
+export const keptElsewhere = (settings: BackupSettings): boolean => settings.s3 !== null || settings.folder !== '';
+
+/** A folder that takes copies: one written there, read and deleted at once. */
+export function folderRemote(folder: string): Remote {
+  return {
+    put: async (name, path) => {
+      mkdirSync(folder, { recursive: true });
+      // Written whole under another name first, so a sync app never takes half a file.
+      copyFileSync(path, join(folder, `${name}.part`));
+      renameSync(join(folder, `${name}.part`), join(folder, name));
+    },
+    names: async () => listBackups(folder).map((f) => f.name),
+    remove: async (name) => {
+      if (isBackupName(name)) rmSync(join(folder, name), { force: true });
+    },
+    test: async () => {
+      mkdirSync(folder, { recursive: true });
+      const path = join(folder, 'uhlaka-test.txt');
+      writeFileSync(path, 'uhlaka checks that it may write here; this file is deleted at once.');
+      rmSync(path, { force: true });
+    },
   };
 }
 
@@ -349,7 +390,7 @@ export function backups(
     if (running) return running;
     running = (async (): Promise<LastBackup> => {
       const set = await settings();
-      const done: LastBackup = { at: now.toISOString(), ok: false, name: '', size: 0, error: '', sent: 'none', sendError: '' };
+      const done: LastBackup = { at: now.toISOString(), ok: false, name: '', size: 0, error: '', sent: 'none', sendError: '', copied: 'none', copyError: '' };
       try {
         const file = await writeBackup(store, dir, kind, now);
         done.ok = true;
@@ -372,6 +413,19 @@ export function backups(
           done.sent = 'failed';
           done.sendError = message(error);
           log(`The backup was made but not sent to S3: ${done.sendError}`);
+        }
+      }
+      if (done.ok && set.folder) {
+        try {
+          const there = folderRemote(set.folder);
+          await there.put(done.name, join(dir, done.name));
+          // The folder keeps as many as the server does, those made by hand aside.
+          for (const name of (await there.names()).filter((n) => !keptByHand(n)).slice(set.keep)) await there.remove(name);
+          done.copied = 'yes';
+        } catch (error) {
+          done.copied = 'failed';
+          done.copyError = message(error);
+          log(`The backup was made but not written in ${set.folder}: ${done.copyError}`);
         }
       }
       await store.setLastBackup(done);
@@ -452,11 +506,13 @@ export function backups(
         await make('manual');
         return json(await shown());
       case 'POST /api/backups/test': {
-        const body = (await request.json()) as { settings?: unknown };
-        const { s3 } = await withSecret(body.settings);
-        if (!s3) return json({ test: { ok: false, error: 'give the bucket first' } });
+        const body = (await request.json()) as { settings?: unknown; what?: unknown };
+        const { s3, folder } = await withSecret(body.settings);
+        // The folder of ADR 0086 d8, or the S3 storage.
+        if (body.what === 'folder' && !folder) return json({ test: { ok: false, error: 'give the whole path of the folder' } });
+        if (body.what !== 'folder' && !s3) return json({ test: { ok: false, error: 'give the bucket first' } });
         try {
-          await remoteFor(s3).test();
+          await (body.what === 'folder' ? folderRemote(folder) : remoteFor(s3 as S3Settings)).test();
           return json({ test: { ok: true, error: '' } });
         } catch (error) {
           return json({ test: { ok: false, error: message(error) } });

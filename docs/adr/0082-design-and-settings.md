@@ -89,6 +89,9 @@ not changed needs no question: nothing is lost.
 
 ### d5. The navigation in groups
 
+*Changed by ADR 0094: Content types is now the first group, each type with a
+gear for its fields and "+ New type"; it is no longer in Tools.*
+
 **Content** (pages, each content type, sections, media, forms), **Design**,
 **People and messages** (to review, messages, comments, people), **Shop**
 (orders, coupons) when the shop is on, and **Tools** (statistics, search

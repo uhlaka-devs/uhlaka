@@ -1,6 +1,6 @@
 /** The check before publishing (ADR 0029): links that lead nowhere, pictures with no words. */
 import { expect, test } from 'bun:test';
-import { checkSite, describeCheck } from '../src/site/check.ts';
+import { checkSite, describeCheck, SERVER_BLOCKS, serverBlock, serverOnly } from '../src/site/check.ts';
 
 const files = new Map<string, string | Uint8Array>([
   ['index.html', '<a href="/about/">About</a><a class="x" href="/servicii/#oak">Services</a><a href="https://elsewhere.example/">Out</a><a href="//cdn.example/x">CDN</a><img src="/media/a.webp" alt="An oak table"><img src="/media/b.webp" alt=""><a href="/assets/site.css">css</a>'],
@@ -30,4 +30,16 @@ test('said in plain lines, a long list of pages cut short', () => {
   const lines = describeCheck({ broken: [{ href: '/x/', from: ['/', '/a/', '/b/', '/c/', '/d/'] }], unnamed: [{ src: '/media/b.webp', on: ['/'] }] });
   expect(lines).toEqual({ problems: ['/x/ does not exist; linked from /, /a/, /b/ and 2 more'], warnings: ['/media/b.webp has no description, on /'] });
   expect(describeCheck(checkSite(new Map()))).toEqual({ problems: [], warnings: [] });
+});
+
+test('the blocks a static host cannot answer, from the same list the check reads (ADR 0086 d7)', () => {
+  expect(serverBlock('form')).toBe('forms');
+  expect(serverBlock('search')).toBe('search');
+  // A form service elsewhere answers forms; nothing answers search.
+  expect(serverBlock('form', { formsElsewhere: true })).toBeNull();
+  expect(serverBlock('search', { formsElsewhere: true })).toBe('search');
+  for (const type of ['text', 'image', 'contact', 'entries', 'toString', 'constructor', '']) expect(serverBlock(type)).toBeNull();
+  // Each mark is one of the check's own: the editor and the check before uploading cannot disagree.
+  const said = serverOnly(new Map([['index.html', '<form action="/_/send"></form><form action="/_/search"></form>']]));
+  for (const need of Object.values(SERVER_BLOCKS)) expect(said).toContain(need);
 });

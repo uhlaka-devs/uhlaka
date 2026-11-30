@@ -9,6 +9,19 @@ import { onMount } from 'svelte';
 import { api, type BackupSettings, type BackupsShown } from './api.ts';
 import { say, t } from './messages.ts';
 
+let {
+  alone = false,
+  staticSite = false,
+  onchanged,
+}: {
+  /** A static site with no copy elsewhere yet (ADR 0086 d8): said at the top, until one is set. */
+  alone?: boolean;
+  /** A static site (ADR 0086 d2): what it loses is said before another installation's site is brought here (d10). */
+  staticSite?: boolean;
+  /** Settings saved: whether the site is still alone may have changed. */
+  onchanged?: () => void;
+} = $props();
+
 let shown = $state<BackupsShown | null>(null);
 let settings = $state<BackupSettings | null>(null);
 let busy = $state('');
@@ -18,8 +31,6 @@ let tested = $state<{ ok: boolean; error: string } | null>(null);
 /** The backup asked to be put back, waiting for "yes". */
 let asked = $state('');
 let uploading = $state<File | null>(null);
-/** A static site (ADR 0086 d2): what it loses is said before another installation's site is brought here. */
-let { staticSite = false }: { staticSite?: boolean } = $props();
 /** Another installation's address and its owner's sign-in (ADR 0086 d10); the password is never kept. */
 let move = $state({ address: '', email: '', password: '' });
 let moveAsked = $state(false);
@@ -28,6 +39,10 @@ let input = $state<HTMLInputElement | null>(null);
 const EMPTY_S3 = { endpoint: '', bucket: '', region: 'auto', accessKeyId: '', secretAccessKey: '', prefix: 'uhlaka/' };
 let s3 = $state({ ...EMPTY_S3 });
 let useS3 = $state(false);
+let folder = $state('');
+let useFolder = $state(false);
+let testedFolder = $state<{ ok: boolean; error: string } | null>(null);
+let copySection = $state<HTMLElement | null>(null);
 
 const size = (bytes: number): string => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 const when = (iso: string): string => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -41,6 +56,8 @@ function show(next: BackupsShown): void {
   settings = { ...next.settings };
   useS3 = next.settings.s3 !== null;
   s3 = { ...(next.settings.s3 ?? EMPTY_S3) };
+  useFolder = next.settings.folder !== '';
+  folder = next.settings.folder;
 }
 
 async function attempt(what: string, work: () => Promise<void>): Promise<void> {
@@ -59,18 +76,28 @@ async function attempt(what: string, work: () => Promise<void>): Promise<void> {
 onMount(() => void attempt('load', async () => show(await api.backups())));
 
 /** The settings as they are on the screen: the hour in this browser's time. */
-const asSaved = (): BackupSettings => ({ ...(settings as BackupSettings), offset: new Date().getTimezoneOffset(), s3: useS3 ? { ...s3 } : null });
+const asSaved = (): BackupSettings => ({ ...(settings as BackupSettings), offset: new Date().getTimezoneOffset(), s3: useS3 ? { ...s3 } : null, folder: useFolder ? folder.trim() : '' });
 
 const save = () =>
   attempt('save', async () => {
     show(await api.setBackups(asSaved()));
     note = t.backups.saved;
+    onchanged?.();
   });
 const now = () => attempt('now', async () => show(await api.backUpNow()));
 const test = () =>
   attempt('test', async () => {
     tested = (await api.testBackups(asSaved())).test;
   });
+const testFolder = () =>
+  attempt('test', async () => {
+    testedFolder = (await api.testBackups(asSaved(), 'folder')).test;
+  });
+/** "Keep a copy": to the folder, the copy a beginner can set without an account anywhere. */
+function keepCopy(): void {
+  useFolder = true;
+  requestAnimationFrame(() => copySection?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+}
 const remove = (name: string) => attempt('remove', async () => show(await api.removeBackup(name)));
 
 function save_(blob: Blob, name: string): void {
@@ -111,6 +138,13 @@ const bring = () =>
 <section class="backups">
   <h1>{t.backups.heading}</h1>
   <p class="hint">{t.backups.intro}</p>
+  {#if alone}
+    <div class="alone" role="note" data-backup-alone>
+      <strong>{t.backups.alone}</strong>
+      <p>{t.backups.aloneHint}</p>
+      <button type="button" class="primary" onclick={keepCopy} data-backup-keep-copy>{t.backups.keepCopy}</button>
+    </div>
+  {/if}
 
   {#if shown && settings}
     <div class="last" data-backup-last={shown.last ? (shown.last.ok ? 'ok' : 'failed') : 'none'}>
@@ -119,6 +153,8 @@ const bring = () =>
       {:else if shown.last.ok}
         <p>{say(t.backups.last, { when: when(shown.last.at), size: size(shown.last.size) })}</p>
         {#if shown.last.sent === 'yes'}<p class="good">{t.backups.sent}</p>{/if}
+        {#if shown.last.copied === 'yes'}<p class="good">{say(t.backups.copied, { folder: shown.settings.folder })}</p>{/if}
+        {#if shown.last.copied === 'failed'}<p class="bad" role="alert">{say(t.backups.notCopied, { error: shown.last.copyError ?? '' })}</p>{/if}
         {#if shown.last.sent === 'failed'}<p class="bad" role="alert">{say(t.backups.notSent, { error: shown.last.sendError })}</p>{/if}
       {:else}
         <p class="bad" role="alert">{say(t.backups.failed, { error: shown.last.error })}</p>
@@ -172,6 +208,17 @@ const bring = () =>
         <small>{t.backups.keepHint}</small>
       </label>
     </div>
+
+    <h2 bind:this={copySection}>{t.backups.folder}</h2>
+    <p class="hint">{t.backups.folderIntro}</p>
+    <label class="check"><input type="checkbox" bind:checked={useFolder} data-backup-folder-on /> {t.backups.useFolder}</label>
+    {#if useFolder}
+      <label class="field"><span>{t.backups.folderPath}</span><input type="text" bind:value={folder} placeholder="/Users/ana/Dropbox/Uhlaka" data-backup-folder /><small>{t.backups.folderHint}</small></label>
+      <div class="row">
+        <button type="button" onclick={testFolder} disabled={busy !== '' || !folder.trim()} data-backup-folder-test>{t.backups.test}</button>
+      </div>
+      {#if testedFolder}<p class:good={testedFolder.ok} class:bad={!testedFolder.ok} role="status" data-backup-folder-tested>{testedFolder.ok ? t.backups.tested : say(t.backups.untested, { error: testedFolder.error })}</p>{/if}
+    {/if}
 
     <h2>{t.backups.remote}</h2>
     <p class="hint">{t.backups.remoteIntro}</p>
@@ -240,6 +287,8 @@ const bring = () =>
   h1 { font-size: var(--size-xl); margin: 0 0 var(--sp-2); }
   h2 { font-size: var(--size-m); margin: var(--sp-6) 0 var(--sp-2); }
   .hint { color: var(--on-surface-variant); font-size: var(--size-m); }
+  .alone { display: grid; gap: var(--sp-2); justify-items: start; margin: var(--sp-3) 0; padding: var(--sp-3) var(--sp-4); background: var(--warning-container); border: 1px solid var(--warning); border-radius: var(--shape-sm); font-size: var(--size-m); }
+  .alone p { margin: 0; }
   .last { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--outline-variant); border-radius: var(--shape-sm); }
   .last p { margin: 0; flex: 1 1 100%; font-size: var(--size-m); }
   .files { list-style: none; padding: 0; margin: 0; }

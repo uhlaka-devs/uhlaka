@@ -5,8 +5,11 @@
  */
 import { api } from './api.ts';
 import { t } from './messages.ts';
+import NeedsServer from './NeedsServer.svelte';
+import { needs, staticSite } from './staticSite.ts';
 
 let { slug }: { slug: string } = $props();
+const where = staticSite();
 
 let locked = $state<boolean | null>(null);
 let password = $state('');
@@ -30,8 +33,9 @@ $effect(() => {
 });
 </script>
 
-<div class="lock" data-lock>
+<div class="lock" class:dim={needs(where, 'locked')} data-lock>
   <h3>{t.lock.heading}</h3>
+  <NeedsServer what="locked" />
   {#if locked !== null}
     <p data-lock-state={locked ? 'closed' : 'open'}>{locked ? t.lock.closed : t.lock.open}</p>
     <div class="row">
@@ -53,4 +57,6 @@ $effect(() => {
   .row input { flex: 1; min-width: 0; }
   .lock > button { justify-self: start; }
   .good { color: var(--success); }
+  /* On a static site it is greyed, still usable (ADR 0086 d7). */
+  .dim > :not(h3, :global(.needs)) { opacity: 0.6; }
 </style>

@@ -9,7 +9,7 @@ import { applyPack, type Catalog, format, isPlural, type LanguagePack, type Mess
 
 export const en = {
   app: { pages: 'Pages', blocks: 'Add a block', blocksHint: 'Click to add, or drag onto the page.', blockSearch: 'Search for a block', noBlock: 'No block is called that.', tooDeep: 'Groups nest at most four deep; it cannot go there.', newPage: 'New page', pageTitle: 'Page title', create: 'Create', cancel: 'Cancel', home: 'Home page' },
-  nav: { pages: 'Pages', posts: 'Posts', media: 'Media', messages: 'Messages', comments: 'Comments', settings: 'Settings', groups: { content: 'Content', design: 'Design', people: 'People and messages', shop: 'Shop', tools: 'Tools' }, label: 'Sections', back: 'All', forms: 'Forms', import: 'Import', export: 'Export', people: 'People', sections: 'Sections', layouts: 'Layouts', backups: 'Backups', stats: 'Statistics', seo: 'Search engines', me: 'Me', review: 'To review', orders: 'Orders', coupons: 'Coupons', viewSite: 'View site' },
+  nav: { pages: 'Pages', posts: 'Posts', media: 'Media', messages: 'Messages', comments: 'Comments', settings: 'Settings', groups: { types: 'Content types', content: 'Content', design: 'Design', people: 'People and messages', shop: 'Shop', tools: 'Tools' }, label: 'Sections', back: 'All', forms: 'Forms', import: 'Import', export: 'Export', people: 'People', sections: 'Sections', layouts: 'Layouts', backups: 'Backups', stats: 'Statistics', seo: 'Search engines', me: 'Me', review: 'To review', orders: 'Orders', coupons: 'Coupons', viewSite: 'View site', newType: 'New type', typeFields: 'The fields of {type}' },
   door: {
     key: 'Open the address that the editor printed when it started; it carries the key to this editor.',
     signIn: 'Sign in',
@@ -78,6 +78,19 @@ export const en = {
     seoHidden: 'the home page is hidden from search engines',
     seoBlocked: 'the lines added for search engines in Settings shut the whole site to them (Disallow: /)',
   },
+  /** What a static host will not do, said where each is chosen on a static site (ADR 0086 d7), by the keys of the check's list. */
+  staticMarks: {
+    badge: 'needs a server',
+    forms: 'A form needs a server to receive what is sent; a static host has none.',
+    comments: 'Comments need a server to receive them; a static host has none.',
+    search: 'Search needs a server; a static host cannot answer it.',
+    locked: 'A password needs a server to ask for it; on a static host the page cannot be opened.',
+    members: 'Members need a server that knows them; on a static host the page cannot be opened.',
+    extensions: 'The addresses extensions answer at need a server; a static host has none.',
+    stats: 'Visits are counted by a server; on a static host nothing is counted.',
+    language: 'Opening in the visitor\'s language needs a server; on a static host everyone gets the main language.',
+    choose: 'Choose where messages go',
+  } as Record<string, string>,
   sections: {
     heading: 'Sections',
     intro: 'Blocks you write once and show on many pages: "Get in touch", an offer. Change a section here and every page that shows it changes. Put one on a page with the "Section" block.',
@@ -193,6 +206,7 @@ export const en = {
     pinnedKey: 'The server\'s key: {pin}. Uhlaka checks it at each upload.',
     pinnedCert: 'The certificate you trusted: {pin}.',
     keyKept: 'The key is kept on this server only: never in a backup, an export or the site\'s files.',
+    alone: 'Your site exists only on this computer: the host holds the pages, not something Uhlaka can take back. Keep a copy elsewhere, in a folder that syncs or in an S3 storage.',
     test: 'Test',
     testing: 'Testing…',
     tested: 'It works',
@@ -306,6 +320,16 @@ export const en = {
     fromGo: 'Bring it here',
     fromConfirm: 'Everything on the site now is replaced by the site at {address}. A backup of what is there now is made first.',
     bringing: 'Bringing it here… A large site takes a few minutes.',
+    alone: 'Your site exists only on this computer',
+    aloneHint: 'The host holds the pages, not something Uhlaka can take back. If this computer is lost, the site is lost with it. Keep a copy elsewhere: in a folder a sync app keeps (Dropbox, OneDrive, iCloud Drive, Google Drive), or in an S3 storage.',
+    keepCopy: 'Keep a copy',
+    folder: 'A copy in a folder',
+    folderIntro: 'A folder on this computer that a sync app keeps elsewhere: Dropbox, OneDrive, iCloud Drive, Google Drive. A copy of each backup is written there, and the same number is kept.',
+    useFolder: 'Write a copy in a folder',
+    folderPath: 'Folder',
+    folderHint: 'Give the whole path, from the start of the disk.',
+    copied: 'A copy was written in {folder}.',
+    notCopied: 'It was not written in the folder: {error}',
   },
   stats: {
     heading: 'Statistics',
@@ -950,7 +974,7 @@ export const en = {
   },
   ctypes: {
     heading: 'Content types',
-    intro: 'A content type is a kind of entry your site keeps besides pages: projects, team members, events. Each gets a section here, a list on the site and a page for every entry.',
+    intro: 'A content type is a kind of entry your site keeps besides pages: projects, team members, events. Each gets its place at the top of the side menu, with a gear for its fields, a list on the site and a page for every entry.',
     none: 'Your site has no content type yet, only pages. Make one for each kind of thing you publish, and give it the name you want: News, Recipes, Projects, Journal.',
     add: 'New content type',
     name: 'Name, as a list (Projects)',
