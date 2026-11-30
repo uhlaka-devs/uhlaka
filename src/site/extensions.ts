@@ -351,6 +351,22 @@ export function extensionHost(store: Store, options: { spawn?: Spawn; fetch?: (u
         if (!action.uses.includes('published')) throw new Error(`the action "${action.name}" did not declare that it reads "published"`);
         return publishedFor(store);
       }
+      case 'entries': {
+        // The entries of its own types (ADR 0089 step 6), declared as reading what is published: its fields, no other.
+        if (!action.uses.includes('published')) throw new Error(`the action "${action.name}" did not declare that it reads "published"`);
+        const trait = extension.manifest.types.find((t) => t.trait === String(args[0] ?? ''));
+        if (!trait) throw new Error(`"${String(args[0] ?? '').slice(0, 40)}" is not one of its traits`);
+        const type = contentTypes(await store.site()).find((t) => t.trait === traitOf(name, trait.trait));
+        if (!type) return [];
+        const keys = trait.fields.map((f) => f.key);
+        return (await store.publishedEntries(type.id)).map((entry) => ({
+          type: type.id,
+          slug: entry.slug,
+          address: entryPath(type, entry.slug),
+          title: entry.title,
+          fields: Object.fromEntries(keys.filter((key) => entry.fields?.[key] !== undefined).map((key) => [key, entry.fields[key]])),
+        }));
+      }
       case 'members.get':
       case 'members.find':
       case 'members.levels':
@@ -518,8 +534,9 @@ export function extensionHost(store: Store, options: { spawn?: Spawn; fetch?: (u
    * `{ status, headers, body }`. The action is told the method, the query,
    * the headers but the session's, and the body as text.
    *
-   * Sent from one of its blocks (ADR 0062 d6), it is also told which, and the
-   * fields as the block declares them, checked. A robot that filled the trap
+   * Sent from one of its blocks (ADR 0062 d6), it is also told which, the
+   * fields as the block declares them, checked, and the address of the page
+   * it was sent from (`page`). A robot that filled the trap
    * is sent back as if it had been heard, and nothing runs; a field that does
    * not fit sends the visitor back to the block, to `#…-failed`. An answer
    * `{ page: { title, blocks } }` is drawn in the site's layout; no answer
@@ -538,7 +555,7 @@ export function extensionHost(store: Store, options: { spawn?: Spawn; fetch?: (u
     // Sent from one of its blocks: the form says which, and the block is one that posts here.
     const form = method === 'POST' && /^application\/x-www-form-urlencoded/i.test(request.headers.get('content-type') ?? '') ? new URLSearchParams(body) : null;
     const block = form ? extension.manifest.blocks.find((b) => b.name === form.get('block') && b.route === found.path) : undefined;
-    let sent: { block: string; fields: Record<string, unknown> } | null = null;
+    let sent: { block: string; fields: Record<string, unknown>; page: string } | null = null;
     let back = '';
     if (form && block) {
       const anchor = /^[A-Za-z0-9_-]{1,40}$/.test(form.get('form') ?? '') ? `#f-${form.get('form')}` : '';
@@ -547,7 +564,8 @@ export function extensionHost(store: Store, options: { spawn?: Spawn; fetch?: (u
       if (form.get('website')) return new Response(null, { status: 303, headers: { location: back } });
       const { fields, problems } = cleanBlockPost(block, form);
       if (problems.length) return new Response(null, { status: 303, headers: { location: `${to}${anchor ? `${anchor}-failed` : ''}` } });
-      sent = { block: block.name, fields };
+      // The page it was sent from, its address on this site: the lesson a "Mark as done" is on (ADR 0089 step 6).
+      sent = { block: block.name, fields, page: to };
     }
     // The visitor signed in, by id and levels, never the cookie (ADR 0064 d7); null while accounts are off.
     let visitor: { id: string; levels: string[] } | null = null;
@@ -979,6 +997,9 @@ export function extensionHost(store: Store, options: { spawn?: Spawn; fetch?: (u
         const taken = new Set((await store.pages()).map((p) => p.slug));
         const made = typesToMake(installed.manifest, site.types, names, (word) => extensionWord(installed.manifest, site.language, word), (path) => taken.has(path));
         if (made.length) await store.setSite({ ...site, types: [...site.types, ...made] });
+        // A type it guards starts as its own in "Who sees it" (ADR 0089 d7): the lessons, for those enrolled.
+        if (installed.manifest.answers.some((a) => a.question === 'access.check'))
+          for (const type of made) if (installed.manifest.types.find((t) => traitOf(name, t.trait) === type.trait)?.guarded) await store.setAudience('type', type.id, { who: 'extension', extension: name });
       }
       await store.enableExtension(name, enabled);
       listening = null;

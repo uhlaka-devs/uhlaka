@@ -329,6 +329,48 @@ Each step is its own pull request, with its documentation:
 6. **Courses**, the extension, as above; then the forum, bookings and the
    newsletter on the same rule.
 
+   *The first part, as built (2026-11-30, Elena):* `extensions/courses/`,
+   with its tests beside it (ADR 0095). Turned on, it asks the names of its
+   two types and makes them: a course has **Lessons** (a link to many, in
+   order) and **Only for those who bought it** (yes or no); a lesson has
+   **Course** and **Minutes it takes**. Either side may be filled alone: a
+   course whose Lessons are empty lists the lessons that name it, and a
+   lesson that names no course has the previous and the next of the course
+   that lists it, in the site and in the extension alike, so the owner
+   writes the order once, on the course. The lessons' type starts with
+   "Who sees it" set to **Those enrolled in this course** (a type in the
+   manifest may say `guarded`, applied only when the extension makes it).
+   A free course enrols a visitor signed in the first time they open one of
+   its lessons; one only for buyers enrols the buyer at `order.paid`, by the
+   account with the address they bought with, or, with no account yet, when
+   they make one (`account.made`). The blocks **Start this course** and
+   **Mark as done** are forms posted to its routes, in the new group
+   **Learning** of Add a block (d4), shown only while an extension that is
+   on has a block there; the route is told the address of the page it was
+   sent from (`page`), and an extension's form on an entry now sends the
+   entry's own address back, not its list's. Started, the learner goes to
+   the first lesson; marked done, to the next; the last finishes the course.
+   **Courses of this visitor** is the third block, for the visitor. The
+   progress is a part for the visitor on a course (how many lessons done,
+   with a bar) and on a lesson (Lesson 2 of 5, or done); **My courses** is
+   its section of My account, each course linked to the next lesson to do.
+   The courses' list in the admin has the columns **Learners** and
+   **Finished**; Statistics has the tab **Courses** (enrolled, finished,
+   lessons marked done, by course, and where learners stop); Settings has
+   **Courses** (whether to send "enrolled" and "finished", the two messages
+   of Settings → E-mail). An account removed is forgotten (`account.removed`).
+   To read its content, an action that reads `published` gets
+   `host.entries(trait)`: the published entries of its own types, each with
+   its address, title and the trait's fields only, those behind "Who sees
+   it" too.
+
+   *Still to come in step 6:* the **Test** block (questions whose right
+   answers never reach the page), ready-made templates brought by an
+   extension (ADR 0090 d5, with "Mark as done" placed on a lesson's page
+   from the start; until then the owner places it once in Design →
+   Templates → Lessons), a section on a visitor's page in People → Visitors,
+   a certificate at the end, and the extension's rows in "download my data".
+
 Steps 1 to 3 fix what exists today and are worth doing even without courses.
 
 ## Weighed and not proposed

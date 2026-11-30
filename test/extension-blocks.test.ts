@@ -126,8 +126,8 @@ describe('a block an extension declares', () => {
       'odd: a field\'s key is lower case letters, digits and _, and not back, block, form, website ("back")',
       'odd.size: a block\'s field is one of text, textarea, email, phone, number, date, select, consent',
       'odd.pick: a choice needs its options',
-      'the block "apart" names its group of "Add a block": one of text, media, ready, forms, lists, layout',
-      'the block "own-group" names its group of "Add a block": one of text, media, ready, forms, lists, layout',
+      'the block "apart" names its group of "Add a block": one of text, media, ready, forms, lists, layout, learning',
+      'the block "own-group" names its group of "Add a block": one of text, media, ready, forms, lists, layout, learning',
     ]);
     // Before the fifth format a block named no group: it is a form, listed with the forms (ADR 0089 d4).
     const { group: _, ...ungrouped } = manifest.blocks[0]!;

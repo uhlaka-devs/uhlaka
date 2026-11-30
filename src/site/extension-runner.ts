@@ -63,6 +63,7 @@ export function runner(send: (message: FromRunner) => void, receive: (handler: (
       site: () => ask('site'),
       picture: (src) => ask('picture', src),
       published: () => ask('published'),
+      entries: (trait) => ask('entries', trait),
       members: {
         get: (id) => ask('members.get', id),
         find: (email) => ask('members.find', email),
