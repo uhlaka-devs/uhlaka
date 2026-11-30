@@ -8,6 +8,7 @@
 import { type ContentType, contentTypes, ENTRY_SCHEMAS, type EntrySchema, type FieldMeaning, meaningsFor, languageName, READY_ENTRIES, READY_LISTS, prefixOf, type TypeTranslation, type Site, slugify, TYPE_FIELD_KINDS, type TypeField, type TypeFieldKind } from '../core/index.ts';
 import Audience from './Audience.svelte';
 import { say, t } from './messages.ts';
+import NeedsServer from './NeedsServer.svelte';
 
 let {
   site,
@@ -140,6 +141,7 @@ async function remove(): Promise<void> {
       <label class="check"><input type="checkbox" checked={draft.categories} onchange={(e) => patch({ categories: e.currentTarget.checked })} data-type-categories /><span>{t.ctypes.categories}</span></label>
       <label class="check" class:off={!draft.dated}><input type="checkbox" disabled={!draft.dated} checked={draft.feed} onchange={(e) => patch({ feed: e.currentTarget.checked })} /><span>{t.ctypes.feed}</span></label>
       <label class="check"><input type="checkbox" checked={draft.comments === true} onchange={(e) => patch({ comments: e.currentTarget.checked ? true : undefined })} data-type-comments /><span>{t.ctypes.comments}</span></label>
+      {#if draft.comments === true}<NeedsServer what="comments" />{/if}
       {#if editing}{#key editing}<Audience kind="type" key={editing} />{/key}{/if}
 
 

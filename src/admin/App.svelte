@@ -63,6 +63,7 @@ import ContentList from './ContentList.svelte';
 import Layouts from './Layouts.svelte';
 import { layoutName } from './layouts.ts';
 import { BLOCK_GROUPS, BLOCK_WORDS, matches } from './blockGroups.ts';
+import { blockNeeds as needsOf, giveStaticSite } from './staticSite.ts';
 import Extensions from './Extensions.svelte';
 import ExtensionScreen from './ExtensionScreen.svelte';
 import { findView, type ViewPlace } from '../view/index.ts';
@@ -205,6 +206,14 @@ const staff = $derived(site?.me.role === 'owner' || site?.me.role === 'editor');
 
 /** Where the site stands on its static host (ADR 0086 d4), for whoever publishes; null on a site Uhlaka serves. */
 let upload = $state<UploadStatus | null>(null);
+// What a static host will not do is said where it is chosen (ADR 0086 d7): the screens below read this.
+const staticSite = $state({ on: false, formsElsewhere: false });
+giveStaticSite(staticSite);
+$effect(() => {
+  staticSite.on = upload?.reach === 'files';
+  staticSite.formsElsewhere = (site?.site.forms ?? '') !== '';
+});
+const blockNeeds = (type: string) => needsOf(staticSite, type);
 /** The upload pressed for, said in its panel once it is done. */
 let uploadDone = $state<UploadRecord | null>(null);
 let uploadPressed = false;
@@ -333,12 +342,49 @@ const fail = (error: unknown): void => {
   failure = error instanceof Error ? error.message : String(error);
 };
 
+/** The blocks on the page a static host cannot answer, by id, and what for (ADR 0086 d7): a band on each, in the editor only. */
+function serverMarks(blocks: readonly Block[]): Record<string, string> {
+  const marks: Record<string, string> = {};
+  const walk = (list: readonly Block[]): void => {
+    for (const b of list) {
+      const need = blockNeeds(b.type);
+      if (need) marks[b.id] = need;
+      if (b.children) walk(b.children);
+    }
+  };
+  walk(blocks);
+  return marks;
+}
+
+/** "Choose where messages go", from a form's band: Settings, at the form service. */
+function openFormService(): void {
+  if (!owner) return;
+  design = '';
+  view = 'settings';
+  requestAnimationFrame(() => {
+    const field = document.querySelector<HTMLInputElement>('[data-site-forms]');
+    field?.scrollIntoView({ block: 'center' });
+    field?.focus();
+  });
+}
+
 async function draw(): Promise<void> {
   if (!page || !frameReady || !frame?.contentWindow) return;
   try {
     const { body, css } = await api.render(page, kind);
     frame.contentWindow.postMessage(
-      { type: 'render', body, css, selected, themeVersion, scheme: previewScheme, themeMode, labels: { types: t.types, fields: t.fields, empty: t.empty, actions: t.actions, format: t.format } },
+      {
+        type: 'render',
+        body,
+        css,
+        selected,
+        themeVersion,
+        scheme: previewScheme,
+        themeMode,
+        labels: { types: t.types, fields: t.fields, empty: t.empty, actions: t.actions, format: t.format },
+        needs: serverMarks(page.blocks),
+        needsLabels: { ...t.staticMarks },
+      },
       location.origin,
     );
   } catch (error) {
@@ -507,6 +553,8 @@ function onFrameMessage(event: MessageEvent): void {
   } else if (message.type === 'site') {
     // Edit where you click (ADR 0082 d3): the header or the footer, whole.
     if (owner) openDesign(message.part === 'footer' ? 'footer' : 'header');
+  } else if (message.type === 'forms-service') {
+    openFormService();
   } else if (message.type === 'select') {
     selected = message.id;
   } else if (message.type === 'edit' && message.id) {
@@ -1049,6 +1097,7 @@ onMount(() => {
         <!-- The top bar on a site that is files on a host: where it stands, always in the same place (ADR 0086 d4). -->
         <header class="topbar" data-topbar>
           <strong class="brand">UH</strong><span class="where">{site.site.name}</span><span class="grow"></span>
+          {#if site.alone}<button type="button" class="alone" onclick={() => (view = 'backups')} title={t.backups.keepCopy} data-site-alone>{t.backups.alone} · {t.backups.keepCopy}</button>{/if}
           <UploadBar status={upload} done={uploadDone} onupload={uploadNow} onclose={() => (uploadDone = null)} onsettings={() => (view = 'deploy')} />
         </header>
       {/if}
@@ -1091,10 +1140,10 @@ onMount(() => {
           <section class="screen" data-screen="deploy">
             <h1>{t.deploy.heading}</h1>
             <p class="hint">{t.deploy.intro}</p>
-            <StaticHost site={site.site} last={upload?.last?.at ?? ''} onaddress={(url) => site && editSite({ ...site.site, url })} onchanged={followUpload} />
+            <StaticHost site={site.site} last={upload?.last?.at ?? ''} alone={site.alone} onkeep={() => (view = 'backups')} onaddress={(url) => site && editSite({ ...site.site, url })} onchanged={followUpload} />
           </section>
         {:else if view === 'backups'}
-          <Backups />
+          <Backups alone={site.alone} onchanged={reload} />
         {:else if view === 'stats'}
           <Stats onchange={(next) => site && (site = { ...site, extensions: next })} onopen={openExtensionView} />
           <SearchConsole {owner} />
@@ -1177,13 +1226,14 @@ onMount(() => {
                 <button
                   type="button"
                   draggable="true"
-                  title={t.blockHints[type] ?? ''}
+                  title={blockNeeds(type) ? t.staticMarks[blockNeeds(type) ?? ''] : (t.blockHints[type] ?? '')}
+                  data-needs-server={blockNeeds(type) ?? undefined}
                   ondragstart={(e) => {
                     e.dataTransfer?.setData('application/x-uhlaka-type', type);
                     if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy';
                   }}
                   onclick={() => add(type)}
-                  data-add={type}>{t.blockNames[type] ?? t.types[type] ?? type}</button>
+                  data-add={type}>{t.blockNames[type] ?? t.types[type] ?? type}{#if blockNeeds(type)}<span class="needs-server" aria-label={t.staticMarks.badge}>!</span>{/if}</button>
               </li>
             {/each}
             {#each group.extensions as one (one.id)}
@@ -1524,6 +1574,7 @@ onMount(() => {
   .topbar .brand { color: var(--primary); font: var(--title-m); font-weight: 800; }
   .topbar .where { font: var(--title-s); }
   .topbar .grow { flex: 1; }
+  .topbar .alone { padding: var(--sp-1) var(--sp-3); border: 1px solid var(--warning); border-radius: var(--shape-full); background: var(--warning-container); color: var(--on-surface); font: var(--label-l); white-space: nowrap; }
   :global(.editor .toast button.text) { min-height: 0; padding: 0 var(--sp-2); border: 0; color: var(--inverse-primary, var(--primary-container)); font-weight: 700; }
   .toast { position: fixed; inset-block-end: var(--sp-4); inset-inline-end: var(--sp-4); display: flex; align-items: center; min-height: 48px; padding: var(--sp-2) var(--sp-4); border-radius: var(--shape-xs); background: var(--inverse-surface); color: var(--inverse-on-surface); box-shadow: var(--elev-3); }
   .builder { display: grid; min-width: 0; height: 100vh; grid-template: 'bar bar bar' auto 'left canvas right' 1fr / 15rem 1fr 20rem; }
@@ -1568,6 +1619,8 @@ onMount(() => {
   /* The blocks to add: small cards, not pills. */
   .library button { width: 100%; height: 100%; min-height: var(--target); padding: var(--sp-2) var(--sp-3); justify-content: flex-start; border-color: var(--outline-variant); border-radius: var(--shape-sm); color: var(--on-surface); font: var(--body-m); text-align: start; line-height: 1.25; }
   .library button:hover:not(:disabled) { background-color: color-mix(in oklch, var(--on-surface) var(--state-hover), transparent); }
+  /* A block a static host cannot answer (ADR 0086 d7): a small mark, the reason in its title. It can still be added. */
+  .library .needs-server { display: inline-grid; place-items: center; flex: none; width: 1.1rem; height: 1.1rem; margin-inline-start: auto; border-radius: 50%; background: var(--warning-container); color: var(--on-surface); font: var(--label-s); }
   /* Tabs: an indicator under the chosen one. */
   .tabs { display: flex; margin-bottom: var(--sp-4); border-bottom: 1px solid var(--outline-variant); }
   .tabs button { flex: 1; position: relative; min-height: 48px; border: 0; border-radius: 0; color: var(--on-surface-variant); font: var(--title-s); }

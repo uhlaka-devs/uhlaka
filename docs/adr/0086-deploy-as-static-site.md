@@ -290,7 +290,7 @@ static host does not do (d2's list).
    the most common one; d2's kind of site with it. *Built.*
 2. Cloudflare Pages and GitHub Pages. *Built.*
 3. FTP, FTPS and SFTP. *Built.*
-4. d7 (the marks in the editor) and d8 (the copy elsewhere).
+4. d7 (the marks in the editor) and d8 (the copy elsewhere). *Built.*
 5. d6.
 6. d9.
 7. d10, the import, as work of its own with the installer (ADR 0048).
@@ -304,6 +304,20 @@ static host does not do (d2's list).
   of changes.
 
 ## Known gaps
+
+- d7's marks are on the blocks of the program that need a server (a form,
+  search) and on the places of the record, plus a type's comments, the
+  header's search box and the home page opened in the visitor's language. A block an extension adds is not marked: what it
+  needs is the extension's, and the check before uploading still names the
+  addresses extensions answer at. The marks follow what is set now: a form
+  service given in Settings takes the forms' marks away.
+- d8's "a site on one computer" is a static site: the way a static site is
+  made (ADR 0087) puts its database on the person's computer. A dynamic site
+  on a laptop is not told. A backup missed while the computer was off was
+  already made as soon as Uhlaka runs again (ADR 0051 d2), so nothing new
+  was needed for the nightly copy; the copy in a folder is written beside the
+  one kept by the site, whole under another name first, so a sync app never
+  takes half a file, and the same number is kept there.
 
 - Cloudflare Pages' upload of files is the API Wrangler uses; Cloudflare
   documents uploading through Wrangler rather than the API itself, so it may

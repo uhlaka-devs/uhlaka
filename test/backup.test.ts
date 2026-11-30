@@ -19,6 +19,7 @@ import {
   DEFAULT_BACKUP_SETTINGS,
   isBackupName,
   isDue,
+  keptElsewhere,
   type LastBackup,
   listBackups,
   normalizeBackupSettings,
@@ -88,6 +89,7 @@ describe('backup settings and the schedule', () => {
       offset: -120,
       keep: 1,
       s3: { endpoint: '', bucket: 'b', region: 'auto', accessKeyId: '', secretAccessKey: '', prefix: 'uhlaka/' },
+      folder: '',
     });
     expect(normalizeBackupSettings({ on: 'yes', hour: '', keep: 500, s3: { endpoint: 'https://s3.example.com/', bucket: 'b', prefix: '/../site', secretAccessKey: 's' } })).toMatchObject({
       on: false,
@@ -128,6 +130,25 @@ describe('backup settings and the schedule', () => {
     // An hour that is the day before in UTC: 01:00 in Bucharest is 23:00 UTC.
     expect(isDue(normalizeBackupSettings({ hour: 1, offset: -120 }), last('2026-11-20T23:00:00Z'), at('2026-11-21T22:59:00Z'))).toBe(false);
     expect(isDue(normalizeBackupSettings({ hour: 1, offset: -120 }), last('2026-11-20T23:00:00Z'), at('2026-11-21T23:00:30Z'))).toBe(true);
+  });
+
+  test('a copy in a folder (ADR 0086 d8): a whole path or none, and kept elsewhere with it or with S3', () => {
+    expect(normalizeBackupSettings({ folder: '/home/ana/Dropbox/Uhlaka/' }).folder).toBe('/home/ana/Dropbox/Uhlaka');
+    expect(normalizeBackupSettings({ folder: '/home/ana/Dropbox/../Sync' }).folder).toBe('/home/ana/Sync');
+    // A path from where the program runs is not one a person chose.
+    for (const folder of ['Dropbox', './backups', '', 42, null]) expect(normalizeBackupSettings({ folder }).folder).toBe('');
+    expect(keptElsewhere(DEFAULT_BACKUP_SETTINGS)).toBe(false);
+    expect(keptElsewhere(normalizeBackupSettings({ folder: '/sync' }))).toBe(true);
+    expect(keptElsewhere(normalizeBackupSettings({ s3: { bucket: 'b' } }))).toBe(true);
+  });
+
+  test('a site on one computer: a backup missed while it was off is made as soon as it runs again (ADR 0086 d8)', () => {
+    const nightly = normalizeBackupSettings({ hour: 3, offset: 0 });
+    const last = (at: string): LastBackup => ({ at, ok: true, name: '', size: 0, error: '', sent: 'none', sendError: '' });
+    // The laptop was closed at 03:00: started at 09:00, the last copy a day and more old.
+    expect(isDue(nightly, last('2026-11-28T09:30:00Z'), new Date('2026-11-29T09:00:00Z'))).toBe(true);
+    // Started again the same day after one was made: not again.
+    expect(isDue(nightly, last('2026-11-29T09:00:00Z'), new Date('2026-11-29T18:00:00Z'))).toBe(false);
   });
 
   test('where backups are kept, and which names are backups', () => {
@@ -300,6 +321,29 @@ for (const [name, address] of databases) {
       await store.close();
     });
 
+    test('a copy written in a folder too, the same number kept there, and a failure said (ADR 0086 d8)', async () => {
+      const said: string[] = [];
+      const synced = join(folder, 'Dropbox', 'Uhlaka');
+      const kept = backups(store, { dir: join(folder, 'here'), log: (line) => said.push(line) });
+      await store.setBackupSettings({ keep: 2, folder: synced });
+      const first = await kept.make('site', new Date('2026-11-19T01:00:00Z'));
+      expect(first).toMatchObject({ ok: true, copied: 'yes', copyError: '', sent: 'none' });
+      expect(readdirSync(synced)).toEqual([first.name]);
+      // Made by hand: kept there until its owner deletes it.
+      const byHand = await kept.make('manual', new Date('2026-11-19T12:00:00Z'));
+      for (const day of ['20', '21']) await kept.make('site', new Date(`2026-11-${day}T01:00:00Z`));
+      expect(readdirSync(synced).sort()).toEqual([byHand.name, 'site-2026-11-20-010000.uhlaka-backup', 'site-2026-11-21-010000.uhlaka-backup'].sort());
+      expect(readdirSync(synced).some((n) => n.endsWith('.part'))).toBe(false);
+      // A folder that cannot be written: the backup is kept here, and it is said.
+      writeFileSync(join(folder, 'a-file'), '');
+      await store.setBackupSettings({ keep: 2, folder: join(folder, 'a-file', 'inside') });
+      const failed = await kept.make('site', new Date('2026-11-22T01:00:00Z'));
+      expect(failed).toMatchObject({ ok: true, copied: 'failed' });
+      expect(failed.copyError).not.toBe('');
+      expect(said.at(-1)).toContain('not written in');
+      await store.close();
+    });
+
     test('a backup that cannot be made is said, and nothing is put back without one', async () => {
       const said: string[] = [];
       const good = await writeBackup(store, folder, 'site', new Date('2026-11-21T01:00:00Z'));
@@ -460,6 +504,21 @@ describe('the admin\'s calls', () => {
       expect(shown.files).toHaveLength(before - 1);
       expect(existsSync(join(folder, name))).toBe(false);
       expect((await call('/api/backups/nothing', { method: 'POST' })).status).toBe(404);
+
+      // The folder of ADR 0086 d8 is tested by writing there, and needs a whole path.
+      const synced = join(folder, 'synced');
+      expect(await (await call('/api/backups/test', { method: 'POST', body: { settings: { folder: synced }, what: 'folder' } })).json()).toEqual({ test: { ok: true, error: '' } });
+      expect(readdirSync(synced)).toEqual([]);
+      expect(await (await call('/api/backups/test', { method: 'POST', body: { settings: { folder: 'synced' }, what: 'folder' } })).json()).toEqual({ test: { ok: false, error: 'give the whole path of the folder' } });
+
+      // A site Uhlaka serves is never "alone"; a static one is, until a copy is kept elsewhere.
+      const alone = async (): Promise<boolean> => ((await (await call('/api/state')).json()) as { alone: boolean }).alone;
+      await store.setBackupSettings({});
+      expect(await alone()).toBe(false);
+      await store.setUploadSettings({ reach: 'files', host: null, auto: true });
+      expect(await alone()).toBe(true);
+      await call('/api/backups', { method: 'PUT', body: { settings: { folder: synced } } });
+      expect(await alone()).toBe(false);
 
       // A failed backup is said at the top of the admin.
       await store.setLastBackup({ ...shown.last, ok: false, error: 'the disk is full' });

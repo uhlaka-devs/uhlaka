@@ -11,6 +11,7 @@ import { api, type ExtensionInfo, type StatsState } from './api.ts';
 import ExtensionOfferBox from './ExtensionOffer.svelte';
 import { adminLanguage, say, t } from './messages.ts';
 import ViewPart from './ViewPart.svelte';
+import NeedsServer from './NeedsServer.svelte';
 
 let { onchange, onopen = () => {} }: { onchange?: (next: ExtensionInfo[]) => void; /** A button that opens another of an extension's views. */ onopen?: (name: string, view: string) => void } = $props();
 
@@ -40,6 +41,7 @@ const word = (e: ExtensionInfo, text: string): string => e.messages[adminLanguag
 
 <section class="stats" data-stats>
   <h1>{t.stats.heading}</h1>
+  <NeedsServer what="stats" />
   <p class="hint">{t.stats.intro}</p>
   {#if others.length}
     <div class="tabs" role="tablist" data-stats-tabs>
