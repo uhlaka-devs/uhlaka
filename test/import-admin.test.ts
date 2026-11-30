@@ -5,6 +5,7 @@ import { planImport } from '../src/import/wxr.ts';
 import { type EditorServer, type ImportPreview, type ImportProgress, startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
 import plain from '../themes/plain.json';
+import { postsType } from '../src/core/index.ts';
 
 const WXR = await Bun.file(new URL('./fixtures/wordpress.xml', import.meta.url)).text();
 const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='), (c) => c.charCodeAt(0));
@@ -19,7 +20,7 @@ describe('an import from the admin (ADR 0012)', () => {
 
   beforeEach(async () => {
     store = await Store.open(':memory:');
-    await store.setSite(DEMO_SITE);
+    await store.setSite({ ...DEMO_SITE, types: [postsType()] });
     await store.setTheme(plain);
     await store.publishTheme();
     for (const page of DEMO_PAGES) await store.publish((await store.savePage(page)).slug);

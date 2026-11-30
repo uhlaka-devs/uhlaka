@@ -25,6 +25,17 @@ export type ViewKind = (typeof VIEW_KINDS)[number];
 export const REPORT_RANGES = ['today', '7', '30', '365'] as const;
 export type ReportRange = (typeof REPORT_RANGES)[number];
 
+/**
+ * Where a screen is drawn in the admin (ADR 0089 d2): a place the admin
+ * already has, never one of the extension's own. `settings` is a section of
+ * Settings; `settings.payments`, `settings.delivery` and `settings.invoices`
+ * are sections of the shop's settings; `orders` is a section on an order's
+ * page; `stats` is a tab of Statistics. A place is added within
+ * `uhlaka.view/1` only with a front end that draws it.
+ */
+export const VIEW_PLACES = ['settings', 'settings.payments', 'settings.delivery', 'settings.invoices', 'orders', 'stats'] as const;
+export type ViewPlace = (typeof VIEW_PLACES)[number];
+
 /** The kinds of field a calendar places its rows by. */
 export const DATE_KINDS: readonly string[] = ['date', 'datetime'];
 
@@ -36,9 +47,13 @@ export type Tone = (typeof TONES)[number];
 export const OPERATORS = ['eq', 'neq', 'lt', 'lte', 'gt', 'gte', 'in', 'not_in', 'null', 'not_null'] as const;
 export type Operator = (typeof OPERATORS)[number];
 
-/** A value given in a view: a literal, a field of the row the button is on, or today's date. */
+/**
+ * A value given in a view: a literal, a field of the row the button is on,
+ * today's date, or the id of the order whose page shows the view (only in a
+ * screen placed in `orders`).
+ */
 export type Literal = string | number | boolean | null;
-export type Value = Literal | { $record: string } | { $today: true };
+export type Value = Literal | { $record: string } | { $today: true } | { $order: true };
 
 export interface Condition {
   field: string;
@@ -136,14 +151,16 @@ export interface CalendarView extends ViewBase {
 
 export type View = ListView | FormView | TabsView | ReportView | CalendarView;
 
-/** A screen as the manifest lists it: a view with the spec, an id and a title. */
-export type ViewDocument = View & { spec: typeof VIEW_SPEC; id: string; title: string };
+/** A screen as the manifest lists it: a view with the spec, an id, a title and, from `uhlaka.extension/5`, its place. */
+export type ViewDocument = View & { spec: typeof VIEW_SPEC; id: string; title: string; place?: ViewPlace };
 
 /** What a view may name: the extension's own collections and actions. */
 export interface ViewScope {
   collections: { name: string; fields: { key: string; kind?: string }[] }[];
   /** `on` set: the action runs in the editor, on a block or a page, and no screen runs it. */
   actions: { name: string; ask: { key: string }[]; on?: string | null }[];
+  /** Every screen names its place (ADR 0089 d8); absent, a place may still be given. */
+  placed?: boolean;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -155,6 +172,10 @@ class Checker {
   readonly problems: string[] = [];
   readonly ids = new Set<string>();
   readonly targets: { at: string; id: string }[] = [];
+  /** The place of the screen being checked. */
+  place: string | undefined;
+  /** Whether the screen being checked names the order it is shown on. */
+  namesOrder = false;
   constructor(readonly scope: ViewScope) {}
 
   say(at: string, problem: string): void {
@@ -196,8 +217,13 @@ class Checker {
     if (isObject(raw) && Object.keys(raw).length === 1) {
       if ('$record' in raw) return of ? this.field(at, of, raw.$record) : this.say(at, '$record is only for a button on a row');
       if (raw.$today === true) return;
+      if (raw.$order === true) {
+        if (this.place !== 'orders') return this.say(at, '{"$order": true} is only for a screen placed in "orders"');
+        this.namesOrder = true;
+        return;
+      }
     }
-    this.say(at, 'a value is a text, a number, true, false, null, {"$record": field} or {"$today": true}');
+    this.say(at, 'a value is a text, a number, true, false, null, {"$record": field}, {"$today": true} or {"$order": true}');
   }
 
   conditions(at: string, raw: unknown, of: { name: string; fields: { key: string }[] } | null): void {
@@ -275,7 +301,7 @@ class Checker {
 
   view(at: string, raw: unknown, top: boolean): void {
     if (!isObject(raw)) return this.say(at, 'a view is an object');
-    const base = ['type', 'id', 'title', 'actions', ...(top ? ['spec'] : [])];
+    const base = ['type', 'id', 'title', 'actions', ...(top ? ['spec', 'place'] : [])];
     if (raw.id !== undefined) {
       if (typeof raw.id !== 'string' || !ID.test(raw.id)) this.say(at, '"id" is lower case words joined by dots: "ai.providers"');
       else if (this.ids.has(raw.id)) this.say(at, `the id "${raw.id}" is used twice`);
@@ -363,7 +389,15 @@ export function checkViews(raw: unknown, scope: ViewScope): { views: ViewDocumen
   raw.slice(0, 24).forEach((doc, i) => {
     const at = `views[${i}]`;
     if (!isObject(doc) || doc.spec !== VIEW_SPEC) return checker.say(at, `a screen starts with "spec": "${VIEW_SPEC}"`);
+    checker.place = undefined;
+    checker.namesOrder = false;
+    if (doc.place !== undefined || scope.placed) {
+      if (typeof doc.place !== 'string' || !VIEW_PLACES.includes(doc.place as ViewPlace)) checker.say(at, `"place" is where the screen shows: one of ${VIEW_PLACES.join(', ')}`);
+      else checker.place = doc.place;
+    }
     checker.view(at, doc, true);
+    // On an order's page, a screen shows what is of that order, never every row (ADR 0089 d2).
+    if (checker.place === 'orders' && (doc.type !== 'list' || !checker.namesOrder)) checker.say(at, 'a screen placed in "orders" is a list whose filter names the order: {"field": "order", "op": "eq", "value": {"$order": true}}');
   });
   for (const { at, id } of checker.targets) if (!checker.ids.has(id)) checker.say(at, `no view has the id "${id}"`);
   return { views: checker.problems.length ? [] : (raw as ViewDocument[]), problems: checker.problems };

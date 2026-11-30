@@ -24,7 +24,7 @@ import { Store } from '../src/site/store.ts';
 import plain from '../themes/plain.json';
 
 const theme = parseTheme(plain).theme as Theme;
-const site = normalizeSite({ name: 'Atelier', language: 'en', url: 'https://example.com' });
+const site = normalizeSite({ name: 'Atelier', language: 'en', url: 'https://example.com', types: [postsType()] });
 const page = (input: Record<string, unknown>) => normalizePage({ inMenu: true, blocks: [], ...input }).page;
 const post = (input: Record<string, unknown>) => normalizePost({ date: '2026-03-04', blocks: [], ...input }).post;
 const head = (html: string): string => html.slice(0, html.indexOf('</head>'));

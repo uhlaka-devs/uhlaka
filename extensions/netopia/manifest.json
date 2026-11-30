@@ -2,7 +2,7 @@
   "name": "netopia",
   "displayName": "NETOPIA Payments",
   "description": "Card payments at checkout through NETOPIA Payments (mobilPay), on NETOPIA's own page: the buyer pays there and comes back to the order, which is marked paid when NETOPIA confirms it. Needs a NETOPIA account's API key, the point of sale's signature and NETOPIA's public key.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publisher": "uhlaka",
   "uhlakaMinVersion": "0.1.0",
   "egress": ["secure.mobilpay.ro", "secure.netopia-payments.com", "secure.sandbox.netopia-payments.com"],
@@ -39,8 +39,8 @@
   "routes": [{ "path": "notify", "action": "notify", "methods": ["POST"] }],
   "answers": [{ "question": "checkout.payment", "action": "pay", "methods": [{ "id": "card", "label": "Card (NETOPIA)" }] }],
   "views": [
-    { "spec": "uhlaka.view/1", "id": "netopia.settings", "title": "NETOPIA Payments", "type": "list", "collection": "settings", "fields": ["pos_signature", "api_key", "sandbox"] },
-    { "spec": "uhlaka.view/1", "id": "netopia.payments", "title": "Card payments (NETOPIA)", "type": "list", "collection": "payments", "fields": ["number", "amount", "currency", { "field": "state", "display": "badge" }, "ntp"], "create": false, "edit": false }
+    { "spec": "uhlaka.view/1", "id": "netopia.settings", "title": "NETOPIA Payments", "place": "settings.payments", "type": "form", "collection": "settings", "singleton": true, "fields": ["pos_signature", "api_key", "sandbox"] },
+    { "spec": "uhlaka.view/1", "id": "netopia.payments", "title": "Card payments (NETOPIA)", "place": "orders", "type": "list", "collection": "payments", "fields": ["amount", "currency", { "field": "state", "display": "badge" }, "ntp"], "filter": [{ "field": "order", "op": "eq", "value": { "$order": true } }], "create": false, "edit": false, "delete": false }
   ],
   "messages": {
     "ro": {

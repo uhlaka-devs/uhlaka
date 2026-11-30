@@ -6,7 +6,8 @@
  * footer) and how it looks are in Design.
  */
 import { type Business, BUSINESS_KINDS, cleanBusiness, WEEKDAYS, cleanRobots, languageName, MAX_LANGUAGES, prefixOf, type ShopSettings, type Site, verificationCode } from '../core/index.ts';
-import type { LanguageInfo } from './api.ts';
+import type { ExtensionInfo, LanguageInfo } from './api.ts';
+import PlacedViews from './PlacedViews.svelte';
 import ImageField from './ImageField.svelte';
 import { say, t } from './messages.ts';
 
@@ -17,6 +18,8 @@ let {
   onadminlanguage,
   shop,
   onshop,
+  extensions = [],
+  onopen,
 }: {
   site: Site;
   languages?: LanguageInfo[];
@@ -26,6 +29,9 @@ let {
   /** The shop's settings (ADR 0065), and what to do once they are saved: the site is read again. */
   shop?: ShopSettings;
   onshop?: () => void;
+  /** The extensions, whose settings are sections here (ADR 0089 d2), and how one opens another of its views. */
+  extensions?: readonly ExtensionInfo[];
+  onopen?: (name: string, view: string) => void;
 } = $props();
 const named = (l: LanguageInfo): string => (l.coverage < 1 ? `${l.name} (${say(t.site.partial, { count: Math.floor(l.coverage * 100) })})` : l.name);
 
@@ -104,6 +110,10 @@ import Redirects from './Redirects.svelte';
   <ImageField label={t.site.shareImage} value={site.shareImage ?? null} onchange={(image) => set({ shareImage: image.src ? image : undefined })} />
   <small>{t.site.shareImageHint}</small>
 </div>
+<div class="field">
+  <ImageField label={t.site.icon} value={site.icon ?? null} onchange={(image) => set({ icon: image.src ? image : undefined })} />
+  <small>{t.site.iconHint}</small>
+</div>
 <label class="check">
   <input type="checkbox" checked={site.breadcrumbs !== false} onchange={(e) => set({ breadcrumbs: e.currentTarget.checked ? undefined : false })} data-site-breadcrumbs />
   <span>{t.site.breadcrumbs}</span>
@@ -167,7 +177,9 @@ import Redirects from './Redirects.svelte';
 
 <Visitors languages={[site.language, ...site.languages]} />
 
-{#if shop}<ShopSettingsPanel settings={shop} onchange={() => onshop?.()} />{/if}
+{#if shop}<ShopSettingsPanel settings={shop} onchange={() => onshop?.()} {extensions} {onopen} />{/if}
+
+<PlacedViews {extensions} place="settings" {onopen} />
 
 <EmailSettings />
 

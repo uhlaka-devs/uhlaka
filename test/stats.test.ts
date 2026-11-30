@@ -447,7 +447,7 @@ describe('what the admin is shown', () => {
       expect((await call('owner', 'POST', '/api/stats/install?sha256=nope')).status).toBe(400);
 
       const done = await call('owner', 'POST', `/api/stats/install?sha256=${first.data.offer.sha256}`);
-      expect(done.data.installed).toEqual({ version: '1.0.0', enabled: true });
+      expect(done.data.installed).toEqual({ version: '1.1.0', enabled: true });
       expect(done.data.offer).toBeNull();
       expect(done.data.extensions.find((e: { name: string }) => e.name === 'stats').views[0].type).toBe('report');
 
@@ -468,7 +468,7 @@ describe('what the admin is shown', () => {
 
       // Turned off, the screen says so.
       await store.enableExtension(STATS, false);
-      expect((await call('owner', 'GET', '/api/stats')).data.installed).toEqual({ version: '1.0.0', enabled: false });
+      expect((await call('owner', 'GET', '/api/stats')).data.installed).toEqual({ version: '1.1.0', enabled: false });
     } finally {
       editor.stop();
       await store.close();

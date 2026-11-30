@@ -12,6 +12,7 @@ import { main } from '../src/site/cli.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
 import { cleanEmail, passwordProblem, Store } from '../src/site/store.ts';
 import plain from '../themes/plain.json';
+import { postsType } from '../src/core/index.ts';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-accounts-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -138,7 +139,7 @@ describe('the served editor', () => {
   beforeEach(async () => {
     siteDir = await mkdtemp(join(tmpdir(), 'uhlaka-served-'));
     store = await Store.open(join(siteDir, 'site.db'));
-    await store.setSite({ name: 'S' });
+    await store.setSite({ name: 'S', types: [postsType()] });
     await store.setTheme(plain);
     editor = await startEditor(store, { listen: false, public: `${PUBLIC}/` });
   });

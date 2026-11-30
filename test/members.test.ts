@@ -18,6 +18,7 @@ import { Store } from '../src/site/store.ts';
 import { exportContent } from '../src/site/transfer.ts';
 import { VISITOR_TABLES } from '../src/parts/visitors/schema.ts';
 import plain from '../themes/plain.json';
+import { postsType } from '../src/core/index.ts';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-members-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -31,7 +32,7 @@ async function site(name: string, languages: string[] = []): Promise<Store> {
   const store = await Store.open(join(dir, `${name}.db`));
   await store.setTheme(plain);
   await store.publishTheme();
-  await store.setSite({ name: 'Atelier', url: 'https://example.com', forms: '/_', languages });
+  await store.setSite({ name: 'Atelier', url: 'https://example.com', forms: '/_', languages, types: [postsType()] });
   await store.savePage({ slug: '', title: 'Home', blocks: [createBlock('search'), text('Welcome.')] });
   await store.publish('');
   await store.savePage({ slug: 'club', title: 'Club', blocks: [text('The secret recipe.')] });

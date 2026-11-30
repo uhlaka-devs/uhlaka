@@ -6,7 +6,7 @@ delivered.
 
 1. Pack it: `bun tools/pack-extension.ts extensions/cargus`, then install the
    file in Extensions.
-2. In Extensions → Cargus, add the API key (the subscription key from Cargus's
+2. In Settings → Shop → Delivery, under Cargus, add the API key (the subscription key from Cargus's
    developer portal, urgentcargus.portal.azure-api.net), and the user and
    password of the account. The pick-up point the courier comes to is the
    account's first, unless you give its id.
@@ -20,7 +20,7 @@ The AWB is made with the Standard service (34) to the door, and Ship & Go
 (38) to a point. **Make the AWB** in the Orders screen, or "by itself" in the
 settings, works as with Fan Courier: the label (PDF) on the order, the cash to
 collect when it is paid on delivery, then Sent and Completed as Cargus reports
-the parcel.
+the parcel. The order's page shows its shipment, under "Cargus shipments".
 
 Cargus's API is called as its documentation describes: `/LoginUser`,
 `/PickupLocations`, `/PudoPoints`, `/ShippingCalculation`, `/Awbs`,

@@ -10,25 +10,32 @@
  *
  * This file only reads and checks a package. Running one is `src/site/extensions.ts`.
  */
-import { allViews, checkViews, type ViewDocument } from '../view/index.ts';
+import { allViews, checkViews, type ViewDocument, type ViewPlace } from '../view/index.ts';
 import { fromOldName } from './name.ts';
 import { isObject, str } from './util.ts';
 
 /**
- * The format a package is written in now: the third, with what a shop's
- * providers need (ADR 0076 d4): questions at checkout, actions on an order,
- * jobs queued once, files, collections that can be searched and numbers taken
- * only while enough is left.
+ * The format a package is written in now, the fifth (ADR 0089 d8): every
+ * screen names its place in the admin, and every block the group of "Add a
+ * block" it belongs to. What it cannot say, an extension cannot do.
  */
-export const EXTENSION_FORMAT = 'uhlaka.extension/4';
+export const EXTENSION_FORMAT = 'uhlaka.extension/5';
+/**
+ * The fourth format, still read: what a shop's providers need (ADR 0076 d4),
+ * questions at checkout, actions on an order, jobs queued once, files,
+ * collections that can be searched and numbers taken only while enough is
+ * left. Its screens are put in Settings, a report in Statistics; its blocks
+ * in "Forms and search".
+ */
+export const EXTENSION_FORMAT_4 = 'uhlaka.extension/4';
 /** The third format (ADR 0062), still read: what the program tells, asks and lends. */
 export const EXTENSION_FORMAT_3 = 'uhlaka.extension/3';
 /** The second format (ADR 0041), still read: routes, jobs and the events of the site's changes. */
 export const EXTENSION_FORMAT_2 = 'uhlaka.extension/2';
 /** The first format (ADR 0026), still read: a package in it has no routes, jobs or events. */
 export const EXTENSION_FORMAT_1 = 'uhlaka.extension/1';
-const FORMATS: readonly string[] = [EXTENSION_FORMAT, EXTENSION_FORMAT_3, EXTENSION_FORMAT_2, EXTENSION_FORMAT_1];
-/** The number of a package's format: 1 to 4. */
+const FORMATS: readonly string[] = [EXTENSION_FORMAT, EXTENSION_FORMAT_4, EXTENSION_FORMAT_3, EXTENSION_FORMAT_2, EXTENSION_FORMAT_1];
+/** The number of a package's format: 1 to 5. */
 const formatOf = (format: string): number => Number(format.slice(format.lastIndexOf('/') + 1));
 export const EXTENSION_MAX_BYTES = 5 * 1024 * 1024;
 
@@ -171,12 +178,22 @@ export interface PublicBlockField {
 }
 
 /**
+ * The groups of "Add a block" (ADR 0073) an extension's block may name
+ * (ADR 0089 d4): it is listed with the blocks that do what it does, never in a
+ * group of extensions. The admin's `blockGroups.ts` has the same ids.
+ */
+export const BLOCK_GROUP_IDS = ['text', 'media', 'ready', 'forms', 'lists', 'layout'] as const;
+export type BlockGroupId = (typeof BLOCK_GROUP_IDS)[number];
+
+/**
  * A block the author places on a page (ADR 0062 d6): a form, drawn by the
  * site with its theme and no script, posted to one of the extension's routes.
  */
 export interface PublicBlock {
   name: string;
   label: string;
+  /** The group of "Add a block" it is listed in (ADR 0089 d4). */
+  group: BlockGroupId;
   fields: PublicBlockField[];
   /** The button's words. */
   submit: string;
@@ -329,7 +346,7 @@ function field(raw: unknown, problems: string[], where: string, format: number):
             ? null
             : text(initial, 2000);
   const unique = raw.unique === true && format >= 4 && UNIQUE_KINDS.includes(kind);
-  if (raw.unique === true && !unique) problems.push(format >= 4 ? `${where}.${key}: only a field of ${UNIQUE_KINDS.join(', ')} is unique` : `${where}.${key}: a unique field needs ${EXTENSION_FORMAT}`);
+  if (raw.unique === true && !unique) problems.push(format >= 4 ? `${where}.${key}: only a field of ${UNIQUE_KINDS.join(', ')} is unique` : `${where}.${key}: a unique field needs ${EXTENSION_FORMAT_4}`);
   return { key, label: text(raw.label, 80) || key, kind, required: raw.required === true, options, initial: fit, unique };
 }
 
@@ -381,7 +398,7 @@ function action(raw: unknown, names: string[], problems: string[], format: numbe
   const uses = PROGRAM_DATA.filter((d) => list(raw.uses).includes(d));
   // An action on an order reads it: the order is the program's, lent by `orders` (ADR 0065 d9).
   if (on === 'order' && !uses.includes('orders')) problems.push(`${name}: an action on an order declares that it uses "orders"`);
-  if (raw.files === true && format < 4) problems.push(`${name}: keeping files needs ${EXTENSION_FORMAT}`);
+  if (raw.files === true && format < 4) problems.push(`${name}: keeping files needs ${EXTENSION_FORMAT_4}`);
   return {
     name,
     label: text(raw.label, 60) || name,
@@ -434,7 +451,7 @@ function serverParts(m: Record<string, unknown>, actions: ExtensionAction[], pro
     const action = own(j.action, 'a job');
     if (j.once === true) {
       // Queued by `host.later` (ADR 0076 d4.3), not run at an interval.
-      if (format < 4) problems.push(`a job queued once needs ${EXTENSION_FORMAT}`);
+      if (format < 4) problems.push(`a job queued once needs ${EXTENSION_FORMAT_4}`);
       else if (action && later.includes(action)) problems.push(`the job "${action}" is declared twice`);
       else if (action) later.push(action);
       continue;
@@ -477,7 +494,7 @@ function blockField(raw: unknown, problems: string[], where: string): PublicBloc
 }
 
 /** The blocks an extension adds to the public site (ADR 0062 d6), each posted to one of its routes that takes POST. */
-function publicBlocks(m: Record<string, unknown>, routes: ExtensionRoute[], problems: string[]): PublicBlock[] {
+function publicBlocks(m: Record<string, unknown>, routes: ExtensionRoute[], problems: string[], format: number): PublicBlock[] {
   const blocks: PublicBlock[] = [];
   for (const b of list(m.blocks).slice(0, 12)) {
     if (!isObject(b)) continue;
@@ -497,11 +514,14 @@ function publicBlocks(m: Record<string, unknown>, routes: ExtensionRoute[], prob
       if (fields.some((x) => x.key === one.key)) problems.push(`${name}.${one.key}: a field's key is used once`);
       else fields.push(one);
     }
+    // Before the fifth format a block named no group: it is a form, and goes with the forms.
+    const group = format >= 5 ? BLOCK_GROUP_IDS.find((g) => g === b.group) : 'forms';
+    if (!group) problems.push(`the block "${name}" names its group of "Add a block": one of ${BLOCK_GROUP_IDS.join(', ')}`);
     const path = text(b.route, 200).replace(/^\/+|\/+$/g, '');
     const route = routes.find((r) => r.path === path);
     if (!route) problems.push(`the block "${name}" is sent to "${path}", which is not one of its routes`);
     else if (!route.methods.includes('POST')) problems.push(`the block "${name}" is sent to "${path}", which does not take POST`);
-    if (route?.methods.includes('POST')) blocks.push({ name, label: text(b.label, 60) || name, fields, submit: text(b.submit, 60) || 'Send', sent: text(b.sent, 400), route: path });
+    if (route?.methods.includes('POST') && group) blocks.push({ name, label: text(b.label, 60) || name, group, fields, submit: text(b.submit, 60) || 'Send', sent: text(b.sent, 400), route: path });
   }
   return blocks;
 }
@@ -587,8 +607,11 @@ export function parseExtension(given: unknown): { pkg: ExtensionPackage | null; 
     else actions.push(one);
   }
   // Screens are checked against uhlaka.view/1 and against what this manifest declares.
-  const { views, problems: viewProblems } = checkViews(m.views, { collections: collections.map((c) => ({ name: c.name, fields: c.fields })), actions });
+  const { views: checked, problems: viewProblems } = checkViews(m.views, { collections: collections.map((c) => ({ name: c.name, fields: c.fields })), actions, placed: format >= 5 });
   problems.push(...viewProblems);
+  // Before the fifth format a screen named no place: it is put in Settings, a report in Statistics (ADR 0089 d9).
+  if (format < 5) for (const v of checked) if (v.place !== undefined) problems.push(`the screen "${v.id}": a place needs ${EXTENSION_FORMAT}`);
+  const views: ViewDocument[] = format >= 5 ? checked : checked.map((v) => ({ ...v, place: (v.type === 'report' ? 'stats' : 'settings') satisfies ViewPlace }));
   if (format < 3) for (const v of allViews(views)) if (VIEWS_3.includes(v.type)) problems.push(`a screen of the kind "${v.type}" needs ${EXTENSION_FORMAT_3}`);
   const messages: Record<string, Record<string, string>> = {};
   if (isObject(m.messages)) {
@@ -603,7 +626,7 @@ export function parseExtension(given: unknown): { pkg: ExtensionPackage | null; 
   }
   // The first format has none of these: what such a package says of them is not read.
   const server = format >= 2 ? serverParts(m, actions, problems, format) : { routes: [], jobs: [], later: [], events: [] };
-  const third = format >= 3 ? { ...thirdParts(m, actions, problems, format), blocks: publicBlocks(m, server.routes, problems) } : { answers: [], uses: [], blocks: [], mails: [] };
+  const third = format >= 3 ? { ...thirdParts(m, actions, problems, format), blocks: publicBlocks(m, server.routes, problems, format) } : { answers: [], uses: [], blocks: [], mails: [] };
   const code = typeof raw.code === 'string' ? raw.code : '';
   if (actions.length > 0 && !code.trim()) problems.push('it has actions and no code');
   if (code.length > EXTENSION_MAX_BYTES) problems.push('its code is larger than 5 MB');

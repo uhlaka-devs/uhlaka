@@ -14,6 +14,7 @@ import { exportSite, publishedSite } from '../src/site/export.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
 import plain from '../themes/plain.json';
+import { postsType } from '../src/core/index.ts';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-field-translation-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -122,7 +123,7 @@ describe('the store and the editor', () => {
     try {
       await store.setTheme(plain);
       await store.publishTheme();
-      await store.setSite({ name: 'Atelier', url: 'https://atelier.example', languages: ['ro'] });
+      await store.setSite({ name: 'Atelier', url: 'https://atelier.example', languages: ['ro'], types: [postsType()] });
       await store.savePage({ slug: '', title: 'Home', blocks: [] });
       await store.savePage(about);
       await store.savePage({ slug: 'contact', title: 'Contact', blocks: [] });

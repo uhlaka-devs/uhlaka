@@ -82,6 +82,8 @@ async function remove(): Promise<void> {
   </header>
   {#if !draft}
     <p class="hint intro">{t.ctypes.intro}</p>
+    <!-- A new site has none (ADR 0093): the owner makes each one and names it. -->
+    {#if !contentTypes(site).length}<p class="hint" data-types-none>{t.ctypes.none}</p>{:else}
     <table>
       <thead>
         <tr><th>{t.inspector.title}</th><th>{t.list.address}</th><th></th><th></th></tr>
@@ -99,6 +101,7 @@ async function remove(): Promise<void> {
         {/each}
       </tbody>
     </table>
+    {/if}
   {:else}
     <form
       class="type"

@@ -12,6 +12,7 @@ import { extensionHost } from '../src/site/extensions.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
 import { packExtension } from '../tools/pack-extension.ts';
+import { postsType } from '../src/core/index.ts';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-each-language-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -79,7 +80,7 @@ describe('an action for each language, in the editor', () => {
       return { status: response.status, data: (await response.json()) as Record<string, any> };
     };
     try {
-      await store.setSite({ name: 'Atelier', languages: ['ro', 'de', 'fr'] });
+      await store.setSite({ name: 'Atelier', languages: ['ro', 'de', 'fr'], types: [postsType()] });
       await store.savePage(about);
       // Romanian has words already; French is split.
       await store.translate('about', 'ro');

@@ -538,6 +538,7 @@ export class Store {
         await tx.unsafe('DROP TABLE posts');
       });
     }
+    await this.listOldBlog();
     await this.moveCopies();
     await this.keepOldContactForm();
     await this.moveVisits();
@@ -644,6 +645,20 @@ export class Store {
   }
 
   /** Nothing was ever saved here: no settings, no page, no entry. A new site starts from this. */
+  /**
+   * A site made before ADR 0025 had its blog built in and did not list it. A
+   * new site has no type (ADR 0093), so such a site, saved without a list of
+   * types but holding posts, gets its blog listed once, and nothing about its
+   * addresses changes.
+   */
+  private async listOldBlog(): Promise<void> {
+    const saved = await this.getMeta('site');
+    const raw = isObject(saved) ? saved : {};
+    if (Array.isArray(raw.types) || 'blogTitle' in raw) return;
+    if (!(await this.row('SELECT 1 AS found FROM entries WHERE type = ?', [POSTS_TYPE]))) return;
+    await this.setMeta('site', normalizeSite({ ...raw, blogTitle: 'Blog' }));
+  }
+
   async isEmpty(): Promise<boolean> {
     return !(await this.row(`SELECT 1 AS found FROM meta WHERE ${this.dialect.key} = ?`, ['site'])) && !(await this.row('SELECT 1 AS found FROM pages')) && !(await this.row('SELECT 1 AS found FROM entries'));
   }
@@ -1952,6 +1967,7 @@ export class Store {
     if (mediaNameOf(site.logoDark?.src ?? '') === name) titles.push('the header (logo for the dark)');
     if (mediaNameOf(site.background?.src ?? '') === name) titles.push('the picture around the page, in Design');
     if (mediaNameOf(site.shareImage?.src ?? '') === name) titles.push('the picture for sharing, in Settings');
+    if (mediaNameOf(site.icon?.src ?? '') === name) titles.push('the icon of the site, in Settings');
     for (const row of await this.rows<{ draft: string; published: string | null }>('SELECT draft, published FROM pages ORDER BY position, slug')) {
       const copies = [row.draft, row.published].filter((c): c is string => c !== null).map((c) => normalizePage(JSON.parse(c)).page);
       if (copies.some((page) => [...mediaSources(page.blocks), page.shareImage?.src ?? ''].some((src) => mediaNameOf(src) === name))) titles.push((copies[0] as Page).title);

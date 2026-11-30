@@ -65,7 +65,7 @@ import { layoutName } from './layouts.ts';
 import { BLOCK_GROUPS, BLOCK_WORDS, matches } from './blockGroups.ts';
 import Extensions from './Extensions.svelte';
 import ExtensionScreen from './ExtensionScreen.svelte';
-import { findView } from '../view/index.ts';
+import { findView, type ViewPlace } from '../view/index.ts';
 import ExtensionTools from './ExtensionTools.svelte';
 import SiteCheck from './SiteCheck.svelte';
 import Sections from './Sections.svelte';
@@ -410,6 +410,12 @@ function insert(type: BlockType, parent: string | null, index: number, content: 
   if (!page) return;
   const fresh = { ...createBlock(type) };
   fresh.content = { ...fresh.content, ...content };
+  // A list names one of the site's own types: a new site has no blog to fall back on (ADR 0093).
+  if ((type === 'entries' || type === 'archive') && !types.some((ty) => ty.id === fresh.content.source)) {
+    const own = (type === 'archive' ? types.find((ty) => ty.dated) : undefined) ?? types[0];
+    // Titled by the type's own name, not by a blog the site may not have.
+    if (own) fresh.content = { ...fresh.content, source: own.id, ...(type === 'entries' && !content.title ? { title: own.name } : {}) };
+  }
   if (!fits(page.blocks, parent, fresh)) {
     failure = t.app.tooDeep;
     return;
@@ -439,21 +445,22 @@ function add(type: BlockType, content: Record<string, unknown> = {}): void {
 const extensionBlocks = $derived(
   (site?.extensions ?? [])
     .filter((e) => e.enabled)
-    .flatMap((e) => (e.blocks ?? []).map((b) => ({ id: `${e.name}/${b.name}`, label: e.messages[adminLanguage()]?.[b.label] || e.messages[adminLanguage().split('-')[0] ?? '']?.[b.label] || b.label }))),
+    .flatMap((e) => (e.blocks ?? []).map((b) => ({ id: `${e.name}/${b.name}`, group: b.group, label: e.messages[adminLanguage()]?.[b.label] || e.messages[adminLanguage().split('-')[0] ?? '']?.[b.label] || b.label }))),
 );
 
 /** What is typed in the search over "Add a block" (ADR 0073). */
 let blockQuery = $state('');
-/** The blocks offered, group by group, as the search leaves them; a group left empty is not shown. */
+/**
+ * The blocks offered, group by group, as the search leaves them; a group left
+ * empty is not shown. An extension's block is in the group of what it does,
+ * with the program's own (ADR 0089 d4): there is no group of extensions.
+ */
 const blockGroups = $derived(
-  [
-    ...BLOCK_GROUPS.map((group) => ({
-      id: group.id,
-      types: group.types.filter((ty) => (ty !== 'entry' || designing) && matches(blockQuery, t.types[ty] ?? ty, t.blockNames[ty] ?? '', t.blockHints[ty] ?? '', BLOCK_WORDS[ty] ?? '', ty)),
-      extensions: [] as { id: string; label: string }[],
-    })),
-    { id: 'extensions', types: [] as BlockType[], extensions: extensionBlocks.filter((one) => matches(blockQuery, one.label, one.id)) },
-  ].filter((group) => group.types.length + group.extensions.length > 0),
+  BLOCK_GROUPS.map((group) => ({
+    id: group.id,
+    types: group.types.filter((ty) => (ty !== 'entry' || designing) && matches(blockQuery, t.types[ty] ?? ty, t.blockNames[ty] ?? '', t.blockHints[ty] ?? '', BLOCK_WORDS[ty] ?? '', ty)),
+    extensions: extensionBlocks.filter((one) => one.group === group.id && matches(blockQuery, one.label, one.id)),
+  })).filter((group) => group.types.length + group.extensions.length > 0),
 );
 
 /** A block dropped at a place on the page. `index` counts the blocks there with the moved one left out. */
@@ -862,6 +869,23 @@ async function signOut(): Promise<void> {
 }
 
 /** The site was changed by something other than this screen (an import): read it again. */
+/** A view an extension's button opens, on a screen of its own: it is reached from its place, never from a menu (ADR 0089 d2). */
+function openExtensionView(name: string, id: string): void {
+  view = `ext:${name}/${id}`;
+}
+
+/** From Extensions to where one of its screens is drawn (ADR 0089 d2): Settings, Orders or Statistics, at that screen. */
+function onplace(place: ViewPlace, name: string, id: string): void {
+  if (place === 'orders') view = 'orders';
+  else if (place === 'stats') view = 'stats';
+  else {
+    design = '';
+    view = 'settings';
+  }
+  // Once the place is drawn, the section is brought into sight.
+  requestAnimationFrame(() => document.getElementById(`placed-${name}-${id}`)?.scrollIntoView({ block: 'start' }));
+}
+
 /** From a form block to its form, on the Forms screen. */
 function openForm(name: string): void {
   formAsked = name;
@@ -1040,7 +1064,7 @@ onMount(() => {
           <section class="screen settings" data-screen="settings">
             <h1>{t.site.heading}</h1>
             <p class="hint" data-panel-intro="site">{t.site.intro}</p>
-            <SitePanel site={site.site} languages={site.languages} onchange={editSite} onadminlanguage={setAdminLanguage} shop={site.shop} onshop={reload} />
+            <SitePanel site={site.site} languages={site.languages} onchange={editSite} onadminlanguage={setAdminLanguage} shop={site.shop} onshop={reload} extensions={site.extensions} onopen={openExtensionView} />
           </section>
         {:else if view === 'layouts'}
           <Layouts site={site.site} sections={site.sections} onsave={saveLayouts} />
@@ -1060,7 +1084,7 @@ onMount(() => {
         {:else if view === 'messages'}
           <Messages />
         {:else if view === 'orders'}
-          <Orders />
+          <Orders extensions={site.extensions} onopen={openExtensionView} />
         {:else if view === 'coupons'}
           <Coupons currency={site.site.business?.currency || 'RON'} />
         {:else if view === 'deploy' && owner && upload?.reach === 'files'}
@@ -1072,7 +1096,7 @@ onMount(() => {
         {:else if view === 'backups'}
           <Backups />
         {:else if view === 'stats'}
-          <Stats onchange={(next) => site && (site = { ...site, extensions: next })} />
+          <Stats onchange={(next) => site && (site = { ...site, extensions: next })} onopen={openExtensionView} />
           <SearchConsole {owner} />
         {:else if view === 'seo'}
           <SeoTable extensions={site.extensions} onopen={(slug, kind) => edit(slug, kind)} />
@@ -1089,7 +1113,7 @@ onMount(() => {
         {:else if view === 'me'}
           <Profile me={site.me} onsaved={(next) => (site = next)} />
         {:else if view === 'extensions'}
-          <Extensions extensions={site.extensions} shop={site.shop.on} onchange={(next) => site && (site = { ...site, extensions: next })} onopen={(name, screen) => (view = `ext:${name}/${screen}`)} onparts={reload} onsettings={() => ((design = ''), (view = 'settings'))} />
+          <Extensions extensions={site.extensions} shop={site.shop.on} onchange={(next) => site && (site = { ...site, extensions: next })} {onplace} onparts={reload} onsettings={() => ((design = ''), (view = 'settings'))} />
         {:else if view.startsWith('ext:')}
           {@const [name, screen] = view.slice(4).split('/')}
           {@const extension = site.extensions.find((e) => e.name === name)}

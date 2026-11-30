@@ -15,6 +15,8 @@ const { join } = require('node:path');
 
 const root = join(__dirname, '..');
 const cli = (...args) => execFileSync('bun', ['src/site/cli.ts', ...args], { cwd: root, encoding: 'utf8' });
+// A new site has no content type (ADR 0093); these steps drive a blog, so the site gets one.
+const withBlog = (db) => execFileSync('bun', ['e2e/fixtures/blog.ts', db], { cwd: root, encoding: 'utf8' });
 const assert = (condition, message) => {
   if (!condition) throw new Error(`FAILED: ${message}`);
   console.log(`ok  ${message}`);
@@ -28,6 +30,7 @@ const PASSWORD = 'a long enough password';
   const db = join(dir, 'site.db');
   const shots = process.argv[2];
   cli('init', db);
+  withBlog(db);
   // Three people with an account, as the owner would have invited them.
   execFileSync(
     'bun',

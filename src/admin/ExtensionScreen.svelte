@@ -2,7 +2,9 @@
 /**
  * An extension's screen (ADR 0031): one `uhlaka.view/1` document, drawn by
  * this admin. The document says what is shown and which actions run; how it
- * looks is this admin's. No code of the extension runs here.
+ * looks is this admin's. No code of the extension runs here. A screen is
+ * drawn in its place (ADR 0089 d2); this one is what a button of it opens,
+ * and, like every screen, it does not name the extension.
  */
 import type { ViewDocument } from '../view/index.ts';
 import { type ExtensionInfo } from './api.ts';
@@ -18,7 +20,6 @@ const body = $derived({ ...doc, title: undefined });
 
 <section class="screen" data-extension-screen={`${extension.name}/${doc.id}`}>
   <h1>{word(doc.title)}</h1>
-  <p class="hint">{extension.displayName}</p>
   <ViewPart {extension} view={body} {onnavigate} />
 </section>
 

@@ -85,6 +85,8 @@ export interface Site {
   extensionBlocks?: Record<string, ExtensionBlockDef>;
   /** The picture of a link preview for every page that has none of its own (ADR 0050 d2). */
   shareImage?: ImageValue;
+  /** The site's icon, in the browser's tab and on a phone's home screen (ADR 0091). Absent: none. */
+  icon?: ImageValue;
   /** False: the breadcrumbs are said to search engines and not shown (ADR 0050 d4). Absent: shown. */
   breadcrumbs?: false;
   /** False: the home page always opens in the main language (ADR 0071 d4). Absent: a first visit opens it in the visitor's language. */
@@ -209,6 +211,7 @@ export function normalizeSite(input: unknown): Site {
     ...siteLanguages(raw),
     ...(Array.isArray(raw.layouts) ? { layouts: normalizeLayouts(raw.layouts) } : {}),
     ...(cleanImage(raw.shareImage) ? { shareImage: cleanImage(raw.shareImage) as ImageValue } : {}),
+    ...(cleanImage(raw.icon) ? { icon: cleanImage(raw.icon) as ImageValue } : {}),
     ...(raw.breadcrumbs === false ? { breadcrumbs: false as const } : {}),
     ...(raw.visitorLanguage === false ? { visitorLanguage: false as const } : {}),
     ...cleanVerify(raw.verify),
@@ -273,15 +276,17 @@ function siteLanguages(raw: Record<string, unknown>): Pick<Site, 'languages' | '
 }
 
 /**
- * The site's types. Before ADR 0025 the blog was built in, named by
- * `blogTitle` and not listed: such a site gets it listed, as a type of its
- * own, and nothing about its addresses changes. A site saved since lists
- * every type it has, so a blog the owner removed stays removed.
+ * The site's types. A new site has none: the owner makes the ones the site
+ * needs, each named as they want (ADR 0093). Before ADR 0025 the blog was
+ * built in, named by `blogTitle` and not listed: such a site gets it listed,
+ * as a type of its own, and nothing about its addresses changes. A site saved
+ * without `blogTitle` lists every type it has, so a blog the owner removed
+ * stays removed (the store lists the blog of an old site that has posts and
+ * no `blogTitle`: `Store.listOldBlog`).
  */
 function siteTypes(raw: Record<string, unknown>): ContentType[] {
   const types = normalizeTypes(raw.types);
-  const before = !Array.isArray(raw.types) || 'blogTitle' in raw;
-  if (!before || types.some((t) => t.id === POSTS_TYPE || t.path === BLOG_SLUG)) return types;
+  if (!('blogTitle' in raw) || types.some((t) => t.id === POSTS_TYPE || t.path === BLOG_SLUG)) return types;
   return normalizeTypes([postsType(str(raw.blogTitle, 60).trim() || 'Blog'), ...types]);
 }
 

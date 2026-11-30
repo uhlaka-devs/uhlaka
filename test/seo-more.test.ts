@@ -30,9 +30,10 @@ import { DEMO_PAGES, DEMO_SITE } from '../src/site/demo.ts';
 import { buildSite, robotsFile } from '../src/site/export.ts';
 import { Store } from '../src/site/store.ts';
 import plain from '../themes/plain.json';
+import { postsType } from '../src/core/index.ts';
 
 const theme = parseTheme(plain).theme as Theme;
-const site = normalizeSite({ ...DEMO_SITE, url: 'https://example.com' });
+const site = normalizeSite({ ...DEMO_SITE, url: 'https://example.com', types: [postsType()] });
 const block = (type: string, content: Record<string, unknown>) => normalizeBlocks([{ type, content, children: [] }]).blocks[0] as Block;
 
 describe('a description written by the site (ADR 0058 d1)', () => {

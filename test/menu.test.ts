@@ -4,6 +4,7 @@ import { DEMO_SITE } from '../src/site/demo.ts';
 import { menuOf, renderPage } from '../src/site/document.ts';
 import { buildSite } from '../src/site/export.ts';
 import plain from '../themes/plain.json';
+import { postsType } from '../src/core/index.ts';
 
 const theme = parseTheme(plain).theme as Theme;
 const pages = [
@@ -12,7 +13,7 @@ const pages = [
   { slug: 'hidden', title: 'Hidden', inMenu: false },
 ];
 const node = (label: string, target: MenuNode['target'], children: MenuNode[] = []): MenuNode => ({ id: `n-${label || 'x'}-${children.length}`, label, target, children });
-const siteWith = (menu: unknown) => normalizeSite({ ...DEMO_SITE, menu });
+const siteWith = (menu: unknown) => normalizeSite({ ...DEMO_SITE, types: [postsType()], menu });
 const titles = (links: { title: string; href: string; children: unknown[] }[]): string => links.map((l) => `${l.title}→${l.href || '-'}`).join(' ');
 
 describe('the menu as a document', () => {

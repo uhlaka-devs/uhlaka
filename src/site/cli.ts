@@ -33,7 +33,7 @@ import './old-env.ts';
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { backupHeader, backupName, backups, backupsFolder, isBackupName } from './backup.ts';
-import { DEMO_PAGES, DEMO_POSTS, DEMO_SITE } from './demo.ts';
+import { DEMO_PAGES, DEMO_SITE } from './demo.ts';
 import { fetchImage, runImport } from '../import/run.ts';
 import { planImport } from '../import/wxr.ts';
 import { exportedFiles, exportSite } from './export.ts';
@@ -73,7 +73,7 @@ Usage:
   ${NAME} forms <site.db> [port]
   ${NAME} run <site.db> [--port=4323] [--host=127.0.0.1]
   ${NAME} import <site.db> <export.xml> [--no-images] [--types=portfolio,team] [--categories=projects]
-  ${NAME} import <site.db> <content.uhlaka.json>
+  ${NAME} import <site.db> <content.uhlaka.json> [--replace=docs,posts]
   ${NAME} extension <site.db> list
   ${NAME} extension <site.db> install <file> [--yes]
   ${NAME} extension <site.db> on|off|remove <name>
@@ -87,7 +87,7 @@ UHLAKA_SITE and UHLAKA_PUBLIC stand for the site and the public address when the
 Backups are kept in UHLAKA_BACKUPS, or in "backups" beside the site's file.`;
 
 /**
- * Fills a new site with the sample pages and posts. False when it already holds one: then nothing is written.
+ * Fills a new site with the sample pages, and no content type (ADR 0093). False when it already holds one: then nothing is written.
  * Its kind (ADR 0087 d5): static when made on one's own computer, dynamic when served; a script may say which.
  */
 async function fill(store: Store, mode: 'served' | 'files' = 'served'): Promise<boolean> {
@@ -97,7 +97,6 @@ async function fill(store: Store, mode: 'served' | 'files' = 'served'): Promise<
   await store.setTheme(DEFAULT_THEME);
   await store.publishTheme();
   for (const page of DEMO_PAGES) await store.publish((await store.savePage(page)).slug);
-  for (const post of DEMO_POSTS) await store.publishPost((await store.savePost(post)).slug);
   return true;
 }
 
@@ -176,7 +175,7 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
     const store = await Store.open(dbPath);
     const made = await fill(store, mode);
     await store.close();
-    if (made) console.log(`Created ${shown} with ${DEMO_PAGES.length} pages and ${DEMO_POSTS.length} blog posts.`);
+    if (made) console.log(`Created ${shown} with ${DEMO_PAGES.length} pages.`);
     else if (ifNew) console.log(`${shown} already holds a site; it was left as it is.`);
     else throw new Error(`${shown} already holds a site`);
     return;
@@ -294,8 +293,8 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
           await store.publishTheme();
         }
         if (content.media.length) console.log(`Storing ${content.media.length} files...`);
-        const report = await runContentImport(store, content, { fresh });
-        console.log(`Imported ${report.pages} pages, ${report.posts} posts${report.entries ? ` and ${report.entries} entries of other types` : ''} into ${shown} (${report.drafts} of them as drafts), with ${report.images} files.${report.menu ? ' The menu came over too.' : ''}`);
+        const report = await runContentImport(store, content, { fresh, replace: listed('--replace') });
+        console.log(`Imported ${report.pages} pages, ${report.posts} posts${report.entries ? ` and ${report.entries} entries of other types` : ''} into ${shown} (${report.drafts} of them as drafts), with ${report.images} files.${report.updated ? ` ${report.updated === 1 ? 'One entry already there' : `${report.updated} entries already there`} took the file's version.` : ''}${report.menu ? ' The menu came over too.' : ''}`);
         if (report.notes.length) console.log(`\nWhat to know:\n${report.notes.map((n) => `  - ${n}`).join('\n')}`);
         console.log(`\nNext: ${NAME} edit ${shown}`);
         return;

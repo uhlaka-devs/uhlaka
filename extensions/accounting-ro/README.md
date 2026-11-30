@@ -7,11 +7,12 @@ its PDF on the order, where the buyer sees it.
 
 1. Pack it: `bun tools/pack-extension.ts extensions/accounting-ro`, then
    install the file in Extensions.
-2. In Extensions → Romanian accounting software integration, add the Oblio account: its e-mail,
+2. In Settings → Shop → Invoices, under "Romanian accounting software integration",
+   add the Oblio account: its e-mail,
    its API secret (in Oblio, Setări → Date cont), the company's CIF and the
    series of the invoices. A storno series is optional (empty: the same
    series). Give the warehouse (gestiune) only when Oblio keeps your stock.
-3. In Settings → Shop → Invoices, choose when they are made: by themselves
+3. In the same place, choose when they are made: by themselves
    when an order is paid (sent, when paid on delivery), or only by the
    button on the order.
 
