@@ -19,8 +19,14 @@ RUN --mount=type=bind,source=.,target=/release \
   && rm -rf /var/lib/apt/lists/* \
   && useradd --system --home-dir /site --create-home --shell /usr/sbin/nologin uhlaka \
   && printf '%s\n' '#!/bin/sh' \
-    '# A volume a platform mounts arrives owned by root: given to the site, which then runs as its own user.' \
-    'if [ "$(id -u)" = 0 ]; then chown uhlaka:uhlaka /site; exec setpriv --reuid=uhlaka --regid=uhlaka --init-groups "$@"; fi' \
+    '# A volume a platform mounts arrives owned by root: given to the site, which then runs as its own user, and is closed to every other.' \
+    '# The site keeps the right to start a process under another user, so that each extension'"'"'s code runs under one of its own (ADR 0076 d7).' \
+    'if [ "$(id -u)" = 0 ]; then' \
+    '  chown uhlaka:uhlaka /site && chmod 700 /site' \
+    '  caps="--inh-caps=+setuid,+setgid --ambient-caps=+setuid,+setgid"' \
+    '  setpriv $caps true 2>/dev/null || { caps=; echo "uhlaka-start: the container has no CAP_SETUID and CAP_SETGID, so extensions that run code are refused" >&2; }' \
+    '  exec setpriv --reuid=uhlaka --regid=uhlaka --init-groups $caps "$@"' \
+    'fi' \
     'exec "$@"' >/usr/local/bin/uhlaka-start \
   && chmod 755 /usr/local/bin/uhlaka-start
 

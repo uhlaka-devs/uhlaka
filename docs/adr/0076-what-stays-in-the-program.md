@@ -1,6 +1,6 @@
 # ADR 0076 — What stays in the program, and what an extension needs to take the rest
 
-- **Status:** Accepted (owner, 2026-11-24, by Liviu: "da, este de acord", on the four points: the shop's base stays a part, subscriptions become an extension, the format gains d4 before Stripe, courses and a forum are extensions; asked by Liviu: "toate acestea ar trebui să stea în extensii astfel încât core-ul să rămână slim")
+- **Status:** Accepted (owner, 2026-11-24, by Liviu: "da, este de acord", on the four points: the shop's base stays a part, subscriptions become an extension, the format gains d4 before Stripe, courses and a forum are extensions; asked by Liviu: "toate acestea ar trebui să stea în extensii astfel încât core-ul să rămână slim"); d7 amended 2026-11-30 (Elena, with David): no Deno
 - **Date:** 2026-11-24
 - **Builds on:** ADR 0026 (extensions), ADR 0041 (extensions on the server), ADR 0060 (stage 3: core and extensions), ADR 0062 (extensions 3), ADR 0064 (visitor accounts), ADR 0065 (the shop)
 - **Changes, if accepted:** ADR 0060 d1 (subscriptions leave the program), d5 and d6 (the format gains what is below before Stripe)
@@ -188,6 +188,8 @@ reach, without those costs.
 
 ### d7. Deno where the server's isolation is missing
 
+*Not built: replaced by the amendment of 2026-11-30 below, which drops Deno.*
+
 Zveltio runs its extensions' jobs in Deno (its ADR 0022, 2026-11-05): one
 process a job, **with no permission at all** (no network, files, environment
 or programs), talking to the engine on stdin and stdout; the engine makes
@@ -209,6 +211,66 @@ checksum, never shipped with every install. Before it is built, a
 measurement on a small VPS: the start of a process, the memory of one at
 rest and at work, against today's Bun process (Zveltio measured 31 ms and
 about 60 MB). It does not block d4 or payments.
+
+#### Amendment 2026-11-30: no Deno; Linux keeps the code apart, elsewhere code is refused
+
+Accepted 2026-11-30 (Elena, with David: "ok. asa facem"), after reading
+Zveltio's record of the same choice.
+
+**Why not Deno.** Zveltio chose Deno for its jobs for two reasons, and lost
+both (its ADR 0062, "Deno or Bun for jobs"). Per-domain egress went when the
+engine began making every call for the job (its ADR 0022); "no systemd
+needed" went when Deno alone, under the engine's user, was found to be a
+High finding, an escape reading the engine's environment, and Deno was put
+under the runner's user and socket ban anyway (its ADR 0023). From then on
+Deno guarded nothing the operating system did not, while costing a second
+runtime fetched and pinned per platform, a second bundle and protocol, an
+install that does not work offline, and a memory limit that needs a watchdog
+(V8 reserves about 1 TiB of address space). Zveltio decided to run jobs on
+Bun. Its numbers also replace the ones above: Deno 2.9.8 starts a trivial
+script in 12.6 ms with 22 MB, Bun 1.4.4 in 4.2 ms with 18 MB; a Bun process
+of a real extension holds 27–28 MB at rest. Speed was never the question, so
+the measurement proposed above is not needed.
+
+For Uhlaka the same holds on a server: Deno inside systemd's unit would add
+nothing. On Windows, macOS and in Docker it would have been the only
+boundary, with the whole extension in Deno (routes, actions and jobs share
+one process here), which is Zveltio's deferred option of routes and actions
+in Deno: no `Bun.*`, and the runner's channel rebuilt. Instead:
+
+1. **Linux, everywhere: the kernel.** Before an extension's process reads its
+   code it sets no new privileges and puts on all its threads the seccomp
+   filter Zveltio uses: every `socket()` refused, whatever the family
+   (AF_UNIX included), `socketpair` only as a connected local stream pair,
+   io_uring refused, a foreign architecture ended. It then checks that no
+   socket opens, and, when it was given a user, that it is that user with no
+   capability left. If any of it fails, the process runs no code and says
+   why. The extension's channel to the program was opened before it started,
+   so it needs no socket.
+2. **A user of its own for each extension.** On a server, systemd's unit
+   gives one, as before. Elsewhere on Linux the program starts the process
+   through `setpriv` as user `200000 + hash(name) % 65536`, with no group, no
+   capability and no way to gain one, when the program may (root, or
+   `CAP_SETUID` and `CAP_SETGID`). The container's entrypoint gives the site
+   those two capabilities and closes `/site` to every other user (`0700`), so
+   in Docker each extension's code reads and writes none of the site's files.
+3. **Where neither holds, code is refused.** On Windows and macOS (the program
+   there builds a site to export; nothing is served), and on Linux when the
+   program runs as an ordinary user without those capabilities, an extension
+   that runs code (any action) is refused before it is installed, with a
+   message that says where it can run. Extensions without code (types,
+   blocks, views, words) install anywhere. One installed elsewhere does not
+   start.
+4. **Development.** Run from the sources (the program's own tests and
+   development), the code runs as the developer, and on Linux still under the
+   socket ban. A released program never runs that way.
+5. **Proven by a hostile extension** (`test/extension-isolation.test.ts`): it
+   tries to read the site's secrets, write beside them, connect over TCP and
+   to a local socket, open sockets through the kernel, start a program that
+   connects, and become root. Every attempt is refused, and the same code run
+   without the boundary gets through each time, so the test cannot pass by
+   testing nothing. CI runs it twice: as a user (the socket ban) and under
+   `sudo` (the user of its own as well), where that part may not be skipped.
 
 As built (2026-11-27): the shop is in `src/parts/shop/` and visitor accounts
 in `src/parts/visitors/`; the program reaches each through its `gate.ts`, its

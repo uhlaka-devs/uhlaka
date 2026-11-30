@@ -5,8 +5,9 @@
  * and the version of the program it needs. The owner sees what it asks for and
  * accepts that exact file, named by its SHA-256. Its code runs in a process of
  * its own (`extension-runner.ts`), one for each extension, started when an
- * action is first run. What the code asks for is answered here, and only
- * within what the extension declared.
+ * action is first run, and only where that process can be kept apart
+ * (`isolation`). What the code asks for is answered here, and only within
+ * what the extension declared.
  */
 import { join } from 'node:path';
 import { type AccountSection, ACCOUNT_SECONDS, cleanAccountRows, cleanColumnValues, COLUMN_SECONDS, type ContentType, traitOf, type TypeColumn, type ShippingMethod, ANSWER_SECONDS, extensionWord, cleanBlockPost, cleanFind, cleanRow, findRows, LATER_TRIES, uniqueFields, contentTypes, egressAllows, entryIn, entryPath, type ExtensionAction, type ExtensionEventName, pagePath, type Question, QUESTIONS, typeIn, type ExtensionManifest, extensionAsks, EXTENSION_MAX_BYTES, mediaKindOf, mediaNameOf, parseExtension, variantOf, typesToMake, type TypeNames } from '../core/index.ts';
@@ -15,6 +16,7 @@ import type { Invoicer, PaymentChoice, ShopProviders } from '../parts/shop/pages
 import type { InstalledExtension, SiteEvent, Store } from './store.ts';
 import type { AccountsLent } from '../parts/visitors/gate.ts';
 import { extensionMailKey, normalizeTemplates, withoutExtension } from './site-mail.ts';
+import { extensionUid, maySwitchUser } from './confine.ts';
 import { isCompiled, newer } from './update.ts';
 import { VERSION } from './version.ts';
 
@@ -101,16 +103,56 @@ export interface ExtensionOffer {
   shopOff: boolean;
 }
 
-/** How a process for an extension is started: the program again, as the runner. */
-export type Spawn = () => { send(message: ToRunner): void; onMessage(handler: (message: FromRunner) => void): void; onExit(handler: () => void): void; kill(): void };
+/**
+ * How an extension's code is kept apart on this computer (ADR 0076 d7, as
+ * amended 2026-11-30):
+ * - `server`: systemd starts each process under a user made for it, with no
+ *   network and no way into the site (install.sh --server);
+ * - `user`: the program starts it under a user of its own (Linux, where the
+ *   program may: in the container, whose entrypoint lets it);
+ * - `development`: run from the sources, as the developer, for the program's
+ *   own tests and development; a released program never is;
+ * - `none`: nowhere to keep it apart (Windows, macOS, Linux as an ordinary
+ *   user): extensions that bring code are refused, with `why`.
+ * On Linux the process also bans itself every socket (`confine.ts`).
+ */
+export type Isolation = { how: 'server' | 'user' | 'development' } | { how: 'none'; why: string };
 
-export const spawnRunner: Spawn = () => {
-  const command = isCompiled() ? [process.execPath, '__extension-runner'] : [process.execPath, join(import.meta.dir, 'extension-runner.ts')];
+export function isolation(
+  options: { env?: Record<string, string | undefined>; platform?: string; compiled?: boolean; maySwitch?: () => boolean; setpriv?: () => string | null } = {},
+): Isolation {
+  const env = options.env ?? process.env;
+  const platform = options.platform ?? process.platform;
+  if (env.UHLAKA_EXTENSION_RUNNER) return { how: 'server' };
+  if (!(options.compiled ?? isCompiled())) return { how: 'development' };
+  if (platform === 'linux' && (options.maySwitch ?? maySwitchUser)() && (options.setpriv ?? (() => Bun.which('setpriv')))()) return { how: 'user' };
+  if (platform === 'linux') {
+    return {
+      how: 'none',
+      why: 'this extension runs code, and here the program cannot give that code a user of its own. Install the site on a server (install.sh --server), or run the container as it starts by default, and the code is kept apart there',
+    };
+  }
+  return {
+    how: 'none',
+    why: 'this extension runs code. On Windows and macOS that code could read this computer\'s files, so only extensions without code are installed here. Install it where the site is served: on a Linux server or in Docker',
+  };
+}
+
+/** How a process for an extension is started: the program again, as the runner. */
+export type Spawn = (name?: string) => { send(message: ToRunner): void; onMessage(handler: (message: FromRunner) => void): void; onExit(handler: () => void): void; kill(): void };
+
+/** The setpriv that starts it as `uid`: no group, no capability, nothing it could gain. */
+export const asUser = (uid: number, command: string[]): string[] => ['setpriv', `--reuid=${uid}`, `--regid=${uid}`, '--clear-groups', '--inh-caps=-all', '--ambient-caps=-all', '--no-new-privs', '--', ...command];
+
+/** Runners started by the program; with `user`, each extension's under a user of its own. */
+export const spawnRunner = (how: Isolation['how'] = 'development'): Spawn => (name) => {
+  const runner = isCompiled() ? [process.execPath, '__extension-runner'] : [process.execPath, join(import.meta.dir, 'extension-runner.ts')];
+  const uid = how === 'user' ? extensionUid(name ?? '') : null;
   let handler: (message: FromRunner) => void = () => {};
   const exits: (() => void)[] = [];
-  const child = Bun.spawn(command, {
-    // Nothing of the program's: no database address, no key, no setting.
-    env: { PATH: process.env.PATH ?? '' },
+  const child = Bun.spawn(uid === null ? runner : asUser(uid, runner), {
+    // Nothing of the program's: no database address, no key, no setting. The user, so the process can check it is that one.
+    env: { PATH: process.env.PATH ?? '', ...(uid === null ? {} : { UHLAKA_EXTENSION_UID: String(uid) }) },
     cwd: process.env.TMPDIR ?? '/tmp',
     stdio: ['ignore', 'ignore', 'inherit'],
     ipc: (message) => handler(message as FromRunner),
@@ -180,9 +222,12 @@ interface Running {
   idle: ReturnType<typeof setTimeout> | null;
 }
 
-export function extensionHost(store: Store, options: { spawn?: Spawn; fetch?: (url: string, init: RequestInit) => Promise<Response>; log?: (line: string) => void } = {}) {
+export function extensionHost(store: Store, options: { spawn?: Spawn; isolation?: Isolation; fetch?: (url: string, init: RequestInit) => Promise<Response>; log?: (line: string) => void } = {}) {
   const log = options.log ?? ((line: string) => console.error(line));
-  const spawn = options.spawn ?? (process.env.UHLAKA_EXTENSION_RUNNER ? socketRunner(process.env.UHLAKA_EXTENSION_RUNNER) : spawnRunner);
+  const kept = options.isolation ?? isolation();
+  const spawn = options.spawn ?? (kept.how === 'server' ? socketRunner(process.env.UHLAKA_EXTENSION_RUNNER as string) : spawnRunner(kept.how));
+  /** Why an extension that runs code may not run here, or null. */
+  const refused = (manifest: ExtensionManifest): string | null => (kept.how === 'none' && manifest.actions.length > 0 ? kept.why : null);
   const outbound = options.fetch ?? ((url, init) => fetch(url, init));
   const running = new Map<string, Running>();
   let runs = 0;
@@ -205,6 +250,8 @@ export function extensionHost(store: Store, options: { spawn?: Spawn; fetch?: (u
     const { pkg, problems } = parseExtension(raw);
     if (!pkg) throw new Error(problems.join('; '));
     if (newer(pkg.manifest.uhlakaMinVersion, VERSION.split('-')[0] as string)) throw new Error(`${pkg.manifest.displayName} needs version ${pkg.manifest.uhlakaMinVersion} of this program; this is ${VERSION} (update it first)`);
+    const why = refused(pkg.manifest);
+    if (why) throw new Error(`${pkg.manifest.displayName}: ${why}`);
     const before = await store.extension(pkg.manifest.name);
     const asks = extensionAsks(pkg.manifest);
     const accountsOff = asks.accounts && (await store.visitorSettings().then((v) => (v as { on?: unknown } | null)?.on !== true));
@@ -450,7 +497,7 @@ export function extensionHost(store: Store, options: { spawn?: Spawn; fetch?: (u
   }
 
   function start(extension: InstalledExtension): Running {
-    const process = spawn();
+    const process = spawn(extension.manifest.name);
     let ready: () => void = () => {};
     let failed: (error: Error) => void = () => {};
     const one: Running = { process, runs: new Map(), idle: null, loaded: new Promise((resolve, reject) => ((ready = resolve), (failed = reject))) };
@@ -485,6 +532,8 @@ export function extensionHost(store: Store, options: { spawn?: Spawn; fetch?: (u
     if (!extension.enabled) throw new Error(`${extension.manifest.displayName} is turned off`);
     const action = extension.manifest.actions.find((a) => a.name === actionName);
     if (!action) throw new Error(`${extension.manifest.displayName} has no action "${actionName}"`);
+    const why = refused(extension.manifest);
+    if (why) throw new Error(`${extension.manifest.displayName} did not start: ${why}`);
     const one = running.get(name) ?? start(extension);
     if (one.idle) clearTimeout(one.idle);
     await one.loaded;
