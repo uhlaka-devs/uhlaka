@@ -7,7 +7,7 @@
  */
 import { call, type CommonSettings, type Courier, courierActions, type Locker, pdf, same, type Where } from '../courier/courier.ts';
 
-type Host = import('../../src/site/extension-runner.ts').ExtensionHost;
+type Host = import('../../sdk/index.ts').ExtensionHost;
 
 export const API = 'https://api.fancourier.ro';
 

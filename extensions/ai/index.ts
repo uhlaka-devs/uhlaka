@@ -7,7 +7,7 @@
 import { type Ask, chosen, complete } from './providers.ts';
 import { type Block, blockPictures, blockWords, languageName, type Page, pageWords, type Place, withBlockWords, withPageWords, withPictureWords } from './words.ts';
 
-type Host = import('../../src/site/extension-runner.ts').ExtensionHost;
+type Host = import('../../sdk/index.ts').ExtensionHost;
 interface Site {
   name: string;
   language: string;

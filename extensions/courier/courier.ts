@@ -9,7 +9,7 @@
  * Money is in bani (the smallest unit), weights in grams, as the shop keeps
  * them; the owner types lei and kilograms in the settings.
  */
-type Host = import('../../src/site/extension-runner.ts').ExtensionHost;
+type Host = import('../../sdk/index.ts').ExtensionHost;
 
 /** What every courier's settings hold besides its own account. */
 export interface CommonSettings {
