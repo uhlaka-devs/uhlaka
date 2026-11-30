@@ -904,6 +904,7 @@ export const en = {
   ctypes: {
     heading: 'Content types',
     intro: 'A content type is a kind of entry your site keeps besides pages: projects, team members, events. Each gets a section here, a list on the site and a page for every entry.',
+    none: 'Your site has no content type yet, only pages. Make one for each kind of thing you publish, and give it the name you want: News, Recipes, Projects, Journal.',
     add: 'New content type',
     name: 'Name, as a list (Projects)',
     singular: 'Name of one (Project)',

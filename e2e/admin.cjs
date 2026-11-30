@@ -172,8 +172,19 @@ function png(width, height) {
     if (shots) await page.screenshot({ path: join(shots, 'admin-too-deep.png') });
 
     // When the server fails, the admin says so and keeps what was typed.
+    const toEnd = () =>
+      canvas.locator('.b-hero h1').evaluate((el) => {
+        const range = el.ownerDocument.createRange();
+        range.selectNodeContents(el);
+        range.collapse(false);
+        const selection = el.ownerDocument.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+      });
     await serverDown();
     await canvas.locator('.b-hero h1').click();
+    // At the end of the heading, wherever the click put the caret: how it wraps depends on the header beside it.
+    await toEnd();
     await page.keyboard.type(' again');
     await page.locator('.status[data-state="error"]').waitFor();
     assert((await page.locator('.status').innerText()).includes('the server is down'), 'a save that fails says why');
@@ -183,6 +194,7 @@ function png(width, height) {
     await page.locator('[data-design-mode]').click();
     await page.unroute('**/api/**');
     await canvas.locator('.b-hero h1').click();
+    await toEnd();
     await page.keyboard.type('!');
     await saved();
     assert((await canvas.locator('.b-hero h1').innerText()).includes('again!'), 'and when it is back, what was typed is saved');

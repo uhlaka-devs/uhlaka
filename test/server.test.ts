@@ -6,6 +6,7 @@ import { DEMO_PAGES, DEMO_SITE } from '../src/site/demo.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
 import plain from '../themes/plain.json';
+import { postsType } from '../src/core/index.ts';
 
 let dir: string;
 let store: Store;
@@ -15,7 +16,7 @@ const HOST = '127.0.0.1:4321';
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'uhlaka-'));
   store = await Store.open(join(dir, 'site.db'));
-  await store.setSite(DEMO_SITE);
+  await store.setSite({ ...DEMO_SITE, types: [postsType()] });
   await store.setTheme(plain);
   await store.publishTheme();
   for (const page of DEMO_PAGES) await store.publish((await store.savePage(page)).slug);

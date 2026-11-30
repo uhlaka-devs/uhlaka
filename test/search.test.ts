@@ -12,6 +12,7 @@ import { FRESH_MS, startRuntime } from '../src/site/runtime.ts';
 import { search, searchIndex } from '../src/site/search.ts';
 import { Store } from '../src/site/store.ts';
 import plain from '../themes/plain.json';
+import { postsType } from '../src/core/index.ts';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-search-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -67,7 +68,7 @@ describe('on the runtime', () => {
       expect((await get('/_/search?q=oak')).status).toBe(404);
       await store.setTheme(plain);
       await store.publishTheme();
-      await store.setSite({ name: 'Atelier', url: 'https://example.com', forms: '/_' });
+      await store.setSite({ name: 'Atelier', url: 'https://example.com', forms: '/_', types: [postsType()] });
       await store.savePage({ slug: '', title: 'Home', blocks: [createBlock('search'), text('Welcome to the workshop.')] });
       await store.publish('');
       await store.savePage({ slug: 'oak', title: 'Oak & ash', blocks: [text('Our oak comes from the hills.'), createBlock('form')] });

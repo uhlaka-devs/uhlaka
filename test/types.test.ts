@@ -75,6 +75,19 @@ describe('a content type as a document', () => {
     ]);
   });
 
+  test('a new site has no type at all: only pages, until the owner makes one (ADR 0093)', async () => {
+    expect(normalizeSite({}).types).toEqual([]);
+    expect(normalizeSite({ name: 'New' }).types).toEqual([]);
+    const store = await Store.open(':memory:');
+    try {
+      expect((await store.site()).types).toEqual([]);
+      await store.setSite({ name: 'New' });
+      expect((await store.site()).types).toEqual([]);
+    } finally {
+      await store.close();
+    }
+  });
+
   test('posts are always the first type, named as the site names its blog', async () => {
     expect(contentTypes(normalizeSite({ blogTitle: 'Journal', types: [PROJECTS] })).map((t) => [t.id, t.name, t.path])).toEqual([
       ['posts', 'Journal', 'blog'],
@@ -181,6 +194,7 @@ describe('a site made before there were content types', () => {
       const store = await Store.open(path);
       expect((await store.posts()).map((p) => [p.slug, p.published])).toEqual([['hello', true], ['draft', false]]);
       expect((await store.publishedPosts()).map((p) => p.title)).toEqual(['Hello']);
+      expect((await store.site()).types.map((t) => [t.id, t.name, t.path])).toEqual([['posts', 'Blog', 'blog']]);
       await store.close();
     }
   });

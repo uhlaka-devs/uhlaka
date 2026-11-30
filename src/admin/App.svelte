@@ -410,6 +410,12 @@ function insert(type: BlockType, parent: string | null, index: number, content: 
   if (!page) return;
   const fresh = { ...createBlock(type) };
   fresh.content = { ...fresh.content, ...content };
+  // A list names one of the site's own types: a new site has no blog to fall back on (ADR 0093).
+  if ((type === 'entries' || type === 'archive') && !types.some((ty) => ty.id === fresh.content.source)) {
+    const own = (type === 'archive' ? types.find((ty) => ty.dated) : undefined) ?? types[0];
+    // Titled by the type's own name, not by a blog the site may not have.
+    if (own) fresh.content = { ...fresh.content, source: own.id, ...(type === 'entries' && !content.title ? { title: own.name } : {}) };
+  }
   if (!fits(page.blocks, parent, fresh)) {
     failure = t.app.tooDeep;
     return;

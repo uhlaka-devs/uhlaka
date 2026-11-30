@@ -14,6 +14,8 @@ const { join } = require('node:path');
 
 const root = join(__dirname, '..');
 const cli = (...args) => execFileSync('bun', ['src/site/cli.ts', ...args], { cwd: root, encoding: 'utf8' });
+// A new site has no content type (ADR 0093); the table lists entries too, so the site gets a blog.
+const withBlog = (db) => execFileSync('bun', ['e2e/fixtures/blog.ts', db], { cwd: root, encoding: 'utf8' });
 const assert = (condition, message) => {
   if (!condition) throw new Error(`FAILED: ${message}`);
   console.log(`ok  ${message}`);
@@ -25,6 +27,7 @@ const PORT = 4441;
   const db = join(dir, 'site.db');
   const shots = process.argv[2];
   cli('init', db);
+  withBlog(db);
 
   const server = spawn('bun', ['src/site/cli.ts', 'edit', db, String(PORT)], { cwd: root });
   const url = await new Promise((resolve, reject) => {
