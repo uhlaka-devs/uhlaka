@@ -324,8 +324,8 @@ function fakeGithub() {
     assert(true, 'a form on the page shows a band, in the editor only');
     if (shots) await page.screenshot({ path: join(shots, 'static-marks.png') });
     await canvas.locator('[data-needs-choose]').click();
-    await page.locator('[data-screen="settings"] [data-site-forms]').waitFor();
-    assert(await page.locator('[data-site-forms]').evaluate((el) => el === document.activeElement), 'Choose where messages go opens Settings at the form service');
+    await page.locator('[data-screen="settings"] [data-forms-to]').waitFor();
+    assert(await page.locator('[data-forms-to] input[value="uhlaka"]').evaluate((el) => el === document.activeElement), 'Choose where messages go opens Settings at Where messages go');
 
     // A static site on this computer is told to keep a copy elsewhere (ADR 0086 d8).
     await page.locator('[data-topbar] [data-site-alone]').waitFor();

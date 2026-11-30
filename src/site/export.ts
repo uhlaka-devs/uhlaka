@@ -598,11 +598,12 @@ export async function exportedFiles(store: Store, warn: (line: string) => void =
 /** What is wrong with the built site, and what of it only its own server answers (ADR 0029, ADR 0044). */
 export async function fullCheck(store: Store, files: Map<string, string | Uint8Array>): Promise<SiteCheck> {
   const routes = (await store.extensions()).some((e) => e.enabled && e.manifest.routes.length > 0);
+  const site = await store.site();
   return {
     ...checkSite(files),
     untranslated: await store.untranslated(),
     redirects: checkRedirects(files, await store.redirects()),
-    server: serverOnly(files, { formsElsewhere: (await store.site()).forms !== '', routes, stats: (await store.extension(STATS))?.enabled === true, visitorLanguage: following(await store.site()) }),
+    server: serverOnly(files, { formsElsewhere: site.forms !== '' || !!site.formsOutside, commentsElsewhere: site.forms !== '', routes, stats: (await store.extension(STATS))?.enabled === true, visitorLanguage: following(site) }),
     seo: checkSeo(files),
   };
 }

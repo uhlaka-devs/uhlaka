@@ -214,11 +214,12 @@ const staff = $derived(site?.me.role === 'owner' || site?.me.role === 'editor');
 /** Where the site stands on its static host (ADR 0086 d4), for whoever publishes; null on a site Uhlaka serves. */
 let upload = $state<UploadStatus | null>(null);
 // What a static host will not do is said where it is chosen (ADR 0086 d7): the screens below read this.
-const staticSite = $state({ on: false, formsElsewhere: false });
+const staticSite = $state({ on: false, formsElsewhere: false, commentsElsewhere: false });
 giveStaticSite(staticSite);
 $effect(() => {
   staticSite.on = upload?.reach === 'files';
-  staticSite.formsElsewhere = (site?.site.forms ?? '') !== '';
+  staticSite.formsElsewhere = (site?.site.forms ?? '') !== '' || !!site?.site.formsOutside;
+  staticSite.commentsElsewhere = (site?.site.forms ?? '') !== '';
 });
 const blockNeeds = (type: string) => needsOf(staticSite, type);
 /** The upload pressed for, said in its panel once it is done. */
@@ -363,15 +364,15 @@ function serverMarks(blocks: readonly Block[]): Record<string, string> {
   return marks;
 }
 
-/** "Choose where messages go", from a form's band: Settings, at the form service. */
+/** "Choose where messages go", from a form's band: Settings, at Where messages go (ADR 0086 d6). */
 function openFormService(): void {
   if (!owner) return;
   design = '';
   view = 'settings';
   requestAnimationFrame(() => {
-    const field = document.querySelector<HTMLInputElement>('[data-site-forms]');
-    field?.scrollIntoView({ block: 'center' });
-    field?.focus();
+    const choice = document.querySelector<HTMLElement>('[data-forms-to]');
+    choice?.scrollIntoView({ block: 'center' });
+    choice?.querySelector<HTMLInputElement>('input:checked')?.focus();
   });
 }
 
