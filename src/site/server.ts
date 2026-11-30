@@ -15,7 +15,7 @@
  */
 import { mediaResponse } from './serve-media.ts';
 import { startClock } from './clock.ts';
-import { backups, type Remote, type S3Settings } from './backup.ts';
+import { backups, keptElsewhere, type Remote, type S3Settings } from './backup.ts';
 import { isEmail, type Mailer, smtpMailer } from './mail.ts';
 import { defaultTemplate as defaultMail, extensionMailKey, mailAddress, normalizeMailSettings, normalizeTemplates, ORDER_TEMPLATES, siteMailer, type Template, TEMPLATES } from './site-mail.ts';
 import { startRuntime } from './runtime.ts';
@@ -411,6 +411,8 @@ export async function startEditor(
     shared: shared.status(),
     // A backup that failed is said at the top of the admin until one succeeds (ADR 0051 d6).
     backupFailed: me.role === 'owner' && backed !== null && (await backed.last())?.ok === false,
+    // A static site lives only on the computer it is made on until a copy is kept elsewhere (ADR 0086 d8).
+    alone: me.role === 'owner' && backed !== null && (await uploaded.settings()).reach === 'files' && !keptElsewhere(await backed.settings()),
     // The shop's settings (ADR 0065 d10): whether to show "sells" on a type and a product's fields.
     shop: await shop.settings(),
     ...(await lists()),

@@ -15,7 +15,7 @@ const { chromium } = require('playwright');
 const coverage = require('./coverage.cjs');
 const { spawn, execFileSync } = require('node:child_process');
 const { createServer } = require('node:http');
-const { existsSync, mkdtempSync, readFileSync, rmSync } = require('node:fs');
+const { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 
@@ -307,6 +307,47 @@ function fakeGithub() {
     await page.reload();
     await page.locator('[data-topbar] [data-upload-blocked]').waitFor();
     assert(true, 'a site that cannot be built says why, in the top bar');
+
+    // What a static host will not do is said where it is chosen (ADR 0086 d7).
+    await page.locator('[data-nav="pages"]').click();
+    await page.locator('[data-list] a, [data-list] button').filter({ hasText: 'About' }).first().click();
+    await page.locator('header.bar').waitFor();
+    const formButton = page.locator('[data-add="form"]');
+    assert(
+      (await formButton.getAttribute('data-needs-server')) === 'forms' && (await page.locator('[data-add="search"]').getAttribute('data-needs-server')) === 'search' && (await page.locator('[data-add="text"][data-needs-server]').count()) === 0,
+      'Add a block marks the form and the search, and only them',
+    );
+    assert((await formButton.getAttribute('title')).includes('static host'), 'each with one line why');
+    await formButton.click();
+    const canvas = page.frameLocator('iframe');
+    await canvas.locator('.cms-needs[data-needs-server="forms"]').waitFor();
+    assert(true, 'a form on the page shows a band, in the editor only');
+    if (shots) await page.screenshot({ path: join(shots, 'static-marks.png') });
+    await canvas.locator('[data-needs-choose]').click();
+    await page.locator('[data-screen="settings"] [data-site-forms]').waitFor();
+    assert(await page.locator('[data-site-forms]').evaluate((el) => el === document.activeElement), 'Choose where messages go opens Settings at the form service');
+
+    // A static site on this computer is told to keep a copy elsewhere (ADR 0086 d8).
+    await page.locator('[data-topbar] [data-site-alone]').waitFor();
+    await page.locator('[data-nav="deploy"]').click();
+    await page.locator('[data-deploy-step="2"]').click();
+    await page.locator('[data-deploy-alone]').waitFor();
+    assert(true, 'the last step of the host says the site exists only on this computer');
+    if (shots) await page.screenshot({ path: join(shots, 'static-alone-host.png') });
+    await page.locator('[data-deploy-keep-copy]').click();
+    await page.locator('[data-backup-alone]').waitFor();
+    await page.locator('[data-backup-keep-copy]').click();
+    await page.locator('[data-backup-folder]').fill(join(dir, 'synced'));
+    await page.locator('[data-backup-folder-test]').click();
+    await page.locator('[data-backup-folder-tested].good').waitFor();
+    if (shots) await page.screenshot({ path: join(shots, 'static-alone-backups.png') });
+    await page.locator('[data-backup-save]').click();
+    await page.locator('[data-backup-note]').waitFor();
+    await page.locator('[data-topbar] [data-site-alone]').waitFor({ state: 'detached' });
+    assert((await page.locator('[data-backup-alone]').count()) === 0, 'a copy in a folder set, neither the top bar nor Backups says it any more');
+    await page.locator('[data-backup-now]').click();
+    await page.locator('[data-backup-last="ok"]').filter({ hasText: join(dir, 'synced') }).waitFor();
+    assert(readdirSync(join(dir, 'synced')).some((name) => name.endsWith('.uhlaka-backup')), 'Back up now writes a copy in the folder');
     assert(errors.length === 0, `no errors in the browser ${errors.join(' | ')}`);
   } catch (error) {
     if (shots) await browser.contexts()[0]?.pages()[0]?.screenshot({ path: join(shots, 'failure.png') }).catch(() => {});

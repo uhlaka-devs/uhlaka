@@ -261,6 +261,8 @@ export interface State {
   shared: SharedStatus;
   /** The last backup failed (ADR 0051 d6); told to the owner only. */
   backupFailed: boolean;
+  /** A static site with no copy kept elsewhere: it exists only on this computer (ADR 0086 d8). The owner's only. */
+  alone: boolean;
   extensions: ExtensionInfo[];
   /** The shop's settings (ADR 0065 d10): while off, no "sells" on a type and no product fields. */
   shop: ShopSettings;
@@ -478,7 +480,7 @@ export const api = {
   backups: () => call<BackupsShown>('GET', '/api/backups'),
   setBackups: (settings: BackupSettings) => call<BackupsShown>('PUT', '/api/backups', { settings }),
   backUpNow: () => call<BackupsShown>('POST', '/api/backups'),
-  testBackups: (settings: BackupSettings) => call<{ test: { ok: boolean; error: string } }>('POST', '/api/backups/test', { settings }),
+  testBackups: (settings: BackupSettings, what: 's3' | 'folder' = 's3') => call<{ test: { ok: boolean; error: string } }>('POST', '/api/backups/test', { settings, what }),
   removeBackup: (name: string) => call<BackupsShown>('DELETE', `/api/backups/file?name=${encodeURIComponent(name)}`),
   restoreBackup: (name: string) => call<BackupsShown & { restored: number }>('POST', `/api/backups/restore?name=${encodeURIComponent(name)}`),
   uploadBackup: (file: Blob) => send<BackupsShown & { restored: number }>('/api/backups/upload', file),
