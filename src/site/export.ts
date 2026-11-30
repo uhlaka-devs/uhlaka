@@ -67,6 +67,7 @@ import {
   slugsIn,
   typeIn,
   prefixOf,
+  withoutRightAnswers,
 } from '../core/index.ts';
 import { wordsFor } from '../blocks/words.ts';
 import { lockedPage, membersPage } from './locks.ts';
@@ -461,7 +462,7 @@ function entryData(post: Post, type: ContentType, path: string, language: string
     tags: post.tags,
     fields: post.fields,
     ...(post.author ? { author: { name: post.author.name, slug: post.author.slug ?? '' } } : {}),
-    ...(html === undefined ? {} : { blocks: post.blocks, html }),
+    ...(html === undefined ? {} : { blocks: withoutRightAnswers(post.blocks), html }),
   };
 }
 
@@ -479,7 +480,7 @@ function writeData(files: Map<string, string | Uint8Array>, site: Site, data: Da
     const html = mainOf(files.get(fileOf(one.path)));
     const at = `/${jsonOf(one.path)}`;
     if (one.page) {
-      files.set(jsonOf(one.path), json({ format: DATA_FORMAT, kind: 'page', path: one.path, language: one.language, title: one.page.title, description: one.page.description, blocks: one.page.blocks, html }));
+      files.set(jsonOf(one.path), json({ format: DATA_FORMAT, kind: 'page', path: one.path, language: one.language, title: one.page.title, description: one.page.description, blocks: withoutRightAnswers(one.page.blocks), html }));
       pages.push({ path: one.path, language: one.language, title: one.page.title, data: at });
     } else if (one.type && one.post) {
       files.set(jsonOf(one.path), json({ format: DATA_FORMAT, kind: 'entry', ...entryData(one.post, one.type, one.path, one.language, html) }));

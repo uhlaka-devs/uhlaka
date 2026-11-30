@@ -234,6 +234,7 @@ export function startRuntime(
         return [...(orders ? [orders] : []), ...others];
       },
       access: (extension, id, entry) => extensions.access(extension, id, entry),
+      data: (id) => extensions.accountData(id),
     },
     async () => (await siteMailer(store, mail)) !== null,
   );

@@ -452,7 +452,9 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
       case '/_/account/data': {
         if (!me) return to('/_/account');
         const { password: _hidden, invited: _invited, ...mine } = me;
-        return new Response(JSON.stringify(mine, null, 2), {
+        // With what each extension keeps of them: their courses, their bookings (ADR 0089 step 6).
+        const kept = (await deps.data?.(me.id)) ?? {};
+        return new Response(JSON.stringify(Object.keys(kept).length ? { ...mine, extensions: kept } : mine, null, 2), {
           headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'private, no-store', 'content-disposition': 'attachment; filename="my-account.json"' },
         });
       }
@@ -572,7 +574,15 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         const visitor = await byId(id);
         if (!visitor) return json({ error: 'nobody has that account' }, 404);
         const { password: _hidden, invited: _invited, ...data } = visitor;
-        return json({ visitor: data, language: languageName(visitor.language) });
+        const kept = (await deps.data?.(visitor.id)) ?? {};
+        return json({ visitor: Object.keys(kept).length ? { ...data, extensions: kept } : data, language: languageName(visitor.language) });
+      }
+      case 'GET /api/visitors/sections': {
+        // What a visitor has, as My account shows it to them: the shop's orders, their courses (ADR 0089 d2, People → Visitors).
+        const visitor = await byId(id);
+        if (!visitor) return json({ error: 'nobody has that account' }, 404);
+        const asked = (url.searchParams.get('l') ?? '').toLowerCase();
+        return json({ sections: deps.sections ? await deps.sections(visitor.id, /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/.test(asked) ? asked : visitor.language) : [] });
       }
       case 'POST /api/visitors/retry':
         await mails.retry(id);

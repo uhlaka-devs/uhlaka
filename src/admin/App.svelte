@@ -58,6 +58,7 @@ import {
   typeIn,
   type LinkTarget,
   linkSuggestions,
+  type Field,
 } from '../core/index.ts';
 import { api, signedIn, type Doc, type Kind, type PostInfo, type State, type TranslationInfo, type UploadStatus } from './api.ts';
 import Icon from './Icon.svelte';
@@ -502,11 +503,14 @@ function add(type: BlockType, content: Record<string, unknown> = {}): void {
   }
 }
 
+/** An extension's block that is not a Test asks no questions (ADR 0089 step 6). */
+const withoutTest = (fields: Record<string, Field>): Record<string, Field> => Object.fromEntries(Object.entries(fields).filter(([key]) => key !== 'questions' && key !== 'pass'));
+
 /** The blocks the extensions that are on add (ADR 0062 d6), each offered in the list by its own name. */
 const extensionBlocks = $derived(
   (site?.extensions ?? [])
     .filter((e) => e.enabled)
-    .flatMap((e) => (e.blocks ?? []).map((b) => ({ id: `${e.name}/${b.name}`, group: b.group, label: e.messages[adminLanguage()]?.[b.label] || e.messages[adminLanguage().split('-')[0] ?? '']?.[b.label] || b.label }))),
+    .flatMap((e) => (e.blocks ?? []).map((b) => ({ id: `${e.name}/${b.name}`, group: b.group, asks: b.asks, label: e.messages[adminLanguage()]?.[b.label] || e.messages[adminLanguage().split('-')[0] ?? '']?.[b.label] || b.label }))),
 );
 
 /** What is typed in the search over "Add a block" (ADR 0073). */
@@ -1333,7 +1337,7 @@ onMount(() => {
         {:else if tab === 'content'}
           {#key block.id}
             <Fields
-              fields={def.fields}
+              fields={block.type === 'extension' && !extensionBlocks.find((one) => one.id === block.content.block)?.asks ? withoutTest(def.fields) : def.fields}
               content={block.content}
               sources={types}
               sections={site.sections.filter((one) => !sectioning || one.slug !== page?.slug)}

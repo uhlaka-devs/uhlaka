@@ -43,6 +43,19 @@ const WORDS = {
     bought: 'Buy it first, with the account you sign in with; its lessons open as soon as the order is paid.',
     backButton: 'Back to the course',
     nowhere: 'This page is not a course or a lesson.',
+    passedTitle: 'You passed',
+    failedTitle: 'Not yet',
+    score: 'You got {score}% of the answers right; {pass}% is needed.',
+    nextButton: 'Next lesson',
+    againButton: 'Try again',
+    lessonButton: 'Back to the lesson',
+    testFirstTitle: 'Pass the test first',
+    testFirst: 'This lesson is done once its test is passed: answer its questions on the lesson\'s page.',
+    certificate: 'Certificate',
+    certificateText: 'This is to certify that {name} finished the course “{course}” on {site}, on {date}.',
+    certificateLink: 'Your certificate',
+    notFinishedTitle: 'Not finished yet',
+    notFinished: 'The certificate is given once every lesson of the course is done.',
   },
   ro: {
     lessonsDone: '{done} din {all} lecții terminate',
@@ -58,6 +71,19 @@ const WORDS = {
     bought: 'Cumpără-l mai întâi, cu contul cu care intri; lecțiile se deschid de îndată ce comanda e plătită.',
     backButton: 'Înapoi la curs',
     nowhere: 'Pagina aceasta nu este un curs sau o lecție.',
+    passedTitle: 'Ai trecut',
+    failedTitle: 'Încă nu',
+    score: 'Ai răspuns corect la {score}% din întrebări; e nevoie de {pass}%.',
+    nextButton: 'Lecția următoare',
+    againButton: 'Încearcă din nou',
+    lessonButton: 'Înapoi la lecție',
+    testFirstTitle: 'Treci mai întâi testul',
+    testFirst: 'Lecția aceasta e terminată când îi treci testul: răspunde la întrebările de pe pagina lecției.',
+    certificate: 'Certificat',
+    certificateText: 'Se certifică faptul că {name} a terminat cursul „{course}” pe {site}, la {date}.',
+    certificateLink: 'Certificatul tău',
+    notFinishedTitle: 'Încă nu e terminat',
+    notFinished: 'Certificatul se dă după ce toate lecțiile cursului sunt terminate.',
   },
 } as const;
 type Words = Record<keyof (typeof WORDS)['en'], string>;
@@ -97,10 +123,13 @@ function entryAt(page: unknown, entries: Entry[]): Entry | undefined {
 }
 
 const isOn = (value: unknown): boolean => value !== false;
-async function settingsOf(host: Host): Promise<{ mail_enrolled: boolean; mail_finished: boolean }> {
+async function settingsOf(host: Host): Promise<{ mail_enrolled: boolean; mail_finished: boolean; certificate: string }> {
   const [row] = await host.collections.list('settings');
-  return { mail_enrolled: isOn(row?.mail_enrolled), mail_finished: isOn(row?.mail_finished) };
+  return { mail_enrolled: isOn(row?.mail_enrolled), mail_finished: isOn(row?.mail_finished), certificate: typeof row?.certificate === 'string' ? row.certificate.trim() : '' };
 }
+
+/** Where a learner who finished a course finds their certificate. */
+export const certificateOf = (course: string): string => `/_/x/courses/certificate?course=${encodeURIComponent(course)}`;
 
 /** A message to a learner; one that cannot be sent (no mail set up yet) does not undo what was done. */
 async function tell(host: Host, visitor: string, message: 'enrolled' | 'finished', link: string): Promise<void> {
@@ -147,9 +176,32 @@ function courseRow(course: Entry, lessons: Entry[], done: Set<string>, finished:
     title: course.title,
     state: finished ? words.finished : say(words.lessonsDone, { done: mine, all: lessons.length }),
     progress: lessons.length ? Math.round((mine / lessons.length) * 100) : 0,
-    href: (!finished && next ? next : course).address,
+    href: finished ? certificateOf(course.slug) : (next ?? course).address,
   };
 }
+
+/**
+ * A lesson done by a learner enrolled in its course: kept once, and the
+ * course finished when it was the last left, with its message. Gives the
+ * next lesson, if there is one.
+ */
+async function markDone(host: Host, visitor: string, lesson: Entry, course: Entry, lessons: Entry[], enrolment: Row): Promise<Entry | undefined> {
+  const done = await doneBy(host, visitor);
+  if (!done.has(lesson.slug)) {
+    await host.collections.insert('progress', { key: `${visitor}:${lesson.slug}`, visitor, course: course.slug, lesson: lesson.slug, at: now() });
+    done.add(lesson.slug);
+  }
+  const all = lessonsOf(course, lessons);
+  if (!enrolment.finished && all.length && all.every((l) => done.has(l.slug))) {
+    await host.collections.update('enrolments', String(enrolment.id), { finished: now() });
+    if ((await settingsOf(host)).mail_finished) await tell(host, visitor, 'finished', certificateOf(course.slug));
+  }
+  return all[all.findIndex((l) => l.slug === lesson.slug) + 1];
+}
+
+/** Whether a learner passed a lesson's test. */
+const passedTest = async (host: Host, visitor: string, lesson: string): Promise<boolean> =>
+  (await host.collections.find('results', { where: { visitor, lesson, passed: true }, limit: 1 })).count > 0;
 
 interface Asked {
   visitor?: unknown;
@@ -163,6 +215,8 @@ interface Posted {
   visitor?: { id: string } | null;
   page?: unknown;
   query?: Record<string, string>;
+  /** A Test, as the site marked it. */
+  test?: { score: number; pass: number; passed: boolean };
 }
 
 export const actions = {
@@ -277,18 +331,67 @@ export const actions = {
       if (course.fields.bought === true) return page(words.boughtTitle, words.bought, words.backButton, course.address);
       enrolment = (await enrol(host, visitor, course.slug, 'free')).row;
     }
-    const done = await doneBy(host, visitor);
-    if (!done.has(lesson.slug)) {
-      await host.collections.insert('progress', { key: `${visitor}:${lesson.slug}`, visitor, course: course.slug, lesson: lesson.slug, at: now() });
-      done.add(lesson.slug);
-    }
-    const all = lessonsOf(course, lessons);
-    if (!enrolment.finished && all.length && all.every((l) => done.has(l.slug))) {
-      await host.collections.update('enrolments', String(enrolment.id), { finished: now() });
-      if ((await settingsOf(host)).mail_finished) await tell(host, visitor, 'finished', course.address);
-    }
-    const next = all[all.findIndex((l) => l.slug === lesson.slug) + 1];
+    // A lesson with a test is done by passing it.
+    if (lesson.fields.test === true && !(await passedTest(host, visitor, lesson.slug))) return page(words.testFirstTitle, words.testFirst, words.lessonButton, lesson.address);
+    const next = await markDone(host, visitor, lesson, course, lessons, enrolment);
     return next ? { status: 303, headers: { location: next.address } } : null;
+  },
+
+  /**
+   * A Test sent from a lesson's page, marked by the site (the right answers
+   * never reach this extension's pages nor the visitor): the result kept,
+   * passed for good once passed, and a test passed marks the lesson done.
+   */
+  async tested(input: Posted, host: Host) {
+    const words = wordsFor(input.query?.l);
+    const [courses, lessons] = await Promise.all([host.entries('course'), host.entries('lesson')]);
+    const lesson = entryAt(input.page, lessons);
+    if (!lesson || !input.test) return page(words.nowhere, words.nowhere, words.backButton, '/');
+    if (!input.visitor?.id) return page(words.signInTitle, words.signIn, words.signInButton, '/_/account');
+    const visitor = input.visitor.id;
+    const course = courseOf(lesson, courses);
+    let enrolment = course ? await enrolmentOf(host, visitor, course.slug) : null;
+    if (course && !enrolment) {
+      if (course.fields.bought === true) return page(words.boughtTitle, words.bought, words.backButton, course.address);
+      enrolment = (await enrol(host, visitor, course.slug, 'free')).row;
+    }
+    const { score, pass, passed } = input.test;
+    const key = `${visitor}:${lesson.slug}`;
+    const had = (await host.collections.find('results', { where: { key }, limit: 1 })).rows[0];
+    const result = { key, visitor, course: course?.slug ?? '', lesson: lesson.slug, score, passed: passed || had?.passed === true, at: now() };
+    if (had) await host.collections.update('results', String(had.id), result);
+    else await host.collections.insert('results', result);
+    const said = say(words.score, { score, pass });
+    if (!passed) return page(words.failedTitle, said, words.againButton, lesson.address);
+    const next = course && enrolment ? await markDone(host, visitor, lesson, course, lessons, enrolment) : undefined;
+    return next ? page(words.passedTitle, said, words.nextButton, next.address) : page(words.passedTitle, said, words.backButton, (course ?? lesson).address);
+  },
+
+  /** A learner's certificate for a course they finished, as a page of the site they may print. */
+  async certificate(input: Posted, host: Host) {
+    const member = input.visitor?.id ? await host.members.get(input.visitor.id) : null;
+    const words = wordsFor(input.query?.l ?? member?.language);
+    if (!member) return page(words.signInTitle, words.signIn, words.signInButton, '/_/account');
+    const course = (await host.entries('course')).find((c) => c.slug === input.query?.course);
+    const enrolment = course ? await enrolmentOf(host, member.id, course.slug) : null;
+    if (!course || !enrolment?.finished) return page(words.notFinishedTitle, words.notFinished, words.backButton, course?.address ?? '/_/account');
+    const site = await host.site();
+    const text = say((await settingsOf(host)).certificate || words.certificateText, { name: member.name, course: course.title, site: site.name, date: String(enrolment.finished).slice(0, 10) });
+    return {
+      page: {
+        title: `${words.certificate}: ${course.title}`,
+        blocks: [{ type: 'text', content: { body: [{ type: 'heading', level: 2, children: [{ text: member.name }] }, { type: 'paragraph', children: [{ text }] }] } }],
+      },
+    };
+  },
+
+  /** What it keeps of a visitor, for "download my data" (ADR 0064 d6). */
+  async data(input: Asked, host: Host) {
+    const visitor = typeof input.visitor === 'string' ? input.visitor : '';
+    if (!visitor) return {};
+    const strip = (rows: Row[]) => rows.map(({ id: _id, key: _key, visitor: _visitor, ...rest }) => rest);
+    const [enrolments, progress, results] = await Promise.all(['enrolments', 'progress', 'results'].map((c) => host.collections.find(c, { where: { visitor }, limit: 500 })));
+    return { enrolments: strip(enrolments!.rows), lessonsDone: strip(progress!.rows), tests: strip(results!.rows) };
   },
 
   /**
@@ -332,7 +435,7 @@ export const actions = {
   async forget(input: { id?: unknown }, host: Host) {
     const visitor = String(input.id ?? '');
     if (!visitor) return;
-    for (const collection of ['enrolments', 'progress']) {
+    for (const collection of ['enrolments', 'progress', 'results']) {
       for (;;) {
         const { rows } = await host.collections.find(collection, { where: { visitor }, limit: 500 });
         if (!rows.length) break;

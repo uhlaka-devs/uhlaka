@@ -5,8 +5,9 @@
  * and the messages that could not be sent. While off, nothing else is shown.
  */
 import { onMount } from 'svelte';
+import type { AccountSection } from '../core/index.ts';
 import { api, type VisitorsShown } from './api.ts';
-import { say, t } from './messages.ts';
+import { adminLanguage, say, t } from './messages.ts';
 
 let { languages = [], onswitch }: { languages?: string[]; /** Told whether the accounts are on, each time that is known. */ onswitch?: (on: boolean) => void } = $props();
 let levelName = $state('');
@@ -49,6 +50,19 @@ function removeLevel(id: string, name: string): void {
 }
 function giveLevel(id: string, held: string[], level: string, on: boolean): void {
   void load(() => api.setVisitorLevels(id, on ? [...held, level] : held.filter((l) => l !== level)));
+}
+
+/** What each visitor has (their orders, their courses), asked when the owner opens it. */
+let has = $state<Record<string, AccountSection[] | null>>({});
+async function open(id: string): Promise<void> {
+  if (has[id] !== undefined) return;
+  has[id] = null;
+  try {
+    has[id] = (await api.visitorSections(id, adminLanguage())).sections;
+  } catch (error) {
+    problem = error instanceof Error ? error.message : String(error);
+    delete has[id];
+  }
 }
 
 async function download(id: string, address: string): Promise<void> {
@@ -129,6 +143,22 @@ async function download(id: string, address: string): Promise<void> {
                   {/each}
                 </span>
               {/if}
+              {#if v.confirmedAt}
+                <details class="has" ontoggle={(e) => e.currentTarget.open && open(v.id)} data-visitor-has>
+                  <summary>{t.visitors.has}</summary>
+                  {#if has[v.id] === null}<p class="hint">…</p>
+                  {:else if has[v.id]?.length}
+                    {#each has[v.id] ?? [] as section (section.id)}
+                      <h4>{section.title}</h4>
+                      {#if section.rows.length}
+                        <ul data-visitor-section={section.id}>
+                          {#each section.rows as row, i (i)}<li>{row.title}{#if row.state} · {row.state}{/if}{#if row.progress !== null} · {row.progress}%{/if}</li>{/each}
+                        </ul>
+                      {:else}<p class="hint">{section.empty}</p>{/if}
+                    {/each}
+                  {:else if has[v.id]}<p class="hint">{t.visitors.hasNothing}</p>{/if}
+                </details>
+              {/if}
             </span>
             <button type="button" class="quiet" onclick={() => download(v.id, v.email)}>{t.visitors.download}</button>
             <button type="button" class="quiet" onclick={() => confirm(say(t.visitors.removeConfirm, { email: v.email })) && load(() => api.removeVisitor(v.id))} data-visitor-remove>{t.visitors.remove}</button>
@@ -183,6 +213,9 @@ async function download(id: string, address: string): Promise<void> {
   .row input { flex: 1; min-width: 0; }
   .held { display: flex; flex-wrap: wrap; gap: 0.2rem var(--sp-2); }
   .held label { display: flex; align-items: center; gap: 0.2rem; }
+  .has { margin-top: var(--sp-1); }
+  .has h4 { margin: var(--sp-1) 0 0; font: var(--label-m); }
+  .has ul { margin: 0; padding-left: var(--sp-4); }
   p { font-size: var(--size-m); }
   .bad { color: var(--error); }
 </style>

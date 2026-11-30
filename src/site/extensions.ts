@@ -9,7 +9,7 @@
  * within what the extension declared.
  */
 import { join } from 'node:path';
-import { isObject, ACCESS_KEPT_SECONDS, ACCESS_SECONDS, type AccountSection, ACCOUNT_SECONDS, cleanAccountRows, cleanColumnValues, COLUMN_SECONDS, type ContentType, traitOf, type TypeColumn, type ShippingMethod, ANSWER_SECONDS, extensionWord, cleanBlockPost, cleanFind, cleanRow, findRows, LATER_TRIES, uniqueFields, contentTypes, egressAllows, entryIn, entryPath, type ExtensionAction, type ExtensionEventName, pagePath, type Question, QUESTIONS, typeIn, type ExtensionManifest, extensionAsks, EXTENSION_MAX_BYTES, mediaKindOf, mediaNameOf, parseExtension, variantOf, typesToMake, type TypeNames } from '../core/index.ts';
+import { isObject, markTest, testPass, testQuestions, type Block, newId, ACCESS_KEPT_SECONDS, ACCESS_SECONDS, ACCOUNT_DATA_BYTES, ACCOUNT_DATA_SECONDS, type AccountSection, ACCOUNT_SECONDS, cleanAccountRows, cleanColumnValues, COLUMN_SECONDS, type ContentType, traitOf, type TypeColumn, type ShippingMethod, ANSWER_SECONDS, extensionWord, cleanBlockPost, cleanFind, cleanRow, findRows, LATER_TRIES, uniqueFields, contentTypes, egressAllows, entryIn, entryPath, type ExtensionAction, type ExtensionEventName, pagePath, type Question, QUESTIONS, typeIn, type ExtensionManifest, extensionAsks, EXTENSION_MAX_BYTES, mediaKindOf, mediaNameOf, parseExtension, variantOf, typesToMake, type TypeNames } from '../core/index.ts';
 import { type FromRunner, lines, type ToRunner } from './extension-runner.ts';
 import type { Invoicer, PaymentChoice, ShopProviders } from '../parts/shop/pages.ts';
 import type { InstalledExtension, SiteEvent, Store } from './store.ts';
@@ -555,7 +555,7 @@ export function extensionHost(store: Store, options: { spawn?: Spawn; fetch?: (u
     // Sent from one of its blocks: the form says which, and the block is one that posts here.
     const form = method === 'POST' && /^application\/x-www-form-urlencoded/i.test(request.headers.get('content-type') ?? '') ? new URLSearchParams(body) : null;
     const block = form ? extension.manifest.blocks.find((b) => b.name === form.get('block') && b.route === found.path) : undefined;
-    let sent: { block: string; fields: Record<string, unknown>; page: string } | null = null;
+    let sent: { block: string; fields: Record<string, unknown>; page: string; test?: ReturnType<typeof markTest> } | null = null;
     let back = '';
     if (form && block) {
       const anchor = /^[A-Za-z0-9_-]{1,40}$/.test(form.get('form') ?? '') ? `#f-${form.get('form')}` : '';
@@ -566,6 +566,12 @@ export function extensionHost(store: Store, options: { spawn?: Spawn; fetch?: (u
       if (problems.length) return new Response(null, { status: 303, headers: { location: `${to}${anchor ? `${anchor}-failed` : ''}` } });
       // The page it was sent from, its address on this site: the lesson a "Mark as done" is on (ADR 0089 step 6).
       sent = { block: block.name, fields, page: to };
+      // A Test is marked here, from the block as published, so the right answers never leave the site.
+      if (block.asks === 'questions') {
+        const placed = await publishedBlock(store, form.get('form') ?? '');
+        if (!placed || placed.type !== 'extension' || placed.content.block !== `${name}/${block.name}`) return new Response(null, { status: 303, headers: { location: `${to}${anchor ? `${anchor}-failed` : ''}` } });
+        sent.test = markTest(testQuestions(placed.content), testPass(placed.content), (key) => form.getAll(key));
+      }
     }
     // The visitor signed in, by id and levels, never the cookie (ADR 0064 d7); null while accounts are off.
     let visitor: { id: string; levels: string[] } | null = null;
@@ -751,6 +757,33 @@ export function extensionHost(store: Store, options: { spawn?: Spawn; fetch?: (u
       );
     }
     return (await Promise.all(asked)).filter((a): a is AccountSection => a !== null);
+  }
+
+  /**
+   * What each extension that is on keeps of a visitor, for "download my
+   * data" (ADR 0064 d6, ADR 0089 step 6): asked `account.data` by their id,
+   * waited for ACCOUNT_DATA_SECONDS, by the extension's name. One that fails,
+   * is late or answers more than ACCOUNT_DATA_BYTES is said as such, so the
+   * visitor knows something is missing.
+   */
+  async function accountData(visitor: string): Promise<Record<string, unknown>> {
+    const out: Record<string, unknown> = {};
+    await Promise.all(
+      (await store.extensions()).map(async (extension) => {
+        const answering = extension.enabled ? extension.manifest.answers.find((a) => a.question === 'account.data') : undefined;
+        if (!answering) return;
+        const { manifest } = extension;
+        try {
+          const answer = await within(run(manifest.name, answering.action, { question: 'account.data', visitor }), ACCOUNT_DATA_SECONDS);
+          const said = JSON.stringify(answer ?? null);
+          out[manifest.name] = said.length > ACCOUNT_DATA_BYTES ? { error: 'more than this download holds: ask the site\'s owner' } : JSON.parse(said);
+        } catch (error) {
+          log(`${manifest.displayName} did not answer account.data: ${error instanceof Error ? error.message : String(error)}`);
+          out[manifest.name] = { error: 'it did not answer: ask the site\'s owner' };
+        }
+      }),
+    );
+    return out;
   }
 
   /**
@@ -970,6 +1003,7 @@ export function extensionHost(store: Store, options: { spawn?: Spawn; fetch?: (u
     listens,
     ask,
     accountSections,
+    accountData,
     typeColumns,
     access,
     visitorPart,
@@ -1000,6 +1034,18 @@ export function extensionHost(store: Store, options: { spawn?: Spawn; fetch?: (u
         // A type it guards starts as its own in "Who sees it" (ADR 0089 d7): the lessons, for those enrolled.
         if (installed.manifest.answers.some((a) => a.question === 'access.check'))
           for (const type of made) if (installed.manifest.types.find((t) => traitOf(name, t.trait) === type.trait)?.guarded) await store.setAudience('type', type.id, { who: 'extension', extension: name });
+        // Its ready-made page (ADR 0090 d5): the parts and its blocks in order, the owner's to change in Templates.
+        for (const type of made) {
+          const page = installed.manifest.types.find((t) => traitOf(name, t.trait) === type.trait)?.page ?? [];
+          if (!page.length) continue;
+          await store.setTemplate(
+            type.id,
+            page.map((item) =>
+              item.startsWith('block:') ? { id: newId(), type: 'extension', content: { block: `${name}/${item.slice(6)}`, title: '', intro: '' } } : { id: newId(), type: 'entry', content: { part: item } },
+            ),
+          );
+          await store.publishTemplate(type.id);
+        }
       }
       await store.enableExtension(name, enabled);
       listening = null;
@@ -1116,4 +1162,38 @@ export async function publishedFor(store: Store): Promise<{ address: string; tit
     }
   }
   return out.sort((a, b) => b.date.localeCompare(a.date) || a.address.localeCompare(b.address));
+}
+
+/**
+ * A block as visitors see it, by its id, wherever it is published: a page,
+ * an entry, a type's page, a section (ADR 0089 step 6, a Test marked from
+ * what the author wrote). Null when it is on nothing published.
+ */
+export async function publishedBlock(store: Store, id: string): Promise<Block | null> {
+  if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) return null;
+  const find = (blocks: Block[]): Block | null => {
+    for (const block of blocks) {
+      if (block.id === id) return block;
+      const inner = block.children ? find(block.children) : null;
+      if (inner) return inner;
+    }
+    return null;
+  };
+  for (const page of await store.published()) {
+    const found = find(page.blocks);
+    if (found) return found;
+  }
+  for (const type of contentTypes(await store.site())) {
+    const found = find((await store.publishedTemplate(type.id)) ?? []);
+    if (found) return found;
+    for (const entry of await store.publishedEntries(type.id)) {
+      const inEntry = find(entry.blocks);
+      if (inEntry) return inEntry;
+    }
+  }
+  for (const section of await store.publishedSections()) {
+    const found = find(section.blocks);
+    if (found) return found;
+  }
+  return null;
 }

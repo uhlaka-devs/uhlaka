@@ -99,6 +99,8 @@ export type GroupColumns = (typeof GROUP_COLUMNS)[number];
 export const columnCount = (columns: unknown): number => (typeof columns === 'string' && (GROUP_COLUMNS as readonly string[]).includes(columns) ? columns.split('-').length : 1);
 
 const text = (max = 300): Field => ({ kind: 'text', max });
+/** At most this many questions in one Test. */
+export const TEST_QUESTIONS = 30;
 const multiline = (max = 2000): Field => ({ kind: 'text', max, multiline: true });
 const common = (max = 300): Field => ({ kind: 'text', max, common: true });
 
@@ -152,7 +154,8 @@ export const BLOCKS = {
    * words above it.
    */
   extension: {
-    fields: { block: { kind: 'extension' }, title: text(200), intro: multiline(600) },
+    // A Test (ADR 0089 step 6) adds questions, each with its answers one on a line, a right one starting with *, and the mark to pass.
+    fields: { block: { kind: 'extension' }, title: text(200), intro: multiline(600), questions: { kind: 'list', max: TEST_QUESTIONS, item: { question: text(300), answers: multiline(1000) } }, pass: { kind: 'number', min: 0, max: 100 } },
     create: () => ({ block: '' }),
   },
   /** A search field (ADR 0042): the site's runtime answers it with the pages that match. */
@@ -506,6 +509,11 @@ export function normalizeBlocks(input: unknown): { blocks: Block[]; issues: Issu
         type: raw.type,
         content: cleanFields(def.fields, isObject(raw.content) ? raw.content : {}),
       };
+      // An extension's block that asks no questions keeps none: only a Test has them.
+      if (raw.type === 'extension' && !(block.content.questions as unknown[]).length) {
+        delete block.content.questions;
+        delete block.content.pass;
+      }
       const { style, issues: found } = normalizeStyle(raw.style, `${at}.style`);
       issues.push(...found);
       if (Object.keys(style).length) block.style = style;
@@ -656,3 +664,62 @@ export function linkTargets(blocks: Block[]): string[] {
 
 /** Every file of the library a page needs: the images it shows and the files it links to (ADR 0046). */
 export const mediaSources = (blocks: Block[]): string[] => [...imageSources(blocks), ...linkTargets(blocks).filter((href) => href.startsWith('/media/'))];
+
+/**
+ * A Test's questions as the author wrote them (ADR 0089 step 6): each
+ * question with its answers, one on a line, and which are right, those that
+ * start with `*`. A question with no answer, or none right, is left out.
+ */
+export interface TestQuestion {
+  question: string;
+  answers: string[];
+  right: number[];
+}
+
+export function testQuestions(content: Record<string, unknown>): TestQuestion[] {
+  const out: TestQuestion[] = [];
+  for (const raw of Array.isArray(content.questions) ? content.questions : []) {
+    if (!isObject(raw)) continue;
+    const question = str(raw.question, 300).trim();
+    const lines = str(raw.answers, 1000)
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .slice(0, 12);
+    const right = lines.flatMap((line, i) => (line.startsWith('*') ? [i] : []));
+    if (!question || !lines.length || !right.length) continue;
+    out.push({ question, answers: lines.map((line) => line.replace(/^\*\s*/, '')), right });
+  }
+  return out.slice(0, TEST_QUESTIONS);
+}
+
+/** The mark a Test asks for, 0 to 100; all of it when not said. */
+export const testPass = (content: Record<string, unknown>): number => (typeof content.pass === 'number' && content.pass > 0 ? Math.min(100, content.pass) : 100);
+
+/**
+ * A Test marked: what the visitor chose for each question (`q0`: the answers'
+ * numbers), right only when they chose exactly the right ones. The score is
+ * the share right, 0 to 100.
+ */
+export function markTest(questions: TestQuestion[], pass: number, chosen: (name: string) => string[]): { score: number; pass: number; passed: boolean; right: boolean[] } {
+  const right = questions.map((q, i) => {
+    const picked = [...new Set(chosen(`q${i}`).map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n < q.answers.length))].sort((a, b) => a - b);
+    return picked.length === q.right.length && picked.every((n, j) => n === q.right[j]);
+  });
+  const score = questions.length ? Math.round((right.filter(Boolean).length / questions.length) * 100) : 0;
+  return { score, pass, passed: questions.length > 0 && score >= pass, right };
+}
+
+/**
+ * Blocks as visitors may read them in the site's data (ADR 0057): a Test's
+ * answers without the marks that say which are right, which are only the
+ * site's to know (ADR 0089 step 6).
+ */
+export function withoutRightAnswers(blocks: Block[]): Block[] {
+  return blocks.map((block) => {
+    const children = block.children ? { children: withoutRightAnswers(block.children) } : {};
+    if (block.type !== 'extension' || !Array.isArray(block.content.questions)) return { ...block, ...children };
+    const questions = (block.content.questions as Record<string, unknown>[]).map((q) => ({ ...q, answers: str(q.answers, 1000).replace(/^(\s*)\*\s*/gm, '$1') }));
+    return { ...block, content: { ...block.content, questions }, ...children };
+  });
+}

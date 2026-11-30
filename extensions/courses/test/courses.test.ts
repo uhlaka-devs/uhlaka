@@ -7,7 +7,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { testHost } from '../../../sdk/index.ts';
-import { actions, courseOf, lessonsOf, wordsFor } from '../index.ts';
+import { actions, certificateOf, courseOf, lessonsOf, wordsFor } from '../index.ts';
 import { ANA, entries, ORDER } from './answers.ts';
 
 const fresh = (more: Parameters<typeof testHost>[0] = {}) => testHost({ entries: entries(), members: [{ ...ANA, levels: [] }], unique: { enrolments: ['key'], progress: ['key'] }, ...more });
@@ -71,6 +71,7 @@ describe('"Start this course" and "Mark as done"', () => {
     expect(await actions.done({ visitor: { id: 'v1' }, page: '/lessons/glaze/' }, host)).toBeNull();
     expect(rows.enrolments![0]!.finished).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
     expect(mail.map((m) => m.message)).toEqual(['enrolled', 'finished']);
+    expect(mail[1]!.values).toEqual({ link: certificateOf('pottery') });
     await actions.done({ visitor: { id: 'v1' }, page: '/lessons/glaze/' }, host);
     expect(mail).toHaveLength(2);
   });
@@ -129,6 +130,56 @@ describe('what the learner sees', () => {
     });
     expect((await actions.progress({ visitor: 'v1', type: 'lessons', entry: 'wheel', language: 'en' }, host)).rows[0]!.state).toBe('Lesson 2 of 3');
     expect(await actions.progress({ visitor: '', type: 'lessons', entry: 'wheel' }, host)).toEqual({ rows: [] });
+  });
+});
+
+describe('a test, a certificate and what is kept', () => {
+  test('a test passed marks the lesson done; one failed says the mark; a lesson with a test is not done by the button', async () => {
+    const { host, rows } = fresh({ entries: { ...entries(), lesson: entries().lesson.map((l) => (l.slug === 'wheel' ? { ...l, fields: { ...l.fields, test: true } } : l)) } });
+    await actions.enrol({ visitor: { id: 'v1' }, page: '/courses/pottery/' }, host);
+    const refused = (await actions.done({ visitor: { id: 'v1' }, page: '/lessons/wheel/' }, host)) as { page: { title: string } };
+    expect(refused.page.title).toBe('Pass the test first');
+    const failed = (await actions.tested({ visitor: { id: 'v1' }, page: '/lessons/wheel/', test: { score: 50, pass: 80, passed: false } }, host)) as { page: { title: string; blocks: { content: { body?: { children: { text: string }[] }[]; items?: { action: { href: string } }[] } }[] } };
+    expect(failed.page.title).toBe('Not yet');
+    expect(failed.page.blocks[0]!.content.body![0]!.children[0]!.text).toBe('You got 50% of the answers right; 80% is needed.');
+    expect(failed.page.blocks[1]!.content.items![0]!.action.href).toBe('/lessons/wheel/');
+    expect(rows.progress ?? []).toEqual([]);
+    const passed = (await actions.tested({ visitor: { id: 'v1' }, page: '/lessons/wheel/', query: { l: 'ro' }, test: { score: 100, pass: 80, passed: true } }, host)) as typeof failed;
+    expect(passed.page.title).toBe('Ai trecut');
+    expect(passed.page.blocks[1]!.content.items![0]!.action.href).toBe('/lessons/glaze/');
+    expect(rows.progress).toMatchObject([{ lesson: 'wheel' }]);
+    // Failed after passing: still passed.
+    await actions.tested({ visitor: { id: 'v1' }, page: '/lessons/wheel/', test: { score: 0, pass: 80, passed: false } }, host);
+    expect(rows.results).toMatchObject([{ lesson: 'wheel', score: 0, passed: true }]);
+    expect(await actions.done({ visitor: { id: 'v1' }, page: '/lessons/wheel/' }, host)).toEqual({ status: 303, headers: { location: '/lessons/glaze/' } });
+    expect(((await actions.tested({ visitor: null, page: '/lessons/wheel/', test: { score: 0, pass: 80, passed: false } }, host)) as { page: { title: string } }).page.title).toBe('Sign in first');
+  });
+
+  test('the certificate is for a learner who finished, in their words or the owner\'s', async () => {
+    const { host, rows } = fresh();
+    expect(((await actions.certificate({ visitor: null, query: { course: 'pottery' } }, host)) as { page: { title: string } }).page.title).toBe('Sign in first');
+    await actions.enrol({ visitor: { id: 'v1' }, page: '/courses/pottery/' }, host);
+    expect(((await actions.certificate({ visitor: { id: 'v1' }, query: { course: 'pottery' } }, host)) as { page: { title: string } }).page.title).toBe('Not finished yet');
+    for (const lesson of ['clay', 'wheel', 'glaze']) await actions.done({ visitor: { id: 'v1' }, page: `/lessons/${lesson}/` }, host);
+    expect((await actions.mine({ visitor: 'v1' }, host)).rows[0]!.href).toBe(certificateOf('pottery'));
+    type Shown = { page: { title: string; blocks: { content: { body: { children: { text: string }[] }[] } }[] } };
+    const shown = (await actions.certificate({ visitor: { id: 'v1' }, query: { course: 'pottery' } }, host)) as Shown;
+    expect(shown.page.title).toBe('Certificate: Pottery');
+    expect(shown.page.blocks[0]!.content.body[1]!.children[0]!.text).toMatch(/^This is to certify that Ana finished the course “Pottery” on A site, on \d{4}-\d{2}-\d{2}\.$/);
+    rows.settings = [{ id: 's', certificate: '{name}: {course}.' }];
+    expect(((await actions.certificate({ visitor: { id: 'v1' }, query: { course: 'pottery' } }, host)) as Shown).page.blocks[0]!.content.body[1]!.children[0]!.text).toBe('Ana: Pottery.');
+  });
+
+  test('a visitor\'s data holds their courses, lessons and tests, without the keys', async () => {
+    const { host } = fresh();
+    expect(await actions.data({ visitor: '' }, host)).toEqual({});
+    await actions.enrol({ visitor: { id: 'v1' }, page: '/courses/pottery/' }, host);
+    await actions.done({ visitor: { id: 'v1' }, page: '/lessons/clay/' }, host);
+    const data = (await actions.data({ visitor: 'v1' }, host)) as { enrolments: Record<string, unknown>[]; lessonsDone: Record<string, unknown>[]; tests: unknown[] };
+    expect(data.enrolments).toMatchObject([{ course: 'pottery', via: 'free' }]);
+    expect(data.enrolments[0]).not.toHaveProperty('visitor');
+    expect(data.lessonsDone).toMatchObject([{ course: 'pottery', lesson: 'clay' }]);
+    expect(data.tests).toEqual([]);
   });
 });
 

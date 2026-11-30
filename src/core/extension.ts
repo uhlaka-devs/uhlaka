@@ -12,6 +12,7 @@
  */
 import { allViews, checkViews, type ViewDocument, type ViewPlace } from '../view/index.ts';
 import { fromOldName } from './name.ts';
+import { ENTRY_PARTS } from './blocks.ts';
 import { type ContentType, type TraitPart, TRAIT_PART_PLACES, TRAIT_PART_SHOWS, type TypeField, type TypeFieldKind } from './types.ts';
 import { isObject, slugify, str } from './util.ts';
 
@@ -158,10 +159,15 @@ export type InvoiceQuestion = (typeof INVOICE_QUESTIONS)[number];
  * extension's (`access.check`, "Those enrolled in this course", d7),
  * answered `{ allowed: true }`. The action reads a visitor, so it declares
  * that it uses `members`, and the answer names its choice in `title`.
+ * And what it keeps of a visitor, for "download my data" (`account.data`,
+ * ADR 0064 d6, ADR 0089 step 6): any JSON, which needs no title.
  */
-export const ACCOUNT_QUESTIONS = ['account.section', 'access.check'] as const;
+export const ACCOUNT_QUESTIONS = ['account.section', 'access.check', 'account.data'] as const;
 export type AccountQuestion = (typeof ACCOUNT_QUESTIONS)[number];
 const isAccountQuestion = (question: string): question is AccountQuestion => (ACCOUNT_QUESTIONS as readonly string[]).includes(question);
+/** How long a visitor's data waits for an extension's part of it, and how large that part may be. */
+export const ACCOUNT_DATA_SECONDS = 5;
+export const ACCOUNT_DATA_BYTES = 256 * 1024;
 /** How long My account waits for a section before it is drawn without it. */
 export const ACCOUNT_SECONDS = 2;
 /** How long a page waits for an extension to say whether a visitor may see it, and how long its answer is kept (ADR 0089 d7). */
@@ -301,6 +307,13 @@ export interface PublicBlock {
    * as a section of My account and only in the answer to that visitor.
    */
   visitor?: string;
+  /**
+   * `questions`: a Test (ADR 0089 step 6). The author writes its questions
+   * and the mark to pass in the block; the site draws them as choices, never
+   * saying which are right, marks what is sent, and tells the route the
+   * result (`test`).
+   */
+  asks?: 'questions';
 }
 
 /**
@@ -435,6 +448,14 @@ export interface ExtensionType {
    * ADR 0089 d7, step 6). The owner may change it, as any type's.
    */
   guarded: boolean;
+  /**
+   * The type's own page when the extension makes it (its ready-made
+   * template, ADR 0090 d5, ADR 0089 step 6), in order: parts of the entry
+   * (`header`, `body`, `trait:<one of its parts>`…) and its own blocks
+   * (`block:<name>`, "Mark as done"). Empty: the default page. The owner
+   * changes it in Design → Templates, as any type's page.
+   */
+  page: string[];
 }
 
 /** A field a trait adds to its type's entries: a type's field, kept on the type with the trait's mark. */
@@ -477,7 +498,7 @@ function extensionTypes(m: Record<string, unknown>, problems: string[], actions:
       problems.push(`types.${trait}: a type needs the name it proposes`);
       continue;
     }
-    out.push({ trait, name, singular: text(raw.singular, 60) || name, dated: raw.dated === true, categories: raw.categories === true, ...traitParts(raw, `types.${trait}`, problems, actions), guarded: raw.guarded === true });
+    out.push({ trait, name, singular: text(raw.singular, 60) || name, dated: raw.dated === true, categories: raw.categories === true, ...traitParts(raw, `types.${trait}`, problems, actions), guarded: raw.guarded === true, page: list(raw.page).slice(0, 12).map((p) => text(p, 60)) });
   }
   if (out.length > MAX_EXTENSION_TYPES) problems.push(`types: at most ${MAX_EXTENSION_TYPES}`);
   // A link leads to another of its types, by its trait.
@@ -863,7 +884,7 @@ function publicBlocks(m: Record<string, unknown>, routes: ExtensionRoute[], prob
     const route = routes.find((r) => r.path === path);
     if (!route) problems.push(`the block "${name}" is sent to "${path}", which is not one of its routes`);
     else if (!route.methods.includes('POST')) problems.push(`the block "${name}" is sent to "${path}", which does not take POST`);
-    if (route?.methods.includes('POST') && group) blocks.push({ name, label: text(b.label, 60) || name, group, fields, submit: text(b.submit, 60) || 'Send', sent: text(b.sent, 400), route: path });
+    if (route?.methods.includes('POST') && group) blocks.push({ name, label: text(b.label, 60) || name, group, fields, submit: text(b.submit, 60) || 'Send', sent: text(b.sent, 400), route: path, ...(format >= 5 && b.asks === 'questions' ? { asks: 'questions' as const } : {}) });
   }
   return blocks;
 }
@@ -900,9 +921,9 @@ function thirdParts(m: Record<string, unknown>, actions: ExtensionAction[], prob
     else if (answers.some((x) => x.question === question)) problems.push(`it answers ${question} twice`);
     else if ((INVOICE_QUESTIONS as readonly string[]).includes(question) && !action.uses.includes('orders')) problems.push(`answering ${question} runs "${action.name}", which reads the order: it declares that it uses "orders"`);
     else if (isAccountQuestion(question) && !action.uses.includes('members')) problems.push(`answering ${question} runs "${action.name}", which reads a visitor: it declares that it uses "members"`);
-    else if (isAccountQuestion(question) && !text(q.title, 60))
+    else if (isAccountQuestion(question) && question !== 'account.data' && !text(q.title, 60))
       problems.push(question === 'account.section' ? 'answering account.section, it names the section in "title" ("My courses")' : 'answering access.check, it names the choice of "Who sees it" in "title" ("Those enrolled in this course")');
-    else answers.push({ question, action: action.name, methods, ...(isAccountQuestion(question) ? { title: text(q.title, 60) } : {}) });
+    else answers.push({ question, action: action.name, methods, ...(isAccountQuestion(question) && question !== 'account.data' ? { title: text(q.title, 60) } : {}) });
   }
   const mails: ExtensionMail[] = [];
   for (const raw of list(m.mails).slice(0, 12)) {
@@ -973,6 +994,16 @@ export function parseExtension(given: unknown): { pkg: ExtensionPackage | null; 
   const server = format >= 2 ? serverParts(m, actions, problems, format) : { routes: [], jobs: [], later: [], events: [] };
   const third = format >= 3 ? { ...thirdParts(m, actions, problems, format), blocks: publicBlocks(m, server.routes, problems, format, actions) } : { answers: [], uses: [], blocks: [], mails: [] };
   const types = format >= 5 ? extensionTypes(m, problems, actions) : [];
+  // A type's page names parts of the entry it has, and blocks the extension brings.
+  for (const type of types)
+    for (const item of type.page) {
+      const ok = item.startsWith('block:')
+        ? third.blocks.some((b) => `block:${b.name}` === item)
+        : item.startsWith('trait:')
+          ? type.parts.some((p) => `trait:${p.id}` === item)
+          : (ENTRY_PARTS as readonly string[]).includes(item);
+      if (!ok) problems.push(`types.${type.trait}.page: each is a part of the entry (${ENTRY_PARTS.join(', ')}), one of its parts (trait:<id>) or one of its blocks (block:<name>) ("${item}")`);
+    }
   const code = typeof raw.code === 'string' ? raw.code : '';
   if (actions.length > 0 && !code.trim()) problems.push('it has actions and no code');
   if (code.length > EXTENSION_MAX_BYTES) problems.push('its code is larger than 5 MB');

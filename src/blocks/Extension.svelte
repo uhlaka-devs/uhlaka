@@ -8,7 +8,7 @@
  *
  * The extension's words are said in the page's language when it gives them.
  */
-import { type Block, entryPath, visitorMark } from '../core/index.ts';
+import { type Block, entryPath, testQuestions, visitorMark } from '../core/index.ts';
 import { getEntry, getSite, isEditing, marker } from './editing.ts';
 import { wordsFor } from './words.ts';
 
@@ -26,6 +26,8 @@ const say = (word: string): string => def?.messages[language]?.[word] || def?.me
 const other = $derived(!!where?.site.languages.includes(language));
 const action = $derived(def ? `/_/x/${def.extension}/${def.block.route}${other ? `?l=${encodeURIComponent(language)}` : ''}` : '');
 const id = (name: string): string => `f-${block.id}-${name}`;
+/** A Test's questions (ADR 0089 step 6): what each asks and its answers, never which are right. */
+const questions = $derived(def?.block.asks === 'questions' ? testQuestions(block.content) : []);
 // The page it is sent back to: on an entry, the entry's own address, not its list's, which the menu marks (ADR 0089 step 6).
 const entry = getEntry();
 const back = entry ? entryPath(entry.type, entry.post.slug) : (where?.path ?? '/');
@@ -72,6 +74,15 @@ const back = entry ? entryPath(entry.type, entry.post.slug) : (where?.path ?? '/
         </p>
       {/if}
     {/each}
+    {#each questions as q, i (i)}
+      <fieldset class="form-field test-question" data-test-question={i}>
+        <legend>{q.question}</legend>
+        {#each q.answers as answer, j (j)}
+          <label class="form-choice"><input type={q.right.length > 1 ? 'checkbox' : 'radio'} name={`q${i}`} value={j} required={q.right.length === 1} disabled={editing} /> {answer}</label>
+        {/each}
+      </fieldset>
+    {/each}
+    {#if editing && def.block.asks === 'questions' && !questions.length}<p class="form-note shown" data-test-empty>{words.testEmpty}</p>{/if}
     <p><button class="button" type={editing ? 'button' : 'submit'}>{say(def.block.submit)}</button></p>
   </form>
 {:else if editing}

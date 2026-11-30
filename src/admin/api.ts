@@ -3,7 +3,7 @@
  * the key from the address the command printed; on a served admin, the
  * session cookie and a header only the admin's own page sends (ADR 0022).
  */
-import type { Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, ExtensionCollection, ExtensionType, Page, Post, ShopSettings, Site, Theme, OrderState, Coupon } from '../core/index.ts';
+import type { AccountSection, Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, ExtensionCollection, ExtensionType, Page, Post, ShopSettings, Site, Theme, OrderState, Coupon } from '../core/index.ts';
 import type { Order } from '../parts/shop/pages.ts';
 import type { ViewDocument } from '../view/index.ts';
 import type { ExtensionOffer } from '../site/extensions.ts';
@@ -287,7 +287,7 @@ export interface ExtensionInfo {
   actions: Pick<ExtensionAction, 'name' | 'label' | 'on' | 'ask' | 'each'>[];
   messages: Record<string, Record<string, string>>;
   /** The blocks it adds to the site's pages (ADR 0062 d6). */
-  blocks?: { name: string; label: string; group: BlockGroupId }[];
+  blocks?: { name: string; label: string; group: BlockGroupId; asks?: 'questions' }[];
   sha256?: string;
   asks?: ExtensionOffer['asks'];
   views?: ViewDocument[];
@@ -479,6 +479,8 @@ export const api = {
   setVisitors: (settings: Partial<VisitorSettings>) => call<VisitorsShown>('PUT', '/api/visitors', settings),
   inviteVisitor: (email: string, name: string, language: string) => call<VisitorsShown>('POST', '/api/visitors', { email, name, language }),
   removeVisitor: (id: string) => call<VisitorsShown>('DELETE', `/api/visitors?id=${encodeURIComponent(id)}`),
+  /** What a visitor has, as My account shows them (ADR 0089 d2): the shop's orders, an extension's sections. */
+  visitorSections: (id: string, language: string) => call<{ sections: AccountSection[] }>('GET', `/api/visitors/sections?id=${encodeURIComponent(id)}&l=${encodeURIComponent(language)}`),
   visitorData: (id: string) => call<{ visitor: Omit<VisitorInfo, 'invited'> }>('GET', `/api/visitors/data?id=${encodeURIComponent(id)}`),
   retryMail: (id: string) => call<VisitorsShown>('POST', `/api/visitors/retry?id=${encodeURIComponent(id)}`, {}),
   setVisitorLevels: (id: string, levels: string[]) => call<VisitorsShown>('PUT', `/api/visitors/levels?id=${encodeURIComponent(id)}`, { levels }),
