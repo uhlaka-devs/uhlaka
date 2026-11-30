@@ -75,7 +75,7 @@ describe('a content type as a document', () => {
     ]);
   });
 
-  test('a new site has no type at all: only pages, until the owner makes one (ADR 0091)', async () => {
+  test('a new site has no type at all: only pages, until the owner makes one (ADR 0093)', async () => {
     expect(normalizeSite({}).types).toEqual([]);
     expect(normalizeSite({ name: 'New' }).types).toEqual([]);
     const store = await Store.open(':memory:');

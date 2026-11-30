@@ -8,7 +8,7 @@ export const DEMO_SITE = {
   action: { label: 'Ask for a quote', href: '/contact/' },
   footer: '© Atelier Nord',
   footerLinks: [{ label: 'About', href: '/about/' }],
-  // No content type: only pages. The owner makes the types the site needs, named as they want (ADR 0091).
+  // No content type: only pages. The owner makes the types the site needs, named as they want (ADR 0093).
   types: [],
 };
 

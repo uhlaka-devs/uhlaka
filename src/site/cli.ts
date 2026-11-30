@@ -87,7 +87,7 @@ UHLAKA_SITE and UHLAKA_PUBLIC stand for the site and the public address when the
 Backups are kept in UHLAKA_BACKUPS, or in "backups" beside the site's file.`;
 
 /**
- * Fills a new site with the sample pages, and no content type (ADR 0091). False when it already holds one: then nothing is written.
+ * Fills a new site with the sample pages, and no content type (ADR 0093). False when it already holds one: then nothing is written.
  * Its kind (ADR 0087 d5): static when made on one's own computer, dynamic when served; a script may say which.
  */
 async function fill(store: Store, mode: 'served' | 'files' = 'served'): Promise<boolean> {

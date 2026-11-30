@@ -183,7 +183,7 @@ export interface TypeTranslation {
   words: Record<string, string>;
 }
 
-/** The type a site made before ADR 0025 kept its posts in, and the one a WordPress import puts its posts in. A new site has no type at all (ADR 0091). */
+/** The type a site made before ADR 0025 kept its posts in, and the one a WordPress import puts its posts in. A new site has no type at all (ADR 0093). */
 export const POSTS_TYPE = 'posts';
 /** Where that type lives. */
 export const BLOG_SLUG = 'blog';
@@ -193,7 +193,7 @@ export const RESERVED_SLUGS: readonly string[] = ['media', 'assets', 'admin', 'a
 export const MAX_TYPES = 12;
 export const MAX_TYPE_FIELDS = 12;
 
-/** The blog of an old site or of a WordPress import: dated, with categories and a feed. A type like any other, which the owner may rename or remove; never made for a new site (ADR 0091). */
+/** The blog of an old site or of a WordPress import: dated, with categories and a feed. A type like any other, which the owner may rename or remove; never made for a new site (ADR 0093). */
 export const postsType = (name = 'Blog'): ContentType => ({
   id: POSTS_TYPE,
   name,

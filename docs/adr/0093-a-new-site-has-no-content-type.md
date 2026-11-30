@@ -1,4 +1,4 @@
-# ADR 0091 — A new site has no content type: only pages, until the owner makes one
+# ADR 0093 — A new site has no content type: only pages, until the owner makes one
 
 - **Status:** Accepted (David, 2026-11-29: "da, asa mi se pare cel mai corect. … mentionam clar ca implicit nu exista nici un tip de continut si ca fiecare isi creeaz ce tip de continut vrea cu orice nume doreste. uite la wordpress asta mi se pare cel mai neintuitiv lucru. cand zici articol te gandesti la un articol chiar daca acel articol nu se refera la un articol.")
 - **Date:** 2026-11-29

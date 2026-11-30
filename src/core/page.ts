@@ -274,7 +274,7 @@ function siteLanguages(raw: Record<string, unknown>): Pick<Site, 'languages' | '
 
 /**
  * The site's types. A new site has none: the owner makes the ones the site
- * needs, each named as they want (ADR 0091). Before ADR 0025 the blog was
+ * needs, each named as they want (ADR 0093). Before ADR 0025 the blog was
  * built in, named by `blogTitle` and not listed: such a site gets it listed,
  * as a type of its own, and nothing about its addresses changes. A site saved
  * without `blogTitle` lists every type it has, so a blog the owner removed

@@ -26,7 +26,7 @@ title, whatever its type.
 
 ### d3. A new site starts with an example
 
-> Replaced by ADR 0091: a new site has no content type at all; the owner makes each one and names it.
+> Replaced by ADR 0093: a new site has no content type at all; the owner makes each one and names it.
 
 `thecms init` makes a site with a type "Blog" and a few posts, to show how a
 type works. Nothing depends on it.

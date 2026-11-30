@@ -91,4 +91,4 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0087 — The kind of site is chosen where Uhlaka is downloaded](0087-the-kind-of-site-chosen-at-download.md)
 - [ADR 0088 — Templates: how each content type looks, in Design](0088-templates.md)
 - [ADR 0089 — A large feature looks like it was always there: the rule for every large extension, with courses as the example](0089-a-large-feature-looks-native.md)
-- [ADR 0091 — A new site has no content type: only pages, until the owner makes one](0091-a-new-site-has-no-content-type.md)
+- [ADR 0093 — A new site has no content type: only pages, until the owner makes one](0093-a-new-site-has-no-content-type.md)

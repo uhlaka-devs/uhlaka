@@ -1,6 +1,6 @@
 /**
  * The blog the end-to-end tests drive: a new site has no content type
- * (ADR 0091), so a test that needs one gives the site this blog and its two
+ * (ADR 0093), so a test that needs one gives the site this blog and its two
  * posts, as `uhlaka init` did before. Run: `bun e2e/fixtures/blog.ts site.db`.
  */
 import { paragraphs, postsType } from '../../src/core/index.ts';

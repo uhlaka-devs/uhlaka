@@ -15,7 +15,7 @@ import plain from '../themes/plain.json';
 const withoutData = (html: string): string => html.replace(/<script type="application\/ld\+json">[^<]*<\/script>/g, '').replace('<script src="/assets/scheme.js"></script>', '');
 
 const theme = parseTheme(plain).theme as Theme;
-// A new site has no type (ADR 0091): these tests give it a blog of their own.
+// A new site has no type (ADR 0093): these tests give it a blog of their own.
 const BLOG_SITE = { ...DEMO_SITE, types: [postsType()] };
 const SAMPLE_POST = { slug: 'a-table-for-twelve', title: 'A table for twelve', date: '2026-10-02', categories: ['Projects'], blocks: [] };
 const site = normalizeSite({ ...BLOG_SITE, url: 'https://example.com' });

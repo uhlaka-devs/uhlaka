@@ -14,7 +14,7 @@ const { join } = require('node:path');
 
 const root = join(__dirname, '..');
 const cli = (...args) => execFileSync('bun', ['src/site/cli.ts', ...args], { cwd: root, encoding: 'utf8' });
-// A new site has no content type (ADR 0091); the table lists entries too, so the site gets a blog.
+// A new site has no content type (ADR 0093); the table lists entries too, so the site gets a blog.
 const withBlog = (db) => execFileSync('bun', ['e2e/fixtures/blog.ts', db], { cwd: root, encoding: 'utf8' });
 const assert = (condition, message) => {
   if (!condition) throw new Error(`FAILED: ${message}`);

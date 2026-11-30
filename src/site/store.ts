@@ -647,7 +647,7 @@ export class Store {
   /** Nothing was ever saved here: no settings, no page, no entry. A new site starts from this. */
   /**
    * A site made before ADR 0025 had its blog built in and did not list it. A
-   * new site has no type (ADR 0091), so such a site, saved without a list of
+   * new site has no type (ADR 0093), so such a site, saved without a list of
    * types but holding posts, gets its blog listed once, and nothing about its
    * addresses changes.
    */

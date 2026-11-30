@@ -82,7 +82,7 @@ async function remove(): Promise<void> {
   </header>
   {#if !draft}
     <p class="hint intro">{t.ctypes.intro}</p>
-    <!-- A new site has none (ADR 0091): the owner makes each one and names it. -->
+    <!-- A new site has none (ADR 0093): the owner makes each one and names it. -->
     {#if !contentTypes(site).length}<p class="hint" data-types-none>{t.ctypes.none}</p>{:else}
     <table>
       <thead>

@@ -40,7 +40,7 @@ describe('the command line', () => {
     const db = join(dir, 'site.db');
     await run('init', db);
     expect(said.join('\n')).toMatch(/^Created .*site\.db with \d+ pages\.$/);
-    // Pages only: no content type, and so no blog, until the owner makes one (ADR 0091).
+    // Pages only: no content type, and so no blog, until the owner makes one (ADR 0093).
     const made = await Store.open(db);
     try {
       expect((await made.site()).types).toEqual([]);
