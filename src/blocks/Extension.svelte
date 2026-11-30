@@ -8,7 +8,7 @@
  *
  * The extension's words are said in the page's language when it gives them.
  */
-import type { Block } from '../core/index.ts';
+import { type Block, visitorMark } from '../core/index.ts';
 import { getSite, isEditing, marker } from './editing.ts';
 import { wordsFor } from './words.ts';
 
@@ -30,7 +30,10 @@ const id = (name: string): string => `f-${block.id}-${name}`;
 
 {#if c.title || editing}<h2 data-edit={mark('title')}>{c.title}</h2>{/if}
 {#if c.intro || editing}<p class="lead" data-edit={mark('intro')} data-multiline={mark('1')}>{c.intro}</p>{/if}
-{#if def}
+{#if def?.block.visitor}
+  <!-- For the visitor signed in (ADR 0089 d5): filled by the runtime in the answer to them alone. -->
+  {#if editing}<p class="lead" data-visitor-block>{words.visitorPartHint}</p>{:else}<div class="visitor-part">{@html visitorMark(def.extension, `block:${def.block.name}`)}</div>{/if}
+{:else if def}
   <p class="form-note form-sent" id={id('sent')} role="status">{def.block.sent ? say(def.block.sent) : words.blockSent}</p>
   <p class="form-note form-failed" id={id('failed')} role="alert">{words.blockFailed}</p>
   <form class="form" method="post" action={editing ? undefined : action} accept-charset="utf-8" data-extension-block={c.block}>

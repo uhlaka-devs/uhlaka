@@ -10,7 +10,7 @@
  * what the extension declared.
  */
 import { join } from 'node:path';
-import { type AccountSection, ACCOUNT_SECONDS, cleanAccountRows, cleanColumnValues, COLUMN_SECONDS, type ContentType, traitOf, type TypeColumn, type ShippingMethod, ANSWER_SECONDS, extensionWord, cleanBlockPost, cleanFind, cleanRow, findRows, LATER_TRIES, uniqueFields, contentTypes, egressAllows, entryIn, entryPath, type ExtensionAction, type ExtensionEventName, pagePath, type Question, QUESTIONS, typeIn, type ExtensionManifest, extensionAsks, EXTENSION_MAX_BYTES, mediaKindOf, mediaNameOf, parseExtension, variantOf, typesToMake, type TypeNames } from '../core/index.ts';
+import { isObject, ACCESS_KEPT_SECONDS, ACCESS_SECONDS, type AccountSection, ACCOUNT_SECONDS, cleanAccountRows, cleanColumnValues, COLUMN_SECONDS, type ContentType, traitOf, type TypeColumn, type ShippingMethod, ANSWER_SECONDS, extensionWord, cleanBlockPost, cleanFind, cleanRow, findRows, LATER_TRIES, uniqueFields, contentTypes, egressAllows, entryIn, entryPath, type ExtensionAction, type ExtensionEventName, pagePath, type Question, QUESTIONS, typeIn, type ExtensionManifest, extensionAsks, EXTENSION_MAX_BYTES, mediaKindOf, mediaNameOf, parseExtension, variantOf, typesToMake, type TypeNames } from '../core/index.ts';
 import { type FromRunner, lines, type ToRunner } from './extension-runner.ts';
 import type { Invoicer, PaymentChoice, ShopProviders } from '../parts/shop/pages.ts';
 import type { InstalledExtension, SiteEvent, Store } from './store.ts';
@@ -811,6 +811,65 @@ export function extensionHost(store: Store, options: { spawn?: Spawn; isolation?
     return Promise.all(asked);
   }
 
+  /**
+   * What an extension gives the visitor signed in, for a part of an entry
+   * (`part:<id>`) or a block (`block:<name>`) that is for the visitor (ADR
+   * 0089 d5): asked by the visitor's id and the entry, waited for
+   * ACCOUNT_SECONDS. A part has its title; a block's is the owner's, above
+   * it. Null when it fails, is late, or the extension is not on.
+   */
+  async function visitorPart(name: string, what: string, visitor: string, entry: string, language: string): Promise<AccountSection | null> {
+    const extension = await store.extension(name);
+    if (!extension?.enabled) return null;
+    const { manifest } = extension;
+    const [kind, id] = what.split(':') as [string, string];
+    const part = kind === 'part' ? manifest.types.flatMap((t) => t.parts).find((p) => p.id === id && p.shows === 'visitor') : undefined;
+    const block = kind === 'block' ? manifest.blocks.find((b) => b.name === id && b.visitor) : undefined;
+    const action = part?.action ?? block?.visitor;
+    if (!action) return null;
+    const [type = '', slug = ''] = entry.split('/');
+    try {
+      const answer = await within(run(name, action, { question: 'visitor.part', [kind]: id, visitor, type, entry: slug, language }), ACCOUNT_SECONDS);
+      return { id: `${name}/${what}`, title: part ? extensionWord(manifest, language, part.label) : '', ...cleanAccountRows(answer) };
+    } catch (error) {
+      log(`${manifest.displayName} did not answer ${what}: ${error instanceof Error ? error.message : String(error)}`);
+      return null;
+    }
+  }
+
+  /** What an extension said of a visitor and an entry, kept a minute (ADR 0089 d7). */
+  const allowed = new Map<string, { yes: boolean; until: number }>();
+
+  /**
+   * Whether an extension lets a signed-in visitor see an entry whose "Who
+   * sees it" is its own (ADR 0089 d7): asked `access.check` by the visitor's
+   * id and the entry, waited for ACCESS_SECONDS, the answer kept for
+   * ACCESS_KEPT_SECONDS. One that fails or is late is a no. An extension
+   * turned off or removed no longer decides: the entry is then for those
+   * signed in, so nothing a visitor reads is lost with it (d1).
+   */
+  async function access(name: string, visitor: string, entry: string): Promise<boolean> {
+    const extension = await store.extension(name);
+    const answering = extension?.enabled ? extension.manifest.answers.find((a) => a.question === 'access.check') : undefined;
+    if (!extension || !answering) return true;
+    const key = `${name}\n${visitor}\n${entry}`;
+    const kept = allowed.get(key);
+    if (kept && kept.until > Date.now()) return kept.yes;
+    const [type = '', slug = ''] = entry.split('/');
+    // Which of its traits the entry's type carries: `lesson`, from `courses/lesson`.
+    const mark = (await store.site()).types.find((t) => t.id === type)?.trait ?? '';
+    const trait = mark.startsWith(`${name}/`) ? mark.slice(name.length + 1) : '';
+    const yes = await within(run(name, answering.action, { question: 'access.check', visitor, type, entry: slug, trait }), ACCESS_SECONDS)
+      .then((answer) => answer === true || (isObject(answer) && answer.allowed === true))
+      .catch((error: unknown) => {
+        log(`${extension.manifest.displayName} did not answer access.check: ${error instanceof Error ? error.message : String(error)}`);
+        return false;
+      });
+    if (allowed.size > 10000) allowed.clear();
+    allowed.set(key, { yes, until: Date.now() + ACCESS_KEPT_SECONDS * 1000 });
+    return yes;
+  }
+
   /** Runs an action, and gives up waiting after `seconds`. */
   const within = <T>(work: Promise<T>, seconds: number): Promise<T> => {
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -943,6 +1002,8 @@ export function extensionHost(store: Store, options: { spawn?: Spawn; isolation?
     ask,
     accountSections,
     typeColumns,
+    access,
+    visitorPart,
     checkout,
     invoicing,
     /** What visitor accounts lend extensions (ADR 0064 d7), from the runtime that serves them. */

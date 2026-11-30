@@ -127,7 +127,7 @@ export interface TraitPartShown {
  * (the course's "Lessons"); with none, the order its type lists them in.
  * Null when there is nothing to draw.
  */
-export function traitPartShown(part: { shows: 'links' | 'siblings'; field: string }, type: ContentType, post: Post, lists: Record<string, ListedEntries>): TraitPartShown | null {
+export function traitPartShown(part: { shows: string; field: string }, type: ContentType, post: Post, lists: Record<string, ListedEntries>): TraitPartShown | null {
   const field = type.fields.find((f) => f.key === part.field && f.kind === 'entries');
   const target = lists[field?.to ?? ''];
   if (!field || !target) return null;

@@ -219,6 +219,8 @@ export const en = {
   membersSignIn: 'Sign in to see it.',
   membersSigned: 'This page is for those with an account on this site. Sign in to see it.',
   membersLevel: 'Your account does not hold the level this page is for.',
+  membersAccess: 'Your account does not have access to this page yet.',
+  visitorPartHint: 'Shown here to a visitor signed in, with what is theirs.',
   membersClosed: 'This page cannot be opened now.',
   membersStatic: 'This page is for members and cannot be opened here.',
   mailConfirmSubject: 'Confirm your address for {site}',

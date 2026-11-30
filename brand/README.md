@@ -9,11 +9,11 @@ post of the H, as the frame holds the structure.
 | `uhlaka.svg` | The logo: the mark on its black tile. The main one. |
 | `uhlaka-mark.svg` | The mark alone, for a dark background. |
 | `uhlaka-icon-16.svg` | A separate drawing for 16 px (a browser tab): only the U and the H, in strokes of 2 px, because the parallel lines run together that small. |
-| `uhlaka-atelier.svg`, `uhlaka-atelier-mark.svg`, `uhlaka-atelier-icon-16.svg` | The same three in the Atelier colours, for uhlaka.org and next to the Atelier theme. |
+| `uhlaka-blueprint.svg`, `uhlaka-blueprint-mark.svg`, `uhlaka-blueprint-icon-16.svg` | The same three in the Blueprint colours, for uhlaka.org and next to the Blueprint theme. |
 
 ## Colours
 
-| | Original | Atelier |
+| | Original | Blueprint |
 |---|---|---|
 | Tile | `#0c0c0a` | `#2337a8` |
 | U | `#f9fefe` | `#ffffff` |
@@ -27,7 +27,7 @@ square ends. Next to the name, the name is set in Bricolage Grotesque 800
 
 - Below 32 px, use the `-icon-16` drawing, not a scaled-down logo.
 - On a dark background the black tile almost disappears: use the mark alone,
-  or the Atelier version.
+  or the Blueprint version.
 - Do not redraw, recolour or stretch it. The files are the reference.
 
 ## A reserved mark

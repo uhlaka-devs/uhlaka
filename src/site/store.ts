@@ -1209,6 +1209,13 @@ export class Store {
       await this.type(key);
       part = 'types';
     }
+    // Those an extension lets in (ADR 0089 d7): only on what has one of its traits, while it answers.
+    if (clean?.who === 'extension') {
+      const typeId = kind === 'type' ? key : (key.split('/')[0] ?? '');
+      const trait = (await this.site()).types.find((t) => t.id === typeId)?.trait ?? '';
+      const installed = await this.extension(clean.extension);
+      if (kind === 'page' || !trait.startsWith(`${clean.extension}/`) || !installed?.manifest.answers.some((a) => a.question === 'access.check')) throw new Error(`"${clean.extension}" decides who sees only entries of the types it brought`);
+    }
     if (clean) all[part][at] = clean;
     else delete all[part][at];
     await this.setMeta(AUDIENCES, all);

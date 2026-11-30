@@ -176,6 +176,15 @@ function checkStyleTokens(theme: Theme, style: BlockStyle, path: string, issues:
 }
 
 /**
+ * The ready-made styles that were renamed, by their old name. A theme made
+ * before the rename, kept by a site, in a backup or in a downloaded file, is
+ * read under the new name, so the gallery still knows it as that style
+ * (ADR 0068 d4: Atelier is Blueprint since 2026-11-30).
+ */
+const RENAMED_STYLES: ReadonlyMap<string, string> = new Map([['Atelier', 'Blueprint']]);
+const styleNow = (name: string): string => RENAMED_STYLES.get(name) ?? name;
+
+/**
  * Untrusted input as a theme. Unlike a block's style, a theme is all or
  * nothing: any issue means the document is refused (`theme` is null), because
  * a half-applied theme is a site that looks broken with no visible reason.
@@ -185,7 +194,7 @@ export function parseTheme(input: unknown): { theme: Theme | null; issues: Issue
   if (!isObject(input)) return { theme: null, issues: [{ path: '', message: 'a theme is an object' }] };
   if (fromOldName(input.spec) !== THEME_SPEC) issues.push({ path: 'spec', message: `expected "${THEME_SPEC}"` });
 
-  const name = str(input.name, 80).trim();
+  const name = styleNow(str(input.name, 80).trim());
   if (!name) issues.push({ path: 'name', message: 'a theme has a name' });
 
   const tokens = Object.fromEntries(TOKEN_GROUPS.map((g) => [g, {}])) as Tokens;

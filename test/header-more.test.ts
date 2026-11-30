@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { normalizePage, normalizeSite, parseTheme, type Theme, themeCss, withAreas } from '../src/core/index.ts';
 import { renderParts } from '../src/site/document.ts';
-import atelier from '../themes/atelier.json';
+import blueprint from '../themes/blueprint.json';
 import plain from '../themes/plain.json';
 import studio from '../themes/studio.json';
 
@@ -47,7 +47,7 @@ describe('the style says how the header and the menu look', () => {
   });
 
   test('over the first block: the header lies over a hero in its text colour, and leaves room for itself', () => {
-    const theme = themeOf({ ...atelier, layout: { ...atelier.layout, header: { ...atelier.layout.header, over: true } } });
+    const theme = themeOf({ ...blueprint, layout: { ...blueprint.layout, header: { ...blueprint.layout.header, over: true } } });
     const css = themeCss(theme);
     expect(css).toContain('.site-header:has(+.layout>main:first-child>.b-hero:first-child){--over-color:var(--t-color-on-primary)}');
     // A variant with its own text colour gives the header that colour over it.
@@ -84,7 +84,7 @@ describe('the style says how the header and the menu look', () => {
   });
 
   test('the ready-made styles each give the new choices a value', () => {
-    expect(themeOf(atelier).layout.menu).toEqual({ current: 'pill', phone: 'side' });
+    expect(themeOf(blueprint).layout.menu).toEqual({ current: 'pill', phone: 'side' });
     expect(themeOf(studio).layout.header.shrink).toBe(true);
     expect(themeOf(studio).layout.menu).toEqual({ current: 'underline', phone: 'full' });
   });

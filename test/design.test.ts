@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { DESIGN_PARTS, readyMade, sameTheme, tryTheme } from '../src/admin/themeEdit.ts';
 import { parseTheme, type Theme } from '../src/core/index.ts';
-import atelier from '../themes/atelier.json';
+import blueprint from '../themes/blueprint.json';
 import plain from '../themes/plain.json';
 import studio from '../themes/studio.json';
 
@@ -10,7 +10,7 @@ const parsed = (raw: unknown): Theme => {
   if (!theme) throw new Error('not a theme');
   return theme;
 };
-const ready = [atelier, plain, studio].map(parsed);
+const ready = [blueprint, plain, studio].map(parsed);
 
 describe('Design (ADR 0082)', () => {
   test('has five parts beside the page: the style, the header, text and buttons (ADR 0085 d5), the footer, and the templates (ADR 0088)', () => {
@@ -23,6 +23,14 @@ describe('Design (ADR 0082)', () => {
     const shuffled = reversed(ready[1]) as Theme;
     expect(sameTheme(shuffled, ready[1] as Theme)).toBe(true);
     expect(readyMade(shuffled, ready)?.name).toBe('Plain');
+  });
+
+  test('a site, backup or file made when Blueprint was called Atelier is still Blueprint (ADR 0068 d4)', () => {
+    const before = parsed({ ...blueprint, name: 'Atelier' });
+    expect(before.name).toBe('Blueprint');
+    expect(readyMade(before, ready)?.name).toBe('Blueprint');
+    expect(parsed({ ...blueprint, name: 'My atelier' }).name).toBe('My atelier');
+    expect(parsed({ ...blueprint, name: 'constructor' }).name).toBe('constructor');
   });
 
   test('a style changed by hand, or renamed, is no longer the ready-made one: choosing another asks first', () => {

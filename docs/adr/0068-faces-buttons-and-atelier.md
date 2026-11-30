@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (Liviu chose direction "B Atelier" for uhlaka.org on 2026-11-24, out of three shown; David confirmed it the same day)
 - **Date:** 2026-11-24
+- **Amended:** 2026-11-30, the theme is renamed **Blueprint** (David's decision, with Elena). See the note under d4.
 - **Builds on:** ADR 0001 d3 (no third-party request; fonts are self-hosted), ADR 0001 d8 (a theme is data), ADR 0002 d3 (typefaces), ADR 0004 (the theme builder), ADR 0006 (header and footer)
 
 uhlaka.org wore the default theme, Plain, and it looked like any generated
@@ -67,6 +68,15 @@ the primary colour (variants `centered` and `light`), and an image has the
 variant `on-primary`, to sit on the hero's colour under it. It is a theme like
 the others: chosen in the editor, changed in the builder, saved as a file.
 uhlaka.org wears it.
+
+**Renamed Blueprint (2026-11-30).** David chose the name Blueprint for this
+theme, with Elena: it says the deep blue and the drawn, structured look better
+than Atelier. The file is `themes/blueprint.json` and the logo's coloured
+versions are `brand/uhlaka-blueprint*.svg`. Nothing else about the theme
+changes. A theme still named Atelier (a site's draft or published theme, a
+backup, a downloaded file) is read as Blueprint, so a site that wore Atelier
+wears Blueprint, untouched or changed, with no step from its owner. The rest
+of this ADR, and the ADRs written before the rename, keep the old name.
 
 ## Not yet
 

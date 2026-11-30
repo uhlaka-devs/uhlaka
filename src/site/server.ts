@@ -1106,7 +1106,15 @@ export async function startEditor(
         if (kind === 'type' && me.role !== 'owner') return json({ error: 'only the owner may do this' }, 403);
         await store.setAudience(kind, String(body.key ?? ''), body.audience ?? null);
       }
-      return json({ audiences: await store.audiences(), levels: settings.levels });
+      // The choices extensions add (ADR 0089 d7), each for the types that carry one of its traits.
+      const types = (await store.site()).types;
+      const access = (await store.extensions()).flatMap(({ enabled, manifest }) => {
+        const answer = enabled ? manifest.answers.find((a) => a.question === 'access.check') : undefined;
+        if (!answer) return [];
+        const language = (url.searchParams.get('l') ?? '').slice(0, 20) || 'en';
+        return [{ extension: manifest.name, title: extensionWord(manifest, language, answer.title ?? manifest.displayName), types: types.filter((t) => t.trait?.startsWith(`${manifest.name}/`)).map((t) => t.id) }];
+      });
+      return json({ audiences: await store.audiences(), levels: settings.levels, access });
     }
     if (url.pathname === '/api/schedule') {
       // A page or an entry published at a set time (ADR 0039).

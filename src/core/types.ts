@@ -42,10 +42,13 @@ export interface TypeField {
 /**
  * What a part of the entry a trait adds shows, from a closed set: the
  * entries one of its link fields leads to, as a list (`links`, "Lessons of
- * this course"); or the previous and the next among the entries of the one
- * it links to (`siblings`, "Previous and next lesson"), in that entry's order.
+ * this course"); the previous and the next among the entries of the one it
+ * links to (`siblings`, "Previous and next lesson"), in that entry's order;
+ * or what the extension gives the visitor signed in (`visitor`, "Your
+ * progress", ADR 0089 d5), drawn by the site as a section of My account and
+ * only in the answer to that visitor.
  */
-export const TRAIT_PART_SHOWS = ['links', 'siblings'] as const;
+export const TRAIT_PART_SHOWS = ['links', 'siblings', 'visitor'] as const;
 export type TraitPartShows = (typeof TRAIT_PART_SHOWS)[number];
 /** Where a part sits on an entry's ready-made page, a choice of its template: before the entry's own blocks, after them, or not at all. */
 export const TRAIT_PART_PLACES = ['before', 'after', 'off'] as const;
@@ -55,10 +58,12 @@ export interface TraitPart {
   id: string;
   label: string;
   shows: TraitPartShows;
-  /** The trait's link field it is drawn from. */
+  /** The trait's link field it is drawn from; empty for `visitor`. */
   field: string;
   /** Where it sits unless the owner moves it. */
   place: TraitPartPlace;
+  /** In a manifest, for `visitor`: the action that gives it. The site finds it there, by the part's id. */
+  action?: string;
 }
 
 /** A part of the entry on a type, as the site keeps it: the trait's part, with the mark of the trait that added it. */
@@ -328,7 +333,7 @@ export function normalizeTypes(input: unknown): ContentType[] {
     type.fields = type.fields.filter((field) => field.kind !== 'entries' || ids.has(field.to ?? ''));
     // A part goes with the field it is drawn from.
     if (type.parts) {
-      type.parts = type.parts.filter((part) => type.fields.some((f) => f.key === part.field));
+      type.parts = type.parts.filter((part) => part.shows === 'visitor' || type.fields.some((f) => f.key === part.field));
       if (!type.parts.length) delete type.parts;
     }
   }
@@ -347,7 +352,7 @@ function cleanTypeParts(input: unknown, rawFields: unknown): { parts?: TypePart[
     if (!isObject(raw) || parts.length >= 12) continue;
     const id = str(raw.id, 40);
     const shows = TRAIT_PART_SHOWS.find((x) => x === raw.shows);
-    const field = fields.find((f) => f.key === raw.field && f.kind === 'entries');
+    const field = shows === 'visitor' ? { key: '', many: undefined } : fields.find((f) => f.key === raw.field && f.kind === 'entries');
     if (!/^[a-z][a-z0-9_]{0,39}$/.test(id) || !shows || !field || (shows === 'siblings' && field.many) || typeof raw.trait !== 'string' || !TRAIT.test(raw.trait)) continue;
     if (parts.some((p) => p.id === id)) continue;
     const place = TRAIT_PART_PLACES.find((x) => x === raw.place) ?? 'after';

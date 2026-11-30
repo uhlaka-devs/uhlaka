@@ -1,6 +1,6 @@
 # ADR 0091 — The site's icon: in the browser's tab and on a phone's home screen
 
-- **Status:** Proposed. Asked by Elena, 2026-11-29, after a check of uhlaka.org found no favicon and no Apple touch icon: "faviconul … poate fi creat din ce exista".
+- **Status:** Accepted (David, 2026-11-30, through Elena: "legat de adr0091 si 0092 raspunsul este da"). Asked by Elena, 2026-11-29, after a check of uhlaka.org found no favicon and no Apple touch icon: "faviconul … poate fi creat din ce exista".
 - **Date:** 2026-11-29
 - **Builds on:** ADR 0001 d3 (no request leaves the site), ADR 0050 (search engines and sharing: the site's picture for sharing), ADR 0080 d4 (the admin's own icon)
 
