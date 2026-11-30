@@ -1091,10 +1091,11 @@ onMount(() => {
           <section class="screen" data-screen="deploy">
             <h1>{t.deploy.heading}</h1>
             <p class="hint">{t.deploy.intro}</p>
+            {#if !upload?.host}<p class="hint" data-deploy-moving>{t.deploy.moving} <button type="button" class="move-link" onclick={() => (view = 'backups')} data-deploy-move>{t.deploy.moveLink}</button></p>{/if}
             <StaticHost site={site.site} last={upload?.last?.at ?? ''} onaddress={(url) => site && editSite({ ...site.site, url })} onchanged={followUpload} />
           </section>
         {:else if view === 'backups'}
-          <Backups />
+          <Backups staticSite={upload?.reach === 'files'} />
         {:else if view === 'stats'}
           <Stats onchange={(next) => site && (site = { ...site, extensions: next })} onopen={openExtensionView} />
           <SearchConsole {owner} />
@@ -1486,6 +1487,7 @@ onMount(() => {
 {/if}
 
 <style>
+  .move-link { margin: 0; padding: 0; border: 0; background: none; color: var(--primary); text-decoration: underline; cursor: pointer; font: inherit; }
   /* Everything below is drawn with the admin's tokens (src/admin/tokens.css, ADR 0084): roles and steps, never values. */
   :global(html, body) { height: 100%; margin: 0; }
   :global(body) { --under: var(--surface); font: var(--body-m); color: var(--on-surface); background: var(--surface); -webkit-font-smoothing: antialiased; }

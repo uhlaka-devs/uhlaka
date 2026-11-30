@@ -4,8 +4,9 @@
  *
  *   uhlaka                                the site here (site.db, made if new) in the editor; with
  *                                         --public=URL or UHLAKA_PUBLIC, served with accounts
- *   uhlaka init <site.db> [--if-new] [--mode=served|files]
- *                                         a new site with sample pages; dynamic unless --mode=files (ADR 0087)
+ *   uhlaka init <site.db> [--if-new] [--mode=served|files] [--from=<file.uhlaka-backup>]
+ *                                         a new site with sample pages; dynamic unless --mode=files (ADR 0087);
+ *                                         with --from, the site of an existing installation instead (ADR 0086 d10)
  *   uhlaka edit <site.db> [port]          open the visual editor in a browser
  *   uhlaka theme <site.db> <theme.json>   set and publish the site's theme
  *   uhlaka export <site.db> <folder>      write the published site as static files
@@ -32,7 +33,7 @@
 import './old-env.ts';
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import { backupHeader, backupName, backups, backupsFolder, isBackupName } from './backup.ts';
+import { backupHeader, backupName, backups, backupsFolder, isBackupName, readBackup } from './backup.ts';
 import { DEMO_PAGES, DEMO_SITE } from './demo.ts';
 import { fetchImage, runImport } from '../import/run.ts';
 import { planImport } from '../import/wxr.ts';
@@ -61,7 +62,7 @@ Usage:
   ${NAME}                      the site in this folder (site.db, made if new) in the editor
   ${NAME} --public=https://cms.example.com [--port=4321] [--host=127.0.0.1]
                               the same, served for others, with accounts
-  ${NAME} init <site.db> [--if-new] [--mode=served|files]
+  ${NAME} init <site.db> [--if-new] [--mode=served|files] [--from=<file.uhlaka-backup>]
   ${NAME} edit <site.db> [port]
   ${NAME} serve <site.db> --public=https://cms.example.com [--port=4321] [--host=127.0.0.1]
   ${NAME} setup-link <site.db> --public=https://cms.example.com
@@ -100,6 +101,18 @@ async function fill(store: Store, mode: 'served' | 'files' = 'served'): Promise<
   return true;
 }
 
+
+/**
+ * Makes a new site from an existing installation's backup (ADR 0086 d10).
+ * The way visitors reach it is this installation's: the kind is set before,
+ * and a backup never carries it. False when the site already holds one.
+ */
+async function bring(store: Store, mode: 'served' | 'files', file: string): Promise<boolean> {
+  if (!(await store.isEmpty())) return false;
+  await store.setUploadSettings({ ...DEFAULT_UPLOAD_SETTINGS, reach: mode });
+  await store.restoreRows(readBackup(file));
+  return true;
+}
 
 /** What an extension asks for, said before it is installed. */
 export function describeOffer(offer: ExtensionOffer): string {
@@ -172,10 +185,14 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
     const mode = option('mode') || 'served';
     if (mode !== 'served' && mode !== 'files') throw new Error('--mode is served or files');
     if (databaseKind(dbPath) === 'sqlite' && !missing() && !ifNew) throw new Error(`${shown} already exists`);
+    // --from: the site of an existing installation, from its backup (ADR 0086 d10); the kind is still this one's.
+    const from = option('from');
+    if (from) await backupHeader(from);
     const store = await Store.open(dbPath);
-    const made = await fill(store, mode);
+    const made = from ? await bring(store, mode, from) : await fill(store, mode);
     await store.close();
-    if (made) console.log(`Created ${shown} with ${DEMO_PAGES.length} pages.`);
+    if (made && from) console.log(`Created ${shown} from ${basename(from)}.`);
+    else if (made) console.log(`Created ${shown} with ${DEMO_PAGES.length} pages.`);
     else if (ifNew) console.log(`${shown} already holds a site; it was left as it is.`);
     else throw new Error(`${shown} already holds a site`);
     return;

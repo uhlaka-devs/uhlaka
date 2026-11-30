@@ -16,6 +16,7 @@
 import { mediaResponse } from './serve-media.ts';
 import { startClock } from './clock.ts';
 import { backups, type Remote, type S3Settings } from './backup.ts';
+import { cleanMoveFrom, type Fetch as MoveFetch, type MoveFrom } from './move.ts';
 import { isEmail, type Mailer, smtpMailer } from './mail.ts';
 import { defaultTemplate as defaultMail, extensionMailKey, mailAddress, normalizeMailSettings, normalizeTemplates, ORDER_TEMPLATES, siteMailer, type Template, TEMPLATES } from './site-mail.ts';
 import { startRuntime } from './runtime.ts';
@@ -239,6 +240,8 @@ export async function startEditor(
     backups?: string;
     /** Where a copy of each backup is sent; S3 unless a test gives its own. */
     backupRemote?: (s3: S3Settings) => Remote;
+    /** How another Uhlaka installation is reached, to import its site (ADR 0086 d10); the network unless a test gives its own. */
+    moveFetch?: MoveFetch;
     /** How the static host is reached (ADR 0086); the network unless a test gives its own. */
     uploadFetch?: Fetch;
     /** How long an upload by itself waits after a publish (ADR 0086 d4). */
@@ -364,7 +367,7 @@ export async function startEditor(
   const extensions = extensionHost(store, { spawn: options.spawnExtension, log: options.log });
   // Deploy as static site (ADR 0086): the site sent to its host, by the button or after each publish.
   const uploaded = uploads(store, { fetch: options.uploadFetch, delayMs: options.uploadDelayMs, claim: (key, ms) => shared.claim(key, ms), log: options.log });
-  const backed = options.backups ? backups(store, { dir: options.backups, remote: options.backupRemote, claim: (key, ms) => shared.claim(key, ms), log: options.log }) : null;
+  const backed = options.backups ? backups(store, { dir: options.backups, remote: options.backupRemote, moveFetch: options.moveFetch, claim: (key, ms) => shared.claim(key, ms), log: options.log }) : null;
   // The site itself, at the same address as its admin, as WordPress serves both (ADR 0044).
   const shop = shopGate(store);
   const site = startRuntime(store, { listen: false, extensions, shared, mailer: options.mailer, to: options.to, from: options.from, log: options.log });
@@ -917,6 +920,32 @@ export async function startEditor(
     return json({ error: 'not found' }, 404);
   }
 
+  /**
+   * The first page's other way (ADR 0086 d10): a site imported from an existing
+   * Uhlaka installation, by its backup file or by its address and its owner's
+   * sign-in, instead of a new one. Only with the first owner's link, while the
+   * site has no owner; the link travels in a header, not in the address.
+   */
+  async function importAtSetup(request: Request): Promise<Response> {
+    if (!people) return json({ error: 'not found' }, 404);
+    const secret = request.headers.get('x-uhlaka-link') ?? '';
+    if (!(await people.setupOpen(secret))) return json({ error: 'this link has been used or has run out' }, 410);
+    if (!backed) return json({ error: 'backups are not kept here, so nothing can be imported; start the site with uhlaka restore' }, 404);
+    let name: string;
+    let from: MoveFrom | null = null;
+    if ((request.headers.get('content-type') ?? '').includes('application/json')) {
+      from = cleanMoveFrom(await request.json().catch(() => ({})));
+      name = await backed.fetchFrom(from);
+    } else {
+      if (Number(request.headers.get('content-length') ?? 0) > IMPORT_MAX_BYTES) return json({ error: 'the file is too large; put it back with uhlaka restore' }, 413);
+      name = await backed.keep(new Uint8Array(await request.arrayBuffer()));
+    }
+    // A second page with the same link may have got there first.
+    if (!(await people.setupOpen(secret))) return json({ error: 'this link has been used or has run out' }, 410);
+    await backed.restore(name);
+    return people.afterImport(secret, from);
+  }
+
   async function api(request: Request, url: URL, me: User): Promise<Response> {
     const refused = await refusedTo(request, url, me);
     if (refused) return refused;
@@ -1377,6 +1406,7 @@ export async function startEditor(
         if (people) {
           // A page of another site cannot send this header without asking first, and nothing here answers that question.
           if (request.headers.get('x-uhlaka-request') !== '1') return json({ error: 'not a call from the admin' }, 403);
+          if (request.method === 'POST' && url.pathname === '/api/link/import') return await importAtSetup(request);
           const open = await people.open(request, url);
           if (open) return open;
           const user = await people.user(request);

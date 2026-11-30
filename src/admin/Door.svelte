@@ -3,7 +3,9 @@
  * The way into the admin (ADR 0022). On one's own computer the address carries
  * the key and the admin opens at once. On a served admin a person signs in, or
  * arrives by a one-time link: the first owner's, an invitation, or a new
- * password. A link's secret is taken out of the address once it is used.
+ * password. A link's secret is taken out of the address once it is used. The
+ * first owner's page may import a site from an existing Uhlaka installation
+ * instead of starting one (ADR 0086 d10).
  */
 import { onMount } from 'svelte';
 import { api, linkSecret, SignInNeeded } from './api.ts';
@@ -23,6 +25,15 @@ let password = $state('');
 let name = $state('');
 let busy = $state(false);
 let problem = $state('');
+/** Said above a form after a site was imported (ADR 0086 d10). */
+let notice = $state('');
+/** The first page's two ways: a new site, or one imported from an existing installation (ADR 0086 d10). */
+let way = $state<'new' | 'import'>('new');
+let from = $state<'file' | 'address'>('file');
+let backupFile = $state<File | null>(null);
+let oldAddress = $state('');
+let oldEmail = $state('');
+let oldPassword = $state('');
 
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -56,6 +67,40 @@ const useLink = (event: SubmitEvent): void => {
     if (language && language !== before) location.reload();
     return done;
   });
+};
+
+/** The site of an existing installation, in place of a new one; then signed in, or on to the account, as it came. */
+const importSite = (event: SubmitEvent): void => {
+  event.preventDefault();
+  busy = true;
+  problem = '';
+  void (async () => {
+    try {
+      const done = await api.importAtSetup(linkSecret, from === 'file' ? (backupFile as File) : { address: oldAddress, email: oldEmail, password: oldPassword });
+      oldPassword = '';
+      if (done.me) {
+        // Signed in as its owner: the admin starts again, in the site's own language.
+        history.replaceState(null, '', location.pathname);
+        location.reload();
+        return;
+      }
+      if (done.owner) {
+        history.replaceState(null, '', location.pathname);
+        email = oldEmail;
+        notice = t.door.importedSignIn;
+        stage = 'signIn';
+        return;
+      }
+      siteName = done.site.name;
+      language = done.site.language;
+      notice = t.door.importedNoOwner;
+      way = 'new';
+    } catch (error) {
+      problem = message(error);
+    } finally {
+      busy = false;
+    }
+  })();
 };
 
 onMount(async () => {
@@ -99,16 +144,39 @@ onMount(async () => {
     {#if stage === 'signIn'}
       <form onsubmit={signIn} data-sign-in>
         <h1>{t.door.signIn}</h1>
+        {#if notice}<p class="good" role="status" data-imported>{notice}</p>{/if}
         {#if problem}<p class="bad" role="alert">{problem}</p>{/if}
         <label class="field"><span>{t.door.email}</span><input type="email" autocomplete="username" required bind:value={email} data-email /></label>
         <label class="field"><span>{t.door.password}</span><input type="password" autocomplete="current-password" required bind:value={password} data-password /></label>
         <button type="submit" class="primary" disabled={busy}>{t.door.go}</button>
         <p class="hint">{t.door.forgot}</p>
       </form>
+    {:else if link?.kind === 'setup' && way === 'import'}
+      <form onsubmit={importSite} data-import-site>
+        <h1>{t.door.importSite}</h1>
+        <p class="hint">{t.door.importIntro}</p>
+        {#if problem}<p class="bad" role="alert">{problem}</p>{/if}
+        <fieldset class="ways">
+          <label class="check"><input type="radio" name="from" value="file" bind:group={from} data-from="file" /> {t.door.fromFile}</label>
+          <label class="check"><input type="radio" name="from" value="address" bind:group={from} data-from="address" /> {t.door.fromAddress}</label>
+        </fieldset>
+        {#if from === 'file'}
+          <label class="field"><span>{t.door.fromFile}</span><input type="file" accept=".uhlaka-backup,.thecms-backup" required onchange={(e) => (backupFile = e.currentTarget.files?.[0] ?? null)} data-backup-file /></label>
+          <p class="hint">{t.door.fromFileHint}</p>
+        {:else}
+          <label class="field"><span>{t.door.oldAddress}</span><input type="text" inputmode="url" placeholder="https://cms.example.com" required bind:value={oldAddress} data-old-address /></label>
+          <label class="field"><span>{t.door.oldEmail}</span><input type="email" autocomplete="off" required bind:value={oldEmail} data-old-email /></label>
+          <label class="field"><span>{t.door.oldPassword}</span><input type="password" autocomplete="off" required bind:value={oldPassword} data-old-password /></label>
+          <p class="hint">{t.door.fromAddressHint}</p>
+        {/if}
+        <p class="hint">{t.door.notMoved}</p>
+        <button type="submit" class="primary" disabled={busy} data-import-go>{busy ? t.door.importing : t.door.importGo}</button>
+        <button type="button" class="quiet" onclick={() => ((way = 'new'), (problem = ''))} disabled={busy} data-way="new">{t.door.back}</button>
+      </form>
     {:else if link}
       <form onsubmit={useLink} data-link={link.kind}>
         <h1>{t.door[link.kind]}</h1>
-        <p class="hint">{say(t.door[`${link.kind}Intro`], { email: link.email })}</p>
+        {#if notice}<p class="good" role="status" data-imported>{notice}</p>{:else}<p class="hint">{say(t.door[`${link.kind}Intro`], { email: link.email })}</p>{/if}
         {#if problem}<p class="bad" role="alert">{problem}</p>{/if}
         {#if link.kind !== 'reset'}
           <label class="field"><span>{t.door.name}</span><input type="text" autocomplete="name" required bind:value={name} data-name /></label>
@@ -131,6 +199,10 @@ onMount(async () => {
         </label>
         <button type="submit" class="primary" disabled={busy}>{t.door.save}</button>
       </form>
+      {#if link.kind === 'setup' && !notice}
+        <!-- The other way of the first page (ADR 0086 d10), beside the form rather than in it. -->
+        <button type="button" class="quiet other" onclick={() => ((way = 'import'), (problem = ''))} data-way="import">{t.door.importSite}</button>
+      {/if}
     {/if}
   </main>
 {/if}
@@ -140,7 +212,8 @@ onMount(async () => {
   :global(html, body) { height: 100%; margin: 0; }
   :global(body) { font: var(--body-m); color: var(--on-surface); background: var(--surface); }
   .notice { margin: var(--sp-16) auto; max-width: 30rem; text-align: center; }
-  .door { display: grid; place-items: center; min-height: 100vh; padding: var(--sp-4); box-sizing: border-box; }
+  .door { display: grid; place-content: center; justify-items: center; min-height: 100vh; padding: var(--sp-4); box-sizing: border-box; }
+  .other { width: min(100%, 24rem); margin-top: var(--sp-3); }
   form { box-sizing: border-box; width: min(100%, 24rem); padding: var(--sp-6); background: var(--surface-lowest); border: 1px solid var(--outline-variant); border-radius: var(--shape-md); }
   h1 { margin: 0 0 var(--sp-3); font-size: var(--size-xl); }
   .field { display: block; margin-bottom: var(--sp-3); }
@@ -149,6 +222,11 @@ onMount(async () => {
   .hint, small { display: block; color: var(--on-surface-variant); font-size: var(--size-s); }
   small { margin-top: 0.2rem; }
   .bad { color: var(--error); }
+  .good { color: var(--success); }
+  .ways { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); margin: 0 0 var(--sp-3); padding: 0; border: 0; }
+  .check { display: flex; gap: var(--sp-1); align-items: center; }
+  .check input { width: auto; }
+  button.quiet { background: transparent; color: var(--primary); border-color: var(--outline-variant); font-weight: 500; }
   form > .hint { margin: 0 0 var(--sp-4); }
   form > p.hint:last-child { margin: var(--sp-4) 0 0; }
   button { width: 100%; margin-top: var(--sp-2); padding: var(--sp-2); border: 1px solid var(--primary); border-radius: var(--shape-sm); background: var(--primary); color: var(--on-primary); font: inherit; font-weight: 600; cursor: pointer; }

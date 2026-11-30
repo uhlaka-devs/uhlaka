@@ -14,6 +14,7 @@ import { createInterface } from 'node:readline';
 import { createGunzip, createGzip } from 'node:zlib';
 import { fromOldName } from '../core/index.ts';
 import { IMPORT_MAX_BYTES } from '../import/run.ts';
+import { cleanMoveFrom, fetchBackup, type Fetch as MoveFetch, type MoveFrom } from './move.ts';
 import { databaseKind, type Store } from './store.ts';
 import { VERSION } from './version.ts';
 
@@ -331,6 +332,8 @@ export function backups(
     /** Takes a backup for this process, where several share one site (ADR 0044 d4). */
     claim?: (key: string, ms: number) => Promise<boolean>;
     log?: (line: string) => void;
+    /** How another Uhlaka installation is reached, to bring its site here (ADR 0086 d10); the network unless a test gives its own. */
+    moveFetch?: MoveFetch;
   },
 ) {
   const dir = options.dir;
@@ -400,6 +403,26 @@ export function backups(
     return count;
   }
 
+  /** A backup file's bytes, brought from elsewhere: kept as `uploaded-…` once it reads as a backup. Gives its name. */
+  async function keep(bytes: Uint8Array | Response, now = new Date()): Promise<string> {
+    mkdirSync(dir, { recursive: true });
+    const uploaded = backupName('uploaded', now);
+    const path = join(dir, uploaded);
+    if (bytes instanceof Response) await Bun.write(`${path}.part`, bytes);
+    else await Bun.write(`${path}.part`, new Uint8Array(bytes));
+    try {
+      await backupHeader(`${path}.part`);
+    } catch (error) {
+      rmSync(`${path}.part`, { force: true });
+      throw error;
+    }
+    renameSync(`${path}.part`, path);
+    return uploaded;
+  }
+
+  /** A backup of another Uhlaka installation, fetched with its owner's sign-in (ADR 0086 d10). Gives its name. */
+  const fetchFrom = (from: MoveFrom, now = new Date()): Promise<string> => fetchBackup(from, (file) => keep(file, now), options.moveFetch);
+
   const shown = async (): Promise<BackupsShown> => ({ settings: shownSettings(await settings()), last: await last(), files: listBackups(dir), folder: dir, limit: IMPORT_MAX_BYTES });
   const json = (data: unknown, status = 200): Response =>
     new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
@@ -453,25 +476,20 @@ export function backups(
         return json({ restored: await restore(name), ...(await shown()) });
       case 'POST /api/backups/upload': {
         if (Number(request.headers.get('content-length') ?? 0) > IMPORT_MAX_BYTES) return json({ error: 'the file is too large; put it back with uhlaka restore' }, 413);
-        mkdirSync(dir, { recursive: true });
-        const uploaded = backupName('uploaded', new Date());
-        const path = join(dir, uploaded);
-        await Bun.write(`${path}.part`, new Uint8Array(await request.arrayBuffer()));
-        try {
-          await backupHeader(`${path}.part`);
-        } catch (error) {
-          rmSync(`${path}.part`, { force: true });
-          throw error;
-        }
-        renameSync(`${path}.part`, path);
+        const uploaded = await keep(new Uint8Array(await request.arrayBuffer()));
         return json({ restored: await restore(uploaded), ...(await shown()) });
+      }
+      case 'POST /api/backups/from': {
+        // Another installation's site, brought here by its address and its owner's sign-in (ADR 0086 d10).
+        const brought = await fetchFrom(cleanMoveFrom(await request.json().catch(() => ({}))));
+        return json({ restored: await restore(brought), ...(await shown()) });
       }
       default:
         return json({ error: 'not found' }, 404);
     }
   }
 
-  return { make, tick, restore, api, settings, last, dir };
+  return { make, tick, restore, keep, fetchFrom, api, settings, last, dir };
 }
 
 export type Backups = ReturnType<typeof backups>;
