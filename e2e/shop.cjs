@@ -59,9 +59,15 @@ const PORT = 4431;
     assert((await page.locator('[data-shop-vat]').count()) === 0, 'while off, nothing else is shown');
 
     // On: a type of products appears, VAT and its rates can be changed.
-    await page.locator('[data-shop-on]').check();
+    // The type of what it sells is named first (ADR 0089 d1): the switch stays off until the owner confirms.
+    await page.locator('[data-shop-on]').click();
+    const naming = page.locator('[data-name-types]');
+    await naming.waitFor();
+    assert(!(await page.locator('[data-shop-on]').isChecked()) && (await naming.locator('[data-name-type="products"] [data-name-type-name]').inputValue()) === 'Products', 'turning the shop on first asks the name of what it sells, proposing Products');
+    if (shots) await page.screenshot({ path: join(shots, 'shop-name-products.png') });
+    await naming.locator('[data-name-types-confirm]').click();
     await page.locator('[data-nav="products"]').waitFor({ state: 'attached' });
-    assert(true, 'turning the shop on makes a type "Products"');
+    assert(await page.locator('[data-shop-on]').isChecked(), 'confirmed, the shop is on and makes a type "Products"');
     await page.locator('[data-shop-rates]').fill('21, 11, 5');
     const put = page.waitForResponse((r) => r.url().endsWith('/api/shop') && r.request().method() === 'PUT');
     await page.locator('[data-shop-rates]').blur();

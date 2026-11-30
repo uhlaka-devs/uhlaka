@@ -8,6 +8,7 @@
 import { INVOICES_WHEN, moneyOf, type ShippingMethod, type ShopSettings, typedMoney } from '../core/index.ts';
 import { api, type ExtensionInfo } from './api.ts';
 import PlacedViews from './PlacedViews.svelte';
+import TypeNaming, { type Naming } from './TypeNaming.svelte';
 import { t } from './messages.ts';
 
 let {
@@ -25,7 +26,7 @@ let {
 } = $props();
 let problem = $state('');
 
-async function save(patch: Partial<ShopSettings>): Promise<void> {
+async function save(patch: Partial<ShopSettings> & { products?: { name: string; singular: string } }): Promise<void> {
   try {
     await api.setShop(patch);
     problem = '';
@@ -33,6 +34,29 @@ async function save(patch: Partial<ShopSettings>): Promise<void> {
   } catch (error) {
     problem = error instanceof Error ? error.message : String(error);
   }
+}
+/** The shop's products, named before it is turned on when it would make their type (ADR 0089 d1). */
+let naming = $state<Naming[] | null>(null);
+async function turn(on: boolean, box: HTMLInputElement): Promise<void> {
+  if (on) {
+    box.checked = false;
+    try {
+      const { products } = await api.shop();
+      if (products) {
+        naming = [{ key: 'products', ...products }];
+        return;
+      }
+    } catch (error) {
+      problem = error instanceof Error ? error.message : String(error);
+      return;
+    }
+  }
+  await save({ on });
+}
+async function confirmNames(types: Naming[]): Promise<void> {
+  const [named] = types;
+  await save({ on: true, ...(named ? { products: { name: named.name, singular: named.singular } } : {}) });
+  if (!problem) naming = null;
 }
 // Typed here, saved when a field is left; the panel is drawn again once the server has them.
 // svelte-ignore state_referenced_locally
@@ -54,9 +78,12 @@ const rates = (typed: string): number[] => typed.split(/[;,\s]+/).filter(Boolean
 <h3>{t.shop.heading}</h3>
 <p class="hint">{t.shop.intro}</p>
 <label class="check">
-  <input type="checkbox" checked={settings.on} onchange={(e) => save({ on: e.currentTarget.checked })} data-shop-on />
+  <input type="checkbox" checked={settings.on} onchange={(e) => turn(e.currentTarget.checked, e.currentTarget)} data-shop-on />
   <span>{t.shop.on}</span>
 </label>
+{#if naming}
+  <TypeNaming heading={t.shop.nameProducts} hint={t.shop.nameProductsHint} confirm={t.shop.nameProductsConfirm} types={naming} onconfirm={(types) => void confirmNames(types)} oncancel={() => (naming = null)} />
+{/if}
 {#if !settings.on}
   <small>{t.shop.offHint}</small>
 {:else}
