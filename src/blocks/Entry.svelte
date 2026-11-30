@@ -13,6 +13,7 @@ import EntryFields from './EntryFields.svelte';
 import FieldValue from './FieldValue.svelte';
 import PostMeta from './PostMeta.svelte';
 import Related from './Related.svelte';
+import TraitPart from './TraitPart.svelte';
 import { dateText } from './words.ts';
 
 let { block }: { block: Block } = $props();
@@ -29,6 +30,8 @@ if (entry) setEntry({ ...entry, inBody: true });
 if (entry?.editing) setEditing(entry.editing === 'entry');
 const field = $derived(shown && c.part.startsWith('field:') ? shown.type.fields.find((f) => f.key === c.part.slice(6)) : undefined);
 const value = $derived(field && shown ? shown.post.fields[field.key] : undefined);
+/** A part a trait adds (ADR 0089 step 4). */
+const traitPart = $derived(shown && c.part.startsWith('trait:') ? shown.type.parts?.find((p) => p.id === c.part.slice(6)) : undefined);
 </script>
 
 {#if shown}
@@ -58,6 +61,8 @@ const value = $derived(field && shown ? shown.post.fields[field.key] : undefined
       {#each post.blocks as inner (inner.id)}<BlockView block={inner} />{/each}
       {#if shown.editing === 'entry' && post.blocks.length === 0}<div class="cms-empty" data-empty="page"></div>{/if}
     </div>
+  {:else if traitPart}
+    <TraitPart part={traitPart} {type} {post} {language} wrapped={false} />
   {:else if field}
     {#if field.kind === 'link'}
       {#if isLink(value as LinkValue | null)}<p><a href={(value as LinkValue).href}>{(value as LinkValue).label}</a></p>{/if}

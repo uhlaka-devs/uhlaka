@@ -19,7 +19,7 @@ const manifest = {
   displayName: 'Courses',
   version: '1.0.0',
   types: [
-    { trait: 'course', name: 'Courses', singular: 'Course', categories: true },
+    { trait: 'course', name: 'Courses', singular: 'Course', categories: true, fields: [], parts: [], columns: [] },
     { trait: 'lesson', name: 'Lessons', singular: 'Lesson' },
   ],
   messages: { ro: { Courses: 'Cursuri', Course: 'Curs', Lessons: 'Lecții', Lesson: 'Lecție' } },
@@ -31,8 +31,8 @@ describe('a manifest', () => {
     const { pkg, problems } = parseExtension(JSON.parse(PACKAGE));
     expect(problems).toEqual([]);
     expect(pkg!.manifest.types).toEqual([
-      { trait: 'course', name: 'Courses', singular: 'Course', dated: false, categories: true },
-      { trait: 'lesson', name: 'Lessons', singular: 'Lesson', dated: false, categories: false },
+      { trait: 'course', name: 'Courses', singular: 'Course', dated: false, categories: true, fields: [], parts: [], columns: [] },
+      { trait: 'lesson', name: 'Lessons', singular: 'Lesson', dated: false, categories: false, fields: [], parts: [], columns: [] },
     ]);
     expect(extensionAsks(pkg!.manifest).types).toEqual(['Courses', 'Lessons']);
   });

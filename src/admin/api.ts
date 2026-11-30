@@ -448,6 +448,9 @@ export const api = {
   invoice: (id: string) => call<{ said: string; invoices: OrderInvoices }>('POST', '/api/shop/invoice', { id }),
   setOrder: (id: string, change: { state?: OrderState; tracking?: string }) => call<{ order: Order }>('PUT', '/api/shop/orders', { id, ...change }),
   /** What extensions do on an order (ADR 0076 d4.2, d4.4): the actions offered on it, and the files they put on it. */
+  /** The columns an extension's trait adds to a type's list (ADR 0089 step 4), for these entries. */
+  typeColumns: (type: string, entries: string[], language: string) =>
+    call<{ columns: { id: string; label: string; values: Record<string, string> }[] }>('GET', `/api/columns?type=${encodeURIComponent(type)}&entries=${entries.map(encodeURIComponent).join(',')}&l=${encodeURIComponent(language)}`),
   orderExtensions: (id: string, language: string) => call<{ actions: OrderAction[]; files: OrderFile[] }>('GET', `/api/shop/orders/extensions?id=${encodeURIComponent(id)}&l=${encodeURIComponent(language)}`),
   runOnOrder: (id: string, action: OrderAction) => call<{ said: string; files: OrderFile[] }>('POST', '/api/shop/orders/run', { id, extension: action.extension, action: action.action }),
   /** A file on an order: fetched, because a link could not carry the key. */

@@ -125,6 +125,9 @@ import {
   SITE_PAGES,
   type SitePage,
   withOwnPart,
+  withTraits,
+  type ExtensionManifest,
+  extensionWord,
 } from '../core/index.ts';
 import { wordsFor } from '../blocks/words.ts';
 import { DAYS_KEPT, type Kind, KINDS, summed } from '../../extensions/stats/rows.ts';
@@ -2483,12 +2486,29 @@ export class Store {
     ]);
     // The pages draw the blocks it adds (ADR 0062 d6): they are built again.
     if (pkg.manifest.blocks.length || before?.manifest.blocks.length) await this.touch();
-    return (await this.extension(pkg.manifest.name)) as InstalledExtension;
+    const installed = (await this.extension(pkg.manifest.name)) as InstalledExtension;
+    if (installed.enabled) await this.applyTraits(installed.manifest);
+    return installed;
   }
 
   async enableExtension(name: string, enabled: boolean): Promise<void> {
     if (!(await this.changed('UPDATE extensions SET enabled = ? WHERE name = ?', [enabled ? 1 : 0, name]))) throw new Error(`no extension "${name}" is installed`);
-    if ((await this.extension(name))?.manifest.blocks.length) await this.touch();
+    const installed = await this.extension(name);
+    if (enabled && installed) await this.applyTraits(installed.manifest);
+    if (installed?.manifest.blocks.length) await this.touch();
+  }
+
+  /** What the extensions on add to the site's types, put back after the owner saved them (ADR 0089 step 4): a field of theirs stays while they are on. */
+  async keepTraits(): Promise<void> {
+    for (const installed of await this.extensions()) if (installed.enabled) await this.applyTraits(installed.manifest);
+  }
+
+  /** What an extension's traits add to the site's types that carry them (ADR 0089 step 4): saved only when something changed. */
+  private async applyTraits(manifest: ExtensionManifest): Promise<void> {
+    if (!manifest.types.length) return;
+    const site = await this.site();
+    const types = withTraits(manifest, site.types, (word) => extensionWord(manifest, site.language, word));
+    if (JSON.stringify(types) !== JSON.stringify(site.types)) await this.setSite({ ...site, types });
   }
 
   /** Removes an extension and everything it kept. */

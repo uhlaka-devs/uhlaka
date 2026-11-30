@@ -23,7 +23,7 @@ export interface ServicesContent {
   items: { title: string; text: string }[];
 }
 /** A block that lists entries of a content type: the latest posts, a few projects. What it lists is looked up when the page is drawn. */
-/** A part of the entry being shown (ADR 0015): one of `ENTRY_PARTS`, or `field:<key>`. */
+/** A part of the entry being shown (ADR 0015): one of `ENTRY_PARTS`, `field:<key>`, or `trait:<part>` (ADR 0089 step 4). */
 export interface EntryContent {
   part: string;
 }

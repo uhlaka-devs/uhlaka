@@ -190,12 +190,17 @@ async function remove(): Promise<void> {
       <h2>{t.ctypes.fields}</h2>
       <p class="hint">{t.ctypes.fieldsHint}</p>
       {#each draft.fields as field, i (i)}
-        <div class="row" data-type-field>
+        <div class="row" data-type-field data-type-field-trait={field.trait}>
           <input type="text" maxlength="60" value={field.label} placeholder={t.ctypes.fieldLabel} aria-label={t.ctypes.fieldLabel} oninput={(e) => patchField(i, { label: e.currentTarget.value })} />
-          <select value={field.kind} aria-label={t.inspector.content} onchange={(e) => patchField(i, kindChange(e.currentTarget.value as TypeFieldKind))} data-type-field-kind>
+          <select value={field.kind} aria-label={t.inspector.content} disabled={!!field.trait} onchange={(e) => patchField(i, kindChange(e.currentTarget.value as TypeFieldKind))} data-type-field-kind>
             {#each TYPE_FIELD_KINDS as kind}<option value={kind}>{t.ctypes.kinds[kind]}</option>{/each}
           </select>
-          <button type="button" class="quiet" onclick={() => patch({ fields: (draft?.fields ?? []).filter((_, j) => j !== i) })} aria-label={t.inspector.remove} title={t.inspector.remove}>✕</button>
+          {#if field.trait}
+            <!-- An extension's field (ADR 0089 step 4): renamed, but kept as it is while the extension needs it. -->
+            <small class="more" data-type-field-from>{t.ctypes.fromTrait}</small>
+          {:else}
+            <button type="button" class="quiet" onclick={() => patch({ fields: (draft?.fields ?? []).filter((_, j) => j !== i) })} aria-label={t.inspector.remove} title={t.inspector.remove}>✕</button>
+          {/if}
           {#if meaningsFor(draft.schema, field.kind).length}
             <label class="more">
               <span>{t.ctypes.means}</span>
@@ -208,17 +213,17 @@ async function remove(): Promise<void> {
           {#if field.kind === 'choice'}
             <label class="more">
               <span>{t.ctypes.choices}</span>
-              <textarea rows="3" value={(field.options ?? []).join('\n')} onchange={(e) => patchField(i, { options: e.currentTarget.value.split('\n') })} data-type-field-choices></textarea>
+              <textarea rows="3" value={(field.options ?? []).join('\n')} disabled={!!field.trait} onchange={(e) => patchField(i, { options: e.currentTarget.value.split('\n') })} data-type-field-choices></textarea>
             </label>
           {:else if field.kind === 'entries'}
             <div class="more">
               <label>
                 <span>{t.ctypes.linksTo}</span>
-                <select value={field.to ?? ''} onchange={(e) => patchField(i, { to: e.currentTarget.value })} data-type-field-to>
+                <select value={field.to ?? ''} disabled={!!field.trait} onchange={(e) => patchField(i, { to: e.currentTarget.value })} data-type-field-to>
                   {#each targets as target (target.id)}<option value={target.id}>{target.name}</option>{/each}
                 </select>
               </label>
-              <label class="check"><input type="checkbox" checked={field.many === true} onchange={(e) => patchField(i, { many: e.currentTarget.checked ? true : undefined })} data-type-field-many /><span>{t.ctypes.many}</span></label>
+              <label class="check"><input type="checkbox" checked={field.many === true} disabled={!!field.trait} onchange={(e) => patchField(i, { many: e.currentTarget.checked ? true : undefined })} data-type-field-many /><span>{t.ctypes.many}</span></label>
             </div>
           {/if}
         </div>

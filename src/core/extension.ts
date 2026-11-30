@@ -12,7 +12,7 @@
  */
 import { allViews, checkViews, type ViewDocument, type ViewPlace } from '../view/index.ts';
 import { fromOldName } from './name.ts';
-import type { ContentType } from './types.ts';
+import { type ContentType, type TraitPart, TRAIT_PART_PLACES, TRAIT_PART_SHOWS, type TypeField, type TypeFieldKind } from './types.ts';
 import { isObject, slugify, str } from './util.ts';
 
 /**
@@ -182,6 +182,32 @@ export interface AccountSection {
   title: string;
   rows: AccountRow[];
   empty: string;
+}
+
+/** How long the admin's list of a type waits for an extension's column (ADR 0089 step 4). */
+export const COLUMN_SECONDS = 3;
+
+/** A column of a type's list in the admin, as asked: its words and the value for each entry shown. */
+export interface TypeColumn {
+  id: string;
+  label: string;
+  values: Record<string, string>;
+}
+
+/**
+ * What an extension answers for a column of a type's list (`{ values: {
+ * <address>: "12" } }`), cleaned: a short line of words for each of the
+ * entries asked about, nothing for any other.
+ */
+export function cleanColumnValues(answer: unknown, slugs: readonly string[]): Record<string, string> {
+  const values = isObject(answer) && isObject(answer.values) ? answer.values : {};
+  const out: Record<string, string> = {};
+  for (const slug of slugs) {
+    const v = values[slug];
+    const shown = typeof v === 'number' && Number.isFinite(v) ? String(v) : typeof v === 'string' ? text(v, 40) : '';
+    if (shown) out[slug] = shown;
+  }
+  return out;
 }
 
 /** At most this many rows in one section: a page, not an archive. */
@@ -382,13 +408,37 @@ export interface ExtensionType {
   /** Its entries have a date and are listed newest first; they are grouped by category and tag. */
   dated: boolean;
   categories: boolean;
+  /** The fields its trait adds to every entry (ADR 0089 d1, step 4); a link names another trait of the extension in `to`. */
+  fields: TraitField[];
+  /** The parts of the entry its trait adds, placed like the header or the cover (ADR 0089 d5). */
+  parts: TraitPart[];
+  /** The columns its trait adds to the admin's list of the type ("Learners"), each answered by an action. */
+  columns: TraitColumn[];
+}
+
+/** A field a trait adds to its type's entries: a type's field, kept on the type with the trait's mark. */
+export interface TraitField {
+  key: string;
+  label: string;
+  kind: TypeFieldKind;
+  options?: string[];
+  /** A link field: the trait of the extension's type it leads to (`lesson`). */
+  to?: string;
+  many?: true;
+}
+
+/** A column of the admin's list of a type: its words, and the action that answers its values (`{ values: { <entry>: "12" } }`). */
+export interface TraitColumn {
+  id: string;
+  label: string;
+  action: string;
 }
 
 /** At most this many types from one extension. */
 export const MAX_EXTENSION_TYPES = 8;
 
 /** The types an extension brings (ADR 0089 d1), from the fifth format on. */
-function extensionTypes(m: Record<string, unknown>, problems: string[]): ExtensionType[] {
+function extensionTypes(m: Record<string, unknown>, problems: string[], actions: ExtensionAction[]): ExtensionType[] {
   const out: ExtensionType[] = [];
   for (const raw of list(m.types)) {
     if (!isObject(raw)) continue;
@@ -406,10 +456,70 @@ function extensionTypes(m: Record<string, unknown>, problems: string[]): Extensi
       problems.push(`types.${trait}: a type needs the name it proposes`);
       continue;
     }
-    out.push({ trait, name, singular: text(raw.singular, 60) || name, dated: raw.dated === true, categories: raw.categories === true });
+    out.push({ trait, name, singular: text(raw.singular, 60) || name, dated: raw.dated === true, categories: raw.categories === true, ...traitParts(raw, `types.${trait}`, problems, actions) });
   }
   if (out.length > MAX_EXTENSION_TYPES) problems.push(`types: at most ${MAX_EXTENSION_TYPES}`);
+  // A link leads to another of its types, by its trait.
+  for (const type of out) for (const f of type.fields) if (f.kind === 'entries' && !out.some((o) => o.trait === f.to)) problems.push(`types.${type.trait}.${f.key}: a link leads to one of its types, by its trait ("${f.to ?? ''}")`);
   return out.slice(0, MAX_EXTENSION_TYPES);
+}
+
+/** The kinds of field a trait may add: a type's own, but files and pictures, which an extension has no way to fill. */
+const TRAIT_FIELD_KINDS: readonly TypeFieldKind[] = ['text', 'longtext', 'number', 'date', 'yesno', 'choice', 'link', 'entries'];
+
+/** A type's fields, parts and columns (ADR 0089 step 4), checked. */
+function traitParts(raw: Record<string, unknown>, where: string, problems: string[], actions: ExtensionAction[]): Pick<ExtensionType, 'fields' | 'parts' | 'columns'> {
+  const fields: TraitField[] = [];
+  for (const f of list(raw.fields).slice(0, 8)) {
+    if (!isObject(f)) continue;
+    const key = text(f.key, 40);
+    const kind = TRAIT_FIELD_KINDS.find((k) => k === f.kind);
+    const label = text(f.label, 60);
+    if (!KEY.test(key) || !kind || !label) {
+      problems.push(`${where}.fields: a field has a key of lower case letters, digits and _, a label, and a kind of ${TRAIT_FIELD_KINDS.join(', ')} ("${key}")`);
+      continue;
+    }
+    if (fields.some((x) => x.key === key)) {
+      problems.push(`${where}.fields.${key}: two fields have this key`);
+      continue;
+    }
+    const field: TraitField = { key, label, kind };
+    if (kind === 'choice') field.options = list(f.options).map((o) => text(o, 60)).filter(Boolean).slice(0, 30);
+    if (kind === 'entries') {
+      field.to = text(f.to, 40);
+      if (f.many === true) field.many = true;
+    }
+    fields.push(field);
+  }
+  const parts: TraitPart[] = [];
+  for (const p of list(raw.parts).slice(0, 6)) {
+    if (!isObject(p)) continue;
+    const id = text(p.id, 40);
+    const shows = TRAIT_PART_SHOWS.find((x) => x === p.shows);
+    const field = fields.find((f) => f.key === text(p.field, 40) && f.kind === 'entries');
+    if (!KEY.test(id) || !shows || !field || parts.some((x) => x.id === id)) {
+      problems.push(`${where}.parts: a part has an id, what it shows (${TRAIT_PART_SHOWS.join(', ')}) and one of its link fields ("${id}")`);
+      continue;
+    }
+    if (shows === 'siblings' && field.many) {
+      problems.push(`${where}.parts.${id}: the previous and the next are of the one entry a field links to, not of many`);
+      continue;
+    }
+    const place = TRAIT_PART_PLACES.find((x) => x === p.place) ?? 'after';
+    parts.push({ id, label: text(p.label, 60) || id, shows, field: field.key, place });
+  }
+  const columns: TraitColumn[] = [];
+  for (const c of list(raw.columns).slice(0, 4)) {
+    if (!isObject(c)) continue;
+    const id = text(c.id, 40);
+    const action = actions.find((a) => a.name === text(c.action, 40));
+    if (!KEY.test(id) || !action || action.on || columns.some((x) => x.id === id)) {
+      problems.push(`${where}.columns: a column has an id and one of its actions the editor does not offer ("${id}")`);
+      continue;
+    }
+    columns.push({ id, label: text(c.label, 40) || id, action: action.name });
+  }
+  return { fields, parts, columns };
 }
 
 /** The mark a site keeps on a type an extension brought: `<extension>/<trait>`. */
@@ -448,6 +558,44 @@ export function typesToMake(
     out.push({ id: path, name, singular, path, dated: type.dated, categories: type.categories, feed: false, fields: [], trait: traitOf(manifest.name, type.trait) });
   }
   return out;
+}
+
+/**
+ * The site's types with what an extension's traits add (ADR 0089 step 4):
+ * on each type that carries one of its traits, the trait's fields the type
+ * lacks, marked as the trait's (a link to the type of another of its traits,
+ * by that type's id; one whose type the site lacks waits), and the trait's
+ * parts of the entry, each kept where the owner put it. A field the type
+ * already has by that key stays as it is, the owner's. `word` gives a
+ * label in the site's language.
+ */
+export function withTraits(manifest: Pick<ExtensionManifest, 'name' | 'types'>, types: readonly ContentType[], word: (text: string) => string = (w) => w): ContentType[] {
+  const byTrait = new Map(types.flatMap((t) => (t.trait ? [[t.trait, t] as const] : [])));
+  return types.map((type) => {
+    const brought = (manifest.types ?? []).find((x) => traitOf(manifest.name, x.trait) === type.trait);
+    if (!brought || !type.trait) return type;
+    const mark = type.trait;
+    const fields: TypeField[] = [...type.fields];
+    for (const f of brought.fields) {
+      if (fields.some((x) => x.key === f.key)) continue;
+      const field: TypeField = { key: f.key, label: word(f.label), kind: f.kind, trait: mark };
+      if (f.options) field.options = f.options.map(word);
+      if (f.kind === 'entries') {
+        const to = byTrait.get(traitOf(manifest.name, f.to ?? ''));
+        if (!to) continue;
+        field.to = to.id;
+        if (f.many) field.many = true;
+      }
+      fields.push(field);
+    }
+    const before = new Map((type.parts ?? []).map((p) => [p.id, p]));
+    const parts = [
+      ...(type.parts ?? []).filter((p) => p.trait !== mark),
+      ...brought.parts.filter((p) => fields.some((f) => f.key === p.field && f.kind === 'entries')).map((p) => ({ ...p, label: word(p.label), trait: mark, place: before.get(p.id)?.place ?? p.place })),
+    ];
+    const { parts: _was, ...rest } = type;
+    return { ...rest, fields, ...(parts.length ? { parts } : {}) };
+  });
 }
 
 /**
@@ -783,7 +931,7 @@ export function parseExtension(given: unknown): { pkg: ExtensionPackage | null; 
   // The first format has none of these: what such a package says of them is not read.
   const server = format >= 2 ? serverParts(m, actions, problems, format) : { routes: [], jobs: [], later: [], events: [] };
   const third = format >= 3 ? { ...thirdParts(m, actions, problems, format), blocks: publicBlocks(m, server.routes, problems, format) } : { answers: [], uses: [], blocks: [], mails: [] };
-  const types = format >= 5 ? extensionTypes(m, problems) : [];
+  const types = format >= 5 ? extensionTypes(m, problems, actions) : [];
   const code = typeof raw.code === 'string' ? raw.code : '';
   if (actions.length > 0 && !code.trim()) problems.push('it has actions and no code');
   if (code.length > EXTENSION_MAX_BYTES) problems.push('its code is larger than 5 MB');

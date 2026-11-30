@@ -208,7 +208,7 @@ const info = $derived(
       (type ? site?.entries[type.id] : site?.pages)?.find((p) => p.slug === page?.slug || (!!type && !!translation && p.slug === translation.of)),
 );
 /** What the entry block can show on the page being designed: the parts every entry has, then the type's own fields. */
-const parts = $derived(designed ? [...ENTRY_PARTS.map((part) => ({ id: part, name: t.parts[part] ?? part })), ...designed.fields.map((f) => ({ id: `field:${f.key}`, name: f.label }))] : []);
+const parts = $derived(designed ? [...ENTRY_PARTS.map((part) => ({ id: part, name: t.parts[part] ?? part })), ...designed.fields.map((f) => ({ id: `field:${f.key}`, name: f.label })), ...(designed.parts ?? []).map((p) => ({ id: `trait:${p.id}`, name: p.label }))] : []);
 /** The lists a menu can lead to: each content type that has an entry. */
 const menuLists = $derived<MenuList[]>(types.filter((ty) => (site?.entries[ty.id]?.length ?? 0) > 0).map((ty) => ({ id: ty.id, title: ty.name, href: listPath(ty) })));
 /** The list the open page or entry came from. */

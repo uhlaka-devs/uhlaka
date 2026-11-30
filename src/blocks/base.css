@@ -276,6 +276,7 @@ summary.faq-question{cursor:pointer}
 .entry-links a{display:flex;align-items:center;gap:var(--t-space-sm)}
 .entry-links img{width:3rem;height:3rem;object-fit:cover;flex:none}
 .entry-related h2{font-size:var(--t-size-xl)}
+.b[data-entry-part]{--b-width:var(--t-width-narrow)}
 .posts{list-style:none;margin:var(--t-space-md) 0 0;padding:0;display:grid;gap:var(--t-space-lg)}
 .post-card img{width:100%;aspect-ratio:2;object-fit:cover;border-radius:var(--t-radius-md);margin-bottom:var(--t-space-sm)}
 .post-card h2{font-size:var(--t-size-xl)}
@@ -299,10 +300,10 @@ summary.faq-question{cursor:pointer}
 .post-contents li.sub{margin-inline-start:var(--t-space-md);list-style-type:circle}
 .post-share .b-in{display:flex;flex-wrap:wrap;align-items:center;gap:var(--t-space-xs) var(--t-space-md);font-size:var(--t-size-sm)}
 .post-share span{color:var(--t-color-muted)}
-.post-around .b-in{display:flex;justify-content:space-between;gap:var(--t-space-md);border-top:1px solid var(--t-color-border);padding-top:var(--t-space-md)}
-.post-around a{display:flex;flex-direction:column;max-width:48%;text-decoration:none}
-.post-around a small{color:var(--t-color-muted)}
-.post-around [rel=next]{margin-inline-start:auto;text-align:end}
+.post-around .b-in,.post-around-in{display:flex;justify-content:space-between;gap:var(--t-space-md);border-top:1px solid var(--t-color-border);padding-top:var(--t-space-md)}
+.post-around a,.post-around-in a{display:flex;flex-direction:column;max-width:48%;text-decoration:none}
+.post-around a small,.post-around-in a small{color:var(--t-color-muted)}
+.post-around [rel=next],.post-around-in [rel=next]{margin-inline-start:auto;text-align:end}
 
 /*
  * The menu. An item that holds others is a <details>; its panel hangs under it.

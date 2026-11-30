@@ -280,6 +280,27 @@ Each step is its own pull request, with its documentation:
    the API without names takes the proposed ones, in the site's language.
    The rest of step 4 (fields, columns, parts, template choices) follows.
 
+   *Fields, parts and columns (2026-11-30):* a type in `types` may list
+   `fields` (up to eight, of the type's own kinds but pictures and files;
+   a link names another of its traits in `to`), `parts` of the entry (up
+   to six, from a closed set: `links`, the entries one of its link fields
+   leads to, and `siblings`, the previous and the next among the entries
+   of the one it links to, in the order that entry keeps them; each with a
+   `place`, `before` or `after` the entry's blocks, or `off`) and `columns`
+   (up to four, each answered by an action the editor does not offer). Turned
+   on, and after the owner saves the types, the extension's fields are put
+   on each type with its trait, marked `<extension>/<trait>`, and its parts
+   with them; a field the type already has by that key stays the owner's.
+   The entry's settings show them in a section named by the type's singular;
+   Content types lets the owner rename one, not remove it or change its
+   kind, while the extension is on. A part is drawn by the site on the
+   default page where Templates places it, or on the type's own page as the
+   entry part `trait:<id>`. The list of a type in the admin asks each column
+   (`question: "type.column"`, the entries shown), waits three seconds at
+   most, and draws a short line of words for each entry; only the owner and
+   the editors see columns. Ready-made templates brought by an extension
+   (ADR 0090 d5) come with Courses (step 6).
+
    *The shop too (2026-11-30, Elena):* the rule is the same for every
    feature that makes a type, so turning the shop on, in Settings or in
    Extensions, first asks the name of what it sells ("Products", in the

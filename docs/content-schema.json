@@ -1724,7 +1724,7 @@
           "properties": {
             "part": {
               "type": "string",
-              "pattern": "^(header|title|meta|cover|fields|body|related|buy|field:[a-z0-9_]{1,40})$"
+              "pattern": "^(header|title|meta|cover|fields|body|related|buy|field:[a-z0-9_]{1,40}|trait:[a-z][a-z0-9_]{0,39})$"
             }
           }
         },
@@ -2405,6 +2405,52 @@
               },
               "many": {
                 "const": true
+              },
+              "trait": {
+                "type": "string",
+                "description": "Added by that extension's trait (ADR 0089 step 4): `<extension>/<trait>`."
+              }
+            }
+          }
+        },
+        "parts": {
+          "type": "array",
+          "description": "The parts of the entry an extension's trait adds (ADR 0089 step 4), each where the owner put it on the default page.",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "shows",
+              "field",
+              "trait"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,39}$"
+              },
+              "label": {
+                "type": "string"
+              },
+              "shows": {
+                "enum": [
+                  "links",
+                  "siblings"
+                ]
+              },
+              "field": {
+                "type": "string",
+                "description": "One of its link fields."
+              },
+              "place": {
+                "enum": [
+                  "before",
+                  "after",
+                  "off"
+                ]
+              },
+              "trait": {
+                "type": "string"
               }
             }
           }

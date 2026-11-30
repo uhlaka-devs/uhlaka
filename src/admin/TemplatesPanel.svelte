@@ -17,6 +17,7 @@ import {
   type ContentType,
   contentTypes,
   ENTRY_COVERS,
+  TRAIT_PART_PLACES,
   ENTRY_EXTRAS,
   LIST_LOOKS,
   READY_ENTRIES,
@@ -149,6 +150,11 @@ const setAfter = (slug: string): void =>
     if (slug) d.entry.section = slug;
     else delete d.entry.section;
   });
+/** Where a part a trait adds sits on the default page (ADR 0089 step 4). */
+const setPartPlace = (id: string, place: string): void =>
+  change((d) => {
+    d.parts = (d.parts ?? []).map((p) => (p.id === id ? { ...p, place: TRAIT_PART_PLACES.find((x) => x === place) ?? p.place } : p));
+  });
 const setLayout = (id: string): void =>
   change((d) => {
     if (id === STANDARD) delete d.layout;
@@ -255,6 +261,14 @@ const ownPages = $derived(SITE_PAGES.filter((id) => (id === 'account' ? accounts
         </select>
       </label>
     {/if}
+    {#each kind.parts ?? [] as part (part.id)}
+      <label class="field">
+        <span>{part.label}</span>
+        <select value={part.place} onchange={(e) => setPartPlace(part.id, e.currentTarget.value)} data-type-part={part.id}>
+          {#each TRAIT_PART_PLACES as place (place)}<option value={place}>{t.templates.partPlaces[place]}</option>{/each}
+        </select>
+      </label>
+    {/each}
     <label class="field">
       <span>{t.templates.layout}</span>
       <select value={kind.layout ?? STANDARD} onchange={(e) => setLayout(e.currentTarget.value)} data-type-layout>
