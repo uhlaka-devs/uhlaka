@@ -35,12 +35,21 @@ const PORT = 4461;
         name: 'courses',
         displayName: 'Courses',
         version: '1.0.0',
+        actions: [{ name: 'learners', label: 'Learners' }],
         types: [
-          { trait: 'course', name: 'Courses', singular: 'Course', categories: true },
-          { trait: 'lesson', name: 'Lessons', singular: 'Lesson' },
+          {
+            trait: 'course',
+            name: 'Courses',
+            singular: 'Course',
+            categories: true,
+            fields: [{ key: 'lessons', label: 'Lessons', kind: 'entries', to: 'lesson', many: true }],
+            parts: [{ id: 'lessons', label: 'The lessons of this course', shows: 'links', field: 'lessons' }],
+            columns: [{ id: 'learners', label: 'Learners', action: 'learners' }],
+          },
+          { trait: 'lesson', name: 'Lessons', singular: 'Lesson', fields: [{ key: 'course', label: 'Course', kind: 'entries', to: 'course' }] },
         ],
       },
-      code: '',
+      code: 'export const actions = { learners: async (input) => ({ values: Object.fromEntries(input.entries.map((slug) => [slug, 12])) }) };',
     }),
   );
 
@@ -98,7 +107,46 @@ const PORT = 4461;
     await page.locator('[data-extension="courses"] [data-extension-where]').waitFor();
     assert((await step.count()) === 0 && (await page.locator('nav.rail [data-nav-type]').count()) === 2, 'turned on again, it asks nothing and makes nothing new');
 
+    // What its traits add (ADR 0089 step 4): fields in a section of their own, a part of the entry, a column.
+    const canvas = page.frameLocator('iframe');
+    await page.locator('[data-nav="lessons"]').click();
+    await page.locator('[data-new="lessons"]').click();
+    await page.getByPlaceholder('Page title').fill('Clay');
+    await page.getByRole('button', { name: 'Create' }).click();
+    await canvas.locator('article.post h1').waitFor();
+    await page.getByRole('button', { name: 'Publish' }).click();
+    await page.getByText('Published', { exact: true }).waitFor();
+    await page.locator('[data-back]').click();
+    await page.locator('[data-nav="workshops"]').click();
+    await page.locator('[data-new="workshops"]').click();
+    await page.getByPlaceholder('Page title').fill('Pottery');
+    await page.getByRole('button', { name: 'Create' }).click();
+    await canvas.locator('article.post h1').waitFor();
+    const section = page.locator('[data-trait-fields]');
+    assert((await section.locator(':scope > legend').innerText()) === 'Workshop', 'the fields of its trait are in a section named by the type');
+    const lessons = section.locator('[data-entry-field="lessons"]');
+    await lessons.locator('[data-linked-add]').click();
+    await lessons.locator('[data-linked-find]').fill('cla');
+    await lessons.locator('[data-linked-pick="clay"]').click();
+    await canvas.locator('[data-entry-part="trait:lessons"] a[href="/lessons/clay/"]').waitFor();
+    assert((await canvas.locator('[data-entry-part="trait:lessons"] h2').innerText()) === 'The lessons of this course', 'the part of the entry is drawn by the site, after the entry');
+    if (shots) await page.screenshot({ path: join(shots, 'extension-trait-fields.png') });
+    await page.getByRole('button', { name: 'Publish' }).click();
+    await page.getByText('Published', { exact: true }).waitFor();
+    await page.locator('[data-back]').click();
+    await page.locator('[data-nav="workshops"]').click();
+    await page.locator('[data-column="courses/learners"]').waitFor();
+    assert((await page.locator('[data-column-of="courses/learners:pottery"]').innerText()) === '12', 'the list has the column its action answers');
+    await page.locator('[data-nav="types"]').click();
+    await page.locator('[data-template="workshops"]').click();
+    await page.locator('[data-template-tab="entry"]').click();
+    await page.locator('[data-type-part="lessons"]').selectOption('before');
+    await page.locator('.status[data-state="saved"]').waitFor();
+    assert((await page.locator('[data-type-part="lessons"]').inputValue()) === 'before', 'its template places the part before the entry\'s blocks');
+
     // The shop, a part of Uhlaka, asks the same way for the name of what it sells.
+    await page.locator('[data-back]').click();
+    await page.locator('[data-nav="extensions"]').click();
     await page.locator('[data-part="shop"] [data-part-on]').click();
     const shop = page.locator('[data-part="shop"] [data-name-types]');
     await shop.waitFor();

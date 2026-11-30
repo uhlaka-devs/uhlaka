@@ -6,7 +6,9 @@ import FieldValue from './FieldValue.svelte';
 
 let { type, post, language }: { type: ContentType; post: Post; language: string } = $props();
 const { lists } = getLists();
-const shown = $derived(type.fields.filter((field) => fieldShown(field, post, lists)));
+// A field a part of the entry is drawn from is shown by that part (ADR 0089 step 4), unless the part is off.
+const byPart = $derived(new Set((type.parts ?? []).filter((p) => p.place !== 'off').map((p) => p.field)));
+const shown = $derived(type.fields.filter((field) => !byPart.has(field.key) && fieldShown(field, post, lists)));
 </script>
 
 {#if shown.length}

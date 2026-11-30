@@ -9,7 +9,7 @@
  *
  *   bun tools/content-schema.ts      writes docs/content-schema.json
  */
-import { BLOCKS, type BlockDef, COUPON_CODE_MAX, COUPON_KINDS, ENTRY_PARTS, MAX_COMBINATIONS, MAX_PRODUCT_OPTIONS, MAX_SHIPPING, MAX_VALUES, ORDER_STATES, type Field, FORM_FIELD_KINDS, LIST_LOOKS, MARKS, TABLE_MAX_COLUMNS, TABLE_MAX_ROWS, TYPE_FIELD_KINDS } from '../src/core/index.ts';
+import { BLOCKS, type BlockDef, COUPON_CODE_MAX, COUPON_KINDS, ENTRY_PART, MAX_COMBINATIONS, MAX_PRODUCT_OPTIONS, MAX_SHIPPING, MAX_VALUES, ORDER_STATES, type Field, FORM_FIELD_KINDS, LIST_LOOKS, MARKS, TABLE_MAX_COLUMNS, TABLE_MAX_ROWS, TRAIT_PART_PLACES, TRAIT_PART_SHOWS, TYPE_FIELD_KINDS } from '../src/core/index.ts';
 import { CONTENT_FORMAT } from '../src/site/transfer.ts';
 
 type Schema = Record<string, unknown>;
@@ -44,7 +44,7 @@ function fieldSchema(field: Field): Schema {
     case 'extension':
       return { type: 'string', pattern: '^[a-z][a-z0-9-]{1,39}/[a-z][a-z0-9-]{1,39}$', description: '`<extension>/<block>`, from an extension installed on the site.' };
     case 'part':
-      return { type: 'string', pattern: `^(${ENTRY_PARTS.join('|')}|field:[a-z0-9_]{1,40})$` };
+      return { type: 'string', pattern: ENTRY_PART.source };
     case 'number':
       return { type: 'integer', minimum: field.min, maximum: field.max };
     case 'list':
@@ -312,7 +312,16 @@ export function contentSchema(): Schema {
             items: {
               type: 'object',
               required: ['key', 'label', 'kind'],
-              properties: { key: { type: 'string', pattern: '^[a-z0-9_]{1,40}$' }, label: { type: 'string' }, kind: { enum: [...TYPE_FIELD_KINDS] }, options: { type: 'array', items: { type: 'string' } }, to: { type: 'string' }, many: { const: true } },
+              properties: { key: { type: 'string', pattern: '^[a-z0-9_]{1,40}$' }, label: { type: 'string' }, kind: { enum: [...TYPE_FIELD_KINDS] }, options: { type: 'array', items: { type: 'string' } }, to: { type: 'string' }, many: { const: true }, trait: { type: 'string', description: 'Added by that extension\'s trait (ADR 0089 step 4): `<extension>/<trait>`.' } },
+            },
+          },
+          parts: {
+            type: 'array',
+            description: 'The parts of the entry an extension\'s trait adds (ADR 0089 step 4), each where the owner put it on the default page.',
+            items: {
+              type: 'object',
+              required: ['id', 'shows', 'field', 'trait'],
+              properties: { id: { type: 'string', pattern: '^[a-z][a-z0-9_]{0,39}$' }, label: { type: 'string' }, shows: { enum: [...TRAIT_PART_SHOWS] }, field: { type: 'string', description: 'One of its link fields.' }, place: { enum: [...TRAIT_PART_PLACES] }, trait: { type: 'string' } },
             },
           },
         },

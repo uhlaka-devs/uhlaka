@@ -1402,8 +1402,18 @@ export async function startEditor(
       case 'POST /api/theme/publish':
         await store.publishTheme();
         return json(await state(me));
+      case 'GET /api/columns': {
+        // The columns an extension's trait adds to a type's list (ADR 0089 step 4), for the entries shown.
+        const type = (await store.site()).types.find((one) => one.id === (url.searchParams.get('type') ?? ''));
+        if (!type) return json({ error: 'there is no such content type' }, 404);
+        // What an extension keeps of its own (who enrolled) is the owner's and the editors' to read.
+        if (!writesAll(me.role)) return json({ columns: [] });
+        const slugs = (url.searchParams.get('entries') ?? '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 100);
+        return json({ columns: await extensions.typeColumns(type, slugs, (url.searchParams.get('l') ?? '').slice(0, 20) || 'en') });
+      }
       case 'PUT /api/site':
         await store.setSite(body.site);
+        await store.keepTraits();
         return json(await state(me));
       default:
         return json({ error: 'not found' }, 404);

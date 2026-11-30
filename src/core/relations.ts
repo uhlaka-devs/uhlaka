@@ -106,3 +106,43 @@ export function fieldShown(field: TypeField, post: Post, lists: Record<string, L
 /** Whether a type's page puts the entries linked to its entry somewhere; if not, they are drawn after it (ADR 0052 d3). */
 export const placesRelated = (blocks: Block[]): boolean =>
   blocks.some((block) => (block.type === 'entry' && block.content.part === 'related') || placesRelated(block.children ?? []));
+
+/** What a trait's part of the entry draws (ADR 0089 step 4): the entries it lists, or the one before and after. */
+export interface TraitPartShown {
+  /** The type of the entries it leads to. */
+  type: ContentType;
+  /** `links`: the entries the field leads to, in the author's order. */
+  entries: Post[];
+  /** `siblings`: the one before and after this entry among those of the entry the field leads to. */
+  previous: Post | null;
+  next: Post | null;
+}
+
+/**
+ * What a part a trait adds to a type's entries shows, from the lists already
+ * read: the entries one of its link fields leads to (`links`, the lessons of
+ * a course), or the one before and after this one among the entries of the
+ * one it links to (`siblings`, a lesson's previous and next). Their
+ * order is the one the parent keeps in a field that links back to many
+ * (the course's "Lessons"); with none, the order its type lists them in.
+ * Null when there is nothing to draw.
+ */
+export function traitPartShown(part: { shows: 'links' | 'siblings'; field: string }, type: ContentType, post: Post, lists: Record<string, ListedEntries>): TraitPartShown | null {
+  const field = type.fields.find((f) => f.key === part.field && f.kind === 'entries');
+  const target = lists[field?.to ?? ''];
+  if (!field || !target) return null;
+  if (part.shows === 'links') {
+    const entries = linkedEntries(post, field, lists);
+    return entries.length ? { type: target.type, entries, previous: null, next: null } : null;
+  }
+  const parent = linkedEntries(post, field, lists)[0];
+  if (!parent) return null;
+  const own = lists[type.id]?.entries ?? [];
+  const back = linkFields(target.type, type.id).find((f) => f.many);
+  const bySlug = new Map(own.map((entry) => [entry.slug, entry]));
+  const order = back
+    ? linkedSlugs(parent, back).flatMap((slug) => bySlug.get(slug) ?? [])
+    : own.filter((entry) => linkedSlugs(entry, field).includes(parent.slug));
+  const at = order.findIndex((entry) => entry.slug === post.slug);
+  return { type: target.type, entries: [], previous: at > 0 ? (order[at - 1] ?? null) : null, next: at >= 0 ? (order[at + 1] ?? null) : null };
+}

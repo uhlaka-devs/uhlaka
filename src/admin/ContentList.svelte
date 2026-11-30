@@ -6,7 +6,8 @@
 import { type ContentType, entryPath, type Layout, STANDARD, languageName, pagePath, pagesIn, POSTS_TYPE, prefixOf, type Site, slugIn, slugify } from '../core/index.ts';
 import type { Kind, PageInfo, Person, PostInfo } from './api.ts';
 import { layoutName } from './layouts.ts';
-import { say, t } from './messages.ts';
+import { adminLanguage, say, t } from './messages.ts';
+import { api } from './api.ts';
 
 let {
   kind,
@@ -67,6 +68,23 @@ const words = $derived(
       ? { heading: type.name, add: t.posts.newPost, none: t.posts.none }
       : { heading: type.name, add: say(t.ctypes.newEntry, { singular: type.singular.toLowerCase() }), none: t.ctypes.noEntries },
 );
+/** The columns an extension's trait adds to the list ("Learners", ADR 0089 step 4), asked for the entries shown. */
+let columns = $state<{ id: string; label: string; values: Record<string, string> }[]>([]);
+const asked = $derived(type?.trait ? `${type.id}:${shown.map((i) => i.slug).join(',')}` : '');
+$effect(() => {
+  const key = asked;
+  if (!key || !type) {
+    columns = [];
+    return;
+  }
+  const slugs = shown.slice(0, 100).map((i) => i.slug);
+  api.typeColumns(type.id, slugs, adminLanguage()).then(
+    (got) => {
+      if (key === asked) columns = got.columns;
+    },
+    () => (columns = []),
+  );
+});
 /** Where it is in its review comes before whether it is published (ADR 0055 d4). */
 const status = (item: PageInfo | PostInfo): string =>
   'review' in item && item.review ? (item.review.state === 'waiting' ? t.review.waiting : t.review.returned) : !item.published ? t.bar.draft : item.changed ? t.bar.changed : t.bar.published;
@@ -110,6 +128,7 @@ const nameOf = (item: PageInfo | PostInfo): string => people.find((p) => 'author
           <th>{t.list.address}</th>
           {#if type?.dated}<th>{t.posts.date}</th>{/if}
           {#if authors}<th>{t.review.author}</th>{/if}
+          {#each columns as column (column.id)}<th data-column={column.id}>{column.label}</th>{/each}
           <th>{t.list.status}</th>
           {#if others.length}<th>{t.list.translations}</th>{/if}
         </tr>
@@ -123,6 +142,7 @@ const nameOf = (item: PageInfo | PostInfo): string => people.find((p) => 'author
             <td class="quiet">{#if item.published}<a class="address" href={address} target="_blank" rel="noopener" title={t.bar.viewPageHint} data-view={item.slug}>{address} ↗</a>{:else}{address}{/if}</td>
             {#if type?.dated}<td class="quiet">{'date' in item ? item.date : ''}</td>{/if}
             {#if authors}<td class="quiet" data-author-of={item.slug}>{nameOf(item)}</td>{/if}
+            {#each columns as column (column.id)}<td class="quiet" data-column-of={`${column.id}:${item.slug}`}>{column.values[item.slug] ?? ''}</td>{/each}
             <td class="quiet" class:live={item.published && !item.changed && !('review' in item && item.review)} data-status-of={item.slug}>{status(item)}</td>
             {#if site && others.length}
               <td class="translations">

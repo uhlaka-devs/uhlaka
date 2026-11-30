@@ -1,6 +1,6 @@
 <script lang="ts">
 /** The form for what an entry's content type asks for besides the usual (ADR 0010, ADR 0052): one input for each field, by its kind. */
-import { type ContentType, type FileValue, type ImageValue, type LinkValue, MAX_LINKED } from '../core/index.ts';
+import { type ContentType, type FileValue, type ImageValue, type LinkValue, MAX_LINKED, type TypeField } from '../core/index.ts';
 import type { PostInfo } from './api.ts';
 import FileField from './FileField.svelte';
 import ImageField from './ImageField.svelte';
@@ -26,6 +26,8 @@ let {
   own?: string;
 } = $props();
 
+const plain = $derived(type.fields.filter((f) => !f.trait));
+const brought = $derived(type.fields.filter((f) => f.trait));
 const set = (key: string, value: unknown): void => onchange({ ...values, [key]: value });
 const text = (key: string): string => (typeof values[key] === 'string' ? (values[key] as string) : '');
 const link = (key: string): LinkValue => ({ label: '', href: '', ...((values[key] as LinkValue | null) ?? {}) });
@@ -33,7 +35,7 @@ const slugs = (key: string): string[] => (Array.isArray(values[key]) ? (values[k
 const yesno = (key: string): string => (values[key] === true ? 'yes' : values[key] === false ? 'no' : '');
 </script>
 
-{#each type.fields as field (field.key)}
+{#snippet one(field: TypeField)}
   <div class="field" data-entry-field={field.key}>
     {#if field.kind === 'image'}
       <ImageField label={field.label} value={(values[field.key] as ImageValue | null) ?? null} onchange={(image) => set(field.key, image.src ? image : null)} />
@@ -82,8 +84,19 @@ const yesno = (key: string): string => (values[key] === true ? 'yes' : values[ke
       </label>
     {/if}
   </div>
-{/each}
+{/snippet}
+
+{#each plain as field (field.key)}{@render one(field)}{/each}
+{#if brought.length}
+  <!-- What an extension's trait adds, in a section named by the type (ADR 0089 d2). -->
+  <fieldset class="trait" data-trait-fields>
+    <legend>{type.singular}</legend>
+    {#each brought as field (field.key)}{@render one(field)}{/each}
+  </fieldset>
+{/if}
 
 <style>
+  .trait { min-width: 0; border: 1px solid var(--outline-variant); border-radius: var(--shape-sm); padding: var(--sp-2); margin: var(--sp-3) 0; display: grid; gap: var(--sp-1); }
+  .trait legend { font-weight: 600; font-size: var(--size-m); padding: 0 var(--sp-1); }
   .check { display: flex; align-items: center; gap: var(--sp-2); }
 </style>

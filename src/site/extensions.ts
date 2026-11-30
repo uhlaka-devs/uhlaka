@@ -9,7 +9,7 @@
  * within what the extension declared.
  */
 import { join } from 'node:path';
-import { type AccountSection, ACCOUNT_SECONDS, cleanAccountRows, type ShippingMethod, ANSWER_SECONDS, extensionWord, cleanBlockPost, cleanFind, cleanRow, findRows, LATER_TRIES, uniqueFields, contentTypes, egressAllows, entryIn, entryPath, type ExtensionAction, type ExtensionEventName, pagePath, type Question, QUESTIONS, typeIn, type ExtensionManifest, extensionAsks, EXTENSION_MAX_BYTES, mediaKindOf, mediaNameOf, parseExtension, variantOf, typesToMake, type TypeNames } from '../core/index.ts';
+import { type AccountSection, ACCOUNT_SECONDS, cleanAccountRows, cleanColumnValues, COLUMN_SECONDS, type ContentType, traitOf, type TypeColumn, type ShippingMethod, ANSWER_SECONDS, extensionWord, cleanBlockPost, cleanFind, cleanRow, findRows, LATER_TRIES, uniqueFields, contentTypes, egressAllows, entryIn, entryPath, type ExtensionAction, type ExtensionEventName, pagePath, type Question, QUESTIONS, typeIn, type ExtensionManifest, extensionAsks, EXTENSION_MAX_BYTES, mediaKindOf, mediaNameOf, parseExtension, variantOf, typesToMake, type TypeNames } from '../core/index.ts';
 import { type FromRunner, lines, type ToRunner } from './extension-runner.ts';
 import type { Invoicer, PaymentChoice, ShopProviders } from '../parts/shop/pages.ts';
 import type { InstalledExtension, SiteEvent, Store } from './store.ts';
@@ -735,6 +735,33 @@ export function extensionHost(store: Store, options: { spawn?: Spawn; fetch?: (u
     return (await Promise.all(asked)).filter((a): a is AccountSection => a !== null);
   }
 
+  /**
+   * The columns the extensions on add to the admin's list of a type that
+   * carries one of their traits (ADR 0089 step 4), each asked for the
+   * entries shown, waited for at most COLUMN_SECONDS. One that fails or is
+   * late is drawn empty.
+   */
+  async function typeColumns(type: ContentType, slugs: string[], language: string): Promise<TypeColumn[]> {
+    const asked: Promise<TypeColumn>[] = [];
+    for (const extension of await store.extensions()) {
+      if (!extension.enabled || !type.trait) continue;
+      const { manifest } = extension;
+      const brought = manifest.types.find((x) => traitOf(manifest.name, x.trait) === type.trait);
+      for (const column of brought?.columns ?? []) {
+        const label = extensionWord(manifest, language, column.label);
+        asked.push(
+          within(run(manifest.name, column.action, { question: 'type.column', column: column.id, type: type.id, trait: brought?.trait, entries: slugs }), COLUMN_SECONDS)
+            .then((answer) => ({ id: `${manifest.name}/${column.id}`, label, values: cleanColumnValues(answer, slugs) }))
+            .catch((error: unknown) => {
+              log(`${manifest.displayName} did not answer the column ${column.id}: ${error instanceof Error ? error.message : String(error)}`);
+              return { id: `${manifest.name}/${column.id}`, label, values: {} };
+            }),
+        );
+      }
+    }
+    return Promise.all(asked);
+  }
+
   /** Runs an action, and gives up waiting after `seconds`. */
   const within = <T>(work: Promise<T>, seconds: number): Promise<T> => {
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -866,6 +893,7 @@ export function extensionHost(store: Store, options: { spawn?: Spawn; fetch?: (u
     listens,
     ask,
     accountSections,
+    typeColumns,
     checkout,
     invoicing,
     /** What visitor accounts lend extensions (ADR 0064 d7), from the runtime that serves them. */

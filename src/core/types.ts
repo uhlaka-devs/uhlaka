@@ -36,7 +36,34 @@ export interface TypeField {
   many?: true;
   /** What the field is, said to search engines, when its type's entries are events or products (ADR 0061 d3). */
   means?: FieldMeaning;
+  /** Added by an extension's trait (ADR 0089 step 4): `<extension>/<trait>`. Shown in a section of its own, and kept while the extension is there. */
+  trait?: string;
 }
+/**
+ * What a part of the entry a trait adds shows, from a closed set: the
+ * entries one of its link fields leads to, as a list (`links`, "Lessons of
+ * this course"); or the previous and the next among the entries of the one
+ * it links to (`siblings`, "Previous and next lesson"), in that entry's order.
+ */
+export const TRAIT_PART_SHOWS = ['links', 'siblings'] as const;
+export type TraitPartShows = (typeof TRAIT_PART_SHOWS)[number];
+/** Where a part sits on an entry's ready-made page, a choice of its template: before the entry's own blocks, after them, or not at all. */
+export const TRAIT_PART_PLACES = ['before', 'after', 'off'] as const;
+export type TraitPartPlace = (typeof TRAIT_PART_PLACES)[number];
+
+export interface TraitPart {
+  id: string;
+  label: string;
+  shows: TraitPartShows;
+  /** The trait's link field it is drawn from. */
+  field: string;
+  /** Where it sits unless the owner moves it. */
+  place: TraitPartPlace;
+}
+
+/** A part of the entry on a type, as the site keeps it: the trait's part, with the mark of the trait that added it. */
+export type TypePart = TraitPart & { trait: string };
+
 
 /**
  * What a type's entries are, said to search engines (ADR 0061 d3): events or
@@ -105,6 +132,8 @@ export interface ContentType {
   list?: ListTemplate;
   /** What an entry shows besides its words and where its picture sits (ADR 0085 d7, ADR 0088); absent: the author's box only, the picture under the title. */
   entry?: EntryExtras;
+  /** The parts of the entry an extension's trait adds (ADR 0089 step 4), each where the owner put it on the ready-made page. */
+  parts?: TypePart[];
 }
 
 /** A list of a type's entries (ADR 0088): its look, what a card leaves out, the excerpt's length, a "Read more". */
@@ -223,6 +252,7 @@ function cleanFields(input: unknown): TypeField[] {
     const kind = isKind(raw.kind) ? raw.kind : 'text';
     const field: TypeField = { key, label, kind };
     if (typeof raw.means === 'string' && raw.means) field.means = raw.means as FieldMeaning;
+    if (typeof raw.trait === 'string' && TRAIT.test(raw.trait)) field.trait = raw.trait;
     if (kind === 'choice') field.options = choicesOf(raw.options);
     if (kind === 'entries') {
       field.to = slugify(raw.to);
@@ -279,6 +309,7 @@ export function normalizeTypes(input: unknown): ContentType[] {
       ...cleanEntryExtras(raw.entry),
       ...(isObject(raw.translations) && Object.keys(raw.translations).length ? { translations: normalizeTypeTranslations(raw.translations) } : {}),
       ...(typeof raw.trait === 'string' && TRAIT.test(raw.trait) ? { trait: raw.trait } : {}),
+      ...cleanTypeParts(raw.parts, raw.fields),
       // A type that sells is one of products (ADR 0065 d1).
       ...(raw.sells === true ? { schema: 'product' as const, sells: true as const } : ENTRY_SCHEMAS.includes(raw.schema as EntrySchema) ? { schema: raw.schema as EntrySchema } : {}),
     });
@@ -293,8 +324,36 @@ export function normalizeTypes(input: unknown): ContentType[] {
     });
   }
   // A link field leads to a type the site has; one whose type is gone goes with it (ADR 0052 d1).
-  for (const type of out) type.fields = type.fields.filter((field) => field.kind !== 'entries' || ids.has(field.to ?? ''));
+  for (const type of out) {
+    type.fields = type.fields.filter((field) => field.kind !== 'entries' || ids.has(field.to ?? ''));
+    // A part goes with the field it is drawn from.
+    if (type.parts) {
+      type.parts = type.parts.filter((part) => type.fields.some((f) => f.key === part.field));
+      if (!type.parts.length) delete type.parts;
+    }
+  }
   return out;
+}
+
+/**
+ * A type's parts from traits, cleaned: each names a link field the type has
+ * (`siblings`: one that links to one entry), once, with a place of the
+ * closed list.
+ */
+function cleanTypeParts(input: unknown, rawFields: unknown): { parts?: TypePart[] } {
+  const fields = cleanFields(rawFields);
+  const parts: TypePart[] = [];
+  for (const raw of Array.isArray(input) ? input : []) {
+    if (!isObject(raw) || parts.length >= 12) continue;
+    const id = str(raw.id, 40);
+    const shows = TRAIT_PART_SHOWS.find((x) => x === raw.shows);
+    const field = fields.find((f) => f.key === raw.field && f.kind === 'entries');
+    if (!/^[a-z][a-z0-9_]{0,39}$/.test(id) || !shows || !field || (shows === 'siblings' && field.many) || typeof raw.trait !== 'string' || !TRAIT.test(raw.trait)) continue;
+    if (parts.some((p) => p.id === id)) continue;
+    const place = TRAIT_PART_PLACES.find((x) => x === raw.place) ?? 'after';
+    parts.push({ id, label: str(raw.label, 60).trim() || id, shows, field: field.key, place, trait: raw.trait });
+  }
+  return parts.length ? { parts } : {};
 }
 
 /** What an entry holds for its type's extra fields: each value checked as its kind, nothing the type does not ask for. */

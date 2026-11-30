@@ -16,6 +16,7 @@ import Comments from './Comments.svelte';
 import Frozen from './Frozen.svelte';
 import PostMeta from './PostMeta.svelte';
 import Related from './Related.svelte';
+import TraitPart from './TraitPart.svelte';
 import Shell from './Shell.svelte';
 import ShopPrice from './ShopPrice.svelte';
 import { wordsFor } from './words.ts';
@@ -50,6 +51,8 @@ const placed = $derived(!!template && placesRelated(template));
 // What the entry shows besides its words, as its type says (ADR 0085 d7).
 const extras = $derived(kind.entry ?? {});
 const words = $derived(wordsFor(site.language));
+/** The parts its traits add, where the owner put them on the default page (ADR 0089 step 4). */
+const partsAt = (place: 'before' | 'after') => (kind.parts ?? []).filter((p) => p.place === place);
 const contents = $derived(extras.contents ? entryContents(post.blocks) : []);
 const around = $derived(extras.nextPrev ? neighbours(lists[kind.id]?.entries ?? [], post.slug) : { previous: null, next: null });
 /** Where the entry is shared from: its whole address, so only once the site has one. */
@@ -113,8 +116,10 @@ setEntry({ post, type: type ?? postsType(), language: site.language, editing: ed
           </div>
         </nav>
       {/if}
+      {#each partsAt('before') as part (part.id)}<TraitPart {part} type={kind} {post} language={site.language} />{/each}
       {#each post.blocks as block (block.id)}<BlockView {block} />{/each}
       {#if editing && post.blocks.length === 0}<div class="cms-empty" data-empty="page"></div>{/if}
+      {#each partsAt('after') as part (part.id)}<TraitPart {part} type={kind} {post} language={site.language} />{/each}
     {/if}
     {#if after}<div class="post-after" data-area="entry"><BlockView block={after} /></div>{/if}
     {#if !placed}<Related type={kind} {post} language={site.language} />{/if}
