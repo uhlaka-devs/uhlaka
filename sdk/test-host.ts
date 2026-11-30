@@ -1,0 +1,177 @@
+/**
+ * A host kept in memory, for an extension's own tests (ADR 0094): its
+ * collections, the work it queues, the files it puts on orders, the orders it
+ * moves, the mail it sends and the calls it makes, answered by the test. An
+ * action is called with it as the program would call it, without the program.
+ *
+ * It checks less than the program does: it does not ask whether the manifest
+ * declared a collection, a host or a use. That is the program's to check, when
+ * the extension is packed and installed.
+ *
+ * Part of Uhlaka's SDK, under the MIT licence (ADR 0020).
+ */
+import type { ExtensionHost, Member } from './host.ts';
+
+type Row = Record<string, unknown>;
+
+/** What a call to a host is answered with: a status (200 when not said) and a body, as JSON unless it is a text. */
+export type Answer = { status?: number; body: unknown; base64?: string };
+/** Answers the calls the extension makes through `host.fetch`. */
+export type Reply = (url: URL, init: { method: string; headers: Record<string, string>; body: string }) => Answer;
+
+export interface TestHostOptions {
+  /** The rows each collection starts with; a collection not named starts empty. */
+  rows?: Record<string, Row[]>;
+  /** The fields that are unique in a collection, as the manifest's `unique`. */
+  unique?: Record<string, string[]>;
+  /** Answers `host.fetch`; without it, every call is answered 404. */
+  reply?: Reply;
+  /** The shop's orders the extension may read and move. */
+  orders?: Row[];
+  /** The site's members, for `host.members`, and the levels the owner named. */
+  members?: Member[];
+  levels?: { id: string; name: string }[];
+  /** The site's name and languages. */
+  site?: { name: string; language: string; languages: string[] };
+  /** The published pages and entries. */
+  published?: Awaited<ReturnType<ExtensionHost['published']>>;
+  /** The pictures of the library, by address. */
+  pictures?: Record<string, { type: string; data: string }>;
+}
+
+const CHANGES = new Set(['ne', 'gt', 'gte', 'lt', 'lte', 'in', 'has']);
+
+/** Whether a row passes `where`, as the program reads it (ADR 0076 d4.5). */
+function passes(row: Row, where: Record<string, unknown>): boolean {
+  return Object.entries(where).every(([field, want]) => {
+    const value = row[field];
+    const ops = want && typeof want === 'object' && !Array.isArray(want) ? Object.entries(want) : [];
+    if (!ops.length || !ops.every(([op]) => CHANGES.has(op))) return value === want;
+    return ops.every(([op, v]) => {
+      if (op === 'ne') return value !== v;
+      if (op === 'in') return Array.isArray(v) && v.includes(value);
+      if (op === 'has') return Array.isArray(value) && value.includes(v);
+      const [a, b] = [value as number | string, v as number | string];
+      return op === 'gt' ? a > b : op === 'gte' ? a >= b : op === 'lt' ? a < b : a <= b;
+    });
+  });
+}
+
+export function testHost(options: TestHostOptions = {}) {
+  const rows: Record<string, Row[]> = {};
+  for (const [c, list] of Object.entries(options.rows ?? {})) rows[c] = list;
+  const calls: { url: URL; method: string; headers: Record<string, string>; body: string }[] = [];
+  const later: { action: string; input: unknown; minutes: number }[] = [];
+  const files: { order: string; name: string; type: string; data: string; buyer?: boolean }[] = [];
+  const filed = new Map<string, (typeof files)[number]>();
+  const moved: string[] = [];
+  const mail: { id: string; message: string; values?: { link?: string } }[] = [];
+  const orders = options.orders ?? [];
+  const members = options.members ?? [];
+  let n = 0;
+
+  const of = (c: string): Row[] => (rows[c] ??= []);
+  const unique = (c: string, row: Row, id?: string): void => {
+    for (const field of options.unique?.[c] ?? []) {
+      if (row[field] !== undefined && of(c).some((r) => r.id !== id && r[field] === row[field])) throw new Error(`${field}: there is one with this value already`);
+    }
+  };
+  const order = (id: string): Row | null => orders.find((o) => o.id === id) ?? null;
+  const move = (id: string, said: string, change: Row): Row => (moved.push(said), Object.assign(order(id) ?? {}, change));
+  const member = (id: string): Member => {
+    const found = members.find((m) => m.id === id);
+    if (!found) throw new Error('no such member');
+    return found;
+  };
+  const numbers = (c: string, id: string, by: Record<string, number>, sign: 1 | -1, start?: Row): Row => {
+    let row = of(c).find((r) => r.id === id);
+    if (!row) {
+      if (!start) throw new Error('no such row');
+      of(c).push((row = { ...start, id }));
+    }
+    for (const [field, amount] of Object.entries(by)) {
+      const next = Number(row[field] ?? 0) + sign * amount;
+      if (next < 0) throw new Error(`${field}: not enough left`);
+    }
+    for (const [field, amount] of Object.entries(by)) row[field] = Number(row[field] ?? 0) + sign * amount;
+    return row;
+  };
+
+  const host: ExtensionHost = {
+    collections: {
+      list: async (c) => of(c),
+      read: async (c, id) => of(c).find((r) => r.id === id) ?? null,
+      insert: async (c, row) => {
+        unique(c, row);
+        const made = { ...row, id: `r${++n}` };
+        of(c).push(made);
+        return made;
+      },
+      update: async (c, id, row) => {
+        unique(c, row, id);
+        return Object.assign(of(c).find((r) => r.id === id) ?? {}, row);
+      },
+      delete: async (c, id) => void (rows[c] = of(c).filter((r) => r.id !== id)),
+      add: async (c, id, by, start) => numbers(c, id, by, 1, start ?? {}),
+      take: async (c, id, by) => numbers(c, id, by, -1),
+      find: async (c, q = {}) => {
+        let found = of(c).filter((r) => passes(r, q.where ?? {}));
+        if (q.order) {
+          const [field, down] = q.order.startsWith('-') ? [q.order.slice(1), -1] : [q.order, 1];
+          found = [...found].sort((a, b) => ((a[field] as number) > (b[field] as number) ? down : (a[field] as number) < (b[field] as number) ? -down : 0));
+        }
+        const offset = q.offset ?? 0;
+        return { rows: found.slice(offset, offset + (q.limit ?? 100)), count: found.length };
+      },
+    },
+    later: async (action, input, minutes = 0) => (later.push({ action, input, minutes }), `l${later.length}`),
+    files: {
+      put: async (file) => {
+        const id = `f${filed.size + 1}`;
+        files.push(file);
+        filed.set(id, file);
+        return id;
+      },
+      remove: async (id) => {
+        const file = filed.get(id);
+        if (file) files.splice(files.indexOf(file), 1);
+        filed.delete(id);
+      },
+    },
+    fetch: async (url, init) => {
+      const asked = { url: new URL(url), method: init?.method ?? 'GET', headers: init?.headers ?? {}, body: init?.body ?? '' };
+      calls.push(asked);
+      const a = options.reply ? options.reply(asked.url, asked) : { status: 404, body: 'no reply in this test' };
+      const body = init?.as === 'base64' ? (a.base64 ?? btoa(JSON.stringify(a.body))) : typeof a.body === 'string' ? a.body : JSON.stringify(a.body);
+      return { status: a.status ?? 200, headers: {}, body };
+    },
+    site: async () => options.site ?? { name: 'A site', language: 'en', languages: [] },
+    picture: async (src) => options.pictures?.[src] ?? null,
+    published: async () => options.published ?? [],
+    members: {
+      get: async (id) => members.find((m) => m.id === id) ?? null,
+      find: async (email) => members.find((m) => m.email === email.toLowerCase()) ?? null,
+      levels: async () => options.levels ?? [],
+      give: async (id, level) => {
+        const m = member(id);
+        if (!m.levels.includes(level)) m.levels.push(level);
+        return m.levels;
+      },
+      take: async (id, level) => {
+        const m = member(id);
+        m.levels = m.levels.filter((l) => l !== level);
+        return m.levels;
+      },
+    },
+    mail: { send: async (id, message, values) => void mail.push(values ? { id, message, values } : { id, message }) },
+    orders: {
+      get: async (id) => order(id),
+      paid: async (id) => move(id, `paid ${id}`, { state: 'paid' }),
+      refunded: async (id) => move(id, `refunded ${id}`, { state: 'refunded' }),
+      tracking: async (id, tracking) => move(id, `tracking ${id} ${tracking}`, { tracking }),
+      sent: async (id, tracking) => move(id, `sent ${id} ${tracking}`, { state: 'sent', tracking }),
+      completed: async (id) => move(id, `completed ${id}`, { state: 'completed' }),
+    },
+  };
+  return { host, rows, calls, later, files, moved, mail, orders, members };
+}

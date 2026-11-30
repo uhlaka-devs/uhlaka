@@ -10,7 +10,7 @@
  * NETOPIA's status API is announced for later, so a payment is learned of by
  * its notice only.
  */
-type Host = import('../../src/site/extension-runner.ts').ExtensionHost;
+type Host = import('../../sdk/index.ts').ExtensionHost;
 
 const LIVE = 'https://secure.mobilpay.ro/pay';
 const SANDBOX = 'https://secure.sandbox.netopia-payments.com';

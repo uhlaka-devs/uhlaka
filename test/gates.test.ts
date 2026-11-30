@@ -5,6 +5,7 @@
  */
 import { expect, test } from 'bun:test';
 import { readdir } from 'node:fs/promises';
+import { dirname, join, relative, resolve } from 'node:path';
 
 const CORE = new URL('../src/core/', import.meta.url);
 const VIEW = new URL('../src/view/', import.meta.url);
@@ -25,3 +26,41 @@ test('core files import only each other, and the view format', () => pure(CORE, 
 
 // ADR 0031 d4: the view format stands on its own, so another front end can take it as it is.
 test('the view format imports only itself', () => pure(VIEW, / imports \.\/[a-z]+\.ts$/, 3));
+
+/** Every import of every code file under a folder of the repository, by file, as written. */
+async function importsUnder(folder: string): Promise<{ file: string; spec: string }[]> {
+  const root = resolve(import.meta.dir, '..');
+  const files = (await readdir(join(root, folder), { recursive: true })).filter((f) => /\.(ts|svelte)$/.test(f));
+  const found: { file: string; spec: string }[] = [];
+  for (const file of files) {
+    const source = await Bun.file(join(root, folder, file)).text();
+    for (const m of source.matchAll(/(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)) found.push({ file: join(folder, file), spec: m[1]! });
+  }
+  return found;
+}
+
+/** Where a relative import leads, from the repository's root; a package's name as it is. */
+const leadsTo = (file: string, spec: string): string => (spec.startsWith('.') ? relative('.', join(dirname(file), spec)) : spec);
+
+// ADR 0094: the extensions reach the program only through the SDK, so that they can move to a repository of their own.
+test('the extensions import only themselves, the SDK and packages, never the program', async () => {
+  const found = await importsUnder('extensions');
+  expect(found.length).toBeGreaterThan(20);
+  for (const { file, spec } of found) {
+    const to = leadsTo(file, spec);
+    const fine = spec.startsWith('.') ? to.startsWith('extensions/') || to.startsWith('sdk/') : true;
+    expect(`${file} imports ${spec}`).toBe(fine ? `${file} imports ${spec}` : `${file} imports ${spec}: only extensions/ and sdk/`);
+  }
+});
+
+// ADR 0094 d1: the SDK is MIT and stands on its own.
+test('the SDK imports only itself', async () => {
+  for (const { file, spec } of await importsUnder('sdk')) expect(`${file} imports ${spec}`).toMatch(/ imports \.\/[a-z-]+\.ts$/);
+});
+
+// ADR 0094 d3: the program carries one extension, the statistics; it reads no other.
+test('the program reads no extension but the statistics', async () => {
+  const found = [...(await importsUnder('src')), ...(await importsUnder('tools'))].filter(({ file, spec }) => leadsTo(file, spec).startsWith('extensions/'));
+  for (const { file, spec } of found) expect(`${file} imports ${leadsTo(file, spec)}`).toMatch(/ imports extensions\/stats\//);
+  expect(found.length).toBeGreaterThan(0);
+});

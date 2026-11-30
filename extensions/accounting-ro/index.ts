@@ -7,7 +7,7 @@
  */
 import { oblio } from './oblio.ts';
 
-type Host = import('../../src/site/extension-runner.ts').ExtensionHost;
+type Host = import('../../sdk/index.ts').ExtensionHost;
 
 /** The extension's settings, the first row of `settings`. */
 export interface Settings {

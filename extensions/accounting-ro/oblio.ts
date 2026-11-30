@@ -8,7 +8,7 @@
  */
 import type { App, Made, Order, Settings } from './index.ts';
 
-type Host = import('../../src/site/extension-runner.ts').ExtensionHost;
+type Host = import('../../sdk/index.ts').ExtensionHost;
 
 export const API = 'https://www.oblio.eu/api';
 
