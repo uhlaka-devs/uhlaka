@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { cleanEntryExtras, type ContentType, normalizePage, normalizeProduct, normalizeSite, normalizeTypes, parseTheme, type Post, shownPrice, type Theme, themeCss, withAreas } from '../src/core/index.ts';
 import { renderBlogList, renderParts, renderPost } from '../src/site/document.ts';
-import atelier from '../themes/atelier.json';
+import blueprint from '../themes/blueprint.json';
 import plain from '../themes/plain.json';
 
 const withLayout = (layout: Record<string, unknown>) => parseTheme({ ...plain, layout });
@@ -74,7 +74,7 @@ describe('the finishing in the style', () => {
   });
 
   test('the ready-made styles give the new choices a value', () => {
-    const theme = parseTheme(atelier).theme as Theme;
+    const theme = parseTheme(blueprint).theme as Theme;
     expect(theme.layout.motion.appear).toBeDefined();
     expect(theme.layout.shop.badge).toBe(true);
     // Plain is kept a style written before there was a layout (test/layout.test.ts): every choice its first.
@@ -102,7 +102,7 @@ describe('a logo for the dark and a picture around the page', () => {
     expect(html).toContain('class="site-logo logo-dark" src="/media/logo-dark.png"');
     const light = themeCss(plainTheme);
     expect(light).toContain(':root .logo-dark{display:none}:root .logo-light{display:block}');
-    const following = themeCss(parseTheme(atelier).theme as Theme);
+    const following = themeCss(parseTheme(blueprint).theme as Theme);
     expect(following).toMatch(/@media \(prefers-color-scheme: dark\)\{[\s\S]*?:root:not\(\[data-scheme=light\]\) \.logo-light\{display:none\}/);
     expect(following).toContain(':root[data-scheme=dark] .logo-dark{display:block}');
   });

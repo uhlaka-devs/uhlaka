@@ -6,7 +6,7 @@
  */
 import plain from '../../themes/plain.json';
 import studio from '../../themes/studio.json';
-import atelier from '../../themes/atelier.json';
+import blueprint from '../../themes/blueprint.json';
 import ro from '../../languages/ro.json';
 import baseCss from '../blocks/base.css' with { type: 'text' };
 import adminTokens from '../admin/tokens.css' with { type: 'text' };
@@ -17,7 +17,7 @@ import adminIcon from '../../brand/uhlaka-icon-16.svg' with { type: 'text' };
 import statsPackage from '../../extensions/stats/stats.uhlaka-extension' with { type: 'text' };
 
 /** The themes in `themes/`, by file name. */
-export const SHIPPED_THEMES: Record<string, unknown> = { 'atelier.json': atelier, 'plain.json': plain, 'studio.json': studio };
+export const SHIPPED_THEMES: Record<string, unknown> = { 'blueprint.json': blueprint, 'plain.json': plain, 'studio.json': studio };
 /** The language packs in `languages/`, by file name. */
 export const SHIPPED_LANGUAGES: Record<string, unknown> = { 'ro.json': ro };
 /** Uhlaka's tab icon, the logo's 16 px drawing (ADR 0080 d3, d4). */

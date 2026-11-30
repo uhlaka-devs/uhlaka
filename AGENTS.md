@@ -32,7 +32,7 @@ Rules that keep the site editable and good-looking:
   spans. The look is the theme's: leave `style` out; pick a theme's `variant`
   if one fits.
 - **A theme is a document.** To give the site one, copy a file from
-  [`themes/`](themes/) into `theme.published` (Atelier, Studio, Plain). Do not
+  [`themes/`](themes/) into `theme.published` (Blueprint, Studio, Plain). Do not
   invent token names. Each has light and dark colours and follows the
   visitor's device (`"shows": "visitor"`); leave that as it is.
 - **Pictures** are `{ "src": "https://…", "alt": "…" }`, or files carried in

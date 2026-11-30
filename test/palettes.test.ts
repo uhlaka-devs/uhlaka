@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { applyPalette, contrastIssues, PALETTE_COLORS, paletteFrom, paletteInUse, paletteIssues, PALETTES, parseTheme, shownBy, type Theme } from '../src/core/index.ts';
 import { en } from '../src/admin/messages.ts';
 import ro from '../languages/ro.json';
-import atelier from '../themes/atelier.json';
+import blueprint from '../themes/blueprint.json';
 import plain from '../themes/plain.json';
 import studio from '../themes/studio.json';
 
@@ -11,7 +11,7 @@ const parsed = (raw: unknown): Theme => {
   if (!theme) throw new Error('not a theme');
   return theme;
 };
-const ready = [atelier, plain, studio].map(parsed);
+const ready = [blueprint, plain, studio].map(parsed);
 
 describe('colour palettes (ADR 0083)', () => {
   test('every palette reads at 4.5 : 1 or more, in the light and in the dark', () => {
@@ -50,10 +50,10 @@ describe('colour palettes (ADR 0083)', () => {
   });
 
   test('shades of the old main colour follow the new one; colours of another hue stay', () => {
-    const atelierTheme = ready[0] as Theme;
-    const next = applyPalette(atelierTheme, PALETTES.find((p) => p.id === 'forest')!);
-    expect(next.tokens.color.deep).not.toBe(atelierTheme.tokens.color.deep);
-    expect(next.tokens.color.sun).toBe(atelierTheme.tokens.color.sun);
+    const blueprintTheme = ready[0] as Theme;
+    const next = applyPalette(blueprintTheme, PALETTES.find((p) => p.id === 'forest')!);
+    expect(next.tokens.color.deep).not.toBe(blueprintTheme.tokens.color.deep);
+    expect(next.tokens.color.sun).toBe(blueprintTheme.tokens.color.sun);
   });
 
   test('a colour changed by hand is no longer the palette', () => {

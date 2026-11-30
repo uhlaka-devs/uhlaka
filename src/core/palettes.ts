@@ -98,7 +98,7 @@ export function paletteInUse(theme: Theme, palettes: readonly ColorPalette[] = P
 
 /**
  * Turn a colour of the style that is not in the palette towards the
- * palette's main colour, when it was a shade of the old main colour (Atelier's
+ * palette's main colour, when it was a shade of the old main colour (Blueprint's
  * `deep`, `tint-1`): it keeps how light and how strong it is. Colours of
  * another hue (a yellow, a green) stay as they are.
  */
@@ -142,7 +142,7 @@ export function applyPalette(theme: Theme, palette: Pick<ColorPalette, 'light' |
 /**
  * A colour of the style's own that a palette colour is read on (or that is
  * read on one), moved in lightness until the pair reads again, in the scheme
- * where it does not: Atelier's `deep` carries `on-primary`, which a palette
+ * where it does not: Blueprint's `deep` carries `on-primary`, which a palette
  * may make dark in the dark.
  */
 function readableExtras(theme: Theme): void {
