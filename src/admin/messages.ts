@@ -9,7 +9,7 @@ import { applyPack, type Catalog, format, isPlural, type LanguagePack, type Mess
 
 export const en = {
   app: { pages: 'Pages', blocks: 'Add a block', blocksHint: 'Click to add, or drag onto the page.', blockSearch: 'Search for a block', noBlock: 'No block is called that.', tooDeep: 'Groups nest at most four deep; it cannot go there.', newPage: 'New page', pageTitle: 'Page title', create: 'Create', cancel: 'Cancel', home: 'Home page' },
-  nav: { pages: 'Pages', posts: 'Posts', media: 'Media', messages: 'Messages', comments: 'Comments', settings: 'Settings', groups: { content: 'Content', design: 'Design', people: 'People and messages', shop: 'Shop', tools: 'Tools' }, label: 'Sections', back: 'All', forms: 'Forms', import: 'Import', export: 'Export', people: 'People', sections: 'Sections', layouts: 'Layouts', backups: 'Backups', stats: 'Statistics', seo: 'Search engines', me: 'Me', review: 'To review', orders: 'Orders', coupons: 'Coupons', viewSite: 'View site' },
+  nav: { pages: 'Pages', posts: 'Posts', media: 'Media', messages: 'Messages', comments: 'Comments', settings: 'Settings', groups: { types: 'Content types', content: 'Content', design: 'Design', people: 'People and messages', shop: 'Shop', tools: 'Tools' }, label: 'Sections', back: 'All', forms: 'Forms', import: 'Import', export: 'Export', people: 'People', sections: 'Sections', layouts: 'Layouts', backups: 'Backups', stats: 'Statistics', seo: 'Search engines', me: 'Me', review: 'To review', orders: 'Orders', coupons: 'Coupons', viewSite: 'View site', newType: 'New type', typeFields: 'The fields of {type}' },
   door: {
     key: 'Open the address that the editor printed when it started; it carries the key to this editor.',
     signIn: 'Sign in',
@@ -941,7 +941,7 @@ export const en = {
   },
   ctypes: {
     heading: 'Content types',
-    intro: 'A content type is a kind of entry your site keeps besides pages: projects, team members, events. Each gets a section here, a list on the site and a page for every entry.',
+    intro: 'A content type is a kind of entry your site keeps besides pages: projects, team members, events. Each gets its place at the top of the side menu, with a gear for its fields, a list on the site and a page for every entry.',
     none: 'Your site has no content type yet, only pages. Make one for each kind of thing you publish, and give it the name you want: News, Recipes, Projects, Journal.',
     add: 'New content type',
     name: 'Name, as a list (Projects)',

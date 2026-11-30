@@ -48,14 +48,27 @@ const PORT = 4393;
     const saved = () => page.locator('.status[data-state="saved"]').waitFor();
     await page.goto(url);
 
-    // Two types: clients, and projects that link to them.
-    await page.locator('[data-nav="types"]').click();
-    await page.locator('[data-new-type]').click();
+    // Content types are the first group of the side menu (ADR 0094): on a new site only "+ New type".
+    const rail = page.locator('nav.rail');
+    assert((await rail.locator('button').nth(0).getAttribute('data-nav')) === 'types' && (await rail.locator('button').nth(1).getAttribute('data-nav')) === 'new-type', 'the side menu starts with Content types, and on a new site only "+ New type" under it');
+    assert((await rail.locator('[data-nav-type]').count()) === 0, 'a new site lists no type');
+
+    // Two types: clients, and projects that link to them. The first is made from the side menu.
+    await page.locator('[data-nav="new-type"]').click();
     await page.locator('[data-type-name]').fill('Clients');
     await page.locator('[data-type-singular]').fill('Client');
     await page.locator('[data-type-save]').click();
-    await page.locator('[data-type="clients"]').waitFor();
+    await page.locator('[data-list="clients"]').waitFor();
+    assert((await page.locator('[data-nav="clients"]').getAttribute('aria-current')) === 'page', 'a type made from the side menu opens its list, listed in the group');
+    await page.locator('[data-type-gear="clients"]').click();
+    assert((await page.locator('[data-type-name]').inputValue()) === 'Clients', 'the gear beside a type opens its fields');
+    if (shots) await page.screenshot({ path: join(shots, 'content-types-rail.png') });
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await page.locator('[data-list="clients"]').waitFor();
+    assert(true, 'and Cancel goes back to its list');
 
+    await page.locator('[data-nav="types"]').click();
+    await page.locator('[data-type="clients"]').waitFor();
     await page.locator('[data-new-type]').click();
     await page.locator('[data-type-name]').fill('Projects');
     await page.locator('[data-type-singular]').fill('Project');
