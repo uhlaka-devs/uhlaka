@@ -5,7 +5,8 @@
  * e-mail, old addresses, speed). What it says around every page (logo, menu,
  * footer) and how it looks are in Design.
  */
-import { type Business, BUSINESS_KINDS, cleanBusiness, WEEKDAYS, cleanRobots, languageName, MAX_LANGUAGES, prefixOf, type ShopSettings, type Site, verificationCode } from '../core/index.ts';
+import { type Business, BUSINESS_KINDS, cleanBusiness, cleanOutsideFormsAddress, WEEKDAYS, cleanRobots, languageName, MAX_LANGUAGES, prefixOf, type ShopSettings, type Site, verificationCode } from '../core/index.ts';
+import { untrack } from 'svelte';
 import type { ExtensionInfo, LanguageInfo } from './api.ts';
 import PlacedViews from './PlacedViews.svelte';
 import ImageField from './ImageField.svelte';
@@ -39,6 +40,22 @@ const set = (patch: Partial<Site>): void => onchange({ ...site, ...patch });
 /** The business as a place people come to (ADR 0061 d2): each part cleaned as it is left, so the field shows what is kept. */
 const business = $derived(site.business ?? {});
 const setBusiness = (patch: Record<string, unknown>): void => set({ business: cleanBusiness({ ...business, ...patch }) });
+/** Where the forms' messages go (ADR 0086 d6): to Uhlaka, to a Uhlaka form service elsewhere, or to an outside service, never the default. */
+// Read once: the choice stays while its address is still being typed.
+let formsTo = $state<'uhlaka' | 'service' | 'outside'>(untrack(() => (site.formsOutside ? 'outside' : site.forms ? 'service' : 'uhlaka')));
+let outsideTyped = $state(untrack(() => site.formsOutside ?? ''));
+const outsideWrong = $derived(outsideTyped.trim() !== '' && !cleanOutsideFormsAddress(outsideTyped));
+const chooseFormsTo = (to: 'uhlaka' | 'service' | 'outside'): void => {
+  formsTo = to;
+  if (to === 'uhlaka') set({ forms: '', formsOutside: undefined });
+  else if (to === 'service') set({ formsOutside: undefined });
+  else set({ forms: '', ...(cleanOutsideFormsAddress(outsideTyped) ? { formsOutside: cleanOutsideFormsAddress(outsideTyped) } : {}) });
+};
+const setOutside = (value: string): void => {
+  outsideTyped = value.trim();
+  const clean = cleanOutsideFormsAddress(outsideTyped);
+  set({ forms: '', formsOutside: clean || undefined });
+};
 let adding = $state('');
 const addLanguage = (): void => {
   const language = adding.trim();
@@ -52,6 +69,7 @@ import Visitors from './Visitors.svelte';
 import EmailSettings from './EmailSettings.svelte';
 import SchemeChoice from './SchemeChoice.svelte';
 import Redirects from './Redirects.svelte';
+import NeedsServer from './NeedsServer.svelte';
 </script>
 
 <label class="field">
@@ -86,6 +104,7 @@ import Redirects from './Redirects.svelte';
     <span>{t.site.visitorLanguage}</span>
   </label>
   <small>{t.site.visitorLanguageHint}</small>
+  {#if site.visitorLanguage !== false}<NeedsServer what="language" />{/if}
 {/if}
 <label class="field">
   <span>{t.site.adminLanguage}</span>
@@ -165,15 +184,35 @@ import Redirects from './Redirects.svelte';
 </details>
 
 <h3>{t.site.forms}</h3>
-<label class="field">
-  <span>{t.site.formsAddress}</span>
-  <input type="text" inputmode="url" value={site.forms} onchange={(e) => set({ forms: e.currentTarget.value.trim() })} data-site-forms />
-  <small>{t.site.formsHint}</small>
-</label>
-<label class="field">
-  <span>{t.site.keep}</span>
-  <input type="number" min="1" max="3650" value={site.keepMessages} onchange={(e) => set({ keepMessages: Number(e.currentTarget.value) })} data-site-keep />
-</label>
+<fieldset class="forms-to" data-forms-to>
+  <legend>{t.site.formsTo}</legend>
+  <label class="choice"><input type="radio" name="forms-to" value="uhlaka" checked={formsTo === 'uhlaka'} onchange={() => chooseFormsTo('uhlaka')} />
+    <span><strong>{t.site.formsToUhlaka}</strong><small>{t.site.formsToUhlakaHint}</small></span></label>
+  <label class="choice"><input type="radio" name="forms-to" value="service" checked={formsTo === 'service'} onchange={() => chooseFormsTo('service')} />
+    <span><strong>{t.site.formsToService}</strong><small>{t.site.formsToServiceHint}</small></span></label>
+  <label class="choice"><input type="radio" name="forms-to" value="outside" checked={formsTo === 'outside'} onchange={() => chooseFormsTo('outside')} />
+    <span><strong>{t.site.formsToOutside}</strong><small>{t.site.formsToOutsideHint}</small></span></label>
+</fieldset>
+{#if formsTo === 'service'}
+  <label class="field">
+    <span>{t.site.formsAddress}</span>
+    <input type="text" inputmode="url" value={site.forms} onchange={(e) => set({ forms: e.currentTarget.value.trim() })} data-site-forms />
+    <small>{t.site.formsHint}</small>
+  </label>
+{:else if formsTo === 'outside'}
+  <label class="field">
+    <span>{t.site.formsOutsideAddress}</span>
+    <input type="text" inputmode="url" placeholder="https://formspree.io/f/…" value={outsideTyped} onchange={(e) => setOutside(e.currentTarget.value)} aria-invalid={outsideWrong} data-site-forms-outside />
+    {#if outsideWrong}<small class="wrong" role="alert">{t.site.formsOutsideWrong}</small>{/if}
+  </label>
+  <p class="notice" data-forms-outside-note>{t.site.formsOutsideNote}</p>
+{/if}
+{#if formsTo !== 'outside'}
+  <label class="field">
+    <span>{t.site.keep}</span>
+    <input type="number" min="1" max="3650" value={site.keepMessages} onchange={(e) => set({ keepMessages: Number(e.currentTarget.value) })} data-site-keep />
+  </label>
+{/if}
 
 <Visitors languages={[site.language, ...site.languages]} />
 
@@ -198,4 +237,12 @@ import Redirects from './Redirects.svelte';
   .business summary { cursor: pointer; font: var(--title-s); }
   .day { display: grid; grid-template-columns: 7rem 1fr; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-1); }
   .label { margin: var(--sp-3) 0 var(--sp-1); }
+  .forms-to { border: 0; padding: 0; margin: 0 0 var(--sp-3); }
+  .forms-to legend { font: var(--body-m); margin-bottom: var(--sp-2); }
+  .forms-to .choice { display: flex; align-items: flex-start; gap: var(--sp-2); margin-bottom: var(--sp-2); cursor: pointer; }
+  .forms-to .choice input { margin-top: 0.2rem; }
+  .forms-to .choice span { display: grid; gap: 2px; }
+  .forms-to small { color: var(--on-surface-variant); }
+  .wrong { color: var(--error); }
+  .notice { padding: var(--sp-3); border-radius: var(--shape-md); background: var(--warning-container); color: var(--on-warning-container); font: var(--body-s); }
 </style>

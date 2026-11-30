@@ -3,7 +3,7 @@
  * the key from the address the command printed; on a served admin, the
  * session cookie and a header only the admin's own page sends (ADR 0022).
  */
-import type { Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, ExtensionCollection, Page, Post, ShopSettings, Site, Theme, OrderState, Coupon } from '../core/index.ts';
+import type { Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, ExtensionCollection, ExtensionType, Page, Post, ShopSettings, Site, Theme, OrderState, Coupon } from '../core/index.ts';
 import type { Order } from '../parts/shop/pages.ts';
 import type { ViewDocument } from '../view/index.ts';
 import type { ExtensionOffer } from '../site/extensions.ts';
@@ -261,6 +261,8 @@ export interface State {
   shared: SharedStatus;
   /** The last backup failed (ADR 0051 d6); told to the owner only. */
   backupFailed: boolean;
+  /** A static site with no copy kept elsewhere: it exists only on this computer (ADR 0086 d8). The owner's only. */
+  alone: boolean;
   extensions: ExtensionInfo[];
   /** The shop's settings (ADR 0065 d10): while off, no "sells" on a type and no product fields. */
   shop: ShopSettings;
@@ -288,6 +290,8 @@ export interface ExtensionInfo {
   asks?: ExtensionOffer['asks'];
   views?: ViewDocument[];
   collections?: ExtensionCollection[];
+  /** The content types it brings that the site lacks: named by the owner before it is turned on (ADR 0089 d1). */
+  unnamed?: ExtensionType[];
 }
 export type { ExtensionOffer };
 
@@ -369,7 +373,8 @@ export const api = {
   hasToken: token !== '',
   offerExtension: (file: Blob) => send<{ offer: ExtensionOffer }>('/api/extensions/offer', file),
   installExtension: (file: Blob, sha256: string) => send<{ extensions: ExtensionInfo[] }>(`/api/extensions/install?sha256=${sha256}`, file),
-  enableExtension: (name: string, enabled: boolean) => call<{ extensions: ExtensionInfo[] }>('PUT', `/api/extensions/${name}`, { enabled }),
+  /** Turned on, `types` gives the names the owner chose for the types it brings, by trait (ADR 0089 d1). */
+  enableExtension: (name: string, enabled: boolean, types?: Record<string, { name: string; singular: string }>) => call<{ extensions: ExtensionInfo[] }>('PUT', `/api/extensions/${name}`, { enabled, ...(types ? { types } : {}) }),
   uninstallExtension: (name: string) => call<{ extensions: ExtensionInfo[] }>('DELETE', `/api/extensions/${name}`),
   extensionRows: (name: string, collection: string) => call<{ rows: Record<string, unknown>[] }>('GET', `/api/extensions/${name}/rows/${collection}`),
   saveExtensionRow: (name: string, collection: string, row: Record<string, unknown>, id: string | null) => call<{ rows: Record<string, unknown>[] }>('PUT', `/api/extensions/${name}/rows/${collection}`, { id, row }),
@@ -479,7 +484,7 @@ export const api = {
   backups: () => call<BackupsShown>('GET', '/api/backups'),
   setBackups: (settings: BackupSettings) => call<BackupsShown>('PUT', '/api/backups', { settings }),
   backUpNow: () => call<BackupsShown>('POST', '/api/backups'),
-  testBackups: (settings: BackupSettings) => call<{ test: { ok: boolean; error: string } }>('POST', '/api/backups/test', { settings }),
+  testBackups: (settings: BackupSettings, what: 's3' | 'folder' = 's3') => call<{ test: { ok: boolean; error: string } }>('POST', '/api/backups/test', { settings, what }),
   removeBackup: (name: string) => call<BackupsShown>('DELETE', `/api/backups/file?name=${encodeURIComponent(name)}`),
   restoreBackup: (name: string) => call<BackupsShown & { restored: number }>('POST', `/api/backups/restore?name=${encodeURIComponent(name)}`),
   uploadBackup: (file: Blob) => send<BackupsShown & { restored: number }>('/api/backups/upload', file),

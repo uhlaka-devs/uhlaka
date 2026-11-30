@@ -6,7 +6,7 @@
  */
 import Anthropic from '@anthropic-ai/sdk';
 
-type Host = import('../../src/site/extension-runner.ts').ExtensionHost;
+type Host = import('../../sdk/index.ts').ExtensionHost;
 
 export interface Provider {
   name: string;

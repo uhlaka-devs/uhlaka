@@ -17,12 +17,18 @@ let {
   last = '',
   onaddress,
   onchanged,
+  alone = false,
+  onkeep,
 }: {
   site: Site;
   /** When the last upload ended: the history is read again after each. */
   last?: string;
   onaddress?: (url: string) => void;
   onchanged?: () => void;
+  /** No copy of the site is kept elsewhere yet (ADR 0086 d8): the last step says so. */
+  alone?: boolean;
+  /** "Keep a copy": to Backups. */
+  onkeep?: () => void;
 } = $props();
 
 /** The hosts that take a key: where it is made, how it looks, and the three lines that say how. */
@@ -312,6 +318,10 @@ const underName = $derived.by(() => {
         </p>
       {/if}
       {#if underName}<p class="warn" role="note" data-deploy-under-name>{underName}</p>{/if}
+    {/if}
+
+    {#if alone && host && step === steps.length}
+      <p class="warn" role="note" data-deploy-alone>{t.deploy.alone} <button type="button" onclick={() => onkeep?.()} data-deploy-keep-copy>{t.backups.keepCopy}</button></p>
     {/if}
 
     <label class="check"><input type="checkbox" bind:checked={settings.auto} data-deploy-auto /> {t.deploy.auto}</label>

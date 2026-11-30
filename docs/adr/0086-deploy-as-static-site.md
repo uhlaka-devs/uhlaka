@@ -290,8 +290,8 @@ static host does not do (d2's list).
    the most common one; d2's kind of site with it. *Built.*
 2. Cloudflare Pages and GitHub Pages. *Built.*
 3. FTP, FTPS and SFTP. *Built.*
-4. d7 (the marks in the editor) and d8 (the copy elsewhere).
-5. d6.
+4. d7 (the marks in the editor) and d8 (the copy elsewhere). *Built.*
+5. d6. *Built.*
 6. d9. *Built.*
 7. d10, the import, as work of its own with the installer (ADR 0048).
 
@@ -304,6 +304,20 @@ static host does not do (d2's list).
   of changes.
 
 ## Known gaps
+
+- d7's marks are on the blocks of the program that need a server (a form,
+  search) and on the places of the record, plus a type's comments, the
+  header's search box and the home page opened in the visitor's language. A block an extension adds is not marked: what it
+  needs is the extension's, and the check before uploading still names the
+  addresses extensions answer at. The marks follow what is set now: a form
+  service given in Settings takes the forms' marks away.
+- d8's "a site on one computer" is a static site: the way a static site is
+  made (ADR 0087) puts its database on the person's computer. A dynamic site
+  on a laptop is not told. A backup missed while the computer was off was
+  already made as soon as Uhlaka runs again (ADR 0051 d2), so nothing new
+  was needed for the nightly copy; the copy in a folder is written beside the
+  one kept by the site, whole under another name first, so a sync app never
+  takes half a file, and the same number is kept there.
 
 - Cloudflare Pages' upload of files is the API Wrangler uses; Cloudflare
   documents uploading through Wrangler rather than the API itself, so it may
@@ -352,3 +366,16 @@ static host does not do (d2's list).
   the version back in Versions (ADR 0028), then upload.
 - Search on a static host (an index and a small script in the page) is not
   proposed: it would be a second script on the site (ADR 0074 d4).
+- d6, as built: the address is kept as the service gives it, https only,
+  with no query or `#` (`https://formspree.io/f/abc123`); choosing it clears
+  a Uhlaka form service's address, so comments then have nowhere to go on a
+  static host, and the check says so. Each field is sent under its label in
+  the main language, except the first email field, sent as `email`, the name
+  these services read as the address to answer; the consent is sent as
+  `Consent` with the words the page showed. The services' own names go with
+  it: `_gotcha` for the trap field robots fill, `_subject` with the form's
+  title, and `_next`, the page to come back to at `#…-sent`, only when the
+  site's public address is set (Formspree follows it on paid plans only; the
+  others show their own page or follow their own setting). A service that
+  needs a key in a hidden field (Web3Forms' `access_key`) is not supported
+  yet. Forms have no file fields yet, so nothing is said about files.

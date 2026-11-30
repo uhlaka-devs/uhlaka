@@ -9,7 +9,7 @@
  * Every call to Stripe goes through `host.fetch`, to the hosts the manifest
  * declares; the keys are the owner's, kept as secrets.
  */
-type Host = import('../../src/site/extension-runner.ts').ExtensionHost;
+type Host = import('../../sdk/index.ts').ExtensionHost;
 
 const API = 'https://api.stripe.com/v1';
 /** How far a webhook's time may be from now, as Stripe's own libraries allow. */

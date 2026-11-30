@@ -4,9 +4,12 @@
  * owner accepts this very file, by its checksum, or does not.
  */
 import { type ExtensionOffer } from './api.ts';
-import { say, t } from './messages.ts';
+import { extensionWord } from '../core/index.ts';
+import { adminLanguage, say, t } from './messages.ts';
 
 let { offer, onaccept, oncancel }: { offer: ExtensionOffer; onaccept: () => void; oncancel?: () => void } = $props();
+/** A name it proposes, in the admin's language when it has one. */
+const word = (text: string): string => extensionWord(offer.manifest, adminLanguage(), text);
 </script>
 
 <div class="offer" data-offer>
@@ -33,6 +36,7 @@ let { offer, onaccept, oncancel }: { offer: ExtensionOffer; onaccept: () => void
     {#if offer.asks.answers?.length}<li>{say(t.ext.answers, { list: offer.asks.answers.join(', ') })}</li>{/if}
     {#if offer.asks.uses?.length}<li>{say(t.ext.uses, { list: offer.asks.uses.join(', ') })}</li>{/if}
     {#if offer.asks.blocks?.length}<li>{say(t.ext.blocks, { list: offer.asks.blocks.join(', ') })}</li>{/if}
+    {#if offer.asks.types?.length}<li data-offer-types>{say(t.ext.types, { list: offer.asks.types.map((name) => word(name)).join(', ') })}</li>{/if}
     {#if offer.asks.mails?.length}<li>{say(t.ext.mails, { list: offer.asks.mails.join(', ') })}</li>{/if}
   </ul>
   {#if offer.accountsOff}<p data-accounts-off>{t.ext.accountsOff}</p>{/if}

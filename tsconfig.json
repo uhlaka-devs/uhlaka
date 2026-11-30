@@ -13,5 +13,5 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["src", "test", "tools", "extensions"]
+  "include": ["src", "test", "tools", "extensions", "sdk"]
 }
