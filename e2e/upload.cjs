@@ -6,7 +6,8 @@
  * site under a repository's name; an account on a server, by SFTP (its key
  * kept) and by FTPS (a certificate trusted by its fingerprint), with the
  * warning of plain FTP; a folder set and
- * uploaded to from the top bar, the panel's steps, Publish with Cancel and
+ * uploaded to from the top bar; the files kept in a storage of their own (a
+ * small S3 here), its r2.dev warning and its Test, the pages pointing to it; the panel's steps, Publish with Cancel and
  * with the button, a check that stops an upload. A dynamic site sees none of it.
  *
  *   node e2e/upload.cjs [folder for screenshots]
@@ -108,12 +109,50 @@ function fakeGithub() {
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, port: server.address().port })));
 }
 
+/** An S3 storage as far as Bun's client speaks to it, and the public address it serves the bucket at. */
+function fakeS3() {
+  const objects = new Map();
+  const server = createServer((request, response) => {
+    const chunks = [];
+    request.on('data', (c) => chunks.push(c));
+    request.on('end', () => {
+      const url = new URL(request.url, 'http://x');
+      if (url.pathname.startsWith('/public/')) {
+        const found = objects.get(decodeURIComponent(url.pathname.slice('/public/'.length)));
+        return found ? response.writeHead(200).end(found) : response.writeHead(404).end('Not found');
+      }
+      const key = decodeURIComponent(url.pathname.replace(/^\/files\/?/, ''));
+      if (request.method === 'PUT') {
+        objects.set(key, Buffer.concat(chunks));
+        return response.writeHead(200, { etag: '"x"' }).end();
+      }
+      if (request.method === 'DELETE') {
+        objects.delete(key);
+        return response.writeHead(204).end();
+      }
+      const prefix = url.searchParams.get('prefix') ?? '';
+      const items = [...objects.keys()].filter((k) => k.startsWith(prefix)).map((k) => `<Contents><Key>${k}</Key><Size>${objects.get(k).length}</Size></Contents>`);
+      response.writeHead(200, { 'content-type': 'application/xml' }).end(`<?xml version="1.0" encoding="UTF-8"?><ListBucketResult><Name>files</Name><Prefix>${prefix}</Prefix><KeyCount>${items.length}</KeyCount><MaxKeys>1000</MaxKeys><IsTruncated>false</IsTruncated>${items.join('')}</ListBucketResult>`);
+    });
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, objects, port: server.address().port })));
+}
+
 (async () => {
   const dir = mkdtempSync(join(tmpdir(), 'uhlaka-e2e-upload-'));
   const db = join(dir, 'site.db');
   const out = join(dir, 'out');
   const shots = process.argv[2];
   cli('init', db, '--mode=files');
+  // A page with a picture from the library, for the storage of the files.
+  execFileSync('bun', ['-e', `
+    const { Store } = await import('./src/site/store.ts');
+    const store = await Store.open(process.argv.at(-1));
+    const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='), (c) => c.charCodeAt(0));
+    const image = await store.addMedia(png, 'pixel.png');
+    await store.publish((await store.savePage({ slug: 'gallery', title: 'Gallery', blocks: [{ type: 'image', content: { image: { src: image.path, alt: 'A dot' } } }] })).slug);
+    await store.close();`, db], { cwd: root });
+  const s3 = await fakeS3();
   cli('init', join(dir, 'served.db'));
   const netlify = await fakeNetlify();
   // An SFTP and an FTPS server, in a process of their own (test/fixtures/remote-servers.ts).
@@ -277,6 +316,34 @@ function fakeGithub() {
     await bar.locator('[data-upload-done]').waitFor();
     await page.locator('[data-deploy-history] [data-upload-record="ok"]').first().waitFor();
     assert(true, 'everything is uploaded, and the upload is in the history');
+    assert((await page.locator('[data-deploy-storage], [data-deploy-over]').count()) === 0, 'a site the host takes is not offered a storage of its own');
+    assert(existsSync(join(out, 'media')), 'without a storage of their own, the files go to the host');
+
+    // The files in a storage of their own (d9), set before: its r2.dev address warned of, its Test, the pages pointing to it.
+    const token = url.match(/token=(\w+)/)[1];
+    const admin = (path, method = 'GET', body) =>
+      fetch(`http://127.0.0.1:${PORT}${path}`, { method, headers: { 'x-uhlaka-token': token, 'content-type': 'application/json' }, body: body && JSON.stringify(body) }).then((r) => r.json());
+    const current = await admin('/api/upload');
+    await admin('/api/upload', 'PUT', { settings: { ...current.settings, storage: { on: true, endpoint: `http://127.0.0.1:${s3.port}`, bucket: 'files', region: 'auto', accessKeyId: 'id', secretAccessKey: 'secret', prefix: '', publicUrl: 'https://pub-0123.r2.dev' } } });
+    await page.locator('[data-nav="settings"]').click();
+    await page.locator('[data-nav="deploy"]').click();
+    await page.locator('[data-deploy-storage]').waitFor();
+    assert((await page.locator('[data-deploy-storage-trial]').count()) === 1, 'an r2.dev address is said to be for trying, not for a site');
+    assert((await page.locator('[data-storage="secretAccessKey"]').inputValue()) === '***', 'the storage\'s secret is shown as ***');
+    await page.locator('[data-storage="publicUrl"]').fill(`http://127.0.0.1:${s3.port}/public`);
+    assert((await page.locator('[data-deploy-storage-trial]').count()) === 0, 'an address of one\'s own is not warned of');
+    await page.locator('[data-deploy-storage-test]').click();
+    await page.locator('[data-deploy-storage-tested]').filter({ hasText: '/public' }).waitFor();
+    assert(s3.objects.size === 0, 'Test wrote a file, read it back from the public address, and removed it');
+    if (shots) await page.screenshot({ path: join(shots, 'upload-storage.png') });
+    await page.locator('[data-deploy-save]').click();
+    await page.locator('[data-deploy-note]').waitFor();
+    await bar.locator('[data-upload-now]').click();
+    await page.locator('[data-upload-result="ok"]:visible').waitFor();
+    await page.locator('[data-upload-close]:visible').click();
+    const stored = [...s3.objects.keys()];
+    assert(stored.length === 1 && stored[0].startsWith('media/') && stored[0].endsWith('.png'), 'the picture went to the storage');
+    assert(readFileSync(join(out, 'gallery/index.html'), 'utf8').includes(`http://127.0.0.1:${s3.port}/public/${stored[0]}`) && !existsSync(join(out, 'media')), 'the page points to the storage, and the host has no files of the library');
 
     // Publish in the editor: the snackbar says it goes by itself, and Cancel holds it.
     await page.locator('[data-nav="pages"]').click();
@@ -299,6 +366,9 @@ function fakeGithub() {
     await page.locator('[data-upload-close]:visible').click();
 
     // A link that leads nowhere stops it at the check, and the panel says where.
+    // (The storage turned off first: the command below waits for nothing this script serves.)
+    const set = await admin('/api/upload');
+    await admin('/api/upload', 'PUT', { settings: { ...set.settings, storage: { ...set.settings.storage, on: false } } });
     cli('upload', db);
     // The about page taken down behind the editor's back, and the site's version moved, as a publish would.
     execFileSync('bun', ['-e', `const { Database } = require('bun:sqlite'); const d = new Database(process.argv.at(-1)); d.run("UPDATE pages SET published = NULL WHERE slug = 'about'"); d.run("UPDATE meta SET value = '\\"broken\\"' WHERE key = 'published:version'");`, db], { cwd: root });
@@ -349,6 +419,7 @@ function fakeGithub() {
     remotes.kill();
     cloudflare.server.close();
     github.server.close();
+    s3.server.close();
   }
   rmSync(dir, { recursive: true, force: true });
   console.log('\nDeploy as static site works.');

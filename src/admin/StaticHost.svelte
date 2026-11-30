@@ -4,6 +4,8 @@
  * three steps (where, the key, which site), one at a time; the upload by
  * itself after each publish; the last uploads. Its own screen in the
  * navigation of a static site. The owner's only; the key is shown back as `***`.
+ * When the check before uploading finds what the host does not take, the
+ * files' own storage is offered (d9); a site that fits never sees it.
  */
 import { onMount } from 'svelte';
 import type { Site } from '../core/index.ts';
@@ -35,6 +37,7 @@ const PROTOCOLS = ['sftp', 'ftps', 'ftp'] as const;
 const EMPTY_HOST = { kind: 'netlify' as const, folder: '', token: '', siteId: '', siteName: '', address: '', label: '', branch: '', protocol: '' as const, server: '', port: 0, user: '', pin: '' };
 /** The hosts of the record, in its order. */
 const HOSTS = ['netlify', 'cloudflare', 'github', 'ftp', 'folder'] as const;
+const EMPTY_STORAGE = { on: true, endpoint: '', bucket: '', region: '', accessKeyId: '', secretAccessKey: '', prefix: '', publicUrl: '' };
 
 let shown = $state<UploadShown | null>(null);
 let settings = $state<UploadSettings | null>(null);
@@ -46,12 +49,15 @@ let tested = $state<{ ok: boolean; error: string; who?: string; pin?: string; un
 /** SFTP: a private key pasted in place of the password. */
 let withKey = $state(false);
 let sites = $state<HostSite[] | null>(null);
+/** The files' own storage, opened from the offer (d9). */
+let storageOpen = $state(false);
+let storageTested = $state<{ ok: boolean; error: string; who?: string } | null>(null);
 
 const when = (iso: string): string => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 function show(next: UploadShown): void {
   shown = next;
-  settings = { ...next.settings, host: next.settings.host ? { ...next.settings.host } : null };
+  settings = { ...next.settings, host: next.settings.host ? { ...next.settings.host } : null, storage: next.settings.storage ? { ...next.settings.storage } : null };
 }
 
 async function attempt(what: string, work: () => Promise<void>): Promise<void> {
@@ -118,6 +124,30 @@ function trust(pin: string): void {
   setHost({ pin });
   void test();
 }
+const storage = $derived(settings?.storage ?? null);
+/** Shown once it is set, or offered when the check finds what the host does not take. */
+const storageShown = $derived(storageOpen || !!storage);
+const setStorage = (patch: Partial<NonNullable<UploadSettings['storage']>>): void => {
+  if (!settings) return;
+  settings = { ...settings, storage: { ...EMPTY_STORAGE, ...(settings.storage ?? {}), ...patch } };
+  storageTested = null;
+};
+function openStorage(): void {
+  storageOpen = true;
+  setStorage({ on: true });
+}
+const testStorage = () =>
+  attempt('storage', async () => {
+    storageTested = (await api.testStorage(settings as UploadSettings)).test;
+  });
+/** Cloudflare's own r2.dev address: for trying, not for a site. */
+const trial = $derived.by(() => {
+  try {
+    return !!storage?.publicUrl && /(^|\.)r2\.dev$/i.test(new URL(storage.publicUrl).hostname);
+  } catch {
+    return false;
+  }
+});
 const loadSites = (create = false) =>
   attempt('sites', async () => {
     const answer = await api.hostSites(settings as UploadSettings, create);
@@ -287,6 +317,39 @@ const underName = $derived.by(() => {
     <label class="check"><input type="checkbox" bind:checked={settings.auto} data-deploy-auto /> {t.deploy.auto}</label>
     <small class="hint">{t.deploy.autoHint}</small>
 
+    {#if shown?.status.over && !storage?.on}
+      <div class="warn offer" role="note" data-deploy-over>
+        <p>{say(t.deploy.storage.offer, { host: hostTitle || (shown.status.host?.name ?? '') })}</p>
+        <ul>{#each shown.status.blocked.split('\n') as line, i (i)}<li>{line}</li>{/each}</ul>
+        <button type="button" onclick={openStorage} data-deploy-storage-open>{t.deploy.storage.offerOpen}</button>
+      </div>
+    {/if}
+    {#if storageShown && storage}
+      <fieldset class="storage" data-deploy-storage>
+        <legend>{t.deploy.storage.title}</legend>
+        <p class="hint">{say(t.deploy.storage.intro, { host: hostTitle })}</p>
+        <label class="check"><input type="checkbox" checked={storage.on} onchange={(e) => setStorage({ on: e.currentTarget.checked })} data-deploy-storage-on /> {t.deploy.storage.on}</label>
+        <label class="field"><span>{t.deploy.storage.publicUrl}</span>
+          <input type="text" inputmode="url" class="mono" value={storage.publicUrl} placeholder="https://media.example.com" oninput={(e) => setStorage({ publicUrl: e.currentTarget.value.trim() })} data-storage="publicUrl" />
+          <small>{t.deploy.storage.publicUrlHint}</small>
+        </label>
+        {#if trial}<p class="warn" role="note" data-deploy-storage-trial>{t.deploy.storage.trial}</p>{/if}
+        <label class="field"><span>{t.backups.endpoint}</span><input type="text" inputmode="url" class="mono" value={storage.endpoint} placeholder="https://<account>.r2.cloudflarestorage.com" oninput={(e) => setStorage({ endpoint: e.currentTarget.value.trim() })} data-storage="endpoint" /></label>
+        <div class="pair even">
+          <label class="field"><span>{t.backups.bucket}</span><input type="text" class="mono" value={storage.bucket} oninput={(e) => setStorage({ bucket: e.currentTarget.value.trim() })} data-storage="bucket" /></label>
+          <label class="field"><span>{t.backups.region}</span><input type="text" class="mono" value={storage.region} placeholder="auto" oninput={(e) => setStorage({ region: e.currentTarget.value.trim() })} data-storage="region" /></label>
+        </div>
+        <label class="field"><span>{t.backups.prefix}</span><input type="text" class="mono" value={storage.prefix} placeholder="media/" oninput={(e) => setStorage({ prefix: e.currentTarget.value.trim() })} data-storage="prefix" /></label>
+        <label class="field"><span>{t.backups.accessKeyId}</span><input type="text" class="mono" autocomplete="off" value={storage.accessKeyId} oninput={(e) => setStorage({ accessKeyId: e.currentTarget.value.trim() })} data-storage="accessKeyId" /></label>
+        <label class="field"><span>{t.backups.secretAccessKey}</span><input type="password" autocomplete="new-password" value={storage.secretAccessKey} oninput={(e) => setStorage({ secretAccessKey: e.currentTarget.value.trim() })} data-storage="secretAccessKey" /></label>
+        <div class="row">
+          <button type="button" onclick={testStorage} disabled={busy !== '' || !storage.bucket || !storage.publicUrl} data-deploy-storage-test>{busy === 'storage' ? t.deploy.testing : t.deploy.test}</button>
+          {#if storageTested}<span class="chip" class:good={storageTested.ok} class:bad={!storageTested.ok} role="status" data-deploy-storage-tested>{#if storageTested.ok}✓ {say(t.deploy.storage.tested, { who: storageTested.who ?? '' })}{:else}{say(t.deploy.untested, { error: storageTested.error })}{/if}</span>{/if}
+        </div>
+        <small class="hint">{t.deploy.storage.testHint} {t.deploy.keyKept}</small>
+      </fieldset>
+    {/if}
+
     <div class="row">
       {#if host && step < steps.length}
         <button type="button" onclick={() => (step += 1)} data-deploy-next>{t.deploy.next}</button>
@@ -339,6 +402,12 @@ const underName = $derived.by(() => {
   .good { color: var(--success); font-size: var(--size-m); }
   .bad { color: var(--error); font-size: var(--size-m); }
   .pair { display: grid; grid-template-columns: 1fr 7rem; gap: var(--sp-2); }
+  .pair.even { grid-template-columns: 1fr 1fr; }
+  .storage { margin: var(--sp-4) 0 0; padding: var(--sp-3) var(--sp-4); border: 1px solid var(--outline-variant); border-radius: var(--shape-sm); }
+  .storage legend { padding: 0 var(--sp-1); font: var(--title-s); }
+  .offer { margin-top: var(--sp-4); }
+  .offer p, .offer ul { margin: 0 0 var(--sp-2); }
+  .offer ul { padding-left: var(--sp-5); overflow-wrap: anywhere; }
   textarea.mono { font-size: var(--size-s); }
   .pin { overflow-wrap: anywhere; }
   .warn { padding: var(--sp-2) var(--sp-3); border-radius: var(--shape-sm); background: var(--error-container); color: var(--on-error-container); font-size: var(--size-m); }

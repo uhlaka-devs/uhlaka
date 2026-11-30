@@ -11,6 +11,11 @@
  *
  * Hosts: a folder on this computer and Netlify here, Cloudflare Pages and
  * GitHub Pages in hosts.ts, SFTP, FTPS and FTP in remote.ts (d5).
+ *
+ * A host too small for the site's files may leave them to a storage of their
+ * own (d9): any S3 storage with a public address. The host's limits are
+ * measured by the check before uploading, so a file too large stops it there,
+ * with the storage offered, not halfway through the upload.
  */
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, rename, rm, rmdir } from 'node:fs/promises';
@@ -18,7 +23,8 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { exportedFiles } from './export.ts';
 import type { Store, User } from './store.ts';
 import { HIDDEN } from './backup.ts';
-import { cloudflareHost, GITHUB_BRANCH, githubHost, type HostSite } from './hosts.ts';
+import { CLOUDFLARE_FILE_MAX, cloudflareHost, GITHUB_BRANCH, githubHost, type HostSite } from './hosts.ts';
+import { TYPES } from './runtime.ts';
 import { isUntrusted, REMOTE_PROTOCOLS, remoteHost, type RemoteProtocol } from './remote.ts';
 
 /** The hosts that can be chosen now. */
@@ -53,14 +59,37 @@ export interface HostSettings {
   branch: string;
 }
 
-/** How visitors reach the site (d2), the host, and whether each publish is uploaded by itself (d4). */
+/**
+ * The storage the site's files go to when the host is too small for them (d9):
+ * an S3 storage, set as the backup's copy is (ADR 0051 d4), and the public
+ * address it serves them from.
+ */
+export interface StorageSettings {
+  /** Off by default: a beginner who never meets a limit never sees it. */
+  on: boolean;
+  endpoint: string;
+  bucket: string;
+  region: string;
+  accessKeyId: string;
+  /** Shown back as `***`. */
+  secretAccessKey: string;
+  /** The folder inside the bucket, ending in `/`. */
+  prefix: string;
+  /** Where visitors read the files: `https://media.example.com`, with no `/` at the end. */
+  publicUrl: string;
+}
+
+/** How visitors reach the site (d2), the host, whether each publish is uploaded by itself (d4), and the files' own storage (d9). */
 export interface UploadSettings {
   reach: 'served' | 'files';
   host: HostSettings | null;
   auto: boolean;
+  storage: StorageSettings | null;
 }
 
-export const DEFAULT_UPLOAD_SETTINGS: UploadSettings = { reach: 'served', host: null, auto: true };
+export const DEFAULT_UPLOAD_SETTINGS: UploadSettings = { reach: 'served', host: null, auto: true, storage: null };
+/** The folder of the bucket the files go to, when none is given. */
+export const STORAGE_PREFIX = 'media/';
 
 /** What was sent to a host, address by address. */
 export interface SentList {
@@ -69,10 +98,13 @@ export interface SentList {
   /** The site's version when it was built (ADR 0044): a change after it is a change not uploaded. */
   version: string;
   files: Record<string, string>;
+  /** The files in the storage of their own (d9), by key, and which storage: another one starts from nothing. */
+  stored?: string[];
+  storage?: string;
 }
 
 /** Which step an upload stopped at, and why, in a word the admin says in its own language. */
-export type UploadProblem = 'check' | 'key' | 'site' | 'folder' | 'host' | 'network' | 'other';
+export type UploadProblem = 'check' | 'limit' | 'storage' | 'key' | 'site' | 'folder' | 'host' | 'network' | 'other';
 
 /** One upload, as the history keeps it (d4). */
 export interface UploadRecord {
@@ -110,6 +142,8 @@ export interface UploadStatus {
   pending: { changed: number; removed: number } | null;
   /** Why it cannot be built, when it cannot. */
   blocked: string;
+  /** The check found a file or a site larger than the host takes (d9): the storage of their own is offered. */
+  over: boolean;
   last: UploadRecord | null;
   running: UploadProgress | null;
   /** When an upload by itself is waiting to go, in milliseconds since 1970. */
@@ -168,12 +202,47 @@ export function normalizeUploadSettings(input: unknown): UploadSettings {
           branch: kind === 'github' ? text(h.branch, 100).replace(/[^a-zA-Z0-9_./-]/g, '').replace(/\.\.+/g, '.').replace(/^[/.]+|\/+$/g, '') : '',
         }
       : null;
-  return { reach: raw.reach === 'files' ? 'files' : 'served', host, auto: raw.auto === undefined ? true : raw.auto === true };
+  return { reach: raw.reach === 'files' ? 'files' : 'served', host, auto: raw.auto === undefined ? true : raw.auto === true, storage: normalizeStorage(raw.storage) };
 }
 
-/** The settings as the admin is shown them: the key left out. */
-export const shownUploadSettings = (settings: UploadSettings): UploadSettings =>
-  settings.host ? { ...settings, host: { ...settings.host, token: settings.host.token ? HIDDEN : '' } } : settings;
+/** An address on the web, with no `/` at the end; anything else is nothing. */
+const webAddress = (value: unknown): string => {
+  const given = text(value).replace(/\/+$/, '');
+  return /^https?:\/\/[^\s"'<>()\\]+$/.test(given) ? given : '';
+};
+
+/** The storage as it is kept: a bucket is what makes one (d9). */
+export function normalizeStorage(input: unknown): StorageSettings | null {
+  const raw = (input && typeof input === 'object' ? input : null) as Record<string, unknown> | null;
+  if (!raw || !text(raw.bucket)) return null;
+  const prefix = text(raw.prefix, 200).replace(/\.\.+/g, '').replace(/[^a-zA-Z0-9_./-]/g, '').replace(/\/+/g, '/').replace(/^\//, '');
+  return {
+    on: raw.on === true,
+    endpoint: webAddress(raw.endpoint),
+    bucket: text(raw.bucket, 63).replace(/[^a-zA-Z0-9._-]/g, ''),
+    region: text(raw.region, 40) || 'auto',
+    accessKeyId: text(raw.accessKeyId, 200),
+    secretAccessKey: text(raw.secretAccessKey, 200),
+    prefix: prefix === '' ? STORAGE_PREFIX : prefix.endsWith('/') ? prefix : `${prefix}/`,
+    publicUrl: webAddress(raw.publicUrl),
+  };
+}
+
+/** The settings as the admin is shown them: the keys left out. */
+export const shownUploadSettings = (settings: UploadSettings): UploadSettings => ({
+  ...settings,
+  host: settings.host ? { ...settings.host, token: settings.host.token ? HIDDEN : '' } : null,
+  storage: settings.storage ? { ...settings.storage, secretAccessKey: settings.storage.secretAccessKey ? HIDDEN : '' } : null,
+});
+
+/** Cloudflare's own `r2.dev` address: for trying, not for a site (d9), which the screen says. */
+export const trialAddress = (publicUrl: string): boolean => {
+  try {
+    return /(^|\.)r2\.dev$/i.test(new URL(publicUrl).hostname);
+  } catch {
+    return false;
+  }
+};
 
 /** The last part of a folder's path, for the button when the owner named it nothing. */
 const folderName = (folder: string): string => folder.split(/[\\/]+/).filter(Boolean).pop() ?? folder;
@@ -436,6 +505,164 @@ export function netlifyHost(settings: HostSettings, fetcher: Fetch = fetch, wait
   };
 }
 
+// ——— The files in a storage of their own (d9) ———
+
+/** A storage the site's files go to: what it holds, a file put or taken out, and a test from end to end. */
+export interface FileStorage {
+  /** Writes a small file, reads it back from the public address, and removes it; says the address. */
+  test(): Promise<string>;
+  /** The keys Uhlaka put there, under its folder. */
+  keys(): Promise<Set<string>>;
+  put(key: string, bytes: Uint8Array): Promise<void>;
+  remove(key: string): Promise<void>;
+}
+
+/** The address visitors read a key at: the public address, then the key, each part as an address writes it. */
+export const storedAddress = (storage: StorageSettings, key: string): string => `${storage.publicUrl}/${key.split('/').map(encodeURIComponent).join('/')}`;
+
+/** Which storage a list of what was stored belongs to. */
+const storageKey = (storage: StorageSettings): string => `${storage.endpoint}|${storage.bucket}|${storage.prefix}|${storage.publicUrl}`;
+
+/** A key Uhlaka put there: its folder, then a file of the library, named by its bytes (ADR 0001). */
+const OURS = /^[a-f0-9]{32}(-\d+)?\.[a-z0-9]+$/;
+
+/** What a storage refused, as the admin names it. */
+function storageError(error: unknown, what: string): UploadError {
+  const said = message(error);
+  const code = (error as { code?: unknown } | null)?.code;
+  if (/AccessDenied|InvalidAccessKeyId|SignatureDoesNotMatch|Forbidden|403/i.test(`${String(code ?? '')} ${said}`)) return new UploadError('storage', `${what}: the storage refused the key (${said})`);
+  if (/NoSuchBucket|404/i.test(`${String(code ?? '')} ${said}`)) return new UploadError('storage', `${what}: the storage has no such bucket (${said})`);
+  if (/ECONNREFUSED|ENOTFOUND|ETIMEDOUT|Unable to connect|fetch failed/i.test(said)) return new UploadError('network', `${what}: the storage could not be reached (${said})`);
+  return new UploadError('storage', `${what}: ${said}`);
+}
+
+/** Any S3 storage: Cloudflare R2, Amazon S3, Backblaze B2 and others. */
+export function s3Storage(storage: StorageSettings, fetcher: Fetch = fetch): FileStorage {
+  const client = new Bun.S3Client({
+    endpoint: storage.endpoint || undefined,
+    bucket: storage.bucket,
+    region: storage.region,
+    accessKeyId: storage.accessKeyId,
+    secretAccessKey: storage.secretAccessKey,
+  });
+  const typeOf = (key: string): string => TYPES[key.split('.').pop() ?? ''] ?? 'application/octet-stream';
+  return {
+    test: async () => {
+      if (!storage.publicUrl) throw new UploadError('storage', 'give the public address the files are served from');
+      const key = `${storage.prefix}uhlaka-test-${crypto.randomUUID().slice(0, 8)}.txt`;
+      const words = `uhlaka checks that visitors can read what it puts here; this file is deleted at once. ${key}`;
+      try {
+        await client.write(key, words, { type: 'text/plain; charset=utf-8' });
+      } catch (error) {
+        throw storageError(error, 'Uhlaka may not write in the storage');
+      }
+      try {
+        const address = storedAddress(storage, key);
+        let read: Response;
+        try {
+          read = await fetcher(address, { signal: AbortSignal.timeout(30_000) });
+        } catch (error) {
+          throw new UploadError('storage', `the file was written, but ${address} cannot be reached: ${message(error)}`);
+        }
+        if (!read.ok) throw new UploadError('storage', `the file was written, but ${address} answers ${read.status}: the bucket is not public at that address`);
+        if ((await read.text()) !== words) throw new UploadError('storage', `${address} does not show the file Uhlaka wrote: the public address is not this bucket's`);
+        return storage.publicUrl;
+      } finally {
+        await client.delete(key).catch(() => {});
+      }
+    },
+    keys: async () => {
+      const found = new Set<string>();
+      let continuationToken: string | undefined;
+      try {
+        do {
+          const listed = await client.list({ prefix: storage.prefix, maxKeys: 1000, ...(continuationToken ? { continuationToken } : {}) });
+          for (const item of listed.contents ?? []) if (OURS.test(item.key.slice(storage.prefix.length))) found.add(item.key);
+          continuationToken = listed.isTruncated ? listed.nextContinuationToken : undefined;
+        } while (continuationToken);
+      } catch (error) {
+        throw storageError(error, 'the storage did not list its files');
+      }
+      return found;
+    },
+    put: async (key, bytes) => {
+      try {
+        await client.write(key, bytes, { type: typeOf(key) });
+      } catch (error) {
+        throw storageError(error, `the storage did not take ${key}`);
+      }
+    },
+    remove: async (key) => {
+      try {
+        await client.delete(key);
+      } catch (error) {
+        throw storageError(error, `the storage did not remove ${key}`);
+      }
+    },
+  };
+}
+
+const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * The site parted (d9): the library's files for the storage, by key, and the
+ * rest for the host, with every address of a file, in the pages, the feeds,
+ * the sitemap, the JSON and the stylesheet, pointing to the storage's public
+ * address. A file's name is made from its bytes, so its key is too.
+ */
+export function partForStorage(built: Map<string, string | Uint8Array>, storage: StorageSettings, siteUrl = ''): { host: Map<string, string | Uint8Array>; stored: Map<string, Uint8Array> } {
+  const stored = new Map<string, Uint8Array>();
+  const moved = new Map<string, string>();
+  for (const [path, contents] of built) {
+    const name = path.startsWith('media/') ? path.slice('media/'.length) : '';
+    if (!OURS.test(name)) continue;
+    const key = `${storage.prefix}${name}`;
+    stored.set(key, bytesOf(contents));
+    moved.set(name, storedAddress(storage, key));
+  }
+  const host = new Map<string, string | Uint8Array>();
+  const site = siteUrl.replace(/\/+$/, '');
+  const address = new RegExp(`${site ? `(?:${escaped(site)})?` : ''}/media/([a-z0-9.-]+)`, 'g');
+  for (const [path, contents] of built) {
+    if (path.startsWith('media/') && moved.has(path.slice('media/'.length))) continue;
+    host.set(path, typeof contents === 'string' && moved.size ? contents.replace(address, (all, name: string) => moved.get(name) ?? all) : contents);
+  }
+  return { host, stored };
+}
+
+/** What a host takes (d9): the most for one file, the most files, the most in all, in bytes. */
+export interface HostLimits {
+  file?: number;
+  files?: number;
+  total?: number;
+}
+
+const MIB = 1024 * 1024;
+/** The limits the hosts publish: Cloudflare Pages 25 MiB a file and 20,000 files, GitHub Pages 100 MB a file and about 1 GB in all. */
+export const HOST_LIMITS: Partial<Record<HostKind, HostLimits>> = {
+  cloudflare: { file: CLOUDFLARE_FILE_MAX, files: 20_000 },
+  github: { file: 100 * MIB, total: 1024 * MIB },
+};
+
+const size = (bytes: number): string => (bytes >= 1024 * MIB ? `${(bytes / (1024 * MIB)).toFixed(1)} GB` : `${Math.ceil(bytes / MIB)} MB`);
+
+/** What of the site is over the host's limits, in plain lines; none when it fits. */
+export function overLimits(files: Map<string, string | Uint8Array>, kind: HostKind): string[] {
+  const limits = HOST_LIMITS[kind];
+  if (!limits) return [];
+  const name = kind === 'cloudflare' ? 'Cloudflare Pages' : 'GitHub Pages';
+  const found: string[] = [];
+  let total = 0;
+  for (const [path, contents] of files) {
+    const length = typeof contents === 'string' ? Buffer.byteLength(contents) : contents.length;
+    total += length;
+    if (limits.file && length > limits.file) found.push(`${path} is ${size(length)}, larger than the ${size(limits.file)} ${name} takes in one file`);
+  }
+  if (limits.files && files.size > limits.files) found.push(`the site has ${files.size} files, more than the ${limits.files.toLocaleString('en')} ${name} takes`);
+  if (limits.total && total > limits.total) found.push(`the site is ${size(total)}, more than the ${size(limits.total)} ${name} serves`);
+  return found;
+}
+
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 const problemOf = (error: unknown): UploadProblem => (error instanceof UploadError ? error.problem : 'other');
 
@@ -450,6 +677,8 @@ export function uploads(
     fetch?: Fetch;
     /** A host of its own in place of the real one, for a test. */
     host?: (settings: HostSettings) => Host;
+    /** A storage of its own in place of S3, for a test. */
+    storage?: (settings: StorageSettings) => FileStorage;
     /** Takes an upload for this process, where several share one site (ADR 0044 d4). */
     claim?: (key: string, ms: number) => Promise<boolean>;
     delayMs?: number;
@@ -461,11 +690,22 @@ export function uploads(
     options.host ??
     ((settings: HostSettings): Host =>
       settings.kind === 'netlify' ? netlifyHost(settings, fetcher) : settings.kind === 'cloudflare' ? cloudflareHost(settings, fetcher) : settings.kind === 'github' ? githubHost(settings, fetcher) : settings.kind === 'ftp' ? remoteHost(settings) : folderHost(settings));
-  /** The site as the host gets it: the export's files, and the host's own beside them. */
-  const builtFor = async (host: Host): Promise<Map<string, string | Uint8Array>> => {
+  const storageFor = options.storage ?? ((settings: StorageSettings): FileStorage => s3Storage(settings, fetcher));
+  /** The storage the files go to, when it is on and set (d9). */
+  const storageOf = (set: UploadSettings): StorageSettings | null => (set.storage?.on && set.storage.publicUrl ? set.storage : null);
+  /**
+   * The site as the host gets it: the export's files, the host's own beside
+   * them, and, with a storage of their own, the library's files parted for it.
+   */
+  const builtFor = async (host: Host, set: UploadSettings): Promise<{ files: Map<string, string | Uint8Array>; stored: Map<string, Uint8Array> }> => {
     const built = await exportedFiles(store);
-    for (const [path, contents] of host.extras?.({ url: (await store.site()).url ?? '' }) ?? []) built.set(path, contents);
-    return built;
+    const url = (await store.site()).url ?? '';
+    for (const [path, contents] of host.extras?.({ url }) ?? []) built.set(path, contents);
+    if (set.storage?.on && !set.storage.publicUrl) throw new UploadError('storage', 'give the public address of the files, in Deploy as static site');
+    const storage = storageOf(set);
+    if (!storage) return { files: built, stored: new Map() };
+    const parted = partForStorage(built, storage, url);
+    return { files: parted.host, stored: parted.stored };
   };
   const log = options.log ?? ((line: string) => console.log(line));
   const delay = options.delayMs ?? UPLOAD_DELAY_MS;
@@ -476,7 +716,7 @@ export function uploads(
   /** The version whose upload by itself was cancelled: nothing goes by itself until the site changes again. */
   let held = '';
   /** The comparison, kept for the version of the site and of the list it was made for. */
-  let counted: { key: string; pending: UploadStatus['pending']; blocked: string } | null = null;
+  let counted: { key: string; pending: UploadStatus['pending']; blocked: string; over: boolean } | null = null;
 
   const settings = async (): Promise<UploadSettings> => normalizeUploadSettings(await store.uploadSettings());
   const sentList = async (): Promise<SentList | null> => {
@@ -497,18 +737,28 @@ export function uploads(
   };
 
   /** How many changes are not uploaded (d4), made again only when the site or the list changed. */
-  async function pending(set: UploadSettings): Promise<{ pending: UploadStatus['pending']; blocked: string }> {
-    if (set.reach !== 'files' || !set.host) return { pending: null, blocked: '' };
+  async function pending(set: UploadSettings): Promise<{ pending: UploadStatus['pending']; blocked: string; over: boolean }> {
+    if (set.reach !== 'files' || !set.host) return { pending: null, blocked: '', over: false };
     const sent = await sentList();
-    const key = `${hostKey(set.host)}\n${await store.siteVersion()}\n${sent?.host ?? ''}\n${sent?.version ?? ''}`;
+    const storage = storageOf(set);
+    const key = `${hostKey(set.host)}\n${storage ? storageKey(storage) : ''}\n${await store.siteVersion()}\n${sent?.host ?? ''}\n${sent?.version ?? ''}`;
     if (counted?.key === key) return counted;
-    let result: { pending: UploadStatus['pending']; blocked: string };
+    let result: { pending: UploadStatus['pending']; blocked: string; over: boolean };
     try {
       const host = hostFor(set.host);
-      const plan = planUpload(await builtFor(host), await before(set.host, true), host.hash);
-      result = { pending: { changed: plan.changed.length, removed: plan.removed.length }, blocked: '' };
+      const built = await builtFor(host, set);
+      // The host's limits are part of the check before uploading (d9): a file too large is said now, not halfway through.
+      const over = overLimits(built.files, set.host.kind);
+      if (over.length) result = { pending: null, blocked: over.join('\n'), over: true };
+      else {
+        const plan = planUpload(built.files, await before(set.host, true), host.hash);
+        const stored = new Set(storage && sent?.storage === storageKey(storage) ? (sent.stored ?? []) : []);
+        const going = [...built.stored.keys()].filter((k) => !stored.has(k)).length;
+        const gone = storage ? [...stored].filter((k) => !built.stored.has(k)).length : 0;
+        result = { pending: { changed: plan.changed.length + going, removed: plan.removed.length + gone }, blocked: '', over: false };
+      }
     } catch (error) {
-      result = { pending: null, blocked: message(error) };
+      result = { pending: null, blocked: message(error), over: false };
     }
     counted = { key, ...result };
     return result;
@@ -516,13 +766,14 @@ export function uploads(
 
   async function status(): Promise<UploadStatus> {
     const set = await settings();
-    const { pending: waiting, blocked } = await pending(set);
+    const { pending: waiting, blocked, over } = await pending(set);
     return {
       reach: set.reach,
       host: set.host ? { kind: set.host.kind, name: hostName(set.host) } : null,
       auto: set.auto,
       pending: waiting,
       blocked,
+      over,
       last: (await history())[0] ?? null,
       running: progress,
       queued,
@@ -543,24 +794,47 @@ export function uploads(
         if (!set.host) throw new UploadError('site', 'choose where the site goes first, in Deploy as static site');
         const version = await store.siteVersion();
         const host = hostFor(set.host);
-        let built: Map<string, string | Uint8Array>;
+        const storage = storageOf(set);
+        let built: Awaited<ReturnType<typeof builtFor>>;
         try {
           // The check before publishing stops it, as it stops the export (ADR 0029 d2).
-          built = await builtFor(host);
+          built = await builtFor(host, set);
         } catch (error) {
-          throw new UploadError('check', message(error));
+          throw error instanceof UploadError ? error : new UploadError('check', message(error));
         }
-        progress = { step: 'preparing', files: built.size, changed: 0, removed: 0, sent: 0 };
-        const plan = planUpload(built, await before(set.host), host.hash);
-        record.files = plan.files.size;
-        record.changed = plan.changed.length;
-        record.removed = plan.removed.length;
+        // And so do the host's limits (d9): nothing is sent of a site the host would refuse halfway.
+        const over = overLimits(built.files, set.host.kind);
+        if (over.length) throw new UploadError('limit', over.join('\n'));
+        progress = { step: 'preparing', files: built.files.size + built.stored.size, changed: 0, removed: 0, sent: 0 };
+        const plan = planUpload(built.files, await before(set.host), host.hash);
+        // The storage says what it holds: a file already there is not sent again, even from another computer.
+        const held = storage ? await storageFor(storage).keys() : new Set<string>();
+        const going = [...built.stored.keys()].filter((k) => !held.has(k));
+        const gone = [...held].filter((k) => !built.stored.has(k));
+        record.files = plan.files.size + built.stored.size;
+        record.changed = plan.changed.length + going.length;
+        record.removed = plan.removed.length + gone.length;
         progress = { step: 'sending', files: record.files, changed: record.changed, removed: record.removed, sent: 0 };
-        const done = await host.send(plan, (sent) => {
-          if (progress) progress = { ...progress, sent };
+        // The files first, so that no page points to one not there yet.
+        let sent = 0;
+        if (storage) {
+          const to = storageFor(storage);
+          for (const key of going) {
+            await to.put(key, built.stored.get(key) as Uint8Array);
+            sent += 1;
+            if (progress) progress = { ...progress, sent };
+          }
+        }
+        const done = await host.send(plan, (count) => {
+          if (progress) progress = { ...progress, sent: sent + count };
         });
         progress = { ...progress, step: 'finishing' };
-        await store.setUploadSent({ host: hostKey(set.host), version, files: plan.hashes } satisfies SentList);
+        // A file no page uses any more goes once the pages that used it are gone (d9).
+        if (storage) {
+          const from = storageFor(storage);
+          for (const key of gone) await from.remove(key);
+        }
+        await store.setUploadSent({ host: hostKey(set.host), version, files: plan.hashes, ...(storage ? { stored: [...built.stored.keys()], storage: storageKey(storage) } : {}) } satisfies SentList);
         record.ok = true;
         record.address = done.address || (await store.site()).url || '';
       } catch (error) {
@@ -654,6 +928,9 @@ export function uploads(
     // The kept key goes only where it was given: the same host, and for an account the same server and user.
     const same = (a: HostSettings, b: HostSettings): boolean => a.kind === b.kind && (a.kind !== 'ftp' || (a.server === b.server && a.user === b.user && a.protocol === b.protocol));
     if (next.host && next.host.token === HIDDEN) next.host.token = saved.host && same(saved.host, next.host) ? saved.host.token : '';
+    // The storage's secret too: kept only for the same storage and the same key.
+    if (next.storage && next.storage.secretAccessKey === HIDDEN)
+      next.storage.secretAccessKey = saved.storage && saved.storage.endpoint === next.storage.endpoint && saved.storage.bucket === next.storage.bucket && saved.storage.accessKeyId === next.storage.accessKeyId ? saved.storage.secretAccessKey : '';
     return next;
   };
 
@@ -702,6 +979,17 @@ export function uploads(
           } catch (error) {
             // A certificate this computer does not trust: its fingerprint, for the owner to trust it, or not.
             return json({ test: { ok: false, problem: problemOf(error), error: message(error), ...(isUntrusted(error) ? { untrusted: error.pin } : {}) } });
+          }
+        }
+        case 'POST /api/upload/storage-test': {
+          // The storage of the files (d9): a file written, read back from the public address, removed.
+          const body = (await request.json()) as { settings?: unknown };
+          const { storage } = await withKey(body.settings);
+          if (!storage) return json({ test: { ok: false, problem: 'storage', error: 'give the bucket first' } });
+          try {
+            return json({ test: { ok: true, problem: '', error: '', who: await storageFor(storage).test() } });
+          } catch (error) {
+            return json({ test: { ok: false, problem: problemOf(error), error: message(error) } });
           }
         }
         case 'POST /api/upload/sites': {

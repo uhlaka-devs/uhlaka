@@ -292,7 +292,7 @@ static host does not do (d2's list).
 3. FTP, FTPS and SFTP. *Built.*
 4. d7 (the marks in the editor) and d8 (the copy elsewhere).
 5. d6.
-6. d9.
+6. d9. *Built.*
 7. d10, the import, as work of its own with the installer (ADR 0048).
 
 ## Settled with the owner
@@ -318,9 +318,16 @@ static host does not do (d2's list).
   offers the two ways that work, an address of the site's own (sent to
   GitHub as `CNAME`) or a repository named `owner.github.io`. If an own
   address is not set, the host's address is not offered as the site's.
-- The host's limits on one file (25 MiB on Cloudflare Pages, 100 MB on
-  GitHub) are said when the upload reaches that file, not yet by the check
-  before uploading (d4).
+- The host's limits (Cloudflare Pages: 25 MiB a file, 20,000 files; GitHub
+  Pages: 100 MB a file, about 1 GB in all) are the ones the hosts publish,
+  written into Uhlaka; Netlify and an account on a server have none it
+  checks. They are measured by the check before uploading (d4, d9), on the
+  files the host would get, so a site whose files went to a storage of their
+  own is measured without them.
+- The files' storage (d9) is told what it holds by listing it: a key already
+  there is not sent again, even from another computer. Uhlaka lists and
+  removes only the keys it names itself (the library's names, made from the
+  bytes) under the storage's folder, so other files in the bucket stay.
 - GitHub Pages is turned on for the branch by Uhlaka when the key may do it;
   when it may not, the upload stops and says to turn it on in the
   repository's Settings → Pages.

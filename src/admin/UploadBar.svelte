@@ -58,7 +58,7 @@ const rows = $derived.by((): { mark: Mark; text: string }[] => {
   }
   if (!done) return [];
   // Where it stopped: at the check, before the files were counted, or while sending.
-  const stopped = done.ok ? 3 : done.problem === 'check' ? 0 : done.files === 0 ? 1 : 2;
+  const stopped = done.ok ? 3 : done.problem === 'check' || done.problem === 'limit' ? 0 : done.files === 0 ? 1 : 2;
   const mark = (i: number): Mark => (i < stopped ? 'done' : i === stopped ? 'failed' : 'waiting');
   return [
     { mark: mark(0), text: t.deploy.checked },

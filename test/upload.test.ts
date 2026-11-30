@@ -50,7 +50,7 @@ describe('the settings', () => {
     expect(DEFAULT_UPLOAD_SETTINGS.auto).toBe(true);
     expect(normalizeUploadSettings({ reach: 'files', host: { kind: 'gopher' } }).host).toBeNull();
     const kept = normalizeUploadSettings({ reach: 'files', auto: false, host: { kind: 'netlify', token: ' t0k ', siteId: 'ab/../c', address: 'javascript:alert(1)', folder: '/tmp' } });
-    expect(kept).toEqual({ reach: 'files', auto: false, host: host({ kind: 'netlify', token: 't0k', siteId: 'ab/c' }) });
+    expect(kept).toEqual({ reach: 'files', auto: false, host: host({ kind: 'netlify', token: 't0k', siteId: 'ab/c' }), storage: null });
     // An account and a project, an owner and a repository: one slash, nothing that climbs.
     expect(normalizeUploadSettings({ host: { kind: 'cloudflare', siteId: 'acc1/../../x/atelier' } }).host?.siteId).toBe('acc1/x');
     expect(normalizeUploadSettings({ host: { kind: 'github', siteId: 'ana/site', branch: '../gh-pages' } }).host).toMatchObject({ siteId: 'ana/site', branch: 'gh-pages' });
@@ -266,6 +266,7 @@ describe('the admin', () => {
     expect(ownerOnly('PUT', '/api/upload')).toBe(true);
     expect(ownerOnly('POST', '/api/upload/test')).toBe(true);
     expect(ownerOnly('POST', '/api/upload/sites')).toBe(true);
+    expect(ownerOnly('POST', '/api/upload/storage-test')).toBe(true);
     expect(ownerOnly('GET', '/api/upload/status')).toBe(false);
     expect(ownerOnly('POST', '/api/upload/now')).toBe(false);
     expect(ownerOnly('POST', '/api/upload/cancel')).toBe(false);
