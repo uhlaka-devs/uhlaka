@@ -109,8 +109,9 @@ describe('the admin', () => {
   const nav = app.slice(app.indexOf('<nav class="rail"'), app.indexOf('</nav>'));
 
   test('the side menu has no group an extension added', () => {
-    const groups = [...nav.matchAll(/<span class="group">\{([^}]+)\}<\/span>/g)].map((m) => m[1]);
-    expect(groups).toEqual(['t.nav.groups.content', 't.nav.groups.design', 't.nav.groups.people', 't.nav.groups.shop', 't.nav.groups.tools']);
+    // Content types come first (ADR 0094): a button for the owner, a name for the others.
+    const groups = [...nav.matchAll(/<(?:span|button)[^\n]*?class="group"[^\n]*?>\{([^}]+)\}<\/(?:span|button)>/g)].map((m) => m[1]);
+    expect(groups).toEqual(['t.nav.groups.types', 't.nav.groups.types', 't.nav.groups.content', 't.nav.groups.design', 't.nav.groups.people', 't.nav.groups.shop', 't.nav.groups.tools']);
     expect(nav.match(/class="group"/g)?.length).toBe(groups.length);
     // Nothing in the menu is drawn from what an extension declares.
     expect(nav).not.toMatch(/extensions\b[^'"]*\.(views|blocks|map|flatMap)|\{#each [^}]*extension/);
