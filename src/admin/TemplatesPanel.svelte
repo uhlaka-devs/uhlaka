@@ -4,8 +4,32 @@
  * and each of its entries, and what the page for a missing address and the
  * search results show besides their own words. A type says what an entry
  * holds; its template, here, says how it is drawn.
+ *
+ * Each tab starts with its ready-made templates (ADR 0090): one click copies
+ * a named set of the tab's choices into the type; the choices stay below,
+ * under "Or set it yourself".
  */
-import { CARD_PARTS, type CardPart, type ContentType, contentTypes, ENTRY_COVERS, ENTRY_EXTRAS, LIST_LOOKS, READY_LAYOUTS, STANDARD, type Site, type Theme } from '../core/index.ts';
+import {
+  applyReadyEntry,
+  applyReadyList,
+  CARD_PARTS,
+  type CardPart,
+  type ContentType,
+  contentTypes,
+  ENTRY_COVERS,
+  ENTRY_EXTRAS,
+  LIST_LOOKS,
+  READY_ENTRIES,
+  READY_LAYOUTS,
+  READY_LISTS,
+  type ReadyEntry,
+  type ReadyList,
+  readyEntryOf,
+  readyListOf,
+  STANDARD,
+  type Site,
+  type Theme,
+} from '../core/index.ts';
 import type { SectionInfo } from './api.ts';
 import { layoutName } from './layouts.ts';
 import { t } from './messages.ts';
@@ -45,14 +69,36 @@ const kind = $derived(types.find((ty) => ty.id === type) ?? types[0]);
 let tab = $state<'list' | 'entry'>('list');
 let problem = $state('');
 
+/** The ready-made template the open type's choices were last set from, by tab, while the panel is open: "Yours, started from …" (ADR 0090 d2). */
+let started = $state<Record<string, string>>({});
+/** What a click on a ready-made template replaced, for Undo; null once anything else changes. */
+let undo = $state<{ before: ContentType; name: string } | null>(null);
+const inUse = $derived(kind ? (tab === 'list' ? readyListOf(kind) : readyEntryOf(kind))?.id : undefined);
+const startedFrom = $derived(kind ? started[`${kind.id}/${tab}`] : undefined);
+
+const save = (next: ContentType): void => onsite({ ...site, types: site.types.map((ty) => (ty.id === next.id ? next : ty)) });
+function applyReady(ready: ReadyList | ReadyEntry): void {
+  if (!kind) return;
+  const next = 'list' in ready ? applyReadyList(kind, ready) : applyReadyEntry(kind, ready);
+  undo = { before: kind, name: t.templates.ready.names[ready.id] ?? ready.id };
+  started = { ...started, [`${kind.id}/${tab}`]: ready.id };
+  save(next);
+}
+function undoReady(): void {
+  if (!undo) return;
+  save(undo.before);
+  undo = null;
+}
+
 /** The open type, changed, saved with the site. */
 function change(mutate: (draft: ContentType) => void): void {
   if (!kind) return;
+  undo = null;
   const next: ContentType = { ...kind, list: { ...(kind.list ?? {}) }, entry: { ...(kind.entry ?? {}) } };
   mutate(next);
   if (next.list && !Object.keys(next.list).length) delete next.list;
   if (next.entry && !Object.keys(next.entry).length) delete next.entry;
-  onsite({ ...site, types: site.types.map((ty) => (ty.id === kind.id ? next : ty)) });
+  save(next);
 }
 const list = $derived(kind?.list ?? {});
 const setLook = (name: string): void =>
@@ -138,6 +184,7 @@ const sells = $derived(shop && kind?.sells === true);
       <button type="button" role="tab" aria-selected={tab === name} onclick={() => (tab = name)} data-template-tab={name}>{t.templates.tabs[name]}</button>
     {/each}
   </div>
+  {@render readyMade(tab === 'list' ? READY_LISTS : READY_ENTRIES)}
   {#if tab === 'list'}
     <fieldset class="field" data-list-look>
       <legend>{t.templates.list}</legend>
@@ -230,6 +277,39 @@ const sells = $derived(shop && kind?.sells === true);
 {/each}
 <small class="hint">{t.templates.sectionHint}</small>
 
+{#snippet readyMade(all: readonly (ReadyList | ReadyEntry)[])}
+  {@const c = theme.tokens.color}
+  <section class="ready" data-ready-made={tab} aria-labelledby="ready-heading">
+    <div class="ready-head">
+      <h3 id="ready-heading">{t.templates.ready.heading}</h3>
+      <span class="in-use" class:yours={!inUse} data-ready-in-use={inUse ?? ''}>
+        {#if inUse}{t.templates.ready.inUse.replace('{name}', t.templates.ready.names[inUse] ?? inUse)}
+        {:else if startedFrom}{t.templates.ready.yoursFrom.replace('{name}', t.templates.ready.names[startedFrom] ?? startedFrom)}
+        {:else}{t.templates.ready.yours}{/if}
+      </span>
+    </div>
+    <div class="presets" style:--bg={c.background ?? '#fff'} style:--fg={c.text ?? '#111'} style:--accent={c.primary ?? '#2563eb'} style:--line={c.border ?? c.muted ?? '#ccc'} style:--card={c.surface ?? c.background ?? '#fff'} style:--pic={c.primary ?? '#2563eb'}>
+      {#each all as ready (ready.id)}
+        <button type="button" class="preset" class:on={inUse === ready.id} aria-pressed={inUse === ready.id} onclick={() => applyReady(ready)} data-ready={ready.id}>
+          <span class="mini {ready.id}" aria-hidden="true">
+            {#if 'list' in ready}
+              {#each [0, 1, 2, 3] as n (n)}<span class="e"><i></i><span class="w"><s class="d"></s><u></u><s></s><b></b></span></span>{/each}
+            {:else}
+              <span class="hero"><i></i><span class="w"><s class="d"></s><u></u></span></span><s></s><s></s><s class="short"></s><span class="extras"><b></b><b></b><b></b></span>
+            {/if}
+          </span>
+          <span class="n">{t.templates.ready.names[ready.id]}{#if ready.id === 'magazine' || ready.id === 'titles'}<em>{t.templates.ready.new}</em>{/if}</span>
+          <span class="d">{t.templates.ready.lines[ready.id]}</span>
+        </button>
+      {/each}
+    </div>
+    {#if undo}
+      <p class="undo" role="status" data-ready-undo>{t.templates.ready.applied.replace('{name}', undo.name)} <button type="button" class="link" onclick={undoReady}>{t.templates.ready.undo}</button></p>
+    {/if}
+  </section>
+  <h3 class="or">{t.templates.ready.yourself}</h3>
+{/snippet}
+
 <style>
   h3 { margin: var(--sp-5) 0 var(--sp-2); font: var(--label-m); letter-spacing: 0.04em; text-transform: uppercase; color: var(--primary); }
   select { width: 100%; }
@@ -252,4 +332,73 @@ const sells = $derived(shop && kind?.sells === true);
   .pic.side i:nth-child(2) { background: var(--outline-variant); }
   .pic.grid, .pic.cards { grid-template-columns: repeat(2, 1fr); }
   .pic.cards i { background: var(--surface-lowest); box-shadow: inset 0 0 0 1px var(--outline); }
+  .pic.magazine { grid-template-columns: repeat(3, 1fr); grid-template-rows: 3fr 2fr; }
+  .pic.magazine i:first-child { grid-column: 1 / -1; }
+  .pic.titles { grid-template-rows: repeat(4, 1fr); gap: 4px; }
+  .pic.titles i { height: 4px; align-self: center; }
+
+  /* Ready-made templates (ADR 0090 d3): a picture of each, drawn with the site's own colours. */
+  .ready-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex-wrap: wrap; }
+  .ready-head h3 { margin-block: var(--sp-2); }
+  .in-use { font: var(--label-s); padding: 2px var(--sp-2); border-radius: 999px; background: var(--secondary-container); color: var(--on-secondary-container); }
+  .in-use.yours { background: var(--surface-high); color: var(--on-surface); }
+  .or { display: flex; align-items: center; gap: var(--sp-2); }
+  .or::after { content: ''; flex: 1; height: 1px; background: var(--outline-variant); }
+  .presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
+  .preset { margin: 0; display: grid; gap: 2px; align-content: start; text-align: start; padding: var(--sp-1) var(--sp-1) var(--sp-2); border: 1px solid var(--outline-variant); border-radius: var(--shape-md); background: var(--surface-lowest); color: var(--on-surface); font: inherit; cursor: pointer; min-height: 0; }
+  .preset.on { border: 2px solid var(--primary); padding: calc(var(--sp-1) - 1px) calc(var(--sp-1) - 1px) calc(var(--sp-2) - 1px); background: var(--secondary-container); }
+  .preset .n { display: flex; align-items: center; gap: var(--sp-1); font: var(--label-l); font-weight: 600; padding-inline: 2px; }
+  .preset .n em { font: var(--label-s); font-style: normal; padding: 0 4px; border-radius: 4px; background: var(--primary-container); color: var(--on-primary-container); }
+  .preset .d { font: var(--body-s); color: var(--on-surface-variant); padding-inline: 2px; }
+  .undo { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0 0; font: var(--body-s); }
+  .undo .link { margin: 0; min-height: 0; padding: 0; border: 0; background: none; color: var(--primary); text-decoration: underline; cursor: pointer; font: inherit; }
+
+  .mini { display: grid; gap: 3px; height: 58px; padding: 5px; overflow: hidden; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); }
+  .mini i { display: block; min-height: 6px; border-radius: 2px; background: var(--pic); opacity: 0.55; }
+  .mini u, .mini s, .mini b { display: block; border-radius: 2px; text-decoration: none; }
+  .mini u { height: 3px; background: var(--fg); opacity: 0.8; }
+  .mini s { height: 2px; background: var(--fg); opacity: 0.35; }
+  .mini s.d { width: 40%; }
+  .mini b { height: 3px; width: 30%; background: var(--accent); }
+  .mini .w { display: grid; gap: 2px; align-content: start; }
+  .mini .e { display: grid; gap: 2px; min-height: 0; }
+  .mini .e b { display: none; }
+  /* The list's looks. */
+  .mini.classic { grid-template-rows: 1fr; }
+  .mini.classic .e:nth-child(n + 2) { display: none; }
+  .mini.classic .e { grid-template-rows: 1fr auto; }
+  .mini.magazine { grid-template-columns: repeat(3, 1fr); grid-template-rows: 3fr 2fr; }
+  .mini.magazine .e:first-child { grid-column: 1 / -1; grid-template-columns: 3fr 2fr; gap: 4px; }
+  .mini.magazine .e:nth-child(n + 2) .w { display: none; }
+  .mini.gallery { grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(2, 1fr); }
+  .mini.gallery .e:nth-child(4) { display: none; }
+  .mini.gallery .w, .mini.boxes .e:nth-child(4) { display: none; }
+  .mini.boxes { grid-template-columns: repeat(3, 1fr); }
+  .mini.boxes .e { border: 1px solid var(--line); border-radius: 3px; background: var(--card); padding-bottom: 2px; }
+  .mini.boxes .e i { border-radius: 2px 2px 0 0; }
+  .mini.boxes .e b { display: block; margin-inline: 2px; }
+  .mini.boxes .w { padding-inline: 2px; }
+  .mini.boxes .w s:not(.d) { display: none; }
+  .mini.beside .e { grid-template-columns: 1fr 2fr; gap: 4px; }
+  .mini.beside .e:nth-child(n + 3) { display: none; }
+  .mini.titles { gap: 4px; align-content: center; }
+  .mini.titles .e { grid-template-columns: 1fr; }
+  .mini.titles .e i { display: none; }
+  .mini.titles .w { grid-template-columns: 1fr 3fr; align-items: center; gap: 4px; }
+  .mini.titles .w s:not(.d) { display: none; }
+  .mini.titles .w s.d { width: auto; }
+  /* The entry's. */
+  .mini .hero { display: grid; gap: 3px; }
+  .mini .extras { display: flex; gap: 3px; }
+  .mini .extras b { width: 8px; height: 8px; border-radius: 50%; background: none; border: 1px solid var(--line); }
+  .mini s.short { width: 60%; }
+  .mini.reading .hero { grid-template-rows: auto 18px; }
+  .mini.reading .hero i { order: 2; }
+  .mini.reading .extras { display: none; }
+  .mini.cover .hero { position: relative; height: 30px; margin: -5px -5px 2px; align-content: end; padding: 4px 6px; }
+  .mini.cover .hero i { position: absolute; inset: 0; border-radius: 0; opacity: 0.8; }
+  .mini.cover .hero .w { position: relative; }
+  .mini.cover .hero u, .mini.cover .hero s { background: var(--bg); opacity: 0.95; }
+  .mini.showcase .hero { grid-template-rows: 18px auto; }
+  .mini.showcase .extras, .mini.plain .extras, .mini.plain .hero i { display: none; }
 </style>

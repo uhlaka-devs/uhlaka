@@ -63,8 +63,8 @@ export function meaningsFor(schema: EntrySchema | undefined, kind: TypeFieldKind
 /** The field of a type that means this, if one does. */
 export const fieldMeaning = (type: ContentType, meaning: FieldMeaning): TypeField | undefined => type.fields.find((f) => f.means === meaning);
 
-/** A list of entries (ADR 0085 d7, a type's template since ADR 0088): one under another (as before), the picture beside, a grid, a grid of boxes. */
-export const LIST_LOOKS = ['stack', 'side', 'grid', 'cards'] as const;
+/** A list of entries (ADR 0085 d7, a type's template since ADR 0088): one under another (as before), the picture beside, a grid, a grid of boxes; the first large and the others in a row of three, and date and title only (ADR 0090 d4). */
+export const LIST_LOOKS = ['stack', 'side', 'grid', 'cards', 'magazine', 'titles'] as const;
 export type ListLook = (typeof LIST_LOOKS)[number];
 /** What a card may leave out; absent: it shows all of them. */
 export const CARD_PARTS = ['picture', 'meta', 'excerpt'] as const;
