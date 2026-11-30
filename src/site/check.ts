@@ -37,13 +37,17 @@ export interface SeoProblem {
 
 export type ServerOnly = 'forms' | 'comments' | 'search' | 'locked' | 'members' | 'extensions' | 'stats' | 'language';
 
-/** What the built site uses that only its own server answers. A form service elsewhere answers forms and comments. */
-export function serverOnly(files: Map<string, string | Uint8Array>, options: { formsElsewhere?: boolean; routes?: boolean; stats?: boolean; visitorLanguage?: boolean } = {}): ServerOnly[] {
+/**
+ * What the built site uses that only its own server answers. A Uhlaka form
+ * service elsewhere answers forms and comments; an outside form service
+ * (ADR 0086 d6) answers forms only, so comments are still said.
+ */
+export function serverOnly(files: Map<string, string | Uint8Array>, options: { formsElsewhere?: boolean; commentsElsewhere?: boolean; routes?: boolean; stats?: boolean; visitorLanguage?: boolean } = {}): ServerOnly[] {
   const pages = [...files.values()].filter((f): f is string => typeof f === 'string');
   const uses = (text: string): boolean => pages.some((page) => page.includes(text));
   const found: ServerOnly[] = [];
   if (!options.formsElsewhere && uses('action="/_/send"')) found.push('forms');
-  if (!options.formsElsewhere && uses('action="/_/comment"')) found.push('comments');
+  if (!(options.commentsElsewhere ?? options.formsElsewhere) && uses('action="/_/comment"')) found.push('comments');
   if (uses('action="/_/search"')) found.push('search');
   if (uses('<meta name="uhlaka-locked"')) found.push('locked');
   if (uses('<meta name="uhlaka-members"')) found.push('members');
@@ -173,8 +177,8 @@ export function checkRedirects(files: Map<string, string | Uint8Array>, redirect
 }
 
 const STATIC: Record<ServerOnly, string> = {
-  forms: 'the contact forms have nowhere to send (set a form service in Settings)',
-  comments: 'comments cannot be sent (set a form service in Settings)',
+  forms: 'the contact forms have nowhere to send (choose where messages go in Settings → Forms)',
+  comments: 'comments cannot be sent (they need a Uhlaka form service, set in Settings → Forms)',
   search: 'the search field finds nothing',
   locked: 'the pages behind a password cannot be opened',
   members: 'the pages for members cannot be opened',

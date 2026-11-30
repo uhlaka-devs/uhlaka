@@ -7,10 +7,11 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type Block, cleanFormsAddress, contactForm, normalizeBlocks, normalizeSite, parseTheme, type Site, type Theme } from '../src/core/index.ts';
+import { type Block, cleanFormsAddress, cleanOutsideFormsAddress, contactForm, normalizeBlocks, normalizeSite, parseTheme, type Site, type Theme } from '../src/core/index.ts';
 import { wordsFor } from '../src/blocks/words.ts';
 import '../src/site/languages.ts';
 import { renderPage } from '../src/site/document.ts';
+import { serverOnly } from '../src/site/check.ts';
 import { startForms } from '../src/site/forms.ts';
 import { type Mail, mailText, smtpMailer } from '../src/site/mail.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
@@ -48,6 +49,44 @@ describe('the form on the page', () => {
     expect(cleanFormsAddress('https://example.com/forms/')).toBe('https://example.com/forms');
     expect(cleanFormsAddress('http://127.0.0.1:4322')).toBe('http://127.0.0.1:4322');
     for (const bad of ['http://forms.example.com', 'javascript:alert(1)', 'https://u:p@x.example', 'https://x.example/?a=1', '/send', '']) expect(cleanFormsAddress(bad)).toBe('');
+  });
+});
+
+describe('an outside form service (ADR 0086 d6)', () => {
+  const page = (blocks: Block[]) => ({ slug: 'contact', title: 'Contact', description: '', inMenu: true, blocks });
+
+  test('it is never the default, and only an https address the service gives is kept', () => {
+    expect(normalizeSite({ name: 'S' }).formsOutside).toBeUndefined();
+    expect(normalizeSite({ name: 'S', formsOutside: 'https://formspree.io/f/abc123' }).formsOutside).toBe('https://formspree.io/f/abc123');
+    expect(cleanOutsideFormsAddress(' https://usebasin.com/f/xyz ')).toBe('https://usebasin.com/f/xyz');
+    for (const bad of ['http://formspree.io/f/abc', 'https://u:p@formspree.io/f/abc', 'https://formspree.io/f/abc?x=1', 'https://formspree.io/f/abc#top', 'javascript:alert(1)', '/_/send', 'https://localhost/f', '']) expect(cleanOutsideFormsAddress(bad)).toBe('');
+  });
+
+  test('the form posts there, each field under its label, the consent with its words, and comes back to the page', () => {
+    const block = formBlock();
+    const site = withForms(normalizeSite({ name: 'S', language: 'ro', url: 'https://ana.example', formsOutside: 'https://formspree.io/f/abc123', forms: 'https://forms.example.com' }));
+    const html = main(renderPage(site, theme, page([block]), []));
+    expect(html).toContain('action="https://formspree.io/f/abc123"');
+    expect(html).toContain('method="post"');
+    const form = site.formDefs?.contact;
+    for (const field of form?.fields ?? []) expect(html).toContain(`name="${field.kind === 'email' ? 'email' : field.label}"`);
+    expect(html).toContain(`name="Consent" type="checkbox" value="${form?.consent}"`);
+    expect(html).toContain('name="_gotcha"');
+    expect(html).toContain(`name="_next" value="https://ana.example/contact/#f-${block.id}-sent"`);
+    expect(html).not.toContain('name="back"');
+    expect(html).not.toContain('/send"');
+    expect(html).not.toContain('<script');
+  });
+
+  test('without the site\'s address there is no page to come back to', () => {
+    const site = withForms(normalizeSite({ name: 'S', formsOutside: 'https://formspree.io/f/abc123' }));
+    expect(main(renderPage(site, theme, page([formBlock()]), []))).not.toContain('_next');
+  });
+
+  test('the check says forms are answered, and comments are not', () => {
+    const files = new Map<string, string>([['index.html', '<form action="https://formspree.io/f/abc"></form><form action="/_/comment"></form>']]);
+    expect(serverOnly(files, { formsElsewhere: true, commentsElsewhere: false })).toEqual(['comments']);
+    expect(serverOnly(files, { formsElsewhere: true })).toEqual([]);
   });
 });
 

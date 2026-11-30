@@ -3,7 +3,8 @@
  * posts to the form service, the visitor comes back to the page and sees it
  * was sent, and the owner reads the message in the admin, by form, downloads
  * it as CSV and deletes it. Then the owner builds a form on the Forms screen,
- * translates it, and puts another form on the page from the block.
+ * translates it, and puts another form on the page from the block. Last,
+ * Settings sends the forms to an outside form service (ADR 0086 d6).
  *
  *   node e2e/forms.cjs [folder for screenshots]
  */
@@ -186,6 +187,31 @@ const started = (child, pattern) =>
     await page.locator('[data-open-form]').click();
     await page.locator('[data-form-editor="quote"]').waitFor();
     assert(true, 'and opens it on the Forms screen');
+
+    // Settings → Forms: an outside form service, never the default (ADR 0086 d6).
+    await page.locator('[data-nav="settings"]').click();
+    const to = page.locator('[data-forms-to]');
+    await to.waitFor();
+    assert(await to.locator('input[value="service"]').isChecked(), 'a site with a Uhlaka form service says so');
+    await to.locator('input[value="outside"]').check();
+    await page.locator('[data-site-forms-outside]').fill('http://formspree.io/f/abc123');
+    await page.locator('[data-site-forms-outside]').blur();
+    await page.getByText('it starts with https://').waitFor();
+    assert(true, 'an address that is not https is refused, and said so');
+    await page.locator('[data-site-forms-outside]').fill('https://formspree.io/f/abc123');
+    await Promise.all([page.waitForResponse((r) => r.url().endsWith('/api/site') && r.request().method() !== 'GET'), page.locator('[data-site-forms-outside]').blur()]);
+    assert((await page.locator('[data-forms-outside-note]').innerText()).includes('not in Messages'), 'the screen says the messages are kept by the service');
+    assert(!(await page.locator('[data-site-keep]').count()), 'and asks no longer how long Uhlaka keeps them');
+    if (shots) await page.screenshot({ path: join(shots, 'forms-outside.png'), fullPage: true });
+    let live = '';
+    for (let i = 0; i < 20 && !live.includes('formspree'); i++) {
+      if (live) await page.waitForTimeout(250);
+      live = await (await page.request.get(new URL('/contact/', url).href)).text();
+    }
+    assert(live.includes('action="https://formspree.io/f/abc123"') && live.includes('name="_gotcha"'), 'the form on the page now posts to the service');
+    await page.reload();
+    await page.locator('[data-nav="settings"]').click();
+    assert(await page.locator('[data-forms-to] input[value="outside"]').isChecked(), 'and the choice is kept');
     assert(errors.length === 0, `no errors in the browser ${errors.join(' | ')}`);
   } catch (error) {
     if (shots) await browser.contexts()[0]?.pages()[0]?.screenshot({ path: join(shots, 'failure.png') }).catch(() => {});

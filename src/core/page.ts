@@ -69,6 +69,12 @@ export interface Site {
   types: ContentType[];
   /** Where the site's forms send what visitors write (ADR 0019): a form service elsewhere, for a site exported to a static host. Empty: the site's own server (ADR 0044). */
   forms: string;
+  /**
+   * An outside form service the site's forms send to (ADR 0086 d6): the
+   * address Formspree, Basin, Getform and the like give. Absent: the forms go
+   * to `forms`. Comments are never sent there. Never the default.
+   */
+  formsOutside?: string;
   /** How many days a message a visitor sent is kept before it is deleted (ADR 0019). */
   keepMessages: number;
   /** The site's other languages, after `language` (ADR 0024). Empty: the site has one. */
@@ -135,6 +141,22 @@ export function cleanFormsAddress(value: unknown): string {
     const local = url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
     if ((url.protocol !== 'https:' && !local) || url.username || url.password || url.search || url.hash) return '';
     return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * An outside form service's address (ADR 0086 d6): https only, with the path
+ * the service gives (`https://formspree.io/f/abc`), never a password, a
+ * query or a part after `#`.
+ */
+export function cleanOutsideFormsAddress(value: unknown): string {
+  const v = str(value, 300).trim();
+  try {
+    const url = new URL(v);
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || !url.hostname.includes('.')) return '';
+    return url.href;
   } catch {
     return '';
   }
@@ -208,6 +230,7 @@ export function normalizeSite(input: unknown): Site {
     menu: normalizeMenu(raw.menu),
     types: siteTypes(raw),
     forms: cleanFormsAddress(raw.forms),
+    ...(cleanOutsideFormsAddress(raw.formsOutside) ? { formsOutside: cleanOutsideFormsAddress(raw.formsOutside) } : {}),
     ...siteLanguages(raw),
     ...(Array.isArray(raw.layouts) ? { layouts: normalizeLayouts(raw.layouts) } : {}),
     ...(cleanImage(raw.shareImage) ? { shareImage: cleanImage(raw.shareImage) as ImageValue } : {}),
