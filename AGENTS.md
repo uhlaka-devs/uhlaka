@@ -62,7 +62,7 @@ What Uhlaka is and what it does: [README.md](README.md),
   runtime. `test/gates.test.ts` holds it to that.
 - **Nothing from a third party in a page**: no CDN, no font service, no
   tracker. Fonts and files are served by the site (ADR 0001 d3, ADR 0068).
-- **No new dependency** without a decision. There is one at run time (Svelte).
+- **No new dependency** without a decision. There are two at run time: Svelte, and ssh2 for SFTP (ADR 0086).
 - **Every input is cleaned** by the core's `normalize*` and `clean*`
   functions; nothing a visitor, an import or an extension sends is trusted.
 - **A block type is added in one place** (`BLOCKS` in `src/core/blocks.ts`)

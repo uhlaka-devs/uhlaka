@@ -3,7 +3,9 @@
  * opens at its host's screen, the host in three steps, Netlify's key tested
  * and its sites listed (a small Netlify in this script), the same for
  * Cloudflare Pages and GitHub Pages, GitHub's branch and the warning of a
- * site under a repository's name; a folder set and
+ * site under a repository's name; an account on a server, by SFTP (its key
+ * kept) and by FTPS (a certificate trusted by its fingerprint), with the
+ * warning of plain FTP; a folder set and
  * uploaded to from the top bar, the panel's steps, Publish with Cancel and
  * with the button, a check that stops an upload. A dynamic site sees none of it.
  *
@@ -114,6 +116,9 @@ function fakeGithub() {
   cli('init', db, '--mode=files');
   cli('init', join(dir, 'served.db'));
   const netlify = await fakeNetlify();
+  // An SFTP and an FTPS server, in a process of their own (test/fixtures/remote-servers.ts).
+  const remotes = spawn('bun', ['test/fixtures/remote-servers.ts'], { cwd: root });
+  const ports = await new Promise((resolve) => remotes.stdout.once('data', (chunk) => resolve(JSON.parse(String(chunk)))));
   const cloudflare = await fakeCloudflare();
   const github = await fakeGithub();
   const editor = edit(db, {
@@ -133,7 +138,7 @@ function fakeGithub() {
     // A static site with no host opens where the host is set; Settings says nothing of the kind.
     await page.locator('[data-screen="deploy"] [data-deploy]').waitFor();
     assert((await page.locator('[data-topbar] [data-upload-settings]').count()) === 1, 'a static site opens at its host, and its top bar asks for one');
-    assert((await page.locator('[data-deploy-host="ftp"]').isDisabled()) && !(await page.locator('[data-deploy-host="cloudflare"]').isDisabled()) && !(await page.locator('[data-deploy-host="github"]').isDisabled()), 'Cloudflare Pages and GitHub Pages may be chosen; FTP is shown and cannot be chosen yet');
+    assert((await page.locator('[data-deploy-host]:disabled').count()) === 0 && (await page.locator('[data-deploy-host]').count()) === 5, 'every host may be chosen: Netlify, Cloudflare Pages, GitHub Pages, an account on a server, a folder');
     if (shots) await page.screenshot({ path: join(shots, 'upload-first.png') });
 
     // Netlify: the key, tested; the sites listed, a new one made, its address offered.
@@ -204,6 +209,41 @@ function fakeGithub() {
     await page.locator('[data-deploy-save]').click();
     await page.locator('[data-topbar] [data-upload-bar]').filter({ hasText: 'GitHub Pages' }).waitFor();
     assert(true, 'saved, the top bar shows Upload to GitHub Pages');
+
+    // An account on a server: SFTP first, its key met at the test and kept.
+    await page.locator('[data-deploy-step="1"]').click();
+    await page.locator('[data-deploy-host="ftp"]').click();
+    assert((await page.locator('[data-deploy-protocol="sftp"]').getAttribute('aria-checked')) === 'true' && (await page.locator('[data-deploy-step]').count()) === 2, 'an account on a server starts on SFTP, in two steps');
+    await page.locator('[data-deploy-server]').fill('127.0.0.1');
+    await page.locator('[data-deploy-port]').fill(String(ports.sftp));
+    await page.locator('[data-deploy-user]').fill('ana');
+    await page.locator('[data-deploy-use-key]').click();
+    await page.locator('[data-deploy-private-key]').waitFor();
+    await page.locator('[data-deploy-use-key]').click();
+    await page.locator('[data-deploy-token]').fill('pw');
+    await page.locator('[data-deploy-remote-folder]').fill('public_html');
+    await page.locator('[data-deploy-label]').fill('atelier-nord.ro');
+    await page.locator('[data-deploy-test]').click();
+    await page.locator('[data-deploy-tested]').filter({ hasText: 'ana@127.0.0.1' }).waitFor();
+    assert((await page.locator('[data-deploy-pin]').textContent()).includes('SHA256:'), 'SFTP: Test reaches the server, and its key is kept');
+    if (shots) await page.screenshot({ path: join(shots, 'upload-sftp.png') });
+    await page.locator('[data-deploy-save]').click();
+    await page.locator('[data-topbar] [data-upload-bar]').filter({ hasText: 'atelier-nord.ro' }).waitFor();
+    assert(true, 'saved, the top bar shows Upload to atelier-nord.ro');
+
+    // Plain FTP is said to be unencrypted; FTPS with a certificate this computer does not trust, trusted by its fingerprint.
+    await page.locator('[data-deploy-protocol="ftp"]').click();
+    assert((await page.locator('[data-deploy-plain]').count()) === 1 && (await page.locator('[data-deploy-use-key]').count()) === 0, 'plain FTP is warned of, and takes no private key');
+    await page.locator('[data-deploy-protocol="ftps"]').click();
+    await page.locator('[data-deploy-port]').fill(String(ports.ftps));
+    await page.locator('[data-deploy-token]').fill('pw');
+    await page.locator('[data-deploy-test]').click();
+    await page.locator('[data-deploy-untrusted]').waitFor();
+    assert((await page.locator('[data-deploy-tested]').textContent()).includes('ftp.example.test'), 'FTPS: a certificate made for another name is said, with the name');
+    if (shots) await page.screenshot({ path: join(shots, 'upload-ftps-untrusted.png') });
+    await page.locator('[data-deploy-trust]').click();
+    await page.locator('[data-deploy-tested]').filter({ hasText: 'ana@127.0.0.1' }).waitFor();
+    assert((await page.locator('[data-deploy-pin]').count()) === 1, 'trusted by its fingerprint, FTPS works');
 
     // Settings says nothing of the kind of site or the host; the host has a screen of its own.
     await page.locator('[data-nav="settings"]').click();
@@ -306,6 +346,7 @@ function fakeGithub() {
     served.server.kill();
     later.kill();
     netlify.server.close();
+    remotes.kill();
     cloudflare.server.close();
     github.server.close();
   }

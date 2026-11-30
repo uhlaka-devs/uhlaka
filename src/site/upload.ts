@@ -10,7 +10,7 @@
  * comparison, made without sending anything.
  *
  * Hosts: a folder on this computer and Netlify here, Cloudflare Pages and
- * GitHub Pages in hosts.ts (d5). FTP and SFTP follow in their own step.
+ * GitHub Pages in hosts.ts, SFTP, FTPS and FTP in remote.ts (d5).
  */
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, rename, rm, rmdir } from 'node:fs/promises';
@@ -19,18 +19,26 @@ import { exportedFiles } from './export.ts';
 import type { Store, User } from './store.ts';
 import { HIDDEN } from './backup.ts';
 import { cloudflareHost, GITHUB_BRANCH, githubHost, type HostSite } from './hosts.ts';
+import { isUntrusted, REMOTE_PROTOCOLS, remoteHost, type RemoteProtocol } from './remote.ts';
 
 /** The hosts that can be chosen now. */
-export const HOST_KINDS = ['netlify', 'cloudflare', 'github', 'folder'] as const;
+export const HOST_KINDS = ['netlify', 'cloudflare', 'github', 'ftp', 'folder'] as const;
 export type HostKind = (typeof HOST_KINDS)[number];
 
 /** The host, as set in Deploy as static site (d3). */
 export interface HostSettings {
   kind: HostKind;
-  /** A folder: where on this computer. */
+  /** A folder: where on this computer; an account on a server: the site's folder there, the login's own when empty. */
   folder: string;
-  /** The host's key (Netlify, Cloudflare, GitHub), shown back as `***`. */
+  /** The host's key (Netlify, Cloudflare, GitHub), or the password or private key of an account on a server; shown back as `***`. */
   token: string;
+  /** An account on a server: how Uhlaka speaks to it, the server, its port (0: the protocol's own), the user. */
+  protocol: RemoteProtocol | '';
+  server: string;
+  port: number;
+  user: string;
+  /** The fingerprint of the server's SSH key, or of an FTPS certificate the owner chose to trust. */
+  pin: string;
   /**
    * The site chosen, its name, and the host's own address for it: a Netlify
    * site's id, a Cloudflare account and project (`account/project`), a GitHub
@@ -135,11 +143,18 @@ export function normalizeUploadSettings(input: unknown): UploadSettings {
     h && kind
       ? {
           kind,
-          folder: kind === 'folder' ? text(h.folder, 1000) : '',
-          token: kind !== 'folder' ? text(h.token, 300) : '',
+          folder: kind === 'folder' ? text(h.folder, 1000) : kind === 'ftp' ? text(h.folder, 500).replace(/\\/g, '/').replace(/[\r\n\0]/g, '') : '',
+          // A private key is long, and keeps its lines; a password or a token does not.
+          token: kind === 'ftp' ? (typeof h.token === 'string' ? h.token.replace(/\r\n?/g, '\n').trim().slice(0, 16_000) : '') : kind !== 'folder' ? text(h.token, 300) : '',
+          protocol: kind === 'ftp' ? (REMOTE_PROTOCOLS.find((p) => p === h.protocol) ?? 'sftp') : '',
+          // A name, an IPv4 or an IPv6 address: nothing a command could be hidden in.
+          server: kind === 'ftp' ? text(h.server, 253).replace(/^[a-z]+:\/\//i, '').replace(/[^a-zA-Z0-9.:_-]/g, '') : '',
+          port: kind === 'ftp' && Number.isInteger(h.port) && (h.port as number) > 0 && (h.port as number) < 65536 ? (h.port as number) : 0,
+          user: kind === 'ftp' ? text(h.user, 200).replace(/[\r\n\0]/g, '') : '',
+          pin: kind === 'ftp' && typeof h.pin === 'string' && /^SHA256:[A-Za-z0-9+/]{43}$/.test(h.pin) ? h.pin : '',
           // An id goes into the host's addresses: only what such an id holds, and one slash for an account or an owner.
           siteId:
-            kind === 'folder'
+            kind === 'folder' || kind === 'ftp'
               ? ''
               : text(h.siteId, 200)
                   .split('/')
@@ -147,7 +162,7 @@ export function normalizeUploadSettings(input: unknown): UploadSettings {
                   .filter((part) => part && !/^\.+$/.test(part))
                   .slice(0, 2)
                   .join('/'),
-          siteName: kind !== 'folder' ? text(h.siteName, 100) : '',
+          siteName: kind !== 'folder' && kind !== 'ftp' ? text(h.siteName, 100) : '',
           address: /^https?:\/\/[^\s"<>]+$/.test(text(h.address)) ? text(h.address).replace(/\/+$/, '') : '',
           label: text(h.label, 60),
           branch: kind === 'github' ? text(h.branch, 100).replace(/[^a-zA-Z0-9_./-]/g, '').replace(/\.\.+/g, '.').replace(/^[/.]+|\/+$/g, '') : '',
@@ -168,12 +183,19 @@ export function hostName(host: HostSettings): string {
   if (host.kind === 'netlify') return 'Netlify';
   if (host.kind === 'cloudflare') return 'Cloudflare Pages';
   if (host.kind === 'github') return 'GitHub Pages';
+  if (host.kind === 'ftp') return host.label || host.server || 'FTP';
   return host.label || folderName(host.folder) || 'folder';
 }
 
 /** Which host a list of what was sent belongs to: the same site on another host starts again. */
 const hostKey = (host: HostSettings): string =>
-  host.kind === 'folder' ? `folder:${resolve(host.folder)}` : host.kind === 'github' ? `github:${host.siteId}@${host.branch || GITHUB_BRANCH}` : `${host.kind}:${host.siteId}`;
+  host.kind === 'folder'
+    ? `folder:${resolve(host.folder)}`
+    : host.kind === 'github'
+      ? `github:${host.siteId}@${host.branch || GITHUB_BRANCH}`
+      : host.kind === 'ftp'
+        ? `ftp:${host.user}@${host.server}:${host.port}/${host.folder}`
+        : `${host.kind}:${host.siteId}`;
 
 /** A file's hash, as Netlify asks for it: SHA-1, in hex. */
 export const hashOf = (bytes: Uint8Array): string => new Bun.CryptoHasher('sha1').update(bytes).digest('hex');
@@ -237,6 +259,10 @@ export interface Host {
   /** The sites, projects or repositories the key reaches (d3, step 3), and a new one named after the site. */
   sites?: () => Promise<HostSite[]>;
   create?: (name: string) => Promise<HostSite>;
+  /** The fingerprint of the server's key that the last test met, for the owner to keep (SFTP). */
+  pinned?: () => string;
+  /** Its list is far away (on a server): the count of changes uses the one kept here, and only an upload reads the server's. */
+  far?: boolean;
 }
 
 /** Inside the folder, never above it: an address that climbs out is refused. */
@@ -434,7 +460,7 @@ export function uploads(
   const hostFor =
     options.host ??
     ((settings: HostSettings): Host =>
-      settings.kind === 'netlify' ? netlifyHost(settings, fetcher) : settings.kind === 'cloudflare' ? cloudflareHost(settings, fetcher) : settings.kind === 'github' ? githubHost(settings, fetcher) : folderHost(settings));
+      settings.kind === 'netlify' ? netlifyHost(settings, fetcher) : settings.kind === 'cloudflare' ? cloudflareHost(settings, fetcher) : settings.kind === 'github' ? githubHost(settings, fetcher) : settings.kind === 'ftp' ? remoteHost(settings) : folderHost(settings));
   /** The site as the host gets it: the export's files, and the host's own beside them. */
   const builtFor = async (host: Host): Promise<Map<string, string | Uint8Array>> => {
     const built = await exportedFiles(store);
@@ -462,10 +488,9 @@ export function uploads(
     return Array.isArray(raw) ? (raw as UploadRecord[]) : [];
   };
   /** What the host holds, as far as this site knows: the host's own list, or the one kept here for it. */
-  const before = async (host: HostSettings): Promise<Record<string, string>> => {
-    const held = await hostFor(host)
-      .holds()
-      .catch(() => null);
+  const before = async (host: HostSettings, near = false): Promise<Record<string, string>> => {
+    const at = hostFor(host);
+    const held = near && at.far ? null : await at.holds().catch(() => null);
     if (held) return held;
     const sent = await sentList();
     return sent && sent.host === hostKey(host) ? sent.files : {};
@@ -480,7 +505,7 @@ export function uploads(
     let result: { pending: UploadStatus['pending']; blocked: string };
     try {
       const host = hostFor(set.host);
-      const plan = planUpload(await builtFor(host), await before(set.host), host.hash);
+      const plan = planUpload(await builtFor(host), await before(set.host, true), host.hash);
       result = { pending: { changed: plan.changed.length, removed: plan.removed.length }, blocked: '' };
     } catch (error) {
       result = { pending: null, blocked: message(error) };
@@ -537,7 +562,7 @@ export function uploads(
         progress = { ...progress, step: 'finishing' };
         await store.setUploadSent({ host: hostKey(set.host), version, files: plan.hashes } satisfies SentList);
         record.ok = true;
-        record.address = done.address;
+        record.address = done.address || (await store.site()).url || '';
       } catch (error) {
         record.problem = problemOf(error);
         record.error = message(error);
@@ -626,7 +651,9 @@ export function uploads(
   const withKey = async (input: unknown): Promise<UploadSettings> => {
     const next = normalizeUploadSettings(input);
     const saved = await settings();
-    if (next.host && next.host.token === HIDDEN) next.host.token = saved.host?.kind === next.host.kind ? saved.host.token : '';
+    // The kept key goes only where it was given: the same host, and for an account the same server and user.
+    const same = (a: HostSettings, b: HostSettings): boolean => a.kind === b.kind && (a.kind !== 'ftp' || (a.server === b.server && a.user === b.user && a.protocol === b.protocol));
+    if (next.host && next.host.token === HIDDEN) next.host.token = saved.host && same(saved.host, next.host) ? saved.host.token : '';
     return next;
   };
 
@@ -668,10 +695,13 @@ export function uploads(
           const { host } = await withKey(body.settings);
           if (!host) return json({ test: { ok: false, problem: 'site', error: 'choose where the site goes first' } });
           try {
-            const who = await hostFor(host).test();
-            return json({ test: { ok: true, problem: '', error: '', who } });
+            const at = hostFor(host);
+            const who = await at.test();
+            const pin = at.pinned?.() ?? '';
+            return json({ test: { ok: true, problem: '', error: '', who, ...(pin ? { pin } : {}) } });
           } catch (error) {
-            return json({ test: { ok: false, problem: problemOf(error), error: message(error) } });
+            // A certificate this computer does not trust: its fingerprint, for the owner to trust it, or not.
+            return json({ test: { ok: false, problem: problemOf(error), error: message(error), ...(isUntrusted(error) ? { untrusted: error.pin } : {}) } });
           }
         }
         case 'POST /api/upload/sites': {
