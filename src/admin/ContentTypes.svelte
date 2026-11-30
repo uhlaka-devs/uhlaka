@@ -5,6 +5,7 @@
  * about it is code. It says what an entry holds; how it looks is its
  * template, in Design (ADR 0088).
  */
+import { onMount } from 'svelte';
 import { type ContentType, contentTypes, ENTRY_SCHEMAS, type EntrySchema, type FieldMeaning, meaningsFor, languageName, READY_ENTRIES, READY_LISTS, prefixOf, type TypeTranslation, type Site, slugify, TYPE_FIELD_KINDS, type TypeField, type TypeFieldKind } from '../core/index.ts';
 import Audience from './Audience.svelte';
 import { say, t } from './messages.ts';
@@ -17,6 +18,8 @@ let {
   onsave,
   ontemplate,
   shop = false,
+  open,
+  onclose,
 }: {
   site: Site;
   /** The shop is on (ADR 0065 d10): a type may sell. */
@@ -30,6 +33,14 @@ let {
   onsave: (types: ContentType[]) => Promise<string>;
   /** Opens a type's template, in Design (ADR 0088). */
   ontemplate: (id: string) => void;
+  /**
+   * Opened from the side menu (ADR 0094): '' starts a new type ("+ New type"),
+   * a type's id opens its fields (the gear beside its name). Left out, the
+   * list of types shows.
+   */
+  open?: string;
+  /** The type opened from the side menu was saved, removed or left: where to go next (its list, or '' for none). */
+  onclose?: (id: string) => void;
 } = $props();
 
 /** The type being made or changed, as it is being typed; null while the list shows. */
@@ -73,17 +84,33 @@ const patchTranslation = (language: string, change: Partial<TypeTranslation>): v
 /** What a language may write its own way: the categories and tags in use, and each choice. */
 const words = $derived(draft ? [...new Set([...(terms[editing] ?? []), ...draft.fields.flatMap((f) => (f.kind === 'choice' ? (f.options ?? []) : []))].filter((w) => w.trim()))] : []);
 
+onMount(() => {
+  if (open === '') start();
+  else if (open) {
+    const asked = contentTypes(site).find((type) => type.id === open);
+    if (asked) start(asked);
+  }
+});
+
+/** Back from a type: to where it was opened from, the side menu or the list. */
+const close = (id: string): void => {
+  draft = null;
+  if (open !== undefined) onclose?.(id);
+};
+
 async function save(): Promise<void> {
   if (!draft) return;
   const next = { ...draft, path: slugify(draft.path) || slugify(draft.name) };
+  const before = new Set(site.types.map((type) => type.id));
   const others = site.types.filter((type) => type.id !== editing);
   problem = await onsave(editing ? site.types.map((type) => (type.id === editing ? next : type)) : [...others, next]);
-  if (!problem) draft = null;
+  // A new type gets its id from the site: the one that was not there before.
+  if (!problem) close(editing || (site.types.find((type) => !before.has(type.id))?.id ?? ''));
 }
 
 async function remove(): Promise<void> {
   problem = await onsave(site.types.filter((type) => type.id !== editing));
-  if (!problem) draft = null;
+  if (!problem) close('');
 }
 </script>
 
@@ -231,7 +258,7 @@ async function remove(): Promise<void> {
       {#if problem}<p class="bad" role="alert">{problem}</p>{/if}
       <div class="actions">
         <button type="submit" class="primary" disabled={!slugify(draft.name)} data-type-save>{t.ctypes.save}</button>
-        <button type="button" class="quiet" onclick={() => (draft = null)}>{t.app.cancel}</button>
+        <button type="button" class="quiet" onclick={() => close(editing)}>{t.app.cancel}</button>
         {#if editing}<button type="button" class="danger" onclick={remove}>{t.ctypes.remove}</button>{/if}
       </div>
     </form>

@@ -138,6 +138,13 @@ let view = $state<'settings' | 'pages' | 'sections' | 'forms' | 'layouts' | 'med
 let selected = $state<string | null>(null);
 /** The form the Forms screen opens on, when a form block asked for it (ADR 0049). */
 let formAsked = $state('');
+/** A type opened from the side menu (ADR 0094): '' for "+ New type", an id for its gear; `n` opens it again when asked twice; `from` is the screen to go back to. */
+let typeAsked = $state<{ id?: string; n: number; from: typeof view }>({ n: 0, from: 'pages' });
+/** Opens a type's fields, or a new type, from the side menu. */
+const askType = (id: string): void => {
+  typeAsked = { id, n: typeAsked.n + 1, from: view === 'types' ? typeAsked.from : view };
+  view = 'types';
+};
 let tab = $state<'content' | 'style'>('content');
 let saving = $state<'saved' | 'saving' | 'unsaved' | 'error'>('saved');
 let failure = $state('');
@@ -981,14 +988,26 @@ onMount(() => {
     <nav class="rail" aria-label={t.nav.label} hidden={view === 'edit'}>
       <!-- The way out to the site, as visitors see it, in a tab of its own (like the admin bar elsewhere). -->
       <a class="site" href="/" target="_blank" rel="noopener" data-view-site><strong>{site.site.name}</strong><small>{t.nav.viewSite} ↗</small></a>
-      <!-- In groups, each named by what it holds (ADR 0082 d5). -->
+      <!-- In groups, each named by what it holds (ADR 0082 d5). Content types come first: they are the site's own (ADR 0094). -->
+      {#if owner}
+        <!-- The group's name leads to all the types at once, with their templates. -->
+        <button type="button" class="group" aria-current={view === 'types' && typeAsked.id === undefined ? 'page' : undefined} onclick={() => ((typeAsked = { n: typeAsked.n + 1, from: view }), (view = 'types'))} data-nav="types">{t.nav.groups.types}</button>
+      {:else if types.length}
+        <span class="group">{t.nav.groups.types}</span>
+      {/if}
+      {#each types as ty (ty.id)}
+        <span class="type" data-nav-type={ty.id}>
+          <button type="button" aria-current={view === `list:${ty.id}` || (view === 'types' && typeAsked.id === ty.id) ? 'page' : undefined} onclick={() => (view = `list:${ty.id}`)} data-nav={ty.id}><Icon name={ty.id === POSTS_TYPE ? 'newspaper' : 'folder'} />{ty.name}</button>
+          {#if owner}<button type="button" class="gear" onclick={() => askType(ty.id)} aria-label={say(t.nav.typeFields, { type: ty.name })} title={say(t.nav.typeFields, { type: ty.name })} data-type-gear={ty.id}><Icon name="settings" /></button>{/if}
+        </span>
+      {/each}
+      {#if owner}
+        <button type="button" class="new-type" aria-current={view === 'types' && typeAsked.id === '' ? 'page' : undefined} onclick={() => askType('')} data-nav="new-type"><Icon name="plus" />{t.nav.newType}</button>
+      {/if}
       <span class="group">{t.nav.groups.content}</span>
       {#if staff}
       <button type="button" aria-current={view === 'pages' ? 'page' : undefined} onclick={() => (view = 'pages')} data-nav="pages"><Icon name="file-text" />{t.nav.pages}</button>
       {/if}
-      {#each types as ty (ty.id)}
-        <button type="button" aria-current={view === `list:${ty.id}` ? 'page' : undefined} onclick={() => (view = `list:${ty.id}`)} data-nav={ty.id}><Icon name={ty.id === POSTS_TYPE ? 'newspaper' : 'folder'} />{ty.name}</button>
-      {/each}
       {#if staff}
       <button type="button" aria-current={view === 'sections' ? 'page' : undefined} onclick={() => (view = 'sections')} data-nav="sections"><Icon name="layout-template" />{t.nav.sections}</button>
       {/if}
@@ -1026,7 +1045,6 @@ onMount(() => {
       <button type="button" aria-current={view === 'seo' ? 'page' : undefined} onclick={() => (view = 'seo')} data-nav="seo"><Icon name="search" />{t.nav.seo}</button>
       {/if}
       {#if owner}
-        <button type="button" aria-current={view === 'types' ? 'page' : undefined} onclick={() => (view = 'types')} data-nav="types"><Icon name="database" />{t.ctypes.heading}</button>
         <button type="button" aria-current={view === 'import' ? 'page' : undefined} onclick={() => (view = 'import')} data-nav="import"><Icon name="upload" />{t.nav.import}</button>
         <button type="button" aria-current={view === 'export' ? 'page' : undefined} onclick={() => (view = 'export')} data-nav="export"><Icon name="download" />{t.nav.export}</button>
         <!-- Only on a site of files on a host (ADR 0086 d2): a served site sees nothing of hosts. -->
@@ -1069,7 +1087,7 @@ onMount(() => {
         {:else if view === 'layouts'}
           <Layouts site={site.site} sections={site.sections} onsave={saveLayouts} />
         {:else if view === 'types'}
-          <ContentTypes site={site.site} shop={site.shop.on} counts={Object.fromEntries(types.map((ty) => [ty.id, site?.entries[ty.id]?.length ?? 0]))} templates={site.templates} terms={Object.fromEntries(types.map((ty) => [ty.id, [...new Set((site?.entries[ty.id] ?? []).flatMap((e) => e.terms ?? []))]]))} onsave={saveTypes} ontemplate={(id) => openTemplates(id)} />
+          {#key typeAsked.n}<ContentTypes open={typeAsked.id} onclose={(id) => (view = id && types.some((ty) => ty.id === id) ? `list:${id}` : typeAsked.from === 'types' ? 'pages' : typeAsked.from)} site={site.site} shop={site.shop.on} counts={Object.fromEntries(types.map((ty) => [ty.id, site?.entries[ty.id]?.length ?? 0]))} templates={site.templates} terms={Object.fromEntries(types.map((ty) => [ty.id, [...new Set((site?.entries[ty.id] ?? []).flatMap((e) => e.terms ?? []))]]))} onsave={saveTypes} ontemplate={(id) => openTemplates(id)} />{/key}
         {:else if view.startsWith('list:')}
           {@const listed = types.find((ty) => `list:${ty.id}` === view)}
           {#if listed}
@@ -1498,7 +1516,17 @@ onMount(() => {
   /* The menu at the side: a light surface, a pill behind the screen you are on. */
   .rail { display: flex; flex-direction: column; gap: 2px; padding: var(--sp-3); overflow-y: auto; background: var(--surface-low); color: var(--on-surface-variant); }
   .rail .group { margin: var(--sp-4) var(--sp-4) var(--sp-1); font: var(--label-m); letter-spacing: 0.04em; text-transform: uppercase; color: var(--on-surface-variant); }
-  .rail .group:first-of-type { margin-top: var(--sp-1); }
+  .rail .site + .group { margin-top: var(--sp-1); }
+  /* The name of the first group leads to all the types: it looks like the other names, and shows it can be pressed. */
+  :global(.editor .rail button.group) { min-height: 0; margin: var(--sp-1) var(--sp-4) var(--sp-1); padding: var(--sp-1) 0; border-radius: var(--shape-xs, 4px); font: var(--label-m); letter-spacing: 0.04em; text-transform: uppercase; }
+  :global(.editor .rail button.group:hover) { text-decoration: underline; background: none !important; }
+  :global(.editor .rail button.group[aria-current='page']) { background: none; color: var(--on-surface); }
+  /* A type, and its gear at the end: the fields are a click away, never in Tools. */
+  .rail .type { display: flex; align-items: center; }
+  :global(.editor .rail .type button:first-child) { flex: 1; min-width: 0; }
+  :global(.editor .rail .type button.gear) { flex: none; justify-content: center; width: var(--target); padding: 0; opacity: 0.7; }
+  :global(.editor .rail .type button.gear:hover) { opacity: 1; }
+  :global(.editor .rail button.new-type) { color: var(--primary); }
   .rail .me { padding: 0 var(--sp-4); color: var(--on-surface-variant); font: var(--body-s); overflow-wrap: anywhere; }
   .rail .site { display: grid; gap: 2px; padding: var(--sp-2) var(--sp-4) var(--sp-3); margin-bottom: var(--sp-2); border-radius: var(--shape-md); color: var(--on-surface); font: var(--title-m); text-decoration: none; overflow-wrap: anywhere; }
   .rail .site small { font: var(--body-s); color: var(--on-surface-variant); }
