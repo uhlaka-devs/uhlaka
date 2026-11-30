@@ -17,7 +17,9 @@ type Up =
   | { type: 'action'; id: string; action: 'up' | 'down' | 'duplicate' | 'delete' }
   /** `index` counts the blocks already in `parent`, the moved one left out. */
   | { type: 'move'; id: string; parent: string | null; index: number }
-  | { type: 'insert'; blockType: string; parent: string | null; index: number };
+  | { type: 'insert'; blockType: string; parent: string | null; index: number }
+  /** "Choose where messages go" on a form's band (ADR 0086 d7). */
+  | { type: 'forms-service' };
 
 interface Render {
   type: 'render';
@@ -31,6 +33,10 @@ interface Render {
   /** The theme panel is open: the header behaves as on the site, sticky included. */
   themeMode: boolean;
   labels: { types: Record<string, string>; fields: Record<string, string>; empty: Record<string, string>; actions: Record<string, string>; format: Record<string, string> };
+  /** On a static site, the blocks a static host cannot answer, by id, and what for (ADR 0086 d7). */
+  needs?: Record<string, string>;
+  /** The line for each, and the form's button. */
+  needsLabels?: Record<string, string>;
 }
 
 const post = (message: Up): void => parent.postMessage({ uhlaka: true, ...message }, location.origin);
@@ -42,6 +48,8 @@ const themeLink = document.getElementById('cms-theme') as HTMLLinkElement;
 let selected: string | null = null;
 let labels: Render['labels'] = { types: {}, fields: {}, empty: {}, actions: {}, format: {} };
 let themeVersion = 0;
+let needs: Record<string, string> = {};
+let needsLabels: Record<string, string> = {};
 
 const style = document.createElement('style');
 style.textContent = `
@@ -61,6 +69,8 @@ style.textContent = `
 [data-edit]:empty::before{content:attr(data-placeholder);opacity:.45}
 .cms-empty{display:grid;place-items:center;min-height:6rem;border:2px dashed #b9b3ff;border-radius:8px;color:#6d5dfc;font:500 14px/1.4 system-ui,sans-serif}
 .cms-empty::after{content:attr(data-label)}
+.cms-needs{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:0 0 6px;padding:8px 12px;border-inline-start:4px solid #c98a00;background:#fff4d6;color:#3d2e00;font:500 13px/1.4 system-ui,sans-serif;text-align:start}
+.cms-needs button{padding:4px 10px;border:1px solid #c98a00;border-radius:999px;background:#fff;color:#3d2e00;font:600 12px/1.2 system-ui,sans-serif;cursor:pointer}
 /* A block hidden on this screen (ADR 0085 d4) is only faded here, so it can still be chosen. */
 @media (max-width:48rem){.cms-hide-phone{opacity:.35}}
 @media (min-width:48.01rem){.cms-hide-wide{opacity:.35}}
@@ -152,6 +162,26 @@ function prepare(): void {
   for (const el of root.querySelectorAll<HTMLElement>('.cms-empty')) {
     el.dataset.label = labels.empty[el.dataset.empty ?? ''] ?? '';
   }
+  // A block a static host cannot answer shows a band, in the editor only, with the same line as "Add a block" (ADR 0086 d7).
+  for (const [id, need] of Object.entries(needs)) {
+    const block = root.querySelector<HTMLElement>(`[data-b="${CSS.escape(id)}"]`);
+    if (!block) continue;
+    const band = document.createElement('div');
+    band.className = 'cms-needs';
+    band.dataset.needsServer = need;
+    band.contentEditable = 'false';
+    const line = document.createElement('span');
+    line.textContent = needsLabels[need] ?? '';
+    band.append(line);
+    if (need === 'forms') {
+      const choose = document.createElement('button');
+      choose.type = 'button';
+      choose.textContent = needsLabels.choose ?? '';
+      choose.dataset.needsChoose = '';
+      band.append(choose);
+    }
+    block.prepend(band);
+  }
 }
 
 window.addEventListener('message', (event) => {
@@ -159,6 +189,8 @@ window.addEventListener('message', (event) => {
   const message = event.data as Render;
   if (message?.type !== 'render') return;
   labels = message.labels;
+  needs = message.needs ?? {};
+  needsLabels = message.needsLabels ?? {};
   selected = message.selected;
   // `body` is our own server's rendering of the document, every string escaped.
   root.innerHTML = message.body;
@@ -178,6 +210,11 @@ window.addEventListener('message', (event) => {
 document.addEventListener('click', (event) => {
   const target = event.target as Element;
   if (target.closest('.cms-format')) return;
+  if (target.closest('[data-needs-choose]')) {
+    event.preventDefault();
+    post({ type: 'forms-service' });
+    return;
+  }
   const button = target.closest<HTMLElement>('.cms-bar button');
   if (button && selected) {
     event.preventDefault();

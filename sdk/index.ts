@@ -1,5 +1,5 @@
 /**
- * Uhlaka's SDK for extensions (ADR 0094), under the MIT licence (ADR 0020):
+ * Uhlaka's SDK for extensions (ADR 0095), under the MIT licence (ADR 0020):
  * the type of the host an extension's actions are given, and a host kept in
  * memory for its tests. An extension imports this and nothing of the program,
  * so that it can be built and tested anywhere, under any licence.

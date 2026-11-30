@@ -60,7 +60,7 @@ What Uhlaka is and what it does: [README.md](README.md),
   only what they declared (ADR 0026, ADR 0041).
 - **An extension imports nothing of the program**, only its own folder, the
   SDK ([`sdk/`](sdk/), MIT) and packages; its own tests are beside it, in
-  `extensions/<name>/test/`, on the SDK's test host (ADR 0094).
+  `extensions/<name>/test/`, on the SDK's test host (ADR 0095).
   `test/gates.test.ts` holds it to that.
 - **The core** (`src/core/`) is pure TypeScript: no database, no framework, no
   runtime. `test/gates.test.ts` holds it to that.

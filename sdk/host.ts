@@ -1,5 +1,5 @@
 /**
- * What an extension's code is given to reach the site (ADR 0026, ADR 0094):
+ * What an extension's code is given to reach the site (ADR 0026, ADR 0095):
  * the host. The program makes it in the extension's own process and checks
  * every call on its side, against what the manifest declared.
  *

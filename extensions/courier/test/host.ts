@@ -1,6 +1,6 @@
 /**
  * A host for a courier's extension (ADR 0079), kept in memory: the SDK's test
- * host (ADR 0094) with the courier's settings, `order` unique in `shipments`,
+ * host (ADR 0095) with the courier's settings, `order` unique in `shipments`,
  * and an order to send.
  */
 import { type Reply, testHost } from '../../../sdk/index.ts';

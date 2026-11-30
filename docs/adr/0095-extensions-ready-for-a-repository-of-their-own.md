@@ -1,4 +1,4 @@
-# ADR 0094 — Extensions ready for a repository of their own: an SDK, their tests beside them, the program out of reach
+# ADR 0095 — Extensions ready for a repository of their own: an SDK, their tests beside them, the program out of reach
 
 - **Status:** Accepted (David's agreement, given through Elena, 2026-11-30: "asa facem. ai acordul lui David")
 - **Date:** 2026-11-30

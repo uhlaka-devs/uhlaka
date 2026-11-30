@@ -1,7 +1,7 @@
 # Uhlaka's SDK for extensions
 
 What an extension needs of Uhlaka, and nothing of the program
-([ADR 0094](../docs/adr/0094-extensions-ready-for-a-repository-of-their-own.md)).
+([ADR 0095](../docs/adr/0095-extensions-ready-for-a-repository-of-their-own.md)).
 Under the MIT licence ([LICENSE](LICENSE), [ADR 0020](../docs/adr/0020-licence-agpl.md)),
 so an extension may use it whatever its own licence.
 

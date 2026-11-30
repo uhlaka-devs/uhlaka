@@ -42,7 +42,7 @@ async function importsUnder(folder: string): Promise<{ file: string; spec: strin
 /** Where a relative import leads, from the repository's root; a package's name as it is. */
 const leadsTo = (file: string, spec: string): string => (spec.startsWith('.') ? relative('.', join(dirname(file), spec)) : spec);
 
-// ADR 0094: the extensions reach the program only through the SDK, so that they can move to a repository of their own.
+// ADR 0095: the extensions reach the program only through the SDK, so that they can move to a repository of their own.
 test('the extensions import only themselves, the SDK and packages, never the program', async () => {
   const found = await importsUnder('extensions');
   expect(found.length).toBeGreaterThan(20);
@@ -53,12 +53,12 @@ test('the extensions import only themselves, the SDK and packages, never the pro
   }
 });
 
-// ADR 0094 d1: the SDK is MIT and stands on its own.
+// ADR 0095 d1: the SDK is MIT and stands on its own.
 test('the SDK imports only itself', async () => {
   for (const { file, spec } of await importsUnder('sdk')) expect(`${file} imports ${spec}`).toMatch(/ imports \.\/[a-z-]+\.ts$/);
 });
 
-// ADR 0094 d3: the program carries one extension, the statistics; it reads no other.
+// ADR 0095 d3: the program carries one extension, the statistics; it reads no other.
 test('the program reads no extension but the statistics', async () => {
   const found = [...(await importsUnder('src')), ...(await importsUnder('tools'))].filter(({ file, spec }) => leadsTo(file, spec).startsWith('extensions/'));
   for (const { file, spec } of found) expect(`${file} imports ${leadsTo(file, spec)}`).toMatch(/ imports extensions\/stats\//);

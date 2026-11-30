@@ -1,5 +1,5 @@
 /**
- * A host kept in memory, for an extension's own tests (ADR 0094): its
+ * A host kept in memory, for an extension's own tests (ADR 0095): its
  * collections, the work it queues, the files it puts on orders, the orders it
  * moves, the mail it sends and the calls it makes, answered by the test. An
  * action is called with it as the program would call it, without the program.

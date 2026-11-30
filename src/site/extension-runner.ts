@@ -25,7 +25,7 @@ export type FromRunner =
   | { t: 'ask'; id: number; run: number; method: string; args: unknown[] }
   | { t: 'done'; id: number; ok: boolean; value?: unknown; error?: string };
 
-/** The host's type is the SDK's (ADR 0094), so that an extension needs nothing of the program. */
+/** The host's type is the SDK's (ADR 0095), so that an extension needs nothing of the program. */
 export type { ExtensionHost, Member } from '../../sdk/index.ts';
 
 export function runner(send: (message: FromRunner) => void, receive: (handler: (message: ToRunner) => void) => void): void {

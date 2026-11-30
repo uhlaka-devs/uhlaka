@@ -55,6 +55,21 @@ export function serverOnly(files: Map<string, string | Uint8Array>, options: { f
   return found;
 }
 
+/**
+ * The same list, said where each is chosen in the admin of a static site
+ * (ADR 0086 d7): the blocks a static host cannot answer, by type, and the
+ * other places (a page's password, members only, Statistics, a type's
+ * comments, the header's search). One list, so the editor, the check before
+ * uploading and the export never disagree.
+ */
+export const SERVER_BLOCKS: Readonly<Record<string, ServerOnly>> = { form: 'forms', search: 'search' };
+
+/** What a block of this type needs a server for, on a static site; null when a static host shows it whole. A form service elsewhere answers forms. */
+export function serverBlock(type: string, options: { formsElsewhere?: boolean } = {}): ServerOnly | null {
+  const need = Object.hasOwn(SERVER_BLOCKS, type) ? (SERVER_BLOCKS[type] ?? null) : null;
+  return need === 'forms' && options.formsElsewhere ? null : need;
+}
+
 import { LONG_TITLE, type Redirect, type RedirectProblem, redirectProblems } from '../core/index.ts';
 
 const LINK = /<a\b[^>]*?\shref="([^"]*)"/g;

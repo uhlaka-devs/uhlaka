@@ -95,4 +95,5 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0091 — The site's icon: in the browser's tab and on a phone's home screen](0091-the-sites-icon.md)
 - [ADR 0092 — An import that replaces a content type's entries, for a site whose entries are written elsewhere](0092-import-that-replaces-a-content-type.md)
 - [ADR 0093 — A new site has no content type: only pages, until the owner makes one](0093-a-new-site-has-no-content-type.md)
-- [ADR 0094 — Extensions ready for a repository of their own: an SDK, their tests beside them, the program out of reach](0094-extensions-ready-for-a-repository-of-their-own.md)
+- [ADR 0094 — Content types lead the side menu: each type, a gear for its fields, "+ New type"](0094-content-types-lead-the-side-menu.md)
+- [ADR 0095 — Extensions ready for a repository of their own: an SDK, their tests beside them, the program out of reach](0095-extensions-ready-for-a-repository-of-their-own.md)

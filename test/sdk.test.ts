@@ -1,5 +1,5 @@
 /**
- * The SDK's host kept in memory (ADR 0094): it does what the program's host
+ * The SDK's host kept in memory (ADR 0095): it does what the program's host
  * does with the same calls, so that an extension's own tests say the truth.
  */
 import { describe, expect, test } from 'bun:test';
