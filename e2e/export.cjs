@@ -16,6 +16,8 @@ const { join } = require('node:path');
 
 const root = join(__dirname, '..');
 const cli = (...args) => execFileSync('bun', ['src/site/cli.ts', ...args], { cwd: root, encoding: 'utf8' });
+// A new site has no content type (ADR 0091); these steps export a blog, so the site gets one.
+const withBlog = (db) => execFileSync('bun', ['e2e/fixtures/blog.ts', db], { cwd: root, encoding: 'utf8' });
 const assert = (condition, message) => {
   if (!condition) throw new Error(`FAILED: ${message}`);
   console.log(`ok  ${message}`);
@@ -41,6 +43,7 @@ function edit(db, port) {
   const dir = mkdtempSync(join(tmpdir(), 'uhlaka-e2e-export-'));
   const shots = process.argv[2];
   cli('init', join(dir, 'a.db'));
+  withBlog(join(dir, 'a.db'));
   cli('init', join(dir, 'b.db'));
   const first = edit(join(dir, 'a.db'), 4431);
   const second = edit(join(dir, 'b.db'), 4433);

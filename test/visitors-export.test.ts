@@ -16,6 +16,7 @@ import { contentParts, exportContent } from '../src/site/transfer.ts';
 import { normalizeVisitorSettings } from '../src/parts/visitors/gate.ts';
 import { visitorSchema } from '../src/parts/visitors/schema.ts';
 import plain from '../themes/plain.json';
+import { postsType } from '../src/core/index.ts';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-visitors-export-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -30,7 +31,7 @@ async function site(name: string): Promise<Store> {
   const store = await Store.open(join(dir, `${name}.db`));
   await store.setTheme(plain);
   await store.publishTheme();
-  await store.setSite({ name: 'Atelier', url: 'https://example.com', forms: '/_', languages: ['ro'] });
+  await store.setSite({ name: 'Atelier', url: 'https://example.com', forms: '/_', languages: ['ro'], types: [postsType()] });
   await store.savePage({ slug: '', title: 'Home', blocks: [text('Welcome.')] });
   await store.publish('');
   return store;

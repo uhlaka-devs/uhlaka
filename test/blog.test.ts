@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { categoriesOf, isDate, newestFirst, normalizePost, normalizeSite, paginate, parseTheme, type Post, postExcerpt, type Theme } from '../src/core/index.ts';
-import { DEMO_PAGES, DEMO_POSTS, DEMO_SITE } from '../src/site/demo.ts';
+import { categoriesOf, isDate, newestFirst, normalizePost, normalizeSite, paginate, parseTheme, type Post, postExcerpt, postsType, type Theme } from '../src/core/index.ts';
+import { DEMO_PAGES, DEMO_SITE } from '../src/site/demo.ts';
 import { renderPost } from '../src/site/document.ts';
 import { buildSite, exportSite } from '../src/site/export.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
@@ -15,7 +15,10 @@ import plain from '../themes/plain.json';
 const withoutData = (html: string): string => html.replace(/<script type="application\/ld\+json">[^<]*<\/script>/g, '').replace('<script src="/assets/scheme.js"></script>', '');
 
 const theme = parseTheme(plain).theme as Theme;
-const site = normalizeSite({ ...DEMO_SITE, url: 'https://example.com' });
+// A new site has no type (ADR 0091): these tests give it a blog of their own.
+const BLOG_SITE = { ...DEMO_SITE, types: [postsType()] };
+const SAMPLE_POST = { slug: 'a-table-for-twelve', title: 'A table for twelve', date: '2026-10-02', categories: ['Projects'], blocks: [] };
+const site = normalizeSite({ ...BLOG_SITE, url: 'https://example.com' });
 const post = (over: Record<string, unknown> = {}): Post => normalizePost({ title: 'A post', date: '2026-03-04', blocks: [], ...over }).post;
 const text = (files: Map<string, string | Uint8Array>, path: string): string => files.get(path) as string;
 const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='), (c) => c.charCodeAt(0));
@@ -161,7 +164,7 @@ describe('posts in the store and the editor', () => {
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), 'uhlaka-'));
     store = await Store.open(join(dir, 'site.db'));
-    await store.setSite(DEMO_SITE);
+    await store.setSite(BLOG_SITE);
     await store.setTheme(plain);
     await store.publishTheme();
     for (const page of DEMO_PAGES) await store.publish((await store.savePage(page)).slug);
@@ -173,11 +176,11 @@ describe('posts in the store and the editor', () => {
   });
 
   test('a draft post is not in the export; a published one stays as published while its draft changes', async () => {
-    await store.savePost(DEMO_POSTS[0]);
+    await store.savePost(SAMPLE_POST);
     const out = join(dir, 'out');
     expect((await exportSite(store, out)).filter((f) => f.startsWith('blog'))).toEqual([]);
     await store.publishPost('a-table-for-twelve');
-    await store.savePost({ ...DEMO_POSTS[0], title: 'Changed, not published' });
+    await store.savePost({ ...SAMPLE_POST, title: 'Changed, not published' });
     expect((await store.posts())[0]).toMatchObject({ title: 'Changed, not published', published: true, changed: true });
     await exportSite(store, out);
     const html = await Bun.file(join(out, 'blog/a-table-for-twelve/index.html')).text();

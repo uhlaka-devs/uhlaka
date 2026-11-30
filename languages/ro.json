@@ -861,6 +861,7 @@
   "admin.ctypes.meanings.inStock": "În stoc",
   "admin.ctypes.heading": "Tipuri de conținut",
   "admin.ctypes.intro": "Un tip de conținut e un fel de intrare pe care site-ul o ține pe lângă pagini: proiecte, membri ai echipei, evenimente. Fiecare primește aici o secțiune, pe site o listă și o pagină pentru fiecare intrare.",
+  "admin.ctypes.none": "Site-ul nu are încă niciun tip de conținut, doar pagini. Fă câte unul pentru fiecare fel de lucru pe care îl publici și dă-i ce nume vrei: Noutăți, Rețete, Proiecte, Jurnal.",
   "admin.ctypes.add": "Tip de conținut nou",
   "admin.ctypes.name": "Numele, la plural (Proiecte)",
   "admin.ctypes.singular": "Numele unei intrări (Proiect)",

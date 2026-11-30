@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { startClock } from '../src/site/clock.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
+import { postsType } from '../src/core/index.ts';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-schedule-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -20,6 +21,7 @@ const later = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000).to
 describe('publishing later', () => {
   test('is set, moved, refused when it cannot be, and done once by the clock', async () => {
     const store = await Store.open(join(dir, 'site.db'));
+    await store.setSite({ name: 'S', types: [postsType()] });
     try {
       await store.savePage({ slug: '', title: 'Home', blocks: [] });
       await store.savePage({ slug: 'launch', title: 'Launch', blocks: [] });

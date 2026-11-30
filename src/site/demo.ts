@@ -1,5 +1,5 @@
 /** A small site to start from: what `uhlaka init` writes. */
-import { paragraphs, postsType } from '../core/index.ts';
+import { paragraphs } from '../core/index.ts';
 
 export const DEMO_SITE = {
   name: 'Atelier Nord',
@@ -8,8 +8,8 @@ export const DEMO_SITE = {
   action: { label: 'Ask for a quote', href: '/contact/' },
   footer: '© Atelier Nord',
   footerLinks: [{ label: 'About', href: '/about/' }],
-  // An example the owner may rename, change or delete (ADR 0025).
-  types: [postsType()],
+  // No content type: only pages. The owner makes the types the site needs, named as they want (ADR 0091).
+  types: [],
 };
 
 export const DEMO_PAGES = [
@@ -76,44 +76,6 @@ export const DEMO_PAGES = [
           text: 'Tell us what you have in mind and we will answer within two working days.',
           email: 'hello@example.com',
           phone: '+40 21 555 0100',
-        },
-      },
-    ],
-  },
-];
-
-export const DEMO_POSTS = [
-  {
-    slug: 'a-table-for-twelve',
-    title: 'A table for twelve',
-    date: '2026-10-02',
-    categories: ['Projects'],
-    excerpt: 'Three metres of oak, built in the workshop and carried up four floors in two pieces.',
-    blocks: [
-      {
-        type: 'text',
-        content: {
-          body: paragraphs(
-            'The brief was short: a table the whole family fits around, in a flat with a narrow staircase.',
-            'We built the top in two halves that lock together under the table, so the joint is where nobody looks.',
-          ),
-        },
-      },
-    ],
-  },
-  {
-    slug: 'how-we-choose-wood',
-    title: 'How we choose wood',
-    date: '2026-09-12',
-    categories: ['Workshop'],
-    blocks: [
-      {
-        type: 'text',
-        content: {
-          body: [
-            ...paragraphs('Every board is picked by hand at the yard. We look for straight grain first and colour second.'),
-            { type: 'list', ordered: false, items: [[{ text: 'Oak for tables that will be used every day.' }], [{ text: 'Ash where a lighter room wants a lighter wood.' }]] },
-          ],
         },
       },
     ],

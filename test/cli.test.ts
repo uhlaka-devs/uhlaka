@@ -39,7 +39,15 @@ describe('the command line', () => {
   test('init makes a sample site once, and export writes it as files', async () => {
     const db = join(dir, 'site.db');
     await run('init', db);
-    expect(said.join('\n')).toMatch(/^Created .*site\.db with \d+ pages and \d+ blog posts\.$/);
+    expect(said.join('\n')).toMatch(/^Created .*site\.db with \d+ pages\.$/);
+    // Pages only: no content type, and so no blog, until the owner makes one (ADR 0091).
+    const made = await Store.open(db);
+    try {
+      expect((await made.site()).types).toEqual([]);
+      expect(await made.entries('posts').catch(() => [])).toEqual([]);
+    } finally {
+      await made.close();
+    }
     await expect(run('init', db)).rejects.toThrow('already exists');
     await run('export', db, join(dir, 'out'));
     expect(said.join('\n')).toMatch(/^Wrote \d+ files to /);
@@ -96,7 +104,7 @@ describe('the command line', () => {
     const db = join(dir, 'site.db');
     await run('init', db);
     await run('export', db, join(dir, 'site.uhlaka.json'));
-    expect(said.join('\n')).toMatch(/^Wrote the content of .*site\.db to .*site\.uhlaka\.json: 3 pages, 2 entries, 0 files\.$/);
+    expect(said.join('\n')).toMatch(/^Wrote the content of .*site\.db to .*site\.uhlaka\.json: 3 pages, 0 entries, 0 files\.$/);
     await run('export', db, join(dir, 'pages.uhlaka.json'), '--parts=pages');
     expect(JSON.parse(await readFile(join(dir, 'pages.uhlaka.json'), 'utf8')).parts).toEqual(['pages']);
     await run('export', db, join(dir, 'site.zip'));
@@ -105,7 +113,7 @@ describe('the command line', () => {
 
     const copy = join(dir, 'copy.db');
     await run('import', copy, join(dir, 'site.uhlaka.json'));
-    expect(said.join('\n')).toContain('Imported 3 pages, 2 posts into');
+    expect(said.join('\n')).toContain('Imported 3 pages, 0 posts into');
     expect(said.join('\n')).toContain('Next: uhlaka edit');
     const store = await Store.open(copy);
     try {
