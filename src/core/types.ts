@@ -99,6 +99,8 @@ export interface ContentType {
   schema?: EntrySchema;
   /** Its entries are products the shop sells (ADR 0065 d1): said to search engines as products, priced by the shop. */
   sells?: true;
+  /** Brought by an extension (ADR 0089 d1): `<extension>/<trait>`. The type is the owner's all the same; the mark says which extension's it is. */
+  trait?: string;
   /** How its list looks (its template, ADR 0088); absent: one under another, every part of a card shown. */
   list?: ListTemplate;
   /** What an entry shows besides its words and where its picture sits (ADR 0085 d7, ADR 0088); absent: the author's box only, the picture under the title. */
@@ -247,6 +249,9 @@ function choicesOf(input: unknown): string[] {
  * taken (by the site, by posts, by an earlier type) is left out: two types
  * can never answer at one address.
  */
+/** An extension's mark on a type: its name and the trait, `courses/course` (ADR 0089 d1). */
+const TRAIT = /^[a-z][a-z0-9-]{1,39}\/[a-z][a-z0-9_]{0,39}$/;
+
 export function normalizeTypes(input: unknown): ContentType[] {
   const out: ContentType[] = [];
   const ids = new Set<string>(['page', 'post']);
@@ -273,6 +278,7 @@ export function normalizeTypes(input: unknown): ContentType[] {
       ...cleanListTemplate(raw.list),
       ...cleanEntryExtras(raw.entry),
       ...(isObject(raw.translations) && Object.keys(raw.translations).length ? { translations: normalizeTypeTranslations(raw.translations) } : {}),
+      ...(typeof raw.trait === 'string' && TRAIT.test(raw.trait) ? { trait: raw.trait } : {}),
       // A type that sells is one of products (ADR 0065 d1).
       ...(raw.sells === true ? { schema: 'product' as const, sells: true as const } : ENTRY_SCHEMAS.includes(raw.schema as EntrySchema) ? { schema: raw.schema as EntrySchema } : {}),
     });

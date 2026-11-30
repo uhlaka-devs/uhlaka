@@ -9,7 +9,7 @@
  * within what the extension declared.
  */
 import { join } from 'node:path';
-import { type ShippingMethod, ANSWER_SECONDS, extensionWord, cleanBlockPost, cleanFind, cleanRow, findRows, LATER_TRIES, uniqueFields, contentTypes, egressAllows, entryIn, entryPath, type ExtensionAction, type ExtensionEventName, pagePath, type Question, QUESTIONS, typeIn, type ExtensionManifest, extensionAsks, EXTENSION_MAX_BYTES, mediaKindOf, mediaNameOf, parseExtension, variantOf } from '../core/index.ts';
+import { type ShippingMethod, ANSWER_SECONDS, extensionWord, cleanBlockPost, cleanFind, cleanRow, findRows, LATER_TRIES, uniqueFields, contentTypes, egressAllows, entryIn, entryPath, type ExtensionAction, type ExtensionEventName, pagePath, type Question, QUESTIONS, typeIn, type ExtensionManifest, extensionAsks, EXTENSION_MAX_BYTES, mediaKindOf, mediaNameOf, parseExtension, variantOf, typesToMake, type TypeNames } from '../core/index.ts';
 import { type FromRunner, lines, type ToRunner } from './extension-runner.ts';
 import type { Invoicer, PaymentChoice, ShopProviders } from '../parts/shop/pages.ts';
 import type { InstalledExtension, SiteEvent, Store } from './store.ts';
@@ -850,8 +850,21 @@ export function extensionHost(store: Store, options: { spawn?: Spawn; fetch?: (u
     listen(): () => void {
       return store.onEvent((event) => void deliver(event));
     },
-    /** Turns an extension on or off; off, its process stops. */
-    async enable(name: string, enabled: boolean): Promise<void> {
+    /**
+     * Turns an extension on or off; off, its process stops. Turned on, the
+     * types it brings that the site lacks are made first, under the names the
+     * owner gave them (ADR 0089 d1); a name not given is the one it proposes,
+     * in the site's language.
+     */
+    async enable(name: string, enabled: boolean, names: Record<string, TypeNames | undefined> = {}): Promise<void> {
+      const installed = await store.extension(name);
+      if (enabled && installed?.manifest.types.length) {
+        const site = await store.site();
+        // An address a page has is not a type's (ADR 0010).
+        const taken = new Set((await store.pages()).map((p) => p.slug));
+        const made = typesToMake(installed.manifest, site.types, names, (word) => extensionWord(installed.manifest, site.language, word), (path) => taken.has(path));
+        if (made.length) await store.setSite({ ...site, types: [...site.types, ...made] });
+      }
       await store.enableExtension(name, enabled);
       listening = null;
       if (!enabled) stop(name);

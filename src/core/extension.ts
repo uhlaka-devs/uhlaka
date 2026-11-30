@@ -12,7 +12,8 @@
  */
 import { allViews, checkViews, type ViewDocument, type ViewPlace } from '../view/index.ts';
 import { fromOldName } from './name.ts';
-import { isObject, str } from './util.ts';
+import type { ContentType } from './types.ts';
+import { isObject, slugify, str } from './util.ts';
 
 /**
  * The format a package is written in now, the fifth (ADR 0089 d8): every
@@ -304,6 +305,101 @@ export interface ExtensionManifest {
   blocks: PublicBlock[];
   /** The messages it sends visitors, with `uses: ["mail"]` (ADR 0064 d7). */
   mails: ExtensionMail[];
+  /** The content types it brings, each marked by a trait (ADR 0089 d1): the owner names them before they are made. */
+  types: ExtensionType[];
+}
+
+/**
+ * A content type an extension brings (ADR 0089 d1): the site makes it when
+ * the extension is turned on and no type has its trait yet, under the names
+ * the owner gives it then. What it proposes is in the extension's words,
+ * translated by its `messages` as any label.
+ */
+export interface ExtensionType {
+  /** What marks the type as the extension's, unique in it: `course`. The site keeps it as `<extension>/<trait>`. */
+  trait: string;
+  /** The name it proposes, as a list ("Courses"), and of one ("Course"). */
+  name: string;
+  singular: string;
+  /** Its entries have a date and are listed newest first; they are grouped by category and tag. */
+  dated: boolean;
+  categories: boolean;
+}
+
+/** At most this many types from one extension. */
+export const MAX_EXTENSION_TYPES = 8;
+
+/** The types an extension brings (ADR 0089 d1), from the fifth format on. */
+function extensionTypes(m: Record<string, unknown>, problems: string[]): ExtensionType[] {
+  const out: ExtensionType[] = [];
+  for (const raw of list(m.types)) {
+    if (!isObject(raw)) continue;
+    const trait = text(raw.trait, 40);
+    if (!KEY.test(trait)) {
+      problems.push(`types: a type's trait is lower case letters, digits and _ ("${trait}")`);
+      continue;
+    }
+    if (out.some((t) => t.trait === trait)) {
+      problems.push(`types.${trait}: two types have this trait`);
+      continue;
+    }
+    const name = text(raw.name, 60);
+    if (!name) {
+      problems.push(`types.${trait}: a type needs the name it proposes`);
+      continue;
+    }
+    out.push({ trait, name, singular: text(raw.singular, 60) || name, dated: raw.dated === true, categories: raw.categories === true });
+  }
+  if (out.length > MAX_EXTENSION_TYPES) problems.push(`types: at most ${MAX_EXTENSION_TYPES}`);
+  return out.slice(0, MAX_EXTENSION_TYPES);
+}
+
+/** The mark a site keeps on a type an extension brought: `<extension>/<trait>`. */
+export const traitOf = (extension: string, trait: string): string => `${extension}/${trait}`;
+
+/** The names the owner gave a type an extension brings, before it is made (ADR 0089 d1). */
+export interface TypeNames {
+  name: string;
+  singular?: string;
+  path?: string;
+}
+
+/**
+ * The types to make when an extension is turned on: each it brings that the
+ * site lacks, under the names the owner gave it, else the ones it proposes
+ * (`proposed`, in the admin's language). An address taken by a type or a page
+ * (`taken`) gets a number, as the shop's products do.
+ */
+export function typesToMake(
+  manifest: Pick<ExtensionManifest, 'name' | 'types'>,
+  site: readonly ContentType[],
+  names: Record<string, TypeNames | undefined>,
+  proposed: (text: string) => string,
+  taken: (path: string) => boolean,
+): ContentType[] {
+  const used = new Set(site.flatMap((t) => [t.id, t.path]));
+  const out: ContentType[] = [];
+  for (const type of missingTypes(manifest, site)) {
+    const given = names[type.trait];
+    const name = str(given?.name, 60).replace(/\s+/g, ' ').trim() || proposed(type.name);
+    const singular = str(given?.singular, 60).replace(/\s+/g, ' ').trim() || (given?.name ? name : proposed(type.singular));
+    const base = slugify(given?.path) || slugify(name) || type.trait.replace(/_/g, '-');
+    let path = base;
+    for (let n = 2; used.has(path) || taken(path); n++) path = `${base}-${n}`;
+    used.add(path);
+    out.push({ id: path, name, singular, path, dated: type.dated, categories: type.categories, feed: false, fields: [], trait: traitOf(manifest.name, type.trait) });
+  }
+  return out;
+}
+
+/**
+ * The types an extension brings that the site does not have yet: no type
+ * carries their trait. A type that has it is used as it is, without asking
+ * (ADR 0089 d1).
+ */
+export function missingTypes(manifest: Pick<ExtensionManifest, 'name' | 'types'>, site: readonly { trait?: string }[]): ExtensionType[] {
+  const have = new Set(site.flatMap((t) => (t.trait ? [t.trait] : [])));
+  return (manifest.types ?? []).filter((t) => !have.has(traitOf(manifest.name, t.trait)));
 }
 
 export interface ExtensionPackage {
@@ -627,6 +723,7 @@ export function parseExtension(given: unknown): { pkg: ExtensionPackage | null; 
   // The first format has none of these: what such a package says of them is not read.
   const server = format >= 2 ? serverParts(m, actions, problems, format) : { routes: [], jobs: [], later: [], events: [] };
   const third = format >= 3 ? { ...thirdParts(m, actions, problems, format), blocks: publicBlocks(m, server.routes, problems, format) } : { answers: [], uses: [], blocks: [], mails: [] };
+  const types = format >= 5 ? extensionTypes(m, problems) : [];
   const code = typeof raw.code === 'string' ? raw.code : '';
   if (actions.length > 0 && !code.trim()) problems.push('it has actions and no code');
   if (code.length > EXTENSION_MAX_BYTES) problems.push('its code is larger than 5 MB');
@@ -647,6 +744,7 @@ export function parseExtension(given: unknown): { pkg: ExtensionPackage | null; 
         messages,
         ...server,
         ...third,
+        types,
       },
       code,
     },
@@ -691,6 +789,8 @@ export function extensionAsks(manifest: ExtensionManifest): {
   delivery: boolean;
   /** Whether it makes the shop's invoices (ADR 0081 d3). */
   invoices: boolean;
+  /** The content types it brings, by the names it proposes (ADR 0089 d1). */
+  types: string[];
 } {
   const label = (name: string): string => manifest.actions.find((a) => a.name === name)?.label ?? name;
   return {
@@ -717,6 +817,7 @@ export function extensionAsks(manifest: ExtensionManifest): {
     payments: manifest.answers.flatMap((a) => a.methods.map((m) => m.label)),
     delivery: manifest.answers.some((a) => a.question === 'checkout.delivery'),
     invoices: manifest.answers.some((a) => a.question === 'invoice.make'),
+    types: (manifest.types ?? []).map((t) => t.name),
   };
 }
 

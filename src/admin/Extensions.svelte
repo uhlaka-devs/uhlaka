@@ -12,6 +12,7 @@
 import { api, type ExtensionInfo, type ExtensionOffer } from './api.ts';
 import ExtensionOfferBox from './ExtensionOffer.svelte';
 import { adminLanguage, say, t } from './messages.ts';
+import { slugify } from '../core/index.ts';
 import type { ViewPlace } from '../view/index.ts';
 
 let { extensions, shop, onchange, onplace, onparts, onsettings }: { extensions: ExtensionInfo[]; shop: boolean; onchange: (next: ExtensionInfo[]) => void; /** Opens the place where one of its screens is drawn. */ onplace: (place: ViewPlace, name: string, screen: string) => void; onparts: () => void; onsettings: () => void } = $props();
@@ -68,11 +69,42 @@ async function choose(chosen: File | undefined): Promise<void> {
 
 async function accept(): Promise<void> {
   if (!file || !offer) return;
-  const [sent, sha] = [file, offer.sha256];
+  const [sent, sha, name] = [file, offer.sha256, offer.manifest.name];
   await attempt(() => api.installExtension(sent, sha));
   if (!problem) {
     file = null;
     offer = null;
+    // Installed off because it brings types: the step that names them comes at once (ADR 0089 d1).
+    const installed = extensions.find((e) => e.name === name);
+    if (installed && !installed.enabled && installed.unnamed?.length) nameTypes(installed);
+  }
+}
+
+/**
+ * The step before an extension that brings types is turned on (ADR 0089 d1):
+ * a name for each type the site lacks, filled with the one it proposes.
+ * Nothing is made until the owner confirms.
+ */
+let naming = $state<{ extension: string; types: { trait: string; name: string; singular: string }[] } | null>(null);
+function nameTypes(extension: ExtensionInfo): void {
+  naming = { extension: extension.name, types: (extension.unnamed ?? []).map((type) => ({ trait: type.trait, name: word(extension, type.name), singular: word(extension, type.singular) })) };
+}
+function turn(extension: ExtensionInfo, on: boolean, box: HTMLInputElement): void {
+  if (on && extension.unnamed?.length) {
+    box.checked = false;
+    nameTypes(extension);
+    return;
+  }
+  void attempt(() => api.enableExtension(extension.name, on));
+}
+async function confirmNames(): Promise<void> {
+  if (!naming) return;
+  const { extension, types } = naming;
+  await attempt(() => api.enableExtension(extension, true, Object.fromEntries(types.map((type) => [type.trait, { name: type.name, singular: type.singular }]))));
+  if (!problem) {
+    naming = null;
+    // The new types join the side menu.
+    onparts();
   }
 }
 </script>
@@ -118,9 +150,26 @@ async function accept(): Promise<void> {
             {#if extension.description}<p>{extension.description}</p>{/if}
           </div>
           <label class="check">
-            <input type="checkbox" checked={extension.enabled} onchange={(e) => attempt(() => api.enableExtension(extension.name, e.currentTarget.checked))} data-extension-on />
+            <input type="checkbox" checked={extension.enabled} onchange={(e) => turn(extension, e.currentTarget.checked, e.currentTarget)} data-extension-on />
             <span>{extension.enabled ? t.ext.on : t.ext.off}</span>
           </label>
+          {#if naming?.extension === extension.name}
+            <form class="naming" data-name-types onsubmit={(e) => { e.preventDefault(); void confirmNames(); }}>
+              <strong>{say(t.ext.nameTypes, { extension: extension.displayName })}</strong>
+              <p class="hint">{t.ext.nameTypesHint}</p>
+              {#each naming.types as type (type.trait)}
+                <div class="type" data-name-type={type.trait}>
+                  <label class="field"><span>{t.ctypes.name}</span><input type="text" maxlength="60" bind:value={type.name} required data-name-type-name /></label>
+                  <label class="field"><span>{t.ctypes.singular}</span><input type="text" maxlength="60" bind:value={type.singular} data-name-type-singular /></label>
+                  <small>/{slugify(type.name) || '…'}/</small>
+                </div>
+              {/each}
+              <div class="actions">
+                <button type="submit" class="primary" disabled={naming.types.some((type) => !slugify(type.name))} data-name-types-confirm>{t.ext.nameTypesConfirm}</button>
+                <button type="button" class="quiet" onclick={() => (naming = null)}>{t.app.cancel}</button>
+              </div>
+            </form>
+          {/if}
           {#if extension.enabled}
             {@const others = elsewhere(extension)}
             <div class="where" data-extension-where>
@@ -172,6 +221,11 @@ async function accept(): Promise<void> {
   .where { flex: 1 0 100%; order: 3; }
   .where ul { list-style: none; margin: var(--sp-1) 0 0; padding: 0; display: grid; gap: 0.2rem; }
   .where .hint { margin: var(--sp-1) 0 0; color: var(--on-surface-variant); }
+  .naming { flex: 1 0 100%; order: 2; display: grid; gap: var(--sp-2); padding: var(--sp-3) 0 0; border-top: 1px solid var(--outline-variant); }
+  .naming .hint { margin: 0; color: var(--on-surface-variant); }
+  .naming .type { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); align-items: end; }
+  .naming .type small { grid-column: 1 / -1; color: var(--on-surface-variant); }
+  .naming .actions { display: flex; gap: var(--sp-2); }
   .link { background: none; border: 0; padding: 0; color: var(--primary); cursor: pointer; font: inherit; text-align: start; }
   .link:hover { text-decoration: underline; }
 </style>

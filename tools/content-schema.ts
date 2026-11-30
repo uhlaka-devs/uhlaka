@@ -287,6 +287,7 @@ export function contentSchema(): Schema {
           feed: { type: 'boolean' },
           comments: { const: true },
           sells: { type: 'boolean', description: 'Its entries are products, each with a `product` (ADR 0065 d1). Only while the shop is on.' },
+          trait: { type: 'string', pattern: '^[a-z][a-z0-9-]{1,39}/[a-z][a-z0-9_]{0,39}$', description: 'Brought by an extension (ADR 0089 d1): `<extension>/<trait>`, such as `courses/course`. Turning that extension on makes no second type with this trait.' },
           layout: { type: 'string', pattern: SLUG, description: 'The layout its pages are drawn in (ADR 0035); left out: the standard one.' },
           list: {
             type: 'object',
