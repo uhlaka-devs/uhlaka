@@ -212,6 +212,24 @@ const PORT = 4431;
     await page.locator('[data-coupon="BAD"]').waitFor({ state: 'detached' });
     assert(true, 'a coupon that is not one is refused, and one is deleted');
 
+    // The cart is a page of the site the owner designs (ADR 0089 d5): blocks around what the shop draws.
+    await page.locator('[data-nav="templates"]').click();
+    await page.locator('[data-site-page="cart"]').click();
+    await page.frameLocator('iframe').locator('.own-part .cart-lines').waitFor();
+    assert((await page.locator('.bar .doc').innerText()) === 'Your cart', 'the cart opens in the builder, with an example of what the shop draws there');
+    assert((await page.locator('[data-add="own"]').count()) === 0 && (await page.locator('[data-add="entry"]').count()) === 0, 'its own part is there once, and no part of an entry is offered');
+    await page.frameLocator('iframe').locator('.b-own').click();
+    await page.locator('[data-add="text"]').click();
+    await page.frameLocator('iframe').locator('.b-text').waitFor();
+    await page.locator('.status[data-state="saved"]').waitFor();
+    if (shots) await page.screenshot({ path: join(shots, 'design-cart.png') });
+    await page.getByRole('button', { name: 'Publish' }).click();
+    await page.getByText('Published', { exact: true }).waitFor();
+    await page.locator('[data-back]').click();
+    await page.locator('[data-site-page-custom="cart"]').waitFor();
+    assert(true, 'a text is added under the cart and published; Templates says the cart is designed');
+    await page.locator('[data-back]').click();
+
     // A visitor fills a cart and places an order: the pages have no script of their own.
     const buyer = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     await buyer.goto(site('/products/mug/'));
@@ -219,6 +237,7 @@ const PORT = 4431;
     await buyer.locator('.buy button[type="submit"]').click();
     await buyer.locator('.cart-lines').waitFor();
     assert(buyer.url().includes('/_/cart'), 'Add to cart leads to the cart');
+    assert((await buyer.locator('main .b-text').innerText()).includes('Write here.'), 'the cart is drawn in the page the owner designed, the text under it');
     await buyer.locator('input[name="q0"]').fill('3');
     await buyer.locator('#cart-shipping').selectOption('m1');
     await buyer.locator('form.cart button.button').click();

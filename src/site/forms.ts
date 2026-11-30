@@ -15,7 +15,7 @@
  * It takes comments the same way (ADR 0040): one on a published entry of a
  * type that takes them is kept until the owner approves it.
  */
-import { answersText, type Block, checkAnswers, contentTypes, entryIn, entryPath, typeIn, formBlocks, formIn, prefixOf, type Site } from '../core/index.ts';
+import { answersText, type Block, checkAnswers, contentTypes, entryIn, entryPath, typeIn, formBlocks, formIn, prefixOf, type Site, SITE_PAGES } from '../core/index.ts';
 import { wordsFor } from '../blocks/words.ts';
 import { isEmail, type Mailer } from './mail.ts';
 import { localShared, type Shared } from './shared.ts';
@@ -48,6 +48,8 @@ async function publishedForms(store: Store): Promise<Map<string, string>> {
     for (const entry of await store.publishedEntries(type.id)) walk(entry.blocks);
     walk((await store.publishedTemplate(type.id)) ?? []);
   }
+  // A form on a page of the site the owner designed, around the cart or the account (ADR 0089 d5).
+  for (const id of SITE_PAGES) walk((await store.publishedSitePage(id)) ?? []);
   // A form in a section is on every page that shows it (ADR 0033), in each language.
   for (const section of await store.publishedSections()) {
     walk(section.blocks);

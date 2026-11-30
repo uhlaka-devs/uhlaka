@@ -7,7 +7,7 @@
 import './languages.ts';
 import { render } from 'svelte/server';
 import BlogLayout from '../blocks/BlogLayout.svelte';
-import type { EntryLists } from '../blocks/editing.ts';
+import { type EntryLists, OWN } from '../blocks/editing.ts';
 import Layout from '../blocks/Layout.svelte';
 import PostLayout from '../blocks/PostLayout.svelte';
 import { ALTERNATES, wordsFor } from '../blocks/words.ts';
@@ -91,9 +91,21 @@ const own = (blocks: Block[], theme: Theme): string => blocksCss(blocks, theme);
  * A page's markup and the styles its blocks set for themselves. With
  * `editing`, text that can be typed on the page is marked for the editor.
  */
-export function renderParts(site: Site, theme: Theme, page: Page, menu: MenuItem[], editing = false, lists: EntryLists = {}, alternates: Alternate[] = []): { body: string; css: string } {
+export function renderParts(
+  site: Site,
+  theme: Theme,
+  page: Page,
+  menu: MenuItem[],
+  editing = false,
+  lists: EntryLists = {},
+  alternates: Alternate[] = [],
+  /** What a page of the site holds in its own part (ADR 0089 d5): the runtime's mark, or the builder's example. */
+  ownPart?: string,
+): { body: string; css: string } {
   site = withScheme(site, theme);
-  return { body: clean(render(Layout, { props: { site, page, menu, editing, lists }, context: withAlternates(alternates) }).body), css: own(page.blocks, theme) };
+  const context = withAlternates(alternates);
+  if (ownPart !== undefined) context.set(OWN, ownPart);
+  return { body: clean(render(Layout, { props: { site, page, menu, editing, lists }, context }).body), css: own(page.blocks, theme) };
 }
 
 /** The same for an entry of a content type; a blog post when no type is named. */

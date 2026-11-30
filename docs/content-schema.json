@@ -566,6 +566,9 @@
           "$ref": "#/$defs/block-entry"
         },
         {
+          "$ref": "#/$defs/block-own"
+        },
+        {
           "$ref": "#/$defs/block-section"
         },
         {
@@ -1724,6 +1727,36 @@
               "pattern": "^(header|title|meta|cover|fields|body|related|buy|field:[a-z0-9_]{1,40})$"
             }
           }
+        },
+        "variant": {
+          "type": "string",
+          "description": "One of the theme's variants for this type."
+        },
+        "style": {
+          "type": "object",
+          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+        }
+      }
+    },
+    "block-own": {
+      "type": "object",
+      "required": [
+        "type",
+        "content"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Optional: made when absent."
+        },
+        "type": {
+          "const": "own"
+        },
+        "content": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
         },
         "variant": {
           "type": "string",

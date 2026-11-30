@@ -13,7 +13,7 @@ export const BLOCK_GROUPS: { id: BlockGroupId; types: BlockType[] }[] = [
   { id: 'ready', types: ['hero', 'services', 'pricing', 'testimonials', 'faq', 'contact'] },
   { id: 'forms', types: ['form', 'search'] },
   { id: 'lists', types: ['entries', 'archive', 'entry'] },
-  { id: 'layout', types: ['group', 'section'] },
+  { id: 'layout', types: ['group', 'section', 'own'] },
 ];
 
 /** Other words a block is found by, in any of the admin's languages. */

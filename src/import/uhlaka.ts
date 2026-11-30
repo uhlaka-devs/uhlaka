@@ -6,7 +6,7 @@
  * (ADR 0092): the entries of the content types in `replace` take the file's
  * version, for a site whose entries are written somewhere else.
  */
-import { type Audience, type Coupon, fromOldName, isObject, normalizeShopSettings, OLD_NAME, normalizeAudience, normalizeLevels, normalizePost, normalizeTypes, POSTS_TYPE, READY_LAYOUTS, reservedSlugs, type ContentType, type Layout, type Site } from '../core/index.ts';
+import { type Audience, type Coupon, fromOldName, isObject, normalizeShopSettings, OLD_NAME, normalizeAudience, normalizeLevels, normalizePost, normalizeTypes, POSTS_TYPE, READY_LAYOUTS, reservedSlugs, type ContentType, type Layout, type Site, SITE_PAGES } from '../core/index.ts';
 import { CONTENT_FORMAT, type ContentDoc, type ContentFile } from '../site/transfer.ts';
 import { cleanEmail, type Store } from '../site/store.ts';
 import { normalizeVisitorSettings } from '../parts/visitors/gate.ts';
@@ -71,6 +71,16 @@ const docs = (value: unknown): ContentDoc[] =>
       ...(typeof d.author === 'string' ? { author: d.author } : {}),
     }));
 
+/** The pages of the site a file brings (ADR 0089 d5): those it names, each a draft and a published copy, or null. */
+const sitePagesOf = (raw: Record<string, unknown>): NonNullable<ContentFile['sitePages']> => {
+  const out: NonNullable<ContentFile['sitePages']> = {};
+  for (const id of SITE_PAGES) {
+    const one = raw[id];
+    if (isObject(one)) out[id] = { draft: Array.isArray(one.draft) ? one.draft : null, published: Array.isArray(one.published) ? one.published : null };
+  }
+  return out;
+};
+
 /** The file read, checked for its shape. Throws, with a reason a person can read, when it is not one. */
 export function readContentFile(text: string): ContentFile {
   let raw: unknown;
@@ -91,6 +101,7 @@ export function readContentFile(text: string): ContentFile {
     ...(Array.isArray(raw.layouts) ? { layouts: raw.layouts as Layout[] } : {}),
     ...(isObject(raw.settings) ? { settings: raw.settings as unknown as Site } : {}),
     ...(isObject(raw.theme) ? { theme: { draft: isObject(raw.theme.draft) ? raw.theme.draft : null, published: isObject(raw.theme.published) ? raw.theme.published : null } as ContentFile['theme'] } : {}),
+    ...(isObject(raw.sitePages) ? { sitePages: sitePagesOf(raw.sitePages) } : {}),
     ...(Array.isArray(raw.redirects) ? { redirects: raw.redirects } : {}),
     ...(Array.isArray(raw.pages) ? { pages: docs(raw.pages) } : {}),
     ...(Array.isArray(raw.sections) ? { sections: docs(raw.sections) } : {}),
@@ -397,6 +408,19 @@ export async function runContentImport(store: Store, file: ContentFile, options:
       if (file.theme.draft) await store.setTheme(file.theme.draft);
     } catch (error) {
       notes.push(`The old site's theme was not taken: ${reason(error)}.`);
+    }
+  }
+
+  // The pages of the site the owner designed (ADR 0089 d5), with the theme: into a new site, never over one designed here.
+  if (options.fresh && file.sitePages) {
+    for (const id of SITE_PAGES) {
+      const one = file.sitePages[id];
+      if (!one || (await store.sitePage(id)) !== null) continue;
+      if (one.published) {
+        await store.setSitePage(id, one.published);
+        await store.publishSitePage(id);
+      }
+      await store.setSitePage(id, one.draft);
     }
   }
 

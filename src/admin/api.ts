@@ -266,6 +266,8 @@ export interface State {
   extensions: ExtensionInfo[];
   /** The shop's settings (ADR 0065 d10): while off, no "sells" on a type and no product fields. */
   shop: ShopSettings;
+  /** Visitor accounts are on (ADR 0064 d8): My account is a page of the site to design (ADR 0089 d5). */
+  visitorAccounts: boolean;
   templates: Record<string, TemplateInfo>;
   pages: PageInfo[];
   sections: SectionInfo[];

@@ -238,6 +238,8 @@ describe('the served editor', () => {
       expect((await call(method, path, body, editorCookie)).data.error).toBe('only the owner may do this');
     // How a content type's page looks is the owner's too; the editor sees it.
     expect((await call('PUT', '/api/page', { page, kind: 'template:posts' }, editorCookie)).data.error).toBe('only the owner may change this');
+    // And the pages of the site the program draws (ADR 0089 d5).
+    expect((await call('PUT', '/api/page', { page, kind: 'site:cart' }, editorCookie)).data.error).toBe('only the owner may change this');
     expect((await call('GET', '/api/page?kind=template:posts&slug=posts', undefined, editorCookie)).status).toBe(200);
 
     // A new link for someone who has a password is for a new one, and signs them out.

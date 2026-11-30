@@ -4,7 +4,8 @@
  * Its blocks are cleaned as any block is; it is not kept, and search engines
  * are asked not to list it.
  */
-import { normalizeBlocks, type Site, siteIn, str, type Theme } from '../core/index.ts';
+import { type Block, normalizeBlocks, type Site, siteIn, str, type Theme } from '../core/index.ts';
+import { OWN_MARK } from '../blocks/editing.ts';
 import { renderParts } from './document.ts';
 
 const escape = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -26,4 +27,21 @@ export function routePage(frame: string, site: Site, theme: Theme, page: { title
     .replace(/<meta property="og:title" content="[^"]*">/, () => `<meta property="og:title" content="${escape(title || local.name)}">`)
     .replace('</head>', () => `<meta name="robots" content="noindex">\n${css ? `<style>${css}</style>\n` : ''}</head>`)
     .replace(/<main([^>]*)>[\s\S]*?<\/main>/, (_whole, attrs: string) => `<main${attrs}>${heading}${main}</main>`);
+}
+
+/**
+ * A page of the site the owner designed (ADR 0089 d5), as the frame its own
+ * part is drawn in: the site's frame in the visitor's language, its `<main>`
+ * holding the page's blocks with the mark where the cart, checkout, an order
+ * or the account goes (`framed`, in `framed.ts`, puts it there).
+ */
+export function sitePageFrame(frame: string, site: Site, theme: Theme, blocks: Block[]): string {
+  const language = /<html lang="([^"]+)"/.exec(frame)?.[1] ?? site.language;
+  const local = siteIn(site, language);
+  const { body, css } = renderParts(local, theme, { slug: '_', title: '', description: '', inMenu: false, blocks }, [], false, {}, [], OWN_MARK);
+  const main = /<main[^>]*>([\s\S]*)<\/main>/.exec(body)?.[1] ?? '';
+  if (!main.includes(OWN_MARK)) return frame;
+  return frame
+    .replace('</head>', () => `${css ? `<style>${css}</style>\n` : ''}</head>`)
+    .replace(/<main([^>]*)>[\s\S]*?<\/main>/, (_whole, attrs: string) => `<main${attrs}>${main}</main>`);
 }

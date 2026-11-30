@@ -26,6 +26,8 @@ import {
   type ReadyList,
   readyEntryOf,
   readyListOf,
+  SITE_PAGES,
+  type SitePage,
   STANDARD,
   type Site,
   type Theme,
@@ -40,11 +42,13 @@ let {
   theme,
   sections = [],
   shop = false,
+  accounts = false,
   type = $bindable(''),
   custom = {},
   onsite,
   ontheme,
   onpage,
+  onsitepage,
   ontype,
 }: {
   site: Site;
@@ -52,6 +56,8 @@ let {
   sections?: SectionInfo[];
   /** Whether the shop is on: a selling type's products' look is then offered (ADR 0085 d8). */
   shop?: boolean;
+  /** Whether visitor accounts are on: My account is then a page of the site (ADR 0089 d5). */
+  accounts?: boolean;
   /** The type whose template is open; '' for the first. */
   type?: string;
   /** Which types have a page of their own (ADR 0015). */
@@ -60,6 +66,8 @@ let {
   ontheme: (theme: Theme) => void;
   /** Opens a type's own page in the builder. */
   onpage: (id: string) => void;
+  /** Opens a page of the site the program draws in the builder (ADR 0089 d5). */
+  onsitepage: (id: SitePage) => void;
   /** Another type was chosen. */
   ontype?: (id: string) => void;
 } = $props();
@@ -166,6 +174,8 @@ const setSection = (key: 'notFound' | 'searchSection', slug: string): void => {
   onsite(next);
 };
 const sells = $derived(shop && kind?.sells === true);
+/** The pages the program draws that this site has (ADR 0089 d5): the shop's while it is on, My account while visitor accounts are. */
+const ownPages = $derived(SITE_PAGES.filter((id) => (id === 'account' ? accounts : shop)));
 </script>
 
 <p class="hint">{t.templates.intro}</p>
@@ -266,6 +276,17 @@ const sells = $derived(shop && kind?.sells === true);
   {/if}
 {/if}
 <h3>{t.templates.ownPages}</h3>
+{#if ownPages.length}
+  <p class="hint">{t.sitePages.hint}</p>
+  <ul class="site-pages" data-site-pages>
+    {#each ownPages as id (id)}
+      <li>
+        <span><strong>{t.sitePages.names[id]}</strong>{#if custom[`site:${id}`]?.custom}<em data-site-page-custom={id}>{t.sitePages.custom}</em>{/if}</span>
+        <button type="button" onclick={() => onsitepage(id)} data-site-page={id}>{t.sitePages.open}</button>
+      </li>
+    {/each}
+  </ul>
+{/if}
 {#each [['notFound', t.templates.notFound], ['searchSection', t.templates.search]] as const as [key, label] (key)}
   <label class="field">
     <span>{label}</span>
@@ -313,6 +334,10 @@ const sells = $derived(shop && kind?.sells === true);
 <style>
   h3 { margin: var(--sp-5) 0 var(--sp-2); font: var(--label-m); letter-spacing: 0.04em; text-transform: uppercase; color: var(--primary); }
   select { width: 100%; }
+  .site-pages { list-style: none; margin: 0 0 var(--sp-3); padding: 0; display: grid; gap: var(--sp-1); }
+  .site-pages li { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-1) 0; border-bottom: 1px solid var(--outline-variant); }
+  .site-pages em { margin-inline-start: var(--sp-2); font: var(--label-s); font-style: normal; padding: 0 var(--sp-1); border-radius: 4px; background: var(--secondary-container); color: var(--on-secondary-container); }
+  .site-pages button { margin: 0; }
   .tabs { display: grid; grid-template-columns: 1fr 1fr; margin: var(--sp-3) 0 var(--sp-4); border-bottom: 1px solid var(--outline-variant); }
   .tabs button { margin: 0; min-height: 44px; border: 0; border-radius: 0; background: transparent; font: var(--title-s); color: var(--on-surface-variant); border-bottom: 3px solid transparent; }
   .tabs button[aria-selected='true'] { color: var(--primary); border-bottom-color: var(--primary); }

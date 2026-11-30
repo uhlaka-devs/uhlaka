@@ -28,7 +28,7 @@ const ADMIN_PATHS = new Set(['/admin', '/preview']);
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compile } from 'svelte/compiler';
-import { prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, parseTheme, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type Theme, themeCss, FONTS_PATH, fontFacesCss, fontSlug } from '../core/index.ts';
+import { prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, parseTheme, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type Theme, themeCss, FONTS_PATH, fontFacesCss, fontSlug, defaultSitePage, isSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage, withOwnPart } from '../core/index.ts';
 import type { EntryLists } from '../blocks/editing.ts';
 import { type FetchImage, fetchImage as fetchOverNetwork, IMPORT_MAX_BYTES, type ImportReport, runImport } from '../import/run.ts';
 import { type ImportPlan, planImport } from '../import/wxr.ts';
@@ -36,6 +36,7 @@ import { contentPreview, isContentFile, readContentFile, runContentImport } from
 import { contentFileName, contentParts, exportContent } from './transfer.ts';
 import { zipFiles } from './zip.ts';
 import { type MenuItem, menuOf, pageSetting, renderParts, renderPostParts } from './document.ts';
+import { ownExample, sitePageTitle } from './site-pages.ts';
 import { languages, packFor } from './languages.ts';
 import { accounts, cleanPublicAddress, cookieOf, ownerOnly, shown } from './accounts.ts';
 import { backTo, barHtml, barLinks, barWords, SIGN_OUT_PATH, withBar } from './admin-bar.ts';
@@ -318,6 +319,12 @@ export async function startEditor(
       const live = await store.publishedTemplate(type.id);
       out[type.id] = { custom: draft !== null, published: live !== null || draft === null, changed: JSON.stringify(draft) !== JSON.stringify(live) };
     }
+    // The pages of the site (ADR 0089 d5), as `site:<page>`: no type's name has a colon.
+    for (const id of SITE_PAGES) {
+      const draft = await store.sitePage(id);
+      const live = await store.publishedSitePage(id);
+      out[`${SITE_PAGE_KIND}${id}`] = { custom: draft !== null, published: live !== null || draft === null, changed: JSON.stringify(draft) !== JSON.stringify(live) };
+    }
     return out;
   };
   /** The forms, where each is shown, and how many messages each has (ADR 0049). */
@@ -355,6 +362,14 @@ export async function startEditor(
     description: '',
     inMenu: false,
     blocks: (await store.template(type.id)) ?? defaultTemplate(),
+  });
+  /** A page of the site (ADR 0089 d5) as the builder edits it: a page whose blocks surround its own part. */
+  const sitePageDoc = async (id: SitePage): Promise<Page> => ({
+    slug: id,
+    title: sitePageTitle(id, (await store.site()).language),
+    description: '',
+    inMenu: false,
+    blocks: (await store.sitePage(id)) ?? defaultSitePage(),
   });
   /** What a type's page is drawn with in the builder: its newest entry, or an example when it has none. */
   const sampleEntry = async (type: ContentType): Promise<Post> =>
@@ -428,6 +443,8 @@ export async function startEditor(
     alone: me.role === 'owner' && backed !== null && (await uploaded.settings()).reach === 'files' && !keptElsewhere(await backed.settings()),
     // The shop's settings (ADR 0065 d10): whether to show "sells" on a type and a product's fields.
     shop: await shop.settings(),
+    // Whether visitor accounts are on (ADR 0064 d8): My account is then one of the pages of the site in Design (ADR 0089 d5).
+    visitorAccounts: ((await store.visitorSettings()) as { on?: unknown } | null)?.on === true,
     ...(await lists()),
   });
 
@@ -780,12 +797,12 @@ export async function startEditor(
     const at =
       method === 'DELETE' ? (url.searchParams.get('slug') ?? '') : path === '/api/split' ? String(body.of ?? '') : translation ? String(translation.of ?? '') : path === '/api/page' ? String(page.slug ?? '') : String(body.slug ?? '');
     // A new entry is theirs from the start.
-    if (method === 'PUT' && !translation && body.create === true && kind !== 'page' && kind !== SECTION_KIND && !kind.startsWith('template:')) return null;
+    if (method === 'PUT' && !translation && body.create === true && kind !== 'page' && kind !== SECTION_KIND && !kind.startsWith('template:') && !kind.startsWith(SITE_PAGE_KIND)) return null;
     return mine(kind, at);
 
     /** Whether the entry at this address is theirs to change: written by them, and for a contributor never published. */
     async function mine(asked: string, where: string): Promise<Response | null> {
-      if (asked === 'page' || asked === SECTION_KIND || asked.startsWith('template:')) return no('the pages and the sections are the owner\'s and the editors\'');
+      if (asked === 'page' || asked === SECTION_KIND || asked.startsWith('template:') || asked.startsWith(SITE_PAGE_KIND)) return no('the pages and the sections are the owner\'s and the editors\'');
       const type = await store.type(asked === 'post' ? POSTS_TYPE : asked);
       const slug = (await store.locateEntry(type.id, where))?.of ?? where;
       if ((await store.entryAuthor(type.id, slug)) !== me.id) return no('this entry is someone else\'s');
@@ -1176,6 +1193,35 @@ export async function startEditor(
           return json(renderPostParts(await framed(), await theme(), await sampleEntry(type), await menu(), true, type, await entryLists(), await filled(page.blocks), true));
         }
       }
+    }
+    // A page of the site the program draws (ADR 0089 d5) is edited through the same calls, as `site:<page>`.
+    if (asked.startsWith(SITE_PAGE_KIND)) {
+      if (me.role !== 'owner') return json({ error: 'only the owner may change this' }, 403);
+      const id = asked.slice(SITE_PAGE_KIND.length);
+      if (!isSitePage(id)) return json({ error: 'no such page of the site' }, 404);
+      switch (route) {
+        case 'GET /api/page':
+          return json({ page: await sitePageDoc(id) });
+        case 'PUT /api/page': {
+          const { page, issues } = normalizePage({ ...(body.page as object), title: 'page' });
+          await store.setSitePage(id, page.blocks);
+          return json({ page: await sitePageDoc(id), issues, ...(await lists()) });
+        }
+        case 'DELETE /api/page':
+          // Back to its own part alone. Visitors keep what is published until it is published.
+          await store.setSitePage(id, null);
+          return json(await lists());
+        case 'POST /api/publish':
+          await store.publishSitePage(id);
+          return json(await lists());
+        case 'POST /api/render': {
+          const { page } = normalizePage({ ...(body.page as object), title: 'page' });
+          const site = await store.site();
+          const example = await ownExample(id, site.language, site.business?.currency || 'RON', await store.shopSettings());
+          return json(renderParts(await framed(), await theme(), { ...page, slug: '_', blocks: withOwnPart(await filled(page.blocks)) }, await menu(), true, await entryLists(), [], example));
+        }
+      }
+      return json({ error: 'not found' }, 404);
     }
     // What was published before, kept to be brought back into the editor.
     if (route === 'GET /api/versions' || route === 'GET /api/version') {

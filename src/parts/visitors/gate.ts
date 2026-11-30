@@ -4,7 +4,7 @@
  * exist and `/_/account` is not found. Turned on, the accounts are loaded the
  * first time they are needed, and make their tables then.
  */
-import { type Audience, type Level, NAME, normalizeLevels } from '../../core/index.ts';
+import { type Audience, type Level, NAME, normalizeLevels, type SitePage } from '../../core/index.ts';
 import type { Member } from '../../../sdk/index.ts';
 import type { MailEnvironment } from '../../site/site-mail.ts';
 import type { Shared } from '../../site/shared.ts';
@@ -51,7 +51,7 @@ export interface VisitorDeps {
   /** The mail server from the environment, stronger than the settings (ADR 0064 d5). */
   mail: MailEnvironment;
   /** The site's frame in a language (its page for a missing address), or null while nothing is published. */
-  frame: (language: string) => Promise<string | null>;
+  frame: (language: string, page?: SitePage) => Promise<string | null>;
   /** What every page of the site says to the browser. */
   headers: Record<string, string>;
   /** A visitor's orders, shown in "My account" while the shop is on (ADR 0065 d4); '' otherwise. */

@@ -241,6 +241,18 @@ Each step is its own pull request, with its documentation:
    blocks name their group (d4). Uhlaka's extension format becomes
    `uhlaka.extension/5`; the fourth is read, its screens put in Settings.
 2. **Pages of the site** for the cart, checkout, an order and My account (d5).
+
+   *As built (2026-11-30):* each page is kept like a type's page, a draft
+   and a published copy (`sitepage:<page>`), and edited in the builder as
+   `site:<page>`. Its fixed part is a block, **What this page shows**
+   (`own`), offered in Layout only on such a page and kept exactly once: a
+   page without it gets it at the end, a second one is dropped. The builder
+   draws it as an example (two products, an order, Ana's account), framed
+   and not typed into; the site draws the page around a mark and puts the
+   cart, checkout, the order or the account there. Design → Templates →
+   Pages of the site lists the shop's three while the shop is on, and My
+   account while visitor accounts are; the sign-in and sign-up forms stay
+   the part alone. The pages travel with `design` in a content export.
 3. **Sections of My account** (d6), the shop's orders moved to one.
 4. **Traits from an extension**: fields on entries, columns, parts of the
    entry, template choices (d1, d5), and the step that asks the names of the
