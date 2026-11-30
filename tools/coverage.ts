@@ -36,8 +36,8 @@ interface Ran {
 }
 
 const SOURCES = ['src/**/*.ts', 'src/**/*.svelte', 'tools/**/*.ts', 'extensions/**/*.ts', 'sdk/**/*.ts'];
-/** Files with no code of their own to run, and an extension's own tests (ADR 0094). */
-const NOTHING_TO_RUN = /\.d\.ts$|^extensions\/[^/]+\/test\//;
+/** Files with no code of their own to run (the SDK's host is types only), and an extension's own tests (ADR 0094). */
+const NOTHING_TO_RUN = /\.d\.ts$|^sdk\/host\.ts$|^extensions\/[^/]+\/test\//;
 
 const mark = (lines: Lines, file: string, line: number, ran: boolean): void => {
   let found = lines.get(file);
