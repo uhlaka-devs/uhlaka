@@ -52,6 +52,20 @@ export const setEntry = (entry: EntryContext): void => {
 
 export const getEntry = (): EntryContext | undefined => getContext(ENTRY) as EntryContext | undefined;
 
+/**
+ * What a page of the site holds in its own part (ADR 0089 d5): given from
+ * outside the render. The runtime gives `OWN_MARK`, where it puts the cart,
+ * checkout, an order or the account; the builder gives an example of it.
+ * Not given, the part draws nothing.
+ */
+export const OWN = 'uhlaka:own';
+export const OWN_MARK = '<!--uhlaka:own-->';
+
+export const getOwn = (): string | undefined => {
+  const own = getContext(OWN);
+  return typeof own === 'string' ? own : undefined;
+};
+
 const SITE = 'uhlaka:site';
 
 /** The site a page is drawn for, and the page's own address: what a form needs to know to send and to come back. */

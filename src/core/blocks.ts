@@ -275,6 +275,15 @@ export const BLOCKS = {
     fields: { part: { kind: 'part' } },
     create: () => ({ part: 'header' }),
   },
+  /**
+   * What the program itself draws on one of the pages of the site (ADR 0089
+   * d5): the cart, checkout, an order or My account, on the page the owner
+   * designs around it. Draws nothing anywhere else.
+   */
+  own: {
+    fields: {},
+    create: () => ({}),
+  },
   /** A section (ADR 0033): its blocks, written once, shown here. */
   section: {
     fields: { section: { kind: 'section' } },
@@ -309,6 +318,41 @@ export const defaultTemplate = (): Block[] => [
   { id: newId(), type: 'entry', content: { part: 'body' } },
 ];
 export const BLOCK_TYPES = Object.keys(BLOCKS) as BlockType[];
+
+/**
+ * The pages the program draws itself, which the owner designs in Design →
+ * Templates → Pages of the site (ADR 0089 d5): each a page of blocks with one
+ * fixed part, the `own` block, as a type's page has its parts (ADR 0015).
+ */
+export const SITE_PAGES = ['cart', 'checkout', 'order', 'account'] as const;
+export type SitePage = (typeof SITE_PAGES)[number];
+export const isSitePage = (v: unknown): v is SitePage => typeof v === 'string' && (SITE_PAGES as readonly string[]).includes(v);
+/** Where each is drawn. */
+export const SITE_PAGE_PATHS: Record<SitePage, string> = { cart: '/_/cart', checkout: '/_/checkout', order: '/_/order/…', account: '/_/account' };
+/** How the builder names a page of the site it edits: `site:cart`. */
+export const SITE_PAGE_KIND = 'site:';
+
+/** What a page of the site is before the owner changes it: its own part alone, which is what was drawn before. */
+export const defaultSitePage = (): Block[] => [{ id: newId(), type: 'own', content: {} }];
+
+/**
+ * A page of the site as it is kept: its own part exactly once. A page without
+ * it gets it at the end, so the cart is never lost; a second one is dropped.
+ */
+export function withOwnPart(blocks: Block[]): Block[] {
+  let seen = false;
+  const keep = (list: Block[]): Block[] =>
+    list.flatMap((block) => {
+      if (block.type === 'own') {
+        if (seen) return [];
+        seen = true;
+        return [block];
+      }
+      return block.children ? [{ ...block, children: keep(block.children) }] : [block];
+    });
+  const kept = keep(blocks);
+  return seen ? kept : [...kept, ...defaultSitePage()];
+}
 
 /** How an extension block is named (ADR 0062 d6): the extension's name and the block's. */
 export const EXTENSION_BLOCK = /^[a-z][a-z0-9-]{1,39}\/[a-z][a-z0-9-]{1,39}$/;

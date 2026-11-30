@@ -48,6 +48,9 @@ import {
   languageName,
   prefixOf,
   SECTION_KIND,
+  SITE_PAGE_KIND,
+  isSitePage,
+  type SitePage,
   languageOf,
   type Layout,
   READY_LAYOUTS,
@@ -187,7 +190,9 @@ const def = $derived(block ? (BLOCKS[block.type] as BlockDef) : null);
 const types = $derived(site ? contentTypes(site.site) : []);
 /** The content type of what is open; none for a page. */
 /** A content type's own page is open (ADR 0015), not a page or an entry. */
-const designing = $derived(kind.startsWith('template:'));
+const designing = $derived(kind.startsWith('template:') || kind.startsWith(SITE_PAGE_KIND));
+/** One of the pages of the site is open (ADR 0089 d5): the cart, checkout, an order or My account, as blocks around its own part. */
+const sitePage = $derived<SitePage | undefined>(kind.startsWith(SITE_PAGE_KIND) && isSitePage(kind.slice(SITE_PAGE_KIND.length)) ? (kind.slice(SITE_PAGE_KIND.length) as SitePage) : undefined);
 const designed = $derived<ContentType | undefined>(designing ? types.find((ty) => `template:${ty.id}` === kind) : undefined);
 /** A section is being written (ADR 0033). */
 const sectioning = $derived(kind === SECTION_KIND);
@@ -197,7 +202,9 @@ const usedBy = $derived<string[]>(type && !designed ? ((site?.entries[type.id]?.
 const info = $derived(
   designed
     ? site?.templates[designed.id]
-    : // An entry's translation is published with its entry (ADR 0054).
+    : sitePage
+      ? site?.templates[kind]
+      : // An entry's translation is published with its entry (ADR 0054).
       (type ? site?.entries[type.id] : site?.pages)?.find((p) => p.slug === page?.slug || (!!type && !!translation && p.slug === translation.of)),
 );
 /** What the entry block can show on the page being designed: the parts every entry has, then the type's own fields. */
@@ -512,10 +519,14 @@ let blockQuery = $state('');
 const blockGroups = $derived(
   BLOCK_GROUPS.map((group) => ({
     id: group.id,
-    types: group.types.filter((ty) => (ty !== 'entry' || designing) && matches(blockQuery, t.types[ty] ?? ty, t.blockNames[ty] ?? '', t.blockHints[ty] ?? '', BLOCK_WORDS[ty] ?? '', ty)),
+    // A part of the entry only on a type's page; a page of the site's own part only on that page, and once (ADR 0089 d5).
+    types: group.types.filter((ty) => (ty !== 'entry' || !!designed) && (ty !== 'own' || (!!sitePage && !!page && !hasOwn(page.blocks))) && matches(blockQuery, t.types[ty] ?? ty, t.blockNames[ty] ?? '', t.blockHints[ty] ?? '', BLOCK_WORDS[ty] ?? '', ty)),
     extensions: extensionBlocks.filter((one) => one.group === group.id && matches(blockQuery, one.label, one.id)),
   })).filter((group) => group.types.length + group.extensions.length > 0),
 );
+
+/** Whether the page of the site holds its own part already. */
+const hasOwn = (blocks: Block[]): boolean => blocks.some((b) => b.type === 'own' || hasOwn(b.children ?? []));
 
 /** A block dropped at a place on the page. `index` counts the blocks there with the moved one left out. */
 function move(id: string, parent: string | null, index: number): void {
@@ -754,6 +765,8 @@ async function removePage(): Promise<void> {
     saving = 'saved';
     const { pages, sections, posts, entries, templates } = await api.remove(page.slug, kind);
     site = { ...site, pages, sections, posts, entries, templates };
+    // A page of the site goes back to its own part alone, and stays open (ADR 0089 d5).
+    if (sitePage) return await open(page.slug, kind);
     view = home;
     await open('');
   } catch (error) {
@@ -1204,7 +1217,7 @@ onMount(() => {
     <!-- The builder stays in the page while a list shows, so the canvas is ready when a page is chosen. -->
     <div class="builder" hidden={view !== 'edit'}>
     <header class="bar">
-      <button type="button" class="quiet" onclick={() => ((design = ''), (view = home))} data-back>← {designed ? t.ctypes.heading : type ? type.name : t.nav.pages}</button>
+      <button type="button" class="quiet" onclick={() => (sitePage && design !== 'templates' ? openTemplates() : ((design = ''), (view = home)))} data-back>← {sitePage ? t.look.parts.templates : designed ? t.ctypes.heading : type ? type.name : t.nav.pages}</button>
       <strong class="doc">{page.title}</strong>
       <button type="button" onclick={undo} disabled={past.length === 0} title={t.bar.undo} aria-label={t.bar.undo}>↶</button>
       <button type="button" onclick={redo} disabled={future.length === 0} title={t.bar.redo} aria-label={t.bar.redo}>↷</button>
@@ -1294,11 +1307,13 @@ onMount(() => {
           lists={menuLists}
           sections={site.sections}
           shop={site.shop.on}
+          accounts={site.visitorAccounts}
           handPicked={page ? countFreeColors(page.blocks) : 0}
           bind:templateType
           ontype={showTemplate}
           custom={site.templates}
           onpage={(id) => ((design = ''), edit(id, `template:${id}`))}
+          onsitepage={(id) => ((design = ''), edit(id, `${SITE_PAGE_KIND}${id}`))}
           onpart={(part) => openDesign(part)}
           onsite={editSite}
           ontheme={editTheme}
@@ -1347,6 +1362,14 @@ onMount(() => {
                 })}
             />
           {/key}
+        {/if}
+      {:else if sitePage}
+        <h2>{t.sitePages.names[sitePage]}</h2>
+        <p class="hint">{t.sitePages.intro[sitePage]}</p>
+        <p class="hint">{t.sitePages.own}</p>
+        {#if site.templates[kind]?.custom}
+          <button type="button" class="danger" onclick={removePage} data-site-page-reset>{t.sitePages.reset}</button>
+          <small>{t.design.resetHint}</small>
         {/if}
       {:else if designed}
         <h2>{say(t.design.heading, { singular: designed.singular.toLowerCase() })}</h2>

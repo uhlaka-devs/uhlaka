@@ -827,6 +827,21 @@ export const en = {
     open: 'Design its page',
     custom: 'Own page',
   },
+  /** The pages of the site the program draws (ADR 0089 d5), designed in Design → Templates. */
+  sitePages: {
+    hint: 'The shop and visitor accounts draw these pages themselves, in your site\'s look. Put a heading, a text or a section around what they show.',
+    names: { cart: 'The cart', checkout: 'Checkout', order: 'An order', account: 'My account' } as Record<string, string>,
+    intro: {
+      cart: 'What a visitor has put in the cart, with its sums and the button to checkout.',
+      checkout: 'The form a buyer fills in to place an order: contact, delivery, payment.',
+      order: 'What a buyer sees of an order they placed: its state, what to pay, what they bought.',
+      account: 'What a visitor sees once signed in: their details, their orders, their password.',
+    } as Record<string, string>,
+    own: 'The framed part is drawn by the site for each visitor; here it shows an example. Add any block above or below it, or move it.',
+    open: 'Design it',
+    custom: 'Designed',
+    reset: 'Go back to the part alone',
+  },
   parts: { header: 'Title, date, cover and fields', title: 'Title', meta: 'Date, categories and tags', cover: 'Cover image', fields: 'All fields', body: "The entry's own blocks", related: 'Entries linked to this one', buy: 'Price and "Add to cart"' } as Record<string, string>,
   imp: {
     heading: 'Import',
@@ -1590,9 +1605,9 @@ export const en = {
   },
   blockGroups: { text: "Text", media: "Pictures and media", ready: "Ready-made sections", forms: "Forms and search", lists: "Lists", layout: "Layout" } as Record<string, string>,
   /** A shorter name for a block in "Add a block", where the full one does not fit on a line; the rest use their name. */
-  blockNames: { form: "Form", faq: "FAQ", embed: "YouTube, map…", entries: "Latest entries", archive: "By month", entry: "Entry part", section: "Reusable" } as Record<string, string>,
-  blockHints: { hero: "The big opening of a page: a title, a few words and buttons", text: "Headings and paragraphs", image: "One picture", services: "Cards side by side: what you offer", contact: "Address, phone and e-mail", form: "A form visitors fill in", search: "A box to search the site", gallery: "Several pictures in a grid", faq: "Questions and answers, each opening its answer", testimonials: "What people said about you", pricing: "Plans and their prices", buttons: "One or more buttons", table: "Rows and columns", code: "Code, shown as it is written", embed: "Video, song or map from another site (YouTube, Vimeo, Spotify, Google Maps)", video: "A video file uploaded here", audio: "A sound file uploaded here", files: "Documents to download", entries: "The latest posts or entries of a type", archive: "Posts by month", entry: "A part of the entry: title, picture, fields", section: "A section written once and shown on many pages", group: "Blocks kept together, side by side or one under another" } as Record<string, string>,
-  types: { hero: 'Hero', text: 'Text', image: 'Image', services: 'Services', contact: 'Contact', form: 'Contact form', extension: 'From an extension', search: 'Search', gallery: 'Gallery', faq: 'Questions and answers', testimonials: 'Testimonials', pricing: 'Prices', buttons: 'Buttons', table: 'Table', code: 'Code', embed: 'Video, song or map from another site', video: 'Video', audio: 'Sound', files: 'Documents', entries: 'List of entries', archive: 'Archive by month', entry: 'Part of the entry', section: 'Section', group: 'Group' } as Record<string, string>,
+  blockNames: { form: "Form", faq: "FAQ", embed: "YouTube, map…", entries: "Latest entries", archive: "By month", entry: "Entry part", own: "What this page shows", section: "Reusable" } as Record<string, string>,
+  blockHints: { hero: "The big opening of a page: a title, a few words and buttons", text: "Headings and paragraphs", image: "One picture", services: "Cards side by side: what you offer", contact: "Address, phone and e-mail", form: "A form visitors fill in", search: "A box to search the site", gallery: "Several pictures in a grid", faq: "Questions and answers, each opening its answer", testimonials: "What people said about you", pricing: "Plans and their prices", buttons: "One or more buttons", table: "Rows and columns", code: "Code, shown as it is written", embed: "Video, song or map from another site (YouTube, Vimeo, Spotify, Google Maps)", video: "A video file uploaded here", audio: "A sound file uploaded here", files: "Documents to download", entries: "The latest posts or entries of a type", archive: "Posts by month", entry: "A part of the entry: title, picture, fields", own: "The cart, checkout, the order or the account: what the site draws on this page", section: "A section written once and shown on many pages", group: "Blocks kept together, side by side or one under another" } as Record<string, string>,
+  types: { hero: 'Hero', text: 'Text', image: 'Image', services: 'Services', contact: 'Contact', form: 'Contact form', extension: 'From an extension', search: 'Search', gallery: 'Gallery', faq: 'Questions and answers', testimonials: 'Testimonials', pricing: 'Prices', buttons: 'Buttons', table: 'Table', code: 'Code', embed: 'Video, song or map from another site', video: 'Video', audio: 'Sound', files: 'Documents', entries: 'List of entries', archive: 'Archive by month', entry: 'Part of the entry', own: 'The page\'s own part', section: 'Section', group: 'Group' } as Record<string, string>,
   fields: {
     code: 'Code, as it is written',
     language: 'Language (sh, ts, json), to name it',

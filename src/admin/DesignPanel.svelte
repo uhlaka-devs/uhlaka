@@ -6,7 +6,7 @@
  * the templates of the content types the site has (ADR 0088). A click on
  * the header or the footer in the canvas opens its part.
  */
-import type { MenuList, Site, Theme } from '../core/index.ts';
+import type { MenuList, Site, SitePage, Theme } from '../core/index.ts';
 import type { PageInfo, SectionInfo } from './api.ts';
 import FooterPanel from './FooterPanel.svelte';
 import HeaderPanel from './HeaderPanel.svelte';
@@ -27,10 +27,12 @@ let {
   lists,
   sections = [],
   shop = false,
+  accounts = false,
   handPicked = 0,
   templateType = $bindable(''),
   custom = {},
   onpage,
+  onsitepage,
   ontype,
   onpart,
   onsite,
@@ -50,6 +52,8 @@ let {
   sections?: SectionInfo[];
   /** Whether the shop is on: the header may then show the cart. */
   shop?: boolean;
+  /** Whether visitor accounts are on: My account is then a page of the site (ADR 0089 d5). */
+  accounts?: boolean;
   handPicked?: number;
   /** The content type whose template is open (ADR 0088). */
   templateType?: string;
@@ -57,6 +61,8 @@ let {
   custom?: Record<string, { custom: boolean }>;
   /** Opens a type's own page in the builder. */
   onpage: (id: string) => void;
+  /** Opens a page of the site in the builder (ADR 0089 d5). */
+  onsitepage: (id: SitePage) => void;
   /** Another type's template was chosen: the canvas shows one of its entries. */
   ontype?: (id: string) => void;
   onpart: (part: DesignPart) => void;
@@ -90,7 +96,7 @@ let {
   {:else if part === 'header'}
     <HeaderPanel {site} {theme} {pages} {lists} {sections} {shop} {onsite} {ontheme} />
   {:else if part === 'templates'}
-    <TemplatesPanel {site} {theme} {sections} {shop} {custom} {onsite} {ontheme} {onpage} {ontype} bind:type={templateType} />
+    <TemplatesPanel {site} {theme} {sections} {shop} {accounts} {custom} {onsite} {ontheme} {onpage} {onsitepage} {ontype} bind:type={templateType} />
   {:else}
     <FooterPanel {site} {theme} {sections} {onsite} {ontheme} />
   {/if}

@@ -120,6 +120,11 @@ import {
   type Site,
   str,
   type Theme,
+  isSitePage,
+  SITE_PAGE_PATHS,
+  SITE_PAGES,
+  type SitePage,
+  withOwnPart,
 } from '../core/index.ts';
 import { wordsFor } from '../blocks/words.ts';
 import { DAYS_KEPT, type Kind, KINDS, summed } from '../../extensions/stats/rows.ts';
@@ -474,6 +479,11 @@ let decoy: Promise<string> | null = null;
 
 /** A type's page is cleaned as a page's blocks are: the same rules, the same limits. */
 const cleanTemplate = (blocks: unknown[]): Block[] => normalizePage({ slug: '', title: 'template', blocks }).page.blocks;
+/** A page of the site by its name; any other name is refused. */
+const siteId = (id: unknown): SitePage => {
+  if (!isSitePage(id)) throw new Error('no such page of the site');
+  return id;
+};
 
 /** When the last file an extension made was kept, so that the next one sorts after it (saveExtensionFile). */
 let lastFileTime = 0;
@@ -815,6 +825,36 @@ export class Store {
   /** Whether a type's page differs from what visitors see. */
   async templateChanged(typeId: string): Promise<boolean> {
     return JSON.stringify(await this.template(typeId)) !== JSON.stringify(await this.publishedTemplate(typeId));
+  }
+
+  /**
+   * One of the pages of the site (ADR 0089 d5), the cart, checkout, an order or
+   * My account, as it is being worked on: blocks around its own part, with a
+   * draft and a published copy like a type's page. Null: the part alone.
+   */
+  async sitePage(id: SitePage): Promise<Block[] | null> {
+    return this.readSitePage(`sitepage:${siteId(id)}`);
+  }
+
+  /** The page visitors see it in. */
+  async publishedSitePage(id: SitePage): Promise<Block[] | null> {
+    return this.readSitePage(`sitepage:${siteId(id)}:published`);
+  }
+
+  private async readSitePage(key: string): Promise<Block[] | null> {
+    const raw = await this.getMeta(key);
+    return Array.isArray(raw) ? withOwnPart(cleanTemplate(raw)) : null;
+  }
+
+  /** Replaces a page of the site being worked on; null goes back to its own part alone. */
+  async setSitePage(id: SitePage, blocks: unknown): Promise<Block[] | null> {
+    const clean = Array.isArray(blocks) ? withOwnPart(cleanTemplate(blocks)) : null;
+    await this.setMeta(`sitepage:${siteId(id)}`, clean);
+    return clean;
+  }
+
+  async publishSitePage(id: SitePage): Promise<void> {
+    await this.setMeta(`sitepage:${siteId(id)}:published`, await this.sitePage(id));
   }
 
   /** Saves a page's draft. The published copy, if any, is left as it is. */
@@ -1326,6 +1366,8 @@ export class Store {
       }
       out.push({ blocks: [...((await this.template(type.id)) ?? []), ...((await this.publishedTemplate(type.id)) ?? [])], where: listPath(type) });
     }
+    // The pages of the site the owner designed (ADR 0089 d5), at the addresses they are drawn at.
+    for (const id of SITE_PAGES) out.push({ blocks: [...((await this.sitePage(id)) ?? []), ...((await this.publishedSitePage(id)) ?? [])], where: SITE_PAGE_PATHS[id] });
     return out;
   }
 
@@ -1981,6 +2023,10 @@ export class Store {
     for (const type of contentTypes(site)) {
       const copies = [await this.template(type.id), await this.publishedTemplate(type.id)];
       if (copies.some((blocks) => mediaSources(blocks ?? []).some((src) => mediaNameOf(src) === name))) titles.push(`the page of "${type.name}"`);
+    }
+    for (const id of SITE_PAGES) {
+      const copies = [await this.sitePage(id), await this.publishedSitePage(id)];
+      if (copies.some((blocks) => mediaSources(blocks ?? []).some((src) => mediaNameOf(src) === name))) titles.push(`the page "${SITE_PAGE_PATHS[id]}", in Design → Templates`);
     }
     return titles;
   }
@@ -3049,6 +3095,7 @@ const TOUCHING = [
   'setRedirects',
   'publishTheme',
   'publishTemplate',
+  'publishSitePage',
   'publish',
   'movePage',
   'splitTranslation',

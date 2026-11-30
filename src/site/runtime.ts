@@ -8,11 +8,11 @@ import { timingSafeEqual } from 'node:crypto';
 import type { Mailer } from './mail.ts';
 import { lockOf, membersOf, publishedSite } from './export.ts';
 import { mediaResponse } from './serve-media.ts';
-import { EMBED_ORIGINS, LANGUAGE_COOKIE, mediaKindOf, preferredLanguage, prefixOf } from '../core/index.ts';
+import { EMBED_ORIGINS, fillSections, LANGUAGE_COOKIE, mediaKindOf, preferredLanguage, prefixOf, type SitePage } from '../core/index.ts';
 import { lockCookie, lockedPage } from './locks.ts';
 import { startClock } from './clock.ts';
 import { type Batches, batches, type DrawPage, type ExtensionHostApi, extensionHost, type Spawn } from './extensions.ts';
-import { routePage } from './route-page.ts';
+import { routePage, sitePageFrame } from './route-page.ts';
 import { startForms } from './forms.ts';
 import { localShared, type Shared } from './shared.ts';
 import { resultsPage, search, SEARCH_MAX_QUERY, type SearchDoc, searchIndex } from './search.ts';
@@ -181,12 +181,35 @@ export function startRuntime(
     return routePage(frame, { ...(await store.site()), formDefs: await store.formsByName(), extensionBlocks: await store.extensionBlocks() }, theme, page);
   };
 
-  /** The site's frame in a language: its page for a missing address, in which a page of its own is drawn. */
-  const frameFor = async (language: string): Promise<string | null> => {
+  /** The pages of the site the owner designed (ADR 0089 d5), drawn once for each version of the site and language. */
+  let designed: { version: string; frames: Map<string, Promise<string>> } | null = null;
+  /**
+   * The site's frame in a language: its page for a missing address, in which a
+   * page of its own is drawn. For one of the pages of the site the owner
+   * designed (ADR 0089 d5), that page around the place its own part goes.
+   */
+  const frameFor = async (language: string, which?: SitePage): Promise<string | null> => {
     const files = await site();
     const own = language ? files.get(`${language}/404.html`) : undefined;
     const frame = typeof own === 'string' ? own : files.get('404.html');
-    return typeof frame === 'string' ? frame : null;
+    if (typeof frame !== 'string') return null;
+    if (!which) return frame;
+    const at = await version();
+    if (designed?.version !== at) designed = { version: at, frames: new Map() };
+    const key = `${language}\n${which}`;
+    let made = designed.frames.get(key);
+    if (!made) {
+      made = (async () => {
+        const blocks = await store.publishedSitePage(which);
+        const theme = await store.publishedTheme();
+        if (!blocks || !theme) return frame;
+        const current = { ...(await store.site()), formDefs: await store.formsByName(), extensionBlocks: await store.extensionBlocks() };
+        const local = /<html lang="([^"]+)"/.exec(frame)?.[1] ?? current.language;
+        return sitePageFrame(frame, current, theme, fillSections(blocks, await store.publishedSections(), local));
+      })().catch(() => frame);
+      designed.frames.set(key, made);
+    }
+    return made;
   };
   // Visitor accounts (ADR 0064): nothing of them is loaded while the owner has not turned them on (ADR 0060 d3).
   const mail = { mailer: options.mailer ?? null, from: options.from };

@@ -36,6 +36,7 @@ import {
   shippingCost,
   type ShopSettings,
   type Site,
+  type SitePage,
   stockKey,
   vatIn,
   weightFor,
@@ -106,7 +107,7 @@ const INVOICE_STUCK_MINUTES = 30;
 /** What the runtime gives the shop to draw its pages and know its buyer. */
 export interface ShopDeps {
   /** The site's frame in a language, or null while nothing is published. */
-  frame: (language: string) => Promise<string | null>;
+  frame: (language: string, page?: SitePage) => Promise<string | null>;
   /** What every page of the site says to the browser. */
   headers: Record<string, string>;
   /** The visitor signed in on this request (ADR 0064), or null: nobody, or accounts are off. */
@@ -467,7 +468,9 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     const language = languageOf(site, url.searchParams.get('l') ?? field('language', 20) ?? '');
     const query = language === site.language ? '' : `?l=${encodeURIComponent(language)}`;
     const said = wordsFor(language);
-    const frame = await deps.frame(language);
+    // The page of the site this is (ADR 0089 d5), drawn as the owner designed it.
+    const which = route === '/_/cart' ? 'cart' : route === '/_/checkout' ? 'checkout' : 'order';
+    const frame = await deps.frame(language, which);
     if (frame === null) return plain('nothing is published yet', 404);
     const currency = site.business?.currency || 'RON';
     const money = (n: number): string => moneyText(n, currency, language);

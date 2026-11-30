@@ -297,20 +297,24 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
     };
     // The visitor's orders (ADR 0065 d4), while the shop is on.
     const orders = me && deps.orders ? await deps.orders(me.id, language) : '';
-    const accountPage = (visitor: Visitor, notice?: Notice, status = 200): Response =>
-      draw(
-        said.account,
-        `<p class="lead">${escape(said.accountHello.replace('{name}', visitor.name || visitor.email))}</p>` +
-          form('/profile', name(visitor.name) + email(visitor.email), said.accountSave) +
-          levelsPart(visitor) +
-          orders +
-          `<h2>${escape(said.accountChangePassword)}</h2>` +
-          form('/password', password(said.accountCurrentPassword, 'current-password') + password(said.accountNewPassword, 'new-password'), said.accountChangePassword) +
-          `<h2>${escape(said.accountDownload)}</h2><p><a class="button" href="/_/account/data" download>${escape(said.accountDownload)}</a></p>` +
-          `<h2>${escape(said.accountDelete)}</h2><p>${escape(said.accountDeleteHint)}</p>` +
-          form('/delete', password(said.accountCurrentPassword, 'current-password'), said.accountDelete) +
-          form('/signout', '', said.accountSignOut),
-        notice,
+    /** My account, in the page the owner designed around it (ADR 0089 d5). */
+    const accountPage = async (visitor: Visitor, notice?: Notice, status = 200): Promise<Response> =>
+      page(
+        framed(
+          (await deps.frame(language, 'account')) ?? frame,
+          said.account,
+          `<p class="lead">${escape(said.accountHello.replace('{name}', visitor.name || visitor.email))}</p>` +
+            form('/profile', name(visitor.name) + email(visitor.email), said.accountSave) +
+            levelsPart(visitor) +
+            orders +
+            `<h2>${escape(said.accountChangePassword)}</h2>` +
+            form('/password', password(said.accountCurrentPassword, 'current-password') + password(said.accountNewPassword, 'new-password'), said.accountChangePassword) +
+            `<h2>${escape(said.accountDownload)}</h2><p><a class="button" href="/_/account/data" download>${escape(said.accountDownload)}</a></p>` +
+            `<h2>${escape(said.accountDelete)}</h2><p>${escape(said.accountDeleteHint)}</p>` +
+            form('/delete', password(said.accountCurrentPassword, 'current-password'), said.accountDelete) +
+            form('/signout', '', said.accountSignOut),
+          notice,
+        ),
         status,
       );
     /** The levels held, by the names the owner gave them; nothing while the site has none. */

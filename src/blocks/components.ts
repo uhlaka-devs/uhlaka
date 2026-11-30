@@ -21,6 +21,7 @@ import Gallery from './Gallery.svelte';
 import Group from './Group.svelte';
 import Hero from './Hero.svelte';
 import Image from './Image.svelte';
+import Own from './Own.svelte';
 import Pricing from './Pricing.svelte';
 import Search from './Search.svelte';
 import Section from './Section.svelte';
@@ -53,6 +54,7 @@ export const COMPONENTS: Record<BlockType, Component<{ block: Block }>> = {
   entries: Entries,
   archive: Archive,
   entry: Entry,
+  own: Own,
   section: Section,
   group: Group,
 };
