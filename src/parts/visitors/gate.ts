@@ -4,7 +4,7 @@
  * exist and `/_/account` is not found. Turned on, the accounts are loaded the
  * first time they are needed, and make their tables then.
  */
-import { type Audience, type Level, NAME, normalizeLevels, type SitePage } from '../../core/index.ts';
+import { type AccountSection, type Audience, type Level, NAME, normalizeLevels, type SitePage } from '../../core/index.ts';
 import type { Member } from '../../../sdk/index.ts';
 import type { MailEnvironment } from '../../site/site-mail.ts';
 import type { Shared } from '../../site/shared.ts';
@@ -54,8 +54,11 @@ export interface VisitorDeps {
   frame: (language: string, page?: SitePage) => Promise<string | null>;
   /** What every page of the site says to the browser. */
   headers: Record<string, string>;
-  /** A visitor's orders, shown in "My account" while the shop is on (ADR 0065 d4); '' otherwise. */
-  orders?: (visitorId: string, language: string) => Promise<string>;
+  /**
+   * The sections of My account after the account itself (ADR 0089 d6): the
+   * shop's orders while it is on, then one for each extension that shows one.
+   */
+  sections?: (visitorId: string, language: string) => Promise<AccountSection[]>;
 }
 
 /** A message an extension sends a visitor (ADR 0064 d7): its words in the visitor's language, or the site's welcome. */

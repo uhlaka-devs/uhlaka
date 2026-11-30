@@ -220,7 +220,18 @@ export function startRuntime(
   if (extensions.invoicing) shop.invoiceBy(extensions.invoicing);
   const visitors = visitorGate(
     store,
-    { shared, log, mail, frame: frameFor, headers: HEADERS, orders: (id, language) => shop.ordersOf(id, language) },
+    {
+      shared,
+      log,
+      mail,
+      frame: frameFor,
+      headers: HEADERS,
+      // My account's sections (ADR 0089 d6): the shop's orders first, then the extensions' in the order they were installed.
+      sections: async (id, language) => {
+        const [orders, others] = await Promise.all([shop.ordersOf(id, language), extensions.accountSections(id, language)]);
+        return [...(orders ? [orders] : []), ...others];
+      },
+    },
     async () => (await siteMailer(store, mail)) !== null,
   );
   /** What the shop is told of the buyer: who is signed in, while visitor accounts are on. */

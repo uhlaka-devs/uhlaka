@@ -351,6 +351,7 @@ summary.faq-question{cursor:pointer}
 .menu details[open]>summary::before{content:none}
 }
 .b-account h2,.b-shop h2,.b-own h2{margin-top:var(--t-space-lg)}
+.account-rows{padding-inline-start:1.2em}.account-rows li{margin:.35em 0}.account-state{color:var(--t-color-muted)}.account-progress{vertical-align:middle;width:8em;accent-color:var(--t-color-primary)}
 .cart-lines,.cart-totals{width:100%;border-collapse:collapse;margin:var(--t-space-sm) 0}
 .cart-lines th,.cart-lines td,.cart-totals th,.cart-totals td{text-align:start;padding:.45em .5em;border-bottom:1px solid var(--t-color-border);vertical-align:top}
 .cart-lines th:nth-child(n+2),.cart-lines td:nth-child(n+2),.cart-totals td{text-align:end;white-space:nowrap}

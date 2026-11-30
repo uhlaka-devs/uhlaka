@@ -254,6 +254,18 @@ Each step is its own pull request, with its documentation:
    account while visitor accounts are; the sign-in and sign-up forms stay
    the part alone. The pages travel with `design` in a content export.
 3. **Sections of My account** (d6), the shop's orders moved to one.
+
+   *As built (2026-11-30):* an extension of the fifth format answers the
+   question `account.section`, with the section's `title` (a word of its
+   messages, "My courses") and an action that uses `members`. My account
+   asks it by the visitor's id and language, waits at most two seconds,
+   and leaves out one that fails or is late. The answer is `{ rows, empty }`;
+   a row is a `title`, a `state` in words, a `progress` from 0 to 100 drawn
+   as a bar, and an `href` on this site only; the rest is dropped, and at
+   most 50 rows are drawn. The shop's orders are the first section
+   (`shop/orders`), then the extensions' in the order they were installed,
+   after the account's details and before the password. Extensions lists
+   "My account, on the site" among the places an extension shows.
 4. **Traits from an extension**: fields on entries, columns, parts of the
    entry, template choices (d1, d5), and the step that asks the names of the
    types a feature makes (d1).

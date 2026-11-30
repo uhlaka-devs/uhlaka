@@ -150,6 +150,62 @@ export type CheckoutQuestion = (typeof CHECKOUT_QUESTIONS)[number];
 export const INVOICE_QUESTIONS = ['invoice.make', 'invoice.storno'] as const;
 export type InvoiceQuestion = (typeof INVOICE_QUESTIONS)[number];
 
+/**
+ * The question My account asks (ADR 0089 d6), in the fifth format: the
+ * section of a signed-in visitor's account an extension shows ("My courses",
+ * "Bookings"), asked by the visitor's id. The action reads a visitor, so it
+ * declares that it uses `members`; the answer is rows the site draws.
+ */
+export const ACCOUNT_QUESTIONS = ['account.section'] as const;
+export type AccountQuestion = (typeof ACCOUNT_QUESTIONS)[number];
+/** How long My account waits for a section before it is drawn without it. */
+export const ACCOUNT_SECONDS = 2;
+
+/**
+ * One row of a section of My account (ADR 0089 d6): a title, and what the
+ * site draws beside it from a closed set: a state in words, a bar of how far
+ * the visitor got (0 to 100), a link on this site.
+ */
+export interface AccountRow {
+  title: string;
+  state: string;
+  /** How far, 0 to 100; null for no bar. */
+  progress: number | null;
+  /** An address on this site; '' for none. */
+  href: string;
+}
+
+/** A section of My account: its title, its rows, and what it says when it has none. */
+export interface AccountSection {
+  /** `shop/orders`, or `<extension>/section`. */
+  id: string;
+  title: string;
+  rows: AccountRow[];
+  empty: string;
+}
+
+/** At most this many rows in one section: a page, not an archive. */
+export const ACCOUNT_ROWS = 50;
+
+/**
+ * What an extension answers for its section, cleaned: rows of words, a bar
+ * and a link on this site only (`/…`, never `//…`), nothing that is markup or
+ * a look. Anything else in the answer is left out.
+ */
+export function cleanAccountRows(answer: unknown): { rows: AccountRow[]; empty: string } {
+  const raw = isObject(answer) ? answer : {};
+  const rows: AccountRow[] = [];
+  for (const one of list(raw.rows).slice(0, ACCOUNT_ROWS)) {
+    if (!isObject(one)) continue;
+    const title = text(one.title, 200).replace(/\s+/g, ' ');
+    if (!title) continue;
+    const progress = typeof one.progress === 'number' && Number.isFinite(one.progress) ? Math.round(Math.min(100, Math.max(0, one.progress))) : null;
+    const href = text(one.href, 500);
+    rows.push({ title, state: text(one.state, 80).replace(/\s+/g, ' '), progress, href: /^\/(?!\/)[^\s"<>\\]*$/.test(href) ? href : '' });
+  }
+  return { rows, empty: text(raw.empty, 200).replace(/\s+/g, ' ') };
+}
+
 /** A way to pay an extension offers at checkout: `card`, with the words the buyer reads. */
 export interface PaymentMethod {
   id: string;
@@ -157,10 +213,12 @@ export interface PaymentMethod {
 }
 
 export interface ExtensionAnswer {
-  question: Question | CheckoutQuestion | InvoiceQuestion;
+  question: Question | CheckoutQuestion | InvoiceQuestion | AccountQuestion;
   action: string;
   /** For `checkout.payment`, the ways to pay it offers. */
   methods: PaymentMethod[];
+  /** For `account.section`, the section's title, a word of its messages (ADR 0089 d6). */
+  title?: string;
 }
 
 /** The kinds of field a public block asks for (ADR 0062 d6): those of the form builder, and a consent to tick. */
@@ -628,7 +686,7 @@ function thirdParts(m: Record<string, unknown>, actions: ExtensionAction[], prob
   for (const u of list(m.uses)) if (!PROGRAM_DATA.includes(u as ProgramData)) problems.push(`an extension reads ${PROGRAM_DATA.join(', ')} of the program's data ("${text(u, 40)}")`);
   for (const a of actions) for (const u of a.uses) if (!uses.includes(u)) problems.push(`${a.name}: it reads "${u}", which the extension does not declare in "uses"`);
   const answers: ExtensionAnswer[] = [];
-  const asked: string[] = [...Object.keys(QUESTIONS), ...(format >= 4 ? [...CHECKOUT_QUESTIONS, ...INVOICE_QUESTIONS] : [])];
+  const asked: string[] = [...Object.keys(QUESTIONS), ...(format >= 4 ? [...CHECKOUT_QUESTIONS, ...INVOICE_QUESTIONS] : []), ...(format >= 5 ? ACCOUNT_QUESTIONS : [])];
   for (const q of list(m.answers).slice(0, 12)) {
     if (!isObject(q)) continue;
     const question = asked.find((x) => x === q.question) as ExtensionAnswer['question'] | undefined;
@@ -653,7 +711,9 @@ function thirdParts(m: Record<string, unknown>, actions: ExtensionAction[], prob
     else if (action.on) problems.push(`answering ${question} runs "${action.name}", which the editor offers on a ${action.on}`);
     else if (answers.some((x) => x.question === question)) problems.push(`it answers ${question} twice`);
     else if ((INVOICE_QUESTIONS as readonly string[]).includes(question) && !action.uses.includes('orders')) problems.push(`answering ${question} runs "${action.name}", which reads the order: it declares that it uses "orders"`);
-    else answers.push({ question, action: action.name, methods });
+    else if (question === 'account.section' && !action.uses.includes('members')) problems.push(`answering account.section runs "${action.name}", which reads a visitor: it declares that it uses "members"`);
+    else if (question === 'account.section' && !text(q.title, 60)) problems.push('answering account.section, it names the section in "title" ("My courses")');
+    else answers.push({ question, action: action.name, methods, ...(question === 'account.section' ? { title: text(q.title, 60) } : {}) });
   }
   const mails: ExtensionMail[] = [];
   for (const raw of list(m.mails).slice(0, 12)) {

@@ -4,7 +4,7 @@
  * admin's calls about it say only that it is off. Turned on, the shop is
  * loaded the first time it is needed, and makes its tables then.
  */
-import { type ContentType, normalizeShopSettings, type ShopSettings, type ShopShown, slugify, str } from '../../core/index.ts';
+import { type AccountSection, type ContentType, normalizeShopSettings, type ShopSettings, type ShopShown, slugify, str } from '../../core/index.ts';
 import { wordsFor } from '../../blocks/words.ts';
 import type { OrdersLent, Shop, ShopDeps } from './shop.ts';
 import type { Invoicer } from './pages.ts';
@@ -24,7 +24,7 @@ export interface ShopGate {
   /** What the site's clock does for the shop: nothing while it is off. */
   chores: (now: Date) => Promise<void>;
   /** A visitor's orders for "My account": nothing while the shop is off. */
-  ordersOf: (visitorId: string, language: string) => Promise<string>;
+  ordersOf: (visitorId: string, language: string) => Promise<AccountSection | null>;
   /** What an extension that uses `orders` is lent (ADR 0065 d9): each call says the shop is off while it is. */
   lent: OrdersLent;
   /** Whether the shop's code was loaded in this process: never, while it stays off (the tests ask). */
@@ -126,7 +126,7 @@ export function shopGate(store: Store): ShopGate {
       if ((await settings()).on) await (await open()).chores(now);
     },
     async ordersOf(visitorId, language) {
-      return (await settings()).on ? (await open()).ordersOf(visitorId, language) : '';
+      return (await settings()).on ? (await open()).ordersOf(visitorId, language) : null;
     },
     lent: {
       get: (id) => lend((l) => l.get(id)),

@@ -179,7 +179,7 @@ describe('the shop, off', () => {
       expect(await store.hasTable('mail_queue')).toBe(false);
       expect(await store.hasTable('shop_orders')).toBe(false);
       expect(shopGate(store).loaded()).toBe(false);
-      expect(await shopGate(store).ordersOf('someone', 'en')).toBe('');
+      expect(await shopGate(store).ordersOf('someone', 'en')).toBeNull();
     } finally {
       runtime.stop();
       await store.close();
@@ -462,7 +462,7 @@ describe('orders and visitor accounts', () => {
       expect(answer.headers.get('location')).toMatch(/\?l=ro&said=placed$/);
 
       const mine = await tab.read('GET', '/_/account');
-      expect(mine).toContain('Your orders');
+      expect(mine).toContain('<div class="account-section" data-account-section="shop/orders" data-my-orders><h2>Your orders</h2>');
       expect(mine).toMatch(/<a href="\/_\/order\/[A-Za-z0-9_-]{43}">Order 1<\/a>/);
       expect(mine).toContain('Waiting for payment');
 

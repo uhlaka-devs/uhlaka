@@ -294,6 +294,8 @@ export interface ExtensionInfo {
   collections?: ExtensionCollection[];
   /** The content types it brings that the site lacks: named by the owner before it is turned on (ADR 0089 d1). */
   unnamed?: ExtensionType[];
+  /** The title of the section of My account it shows a visitor (ADR 0089 d6); '' for none. */
+  account?: string;
 }
 export type { ExtensionOffer };
 

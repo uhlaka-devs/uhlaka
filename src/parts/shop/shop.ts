@@ -40,6 +40,8 @@ import {
   stockKey,
   vatIn,
   weightFor,
+  type AccountSection,
+  ACCOUNT_ROWS,
 } from '../../core/index.ts';
 import { wordsFor } from '../../blocks/words.ts';
 import { openMailQueue } from '../../site/mail-queue.ts';
@@ -127,7 +129,7 @@ export interface Shop {
   /** What the site's clock does for the shop: forget carts nobody came back to. */
   chores: (now: Date) => Promise<void>;
   /** A visitor's orders, for "My account" (ADR 0065 d4). */
-  ordersOf: (visitorId: string, language: string) => Promise<string>;
+  ordersOf: (visitorId: string, language: string) => Promise<AccountSection | null>;
   /** What an extension that uses `orders` is lent (ADR 0065 d9). */
   lent: OrdersLent;
 }
@@ -811,19 +813,23 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
   }
 
   /** The orders of a visitor signed in, for "My account": each by its link, with its day, total and state. */
-  async function ordersOf(visitorId: string, language: string): Promise<string> {
+  /** A visitor's orders, as the section of My account the shop shows (ADR 0089 d6): newest first, each with its day, sum and state. */
+  async function ordersOf(visitorId: string, language: string): Promise<AccountSection> {
     const said = wordsFor(language);
-    const orders = (await db.rows<Row>('SELECT * FROM shop_orders WHERE visitor_id = ? ORDER BY number DESC LIMIT 100', [visitorId])).map(asOrder);
-    const list = orders.length
-      ? `<ul data-my-orders>${orders
-          .map(
-            (o) =>
-              `<li><a href="/_/order/${o.secret}">${escape(said.order.replace('{number}', String(o.number)))}</a> · ${escape(dayOf(o.createdAt, language))} · ${escape(moneyText(o.total, o.data.currency, language))} · ${escape(stateName(said, o.state))}</li>`,
-          )
-          .join('')}</ul>`
-      : `<p data-my-orders>${escape(said.myOrdersNone)}</p>`;
-    return `<h2>${escape(said.myOrders)}</h2>${list}`;
+    const orders = (await db.rows<Row>('SELECT * FROM shop_orders WHERE visitor_id = ? ORDER BY number DESC LIMIT ?', [visitorId, ACCOUNT_ROWS])).map(asOrder);
+    return {
+      id: 'shop/orders',
+      title: said.myOrders,
+      rows: orders.map((o) => ({
+        title: said.order.replace('{number}', String(o.number)),
+        state: `${dayOf(o.createdAt, language)} · ${moneyText(o.total, o.data.currency, language)} · ${stateName(said, o.state)}`,
+        progress: null,
+        href: `/_/order/${o.secret}`,
+      })),
+      empty: said.myOrdersNone,
+    };
   }
+
 
   /** Tells extensions what happened to an order (ADR 0065 d9): its id, number and total, never who bought it. */
   const told = (event: OrderEvent, order: Order): void => store.tell(event, { id: order.id, number: order.number, total: order.total, currency: order.data.currency });
