@@ -155,7 +155,8 @@ describe('the shop, off', () => {
     try {
       const state = await call('GET', '/api/state');
       expect((state.body as { shop: { on: boolean } }).shop.on).toBe(false);
-      expect((await call('GET', '/api/shop')).body).toEqual({ settings: SHOP_OFF });
+      // While off and no type sells, it says the names it would give its products: asked before it is turned on (ADR 0089 d1).
+      expect((await call('GET', '/api/shop')).body).toEqual({ settings: SHOP_OFF, products: { name: 'Products', singular: 'Product' } });
       expect((await call('GET', '/api/shop/stock?kind=x&slug=y')).status).toBe(404);
       for (const table of SHOP_TABLES) expect(await store.hasTable(table)).toBe(false);
       expect(shopGate(store).loaded()).toBe(false);
@@ -181,6 +182,23 @@ describe('the shop, on', () => {
       await call('PUT', '/api/shop', { on: false });
       await call('PUT', '/api/shop', { on: true });
       expect((await store.site()).types.filter((t) => t.sells)).toHaveLength(1);
+    } finally {
+      editor.stop();
+      await store.close();
+    }
+  });
+
+  test('the type of products takes the names the owner gave it, and none once on', async () => {
+    const store = await site('named', 'ro');
+    const { editor, call } = await admin(store);
+    try {
+      expect((await call('GET', '/api/shop')).body).toMatchObject({ products: { name: 'Produse', singular: 'Produs' } });
+      expect((await call('PUT', '/api/shop', { on: true, products: { name: '  Vinuri ', singular: 'Vin' } })).status).toBe(200);
+      expect((await store.site()).types.filter((t) => t.sells).map((t) => [t.name, t.singular, t.path])).toEqual([['Vinuri', 'Vin', 'vinuri']]);
+      // On, or off with a type that sells, nothing is asked.
+      expect((await call('GET', '/api/shop')).body).toMatchObject({ products: null });
+      await call('PUT', '/api/shop', { on: false });
+      expect((await call('GET', '/api/shop')).body).toMatchObject({ products: null });
     } finally {
       editor.stop();
       await store.close();

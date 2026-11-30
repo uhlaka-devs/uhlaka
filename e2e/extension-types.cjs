@@ -97,6 +97,17 @@ const PORT = 4461;
     await page.locator('[data-extension="courses"] [data-extension-on]').check();
     await page.locator('[data-extension="courses"] [data-extension-where]').waitFor();
     assert((await step.count()) === 0 && (await page.locator('nav.rail [data-nav-type]').count()) === 2, 'turned on again, it asks nothing and makes nothing new');
+
+    // The shop, a part of Uhlaka, asks the same way for the name of what it sells.
+    await page.locator('[data-part="shop"] [data-part-on]').click();
+    const shop = page.locator('[data-part="shop"] [data-name-types]');
+    await shop.waitFor();
+    assert(!(await page.locator('[data-part="shop"] [data-part-on]').isChecked()), 'turning the shop on asks the name of what it sells first');
+    await shop.locator('[data-name-type-name]').fill('Wines');
+    await shop.locator('[data-name-type-singular]').fill('Wine');
+    await shop.locator('[data-name-types-confirm]').click();
+    await page.locator('[data-nav="wines"]').waitFor();
+    assert(await page.locator('[data-part="shop"] [data-part-on]').isChecked(), 'confirmed, the shop is on, and sells Wines from the side menu');
     assert(errors.length === 0, `no errors in the browser ${errors.join(' | ')}`);
   } catch (error) {
     if (shots) await browser.contexts()[0]?.pages()[0]?.screenshot({ path: join(shots, 'failure.png') }).catch(() => {});
@@ -106,7 +117,7 @@ const PORT = 4461;
     server.kill();
   }
   rmSync(dir, { recursive: true, force: true });
-  console.log('\nThe types an extension brings work.');
+  console.log('\nThe types an extension or the shop brings work.');
 })().catch((error) => {
   console.error(error.message ?? error);
   process.exit(1);

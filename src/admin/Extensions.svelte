@@ -12,7 +12,7 @@
 import { api, type ExtensionInfo, type ExtensionOffer } from './api.ts';
 import ExtensionOfferBox from './ExtensionOffer.svelte';
 import { adminLanguage, say, t } from './messages.ts';
-import { slugify } from '../core/index.ts';
+import TypeNaming, { type Naming } from './TypeNaming.svelte';
 import type { ViewPlace } from '../view/index.ts';
 
 let { extensions, shop, onchange, onplace, onparts, onsettings }: { extensions: ExtensionInfo[]; shop: boolean; onchange: (next: ExtensionInfo[]) => void; /** Opens the place where one of its screens is drawn. */ onplace: (place: ViewPlace, name: string, screen: string) => void; onparts: () => void; onsettings: () => void } = $props();
@@ -85,9 +85,33 @@ async function accept(): Promise<void> {
  * a name for each type the site lacks, filled with the one it proposes.
  * Nothing is made until the owner confirms.
  */
-let naming = $state<{ extension: string; types: { trait: string; name: string; singular: string }[] } | null>(null);
+/** The shop's products, named before it is turned on when it would make their type (ADR 0089 d1). */
+let namingShop = $state<Naming[] | null>(null);
+async function turnShop(on: boolean, box: HTMLInputElement): Promise<void> {
+  if (on) {
+    box.checked = false;
+    try {
+      const { products } = await api.shop();
+      if (products) {
+        namingShop = [{ key: 'products', ...products }];
+        return;
+      }
+    } catch (error) {
+      problem = error instanceof Error ? error.message : String(error);
+      return;
+    }
+  }
+  await part(() => api.setShop({ on }));
+}
+async function confirmShop(types: Naming[]): Promise<void> {
+  const [named] = types;
+  await part(() => api.setShop({ on: true, ...(named ? { products: { name: named.name, singular: named.singular } } : {}) }));
+  if (!problem) namingShop = null;
+}
+
+let naming = $state<{ extension: string; types: Naming[] } | null>(null);
 function nameTypes(extension: ExtensionInfo): void {
-  naming = { extension: extension.name, types: (extension.unnamed ?? []).map((type) => ({ trait: type.trait, name: word(extension, type.name), singular: word(extension, type.singular) })) };
+  naming = { extension: extension.name, types: (extension.unnamed ?? []).map((type) => ({ key: type.trait, name: word(extension, type.name), singular: word(extension, type.singular) })) };
 }
 function turn(extension: ExtensionInfo, on: boolean, box: HTMLInputElement): void {
   if (on && extension.unnamed?.length) {
@@ -97,10 +121,10 @@ function turn(extension: ExtensionInfo, on: boolean, box: HTMLInputElement): voi
   }
   void attempt(() => api.enableExtension(extension.name, on));
 }
-async function confirmNames(): Promise<void> {
+async function confirmNames(types: Naming[]): Promise<void> {
   if (!naming) return;
-  const { extension, types } = naming;
-  await attempt(() => api.enableExtension(extension, true, Object.fromEntries(types.map((type) => [type.trait, { name: type.name, singular: type.singular }]))));
+  const { extension } = naming;
+  await attempt(() => api.enableExtension(extension, true, Object.fromEntries(types.map((type) => [type.key, { name: type.name, singular: type.singular }]))));
   if (!problem) {
     naming = null;
     // The new types join the side menu.
@@ -120,10 +144,13 @@ async function confirmNames(): Promise<void> {
     <li data-part="shop">
       <div class="who"><strong>{t.ext.partShop}</strong><p>{t.ext.partShopHint}</p></div>
       <label class="check">
-        <input type="checkbox" checked={shop} onchange={(e) => part(() => api.setShop({ on: e.currentTarget.checked }))} data-part-on />
+        <input type="checkbox" checked={shop} onchange={(e) => turnShop(e.currentTarget.checked, e.currentTarget)} data-part-on />
         <span>{shop ? t.ext.on : t.ext.off}</span>
       </label>
       {#if shop}<button type="button" class="quiet" onclick={onsettings} data-part-settings>{t.ext.partSettings}</button>{/if}
+      {#if namingShop}
+        <TypeNaming heading={t.shop.nameProducts} hint={t.shop.nameProductsHint} confirm={t.shop.nameProductsConfirm} types={namingShop} onconfirm={(types) => void confirmShop(types)} oncancel={() => (namingShop = null)} />
+      {/if}
     </li>
     {#if accounts !== null}
       <li data-part="visitors">
@@ -154,21 +181,14 @@ async function confirmNames(): Promise<void> {
             <span>{extension.enabled ? t.ext.on : t.ext.off}</span>
           </label>
           {#if naming?.extension === extension.name}
-            <form class="naming" data-name-types onsubmit={(e) => { e.preventDefault(); void confirmNames(); }}>
-              <strong>{say(t.ext.nameTypes, { extension: extension.displayName })}</strong>
-              <p class="hint">{t.ext.nameTypesHint}</p>
-              {#each naming.types as type (type.trait)}
-                <div class="type" data-name-type={type.trait}>
-                  <label class="field"><span>{t.ctypes.name}</span><input type="text" maxlength="60" bind:value={type.name} required data-name-type-name /></label>
-                  <label class="field"><span>{t.ctypes.singular}</span><input type="text" maxlength="60" bind:value={type.singular} data-name-type-singular /></label>
-                  <small>/{slugify(type.name) || '…'}/</small>
-                </div>
-              {/each}
-              <div class="actions">
-                <button type="submit" class="primary" disabled={naming.types.some((type) => !slugify(type.name))} data-name-types-confirm>{t.ext.nameTypesConfirm}</button>
-                <button type="button" class="quiet" onclick={() => (naming = null)}>{t.app.cancel}</button>
-              </div>
-            </form>
+            <TypeNaming
+              heading={say(t.ext.nameTypes, { extension: extension.displayName })}
+              hint={t.ext.nameTypesHint}
+              confirm={t.ext.nameTypesConfirm}
+              types={naming.types}
+              onconfirm={(types) => void confirmNames(types)}
+              oncancel={() => (naming = null)}
+            />
           {/if}
           {#if extension.enabled}
             {@const others = elsewhere(extension)}
@@ -221,11 +241,6 @@ async function confirmNames(): Promise<void> {
   .where { flex: 1 0 100%; order: 3; }
   .where ul { list-style: none; margin: var(--sp-1) 0 0; padding: 0; display: grid; gap: 0.2rem; }
   .where .hint { margin: var(--sp-1) 0 0; color: var(--on-surface-variant); }
-  .naming { flex: 1 0 100%; order: 2; display: grid; gap: var(--sp-2); padding: var(--sp-3) 0 0; border-top: 1px solid var(--outline-variant); }
-  .naming .hint { margin: 0; color: var(--on-surface-variant); }
-  .naming .type { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); align-items: end; }
-  .naming .type small { grid-column: 1 / -1; color: var(--on-surface-variant); }
-  .naming .actions { display: flex; gap: var(--sp-2); }
   .link { background: none; border: 0; padding: 0; color: var(--primary); cursor: pointer; font: inherit; text-align: start; }
   .link:hover { text-decoration: underline; }
 </style>

@@ -4,7 +4,7 @@
  * admin's calls about it say only that it is off. Turned on, the shop is
  * loaded the first time it is needed, and makes its tables then.
  */
-import { type ContentType, normalizeShopSettings, type ShopSettings, type ShopShown, slugify } from '../../core/index.ts';
+import { type ContentType, normalizeShopSettings, type ShopSettings, type ShopShown, slugify, str } from '../../core/index.ts';
 import { wordsFor } from '../../blocks/words.ts';
 import type { OrdersLent, Shop, ShopDeps } from './shop.ts';
 import type { Invoicer } from './pages.ts';
@@ -51,19 +51,33 @@ export function shopGate(store: Store): ShopGate {
   const settings = async (): Promise<ShopSettings> => normalizeShopSettings(await store.shopSettings());
 
   /**
-   * Turning the shop on makes an ordinary type of products when no type sells
-   * yet (ADR 0065 d1): named in the site's language, at an address no type or
-   * page has. The owner renames it, or marks another type, as for any type.
+   * The names the shop proposes for its type of products, in the site's
+   * language; null when a type sells already and nothing would be made.
    */
-  const products = async (): Promise<void> => {
+  const proposed = async (): Promise<{ name: string; singular: string } | null> => {
     const site = await store.site();
-    if (site.types.some((t) => t.sells)) return;
+    if (site.types.some((t) => t.sells)) return null;
     const said = wordsFor(site.language);
+    return { name: said.shopProducts, singular: said.shopProduct };
+  };
+
+  /**
+   * Turning the shop on makes an ordinary type of products when no type sells
+   * yet (ADR 0065 d1), under the names the owner gave it in the step before
+   * (ADR 0089 d1), else the ones proposed, at an address no type or page has.
+   * The owner renames it, or marks another type, as for any type.
+   */
+  const products = async (given: { name: string; singular: string }): Promise<void> => {
+    const offer = await proposed();
+    if (!offer) return;
+    const site = await store.site();
+    const name = given.name || offer.name;
+    const singular = given.singular || (given.name ? name : offer.singular);
     const taken = new Set(site.types.flatMap((t) => [t.id, t.path]));
-    const base = slugify(said.shopProducts) || 'products';
+    const base = slugify(name) || 'products';
     let path = base;
     for (let n = 2; taken.has(path) || (await store.draft(path)); n++) path = `${base}-${n}`;
-    const type: ContentType = { id: path, name: said.shopProducts, singular: said.shopProduct, path, dated: false, categories: true, feed: false, fields: [], schema: 'product', sells: true };
+    const type: ContentType = { id: path, name, singular, path, dated: false, categories: true, feed: false, fields: [], schema: 'product', sells: true };
     await store.setSite({ ...site, types: [...site.types, type] });
   };
 
@@ -77,7 +91,8 @@ export function shopGate(store: Store): ShopGate {
     async admin(request, url, me, body) {
       const now = await settings();
       if (url.pathname === '/api/shop') {
-        if (request.method === 'GET') return json({ settings: now });
+        // While no type sells, the names the shop would give its products: asked before it is turned on.
+        if (request.method === 'GET') return json({ settings: now, products: now.on ? null : await proposed() });
         if (request.method !== 'PUT') return json({ error: 'not found' }, 404);
         if (me.role !== 'owner') return json({ error: 'only the owner may do this' }, 403);
         const asked = normalizeShopSettings({ ...now, ...body });
@@ -87,7 +102,8 @@ export function shopGate(store: Store): ShopGate {
         if (asked.on) {
           // The tables are made, and the type of products, before the shop says it is on.
           await open();
-          await products();
+          const named = body.products && typeof body.products === 'object' ? (body.products as Record<string, unknown>) : {};
+          await products({ name: str(named.name, 60).replace(/\s+/g, ' ').trim(), singular: str(named.singular, 60).replace(/\s+/g, ' ').trim() });
         }
         await store.setShopSettings(asked);
         return json({ settings: asked, site: await store.site() });

@@ -255,6 +255,13 @@ Each step is its own pull request, with its documentation:
    the mark `<extension>/<trait>`; a type with it is used as it is. A call to
    the API without names takes the proposed ones, in the site's language.
    The rest of step 4 (fields, columns, parts, template choices) follows.
+
+   *The shop too (2026-11-30, Elena):* the rule is the same for every
+   feature that makes a type, so turning the shop on, in Settings or in
+   Extensions, first asks the name of what it sells ("Products", in the
+   site's language, or "Wines", "Books"), when no type sells yet (ADR 0065
+   d1). `GET /api/shop` says the names it would propose; `PUT /api/shop`
+   takes `products: { name, singular }`, and without it the proposed ones.
 5. **Parts and blocks that depend on the visitor**, and access by a trait
    (d5, d7).
 6. **Courses**, the extension, as above; then the forum, bookings and the
