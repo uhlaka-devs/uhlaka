@@ -43,3 +43,13 @@ test('the blocks a static host cannot answer, from the same list the check reads
   const said = serverOnly(new Map([['index.html', '<form action="/_/send"></form><form action="/_/search"></form>']]));
   for (const need of Object.values(SERVER_BLOCKS)) expect(said).toContain(need);
 });
+
+test('an outside form service answers forms in the editor\'s marks, never comments (ADR 0086 d6)', async () => {
+  const { needs } = await import('../src/admin/staticSite.ts');
+  const outside = { on: true, formsElsewhere: true, commentsElsewhere: false };
+  expect(needs(outside, 'forms')).toBeNull();
+  expect(needs(outside, 'comments')).toBe('comments');
+  const service = { on: true, formsElsewhere: true };
+  expect(needs(service, 'comments')).toBeNull();
+  expect(needs({ on: false, formsElsewhere: false }, 'comments')).toBeNull();
+});

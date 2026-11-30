@@ -28,7 +28,7 @@ const ADMIN_PATHS = new Set(['/admin', '/preview']);
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compile } from 'svelte/compiler';
-import { prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, parseTheme, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type Theme, themeCss, FONTS_PATH, fontFacesCss, fontSlug } from '../core/index.ts';
+import { prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, parseTheme, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type Theme, themeCss, FONTS_PATH, fontFacesCss, fontSlug } from '../core/index.ts';
 import type { EntryLists } from '../blocks/editing.ts';
 import { type FetchImage, fetchImage as fetchOverNetwork, IMPORT_MAX_BYTES, type ImportReport, runImport } from '../import/run.ts';
 import { type ImportPlan, planImport } from '../import/wxr.ts';
@@ -376,8 +376,9 @@ export async function startEditor(
    * it asked for and its screens; an editor sees what the ones turned on offer
    * in the editor.
    */
-  const extensionsFor = async (me: User) =>
-    (await store.extensions())
+  const extensionsFor = async (me: User) => {
+    const siteTypes = me.role === 'owner' ? (await store.site()).types : [];
+    return (await store.extensions())
       .filter((e) => me.role === 'owner' || e.enabled)
       .map(({ manifest, sha256, enabled, installedAt }) => {
         // An editor opens an extension's reports, and runs the actions they name (ADR 0062 d8).
@@ -394,12 +395,21 @@ export async function startEditor(
           // The blocks it adds to the site's pages (ADR 0062 d6), which any author places.
           blocks: manifest.blocks.map(({ name, label, group }) => ({ name, label, group })),
           ...(me.role === 'owner'
-            ? { sha256, installedAt, asks: extensionAsks(manifest), views: manifest.views, collections: manifest.collections }
+            ? {
+                sha256,
+                installedAt,
+                asks: extensionAsks(manifest),
+                views: manifest.views,
+                collections: manifest.collections,
+                // The types it brings that the site lacks: named by the owner before it is turned on (ADR 0089 d1).
+                unnamed: missingTypes(manifest, siteTypes),
+              }
             : reports.length
               ? { views: manifest.views.filter((v) => v.type === 'report'), collections: [] }
               : {}),
         };
       });
+  };
   const state = async (me: User): Promise<unknown> => ({
     extensions: await extensionsFor(me),
     site: await store.site(),
@@ -626,7 +636,13 @@ export async function startEditor(
     if (!part) {
       if (request.method === 'PUT') {
         const body = (await request.json()) as Record<string, unknown>;
-        await extensions.enable(name, body.enabled === true);
+        // The names the owner gave the types it brings, by trait (ADR 0089 d1).
+        const given = isObject(body.types) ? body.types : {};
+        const names = Object.fromEntries(installed.manifest.types.map((type) => {
+          const one = isObject(given[type.trait]) ? given[type.trait] as Record<string, unknown> : {};
+          return [type.trait, { name: str(one.name, 60), singular: str(one.singular, 60), path: str(one.path, 80) }];
+        }));
+        await extensions.enable(name, body.enabled === true, names);
       } else if (request.method === 'DELETE') await extensions.uninstall(name);
       else return json({ error: 'not found' }, 404);
       return json({ extensions: await extensionsFor(me) });

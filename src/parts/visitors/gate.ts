@@ -5,7 +5,7 @@
  * first time they are needed, and make their tables then.
  */
 import { type Audience, type Level, NAME, normalizeLevels } from '../../core/index.ts';
-import type { Member } from '../../site/extension-runner.ts';
+import type { Member } from '../../../sdk/index.ts';
 import type { MailEnvironment } from '../../site/site-mail.ts';
 import type { Shared } from '../../site/shared.ts';
 import { escape, framed } from './pages.ts';

@@ -58,6 +58,7 @@ describe('a package', () => {
       payments: [],
       delivery: false,
       invoices: false,
+      types: [],
     });
     expect(extensionWord(m, 'ro', 'Louder')).toBe('Mai tare');
     expect(extensionWord(m, 'ro-MD', 'Settings')).toBe('Setări');

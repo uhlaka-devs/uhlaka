@@ -7,7 +7,7 @@
  */
 import { DAYS_KEPT, type Kind, summed } from './rows.ts';
 
-type Host = import('../../src/site/extension-runner.ts').ExtensionHost;
+type Host = import('../../sdk/index.ts').ExtensionHost;
 type Range = 'today' | '7' | '30' | '365';
 
 interface Served {

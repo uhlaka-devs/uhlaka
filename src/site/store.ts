@@ -55,6 +55,7 @@ import {
   LAYOUT_AREAS,
   READY_LAYOUTS,
   parseExtension,
+  missingTypes,
   canVary,
   imageExt,
   imageSize,
@@ -2424,12 +2425,14 @@ export class Store {
     const { pkg, problems } = parseExtension(raw);
     if (!pkg) throw new Error(problems.join('; '));
     const before = await this.extension(pkg.manifest.name);
+    // One that brings types the site lacks starts off: they are named first, when it is turned on (ADR 0089 d1).
+    const unnamed = !before && missingTypes(pkg.manifest, (await this.site()).types).length > 0;
     await this.run(this.dialect.upsert('extensions', ['name', 'version', 'sha256', 'package', 'enabled', 'installed_at'], ['name'], ['version', 'sha256', 'package', 'installed_at']), [
       pkg.manifest.name,
       pkg.manifest.version,
       sha256,
       JSON.stringify(raw),
-      before ? (before.enabled ? 1 : 0) : 1,
+      before ? (before.enabled ? 1 : 0) : unnamed ? 0 : 1,
       at.toISOString(),
     ]);
     // The pages draw the blocks it adds (ADR 0062 d6): they are built again.

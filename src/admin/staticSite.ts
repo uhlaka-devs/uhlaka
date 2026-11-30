@@ -11,8 +11,10 @@ import { type ServerOnly, serverBlock } from '../site/check.ts';
 export interface StaticSite {
   /** The site is files on a host. */
   on: boolean;
-  /** A form service elsewhere is set, so forms and comments still work. */
+  /** A form service elsewhere is set (a Uhlaka one or an outside one, ADR 0086 d6), so forms still work. */
   formsElsewhere: boolean;
+  /** A Uhlaka form service elsewhere is set, so comments still work too; an outside service takes no comments. Absent: as formsElsewhere. */
+  commentsElsewhere?: boolean;
 }
 
 const KEY = Symbol('static-site');
@@ -25,7 +27,9 @@ export const staticSite = (): StaticSite => getContext<StaticSite | undefined>(K
 /** What this needs a server for, on a static site; null on a dynamic one, or when a form service answers it. */
 export function needs(site: StaticSite, what: ServerOnly): ServerOnly | null {
   if (!site.on) return null;
-  return (what === 'forms' || what === 'comments') && site.formsElsewhere ? null : what;
+  if (what === 'forms' && site.formsElsewhere) return null;
+  if (what === 'comments' && (site.commentsElsewhere ?? site.formsElsewhere)) return null;
+  return what;
 }
 
 /** What a block of this type needs a server for, on a static site (the check's own list). */

@@ -245,6 +245,16 @@ Each step is its own pull request, with its documentation:
 4. **Traits from an extension**: fields on entries, columns, parts of the
    entry, template choices (d1, d5), and the step that asks the names of the
    types a feature makes (d1).
+
+   *The naming step is built first, on its own (2026-11-30):* a manifest of
+   the fifth format lists the types it brings (`types`: a `trait`, the
+   `name` and `singular` it proposes, `dated`, `categories`); the owner reads
+   them before installing; a new extension that brings types the site lacks
+   is installed off, and turning it on shows one field for each type's name,
+   filled with the proposed one, before anything is made. The types carry
+   the mark `<extension>/<trait>`; a type with it is used as it is. A call to
+   the API without names takes the proposed ones, in the site's language.
+   The rest of step 4 (fields, columns, parts, template choices) follows.
 5. **Parts and blocks that depend on the visitor**, and access by a trait
    (d5, d7).
 6. **Courses**, the extension, as above; then the forum, bookings and the
