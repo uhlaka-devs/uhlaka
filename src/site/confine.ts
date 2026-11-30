@@ -120,44 +120,76 @@ export function extensionUid(name: string): number {
   return EXTENSION_UID_BASE + (hash % 65_536);
 }
 
+/** What `confine` asks of the kernel: libc's, or a test's stand-in. */
+export interface Kernel {
+  /** PR_SET_NO_NEW_PRIVS; 0 when set. */
+  noNewPrivs(): number;
+  /** The filter on every thread; 0 when set, a thread id when one refused, -errno otherwise. */
+  seccomp(filter: Uint8Array): number;
+  /** A stream socket of the family; a descriptor, or below 0. */
+  socket(family: number): number;
+  /** io_uring_setup; a descriptor, or below 0. */
+  ioUring(): number;
+  getuid(): number;
+  capabilities(): { effective: bigint; permitted: bigint };
+}
+
+/** The kernel, through glibc. */
+export function libc(arch: 'x64' | 'arm64'): Kernel {
+  const { dlopen, FFIType: T, ptr, read } = require('bun:ffi') as typeof import('bun:ffi');
+  const { symbols: c } = dlopen('libc.so.6', {
+    prctl: { args: [T.i32, T.u64, T.u64, T.u64, T.u64], returns: T.i32 },
+    syscall: { args: [T.i64, T.i64, T.i64, T.ptr], returns: T.i64 },
+    socket: { args: [T.i32, T.i32, T.i32], returns: T.i32 },
+    getuid: { returns: T.u32 },
+    __errno_location: { returns: T.ptr },
+  });
+  const errno = (): number => read.i32(c.__errno_location() as never, 0);
+  return {
+    noNewPrivs: () => c.prctl(38, 1, 0, 0, 0),
+    seccomp: (filter) => {
+      const prog = Buffer.from(filter);
+      // struct sock_fprog { u16 len; struct sock_filter *filter; }
+      const fprog = new BigUint64Array([BigInt(prog.length / 8), BigInt(ptr(prog))]);
+      // seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC): every thread Bun has started, and every one after.
+      const set = Number(c.syscall(SECCOMP_NR[arch], 1, 1, ptr(fprog)));
+      return set < 0 ? -errno() : set;
+    },
+    socket: (family) => c.socket(family, 1, 0),
+    ioUring: () => Number(c.syscall(425, 1, 0, ptr(new Uint8Array(120)))),
+    getuid: () => c.getuid(),
+    capabilities: () => capabilities(),
+  };
+}
+
 /**
  * Closes this process before it reads an extension's code: no new
  * privileges, the socket ban on every thread, then a check of what holds.
  * `uid` is the user it was started as, when the program chose one: then it
- * must hold no capability either. Answers
- * why it could not, or null. Linux only; it changes the process for good.
+ * must hold no capability either. Answers why it could not, or null. Linux
+ * only; it changes the process for good.
  */
-export function confine(uid: number | null): string | null {
-  if (process.platform !== 'linux') return `${process.platform} has no socket ban`;
+export function confine(uid: number | null, options: { platform?: string; arch?: string; kernel?: (arch: 'x64' | 'arm64') => Kernel } = {}): string | null {
+  const platform = options.platform ?? process.platform;
+  const given = options.arch ?? process.arch;
+  if (platform !== 'linux') return `${platform} has no socket ban`;
+  const arch = given === 'x64' || given === 'arm64' ? given : null;
+  if (!arch) return `no socket ban for the ${given} architecture`;
   try {
-    const arch = process.arch === 'x64' ? 'x64' : process.arch === 'arm64' ? 'arm64' : null;
-    if (!arch) return `no socket ban for the ${process.arch} architecture`;
-    const { dlopen, FFIType: T, ptr, read } = require('bun:ffi') as typeof import('bun:ffi');
-    const { symbols: c } = dlopen('libc.so.6', {
-      prctl: { args: [T.i32, T.u64, T.u64, T.u64, T.u64], returns: T.i32 },
-      syscall: { args: [T.i64, T.i64, T.i64, T.ptr], returns: T.i64 },
-      socket: { args: [T.i32, T.i32, T.i32], returns: T.i32 },
-      getuid: { returns: T.u32 },
-      __errno_location: { returns: T.ptr },
-    });
-    // PR_SET_NO_NEW_PRIVS: nothing this process starts gains a privilege.
-    if (c.prctl(38, 1, 0, 0, 0) !== 0) return 'the kernel refused no_new_privs';
-    const prog = Buffer.from(socketBanFilter(arch));
-    // struct sock_fprog { u16 len; struct sock_filter *filter; }
-    const fprog = new BigUint64Array([BigInt(prog.length / 8), BigInt(ptr(prog))]);
-    // seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC): every thread Bun has started, and every one after.
-    const set = Number(c.syscall(SECCOMP_NR[arch], 1, 1, ptr(fprog)));
-    if (set !== 0) return `the kernel refused the seccomp filter (${set < 0 ? `errno ${read.i32(c.__errno_location() as never, 0)}` : `thread ${set}`})`;
-
+    const k = (options.kernel ?? libc)(arch);
+    // Nothing this process starts gains a privilege.
+    if (k.noNewPrivs() !== 0) return 'the kernel refused no_new_privs';
+    const set = k.seccomp(socketBanFilter(arch));
+    if (set !== 0) return `the kernel refused the seccomp filter (${set < 0 ? `errno ${-set}` : `thread ${set}`})`;
     // The check: nothing opens, whatever the family; the user is the one chosen, with no capability left.
     for (const [name, family] of [['AF_INET', 2], ['AF_INET6', 10], ['AF_SMC', 43], ['AF_UNIX', 1]] as const) {
-      if (c.socket(family, 1, 0) >= 0) return `a socket of ${name} still opens`;
+      if (k.socket(family) >= 0) return `a socket of ${name} still opens`;
     }
-    if (Number(c.syscall(425, 1, 0, ptr(new Uint8Array(120)))) >= 0) return 'io_uring still opens';
+    if (k.ioUring() >= 0) return 'io_uring still opens';
     if (uid === null) return null;
-    const { effective, permitted } = capabilities();
+    const { effective, permitted } = k.capabilities();
     if (effective !== 0n || permitted !== 0n) return 'the process still holds capabilities';
-    const now = c.getuid();
+    const now = k.getuid();
     if (now !== uid) return `the process runs as user ${now}, not ${uid}`;
     return null;
   } catch (error) {

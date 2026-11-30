@@ -14,7 +14,7 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EXTENSION_FORMAT_2 } from '../src/core/index.ts';
-import { extensionUid, maySwitchUser, socketBanFilter } from '../src/site/confine.ts';
+import { capabilities, confine, extensionUid, type Kernel, libc, maySwitchUser, socketBanFilter } from '../src/site/confine.ts';
 import { asUser, extensionHost, type Isolation, isolation } from '../src/site/extensions.ts';
 import { Store } from '../src/site/store.ts';
 
@@ -182,5 +182,51 @@ describe('where an extension\'s code may run', () => {
       host.close();
       await store.close();
     }
+  });
+});
+
+describe('closing the process, step by step', () => {
+  // A kernel that does what it is told, but for the one step a test breaks.
+  const kernel = (broken: Partial<Kernel> = {}) => (): Kernel => ({
+    noNewPrivs: () => 0,
+    seccomp: () => 0,
+    socket: () => -1,
+    ioUring: () => -1,
+    getuid: () => 201_000,
+    capabilities: () => ({ effective: 0n, permitted: 0n }),
+    ...broken,
+  });
+  const linux = { platform: 'linux', arch: 'x64' };
+
+  test('holds when every step does, and says which one did not', () => {
+    expect(confine(201_000, { ...linux, kernel: kernel() })).toBeNull();
+    expect(confine(null, { ...linux, arch: 'arm64', kernel: kernel({ getuid: () => 0 }) })).toBeNull();
+    expect(confine(null, { platform: 'darwin' })).toBe('darwin has no socket ban');
+    expect(confine(null, { platform: 'linux', arch: 'ia32' })).toBe('no socket ban for the ia32 architecture');
+    expect(confine(null, { ...linux, kernel: kernel({ noNewPrivs: () => -1 }) })).toBe('the kernel refused no_new_privs');
+    expect(confine(null, { ...linux, kernel: kernel({ seccomp: () => -22 }) })).toBe('the kernel refused the seccomp filter (errno 22)');
+    expect(confine(null, { ...linux, kernel: kernel({ seccomp: () => 4242 }) })).toBe('the kernel refused the seccomp filter (thread 4242)');
+    expect(confine(null, { ...linux, kernel: kernel({ socket: (family) => (family === 43 ? 7 : -1) }) })).toBe('a socket of AF_SMC still opens');
+    expect(confine(null, { ...linux, kernel: kernel({ ioUring: () => 9 }) })).toBe('io_uring still opens');
+    expect(confine(201_000, { ...linux, kernel: kernel({ capabilities: () => ({ effective: 0n, permitted: 0xc0n }) }) })).toBe('the process still holds capabilities');
+    expect(confine(201_001, { ...linux, kernel: kernel() })).toBe('the process runs as user 201000, not 201001');
+    expect(confine(null, { ...linux, kernel: () => { throw new Error('no libc.so.6'); } })).toBe('no libc.so.6');
+  });
+
+  test('reads the capabilities a process holds', () => {
+    expect(capabilities(() => ({ CapEff: '00000000000000c0', CapPrm: '00000000000000c1' }))).toEqual({ effective: 0xc0n, permitted: 0xc1n });
+    expect(maySwitchUser(() => ({ CapEff: '00000000000000c0' }))).toBe(linux.platform === process.platform);
+    expect(maySwitchUser(() => ({ CapEff: '0000000000000080' }))).toBe(false);
+    expect(maySwitchUser(() => ({ CapEff: 'not hex' }))).toBe(false);
+  });
+
+  test.skipIf(process.platform !== 'linux')('asks glibc, in a process not closed', () => {
+    // Only what changes nothing: this test process keeps its sockets.
+    const k = libc(process.arch === 'arm64' ? 'arm64' : 'x64');
+    expect(k.getuid()).toBe(process.getuid?.() ?? -1);
+    const fd = k.socket(1);
+    expect(fd).toBeGreaterThanOrEqual(0);
+    require('node:fs').closeSync(fd);
+    expect(k.capabilities()).toEqual(capabilities());
   });
 });
