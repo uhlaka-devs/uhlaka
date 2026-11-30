@@ -486,6 +486,7 @@ export const api = {
   deploy: () => call<UploadShown>('GET', '/api/upload'),
   setDeploy: (settings: UploadSettings) => call<UploadShown>('PUT', '/api/upload', { settings }),
   testDeploy: (settings: UploadSettings) => call<{ test: { ok: boolean; problem: UploadProblem | ''; error: string; who?: string; pin?: string; untrusted?: string } }>('POST', '/api/upload/test', { settings }),
+  testStorage: (settings: UploadSettings) => call<{ test: { ok: boolean; problem: UploadProblem | ''; error: string; who?: string } }>('POST', '/api/upload/storage-test', { settings }),
   hostSites: (settings: UploadSettings, create = false) => call<{ sites: HostSite[]; made?: HostSite }>('POST', '/api/upload/sites', { settings, create }),
   uploadStatus: () => call<UploadStatus>('GET', '/api/upload/status'),
   uploadNow: () => call<UploadStatus>('POST', '/api/upload/now'),
