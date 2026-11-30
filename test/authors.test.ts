@@ -38,6 +38,7 @@ for (const [name, address] of databases) {
       for (const table of ['users', 'sessions', 'links', 'entries', 'entry_authors', 'entry_reviews', 'user_bios']) await old.rawForTests(`DROP TABLE IF EXISTS ${table}`);
       await old.close();
       store = await Store.open(address);
+      await store.setSite({ name: 'S', types: [postsType()] });
     });
     afterEach(() => store.close());
 

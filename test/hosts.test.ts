@@ -112,13 +112,13 @@ describe('Cloudflare Pages', () => {
     const store = await site();
     const fake = fakeCloudflare();
     const { cloudflareHost } = await import('../src/site/hosts.ts');
-    const host = cloudflareHost({ kind: 'cloudflare', token: 'good', siteId: '', siteName: '', address: '', folder: '', label: '', branch: '' }, fake.fetcher);
+    const host = cloudflareHost({ kind: 'cloudflare', token: 'good', siteId: '', siteName: '', address: '', folder: '', label: '', branch: '', protocol: '', server: '', port: 0, user: '', pin: '' }, fake.fetcher);
     expect(await host.test()).toBe('Ana');
     expect(await host.sites?.()).toEqual([{ id: 'acc1/atelier', name: 'atelier', address: 'https://atelier-3x.pages.dev' }]);
     expect(await host.create?.('Atelier Ana')).toEqual({ id: 'acc1/atelier-ana', name: 'atelier-ana', address: 'https://atelier-ana.pages.dev' });
     // A name the account has already: a few letters after it.
     expect((await host.create?.('Atelier Ana'))?.name).toMatch(/^atelier-ana-[0-9a-f]{6}$/);
-    const refused = cloudflareHost({ kind: 'cloudflare', token: 'bad', siteId: '', siteName: '', address: '', folder: '', label: '', branch: '' }, fake.fetcher);
+    const refused = cloudflareHost({ kind: 'cloudflare', token: 'bad', siteId: '', siteName: '', address: '', folder: '', label: '', branch: '', protocol: '', server: '', port: 0, user: '', pin: '' }, fake.fetcher);
     await expect(refused.test()).rejects.toMatchObject({ problem: 'key' });
     await store.close();
   });
@@ -276,10 +276,10 @@ describe('GitHub Pages', () => {
   test('the key tested names the account; the repositories it may write to are listed', async () => {
     const fake = fakeGithub();
     const { githubHost } = await import('../src/site/hosts.ts');
-    const host = githubHost({ kind: 'github', token: 'good', siteId: 'ana/site', siteName: '', address: '', folder: '', label: '', branch: '' }, fake.fetcher);
+    const host = githubHost({ kind: 'github', token: 'good', siteId: 'ana/site', siteName: '', address: '', folder: '', label: '', branch: '', protocol: '', server: '', port: 0, user: '', pin: '' }, fake.fetcher);
     expect(await host.test()).toBe('Ana');
     expect(await host.sites?.()).toEqual([{ id: 'ana/site', name: 'ana/site', address: 'https://ana.github.io/site' }]);
-    const refused = githubHost({ kind: 'github', token: 'bad', siteId: '', siteName: '', address: '', folder: '', label: '', branch: '' }, fake.fetcher);
+    const refused = githubHost({ kind: 'github', token: 'bad', siteId: '', siteName: '', address: '', folder: '', label: '', branch: '', protocol: '', server: '', port: 0, user: '', pin: '' }, fake.fetcher);
     await expect(refused.test()).rejects.toMatchObject({ problem: 'key' });
   });
 });

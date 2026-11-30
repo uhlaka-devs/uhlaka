@@ -232,7 +232,9 @@ for (const [name, address] of databases) {
       const old = await Store.open(address);
       for (const table of ['users', 'sessions', 'links', 'entries', 'entry_authors', 'entry_reviews', 'user_bios', 'user_pictures', 'meta', 'media']) await old.rawForTests(`DROP TABLE IF EXISTS ${table}`);
       await old.close();
-      return Store.open(address);
+      const store = await Store.open(address);
+      await store.setSite({ name: 'S', types: [postsType()] });
+      return store;
     };
 
     test('a picture is an image of the library, shown on the byline; it goes with the person', async () => {

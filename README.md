@@ -3,9 +3,11 @@
 # Uhlaka
 
 **A website builder you own.** Open source, for any kind of site: a business
-card, a portfolio, a blog, a catalogue, and soon a shop, memberships and courses.
-You build it by arranging blocks on the real page, and change its look without
-ever breaking it.
+card, a portfolio, a blog, a catalogue, a shop or a site for members, and soon
+bookings and courses. You build it by arranging blocks on the real page, and
+change its look without ever breaking it.
+
+Website and documentation: **[uhlaka.org](https://uhlaka.org)**.
 
 *Uhlaka* is isiZulu for a framework, and for the outline you draw before you
 speak: the structure your site stands on, which you and an AI can both read
@@ -17,6 +19,13 @@ and neither can break. ([Why the name](#why-the-name))
 
 ## Why Uhlaka
 
+Not another CMS: the CMS done right. It does what other systems do; what sets
+it apart is how, and the difference is in the details.
+
+- **No blog built in, no "Article" by default.** Every kind of content is a
+  type you define: its name, address, fields and template. A blog, products,
+  recipes and events are the same thing, and each type tells search engines
+  what its entries are (an article, an event, a product, or nothing at all).
 - **You edit the page itself.** No form next to a preview: you click on the
   text and type, drag blocks where you want them, and see the page as it will
   be on a phone, a tablet or a wide screen.
@@ -29,8 +38,10 @@ and neither can break. ([Why the name](#why-the-name))
 - **Everything works from the start.** Forms, comments, search and pages behind
   a password are answered by the site itself, with nothing to set up. Pages are
   built again only when something changes, so they load as fast as plain files.
-- **Extensions cannot take the site down.** Each one says what it needs before
-  you accept it, and runs apart from the site.
+- **Extensions cannot take the site down, and look as if they were always
+  there.** Each one says what it needs before you accept it and runs apart
+  from the site; its screens are data the admin draws, and what visitors read
+  is content, so it stays when the extension goes.
 - **Your site is yours.** One program, on your server or your computer, with
   your database. Take its content with you in one open file, let apps read
   its pages as JSON, or download it as static files whenever you like.
@@ -84,13 +95,11 @@ and neither can break. ([Why the name](#why-the-name))
 - Posts and entries in more than one language too: each type with its own name
   and address in each language, and in each language only what is translated.
 
-**People**
-- An owner, and editors the owner invites. An editor writes and publishes
-  content; the rest stays with the owner.
-
 **Extensions and AI**
-- Extensions as a single file, accepted for what they ask, with their own
-  screens, pages, scheduled jobs and events.
+- Extensions as a single file, accepted for what they ask, with screens,
+  pages, scheduled jobs and events. What an extension adds goes where the
+  admin already has a place for it (Settings, an order's page, Statistics,
+  Add a block), so it looks as if it was always there.
 - AI writing as an extension, with your own key (Claude, OpenAI or Ollama): a
   block written or rewritten, a page translated, a description suggested. Each
   comes back as a change for you to accept.
@@ -117,6 +126,18 @@ and neither can break. ([Why the name](#why-the-name))
   counted by the site's own server: no cookie, no script, no consent banner,
   and nothing kept that names a visitor.
 
+**Selling**
+- Off until you turn it on: any content type can sell, with a cart, checkout,
+  orders and coupons. Payment, delivery and invoices come from extensions.
+
+**Members**
+- Visitor accounts: sign-up, sign-in and a page of their own. Member levels,
+  and pages, entries or whole types only members see.
+
+**A static site, if you want one**
+- Made on your own computer and sent, as plain files, to a folder, Netlify,
+  Cloudflare Pages or GitHub Pages: only what changed, after each publish.
+
 **Moving from another CMS**
 - Bring a WordPress site from its export file: pages, posts, images, menu and
   categories, with links rewritten and old addresses still working. You see
@@ -135,13 +156,13 @@ Fly.io) ([ADR 0048](docs/adr/0048-the-installer-in-steps.md)).
 On Linux or macOS:
 
 ```sh
-curl -fsSL https://github.com/uhlaka-devs/uhlaka/releases/download/v0.1.0-alpha.11/install.sh | sh
+curl -fsSL https://github.com/uhlaka-devs/uhlaka/releases/download/v0.1.0-alpha.12/install.sh | sh
 ```
 
 On Windows, in PowerShell, for this computer:
 
 ```powershell
-irm https://github.com/uhlaka-devs/uhlaka/releases/download/v0.1.0-alpha.11/install.ps1 | iex
+irm https://github.com/uhlaka-devs/uhlaka/releases/download/v0.1.0-alpha.12/install.ps1 | iex
 ```
 
 - **This computer:** in a folder for your site, run `uhlaka`. It makes a sample
@@ -159,7 +180,7 @@ language and make your account. Every question also has an option, for
 scripts:
 
 ```sh
-curl -fsSL https://github.com/uhlaka-devs/uhlaka/releases/download/v0.1.0-alpha.11/install.sh \
+curl -fsSL https://github.com/uhlaka-devs/uhlaka/releases/download/v0.1.0-alpha.12/install.sh \
   | sh -s -- --host=server --database=postgres --public=https://cms.example.com
 ```
 
@@ -176,10 +197,10 @@ Four stages, each ending with something you can use
 2. **What almost every site needs:** a form builder (*done*), complete SEO (*done*), scheduled
    backups (*done*), relations between entries (*done*), statistics without cookies (*done*), entries in
    more than one language (*done*), authors and contributors (*done*), archives by author and date (*done*), a complete export (*done*). *Done.*
-3. **Commerce and members:** visitor accounts, a shop (products, cart, orders,
-   VAT), payments (Stripe and Netopia first), couriers, e-invoicing,
-   memberships and subscriptions, bookings, newsletters, and running on
-   Cloudflare.
+3. **Commerce and members:** visitor accounts (*done*), a shop with products,
+   cart, orders and VAT (*done*), payments (*done*),
+   couriers (*done*), e-invoicing (*done*), member levels (*done*), and still to come:
+   paid memberships and subscriptions, bookings, newsletters, and running on Cloudflare.
 4. **Further:** courses, a forum, and several sites from one installation.
 
 ## For developers

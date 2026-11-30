@@ -9,12 +9,12 @@
  */
 import { onMount } from 'svelte';
 import type { ExtensionCollection, ExtensionField } from '../core/index.ts';
-import { type ActionButton, type Button, buttonsFor, listRows, monthOf, nextMonth, readActionResult, readReport, REPORT_RANGES, type ReportAnswer, type ReportRange, resolveInput, shownFields, type View } from '../view/index.ts';
+import { type ActionButton, type Button, buttonsFor, listRows, monthOf, nextMonth, readActionResult, readReport, REPORT_RANGES, type ReportAnswer, type ReportRange, resolveInput, shownFields, type View, type ViewContext } from '../view/index.ts';
 import { api, type ExtensionInfo } from './api.ts';
 import { adminLanguage, t } from './messages.ts';
 import Self from './ViewPart.svelte';
 
-let { extension, view, onnavigate }: { extension: ExtensionInfo; view: View; onnavigate: (id: string) => void } = $props();
+let { extension, view, onnavigate, context = {} }: { extension: ExtensionInfo; view: View; onnavigate: (id: string) => void; /** Where it is drawn: on an order's page, the order (ADR 0089 d2). */ context?: ViewContext } = $props();
 
 const word = (text: string): string => extension.messages[adminLanguage()]?.[text] || extension.messages[adminLanguage().split('-')[0] ?? '']?.[text] || text;
 const collection = $derived<ExtensionCollection | null>('collection' in view ? (extension.collections?.find((c) => c.name === view.collection) ?? null) : null);
@@ -110,7 +110,7 @@ function press(button: Button, row: Record<string, unknown> | null): void {
 async function run(button: Pick<ActionButton, 'action' | 'input'>, row: Record<string, unknown> | null, answers: Record<string, string>): Promise<void> {
   working = true;
   revealed = '';
-  const input = { ...resolveInput(button.input, row), ...answers };
+  const input = { ...resolveInput(button.input, row, context), ...answers };
   try {
     await attempt(async () => {
       const result = readActionResult((await api.runExtensionAction(extension.name, button.action, input)).answer);
@@ -208,7 +208,7 @@ onMount(() => {
     </div>
     {#key tab}
       {@const inner = view.views[tab]}
-      {#if inner}<Self {extension} view={inner} {onnavigate} />{/if}
+      {#if inner}<Self {extension} view={inner} {onnavigate} {context} />{/if}
     {/key}
   {:else if view.type === 'form' && formAction}
     <form class="form" onsubmit={submitAction} data-view-form={formAction.name}>
@@ -325,7 +325,7 @@ onMount(() => {
     {:else if view.create !== false}
       <button type="button" class="primary" onclick={() => (draft = { id: null, row: blank(collection.fields) })} data-extension-add>+ {t.ext.add}</button>
     {/if}
-    {@const shownRows = listRows(rows, view.filter, view.sort)}
+    {@const shownRows = listRows(rows, view.filter, view.sort, context)}
     {#if shownRows.length === 0}
       <p class="hint">{t.ext.empty}</p>
     {:else}

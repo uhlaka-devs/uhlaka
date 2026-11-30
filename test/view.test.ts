@@ -93,7 +93,7 @@ describe('a screen', () => {
       'views[0].filter[2]: "uses null" is given twice',
       'views[0].filter[3]: "in" takes a list of values',
       'views[0].filter[4]: a condition is {field, op, value}',
-      'views[0].filter[5]: a value is a text, a number, true, false, null, {"$record": field} or {"$today": true}',
+      'views[0].filter[5]: a value is a text, a number, true, false, null, {"$record": field}, {"$today": true} or {"$order": true}',
       'views[0].filter[6]: "keys" has no field "nothing"',
       'views[0]: "sort" is a field, with - before it for the largest first',
       'views[0]: "edit" is true or false',

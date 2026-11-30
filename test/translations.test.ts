@@ -29,6 +29,7 @@ import { buildSite } from '../src/site/export.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
 import plain from '../themes/plain.json';
+import { postsType } from '../src/core/index.ts';
 
 const theme = parseTheme(plain).theme as Theme;
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-translations-'));
@@ -37,6 +38,7 @@ afterAll(() => rm(dir, { recursive: true, force: true }));
 const node = (id: string, target: MenuNode['target'], label = '', children: MenuNode[] = []): MenuNode => ({ id, label, target, children });
 const site = normalizeSite({
   name: 'Atelier',
+  types: [postsType()],
   language: 'en',
   url: 'https://atelier.example',
   languages: ['ro', 'pt-BR'],
@@ -163,12 +165,12 @@ describe('the store and the editor with more than one language', () => {
     };
     try {
       await store.setTheme(plain);
-      await store.setSite({ name: 'Atelier' });
+      await store.setSite({ name: 'Atelier', types: [postsType()] });
       await store.savePage({ slug: '', title: 'Home', blocks: [] });
       await store.savePage({ slug: 'de', title: 'A page called de', blocks: [] });
       await expect(store.setSite({ name: 'Atelier', languages: ['de'] })).rejects.toThrow('a page already lives at "/de/"');
       await expect(store.savePage({ slug: 'ro/about', title: 'Despre', blocks: [] })).rejects.toThrow('not one of the site\'s languages');
-      await store.setSite({ name: 'Atelier', languages: ['ro'] });
+      await store.setSite({ name: 'Atelier', languages: ['ro'], types: [postsType()] });
       expect((await call('PUT', '/api/page', { page: { slug: 'ro/blog', title: 'x', blocks: [] }, create: true })).data.error).toContain('used by the site itself');
       expect((await call('PUT', '/api/page', { page: { slug: 'ro/despre', title: 'Despre', blocks: [] }, create: true })).status).toBe(200);
       await store.savePage({ slug: 'ro', title: 'Acasă', blocks: [] });

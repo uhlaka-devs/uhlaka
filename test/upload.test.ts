@@ -42,13 +42,13 @@ async function site(): Promise<{ store: Store; path: string }> {
   await store.publish((await store.savePage({ slug: 'despre', title: 'Despre', blocks: [] })).slug);
   return { store, path };
 }
-const host = (patch: Partial<HostSettings>): HostSettings => ({ kind: 'folder', folder: '', token: '', siteId: '', siteName: '', address: '', label: '', branch: '', ...patch });
+const host = (patch: Partial<HostSettings>): HostSettings => ({ kind: 'folder', folder: '', token: '', siteId: '', siteName: '', address: '', label: '', branch: '', protocol: '', server: '', port: 0, user: '', pin: '', ...patch });
 
 describe('the settings', () => {
   test('anything missing or wrong is the default, and the upload after each publish is on', () => {
     expect(normalizeUploadSettings(null)).toEqual(DEFAULT_UPLOAD_SETTINGS);
     expect(DEFAULT_UPLOAD_SETTINGS.auto).toBe(true);
-    expect(normalizeUploadSettings({ reach: 'files', host: { kind: 'ftp' } }).host).toBeNull();
+    expect(normalizeUploadSettings({ reach: 'files', host: { kind: 'gopher' } }).host).toBeNull();
     const kept = normalizeUploadSettings({ reach: 'files', auto: false, host: { kind: 'netlify', token: ' t0k ', siteId: 'ab/../c', address: 'javascript:alert(1)', folder: '/tmp' } });
     expect(kept).toEqual({ reach: 'files', auto: false, host: host({ kind: 'netlify', token: 't0k', siteId: 'ab/c' }) });
     // An account and a project, an owner and a repository: one slash, nothing that climbs.

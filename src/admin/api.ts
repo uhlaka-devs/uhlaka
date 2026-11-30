@@ -3,7 +3,7 @@
  * the key from the address the command printed; on a served admin, the
  * session cookie and a header only the admin's own page sends (ADR 0022).
  */
-import type { Audience, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, ExtensionCollection, Page, Post, ShopSettings, Site, Theme, OrderState, Coupon } from '../core/index.ts';
+import type { Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, ExtensionCollection, Page, Post, ShopSettings, Site, Theme, OrderState, Coupon } from '../core/index.ts';
 import type { Order } from '../parts/shop/pages.ts';
 import type { ViewDocument } from '../view/index.ts';
 import type { ExtensionOffer } from '../site/extensions.ts';
@@ -283,7 +283,7 @@ export interface ExtensionInfo {
   actions: Pick<ExtensionAction, 'name' | 'label' | 'on' | 'ask' | 'each'>[];
   messages: Record<string, Record<string, string>>;
   /** The blocks it adds to the site's pages (ADR 0062 d6). */
-  blocks?: { name: string; label: string }[];
+  blocks?: { name: string; label: string; group: BlockGroupId }[];
   sha256?: string;
   asks?: ExtensionOffer['asks'];
   views?: ViewDocument[];
@@ -470,7 +470,7 @@ export const api = {
   installStats: (sha256: string) => call<StatsState>('POST', `/api/stats/install?sha256=${sha256}&zone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`),
   deploy: () => call<UploadShown>('GET', '/api/upload'),
   setDeploy: (settings: UploadSettings) => call<UploadShown>('PUT', '/api/upload', { settings }),
-  testDeploy: (settings: UploadSettings) => call<{ test: { ok: boolean; problem: UploadProblem | ''; error: string; who?: string } }>('POST', '/api/upload/test', { settings }),
+  testDeploy: (settings: UploadSettings) => call<{ test: { ok: boolean; problem: UploadProblem | ''; error: string; who?: string; pin?: string; untrusted?: string } }>('POST', '/api/upload/test', { settings }),
   hostSites: (settings: UploadSettings, create = false) => call<{ sites: HostSite[]; made?: HostSite }>('POST', '/api/upload/sites', { settings, create }),
   uploadStatus: () => call<UploadStatus>('GET', '/api/upload/status'),
   uploadNow: () => call<UploadStatus>('POST', '/api/upload/now'),

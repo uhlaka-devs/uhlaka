@@ -1,6 +1,6 @@
 # ADR 0090 — Ready-made templates: a type's look in one click
 
-- **Status:** Proposed. Asked by David, 2026-11-29: "putem avea niste sabloane pe care utilizatorii sa le aplice ca atare. nu ar fi o idee rea"
+- **Status:** Accepted (David, 2026-11-30: "da", to the three questions put with the proposal, settled below). Asked by David, 2026-11-29: "putem avea niste sabloane pe care utilizatorii sa le aplice ca atare. nu ar fi o idee rea"
 - **Date:** 2026-11-29
 - **Builds on:** ADR 0035 (theme, layout, page, section, site: who decides what), ADR 0085 d7 (the list's looks), ADR 0088 (templates), ADR 0089 (a large feature looks native; d5, the choices a trait adds to a template)
 - **Sketches:** [`docs/adr/0090/`](0090/)
@@ -56,7 +56,7 @@ template of each tab (Classic, Text to read), the look it already had.
 
 ### d4. The program's ready-made templates are named by look, never by content
 
-A new site has no content types, only pages (ADR 0025). A ready-made
+A new site has no content types, only pages (ADR 0025, ADR 0093). A ready-made
 template must fit whatever type the owner makes: projects, team, recipes,
 news. So the program's are named by how they look:
 
@@ -103,18 +103,21 @@ The program's ready-made templates are offered for the extension's types too.
 - **Saving your own** template to apply to another type. It can come later
   as "Save as ready-made" if owners ask for it.
 - **Ready-made templates in a theme.** A theme gives the look of the whole
-  site; which list a type shows is the owner's choice (ADR 0035). See the
-  questions below.
+  site; which list a type shows is the owner's choice (ADR 0035). Settled
+  below: not for now.
 
-## Open questions for David
+## Settled with the owner
 
-1. **New looks.** Add the two new list looks (Magazine, Titles only), or keep
-   the ready-made templates to what exists today? Proposed: add both.
-2. **Themes.** May a theme bring ready-made templates too, besides the program
-   and extensions? Proposed: no, for now.
-3. **When a type is made.** Ask "How should it look?" with the same pictures
-   when a type is made in Content types, or only a link to its template?
-   Proposed: the link only (ADR 0088 d1 keeps looks out of Content types).
+David answered "da" on 2026-11-30 to the three questions put with the
+proposal:
+
+1. **New looks:** yes. The two new list looks, Magazine and Titles only, are
+   added (d4).
+2. **Themes:** no, for now. Only the program and extensions bring ready-made
+   templates (d5, d6).
+3. **When a type is made:** a link only. Content types shows "How it looks:
+   open the template", as ADR 0088 d1 has it; the pictures are only in
+   Design → Templates.
 
 ## Consequences
 

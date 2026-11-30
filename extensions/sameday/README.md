@@ -6,7 +6,7 @@ delivered.
 
 1. Pack it: `bun tools/pack-extension.ts extensions/sameday`, then install
    the file in Extensions.
-2. In Extensions → Sameday, add the user and password of the API account
+2. In Settings → Shop → Delivery, under Sameday, add the user and password of the API account
    Sameday gives with the contract. To try it first, tick "Sameday's demo
    account" and use the demo's user and password.
 3. Choose the price of delivery: **fixed** (the default; checkout never
@@ -20,7 +20,8 @@ with the 24H service to the door and Locker NextDay to an easybox, both found
 among the account's services. **Make the AWB** in the Orders screen, or "by
 itself" in the settings, works as with Fan Courier: the label (PDF) on the
 order, the cash to collect when it is paid on delivery, then Sent and
-Completed as Sameday reports the parcel.
+Completed as Sameday reports the parcel. The order's page shows its shipment,
+under "Sameday shipments".
 
 Sameday's API is called as its documentation describes: `/api/authenticate`,
 `/api/client/pickup-points`, `/api/client/services`, `/api/client/lockers`,

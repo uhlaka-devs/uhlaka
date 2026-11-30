@@ -233,7 +233,7 @@ describe('kinds of entry a plugin added', () => {
     const p = planImport(WXR, '2026-11-17', { types: ['product'] });
     const first = await runImport(store, p, { fetchImage: null, fresh: true });
     expect(first.entries).toBe(1);
-    expect((await store.site()).types.map((t) => t.id)).toEqual(['posts', 'product']);
+    expect((await store.site()).types.map((t) => t.id)).toEqual(['product', 'posts']);
     expect((await store.publishedEntries('product')).map((e) => e.title)).toEqual(['Chair']);
     const again = await runImport(store, p, { fetchImage: null, fresh: false });
     expect(again).toMatchObject({ entries: 0 });
@@ -417,7 +417,7 @@ describe('a category that is a section of its own (ADR 0016)', () => {
     await store.setTheme(plain);
     const report = await runImport(store, chosen(['news']), { fetchImage: null, fresh: true });
     expect(report).toMatchObject({ posts: 1, entries: 1 });
-    expect((await store.site()).types.map((t) => [t.id, t.dated])).toEqual([['posts', true], ['news', true]]);
+    expect((await store.site()).types.map((t) => [t.id, t.dated])).toEqual([['news', true], ['posts', true]]);
     expect((await store.publishedEntries('news')).map((e) => e.title)).toEqual(['Hello world']);
     await store.close();
   });

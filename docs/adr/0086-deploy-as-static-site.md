@@ -289,7 +289,7 @@ static host does not do (d2's list).
    status in the top bar: the whole way, end to end, on the simplest host and
    the most common one; d2's kind of site with it. *Built.*
 2. Cloudflare Pages and GitHub Pages. *Built.*
-3. FTP, FTPS and SFTP.
+3. FTP, FTPS and SFTP. *Built.*
 4. d7 (the marks in the editor) and d8 (the copy elsewhere).
 5. d6.
 6. d9.
@@ -324,8 +324,20 @@ static host does not do (d2's list).
 - GitHub Pages is turned on for the branch by Uhlaka when the key may do it;
   when it may not, the upload stops and says to turn it on in the
   repository's Settings → Pages.
-- SFTP needs a library Bun does not ship; FTP too. Which one, and its licence,
-  is settled in the work of step 3.
+- FTP and FTPS are spoken by Uhlaka itself, over Node's sockets. SFTP goes
+  through ssh2 (MIT), the second dependency at run time (owner, 2026-11-29:
+  "Da: FTP/FTPS ale noastre, SFTP cu ssh2"); SSH is not written by hand.
+- An SSH server has no authority that vouches for it: Uhlaka keeps the
+  fingerprint of the server's key the first time Test reaches it, and stops an
+  upload when the key differs. An FTPS certificate is checked as a browser
+  checks it; one this computer does not trust (a shared host's own, or one
+  made for another name) is named with its fingerprint, and the owner may
+  trust that fingerprint, and only it.
+- SFTP takes a password or a private key without a passphrase; a key with a
+  passphrase, and the SSH agent, are not used yet.
+- An upload to a server sends the files one by one: a visitor in the middle
+  of it may see a page new and the next one old. The order (files first,
+  pages last, removals after) keeps links from leading nowhere meanwhile.
 - Signing in to a host with its own "Connect" button (OAuth) instead of a key
   needs Uhlaka registered as an app with each host, and a key works without
   it. Left for later.

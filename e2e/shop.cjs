@@ -265,6 +265,31 @@ const PORT = 4431;
     // Invoices only by the button on the order (ADR 0081 d2).
     await page.request.put(site('/api/shop'), { headers: { 'x-uhlaka-token': token }, data: { invoices: 'manual' } });
 
+    // An extension's screens in their places (ADR 0089 d2): its settings with the shop's delivery, its shipments on the order they are of.
+    const headers = { 'x-uhlaka-token': token };
+    const parcels = JSON.stringify({
+      format: 'uhlaka.extension/5',
+      manifest: {
+        name: 'parcels',
+        displayName: 'Parcels',
+        version: '1.0.0',
+        collections: [
+          { name: 'settings', label: 'Settings', fields: [{ key: 'account', label: 'Account', kind: 'text' }] },
+          { name: 'shipments', label: 'Shipments', fields: [{ key: 'order', label: 'Order', kind: 'text' }, { key: 'awb', label: 'AWB', kind: 'text' }] },
+        ],
+        actions: [{ name: 'ship', label: 'Ship', writes: ['shipments'] }],
+        views: [
+          { spec: 'uhlaka.view/1', id: 'parcels.settings', title: 'Parcels', place: 'settings.delivery', type: 'form', collection: 'settings', singleton: true },
+          { spec: 'uhlaka.view/1', id: 'parcels.shipments', title: 'Parcel shipments', place: 'orders', type: 'list', collection: 'shipments', fields: ['awb'], filter: [{ field: 'order', op: 'eq', value: { $order: true } }], create: false, edit: false },
+        ],
+      },
+      code: "export const actions = { ship: async (input, host) => { await host.collections.insert('shipments', { order: input.order, awb: input.awb }); return null; } };",
+    });
+    const parcelsOffer = await (await page.request.post(site('/api/extensions/offer'), { headers, data: parcels })).json();
+    await page.request.post(site(`/api/extensions/install?sha256=${parcelsOffer.offer.sha256}`), { headers, data: parcels });
+    const [placed] = (await (await page.request.get(site('/api/shop/orders'), { headers })).json()).orders;
+    for (const [order, awb] of [[placed.id, 'PX-OURS'], ['another', 'PX-THEIRS']]) await page.request.post(site('/api/extensions/parcels/run/ship'), { headers, data: { input: { order, awb } } });
+
     // The owner handles it in Orders.
     await page.evaluate(() => history.replaceState(null, "", location.href.replace(/[#&]at=[^&#]*/, ""))); // opened again at its first screen, not the one it was on
     await page.reload();
@@ -281,6 +306,8 @@ const PORT = 4431;
     await page.locator('[data-order-number]').waitFor();
     await page.locator('[data-order-discount]').waitFor();
     assert(true, 'the order shows its coupon');
+    const shipment = await page.locator('[data-placed="parcels/parcels.shipments"]').innerText();
+    assert(shipment.includes('Parcel shipments') && shipment.includes('PX-OURS') && !shipment.includes('PX-THEIRS') && !shipment.includes('Parcels\n'), "an extension's section on the order's page shows what is of that order, without the extension's name");
     await page.locator('[data-order-invoice-make]').click();
     await page.locator('[data-order-invoice="invoice"] .bad').waitFor();
     assert((await page.locator('[data-order-invoice="invoice"]').textContent()).includes('the app is down'), 'an invoice the app refused says why');
@@ -304,6 +331,12 @@ const PORT = 4431;
     await page.locator('p[data-order-state="cancelled"]').waitFor();
     assert(true, 'the order is sent with its tracking number, then cancelled');
     await page.locator('[data-orders-back]').click();
+    await page.locator('[data-order-open="1"]').waitFor();
+    await page.locator('[data-nav="settings"]').click();
+    await page.locator('[data-shop-add-method] ~ [data-placed="parcels/parcels.settings"], [data-placed="parcels/parcels.settings"]').first().waitFor();
+    assert((await page.locator('[data-placed="parcels/parcels.settings"] [data-field="account"]').count()) === 1, "an extension's delivery settings are with the shop's own, in Settings");
+    if (shots) await page.locator('[data-placed="parcels/parcels.settings"]').screenshot({ path: join(shots, 'shop-extension-settings.png') });
+    await page.locator('[data-nav="orders"]').click();
     await page.locator('[data-order-open="1"]').waitFor();
     const stock = await (await page.request.get(site('/products/mug/'))).text();
     assert(stock.includes('data-left'), 'cancelled, the mug is in stock again');

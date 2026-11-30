@@ -1,6 +1,6 @@
 {
   "name": "uhlaka",
-  "version": "0.1.0-alpha.11",
+  "version": "0.1.0-alpha.12",
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-or-later",
@@ -16,12 +16,14 @@
     "coverage": "bun tools/coverage.ts coverage --lines=97 --file=85"
   },
   "dependencies": {
+    "ssh2": "1.16.0",
     "svelte": "^5.57.3"
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "^1.10.0",
     "@jridgewell/trace-mapping": "^0.3.31",
     "@types/bun": "^1.4.4",
+    "@types/ssh2": "^1.15.6",
     "svelte-check": "^4.7.8",
     "typescript": "~6"
   }

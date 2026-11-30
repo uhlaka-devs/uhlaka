@@ -5,12 +5,23 @@
  * what it asks for and accepted that very file. Above them, the parts of
  * Uhlaka (ADR 0076 d6): the shop and visitor accounts, our own code shipped
  * with the program, turned on and off here as an extension is.
+ *
+ * Nothing is used from here (ADR 0089 d2): each extension says where it
+ * shows, each place a link to it, and its screens are drawn there.
  */
 import { api, type ExtensionInfo, type ExtensionOffer } from './api.ts';
 import ExtensionOfferBox from './ExtensionOffer.svelte';
 import { adminLanguage, say, t } from './messages.ts';
+import type { ViewPlace } from '../view/index.ts';
 
-let { extensions, shop, onchange, onopen, onparts, onsettings }: { extensions: ExtensionInfo[]; shop: boolean; onchange: (next: ExtensionInfo[]) => void; onopen: (name: string, screen: string) => void; onparts: () => void; onsettings: () => void } = $props();
+let { extensions, shop, onchange, onplace, onparts, onsettings }: { extensions: ExtensionInfo[]; shop: boolean; onchange: (next: ExtensionInfo[]) => void; /** Opens the place where one of its screens is drawn. */ onplace: (place: ViewPlace, name: string, screen: string) => void; onparts: () => void; onsettings: () => void } = $props();
+
+const word = (extension: ExtensionInfo, text: string): string => extension.messages[adminLanguage()]?.[text] || extension.messages[adminLanguage().split('-')[0] ?? '']?.[text] || text;
+/** What an extension adds where it is not a screen: in the editor, on an order, in Add a block. */
+const elsewhere = (extension: ExtensionInfo): string[] => [
+  ...extension.actions.filter((a) => a.on).map((a) => say(a.on === 'block' ? t.ext.inEditorBlock : a.on === 'page' ? t.ext.inEditorPage : t.ext.onOrder, { action: word(extension, a.label) })),
+  ...(extension.blocks ?? []).map((b) => say(t.ext.addBlock, { group: t.blockGroups[b.group] ?? b.group, block: word(extension, b.label) })),
+];
 
 /** Whether visitor accounts are on, read once the screen opens. */
 let accounts = $state<boolean | null>(null);
@@ -111,9 +122,23 @@ async function accept(): Promise<void> {
             <span>{extension.enabled ? t.ext.on : t.ext.off}</span>
           </label>
           {#if extension.enabled}
-            {#each extension.views ?? [] as screen (screen.id)}
-              <button type="button" onclick={() => onopen(extension.name, screen.id)} data-extension-view={screen.id}>{extension.messages[adminLanguage()]?.[screen.title] || screen.title}</button>
-            {/each}
+            {@const others = elsewhere(extension)}
+            <div class="where" data-extension-where>
+              <strong>{t.ext.where}</strong>
+              {#if !(extension.views ?? []).length && !others.length}
+                <p class="hint">{t.ext.whereNothing}</p>
+              {:else}
+                <ul>
+                  {#each extension.views ?? [] as screen (screen.id)}
+                    {#if screen.place}
+                      {@const place = screen.place}
+                      <li><button type="button" class="link" onclick={() => onplace(place, extension.name, screen.id)} data-extension-place={screen.id}>{say(t.ext.placed, { place: t.ext.places[place] ?? place, title: word(extension, screen.title) })} ↗</button></li>
+                    {/if}
+                  {/each}
+                  {#each others as line (line)}<li>{line}</li>{/each}
+                </ul>
+              {/if}
+            </div>
           {/if}
           {#if removing === extension.name}
             <button type="button" class="quiet bad" onclick={() => attempt(() => api.uninstallExtension(extension.name))} data-extension-remove-sure>{t.ext.removeSure}</button>
@@ -139,9 +164,14 @@ async function accept(): Promise<void> {
   h1 { margin: 0 0 var(--sp-2); font-size: var(--size-2xl); }
   h2 { margin: var(--sp-8) 0 var(--sp-2); font-size: var(--size-l); }
   .cards { list-style: none; margin: var(--sp-4) 0 0; padding: 0; display: grid; gap: var(--sp-2); max-width: 46rem; }
-  .cards li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-3) var(--sp-4); background: var(--surface-lowest); border: 1px solid var(--outline-variant); border-radius: var(--shape-sm); }
+  .cards > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-3) var(--sp-4); background: var(--surface-lowest); border: 1px solid var(--outline-variant); border-radius: var(--shape-sm); }
   .who { flex: 1 1 16rem; }
   .who p { margin: 0.2rem 0 0; color: var(--on-surface-variant); }
   .who small { margin-inline-start: var(--sp-2); color: var(--on-surface-variant); }
   .field { display: grid; gap: var(--sp-1); max-width: 46rem; }
+  .where { flex: 1 0 100%; order: 3; }
+  .where ul { list-style: none; margin: var(--sp-1) 0 0; padding: 0; display: grid; gap: 0.2rem; }
+  .where .hint { margin: var(--sp-1) 0 0; color: var(--on-surface-variant); }
+  .link { background: none; border: 0; padding: 0; color: var(--primary); cursor: pointer; font: inherit; text-align: start; }
+  .link:hover { text-decoration: underline; }
 </style>
