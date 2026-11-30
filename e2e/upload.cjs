@@ -235,6 +235,8 @@ function fakeS3() {
     if (shots) await page.screenshot({ path: join(shots, 'upload-github-key.png') });
     await page.locator('[data-deploy-next]').click();
     await page.locator('[data-deploy-sites]').click();
+    // The list comes from GitHub: read once it is there, not while the button still waits.
+    await page.locator('[data-deploy-site] option', { hasText: 'ana/atelier-nord' }).waitFor({ state: 'attached' });
     const repos = await page.locator('[data-deploy-site] option').allTextContents();
     assert(repos.includes('ana/atelier-nord') && !repos.includes('ion/read-only'), 'GitHub: only the repositories the key may write to');
     await page.locator('[data-deploy-site]').selectOption('ana/atelier-nord');
