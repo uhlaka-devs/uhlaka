@@ -1,7 +1,7 @@
 /**
  * A content type's own page (ADR 0015), in a real browser: design the page of
  * posts in the builder, publish it, type into a post inside it, export, and go
- * back to the default page.
+ * back to the default page. First, its ready-made templates (ADR 0090).
  *
  *   node e2e/templates.cjs [folder for screenshots]
  */
@@ -50,10 +50,37 @@ const assert = (condition, message) => {
     const saved = () => page.locator('.status[data-state="saved"]').waitFor();
     await page.goto(url);
 
-    // Design the page every post is shown in.
-    // A type's own page is opened from its template, in Design (ADR 0088).
+    // Ready-made templates (ADR 0090): one click sets a tab's choices, Undo puts them back.
     await page.locator('[data-nav="types"]').click();
     await page.locator('[data-template="posts"]').click();
+    const inUse = page.locator('[data-ready-in-use]');
+    await page.locator('[data-ready-made="list"]').waitFor();
+    assert((await inUse.getAttribute('data-ready-in-use')) === 'classic', 'the list tab starts with ready-made templates, Classic in use');
+    await page.locator('[data-ready="magazine"]').click();
+    await saved();
+    assert((await inUse.getAttribute('data-ready-in-use')) === 'magazine', 'a click on Magazine puts it in use');
+    assert(await page.locator('[data-list="magazine"]').isChecked(), 'and its look is chosen under "Or set it yourself"');
+    assert(await page.locator('[data-list-short]').isChecked(), 'with the short excerpt');
+    if (shots) await page.screenshot({ path: join(shots, 'ready-made-magazine.png') });
+    await page.locator('[data-list-more]').check();
+    await saved();
+    assert((await inUse.getAttribute('data-ready-in-use')) === '' && (await inUse.innerText()).includes('started from Magazine'), 'a choice changed afterwards: "Yours, started from Magazine"');
+    await page.locator('[data-ready="titles"]').click();
+    await page.locator('[data-ready-undo] button').click();
+    await saved();
+    assert(await page.locator('[data-list="magazine"]').isChecked() && (await page.locator('[data-list-more]').isChecked()), 'Undo puts back the choices a ready-made template replaced');
+    await page.locator('[data-ready="classic"]').click();
+    await saved();
+    await page.locator('[data-template-tab="entry"]').click();
+    await page.locator('[data-ready="cover"]').click();
+    await saved();
+    assert((await page.locator('[data-entry-cover]').inputValue()) === 'behind' && (await page.locator('[data-type-extra="share"]').isChecked()), 'the entry tab has its own: Big cover puts the picture behind the title, with sharing');
+    if (shots) await page.screenshot({ path: join(shots, 'ready-made-entry.png') });
+    await page.locator('[data-ready="reading"]').click();
+    await saved();
+
+    // Design the page every post is shown in.
+    // A type's own page is opened from its template, in Design (ADR 0088), where the steps above already are.
     await page.locator('[data-template-tab="entry"]').click();
     await page.locator('[data-design="posts"]').click();
     await canvas.locator('.b-entry h1').first().waitFor();

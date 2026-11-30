@@ -375,6 +375,14 @@ summary.faq-question{cursor:pointer}
 .blog[data-look=cards] .post-card{display:flex;flex-direction:column;overflow:hidden;padding:var(--t-space-md);background-color:var(--t-color-surface);border:1px solid var(--t-color-border);border-radius:var(--t-radius-md)}
 .blog[data-look=cards] .post-picture img{display:block;border-radius:0;width:calc(100% + 2*var(--t-space-md));max-width:none;margin:calc(-1*var(--t-space-md)) calc(-1*var(--t-space-md)) var(--t-space-sm)}
 .blog[data-look=cards] .post-more{margin-top:auto}
+.blog[data-look=magazine]{--b-width:var(--t-width-content)}
+@media (min-width:48.01rem){.blog[data-look=magazine] .posts{grid-template-columns:repeat(3,minmax(0,1fr))}.blog[data-look=magazine] .post-card:first-child{grid-column:1/-1}.blog[data-look=magazine] .post-card:first-child.has-picture{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);column-gap:var(--t-space-lg);align-content:center}.blog[data-look=magazine] .post-card:first-child.has-picture>*{grid-column:2}.blog[data-look=magazine] .post-card:first-child.has-picture>.post-picture{grid-column:1;grid-row:1/span 5;align-self:center}.blog[data-look=magazine] .post-card:first-child .post-picture img{margin:0;aspect-ratio:16/10}.blog[data-look=magazine] .post-card:first-child h2{font-size:var(--t-size-2xl)}.blog[data-look=magazine] .post-card:not(:first-child) .post-picture img{aspect-ratio:3/2}}
+.blog[data-look=titles] .posts{gap:0}
+.blog[data-look=titles] .post-card{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:var(--t-space-md);padding-block:var(--t-space-sm);border-bottom:1px solid var(--t-color-border)}
+.blog[data-look=titles] .post-card h2{flex:1 1 16rem;margin:0;font-size:var(--t-size-lg)}
+.blog[data-look=titles] .post-meta{flex:0 0 auto;min-width:8rem}
+.blog[data-look=titles] .post-picture{flex:0 0 4rem}.blog[data-look=titles] .post-picture img{margin:0;aspect-ratio:1}
+.blog[data-look=titles] .post-card>:is(.post-excerpt,.post-more,.post-price){flex-basis:100%}
 .blog[data-hide~=picture] .post-card>.post-picture,.blog[data-hide~=meta] .post-card>.post-meta,.blog[data-hide~=excerpt] .post-card>.post-excerpt{display:none}
 .blog[data-excerpt=short] .post-excerpt{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
 .blog[data-more] .post-more{display:block}

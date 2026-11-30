@@ -9,7 +9,7 @@
  *
  *   bun tools/content-schema.ts      writes docs/content-schema.json
  */
-import { BLOCKS, type BlockDef, COUPON_CODE_MAX, COUPON_KINDS, ENTRY_PARTS, MAX_COMBINATIONS, MAX_PRODUCT_OPTIONS, MAX_SHIPPING, MAX_VALUES, ORDER_STATES, type Field, FORM_FIELD_KINDS, MARKS, TABLE_MAX_COLUMNS, TABLE_MAX_ROWS, TYPE_FIELD_KINDS } from '../src/core/index.ts';
+import { BLOCKS, type BlockDef, COUPON_CODE_MAX, COUPON_KINDS, ENTRY_PARTS, MAX_COMBINATIONS, MAX_PRODUCT_OPTIONS, MAX_SHIPPING, MAX_VALUES, ORDER_STATES, type Field, FORM_FIELD_KINDS, LIST_LOOKS, MARKS, TABLE_MAX_COLUMNS, TABLE_MAX_ROWS, TYPE_FIELD_KINDS } from '../src/core/index.ts';
 import { CONTENT_FORMAT } from '../src/site/transfer.ts';
 
 type Schema = Record<string, unknown>;
@@ -290,8 +290,8 @@ export function contentSchema(): Schema {
           layout: { type: 'string', pattern: SLUG, description: 'The layout its pages are drawn in (ADR 0035); left out: the standard one.' },
           list: {
             type: 'object',
-            description: 'Its template, the list (ADR 0088); left out: one under another, every part of a card shown.',
-            properties: { look: { enum: ['stack', 'side', 'grid', 'cards'] }, hide: { type: 'array', items: { enum: ['picture', 'meta', 'excerpt'] } }, excerpt: { enum: ['long', 'short'] }, more: { type: 'boolean' } },
+            description: 'Its template, the list (ADR 0088; looks magazine and titles, ADR 0090); left out: one under another, every part of a card shown.',
+            properties: { look: { enum: [...LIST_LOOKS] }, hide: { type: 'array', items: { enum: ['picture', 'meta', 'excerpt'] } }, excerpt: { enum: ['long', 'short'] }, more: { type: 'boolean' } },
           },
           entry: {
             type: 'object',

@@ -5,7 +5,7 @@
  * about it is code. It says what an entry holds; how it looks is its
  * template, in Design (ADR 0088).
  */
-import { type ContentType, contentTypes, ENTRY_SCHEMAS, type EntrySchema, type FieldMeaning, meaningsFor, languageName, prefixOf, type TypeTranslation, type Site, slugify, TYPE_FIELD_KINDS, type TypeField, type TypeFieldKind } from '../core/index.ts';
+import { type ContentType, contentTypes, ENTRY_SCHEMAS, type EntrySchema, type FieldMeaning, meaningsFor, languageName, READY_ENTRIES, READY_LISTS, prefixOf, type TypeTranslation, type Site, slugify, TYPE_FIELD_KINDS, type TypeField, type TypeFieldKind } from '../core/index.ts';
 import Audience from './Audience.svelte';
 import { say, t } from './messages.ts';
 
@@ -38,7 +38,19 @@ let draft = $state<ContentType | null>(null);
 let editing = $state('');
 let problem = $state('');
 
-const blank = (): ContentType => ({ id: '', name: '', singular: '', path: '', dated: false, categories: false, feed: false, fields: [] });
+/** A new type starts with the first ready-made template of each tab, Classic and Text to read (ADR 0090 d3). */
+const blank = (): ContentType => ({
+  id: '',
+  name: '',
+  singular: '',
+  path: '',
+  dated: false,
+  categories: false,
+  feed: false,
+  fields: [],
+  ...(Object.keys(READY_LISTS[0]!.list).length ? { list: { ...READY_LISTS[0]!.list } } : {}),
+  entry: { ...READY_ENTRIES[0]!.entry },
+});
 const start = (type?: ContentType): void => {
   problem = '';
   editing = type?.id ?? '';
