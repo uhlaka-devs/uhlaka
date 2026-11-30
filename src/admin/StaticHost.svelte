@@ -327,7 +327,7 @@ const underName = $derived.by(() => {
     {#if storageShown && storage}
       <fieldset class="storage" data-deploy-storage>
         <legend>{t.deploy.storage.title}</legend>
-        <p class="hint">{say(t.deploy.storage.intro, { host: hostTitle })}</p>
+        <p class="hint">{say(t.deploy.storage.intro, { host: shown?.status.host?.name || hostTitle })}</p>
         <label class="check"><input type="checkbox" checked={storage.on} onchange={(e) => setStorage({ on: e.currentTarget.checked })} data-deploy-storage-on /> {t.deploy.storage.on}</label>
         <label class="field"><span>{t.deploy.storage.publicUrl}</span>
           <input type="text" inputmode="url" class="mono" value={storage.publicUrl} placeholder="https://media.example.com" oninput={(e) => setStorage({ publicUrl: e.currentTarget.value.trim() })} data-storage="publicUrl" />
