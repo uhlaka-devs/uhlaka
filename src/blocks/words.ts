@@ -157,6 +157,7 @@ export const en = {
   orderStates: 'Waiting for payment|Paid|Being prepared|Sent|Completed|Cancelled|Refunded',
   myOrders: 'Your orders',
   myOrdersNone: 'You have placed no order yet.',
+  accountSectionEmpty: 'Nothing here yet.',
   exampleProduct: 'An example product',
   exampleProductOther: 'Another product',
   exampleBuyer: 'Ana Popescu',

@@ -418,6 +418,8 @@ export async function startEditor(
                 collections: manifest.collections,
                 // The types it brings that the site lacks: named by the owner before it is turned on (ADR 0089 d1).
                 unnamed: missingTypes(manifest, siteTypes),
+                // The section of My account it shows a signed-in visitor (ADR 0089 d6).
+                account: manifest.answers.find((a) => a.question === 'account.section')?.title ?? '',
               }
             : reports.length
               ? { views: manifest.views.filter((v) => v.type === 'report'), collections: [] }

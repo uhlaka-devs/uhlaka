@@ -9,7 +9,7 @@
  * within what the extension declared.
  */
 import { join } from 'node:path';
-import { type ShippingMethod, ANSWER_SECONDS, extensionWord, cleanBlockPost, cleanFind, cleanRow, findRows, LATER_TRIES, uniqueFields, contentTypes, egressAllows, entryIn, entryPath, type ExtensionAction, type ExtensionEventName, pagePath, type Question, QUESTIONS, typeIn, type ExtensionManifest, extensionAsks, EXTENSION_MAX_BYTES, mediaKindOf, mediaNameOf, parseExtension, variantOf, typesToMake, type TypeNames } from '../core/index.ts';
+import { type AccountSection, ACCOUNT_SECONDS, cleanAccountRows, type ShippingMethod, ANSWER_SECONDS, extensionWord, cleanBlockPost, cleanFind, cleanRow, findRows, LATER_TRIES, uniqueFields, contentTypes, egressAllows, entryIn, entryPath, type ExtensionAction, type ExtensionEventName, pagePath, type Question, QUESTIONS, typeIn, type ExtensionManifest, extensionAsks, EXTENSION_MAX_BYTES, mediaKindOf, mediaNameOf, parseExtension, variantOf, typesToMake, type TypeNames } from '../core/index.ts';
 import { type FromRunner, lines, type ToRunner } from './extension-runner.ts';
 import type { Invoicer, PaymentChoice, ShopProviders } from '../parts/shop/pages.ts';
 import type { InstalledExtension, SiteEvent, Store } from './store.ts';
@@ -710,6 +710,31 @@ export function extensionHost(store: Store, options: { spawn?: Spawn; fetch?: (u
     return (await Promise.all(asked)).filter((a): a is string => a !== null);
   }
 
+  /**
+   * The sections of My account the extensions show a signed-in visitor
+   * (ADR 0089 d6), in the order they were installed: each asked by the
+   * visitor's id and language, waited for at most ACCOUNT_SECONDS. One that
+   * fails or is late is said and left out; the page is drawn without it.
+   */
+  async function accountSections(visitor: string, language: string): Promise<AccountSection[]> {
+    const asked: Promise<AccountSection | null>[] = [];
+    for (const extension of await store.extensions()) {
+      if (!extension.enabled) continue;
+      const answering = extension.manifest.answers.find((a) => a.question === 'account.section');
+      if (!answering) continue;
+      const { manifest } = extension;
+      asked.push(
+        within(run(manifest.name, answering.action, { question: 'account.section', visitor, language }), ACCOUNT_SECONDS)
+          .then((answer) => ({ id: `${manifest.name}/section`, title: extensionWord(manifest, language, answering.title ?? manifest.displayName), ...cleanAccountRows(answer) }))
+          .catch((error: unknown) => {
+            log(`${manifest.displayName} did not answer account.section: ${error instanceof Error ? error.message : String(error)}`);
+            return null;
+          }),
+      );
+    }
+    return (await Promise.all(asked)).filter((a): a is AccountSection => a !== null);
+  }
+
   /** Runs an action, and gives up waiting after `seconds`. */
   const within = <T>(work: Promise<T>, seconds: number): Promise<T> => {
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -840,6 +865,7 @@ export function extensionHost(store: Store, options: { spawn?: Spawn; fetch?: (u
     deliver,
     listens,
     ask,
+    accountSections,
     checkout,
     invoicing,
     /** What visitor accounts lend extensions (ADR 0064 d7), from the runtime that serves them. */

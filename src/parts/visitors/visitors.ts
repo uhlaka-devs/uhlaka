@@ -9,7 +9,7 @@
  * site's clock sends, so no request waits for a mail server.
  */
 import { createHash } from 'node:crypto';
-import { type Audience, languageName, mayView, NAME, type Site } from '../../core/index.ts';
+import { type AccountRow, type AccountSection, type Audience, languageName, mayView, NAME, type Site } from '../../core/index.ts';
 import { openMailQueue } from '../../site/mail-queue.ts';
 import { normalizeTemplates, renderTemplate, siteMailer, type TemplateName } from '../../site/site-mail.ts';
 import { cleanEmail, PASSWORD_MIN, type Database, type Store, type User } from '../../site/store.ts';
@@ -295,18 +295,18 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         status,
       );
     };
-    // The visitor's orders (ADR 0065 d4), while the shop is on.
-    const orders = me && deps.orders ? await deps.orders(me.id, language) : '';
     /** My account, in the page the owner designed around it (ADR 0089 d5). */
-    const accountPage = async (visitor: Visitor, notice?: Notice, status = 200): Promise<Response> =>
-      page(
+    const accountPage = async (visitor: Visitor, notice?: Notice, status = 200): Promise<Response> => {
+      // The sections after the account itself (ADR 0089 d6): the shop's orders, then each extension's.
+      const sections = deps.sections ? (await deps.sections(visitor.id, language)).map(sectionPart).join('') : '';
+      return page(
         framed(
           (await deps.frame(language, 'account')) ?? frame,
           said.account,
           `<p class="lead">${escape(said.accountHello.replace('{name}', visitor.name || visitor.email))}</p>` +
             form('/profile', name(visitor.name) + email(visitor.email), said.accountSave) +
             levelsPart(visitor) +
-            orders +
+            sections +
             `<h2>${escape(said.accountChangePassword)}</h2>` +
             form('/password', password(said.accountCurrentPassword, 'current-password') + password(said.accountNewPassword, 'new-password'), said.accountChangePassword) +
             `<h2>${escape(said.accountDownload)}</h2><p><a class="button" href="/_/account/data" download>${escape(said.accountDownload)}</a></p>` +
@@ -317,6 +317,20 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         ),
         status,
       );
+    };
+    /**
+     * A section of My account (ADR 0089 d6), drawn by the site from its rows in
+     * one closed shape: a title, a link, a state in words, a bar of how far.
+     */
+    const sectionPart = (section: AccountSection): string => {
+      const row = (r: AccountRow): string =>
+        `<li>${r.href ? `<a href="${escape(r.href)}">${escape(r.title)}</a>` : `<span>${escape(r.title)}</span>`}` +
+        (r.state ? ` · <span class="account-state">${escape(r.state)}</span>` : '') +
+        (r.progress !== null ? ` <progress class="account-progress" max="100" value="${r.progress}">${r.progress}%</progress>` : '') +
+        `</li>`;
+      const list = section.rows.length ? `<ul class="account-rows">${section.rows.map(row).join('')}</ul>` : `<p>${escape(section.empty || said.accountSectionEmpty)}</p>`;
+      return `<div class="account-section" data-account-section="${escape(section.id)}"${section.id === 'shop/orders' ? ' data-my-orders' : ''}><h2>${escape(section.title)}</h2>${list}</div>`;
+    };
     /** The levels held, by the names the owner gave them; nothing while the site has none. */
     const levelsPart = (visitor: Visitor): string => {
       if (!settings.levels.length) return '';
