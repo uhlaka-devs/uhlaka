@@ -69,6 +69,7 @@ import Visitors from './Visitors.svelte';
 import EmailSettings from './EmailSettings.svelte';
 import SchemeChoice from './SchemeChoice.svelte';
 import Redirects from './Redirects.svelte';
+import NeedsServer from './NeedsServer.svelte';
 </script>
 
 <label class="field">
@@ -103,6 +104,7 @@ import Redirects from './Redirects.svelte';
     <span>{t.site.visitorLanguage}</span>
   </label>
   <small>{t.site.visitorLanguageHint}</small>
+  {#if site.visitorLanguage !== false}<NeedsServer what="language" />{/if}
 {/if}
 <label class="field">
   <span>{t.site.adminLanguage}</span>
