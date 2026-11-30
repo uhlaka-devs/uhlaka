@@ -9,8 +9,9 @@
  * site's clock sends, so no request waits for a mail server.
  */
 import { createHash } from 'node:crypto';
-import { type AccountRow, type AccountSection, type Audience, languageName, mayView, NAME, type Site } from '../../core/index.ts';
+import { type AccountSection, type Audience, languageName, mayView, NAME, type Site } from '../../core/index.ts';
 import { openMailQueue } from '../../site/mail-queue.ts';
+import { sectionHtml } from '../../site/visitor-parts.ts';
 import { normalizeTemplates, renderTemplate, siteMailer, type TemplateName } from '../../site/site-mail.ts';
 import { cleanEmail, PASSWORD_MIN, type Database, type Store, type User } from '../../site/store.ts';
 import { type Notice, escape, framed, parts } from './pages.ts';
@@ -318,19 +319,8 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         status,
       );
     };
-    /**
-     * A section of My account (ADR 0089 d6), drawn by the site from its rows in
-     * one closed shape: a title, a link, a state in words, a bar of how far.
-     */
-    const sectionPart = (section: AccountSection): string => {
-      const row = (r: AccountRow): string =>
-        `<li>${r.href ? `<a href="${escape(r.href)}">${escape(r.title)}</a>` : `<span>${escape(r.title)}</span>`}` +
-        (r.state ? ` · <span class="account-state">${escape(r.state)}</span>` : '') +
-        (r.progress !== null ? ` <progress class="account-progress" max="100" value="${r.progress}">${r.progress}%</progress>` : '') +
-        `</li>`;
-      const list = section.rows.length ? `<ul class="account-rows">${section.rows.map(row).join('')}</ul>` : `<p>${escape(section.empty || said.accountSectionEmpty)}</p>`;
-      return `<div class="account-section" data-account-section="${escape(section.id)}"${section.id === 'shop/orders' ? ' data-my-orders' : ''}><h2>${escape(section.title)}</h2>${list}</div>`;
-    };
+    /** A section of My account (ADR 0089 d6), drawn by the site from its rows. */
+    const sectionPart = (section: AccountSection): string => sectionHtml(section, said.accountSectionEmpty, section.id === 'shop/orders' ? ' data-my-orders' : '');
     /** The levels held, by the names the owner gave them; nothing while the site has none. */
     const levelsPart = (visitor: Visitor): string => {
       if (!settings.levels.length) return '';
@@ -599,6 +589,8 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
   async function guard(request: Request, url: URL, audience: Audience, asked: string): Promise<Response | null> {
     const me = await sessionVisitor(cookieOf(request));
     if (me && mayView(audience, me.levels)) return null;
+    // Those an extension lets in (ADR 0089 d7): asked of it, for this visitor and this entry.
+    if (me && audience.who === 'extension' && (await deps.access?.(audience.extension, me.id, audience.entry ?? '').catch(() => false))) return null;
     const site = await siteOf();
     const settings = normalizeVisitorSettings(await store.visitorSettings());
     const language = languageOf(site, asked, null);
@@ -607,7 +599,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
     const frame = await deps.frame(language);
     if (frame === null) return plain('nothing is published yet', 404);
     let inside: string;
-    if (me) inside = `<p class="lead" data-members-level>${escape(said.membersLevel)}</p><p>${linkTo('', said.myAccount)}</p>`;
+    if (me) inside = `<p class="lead" data-members-level>${escape(audience.who === 'extension' ? said.membersAccess : said.membersLevel)}</p><p>${linkTo('', said.myAccount)}</p>`;
     else {
       const back = backOf(url.pathname) || '/';
       const signupLink = settings.signup === 'open' ? `<p>${escape(said.accountNoAccount)} ${linkTo('/signup', said.accountSignUp)}</p>` : '';

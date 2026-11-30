@@ -381,6 +381,13 @@ export interface GoogleFamily {
   subsets: string[];
 }
 
+/** A choice an extension adds to "Who sees it": those it lets in (ADR 0089 d7). */
+export interface AccessChoice {
+  extension: string;
+  title: string;
+  types: string[];
+}
+
 export const api = {
   hasToken: token !== '',
   offerExtension: (file: Blob) => send<{ offer: ExtensionOffer }>('/api/extensions/offer', file),
@@ -476,7 +483,8 @@ export const api = {
   retryMail: (id: string) => call<VisitorsShown>('POST', `/api/visitors/retry?id=${encodeURIComponent(id)}`, {}),
   setVisitorLevels: (id: string, levels: string[]) => call<VisitorsShown>('PUT', `/api/visitors/levels?id=${encodeURIComponent(id)}`, { levels }),
   /** Who sees a page, an entry or a type (ADR 0064 d4): refused while visitor accounts are off. */
-  audiences: () => call<{ on?: false; audiences?: Audiences; levels?: Level[] }>('GET', '/api/audiences'),
+  /** `access`: the choices extensions add to "Who sees it" (ADR 0089 d7), each for the types it names. */
+  audiences: (language = 'en') => call<{ on?: false; audiences?: Audiences; levels?: Level[]; access?: AccessChoice[] }>('GET', `/api/audiences?l=${encodeURIComponent(language)}`),
   setAudience: (kind: 'page' | 'entry' | 'type', key: string, audience: Audience | null) => call<{ audiences: Audiences; levels: Level[] }>('PUT', '/api/audiences', { kind, key, audience }),
   forgetMail: (id: string) => call<VisitorsShown>('DELETE', `/api/visitors/failed?id=${encodeURIComponent(id)}`),
   mail: () => call<MailShown>('GET', '/api/mail'),

@@ -6,8 +6,8 @@
  * (d8): the call is refused, and this stays empty.
  */
 import type { Audience, Audiences, Level } from '../core/index.ts';
-import { api } from './api.ts';
-import { t } from './messages.ts';
+import { type AccessChoice, api } from './api.ts';
+import { adminLanguage, t } from './messages.ts';
 import NeedsServer from './NeedsServer.svelte';
 import { needs, staticSite } from './staticSite.ts';
 
@@ -16,6 +16,9 @@ const where = staticSite();
 
 let levels = $state<Level[] | null>(null);
 let audience = $state<Audience | null>(null);
+/** The choices extensions add for this type (ADR 0089 d7): "Those enrolled in this course". */
+let access = $state<AccessChoice[]>([]);
+const typeId = $derived(kind === 'type' ? key : kind === 'entry' ? (key.split('/')[0] ?? '') : '');
 let problem = $state('');
 let done = $state(false);
 
@@ -23,11 +26,12 @@ const part = { page: 'pages', entry: 'entries', type: 'types' } as const;
 const mine = (all: Audiences): Audience | null => all[part[kind]][key] ?? null;
 
 $effect(() => {
-  api.audiences().then(
+  api.audiences(adminLanguage()).then(
     (shown) => {
       // Visitor accounts are off: no "Who sees it".
       if (!shown.audiences || !shown.levels) return;
       levels = shown.levels;
+      access = (shown.access ?? []).filter((choice) => typeId && choice.types.includes(typeId));
       audience = mine(shown.audiences);
     },
     // Visitor accounts are off: no "Who sees it".
@@ -76,6 +80,12 @@ function toggle(id: string, on: boolean): void {
     {:else}
       <p class="hint">{t.audience.noLevels}</p>
     {/if}
+    {#each access as choice (choice.extension)}
+      <label class="check">
+        <input type="radio" name={`audience-${kind}-${key}`} checked={audience?.who === 'extension' && audience.extension === choice.extension} onchange={() => choose({ who: 'extension', extension: choice.extension })} data-audience-who={`extension:${choice.extension}`} />
+        <span>{choice.title}</span>
+      </label>
+    {/each}
     {#if kind === 'type'}<p class="hint">{t.audience.typeHint}</p>{/if}
     {#if audience !== null}<p class="hint" data-audience-closed>{t.audience.closed}</p>{/if}
     {#if done}<p class="good" role="status">{t.audience.done}</p>{/if}

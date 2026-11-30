@@ -10,8 +10,17 @@ export interface Level {
   name: string;
 }
 
-/** Only for those signed in, or for members of one of the levels. Everyone sees what has none. */
-export type Audience = { who: 'signed' } | { who: 'members'; levels: string[] };
+/**
+ * Only for those signed in, for members of one of the levels, or for those
+ * an extension lets in (ADR 0089 d7: "those enrolled in this course"), asked
+ * of it for each visitor and entry. Everyone sees what has none.
+ */
+export type Audience = { who: 'signed' } | { who: 'members'; levels: string[] } | { who: 'extension'; extension: string; entry?: string };
+
+/** An extension's name, as an audience names it. */
+const EXTENSION_NAME = /^[a-z][a-z0-9-]{1,39}$/;
+/** An entry, as the runtime asks an extension about it: `<type>/<entry>`. */
+const ENTRY_KEY = /^[a-z0-9-]{1,60}\/[a-z0-9-]{1,200}$/;
 
 /** What has an audience: pages by the address of their main language, entries by `type/entry`, types by their id. */
 export interface Audiences {
@@ -43,6 +52,7 @@ export function normalizeLevels(input: unknown): Level[] {
 export function normalizeAudience(input: unknown): Audience | null {
   if (!isObject(input)) return null;
   if (input.who === 'signed') return { who: 'signed' };
+  if (input.who === 'extension') return typeof input.extension === 'string' && EXTENSION_NAME.test(input.extension) ? { who: 'extension', extension: input.extension } : null;
   if (input.who !== 'members') return null;
   const levels = [...new Set((Array.isArray(input.levels) ? input.levels : []).map((l) => slugify(l).slice(0, 40)).filter(Boolean))].slice(0, LEVELS_MAX);
   return levels.length ? { who: 'members', levels } : null;
@@ -62,14 +72,38 @@ export function normalizeAudiences(input: unknown): Audiences {
   return { pages: part(raw.pages), entries: part(raw.entries), types: part(raw.types) };
 }
 
-/** Whether a visitor holding these levels (null: not signed in) may see what has this audience. */
+/**
+ * Whether a visitor holding these levels (null: not signed in) may see what
+ * has this audience. What an extension decides is not known here: such a
+ * page is closed until the extension is asked.
+ */
 export const mayView = (audience: Audience | null, levels: string[] | null): boolean =>
-  audience === null || (levels !== null && (audience.who === 'signed' || audience.levels.some((l) => levels.includes(l))));
+  audience === null || (levels !== null && (audience.who === 'signed' || (audience.who === 'members' && audience.levels.some((l) => levels.includes(l)))));
 
-/** How a built page carries its audience for the runtime: `signed`, or `members:` and the levels. */
-export const audienceWord = (audience: Audience): string => (audience.who === 'signed' ? 'signed' : `members:${audience.levels.join(' ')}`);
+/** How a built page carries its audience for the runtime: `signed`, `members:` and the levels, or `extension:` with its name and the entry it is asked about. */
+export const audienceWord = (audience: Audience): string =>
+  audience.who === 'signed' ? 'signed' : audience.who === 'members' ? `members:${audience.levels.join(' ')}` : `extension:${audience.extension}${audience.entry ? ` ${audience.entry}` : ''}`;
 
 export function audienceFromWord(word: string): Audience | null {
   if (word === 'signed') return { who: 'signed' };
+  if (word.startsWith('extension:')) {
+    const [name = '', entry = ''] = word.slice(10).split(' ');
+    const found = normalizeAudience({ who: 'extension', extension: name });
+    return found?.who === 'extension' && ENTRY_KEY.test(entry) ? { ...found, entry } : found;
+  }
   return word.startsWith('members:') ? normalizeAudience({ who: 'members', levels: word.slice(8).split(' ') }) : null;
+}
+
+/**
+ * Where a page shows the visitor signed in a part an extension fills (ADR
+ * 0089 d5): a mark the runtime replaces, never seen by anyone else. `what`
+ * is `part:<id>` (a part of the entry) or `block:<name>` (a block); `entry`
+ * is `<type>/<entry>`, or empty on a page that is not an entry's.
+ */
+export const visitorMark = (extension: string, what: string, entry = ''): string => `<!--uhlaka:visitor ${extension}/${what} ${entry || '-'}-->`;
+export const VISITOR_MARKS = /<!--uhlaka:visitor [a-z][a-z0-9-]{1,39}\/(?:part|block):[a-z][a-z0-9_-]{0,39} (?:-|[a-z0-9-]{1,60}\/[a-z0-9-]{1,200})-->/g;
+
+export function visitorMarkOf(mark: string): { extension: string; what: string; entry: string } | null {
+  const found = /^<!--uhlaka:visitor ([a-z][a-z0-9-]{1,39})\/((?:part|block):[a-z][a-z0-9_-]{0,39}) (-|[a-z0-9-]{1,60}\/[a-z0-9-]{1,200})-->$/.exec(mark);
+  return found ? { extension: found[1] as string, what: found[2] as string, entry: found[3] === '-' ? '' : (found[3] as string) } : null;
 }

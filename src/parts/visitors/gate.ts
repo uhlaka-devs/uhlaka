@@ -59,6 +59,12 @@ export interface VisitorDeps {
    * shop's orders while it is on, then one for each extension that shows one.
    */
   sections?: (visitorId: string, language: string) => Promise<AccountSection[]>;
+  /**
+   * Whether an extension lets a visitor see an entry (ADR 0089 d7, "those
+   * enrolled in this course"): asked when a page's audience is an
+   * extension's; no answer is no.
+   */
+  access?: (extension: string, visitorId: string, entry: string) => Promise<boolean>;
 }
 
 /** A message an extension sends a visitor (ADR 0064 d7): its words in the visitor's language, or the site's welcome. */

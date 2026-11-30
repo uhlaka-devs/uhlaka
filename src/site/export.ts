@@ -290,7 +290,8 @@ export async function buildSite(
         // An entry in another language is opened in the editor at `ro/<address>` (ADR 0054).
         targets?.set(entryPath(type, post.slug), { kind: original.id, slug: language === site.language ? post.slug : `${prefixOf(language)}/${post.slug}`, main: from.slug, singular: original.singular });
         const audience = audienceOf(original.id, from);
-        if (audience) members.set(entryPath(type, post.slug), audience);
+        // An extension is asked about the entry, by its type and its address in the main language (ADR 0089 d7).
+        if (audience) members.set(entryPath(type, post.slug), audience.who === 'extension' ? { ...audience, entry: `${original.id}/${from.slug}` } : audience);
       }
       // What only members see is in no list of data and in no feed; a list still names it, and its page asks who opens it.
       const open = list.filter((post) => !audienceOf(original.id, byMain.get(post.of ?? post.slug) as Post));

@@ -151,15 +151,22 @@ export const INVOICE_QUESTIONS = ['invoice.make', 'invoice.storno'] as const;
 export type InvoiceQuestion = (typeof INVOICE_QUESTIONS)[number];
 
 /**
- * The question My account asks (ADR 0089 d6), in the fifth format: the
- * section of a signed-in visitor's account an extension shows ("My courses",
- * "Bookings"), asked by the visitor's id. The action reads a visitor, so it
- * declares that it uses `members`; the answer is rows the site draws.
+ * The questions asked about a signed-in visitor, in the fifth format, each
+ * by the visitor's id: the section of My account an extension shows ("My
+ * courses", "Bookings", ADR 0089 d6), answered by rows the site draws; and
+ * whether the visitor may see an entry whose "Who sees it" is the
+ * extension's (`access.check`, "Those enrolled in this course", d7),
+ * answered `{ allowed: true }`. The action reads a visitor, so it declares
+ * that it uses `members`, and the answer names its choice in `title`.
  */
-export const ACCOUNT_QUESTIONS = ['account.section'] as const;
+export const ACCOUNT_QUESTIONS = ['account.section', 'access.check'] as const;
 export type AccountQuestion = (typeof ACCOUNT_QUESTIONS)[number];
+const isAccountQuestion = (question: string): question is AccountQuestion => (ACCOUNT_QUESTIONS as readonly string[]).includes(question);
 /** How long My account waits for a section before it is drawn without it. */
 export const ACCOUNT_SECONDS = 2;
+/** How long a page waits for an extension to say whether a visitor may see it, and how long its answer is kept (ADR 0089 d7). */
+export const ACCESS_SECONDS = 1;
+export const ACCESS_KEPT_SECONDS = 60;
 
 /**
  * One row of a section of My account (ADR 0089 d6): a title, and what the
@@ -243,7 +250,7 @@ export interface ExtensionAnswer {
   action: string;
   /** For `checkout.payment`, the ways to pay it offers. */
   methods: PaymentMethod[];
-  /** For `account.section`, the section's title, a word of its messages (ADR 0089 d6). */
+  /** For `account.section`, the section's title; for `access.check`, the choice of "Who sees it"; a word of its messages (ADR 0089 d6, d7). */
   title?: string;
 }
 
@@ -284,8 +291,14 @@ export interface PublicBlock {
   submit: string;
   /** What the page says once it was sent; the site's own words when empty. */
   sent: string;
-  /** The route it is posted to, one that takes POST. */
+  /** The route it is posted to, one that takes POST; empty for a block for the visitor. */
   route: string;
+  /**
+   * A block for the visitor signed in (ADR 0089 d5, the fifth format): no
+   * form, but what this action gives by the visitor's id, drawn by the site
+   * as a section of My account and only in the answer to that visitor.
+   */
+  visitor?: string;
 }
 
 /**
@@ -496,6 +509,16 @@ function traitParts(raw: Record<string, unknown>, where: string, problems: strin
     if (!isObject(p)) continue;
     const id = text(p.id, 40);
     const shows = TRAIT_PART_SHOWS.find((x) => x === p.shows);
+    if (shows === 'visitor') {
+      // Given by an action, by the visitor's id: one that reads a visitor, and that the editor does not offer.
+      const action = actions.find((a) => a.name === text(p.action, 40));
+      if (!KEY.test(id) || parts.some((x) => x.id === id) || !action || action.on || !action.uses.includes('members')) {
+        problems.push(`${where}.parts: a part for the visitor has an id and one of its actions, which uses "members" ("${id}")`);
+        continue;
+      }
+      parts.push({ id, label: text(p.label, 60) || id, shows, field: '', place: TRAIT_PART_PLACES.find((x) => x === p.place) ?? 'after', action: action.name });
+      continue;
+    }
     const field = fields.find((f) => f.key === text(p.field, 40) && f.kind === 'entries');
     if (!KEY.test(id) || !shows || !field || parts.some((x) => x.id === id)) {
       problems.push(`${where}.parts: a part has an id, what it shows (${TRAIT_PART_SHOWS.join(', ')}) and one of its link fields ("${id}")`);
@@ -591,7 +614,9 @@ export function withTraits(manifest: Pick<ExtensionManifest, 'name' | 'types'>, 
     const before = new Map((type.parts ?? []).map((p) => [p.id, p]));
     const parts = [
       ...(type.parts ?? []).filter((p) => p.trait !== mark),
-      ...brought.parts.filter((p) => fields.some((f) => f.key === p.field && f.kind === 'entries')).map((p) => ({ ...p, label: word(p.label), trait: mark, place: before.get(p.id)?.place ?? p.place })),
+      ...brought.parts
+        .filter((p) => p.shows === 'visitor' || fields.some((f) => f.key === p.field && f.kind === 'entries'))
+        .map(({ action: _action, ...p }) => ({ ...p, label: word(p.label), trait: mark, place: before.get(p.id)?.place ?? p.place })),
     ];
     const { parts: _was, ...rest } = type;
     return { ...rest, fields, ...(parts.length ? { parts } : {}) };
@@ -796,7 +821,7 @@ function blockField(raw: unknown, problems: string[], where: string): PublicBloc
 }
 
 /** The blocks an extension adds to the public site (ADR 0062 d6), each posted to one of its routes that takes POST. */
-function publicBlocks(m: Record<string, unknown>, routes: ExtensionRoute[], problems: string[], format: number): PublicBlock[] {
+function publicBlocks(m: Record<string, unknown>, routes: ExtensionRoute[], problems: string[], format: number, actions: ExtensionAction[] = []): PublicBlock[] {
   const blocks: PublicBlock[] = [];
   for (const b of list(m.blocks).slice(0, 12)) {
     if (!isObject(b)) continue;
@@ -819,6 +844,13 @@ function publicBlocks(m: Record<string, unknown>, routes: ExtensionRoute[], prob
     // Before the fifth format a block named no group: it is a form, and goes with the forms.
     const group = format >= 5 ? BLOCK_GROUP_IDS.find((g) => g === b.group) : 'forms';
     if (!group) problems.push(`the block "${name}" names its group of "Add a block": one of ${BLOCK_GROUP_IDS.join(', ')}`);
+    if (format >= 5 && b.shows === 'visitor') {
+      const action = actions.find((a) => a.name === text(b.action, 40));
+      if (!group) problems.push(`the block "${name}" names its group of "Add a block": one of ${BLOCK_GROUP_IDS.join(', ')}`);
+      else if (!action || action.on || !action.uses.includes('members')) problems.push(`the block "${name}" is for the visitor: it names one of its actions, which uses "members" ("${text(b.action, 40)}")`);
+      else blocks.push({ name, label: text(b.label, 60) || name, group, fields: [], submit: '', sent: '', route: '', visitor: action.name });
+      continue;
+    }
     const path = text(b.route, 200).replace(/^\/+|\/+$/g, '');
     const route = routes.find((r) => r.path === path);
     if (!route) problems.push(`the block "${name}" is sent to "${path}", which is not one of its routes`);
@@ -859,9 +891,10 @@ function thirdParts(m: Record<string, unknown>, actions: ExtensionAction[], prob
     else if (action.on) problems.push(`answering ${question} runs "${action.name}", which the editor offers on a ${action.on}`);
     else if (answers.some((x) => x.question === question)) problems.push(`it answers ${question} twice`);
     else if ((INVOICE_QUESTIONS as readonly string[]).includes(question) && !action.uses.includes('orders')) problems.push(`answering ${question} runs "${action.name}", which reads the order: it declares that it uses "orders"`);
-    else if (question === 'account.section' && !action.uses.includes('members')) problems.push(`answering account.section runs "${action.name}", which reads a visitor: it declares that it uses "members"`);
-    else if (question === 'account.section' && !text(q.title, 60)) problems.push('answering account.section, it names the section in "title" ("My courses")');
-    else answers.push({ question, action: action.name, methods, ...(question === 'account.section' ? { title: text(q.title, 60) } : {}) });
+    else if (isAccountQuestion(question) && !action.uses.includes('members')) problems.push(`answering ${question} runs "${action.name}", which reads a visitor: it declares that it uses "members"`);
+    else if (isAccountQuestion(question) && !text(q.title, 60))
+      problems.push(question === 'account.section' ? 'answering account.section, it names the section in "title" ("My courses")' : 'answering access.check, it names the choice of "Who sees it" in "title" ("Those enrolled in this course")');
+    else answers.push({ question, action: action.name, methods, ...(isAccountQuestion(question) ? { title: text(q.title, 60) } : {}) });
   }
   const mails: ExtensionMail[] = [];
   for (const raw of list(m.mails).slice(0, 12)) {
@@ -930,7 +963,7 @@ export function parseExtension(given: unknown): { pkg: ExtensionPackage | null; 
   }
   // The first format has none of these: what such a package says of them is not read.
   const server = format >= 2 ? serverParts(m, actions, problems, format) : { routes: [], jobs: [], later: [], events: [] };
-  const third = format >= 3 ? { ...thirdParts(m, actions, problems, format), blocks: publicBlocks(m, server.routes, problems, format) } : { answers: [], uses: [], blocks: [], mails: [] };
+  const third = format >= 3 ? { ...thirdParts(m, actions, problems, format), blocks: publicBlocks(m, server.routes, problems, format, actions) } : { answers: [], uses: [], blocks: [], mails: [] };
   const types = format >= 5 ? extensionTypes(m, problems, actions) : [];
   const code = typeof raw.code === 'string' ? raw.code : '';
   if (actions.length > 0 && !code.trim()) problems.push('it has actions and no code');
