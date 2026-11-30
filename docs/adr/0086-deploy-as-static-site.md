@@ -283,6 +283,41 @@ What does not come over is said before it starts: the key of a static host
 (it is never in a backup, d3), and, from a served site to a static one, what a
 static host does not do (d2's list).
 
+*Built in step 7:*
+
+- **The first page of a served installation** (ADR 0048 d4), opened by the
+  first owner's link, offers **Import from an existing Uhlaka installation**
+  beside the new site's form: **from a backup file** (a `.uhlaka-backup` from
+  the old admin's Backups, up to 64 MB, as an upload in Backups) or **from its
+  address** and its owner's email address and password. A site that came with
+  its owner spends the link and opens the admin signed in as that owner (by the
+  address), or asks them to sign in with their old password (by a file). A
+  site that came without accounts, as one made on a computer has none, keeps
+  the link, and the page goes on to make the owner's account, with the site's
+  name and language already its own.
+- **By the address**, the new installation signs in to the old one as its
+  owner, asks for a backup there ("Back up now", so a copy of what was moved
+  stays among the old installation's backups, made by hand), downloads it
+  among its own backups as brought from elsewhere, signs out, and puts it back
+  (ADR 0051 d5). Only calls every installation with backups already answers
+  are used, so a site moves from an older version too. The password goes to
+  the old installation only and is kept nowhere. The address is a served
+  Uhlaka's (https, or http on the same machine); the old installation must be
+  online, so a site on a computer moves by its backup file.
+- **Backups**, on a site that already runs (a static site on a computer, or a
+  server that replaces another), has **Bring the site from another Uhlaka
+  installation** by the address, after a confirmation and a backup of what is
+  there. A static site lists what needs a server before it starts (the list of
+  the check before publishing). A new static site's **Deploy as static site**
+  screen points there while no host is set.
+- **The command line:** `uhlaka init <site> --mode=served|files
+  --from=<file.uhlaka-backup>` makes a new site from a backup, of the kind
+  asked.
+- The kind of site, the static host and its key, and the backup settings are
+  never in a backup (d3, ADR 0051 d1), so the new installation keeps its own.
+- The terminal installer asks nothing new: the site is chosen in the browser,
+  as ADR 0048 d4 sets it.
+
 ## Order of work
 
 1. d1 to d5 for **a folder** and **Netlify** first, with the button and the
@@ -293,7 +328,7 @@ static host does not do (d2's list).
 4. d7 (the marks in the editor) and d8 (the copy elsewhere). *Built.*
 5. d6. *Built.*
 6. d9.
-7. d10, the import, as work of its own with the installer (ADR 0048).
+7. d10, the import, as work of its own with the installer (ADR 0048). *Built.*
 
 ## Settled with the owner
 

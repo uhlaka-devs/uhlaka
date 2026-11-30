@@ -188,6 +188,33 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
       return signedIn(who);
     },
 
+    /**
+     * Whether a link is the first owner's, still open: the first page may then
+     * import a site instead of starting one (ADR 0086 d10).
+     */
+    async setupOpen(secret: string): Promise<boolean> {
+      const link = secret ? await store.link(secret) : null;
+      return link?.kind === 'setup' && !(await hasOwner());
+    },
+
+    /**
+     * After a site was imported on the first page (ADR 0086 d10). A site that
+     * came with its owner spends the link, and signs in who gave the old
+     * installation's owner sign-in; a site that came without one (made on a
+     * computer, where nobody signs in) keeps the link, and the page goes on to
+     * make the owner's account, its name and language already the site's.
+     */
+    async afterImport(secret: string, signIn: { email: string; password: string } | null): Promise<Response> {
+      const site = await store.site();
+      const about = { imported: true, site: { name: site.name, language: site.adminLanguage || site.language } };
+      if (!(await hasOwner())) return json({ ...about, owner: false });
+      await store.link(secret, true);
+      await changed();
+      const who = signIn ? await store.checkPassword(signIn.email.toLowerCase(), signIn.password) : null;
+      if (who?.role === 'owner' && who.active) return json({ ...about, owner: true, me: shown(who) }, 200, { 'set-cookie': cookie(await store.startSession(who.id), SESSION_SECONDS) });
+      return json({ ...about, owner: true });
+    },
+
     /** Who a session signs in is asked of the database again: a name changed shows at once. */
     changed,
 

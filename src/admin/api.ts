@@ -330,6 +330,14 @@ export interface MediaItem {
 
 const hash = new URLSearchParams(location.hash.slice(1));
 const token = hash.get('token') ?? '';
+/** What the first page is told after a site was imported (ADR 0086 d10): whether it came with its owner, and who is signed in. */
+export interface Imported {
+  imported: true;
+  owner: boolean;
+  me?: Me;
+  site: { name: string; language: string };
+}
+
 /** A one-time link's secret: the first owner, an invitation, a new password. */
 export const linkSecret = hash.get('link') ?? '';
 const who = (): Record<string, string> => (token ? { 'x-uhlaka-token': token } : { 'x-uhlaka-request': '1' });
@@ -531,6 +539,23 @@ export const api = {
   link: (secret: string) =>
     call<{ kind: 'setup' | 'invite' | 'reset'; email: string; name: string; site?: { name: string; language: string }; languages?: { language: string; name: string }[] }>('POST', '/api/link', { secret }),
   useLink: (secret: string, fields: { name?: string; email?: string; password: string; siteName?: string; language?: string }) => call<{ me: Me }>('POST', '/api/link/use', { secret, ...fields }),
+  /**
+   * The first page's other way (ADR 0086 d10): the site of an existing
+   * installation, from its backup file or from its address and its owner's
+   * sign-in. The link goes in a header, never in the address.
+   */
+  async importAtSetup(secret: string, from: Blob | { address: string; email: string; password: string }): Promise<Imported> {
+    const json = !(from instanceof Blob);
+    return answer<Imported>(
+      await fetch('/api/link/import', {
+        method: 'POST',
+        headers: { ...who(), 'x-uhlaka-link': secret, 'content-type': json ? 'application/json' : 'application/octet-stream' },
+        body: json ? JSON.stringify(from) : from,
+      }),
+    );
+  },
+  /** Another installation's site, brought here by its address and its owner's sign-in (ADR 0086 d10). */
+  bringSite: (from: { address: string; email: string; password: string }) => call<BackupsShown & { restored: number }>('POST', '/api/backups/from', from),
   people: () => call<People>('GET', '/api/users'),
   invite: (email: string, role: Role) => call<People>('POST', '/api/users', { email, role }),
   newLink: (id: string) => call<People>('POST', '/api/users/link', { id }),

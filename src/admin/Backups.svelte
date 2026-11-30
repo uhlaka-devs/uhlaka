@@ -2,7 +2,8 @@
 /**
  * Backups (ADR 0051): how the last one went, the ones kept on the server
  * (download, put back, delete), when they are made, the copy sent to an S3
- * storage, and a backup from another server put back. The owner's only.
+ * storage, a backup from another server put back, and the site of another
+ * Uhlaka installation brought here by its address (ADR 0086 d10). The owner's only.
  */
 import { onMount } from 'svelte';
 import { api, type BackupSettings, type BackupsShown } from './api.ts';
@@ -10,10 +11,13 @@ import { say, t } from './messages.ts';
 
 let {
   alone = false,
+  staticSite = false,
   onchanged,
 }: {
   /** A static site with no copy elsewhere yet (ADR 0086 d8): said at the top, until one is set. */
   alone?: boolean;
+  /** A static site (ADR 0086 d2): what it loses is said before another installation's site is brought here (d10). */
+  staticSite?: boolean;
   /** Settings saved: whether the site is still alone may have changed. */
   onchanged?: () => void;
 } = $props();
@@ -27,6 +31,9 @@ let tested = $state<{ ok: boolean; error: string } | null>(null);
 /** The backup asked to be put back, waiting for "yes". */
 let asked = $state('');
 let uploading = $state<File | null>(null);
+/** Another installation's address and its owner's sign-in (ADR 0086 d10); the password is never kept. */
+let move = $state({ address: '', email: '', password: '' });
+let moveAsked = $state(false);
 let input = $state<HTMLInputElement | null>(null);
 
 const EMPTY_S3 = { endpoint: '', bucket: '', region: 'auto', accessKeyId: '', secretAccessKey: '', prefix: 'uhlaka/' };
@@ -117,6 +124,13 @@ const upload = () =>
   attempt('restore', async () => {
     show(await api.uploadBackup(uploading as File));
     uploading = null;
+    restored();
+  });
+const bring = () =>
+  attempt('bring', async () => {
+    show(await api.bringSite(move));
+    move = { address: '', email: '', password: '' };
+    moveAsked = false;
     restored();
   });
 </script>
@@ -236,6 +250,31 @@ const upload = () =>
         <p>{say(t.backups.confirmUpload, { name: uploading.name })}</p>
         <button type="button" class="danger" onclick={upload} disabled={busy !== ''} data-backup-upload>{busy === 'restore' ? t.backups.restoring : t.backups.yes}</button>
         <button type="button" onclick={() => ((uploading = null), input && (input.value = ''))} data-backup-upload-cancel>{t.backups.cancel}</button>
+      </div>
+    {/if}
+
+    <h2>{t.backups.from}</h2>
+    <p class="hint">{t.backups.fromHint}</p>
+    {#if staticSite}
+      <p class="hint" data-from-static>{t.backups.fromStatic}</p>
+      <ul class="hint">
+        {#each Object.values(t.check.serverOnly) as lost (lost)}<li>{lost}</li>{/each}
+      </ul>
+    {/if}
+    <p class="hint">{t.door.notMoved}</p>
+    <div class="grid">
+      <label class="field"><span>{t.door.oldAddress}</span><input type="text" inputmode="url" placeholder="https://cms.example.com" bind:value={move.address} data-move="address" /></label>
+      <label class="field"><span>{t.door.oldEmail}</span><input type="email" autocomplete="off" bind:value={move.email} data-move="email" /></label>
+      <label class="field"><span>{t.door.oldPassword}</span><input type="password" autocomplete="off" bind:value={move.password} data-move="password" /></label>
+    </div>
+    <div class="row">
+      <button type="button" onclick={() => (moveAsked = true)} disabled={busy !== '' || !move.address.trim() || !move.email.trim() || !move.password} data-move-go>{t.backups.fromGo}</button>
+    </div>
+    {#if moveAsked}
+      <div class="confirm" role="alertdialog" data-move-confirm>
+        <p>{say(t.backups.fromConfirm, { address: move.address.trim() })}</p>
+        <button type="button" class="danger" onclick={bring} disabled={busy !== ''} data-move-yes>{busy === 'bring' ? t.backups.bringing : t.backups.yes}</button>
+        <button type="button" onclick={() => (moveAsked = false)} data-move-cancel>{t.backups.cancel}</button>
       </div>
     {/if}
   {/if}
