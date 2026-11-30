@@ -10,7 +10,7 @@ import { SCHEME_SCRIPT } from '../src/site/scheme.ts';
 import { Store } from '../src/site/store.ts';
 import plain from '../themes/plain.json';
 import studio from '../themes/studio.json';
-import atelier from '../themes/atelier.json';
+import blueprint from '../themes/blueprint.json';
 
 const themeOf = (input: unknown): Theme => parseTheme(input).theme as Theme;
 const site = normalizeSite({ ...DEMO_SITE, url: 'https://example.com/' });
@@ -34,7 +34,7 @@ afterEach(async () => {
 describe('changing the theme (ADR 0001 d7, d8)', () => {
   test('faces Uhlaka carries: served by the site itself, and only those the theme names (ADR 0068 d1)', async () => {
     const pages = await store.published();
-    const files = await buildSite(site, themeOf(atelier), pages);
+    const files = await buildSite(site, themeOf(blueprint), pages);
     const css = files.get('assets/site.css') as string;
     expect(css).toStartWith('@font-face{font-family:"Bricolage Grotesque"');
     expect(css).toContain('src:url(/assets/fonts/figtree-latin.woff2) format("woff2")');
@@ -48,7 +48,7 @@ describe('changing the theme (ADR 0001 d7, d8)', () => {
   });
 
   test("a block sets its buttons' colours; a theme's tints colour the services cards (ADR 0068 d2, d3)", async () => {
-    const css = (await buildSite(site, themeOf(atelier), await store.published())).get('assets/site.css') as string;
+    const css = (await buildSite(site, themeOf(blueprint), await store.published())).get('assets/site.css') as string;
     expect(css).toContain('.b-hero{background-color:var(--t-color-primary);color:var(--t-color-on-primary);--b-button-bg:var(--t-color-sun);--b-button-fg:var(--t-color-on-sun);--t-color-link:var(--t-color-on-primary)}');
     expect(css).toContain('--t-color-tint-1:#dfe7ff');
     expect(css).toContain('--t-radius-button:999px');

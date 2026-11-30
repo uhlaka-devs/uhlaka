@@ -14,7 +14,7 @@ import { startEditor } from '../src/site/server.ts';
 import { SHIPPED_FACES, shippedFont } from '../src/site/shipped.ts';
 import { Store } from '../src/site/store.ts';
 import { catalogueRows, CARRIED, fileName, makeFonts, shippedFontsModule, withoutCommon } from '../tools/fonts.ts';
-import atelier from '../themes/atelier.json';
+import blueprint from '../themes/blueprint.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-typefaces-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -76,7 +76,7 @@ describe('the names a style gives a typeface', () => {
     expect(isSiteFont('inter')).toBe(false);
     expect(normalizeStyle({ fontFamily: { value: 'google:lora' } }).style).toEqual({ fontFamily: { value: 'google:lora' } });
     expect(normalizeStyle({ fontFamily: { value: 'Comic Sans' } }).issues).toHaveLength(1);
-    const theme = parseTheme({ ...atelier, tokens: { ...atelier.tokens, font: { heading: 'google:lora', body: 'own:brand' } } });
+    const theme = parseTheme({ ...blueprint, tokens: { ...blueprint.tokens, font: { heading: 'google:lora', body: 'own:brand' } } });
     expect(theme.theme?.tokens.font).toEqual({ heading: 'google:lora', body: 'own:brand' });
   });
 
@@ -180,7 +180,7 @@ describe('Google Fonts', () => {
 describe('the site’s own fonts', () => {
   test('kept, served, carried by the export, taken away with their files', async () => {
     const store = await Store.open(join(dir, 'own.db'));
-    await store.setTheme({ ...atelier, tokens: { ...atelier.tokens, font: { heading: 'google:lora', body: 'own:brand' } } });
+    await store.setTheme({ ...blueprint, tokens: { ...blueprint.tokens, font: { heading: 'google:lora', body: 'own:brand' } } });
     await store.publishTheme();
     await store.setSite({ name: 'Atelier' });
     await store.savePage({ slug: '', title: 'Acasă', blocks: [] });

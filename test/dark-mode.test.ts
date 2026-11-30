@@ -8,7 +8,7 @@ import { DEMO_PAGES, DEMO_SITE } from '../src/site/demo.ts';
 import { renderPage } from '../src/site/document.ts';
 import { buildSite } from '../src/site/export.ts';
 import { SCHEME_SCRIPT, SCHEME_SCRIPT_PATH } from '../src/site/scheme.ts';
-import atelier from '../themes/atelier.json';
+import blueprint from '../themes/blueprint.json';
 import plain from '../themes/plain.json';
 import studio from '../themes/studio.json';
 
@@ -173,7 +173,7 @@ describe('readable in both schemes (ADR 0074 d5, d6)', () => {
   });
 
   test('the themes Uhlaka ships have both palettes, follow the visitor, and read at 4.5 : 1 or more', () => {
-    for (const input of [atelier, plain, studio]) {
+    for (const input of [blueprint, plain, studio]) {
       const theme = themeOf(input);
       expect(`${theme.name}: ${shownBy(theme)}`).toBe(`${theme.name}: visitor`);
       expect(contrastIssues(theme)).toEqual([]);
@@ -189,7 +189,7 @@ describe('readable in both schemes (ADR 0074 d5, d6)', () => {
   });
 
   test('a proposed palette is a valid one, and reads well for the shipped themes', () => {
-    for (const input of [atelier, plain, studio]) {
+    for (const input of [blueprint, plain, studio]) {
       const { dark: _d, light: _l, shows: _s, ...bare } = input as Record<string, unknown>;
       const own = themeOf(bare);
       const { palette, link } = proposePalette(own);

@@ -127,7 +127,7 @@ const assert = (condition, message) => {
     assert(true, 'a colour changed in the theme builder repaints the page');
     // The style now has changes: another ready-made one asks first (ADR 0082 d4).
     await page.locator('[data-style="Studio"] small', { hasText: 'changed by you' }).waitFor();
-    await page.locator('[data-style="Atelier"]').click();
+    await page.locator('[data-style="Blueprint"]').click();
     await page.locator('[data-style-ask]').waitFor();
     const [kept] = await Promise.all([page.waitForEvent('download'), page.locator('[data-style-keep]').click()]);
     assert(JSON.parse(readFileSync(await kept.path(), 'utf8')).tokens.color.primary === '#ff0066', 'before another style replaces it, the changed one can be kept as a file');
