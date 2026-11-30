@@ -2435,7 +2435,8 @@
               "shows": {
                 "enum": [
                   "links",
-                  "siblings"
+                  "siblings",
+                  "visitor"
                 ]
               },
               "field": {

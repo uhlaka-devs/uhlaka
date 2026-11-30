@@ -309,6 +309,23 @@ Each step is its own pull request, with its documentation:
    takes `products: { name, singular }`, and without it the proposed ones.
 5. **Parts and blocks that depend on the visitor**, and access by a trait
    (d5, d7).
+
+   *As built (2026-11-30):* a type's part may show `visitor`, given by an
+   action that uses `members`, and an extension's block may be for the
+   visitor (`shows: "visitor"` and an `action`, no form). The page is built
+   with a mark where it goes (`<!--uhlaka:visitor <extension>/part:<id>
+   <type>/<entry>-->`); the runtime fills it only in the answer to a visitor
+   signed in, which it marks `private, no-store`, asking the action
+   (`question: "visitor.part"`, the visitor's id, the entry, the language),
+   waiting at most two seconds, and drawing the answer as a section of My
+   account; for anyone else the mark is taken out and the part is not shown.
+   In the editor, the place says what will be shown there. "Who sees it" on
+   an entry or a type that carries a trait gains the choice the extension
+   names by answering `access.check` (`title`, "Those enrolled in this
+   course"); the runtime asks it for a visitor signed in and the entry,
+   waits at most a second, keeps the answer a minute, and a failure is a
+   no. The extension turned off or removed no longer decides: the entry is
+   then for those signed in, so nothing a visitor reads is lost (d1).
 6. **Courses**, the extension, as above; then the forum, bookings and the
    newsletter on the same rule.
 

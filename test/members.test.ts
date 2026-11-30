@@ -309,7 +309,7 @@ describe('in the admin', () => {
       expect(shown.settings).toMatchObject({ levels: LEVELS, welcome: 'premium' });
       expect((await call('PUT', '/api/audiences', { kind: 'nothing', key: 'club' })).status).toBe(400);
       const set = (await (await call('PUT', '/api/audiences', { kind: 'page', key: 'club', audience: { who: 'members', levels: ['member'] } })).json()) as Record<string, unknown>;
-      expect(set).toEqual({ audiences: { pages: { club: { who: 'members', levels: ['member'] } }, entries: {}, types: {} }, levels: LEVELS });
+      expect(set).toEqual({ audiences: { pages: { club: { who: 'members', levels: ['member'] } }, entries: {}, types: {} }, levels: LEVELS, access: [] });
       expect((await call('PUT', '/api/audiences', { kind: 'page', key: '', audience: { who: 'signed' } })).status).toBe(400);
       // The menu's "My account", while the accounts are on.
       await store.setSite({ ...(await store.site()), menu: [{ label: '', target: { kind: 'page', slug: '' } }, { label: '', target: { kind: 'account' } }] });

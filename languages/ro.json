@@ -1987,6 +1987,8 @@
   "site.membersSignIn": "Intră în cont ca s-o vezi.",
   "site.membersSigned": "Pagina aceasta e pentru cei cu un cont pe acest site. Intră în cont ca s-o vezi.",
   "site.membersLevel": "Contul tău nu are nivelul pentru care e pagina aceasta.",
+  "site.membersAccess": "Contul tău nu are încă acces la pagina aceasta.",
+  "site.visitorPartHint": "Se arată aici unui vizitator conectat, cu ce e al lui.",
   "site.membersClosed": "Pagina aceasta nu se poate deschide acum.",
   "site.membersStatic": "Pagina aceasta e pentru membri și nu se poate deschide aici.",
   "site.mailConfirmSubject": "Confirmă-ți adresa pentru {site}",

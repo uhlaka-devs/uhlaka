@@ -8,7 +8,9 @@ import { timingSafeEqual } from 'node:crypto';
 import type { Mailer } from './mail.ts';
 import { lockOf, membersOf, publishedSite } from './export.ts';
 import { mediaResponse } from './serve-media.ts';
-import { EMBED_ORIGINS, fillSections, LANGUAGE_COOKIE, mediaKindOf, preferredLanguage, prefixOf, type SitePage } from '../core/index.ts';
+import { EMBED_ORIGINS, fillSections, LANGUAGE_COOKIE, mediaKindOf, preferredLanguage, prefixOf, type SitePage, VISITOR_MARKS } from '../core/index.ts';
+import { fillVisitorParts, hasVisitorParts } from './visitor-parts.ts';
+import { wordsFor } from '../blocks/words.ts';
 import { lockCookie, lockedPage } from './locks.ts';
 import { startClock } from './clock.ts';
 import { type Batches, batches, type DrawPage, type ExtensionHostApi, extensionHost, type Spawn } from './extensions.ts';
@@ -231,6 +233,7 @@ export function startRuntime(
         const [orders, others] = await Promise.all([shop.ordersOf(id, language), extensions.accountSections(id, language)]);
         return [...(orders ? [orders] : []), ...others];
       },
+      access: (extension, id, entry) => extensions.access(extension, id, entry),
     },
     async () => (await siteMailer(store, mail)) !== null,
   );
@@ -413,6 +416,16 @@ export function startRuntime(
     }
     if (body !== undefined) {
       if (own.endsWith('.html')) void visits.seen(request, ip, url.pathname).catch(() => {});
+      // What is for the visitor signed in (ADR 0089 d5): filled in the answer to them alone, which no cache keeps.
+      if (typeof body === 'string' && own.endsWith('.html') && hasVisitorParts(body)) {
+        const me = await visitors.lent.visitor(request);
+        const language = /<html lang="([^"]+)"/.exec(body)?.[1] ?? 'en';
+        const filled = me ? await fillVisitorParts(body, (extension, what, entry) => extensions.visitorPart(extension, what, me.id, entry, language), wordsFor(language).accountSectionEmpty) : body.replace(VISITOR_MARKS, '');
+        const shown = file(own, filled);
+        if (me || members !== null) shown.headers.set('cache-control', 'private, no-store');
+        if (greeting) shown.headers.set('vary', 'Accept-Language, Cookie');
+        return shown;
+      }
       const shown = file(own, body);
       if (members !== null) shown.headers.set('cache-control', 'private, no-store');
       // The same address answers by the browser's language and the visitor's choice: a cache in between must keep them apart.
