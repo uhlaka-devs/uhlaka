@@ -567,7 +567,8 @@ export function blocksText(blocks: Block[], max = 160): string {
       if (b.children) walk(b.children);
     }
   };
-  walk(blocks);
+  // A Test's marks of the right answers are the site's alone: never in a description, an excerpt or search (ADR 0089 step 6).
+  walk(withoutRightAnswers(blocks));
   return cutAt(parts.join(' ').replace(/\s+/g, ' ').trim(), max);
 }
 
@@ -592,7 +593,7 @@ export function describeBlocks(blocks: Block[], max = 160): string {
       if (b.children) walk(b.children);
     }
   };
-  walk(blocks);
+  walk(withoutRightAnswers(blocks));
   const sentences = pieces
     .map((piece) => piece.replace(/\s+/g, ' ').trim())
     .filter(Boolean)

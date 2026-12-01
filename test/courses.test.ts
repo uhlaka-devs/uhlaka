@@ -10,7 +10,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import manifest from '../extensions/courses/manifest.json';
-import { EXTENSION_FORMAT, extensionAsks, markTest, normalizeBlocks, parseExtension, testPass, testQuestions, traitPartShown, withoutRightAnswers } from '../src/core/index.ts';
+import { blocksText, describeBlocks, EXTENSION_FORMAT, extensionAsks, markTest, normalizeBlocks, parseExtension, testPass, testQuestions, traitPartShown, withoutRightAnswers } from '../src/core/index.ts';
 import { extensionHost } from '../src/site/extensions.ts';
 import type { Mail } from '../src/site/mail.ts';
 import { startRuntime } from '../src/site/runtime.ts';
@@ -90,6 +90,18 @@ describe('a Test', () => {
     expect(markTest(questions, 100, picked({ q0: ['1', '9', 'x'] })).passed).toBe(false);
     expect(markTest([], 0, picked({})).passed).toBe(false);
     expect(JSON.stringify(withoutRightAnswers(written))).not.toContain('*');
+  });
+
+  test('never says which answers are right in the words a page shows elsewhere: its description, excerpt or search', () => {
+    // The page has no description of its own, so the site writes one from its blocks.
+    const description = describeBlocks(written);
+    expect(description).toContain('What is fired?');
+    expect(description).not.toContain('*');
+    expect(blocksText(written, Number.POSITIVE_INFINITY)).not.toContain('*');
+    // Inside a container too.
+    const nested = normalizeBlocks([{ type: 'group', content: {}, children: [written[0]] }]).blocks;
+    expect(describeBlocks(nested)).toContain('Which glaze?');
+    expect(describeBlocks(nested)).not.toContain('*');
   });
 });
 
