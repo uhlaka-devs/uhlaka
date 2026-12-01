@@ -10,10 +10,9 @@ type Host = import('../../sdk/index.ts').ExtensionHost;
 
 export interface Provider {
   name: string;
-  kind: 'anthropic' | 'openai' | 'ollama';
+  kind: 'anthropic' | 'openai';
   model: string;
   api_key: string;
-  base_url: string;
 }
 
 export interface Ask {
@@ -33,7 +32,6 @@ export interface Answer {
 }
 
 export const DEFAULT_MODEL = { anthropic: 'claude-opus-5-5' } as const;
-const OLLAMA = 'http://localhost:11434';
 
 /** The answer's shape, the same for every service. */
 const SCHEMA = {
@@ -47,12 +45,14 @@ const SCHEMA = {
 export function chosen(rows: Record<string, unknown>[]): Provider {
   const row = rows.find((r) => r.default === true) ?? rows[0];
   if (!row) throw new Error('Add a provider first: Extensions, AI writing, AI providers.');
-  const kind = row.kind === 'openai' || row.kind === 'ollama' ? row.kind : 'anthropic';
+  // Ollama ran on the owner's machine or network, which an extension may no longer reach (ADR 0027, amended 2026-12-01).
+  if (row.kind === 'ollama') throw new Error(`"${String(row.name ?? 'ollama')}" is an Ollama model, which an extension can no longer reach: it calls only public services. Choose Claude or OpenAI in AI providers.`);
+  const kind = row.kind === 'openai' ? 'openai' : 'anthropic';
   const model = String(row.model ?? '').trim() || (kind === 'anthropic' ? DEFAULT_MODEL.anthropic : '');
   if (!model) throw new Error(`Write the name of the model "${String(row.name)}" uses.`);
   const api_key = String(row.api_key ?? '');
-  if (kind !== 'ollama' && !api_key) throw new Error(`"${String(row.name)}" has no API key.`);
-  return { name: String(row.name ?? kind), kind, model, api_key, base_url: String(row.base_url ?? '').trim().replace(/\/+$/, '') };
+  if (!api_key) throw new Error(`"${String(row.name)}" has no API key.`);
+  return { name: String(row.name ?? kind), kind, model, api_key };
 }
 
 /** The texts out of what the model wrote, or why there are none. */
@@ -143,28 +143,9 @@ async function openai(provider: Provider, ask: Ask, host: Host): Promise<Answer>
   return { texts: texts(message?.content ?? ''), model: parsed.model ?? provider.model, input: parsed.usage?.prompt_tokens ?? 0, output: parsed.usage?.completion_tokens ?? 0 };
 }
 
-async function ollama(provider: Provider, ask: Ask, host: Host): Promise<Answer> {
-  const answer = await host.fetch(`${provider.base_url || OLLAMA}/api/chat`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', ...(provider.api_key ? { authorization: `Bearer ${provider.api_key}` } : {}) },
-    body: JSON.stringify({
-      model: provider.model,
-      stream: false,
-      format: SCHEMA,
-      messages: [
-        { role: 'system', content: ask.system },
-        { role: 'user', content: ask.prompt, ...(ask.images?.length ? { images: ask.images.map((image) => image.data) } : {}) },
-      ],
-    }),
-  });
-  if (answer.status !== 200) throw refused('Ollama', answer.status, answer.body);
-  const parsed = JSON.parse(answer.body) as { model?: string; message?: { content?: string }; prompt_eval_count?: number; eval_count?: number };
-  return { texts: texts(parsed.message?.content ?? ''), model: parsed.model ?? provider.model, input: parsed.prompt_eval_count ?? 0, output: parsed.eval_count ?? 0 };
-}
-
 /** Asks the provider, and checks that it wrote one text for each place. */
 export async function complete(provider: Provider, ask: Ask, count: number, host: Host): Promise<Answer> {
-  const answer = await (provider.kind === 'openai' ? openai : provider.kind === 'ollama' ? ollama : anthropic)(provider, ask, host);
+  const answer = await (provider.kind === 'openai' ? openai : anthropic)(provider, ask, host);
   if (answer.texts.length !== count) throw new Error(`The model wrote ${answer.texts.length} texts for ${count} places. Try again.`);
   return answer;
 }

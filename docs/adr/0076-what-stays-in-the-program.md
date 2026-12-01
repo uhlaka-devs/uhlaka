@@ -1,6 +1,6 @@
 # ADR 0076 — What stays in the program, and what an extension needs to take the rest
 
-- **Status:** Accepted (owner, 2026-11-24, by Liviu: "da, este de acord", on the four points: the shop's base stays a part, subscriptions become an extension, the format gains d4 before Stripe, courses and a forum are extensions; asked by Liviu: "toate acestea ar trebui să stea în extensii astfel încât core-ul să rămână slim"); d7 amended 2026-11-30 (Elena, with David): no Deno
+- **Status:** Accepted (owner, 2026-11-24, by Liviu: "da, este de acord", on the four points: the shop's base stays a part, subscriptions become an extension, the format gains d4 before Stripe, courses and a forum are extensions; asked by Liviu: "toate acestea ar trebui să stea în extensii astfel încât core-ul să rămână slim"); d7 amended 2026-11-30 (Elena, with David): no Deno; confirmed 2026-12-01 by David, through Liviu, with the rule that an extension reaches only public addresses
 - **Date:** 2026-11-24
 - **Builds on:** ADR 0026 (extensions), ADR 0041 (extensions on the server), ADR 0060 (stage 3: core and extensions), ADR 0062 (extensions 3), ADR 0064 (visitor accounts), ADR 0065 (the shop)
 - **Changes, if accepted:** ADR 0060 d1 (subscriptions leave the program), d5 and d6 (the format gains what is below before Stripe)
@@ -271,6 +271,32 @@ in Deno: no `Bun.*`, and the runner's channel rebuilt. Instead:
    without the boundary gets through each time, so the test cannot pass by
    testing nothing. CI runs it twice: as a user (the socket ban) and under
    `sudo` (the user of its own as well), where that part may not be skipped.
+6. **Only public addresses, with no exception** (owner, 2026-12-01, through
+   Liviu: "ai confirmarea lui David"). Everything an extension sends goes
+   through `host.fetch`, over https, to a name it declared. The program
+   resolves the name once and refuses the call if any of its addresses is on
+   this machine, on the local network or in reserved space: loopback, the
+   private and shared ranges, link-local and cloud metadata
+   (`169.254.169.254`, Oracle's `192.0.0.192`), multicast, and every IPv6 form
+   that carries one of them (`src/site/public-address.ts`). The connection then
+   goes to the address that was checked, with the name kept for the site and
+   its certificate, so a name cannot answer a public address to the check and
+   a private one to the connection. A manifest can no longer name `localhost`
+   or an address; an older package that did still loads, without them. No
+   setting turns this off, not even for the owner: an exception would be one
+   more way for code to reach the server's own services, and a small site
+   rarely runs a model beside itself. So a model on the same server or its
+   network (Ollama) is out of reach; ADR 0027 is amended with it. Behind a
+   proxy (`HTTPS_PROXY`) the name is still checked and the proxy connects.
+   Redirects are still answered as they came, never followed.
+
+**Confirmed 2026-12-01.** Liviu brought David's agreement to the evaluation
+"Bun or Deno for Uhlaka's extensions" (kept in `uhlaka-private`): Bun with
+the operating system's boundary, as above, and no exception for local
+addresses. The rest of the hardening agreed with David (a memory limit per
+extension in Docker, a concurrency limit and a stop after repeated crashes,
+a seccomp refusal of `ptrace`, `process_vm_*` and `pidfd_*` as one more layer
+over the user of its own, Landlock later) follows in its own pieces of work.
 
 As built (2026-11-27): the shop is in `src/parts/shop/` and visitor accounts
 in `src/parts/visitors/`; the program reaches each through its `gate.ts`, its

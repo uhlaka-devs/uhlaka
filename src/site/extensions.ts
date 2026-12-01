@@ -10,6 +10,7 @@
  * what the extension declared.
  */
 import { join } from 'node:path';
+import { isIP } from 'node:net';
 import { isObject, ACCESS_KEPT_SECONDS, ACCESS_SECONDS, type AccountSection, ACCOUNT_SECONDS, cleanAccountRows, cleanColumnValues, COLUMN_SECONDS, type ContentType, traitOf, type TypeColumn, type ShippingMethod, ANSWER_SECONDS, extensionWord, cleanBlockPost, cleanFind, cleanRow, findRows, LATER_TRIES, uniqueFields, contentTypes, egressAllows, entryIn, entryPath, type ExtensionAction, type ExtensionEventName, pagePath, type Question, QUESTIONS, typeIn, type ExtensionManifest, extensionAsks, EXTENSION_MAX_BYTES, mediaKindOf, mediaNameOf, parseExtension, variantOf, typesToMake, type TypeNames } from '../core/index.ts';
 import { type FromRunner, lines, type ToRunner } from './extension-runner.ts';
 import type { Invoicer, PaymentChoice, ShopProviders } from '../parts/shop/pages.ts';
@@ -17,6 +18,7 @@ import type { InstalledExtension, SiteEvent, Store } from './store.ts';
 import type { AccountsLent } from '../parts/visitors/gate.ts';
 import { extensionMailKey, normalizeTemplates, withoutExtension } from './site-mail.ts';
 import { extensionUid, maySwitchUser } from './confine.ts';
+import { publicFetch, refusedAddress, type Resolve } from './public-address.ts';
 import { isCompiled, newer } from './update.ts';
 import { VERSION } from './version.ts';
 
@@ -222,13 +224,14 @@ interface Running {
   idle: ReturnType<typeof setTimeout> | null;
 }
 
-export function extensionHost(store: Store, options: { spawn?: Spawn; isolation?: Isolation; fetch?: (url: string, init: RequestInit) => Promise<Response>; log?: (line: string) => void } = {}) {
+export function extensionHost(store: Store, options: { spawn?: Spawn; isolation?: Isolation; fetch?: (url: string, init: RequestInit) => Promise<Response>; resolve?: Resolve; log?: (line: string) => void } = {}) {
   const log = options.log ?? ((line: string) => console.error(line));
   const kept = options.isolation ?? isolation();
   const spawn = options.spawn ?? (kept.how === 'server' ? socketRunner(process.env.UHLAKA_EXTENSION_RUNNER as string) : spawnRunner(kept.how));
   /** Why an extension that runs code may not run here, or null. */
   const refused = (manifest: ExtensionManifest): string | null => (kept.how === 'none' && manifest.actions.length > 0 ? kept.why : null);
-  const outbound = options.fetch ?? ((url, init) => fetch(url, init));
+  // Only public addresses, each call to the address that was checked (ADR 0076 d7, 2026-12-01).
+  const outbound = options.fetch ?? publicFetch({ resolve: options.resolve });
   const running = new Map<string, Running>();
   let runs = 0;
   /** What visitor accounts lend (ADR 0064 d7), given by the runtime that serves them. */
@@ -380,9 +383,11 @@ export function extensionHost(store: Store, options: { spawn?: Spawn; isolation?
       }
       case 'fetch': {
         const url = new URL(String(args[0]));
-        const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
-        if (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) throw new Error('an extension calls out over https');
+        if (url.protocol !== 'https:') throw new Error('an extension calls out over https');
         if (!egressAllows(extension.manifest.egress, url.hostname)) throw new Error(`${extension.manifest.displayName} did not declare that it calls ${url.hostname}`);
+        // Never this machine or its network, whatever was declared; a name is checked where it resolves, in `publicFetch`.
+        const bare = url.hostname.replace(/^\[|\]$/g, '');
+        if (bare === 'localhost' || bare.endsWith('.localhost') || (isIP(bare) && refusedAddress(bare))) throw new Error(`an extension calls only public addresses, not ${bare}`);
         const init = (args[1] ?? {}) as { method?: string; headers?: Record<string, string>; body?: string; as?: unknown };
         // A redirect could lead anywhere: it is answered as it came, not followed.
         const response = await outbound(url.href, { method: init.method ?? 'GET', headers: init.headers ?? {}, body: init.body, redirect: 'manual', signal: AbortSignal.timeout(action.timeoutSeconds * 1000) });

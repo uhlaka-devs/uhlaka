@@ -1,6 +1,6 @@
 # ADR 0027 — AI writing, as an extension
 
-- **Status:** Accepted (owner, 2026-11-19: "facem doar modelul iar extensii, singura pe care am face-o, ar fi ai-ul")
+- **Status:** Accepted (owner, 2026-11-19: "facem doar modelul iar extensii, singura pe care am face-o, ar fi ai-ul"); amended 2026-12-01 (owner, through Liviu): no Ollama
 - **Date:** 2026-11-20
 - **Builds on:** ADR 0024 (pages in more than one language), ADR 0026 (extensions)
 
@@ -78,3 +78,15 @@ do not include it.
 - **Streaming.** An answer comes whole; a long page takes a while. Showing it
   as it is written needs the runner to pass parts of an answer.
 - **Limits on spending.** The usage is recorded, not capped.
+
+## Amendment 2026-12-01: no Ollama
+
+An extension reaches only public addresses, with no exception (ADR 0076 d7,
+point 6, confirmed by David through Liviu). Ollama ran on the owner's own
+machine (`localhost`, `127.0.0.1` or an address of the local network), which
+is exactly what that rule closes, and an Ollama put on a public address would
+be a host the extension cannot declare in advance. So the extension (1.4.0)
+offers Claude and OpenAI only: its manifest no longer names `localhost` or
+`127.0.0.1`, the "Address (Ollama only)" field is gone, and a provider kept
+from before as Ollama is refused with a message that says to choose Claude or
+OpenAI. d1 and d2 above are read without Ollama.
