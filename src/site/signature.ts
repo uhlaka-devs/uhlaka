@@ -14,8 +14,13 @@ export interface PackageSignature {
   value: string;
 }
 
-/** Uhlaka's own keys, by name: what signs the extensions of `uhlaka-extensions` (ADR 0096 d2). */
-export const UHLAKA_KEYS: Readonly<Record<string, string>> = {};
+/**
+ * Uhlaka's own keys, by name: what signs the extensions of `uhlaka-extensions`
+ * (ADR 0096 d2). Made on 2026-12-01 on its owners' computer; the private half
+ * is only the secret UHLAKA_EXTENSION_KEY there. Fingerprint
+ * 7158 acff 61a7 d023 5622 71b1 3a59 e4bf.
+ */
+export const UHLAKA_KEYS: Readonly<Record<string, string>> = { 'uhlaka-2026': 'BTlR1GubfjGDsCAu3RCa_TAgo1zDZFtXLHEpm-lqy5k' };
 
 /** A key an owner trusted, as the site keeps it. */
 export interface TrustedKey {

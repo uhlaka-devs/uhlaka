@@ -14,7 +14,7 @@ import { type CatalogEntry, catalog, CATALOG_URL, changesSince, cleanCatalog } f
 import { describeOffer, signedLine } from '../src/site/cli.ts';
 import { extensionHost } from '../src/site/extensions.ts';
 import { startEditor } from '../src/site/server.ts';
-import { cleanTrustedKeys, fingerprint, makeKey, readKeyFile, signatureHolds, signerOf, signPackage } from '../src/site/signature.ts';
+import { cleanTrustedKeys, fingerprint, makeKey, readKeyFile, signatureHolds, signerOf, signPackage, UHLAKA_KEYS } from '../src/site/signature.ts';
 import { Store } from '../src/site/store.ts';
 import { outsideRange } from '../src/site/update.ts';
 import { VERSION } from '../src/site/version.ts';
@@ -84,6 +84,10 @@ describe('a signature', () => {
     expect(() => signerOf(raw(BY_OTHER), { trusted, uhlaka: KEYS, unsigned: false, installed })).toThrow('signed by another key');
     expect(signerOf(raw(BY_UHLAKA), { trusted, uhlaka: KEYS, unsigned: false, installed }).by).toBe('uhlaka');
     expect(cleanTrustedKeys([...trusted, { key: 'bad key', publicKey: 'x' }, 'no'])).toEqual(trusted);
+  });
+
+  test('Uhlaka’s own key is carried by the program, with the fingerprint it publishes', () => {
+    expect(Object.entries(UHLAKA_KEYS).map(([key, publicKey]) => `${key} ${fingerprint(publicKey)}`)).toEqual(['uhlaka-2026 7158 acff 61a7 d023 5622 71b1 3a59 e4bf']);
   });
 
   test('is said before installing, in words', () => {
