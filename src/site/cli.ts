@@ -51,7 +51,7 @@ import { startEditor } from './server.ts';
 import { DEFAULT_THEME } from './shipped.ts';
 import { databaseKind, shownAddress, Store } from './store.ts';
 import { type ExtensionOffer, extensionHost } from './extensions.ts';
-import { startRunner } from './extension-runner.ts';
+import { startConfined } from './extension-runner.ts';
 import { update } from './update.ts';
 import { VERSION } from './version.ts';
 import { NAME } from '../core/index.ts';
@@ -450,7 +450,7 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
   return undefined;
 }
 
-if (import.meta.main && Bun.argv[2] === '__extension-runner') startRunner();
+if (import.meta.main && Bun.argv[2] === '__extension-runner') startConfined();
 else if (import.meta.main) {
   main(Bun.argv.slice(2)).catch((error: unknown) => {
     console.error(`${NAME}: ${error instanceof Error ? error.message : String(error)}`);

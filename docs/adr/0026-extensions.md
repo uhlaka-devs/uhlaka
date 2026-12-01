@@ -78,6 +78,12 @@ settings (`thecms-extensions.socket`, `THECMS_EXTENSION_RUNNER`). That is the
 same promise Zveltio makes for community extensions: an operating-system
 boundary, not an adversarially tested sandbox.
 
+*Amended by ADR 0076 d7 (2026-11-30): on Linux every such process also bans
+itself every socket and runs under a user of its own (systemd's on a server,
+`setpriv`'s elsewhere, the container's included); where it cannot have one
+(Windows, macOS, Linux as an ordinary user) an extension that runs code is
+refused.*
+
 ### d5. What it gives back is checked, and is a change, not a write
 
 An action on a block gets the block, the page's language, the answers and the

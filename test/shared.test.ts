@@ -94,7 +94,7 @@ describe('what one process keeps', () => {
     await again.del('page');
     expect(await localShared({ dir: at }).get('page')).toBeNull();
     let clock = Date.now();
-    await localShared({ dir: at }).set('old', 'v', 120_000);
+    await localShared({ dir: at, now: () => clock }).set('old', 'v', 120_000);
     clock += 120_000;
     expect(await localShared({ dir: at, now: () => clock }).get('old')).toBeNull();
   });

@@ -5,15 +5,18 @@
  * ask the program, which answers only for what the extension declared: its
  * own collections, as each action listed them, and the hosts it may call.
  *
- * It is a process boundary, not a sandbox: on one's own computer the code can
- * still read what that person can. On a server the program is installed to
- * run it under a user of its own (install.sh).
+ * On Linux it is closed before it reads any code (ADR 0076 d7, as amended
+ * 2026-11-30): a user of its own, given when it was started (by the program
+ * through `setpriv`, or by systemd on a server), and a kernel ban on every
+ * socket, which it puts on itself (`confine.ts`). Where that cannot hold,
+ * it runs no code, and says why.
  */
 import { rmSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ExtensionHost } from '../../sdk/index.ts';
+import { confine } from './confine.ts';
 
 /** What goes between the program and this process. */
 export type ToRunner =
@@ -28,7 +31,11 @@ export type FromRunner =
 /** The host's type is the SDK's (ADR 0095), so that an extension needs nothing of the program. */
 export type { ExtensionHost, Member } from '../../sdk/index.ts';
 
-export function runner(send: (message: FromRunner) => void, receive: (handler: (message: ToRunner) => void) => void): void {
+/**
+ * `refused` is why this process may not run code (it could not be closed),
+ * or null: every load is then answered with it, and no code is read.
+ */
+export function runner(send: (message: FromRunner) => void, receive: (handler: (message: ToRunner) => void) => void, refused: string | null = null): void {
   let actions: Record<string, (input: unknown, host: ExtensionHost) => unknown> = {};
   let asked = 0;
   const waiting = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
@@ -96,6 +103,10 @@ export function runner(send: (message: FromRunner) => void, receive: (handler: (
       return;
     }
     if (message.t === 'load') {
+      if (refused) {
+        send({ t: 'loaded', error: `its code cannot be kept apart here (${refused})` });
+        return;
+      }
       try {
         folder ||= await mkdtemp(join(tmpdir(), 'uhlaka-ext-'));
         const file = join(folder, `extension-${Date.now()}.mjs`);
@@ -143,12 +154,13 @@ export type RunnerIo = Pick<NodeJS.Process, 'send' | 'on' | 'exit'> & { stdin: P
  * channel it opened. Started by systemd for a connection to its socket
  * (install.sh --server), they are lines on standard input and output.
  */
-export function startRunner(io: RunnerIo = process): void {
+export function startRunner(io: RunnerIo = process, refused: string | null = null): void {
   if (io.send) {
     const send = io.send.bind(io);
     runner(
       (message) => void send(message),
       (handler) => io.on('message', (message) => handler(message as ToRunner)),
+      refused,
     );
     // When the program goes, so does this.
     io.on('disconnect', () => io.exit(0));
@@ -164,7 +176,23 @@ export function startRunner(io: RunnerIo = process): void {
       io.stdin.on('data', lines((message) => handler(message as ToRunner)));
       io.stdin.on('end', () => io.exit(0));
     },
+    refused,
   );
 }
 
-if (import.meta.main) startRunner();
+/**
+ * The runner as a process of its own: closed first, then started. The
+ * program names the user it started it as in `UHLAKA_EXTENSION_UID`. Off
+ * Linux there is nothing to close it with, so the program as released runs
+ * no code there; from the sources (development and the program's own tests)
+ * the code runs as the developer.
+ */
+export function startConfined(): void {
+  const uid = process.env.UHLAKA_EXTENSION_UID ? Number(process.env.UHLAKA_EXTENSION_UID) : null;
+  // As update.ts's isCompiled, without loading the core for it.
+  const compiled = Bun.main.includes('$bunfs') || Bun.main.includes('~BUN');
+  const refused = process.platform === 'linux' ? confine(uid) : compiled ? `${process.platform} cannot keep it from this computer's files` : null;
+  startRunner(process, refused);
+}
+
+if (import.meta.main) startConfined();

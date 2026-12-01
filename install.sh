@@ -549,6 +549,7 @@ WantedBy=multi-user.target
 EOF
 # Extensions (ADR 0026): each runs where systemd starts it for a connection to this socket, which only the
 # service may open: under a user made for that run, with no network, and no way into the site or its settings.
+# Before it reads any code the process also bans itself every socket (ADR 0076 d7), and refuses to run code if it cannot.
 cat >"/etc/systemd/system/$NAME-extensions.socket" <<EOF
 [Unit]
 Description=Where $NAME runs the code of its extensions
@@ -584,6 +585,7 @@ ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
 MemoryMax=512M
 TasksMax=64
 EOF

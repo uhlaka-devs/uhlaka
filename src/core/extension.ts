@@ -43,7 +43,7 @@ export const EXTENSION_MAX_BYTES = 5 * 1024 * 1024;
 const NAME = /^[a-z][a-z0-9-]{1,39}$/;
 const KEY = /^[a-z][a-z0-9_]{0,39}$/;
 const VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
-const HOST = /^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$|^localhost$|^127\.0\.0\.1$/;
+const HOST = /^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
 export const FIELD_KINDS = ['text', 'longtext', 'number', 'boolean', 'choice', 'secret', 'url', 'date', 'datetime'] as const;
 /** The kinds the third format adds (ADR 0062 d7): a day, `YYYY-MM-DD`, and a day and time, `YYYY-MM-DDTHH:MM`. */
@@ -933,7 +933,9 @@ export function parseExtension(given: unknown): { pkg: ExtensionPackage | null; 
   if (!VERSION.test(version)) problems.push(`its version is like 1.0.0 ("${version}")`);
   const min = text(m.uhlakaMinVersion, 40) || '0.0.0';
   if (!VERSION.test(min)) problems.push(`uhlakaMinVersion is like 0.1.0 ("${min}")`);
-  const egress = [...new Set(list(m.egress).map((h) => text(h, 253).toLowerCase()))].slice(0, 10);
+  // `localhost` and `127.0.0.1` were allowed until 2026-12-01; an extension reaches only public
+  // addresses now (ADR 0076 d7), so an older package that names them still loads, without them.
+  const egress = [...new Set(list(m.egress).map((h) => text(h, 253).toLowerCase()))].filter((h) => h !== 'localhost' && h !== '127.0.0.1').slice(0, 10);
   for (const host of egress) if (!HOST.test(host)) problems.push(`"${host}" is not a host name it may call`);
 
   const collections: ExtensionCollection[] = [];

@@ -74,7 +74,7 @@ describe('a package', () => {
         name: 'Bad Name',
         version: 'one',
         uhlakaMinVersion: 'x',
-        egress: ['https://x.example/path', 'ok.example'],
+        egress: ['https://x.example/path', 'ok.example', '10.0.0.1'],
         collections: [
           { name: 'rows', fields: [{ key: 'id', kind: 'text' }, { key: 'a', kind: 'colour' }, { key: 'b', kind: 'choice' }, { key: 'B!', kind: 'text' }] },
           { name: 'rows', fields: [{ key: 'a', kind: 'text' }] },
@@ -92,6 +92,7 @@ describe('a package', () => {
       'its version is like 1.0.0 ("one")',
       'uhlakaMinVersion is like 0.1.0 ("x")',
       '"https://x.example/path" is not a host name it may call',
+      '"10.0.0.1" is not a host name it may call',
       'rows.id: a field\'s key is used once, and never "id"',
       'rows.a: a field is one of text, longtext, number, boolean, choice, secret, url, date, datetime',
       'rows.b: a choice needs its options',
