@@ -314,8 +314,10 @@ export async function buildSite(
             ]
           : []),
       ];
+      // A list in sections reads as a table of contents: all on one page (ADR 0097 d2).
+      const perPage = type.list?.look === 'sections' ? Number.MAX_SAFE_INTEGER : undefined;
       for (const one of pagesOf) {
-        const cut = paginate(one.posts);
+        const cut = paginate(one.posts, perPage);
         cut.forEach((some, i) => {
           const path = one.path(i + 1);
           const html = renderBlogList(frame, { heading: one.heading, path, posts: some, newer: i > 0 ? one.path(i) : '', older: i < cut.length - 1 ? one.path(i + 2) : '', numbers: cut.map((_, j) => one.path(j + 1)), at: i + 1 }, localMenu, type, i === 0 ? one.alternates : here, {
