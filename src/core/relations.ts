@@ -125,20 +125,26 @@ export interface TraitPartShown {
  * one it links to (`siblings`, a lesson's previous and next). Their
  * order is the one the parent keeps in a field that links back to many
  * (the course's "Lessons"); with none, the order its type lists them in.
- * Null when there is nothing to draw.
+ * Each side may be filled alone: a course whose "Lessons" is empty lists the
+ * lessons that name it, and a lesson that names no course has the one whose
+ * "Lessons" hold it. Null when there is nothing to draw.
  */
 export function traitPartShown(part: { shows: string; field: string }, type: ContentType, post: Post, lists: Record<string, ListedEntries>): TraitPartShown | null {
   const field = type.fields.find((f) => f.key === part.field && f.kind === 'entries');
   const target = lists[field?.to ?? ''];
   if (!field || !target) return null;
+  const back = linkFields(target.type, type.id).find((f) => f.many);
   if (part.shows === 'links') {
-    const entries = linkedEntries(post, field, lists);
+    // Left empty, the field is filled by the other side (ADR 0089 step 6): the lessons that name this course.
+    const given = linkedEntries(post, field, lists);
+    const inward = linkFields(target.type, type.id);
+    const entries = given.length ? given : target.entries.filter((entry) => inward.some((f) => linkedSlugs(entry, f).includes(post.slug)));
     return entries.length ? { type: target.type, entries, previous: null, next: null } : null;
   }
-  const parent = linkedEntries(post, field, lists)[0];
+  // Likewise the parent: the course whose "Lessons" list this lesson, when the lesson names none.
+  const parent = linkedEntries(post, field, lists)[0] ?? (back ? target.entries.find((entry) => linkedSlugs(entry, back).includes(post.slug)) : undefined);
   if (!parent) return null;
   const own = lists[type.id]?.entries ?? [];
-  const back = linkFields(target.type, type.id).find((f) => f.many);
   const bySlug = new Map(own.map((entry) => [entry.slug, entry]));
   const order = back
     ? linkedSlugs(parent, back).flatMap((slug) => bySlug.get(slug) ?? [])

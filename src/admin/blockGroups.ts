@@ -14,6 +14,8 @@ export const BLOCK_GROUPS: { id: BlockGroupId; types: BlockType[] }[] = [
   { id: 'forms', types: ['form', 'search'] },
   { id: 'lists', types: ['entries', 'archive', 'entry'] },
   { id: 'layout', types: ['group', 'section', 'own'] },
+  // Only extensions' blocks (a Test, Mark as done): shown while one that is on has one (ADR 0089 d4).
+  { id: 'learning', types: [] },
 ];
 
 /** Other words a block is found by, in any of the admin's languages. */

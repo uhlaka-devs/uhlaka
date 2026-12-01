@@ -8,8 +8,8 @@
  *
  * The extension's words are said in the page's language when it gives them.
  */
-import { type Block, visitorMark } from '../core/index.ts';
-import { getSite, isEditing, marker } from './editing.ts';
+import { type Block, entryPath, visitorMark } from '../core/index.ts';
+import { getEntry, getSite, isEditing, marker } from './editing.ts';
 import { wordsFor } from './words.ts';
 
 let { block }: { block: Block } = $props();
@@ -26,6 +26,9 @@ const say = (word: string): string => def?.messages[language]?.[word] || def?.me
 const other = $derived(!!where?.site.languages.includes(language));
 const action = $derived(def ? `/_/x/${def.extension}/${def.block.route}${other ? `?l=${encodeURIComponent(language)}` : ''}` : '');
 const id = (name: string): string => `f-${block.id}-${name}`;
+// The page it is sent back to: on an entry, the entry's own address, not its list's, which the menu marks (ADR 0089 step 6).
+const entry = getEntry();
+const back = entry ? entryPath(entry.type, entry.post.slug) : (where?.path ?? '/');
 </script>
 
 {#if c.title || editing}<h2 data-edit={mark('title')}>{c.title}</h2>{/if}
@@ -37,7 +40,7 @@ const id = (name: string): string => `f-${block.id}-${name}`;
   <p class="form-note form-sent" id={id('sent')} role="status">{def.block.sent ? say(def.block.sent) : words.blockSent}</p>
   <p class="form-note form-failed" id={id('failed')} role="alert">{words.blockFailed}</p>
   <form class="form" method="post" action={editing ? undefined : action} accept-charset="utf-8" data-extension-block={c.block}>
-    <input type="hidden" name="back" value={where?.path ?? '/'} />
+    <input type="hidden" name="back" value={back} />
     <input type="hidden" name="block" value={def.block.name} />
     <input type="hidden" name="form" value={block.id} />
     <!-- Left empty by people; a robot that fills every field gives itself away. -->

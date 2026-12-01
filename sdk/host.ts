@@ -64,6 +64,16 @@ export interface ExtensionHost {
   /** The published pages and entries, newest first, for an action that declared it reads them (ADR 0062 d4). */
   published(): Promise<{ address: string; title: string; description: string; language: string; type: string; date: string }[]>;
   /**
+   * The published entries of the site's type that carries one of its traits
+   * (ADR 0089 step 6), by the trait (`lesson`), for an action that declared it
+   * reads `published`: in the order the type lists them, each with its type,
+   * its address in the site's main language, its title, and the values of the
+   * trait's fields only (a link as the slugs it leads to, in order). Those
+   * behind "Who sees it" are given too: the type is its own. None when the
+   * site has no type with that trait.
+   */
+  entries(trait: string): Promise<TraitEntry[]>;
+  /**
    * The site's members, for an action that declared `members` (ADR 0064 d7):
    * a visitor whose address is confirmed, read by id or by e-mail; the levels
    * the owner named; a level given or taken. There is no list of them all.
@@ -100,6 +110,18 @@ export interface ExtensionHost {
     sent(id: string, tracking: string): Promise<Record<string, unknown>>;
     completed(id: string): Promise<Record<string, unknown>>;
   };
+}
+
+/** An entry of a type that carries one of the extension's traits, as `host.entries` gives it. */
+export interface TraitEntry {
+  /** The type's id (`lessons`), as an order's line names a product: `<type>/<slug>`. */
+  type: string;
+  slug: string;
+  /** Where it is on the site: `/lessons/clay/`. */
+  address: string;
+  title: string;
+  /** The trait's fields, by key. */
+  fields: Record<string, unknown>;
 }
 
 /** A visitor as an extension that uses `members` reads them (ADR 0064 d7). */
