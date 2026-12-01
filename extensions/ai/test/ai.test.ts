@@ -63,12 +63,14 @@ describe('the words', () => {
 describe('the provider', () => {
   test('is the one the owner marked, or the first', () => {
     expect(() => chosen([])).toThrow('Add a provider first');
-    expect(chosen([{ name: 'A', kind: 'anthropic', api_key: 'k' }])).toEqual({ name: 'A', kind: 'anthropic', model: 'claude-opus-5-5', api_key: 'k', base_url: '' });
+    expect(chosen([{ name: 'A', kind: 'anthropic', api_key: 'k' }])).toEqual({ name: 'A', kind: 'anthropic', model: 'claude-opus-5-5', api_key: 'k' });
     expect(chosen([{ name: 'A', api_key: 'k' }, { name: 'B', kind: 'openai', model: 'm', api_key: 'k2', default: true }]).name).toBe('B');
-    expect(chosen([{ name: 'L', kind: 'ollama', model: 'llama', base_url: 'http://127.0.0.1:11434/' }]).base_url).toBe('http://127.0.0.1:11434');
     expect(() => chosen([{ name: 'O', kind: 'openai', api_key: 'k' }])).toThrow('Write the name of the model "O" uses.');
     expect(() => chosen([{ name: 'A', kind: 'anthropic' }])).toThrow('"A" has no API key.');
-    expect(chosen([{ kind: 'ollama', model: 'llama' }]).name).toBe('ollama');
+  });
+
+  test('an Ollama kept from before is refused with what to do (ADR 0027, amended 2026-12-01)', () => {
+    expect(() => chosen([{ name: 'L', kind: 'ollama', model: 'llama', base_url: 'http://127.0.0.1:11434' }])).toThrow('"L" is an Ollama model, which an extension can no longer reach: it calls only public services. Choose Claude or OpenAI in AI providers.');
   });
 });
 
@@ -172,7 +174,7 @@ describe('with Claude', () => {
   });
 });
 
-describe('with OpenAI and Ollama', () => {
+describe('with OpenAI', () => {
   const ask = { system: 's', prompt: 'p', effort: 'low' as const };
   test('OpenAI is asked for the same shape, with the key', async () => {
     const { host, sent } = fakeHost([], () => ({ body: { model: 'gpt-x', choices: [{ message: { content: '{"texts":["a"]}' } }], usage: { prompt_tokens: 5, completion_tokens: 2 } } }));
@@ -197,21 +199,6 @@ describe('with OpenAI and Ollama', () => {
     }
     const { host } = fakeHost([], () => ({ body: { choices: [{ message: { content: '{"texts":["a"]}' } }] } }));
     expect(await complete(provider, ask, 1, host)).toEqual({ texts: ['a'], model: 'gpt-x', input: 0, output: 0 });
-  });
-
-  test('Ollama runs on the owner’s own machine, at the address given', async () => {
-    const { host, sent } = fakeHost([], () => ({ body: { model: 'llama', message: { content: '{"texts":["a"]}' }, prompt_eval_count: 9, eval_count: 3 } }));
-    expect(await complete(chosen([{ name: 'L', kind: 'ollama', model: 'llama' }]), ask, 1, host)).toEqual({ texts: ['a'], model: 'llama', input: 9, output: 3 });
-    expect(sent[0]?.url).toBe('http://localhost:11434/api/chat');
-    expect(sent[0]?.headers.authorization).toBeUndefined();
-    expect(sent[0]?.body).toMatchObject({ model: 'llama', stream: false, format: { type: 'object' } });
-    await complete(chosen([{ name: 'L', kind: 'ollama', model: 'llama', base_url: 'http://127.0.0.1:9000', api_key: 'k' }]), ask, 1, host);
-    expect(sent[1]?.url).toBe('http://127.0.0.1:9000/api/chat');
-    expect(sent[1]?.headers.authorization).toBe('Bearer k');
-    const failing = fakeHost([], () => ({ status: 404, body: { error: 'model "llama" not found' } }));
-    await expect(complete(chosen([{ name: 'L', kind: 'ollama', model: 'llama' }]), ask, 1, failing.host)).rejects.toThrow('Ollama answered 404: model "llama" not found');
-    const bare = fakeHost([], () => ({ body: { message: { content: '{"texts":["a"]}' } } }));
-    expect(await complete(chosen([{ name: 'L', kind: 'ollama', model: 'llama' }]), ask, 1, bare.host)).toEqual({ texts: ['a'], model: 'llama', input: 0, output: 0 });
   });
 });
 
@@ -268,14 +255,11 @@ describe('search engines and pictures (ADR 0059)', () => {
     await expect(actions.pictures({ block: gallery, language: 'en', site }, avif)).rejects.toThrow('cannot be shown to the model');
   });
 
-  test('OpenAI and Ollama are shown the pictures in their own way', async () => {
+  test('OpenAI is shown the pictures in its own way', async () => {
     const picture = { type: 'image/png', data: 'AAAA' };
     const ask = { system: 's', prompt: 'p', effort: 'low' as const, images: [picture] };
     const openai = fakeHost([], () => ({ body: { choices: [{ message: { content: '{"texts":["a"]}' } }] } }));
     await complete(chosen([{ name: 'O', kind: 'openai', model: 'gpt-x', api_key: 'sk' }]), ask, 1, openai.host);
     expect((openai.sent[0]?.body.messages as { content: unknown }[])[1]?.content).toEqual([{ type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } }, { type: 'text', text: 'p' }]);
-    const ollama = fakeHost([], () => ({ body: { message: { content: '{"texts":["a"]}' } } }));
-    await complete(chosen([{ name: 'L', kind: 'ollama', model: 'llava' }]), ask, 1, ollama.host);
-    expect((ollama.sent[0]?.body.messages as { images?: string[] }[])[1]?.images).toEqual(['AAAA']);
   });
 });

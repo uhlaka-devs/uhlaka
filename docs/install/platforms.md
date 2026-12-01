@@ -11,7 +11,7 @@ language and make your account.
 ## Docker
 
 ```sh
-curl -fsSL https://github.com/uhlaka-devs/uhlaka/releases/download/v0.1.0-alpha.12/install.sh | sh -s -- --host=docker
+curl -fsSL https://github.com/uhlaka-devs/uhlaka/releases/download/v0.1.0-alpha.13/install.sh | sh -s -- --host=docker
 ```
 
 It asks which database (SQLite, PostgreSQL, MySQL, MariaDB, or one of yours)
@@ -30,6 +30,17 @@ in front of it (Caddy: `cms.example.com { reverse_proxy 127.0.0.1:4321 }`).
 
 To update, run the installer again in the same folder: the files are replaced,
 `.env` is kept. Then `docker compose up -d --build`.
+
+### Extensions that run code
+
+The container starts as root only to hand `/site` to the site's own user and
+to let the site start each extension's code under a user of its own, with no
+network and no way into `/site` (ADR 0076 d7). Keep that default: started with
+`--user`, or without the `SETUID` and `SETGID` capabilities, the site still
+runs, but refuses extensions that run code, and its log says so
+(`uhlaka-start: the container has no CAP_SETUID and CAP_SETGID`). The same
+goes for a platform that does not allow them; extensions without code
+(content types, blocks, words) work everywhere.
 
 ## A ready platform
 

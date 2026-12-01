@@ -33,6 +33,12 @@ jobs:
         env:
           UHLAKA_TEST_POSTGRES: postgres://uhlaka:pw@127.0.0.1:5432/uhlaka
           UHLAKA_TEST_MYSQL: mysql://uhlaka:pw@127.0.0.1:3306/uhlaka
+      # An extension that tries to get out (ADR 0076 d7). The run above kept its sockets shut; this one, as root,
+      # also gives it a user of its own, and fails rather than skip that part. The user must reach bun and the sources.
+      - name: An extension kept apart
+        run: |
+          sudo chmod o+x "$HOME"
+          sudo env "PATH=$PATH" UHLAKA_TEST_ISOLATION=required "$(command -v bun)" test test/extension-isolation.test.ts
       # The command people run, on a real file, checked by what it wrote.
       - name: Export the sample site
         run: |
