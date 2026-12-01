@@ -9,7 +9,7 @@
 import { isObject } from '../core/index.ts';
 import { newer } from './update.ts';
 
-/** Where our own extensions are published. */
+/** Where our own extensions are published; `UHLAKA_CATALOG_URL` may name a mirror of the list, whose files are then beside it. */
 export const EXTENSIONS_REPOSITORY = 'uhlaka-devs/uhlaka-extensions';
 const RELEASES = `https://github.com/${EXTENSIONS_REPOSITORY}/releases/download/`;
 /** The list, replaced by each release of an extension. */
@@ -48,8 +48,15 @@ const VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 const SHA = /^[0-9a-f]{64}$/;
 const line = (value: unknown, max: number): string => (typeof value === 'string' ? value.replace(/[\u0000-\u0008\u000b-\u001f\u007f]+/g, ' ').trim().slice(0, max) : '');
 
+/**
+ * Where files may come from, for a list read at `url`: what is before
+ * `catalog/catalog.json`, our releases unless `UHLAKA_CATALOG_URL` names a
+ * mirror the server's operator trusts; null when the address is not of a list.
+ */
+export const filesUnder = (url: string): string | null => (url.endsWith('/catalog/catalog.json') ? url.slice(0, -'catalog/catalog.json'.length) : null);
+
 /** The list, cleaned: an entry that is not whole, or whose file is elsewhere, is left out. */
-export function cleanCatalog(value: unknown): CatalogEntry[] {
+export function cleanCatalog(value: unknown, under: string = RELEASES): CatalogEntry[] {
   const entries = isObject(value) && Array.isArray(value.extensions) ? value.extensions : [];
   const out: CatalogEntry[] = [];
   for (const raw of entries.slice(0, 500)) {
@@ -62,7 +69,7 @@ export function cleanCatalog(value: unknown): CatalogEntry[] {
     const sha256 = line(raw.sha256, 64).toLowerCase();
     if (!NAME.test(name) || !VERSION.test(version) || !VERSION.test(min) || (max && !VERSION.test(max)) || !SHA.test(sha256)) continue;
     // Only from the releases of our repository, and only that extension's own release.
-    if (!url.startsWith(`${RELEASES}${name}-v${version}/`) || url.includes('..')) continue;
+    if (!url.startsWith(`${under}${name}-v${version}/`) || url.includes('..')) continue;
     if (out.some((e) => e.name === name)) continue;
     const changes = (Array.isArray(raw.changes) ? raw.changes : [])
       .slice(0, 20)
@@ -82,15 +89,19 @@ export type CatalogFetch = (url: string, init?: RequestInit) => Promise<Response
 export function catalog(options: { fetch?: CatalogFetch; url?: string; now?: () => number } = {}) {
   const get = options.fetch ?? ((url: string, init?: RequestInit) => fetch(url, init));
   const now = options.now ?? Date.now;
+  // A mirror, or a list of one's own for tests, set by the server's operator.
+  const address = options.url ?? (process.env.UHLAKA_CATALOG_URL || CATALOG_URL);
+  const under = filesUnder(address);
   let kept: { at: number; entries: Promise<CatalogEntry[] | null> } | null = null;
 
   async function read(): Promise<CatalogEntry[] | null> {
     try {
-      const response = await get(options.url ?? CATALOG_URL, { redirect: 'follow', signal: AbortSignal.timeout(10_000) });
+      if (!under) return null;
+      const response = await get(address, { redirect: 'follow', signal: AbortSignal.timeout(10_000) });
       if (!response.ok) return null;
       const text = await response.text();
       if (text.length > CATALOG_MAX_BYTES) return null;
-      return cleanCatalog(JSON.parse(text));
+      return cleanCatalog(JSON.parse(text), under);
     } catch {
       return null;
     }

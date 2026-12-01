@@ -10,7 +10,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseExtension } from '../src/core/index.ts';
-import { type CatalogEntry, catalog, CATALOG_URL, changesSince, cleanCatalog } from '../src/site/catalog.ts';
+import { type CatalogEntry, catalog, CATALOG_URL, changesSince, cleanCatalog, filesUnder } from '../src/site/catalog.ts';
 import { describeOffer, signedLine } from '../src/site/cli.ts';
 import { extensionHost } from '../src/site/extensions.ts';
 import { startEditor } from '../src/site/server.ts';
@@ -215,6 +215,10 @@ describe('the list of extensions', () => {
     });
     expect(list.map((e) => e.name)).toEqual(['shout']);
     expect(cleanCatalog(null)).toEqual([]);
+    // A mirror's list names files beside it, and only there.
+    expect(filesUnder('http://mirror.example/x/catalog/catalog.json')).toBe('http://mirror.example/x/');
+    expect(filesUnder('http://mirror.example/list.json')).toBeNull();
+    expect(cleanCatalog({ extensions: [entry({ url: 'http://mirror.example/x/shout-v1.0.0/shout.uhlaka-extension' })] }, 'http://mirror.example/x/').map((e) => e.name)).toEqual(['shout']);
     const [one] = list as [CatalogEntry];
     expect(changesSince(one, '0.9.0')).toEqual([{ version: '1.0.0', notes: 'Louder.' }]);
     expect(changesSince(one, null)).toEqual([{ version: '1.0.0', notes: 'Louder.' }]);
@@ -231,6 +235,7 @@ describe('the list of extensions', () => {
       return url === CATALOG_URL ? Response.json({ extensions: [entry()] }) : new Response(body);
     };
     const list = catalog({ fetch, now: () => now });
+    expect(await catalog({ fetch, url: 'https://elsewhere.example/list.json' }).entries()).toBeNull();
     expect(await list.entries()).toBeNull();
     up = true;
     expect((await list.entries())?.map((e) => e.name)).toEqual(['shout']);

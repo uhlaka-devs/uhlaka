@@ -8,7 +8,8 @@
 const { chromium } = require('playwright');
 const coverage = require('./coverage.cjs');
 const { spawn, execFileSync } = require('node:child_process');
-const { mkdtempSync, rmSync, writeFileSync } = require('node:fs');
+const { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
+const { createServer } = require('node:http');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 
@@ -27,7 +28,29 @@ const PORT = 4397;
   cli('init', db);
   const packed = execFileSync('bun', ['tools/pack-extension.ts', 'test/fixtures/extension', dir], { cwd: root, encoding: 'utf8' }).trim().split('  ')[1];
 
-  const server = spawn('bun', ['src/site/cli.ts', 'edit', db, String(PORT)], { cwd: root });
+  // The list of extensions (ADR 0096 d3), served here as a mirror would: version 1.1.0 of the same extension, signed by an author's key.
+  execFileSync('bun', ['tools/extension-key.ts', 'author-e2e', dir], { cwd: root });
+  const newer = JSON.parse(readFileSync(packed, 'utf8'));
+  newer.manifest.version = '1.1.0';
+  const source = join(dir, 'newer');
+  mkdirSync(source);
+  writeFileSync(join(source, 'manifest.json'), JSON.stringify(newer.manifest));
+  writeFileSync(join(source, 'index.ts'), readFileSync(join(root, 'test/fixtures/extension/index.ts'), 'utf8'));
+  const signed = execFileSync('bun', ['tools/pack-extension.ts', source, dir, '--key', join(dir, 'author-e2e.key.json')], { cwd: root, encoding: 'utf8' }).trim().split('  ');
+  const listPort = PORT + 1;
+  const under = `http://127.0.0.1:${listPort}/releases/download/`;
+  const list = {
+    format: 'uhlaka.catalog/1',
+    extensions: [{ name: 'shout', displayName: 'Shout', description: 'Says everything louder', publisher: 'uhlaka tests', version: '1.1.0', uhlakaMinVersion: '0.1.0', uhlakaMaxVersion: '0.2.0', url: `${under}shout-v1.1.0/shout.uhlaka-extension`, sha256: signed[0], changes: [{ version: '1.1.0', notes: 'Louder still.' }] }],
+  };
+  const lister = createServer((req, res) => {
+    if (req.url === '/releases/download/catalog/catalog.json') return res.end(JSON.stringify(list));
+    if (req.url === '/releases/download/shout-v1.1.0/shout.uhlaka-extension') return res.end(readFileSync(signed[1]));
+    res.statusCode = 404;
+    res.end();
+  }).listen(listPort, '127.0.0.1');
+
+  const server = spawn('bun', ['src/site/cli.ts', 'edit', db, String(PORT)], { cwd: root, env: { ...process.env, UHLAKA_CATALOG_URL: `${under}catalog/catalog.json` } });
   const url = await new Promise((resolve, reject) => {
     let out = '';
     server.stdout.on('data', (chunk) => {
@@ -263,6 +286,31 @@ const PORT = 4397;
     }
     await page.locator('[data-no-extensions]').waitFor();
     assert(true, 'removed, it is gone with what it kept');
+
+    // The list of extensions (ADR 0096 d3): the version installed from a file, and a newer one out, updated with one click.
+    assert((await page.locator('[data-catalog="shout"]').innerText()).includes('1.1.0'), 'the list offers an extension that is not installed');
+    await page.locator('[data-extension-file]').setInputFiles(packed);
+    await page.locator('[data-accept]').click();
+    await page.locator('[data-extension="shout"]').waitFor();
+    await page.locator('[data-nav="pages"]').click();
+    await page.locator('[data-nav="extensions"]').click();
+    await page.locator('[data-catalog="shout"] [data-catalog-newer]').waitFor();
+    await page.locator('[data-catalog="shout"] summary').click();
+    assert((await page.locator('[data-catalog="shout"]').innerText()).includes('Louder still.'), 'a newer version is out, with what changed since');
+    if (shots) await page.screenshot({ path: join(shots, 'extension-list.png') });
+    await page.locator('[data-catalog="shout"] [data-catalog-get]').click();
+    const signer = page.locator('[data-catalog="shout"] [data-signed]');
+    assert((await signer.getAttribute('data-signed')) === 'new' && (await signer.innerText()).includes('author-e2e'), 'the update is offered with who signed it: a key this site does not know yet');
+    if (shots) await page.screenshot({ path: join(shots, 'extension-update-offer.png') });
+    await page.locator('[data-catalog="shout"] [data-accept]').click();
+    await page.locator('[data-key="author-e2e"]').waitFor();
+    assert((await page.locator('[data-extension="shout"]').innerText()).includes('1.1.0') && (await page.locator('[data-catalog="shout"] [data-catalog-newer]').count()) === 0, 'updated, the key it was signed by is trusted, and nothing newer is out');
+    await page.locator('[data-key="author-e2e"] [data-key-remove]').click();
+    await page.locator('[data-key="author-e2e"]').waitFor({ state: 'detached' });
+    await page.locator('[data-extension="shout"] [data-extension-remove]').click();
+    await page.locator('[data-extension-remove-sure]').click();
+    await page.locator('[data-no-extensions]').waitFor();
+    assert(true, 'a trusted key is removed, and so is the extension');
     assert(errors.length === 0, `no errors in the browser ${errors.join(' | ')}`);
   } catch (error) {
     if (shots) await browser.contexts()[0]?.pages()[0]?.screenshot({ path: join(shots, 'failure.png') }).catch(() => {});
@@ -270,6 +318,7 @@ const PORT = 4397;
   } finally {
     await browser.close();
     server.kill();
+    lister.close();
   }
   rmSync(dir, { recursive: true, force: true });
   console.log('\nExtensions work.');
