@@ -2,7 +2,7 @@
   "name": "stats",
   "displayName": "Statistics",
   "description": "Who reads the site, counted by its own server: no cookie and no script on the pages, so visitors are asked nothing. Robots and people signed in to the admin are not counted. Keeps each day's totals for a month and each month's for good.",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "publisher": "uhlaka",
   "uhlakaMinVersion": "0.1.0",
   "collections": [

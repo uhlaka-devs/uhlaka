@@ -38,6 +38,10 @@ reaches only the program.
 - **Language packs** are data too and will be MIT when they arrive.
 - **A client or SDK**, meaning code other programs link against to talk to
   thecms, will be MIT.
+- **Our own extensions**, in `uhlaka-extensions`, are MIT (added by
+  [ADR 0096](0096-extensions-signed-listed-and-in-their-own-repository.md) d5):
+  authors start from them. The statistics, which ship inside the program, stay
+  under its licence.
 
 Each of these folders carries its own `LICENSE` file. A theme, a language pack
 or a module that runs behind a contract (ADR 0001 d5) is not a derived work of

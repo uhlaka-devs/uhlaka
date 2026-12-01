@@ -396,6 +396,8 @@ export interface ExtensionManifest {
   publisher: string;
   /** The first version of this program it works with. */
   uhlakaMinVersion: string;
+  /** The first version of this program it does not work with (ADR 0096 d4); '' for a package made before, with no upper bound. */
+  uhlakaMaxVersion: string;
   /** The hosts its code may call, and nothing else. */
   egress: string[];
   collections: ExtensionCollection[];
@@ -954,6 +956,8 @@ export function parseExtension(given: unknown): { pkg: ExtensionPackage | null; 
   if (!VERSION.test(version)) problems.push(`its version is like 1.0.0 ("${version}")`);
   const min = text(m.uhlakaMinVersion, 40) || '0.0.0';
   if (!VERSION.test(min)) problems.push(`uhlakaMinVersion is like 0.1.0 ("${min}")`);
+  const max = text(m.uhlakaMaxVersion, 40);
+  if (max && !VERSION.test(max)) problems.push(`uhlakaMaxVersion is like 0.2.0 ("${max}")`);
   // `localhost` and `127.0.0.1` were allowed until 2026-12-01; an extension reaches only public
   // addresses now (ADR 0076 d7), so an older package that names them still loads, without them.
   const egress = [...new Set(list(m.egress).map((h) => text(h, 253).toLowerCase()))].filter((h) => h !== 'localhost' && h !== '127.0.0.1').slice(0, 10);
@@ -1019,6 +1023,7 @@ export function parseExtension(given: unknown): { pkg: ExtensionPackage | null; 
         version,
         publisher: text(m.publisher, 80),
         uhlakaMinVersion: min,
+        uhlakaMaxVersion: max,
         egress,
         collections,
         actions,

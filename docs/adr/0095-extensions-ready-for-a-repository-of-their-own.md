@@ -1,6 +1,6 @@
 # ADR 0095 — Extensions ready for a repository of their own: an SDK, their tests beside them, the program out of reach
 
-- **Status:** Accepted (David's agreement, given through Elena, 2026-11-30: "asa facem. ai acordul lui David")
+- **Status:** Accepted (David's agreement, given through Elena, 2026-11-30: "asa facem. ai acordul lui David"); d6 changed by [ADR 0096](0096-extensions-signed-listed-and-in-their-own-repository.md) d1: they move now
 - **Date:** 2026-11-30
 - **Asked by:** Elena, 2026-11-30: "ma gandeam sa facem cum am facut pe alt proiect, pe zveltio, si extensiile sa le tinem intr-un repo separat, uhlaka-extensions. ce parere ai?"
 - **Builds on:** ADR 0020 (the licence: the SDK is MIT), ADR 0026 (extensions), ADR 0062 (extensions 3), ADR 0076 (what stays in the program), ADR 0089 (a large feature looks native; d9, its steps)

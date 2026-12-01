@@ -47,7 +47,9 @@ import { downloadGoogle, FONT_FILE_MAX_BYTES, GOOGLE_FAMILIES, googleFamily, isW
 import { ADMIN_ICON, ADMIN_TOKENS, BASE_CSS, SHIPPED_FACES, SHIPPED_STATS, SHIPPED_THEMES, shippedFont } from './shipped.ts';
 import { STATS, type Store, type User, writesAll } from './store.ts';
 import { reportsOf, rowWrites } from '../view/index.ts';
-import { newer } from './update.ts';
+import { newer, outsideRange } from './update.ts';
+import { catalog, type CatalogFetch, changesSince } from './catalog.ts';
+import { cleanTrustedKeys, fingerprint } from './signature.ts';
 import { exportedFiles, fullCheck, publishedSite } from './export.ts';
 import { type Fetch, uploads } from './upload.ts';
 import { indexNow } from './indexnow.ts';
@@ -226,6 +228,11 @@ export async function startEditor(
     hostname?: string;
     /** How an extension's process is started; the tests give their own. */
     spawnExtension?: Spawn;
+    /** How the list of extensions and their files are fetched (ADR 0096 d3); the network unless a test gives its own. */
+    catalogFetch?: CatalogFetch;
+    /** Uhlaka's keys and whether an unsigned extension is accepted (ADR 0096 d2); the program's own unless a test gives others. */
+    extensionKeys?: Readonly<Record<string, string>>;
+    unsignedExtensions?: boolean;
     /** How the owner is told of a message or a comment (ADR 0019). */
     mailer?: Mailer | null;
     to?: string;
@@ -379,7 +386,8 @@ export async function startEditor(
       new Date().toISOString().slice(0, 10),
       type,
     ).post;
-  const extensions = extensionHost(store, { spawn: options.spawnExtension, log: options.log });
+  const extensions = extensionHost(store, { spawn: options.spawnExtension, log: options.log, keys: options.extensionKeys, unsigned: options.unsignedExtensions });
+  const listed = catalog({ fetch: options.catalogFetch });
   // Deploy as static site (ADR 0086): the site sent to its host, by the button or after each publish.
   const uploaded = uploads(store, { fetch: options.uploadFetch, delayMs: options.uploadDelayMs, claim: (key, ms) => shared.claim(key, ms), log: options.log });
   const backed = options.backups ? backups(store, { dir: options.backups, remote: options.backupRemote, moveFetch: options.moveFetch, claim: (key, ms) => shared.claim(key, ms), log: options.log }) : null;
@@ -395,7 +403,7 @@ export async function startEditor(
     const siteTypes = me.role === 'owner' ? (await store.site()).types : [];
     return (await store.extensions())
       .filter((e) => me.role === 'owner' || e.enabled)
-      .map(({ manifest, sha256, enabled, installedAt }) => {
+      .map(({ manifest, sha256, enabled, installedAt, outside, signature }) => {
         // An editor opens an extension's reports, and runs the actions they name (ADR 0062 d8).
         const reports = me.role === 'editor' ? reportsOf(manifest) : [];
         return {
@@ -413,6 +421,10 @@ export async function startEditor(
             ? {
                 sha256,
                 installedAt,
+                // Off for this version of the program, and why (ADR 0096 d4).
+                outside,
+                // The key it was signed by (ADR 0096 d2), by its fingerprint.
+                signedBy: signature ? { key: signature.key, fingerprint: fingerprint(signature.publicKey) } : null,
                 asks: extensionAsks(manifest),
                 views: manifest.views,
                 collections: manifest.collections,
@@ -426,6 +438,18 @@ export async function startEditor(
               : {}),
         };
       });
+  };
+  /** What the list of extensions offers this site (ADR 0096 d3): each with the version installed, whether it is newer, and what changed since. */
+  const catalogFor = async () => {
+    const entries = await listed.entries();
+    if (!entries) return { catalog: null };
+    const installed = new Map((await store.extensions()).map((e) => [e.manifest.name, e.manifest.version]));
+    return {
+      catalog: entries.map((entry) => {
+        const version = installed.get(entry.name) ?? null;
+        return { ...entry, installed: version, newer: version !== null && newer(entry.version, version), outside: outsideRange(entry), changes: changesSince(entry, version) };
+      }),
+    };
   };
   const state = async (me: User): Promise<unknown> => ({
     extensions: await extensionsFor(me),
@@ -610,6 +634,23 @@ export async function startEditor(
     const [, , , name = '', part = '', what = ''] = url.pathname.split('/');
     const refused = json({ error: 'only the owner may do this' }, 403);
     if (!name) return request.method === 'GET' ? json({ extensions: await extensionsFor(me) }) : json({ error: 'not found' }, 404);
+    // The list of extensions (ADR 0096 d3): what it offers, and a file fetched from it, shown and installed as one chosen by hand.
+    if (name === 'catalog') {
+      if (!owner) return refused;
+      if (!part && request.method === 'GET') return json(await catalogFor());
+      if (request.method !== 'POST' || (what !== 'offer' && what !== 'install')) return json({ error: 'not found' }, 404);
+      const { text } = await listed.file(part);
+      if (what === 'offer') return json({ offer: await extensions.offer(text) });
+      await extensions.install(text, url.searchParams.get('sha256') ?? '');
+      return json({ extensions: await extensionsFor(me), ...(await catalogFor()) });
+    }
+    if (name === 'keys' && owner) {
+      // The keys the owner trusted (ADR 0096 d2): listed, and one removed.
+      const keys = cleanTrustedKeys(await store.extensionKeys());
+      if (request.method === 'DELETE') await store.setExtensionKeys(keys.filter((k) => k.publicKey !== url.searchParams.get('key')));
+      else if (request.method !== 'GET') return json({ error: 'not found' }, 404);
+      return json({ keys: cleanTrustedKeys(await store.extensionKeys()).map((k) => ({ ...k, fingerprint: fingerprint(k.publicKey) })) });
+    }
     if (name === 'offer' || name === 'install') {
       if (!owner) return refused;
       if (request.method !== 'POST') return json({ error: 'not found' }, 404);

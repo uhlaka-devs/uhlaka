@@ -44,6 +44,18 @@ export function newer(a: string, b: string): boolean {
   return false;
 }
 
+/**
+ * Why an extension does not work with this program (ADR 0096 d4), or null:
+ * the program's version, without its pre-release, from `min` up to, not
+ * including, `max`. A package made before ADR 0096 has no `max`.
+ */
+export function outsideRange(manifest: { uhlakaMinVersion: string; uhlakaMaxVersion: string }, version: string = VERSION): string | null {
+  const core = version.split('-')[0] as string;
+  if (newer(manifest.uhlakaMinVersion, core)) return `it needs version ${manifest.uhlakaMinVersion} of this program or newer; this is ${version} (update the program first)`;
+  if (manifest.uhlakaMaxVersion && !newer(manifest.uhlakaMaxVersion, core)) return `it works with versions of this program before ${manifest.uhlakaMaxVersion}; this is ${version} (install a newer version of it)`;
+  return null;
+}
+
 /** GitHub's list of releases: the program's and its extensions', in an order of GitHub's own. */
 export const RELEASES = `https://api.github.com/repos/${REPOSITORY}/releases?per_page=100`;
 
