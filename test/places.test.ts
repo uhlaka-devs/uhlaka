@@ -8,7 +8,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { BLOCK_GROUP_IDS, EXTENSION_FORMAT, EXTENSION_FORMAT_4, parseExtension } from '../src/core/index.ts';
-import { listRows, VIEW_PLACES, type ViewPlace } from '../src/view/index.ts';
+import { listRows, VIEW_PLACES } from '../src/view/index.ts';
 import { BLOCK_GROUPS } from '../src/admin/blockGroups.ts';
 
 const read = (path: string): string => readFileSync(resolve(import.meta.dir, '..', path), 'utf8');
@@ -70,20 +70,11 @@ describe('a screen names its place', () => {
 });
 
 describe('the extensions we ship', () => {
-  const places: Record<string, Record<string, ViewPlace>> = {
-    stripe: { 'stripe.settings': 'settings.payments', 'stripe.payments': 'orders' },
-    netopia: { 'netopia.settings': 'settings.payments', 'netopia.payments': 'orders' },
-    fancourier: { 'fancourier.settings': 'settings.delivery', 'fancourier.shipments': 'orders' },
-    sameday: { 'sameday.settings': 'settings.delivery', 'sameday.shipments': 'orders' },
-    cargus: { 'cargus.settings': 'settings.delivery', 'cargus.shipments': 'orders' },
-    'accounting-ro': { 'accounting-ro.settings': 'settings.invoices' },
-    ai: { 'ai.providers': 'settings', 'ai.usage': 'stats' },
-    stats: { 'stats.report': 'stats' },
-  };
-  test.each(Object.keys(places))('%s puts each screen where it belongs', (name) => {
-    const { pkg, problems } = parseExtension({ format: EXTENSION_FORMAT, manifest: JSON.parse(read(`extensions/${name}/manifest.json`)), code: CODE });
+  // The others are checked in uhlaka-extensions (ADR 0096 d1).
+  test('the statistics put their screen where it belongs', () => {
+    const { pkg, problems } = parseExtension({ format: EXTENSION_FORMAT, manifest: JSON.parse(read('extensions/stats/manifest.json')), code: CODE });
     expect(problems).toEqual([]);
-    expect(Object.fromEntries(pkg!.manifest.views.map((v) => [v.id, v.place]))).toEqual(places[name]!);
+    expect(Object.fromEntries(pkg!.manifest.views.map((v) => [v.id, v.place]))).toEqual({ 'stats.report': 'stats' });
   });
 
   test('the statistics the program carries are packed in the fifth format, in Statistics', () => {
