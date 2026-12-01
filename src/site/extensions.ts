@@ -19,7 +19,9 @@ import type { AccountsLent } from '../parts/visitors/gate.ts';
 import { extensionMailKey, normalizeTemplates, withoutExtension } from './site-mail.ts';
 import { extensionUid, maySwitchUser } from './confine.ts';
 import { publicFetch, refusedAddress, type Resolve } from './public-address.ts';
-import { isCompiled, newer } from './update.ts';
+import { isCompiled, outsideRange } from './update.ts';
+import { cleanTrustedKeys, signatureOf, type Signer, signerOf } from './signature.ts';
+import { SHIPPED_STATS } from './shipped.ts';
 import { VERSION } from './version.ts';
 
 const sha256 = (text: string): string => new Bun.CryptoHasher('sha256').update(text).digest('hex');
@@ -103,6 +105,8 @@ export interface ExtensionOffer {
   accountsOff: boolean;
   /** It works with the shop, and it is off (ADR 0065 d9): the owner is told before installing. */
   shopOff: boolean;
+  /** Who signed it (ADR 0096 d2); `new` is a key installing it trusts. */
+  signer: Signer;
 }
 
 /**
@@ -224,9 +228,23 @@ interface Running {
   idle: ReturnType<typeof setTimeout> | null;
 }
 
-export function extensionHost(store: Store, options: { spawn?: Spawn; isolation?: Isolation; fetch?: (url: string, init: RequestInit) => Promise<Response>; resolve?: Resolve; log?: (line: string) => void } = {}) {
+export function extensionHost(
+  store: Store,
+  options: {
+    spawn?: Spawn;
+    isolation?: Isolation;
+    fetch?: (url: string, init: RequestInit) => Promise<Response>;
+    resolve?: Resolve;
+    log?: (line: string) => void;
+    /** Uhlaka's keys (ADR 0096 d2); the program's own unless a test gives others. */
+    keys?: Readonly<Record<string, string>>;
+    /** Whether an unsigned package is accepted: only by the program run from its sources (ADR 0096 d2). */
+    unsigned?: boolean;
+  } = {},
+) {
   const log = options.log ?? ((line: string) => console.error(line));
   const kept = options.isolation ?? isolation();
+  const unsigned = options.unsigned ?? !isCompiled();
   const spawn = options.spawn ?? (kept.how === 'server' ? socketRunner(process.env.UHLAKA_EXTENSION_RUNNER as string) : spawnRunner(kept.how));
   /** Why an extension that runs code may not run here, or null. */
   const refused = (manifest: ExtensionManifest): string | null => (kept.how === 'none' && manifest.actions.length > 0 ? kept.why : null);
@@ -252,23 +270,40 @@ export function extensionHost(store: Store, options: { spawn?: Spawn; isolation?
     }
     const { pkg, problems } = parseExtension(raw);
     if (!pkg) throw new Error(problems.join('; '));
-    if (newer(pkg.manifest.uhlakaMinVersion, VERSION.split('-')[0] as string)) throw new Error(`${pkg.manifest.displayName} needs version ${pkg.manifest.uhlakaMinVersion} of this program; this is ${VERSION} (update it first)`);
+    const outside = outsideRange(pkg.manifest);
+    if (outside) throw new Error(`${pkg.manifest.displayName}: ${outside}`);
     const why = refused(pkg.manifest);
     if (why) throw new Error(`${pkg.manifest.displayName}: ${why}`);
     const before = await store.extension(pkg.manifest.name);
+    // The statistics the program carries are its own bytes (ADR 0096 d2); every other package is signed.
+    let signer: Signer = { by: 'program' };
+    if (text !== SHIPPED_STATS) {
+      const trusted = cleanTrustedKeys(await store.extensionKeys());
+      try {
+        signer = signerOf(raw, { trusted, uhlaka: options.keys, unsigned, installed: before ? { signature: before.signature ?? undefined } : undefined });
+      } catch (error) {
+        throw new Error(`${pkg.manifest.displayName}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
     const asks = extensionAsks(pkg.manifest);
     const accountsOff = asks.accounts && (await store.visitorSettings().then((v) => (v as { on?: unknown } | null)?.on !== true));
     const shopOff = asks.shop && (await store.shopSettings().then((v) => (v as { on?: unknown } | null)?.on !== true));
-    return { manifest: pkg.manifest, sha256: sha256(text), asks, replaces: before?.manifest.version ?? null, accountsOff, shopOff };
+    return { manifest: pkg.manifest, sha256: sha256(text), asks, replaces: before?.manifest.version ?? null, accountsOff, shopOff, signer };
   }
 
-  /** Installs the file the owner accepted: the same bytes, or nothing. */
+  /** Installs the file the owner accepted: the same bytes, or nothing. A key it is signed by that the site did not know is trusted from now on. */
   async function install(text: string, accepted: string): Promise<InstalledExtension> {
     const offered = await offer(text);
     if (offered.sha256 !== accepted) throw new Error('this is not the file that was accepted; look at what it asks for again');
     stop(offered.manifest.name);
     listening = null;
-    return store.installExtension(JSON.parse(text), offered.sha256);
+    const raw = JSON.parse(text) as { signature?: unknown };
+    const signature = signatureOf(raw);
+    if (offered.signer.by === 'new' && signature) {
+      const keys = cleanTrustedKeys(await store.extensionKeys());
+      await store.setExtensionKeys([...keys, { key: signature.key, publicKey: signature.publicKey, publisher: offered.manifest.publisher || offered.manifest.displayName, trustedAt: new Date().toISOString() }]);
+    }
+    return store.installExtension(raw, offered.sha256);
   }
 
   function stop(name: string): void {
@@ -1079,6 +1114,8 @@ export function extensionHost(store: Store, options: { spawn?: Spawn; isolation?
      */
     async enable(name: string, enabled: boolean, names: Record<string, TypeNames | undefined> = {}): Promise<void> {
       const installed = await store.extension(name);
+      // One that does not work with this version stays off until a version that does is installed (ADR 0096 d4).
+      if (enabled && installed?.outside) throw new Error(`${installed.manifest.displayName}: ${installed.outside}`);
       if (enabled && installed?.manifest.types.length) {
         const site = await store.site();
         // An address a page has is not a type's (ADR 0010).

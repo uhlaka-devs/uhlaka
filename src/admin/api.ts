@@ -296,8 +296,37 @@ export interface ExtensionInfo {
   unnamed?: ExtensionType[];
   /** The title of the section of My account it shows a visitor (ADR 0089 d6); '' for none. */
   account?: string;
+  /** Why it is off for this version of the program (ADR 0096 d4), or null. */
+  outside?: string | null;
+  /** The key it was signed by (ADR 0096 d2), or null. */
+  signedBy?: { key: string; fingerprint: string } | null;
 }
 export type { ExtensionOffer };
+
+/** One extension the list offers (ADR 0096 d3), as this site sees it. */
+export interface CatalogItem {
+  name: string;
+  displayName: string;
+  description: string;
+  publisher: string;
+  version: string;
+  /** The version installed here, or null. */
+  installed: string | null;
+  /** Newer than the one installed. */
+  newer: boolean;
+  /** Why it does not work with this version of the program, or null. */
+  outside: string | null;
+  /** What changed since the version installed (the newest version's, when none is). */
+  changes: { version: string; notes: string }[];
+}
+/** A key the owner trusted (ADR 0096 d2). */
+export interface TrustedKeyInfo {
+  key: string;
+  publicKey: string;
+  publisher: string;
+  trustedAt: string;
+  fingerprint: string;
+}
 
 /** The Statistics screen (ADR 0062 d8): the extension that keeps them, and the packed one the owner is offered. */
 export interface StatsState {
@@ -394,6 +423,11 @@ export const api = {
   installExtension: (file: Blob, sha256: string) => send<{ extensions: ExtensionInfo[] }>(`/api/extensions/install?sha256=${sha256}`, file),
   /** Turned on, `types` gives the names the owner chose for the types it brings, by trait (ADR 0089 d1). */
   enableExtension: (name: string, enabled: boolean, types?: Record<string, { name: string; singular: string }>) => call<{ extensions: ExtensionInfo[] }>('PUT', `/api/extensions/${name}`, { enabled, ...(types ? { types } : {}) }),
+  extensionCatalog: () => call<{ catalog: CatalogItem[] | null }>('GET', '/api/extensions/catalog'),
+  offerFromCatalog: (name: string) => call<{ offer: ExtensionOffer }>('POST', `/api/extensions/catalog/${name}/offer`, {}),
+  installFromCatalog: (name: string, sha256: string) => call<{ extensions: ExtensionInfo[]; catalog: CatalogItem[] | null }>('POST', `/api/extensions/catalog/${name}/install?sha256=${sha256}`, {}),
+  extensionKeys: () => call<{ keys: TrustedKeyInfo[] }>('GET', '/api/extensions/keys'),
+  removeExtensionKey: (publicKey: string) => call<{ keys: TrustedKeyInfo[] }>('DELETE', `/api/extensions/keys?key=${encodeURIComponent(publicKey)}`),
   uninstallExtension: (name: string) => call<{ extensions: ExtensionInfo[] }>('DELETE', `/api/extensions/${name}`),
   extensionRows: (name: string, collection: string) => call<{ rows: Record<string, unknown>[] }>('GET', `/api/extensions/${name}/rows/${collection}`),
   saveExtensionRow: (name: string, collection: string, row: Record<string, unknown>, id: string | null) => call<{ rows: Record<string, unknown>[] }>('PUT', `/api/extensions/${name}/rows/${collection}`, { id, row }),

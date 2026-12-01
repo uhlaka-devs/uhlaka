@@ -132,6 +132,8 @@ import {
 import { wordsFor } from '../blocks/words.ts';
 import { DAYS_KEPT, type Kind, KINDS, summed } from '../../extensions/stats/rows.ts';
 import { isIndexNowKey } from './indexnow.ts';
+import { type PackageSignature, signatureOf } from './signature.ts';
+import { outsideRange } from './update.ts';
 import type { SearchConsoleSettings } from './search-console.ts';
 import { BACKED_UP_VISITOR_TABLES, visitorSchema, visitorTable } from '../parts/visitors/schema.ts';
 import { BACKED_UP_SHOP_TABLES, shopSchema, shopTable } from '../parts/shop/schema.ts';
@@ -143,7 +145,14 @@ type Kept = 'page' | 'section';
 /** An installed extension (ADR 0026). */
 export interface InstalledExtension extends ExtensionPackage {
   sha256: string;
+  /** On, and working with this version of the program: what the site acts on. */
   enabled: boolean;
+  /** As the owner set its switch; it stays while the extension is off for its version (ADR 0096 d4). */
+  switchedOn: boolean;
+  /** Why it is off for this version of the program, or null (ADR 0096 d4). */
+  outside: string | null;
+  /** The signature its package carries (ADR 0096 d2): a new version must carry the same key's. */
+  signature: PackageSignature | null;
   installedAt: string;
 }
 /** A row an extension keeps: its fields and an id. */
@@ -2457,8 +2466,12 @@ export class Store {
   async extensions(): Promise<InstalledExtension[]> {
     const rows = await this.rows<{ name: string; sha256: string; package: string; enabled: number | string; installed_at: string }>('SELECT name, sha256, package, enabled, installed_at FROM extensions ORDER BY name');
     return rows.flatMap((row) => {
-      const { pkg } = parseExtension(JSON.parse(row.package));
-      return pkg ? [{ ...pkg, sha256: row.sha256, enabled: Number(row.enabled) === 1, installedAt: row.installed_at }] : [];
+      const raw: unknown = JSON.parse(row.package);
+      const { pkg } = parseExtension(raw);
+      if (!pkg) return [];
+      const switchedOn = Number(row.enabled) === 1;
+      const outside = outsideRange(pkg.manifest);
+      return [{ ...pkg, sha256: row.sha256, enabled: switchedOn && !outside, switchedOn, outside, signature: signatureOf(raw), installedAt: row.installed_at }];
     });
   }
 
@@ -2488,7 +2501,7 @@ export class Store {
       pkg.manifest.version,
       sha256,
       JSON.stringify(raw),
-      before ? (before.enabled ? 1 : 0) : unnamed ? 0 : 1,
+      before ? (before.switchedOn ? 1 : 0) : unnamed ? 0 : 1,
       at.toISOString(),
     ]);
     // The pages draw the blocks it adds (ADR 0062 d6): they are built again.
@@ -2814,6 +2827,15 @@ export class Store {
     await this.setMeta(VISITOR_SETTINGS, value);
   }
 
+  /** The keys the owner trusted to sign extensions (ADR 0096 d2), as saved; `signature.ts` cleans them. */
+  async extensionKeys(): Promise<unknown> {
+    return this.getMeta(EXTENSION_KEYS);
+  }
+
+  async setExtensionKeys(value: unknown): Promise<void> {
+    await this.setMeta(EXTENSION_KEYS, value);
+  }
+
   /** The shop's settings as saved (ADR 0065 d10); the shop reads them whole. */
   async shopSettings(): Promise<unknown> {
     return this.getMeta(SHOP_SETTINGS);
@@ -3032,6 +3054,8 @@ const MAIL_SETTINGS = 'mail';
 const MAIL_TEMPLATES = 'mail:templates';
 /** Where the shop's settings are kept (ADR 0065). */
 const SHOP_SETTINGS = 'shop';
+/** Where the keys trusted to sign extensions are kept (ADR 0096 d2). */
+const EXTENSION_KEYS = 'extension:keys';
 
 /** Plain queries, for a part of the program with tables of its own (ADR 0060 d3). Written with `?`. */
 export interface Database {

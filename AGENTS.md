@@ -58,10 +58,13 @@ What Uhlaka is and what it does: [README.md](README.md),
 - **The site is served by Uhlaka's own server** (ADR 0044); the static export
   is an option for simple sites. Extensions run in a process of their own with
   only what they declared (ADR 0026, ADR 0041).
-- **An extension imports nothing of the program**, only its own folder, the
-  SDK ([`sdk/`](sdk/), MIT) and packages; its own tests are beside it, in
-  `extensions/<name>/test/`, on the SDK's test host (ADR 0095).
-  `test/gates.test.ts` holds it to that.
+- **Our extensions live in [`uhlaka-extensions`](https://github.com/uhlaka-devs/uhlaka-extensions)**
+  (ADR 0096), signed and listed; only the statistics stay here, in
+  `extensions/stats/`. An extension imports nothing of the program, only its
+  own folder, the SDK ([`sdk/`](sdk/), MIT, `@uhlaka/sdk`) and packages
+  (ADR 0095); `test/gates.test.ts` holds the statistics to that. A change to
+  the extension format or the host here is followed by moving the submodule
+  in `uhlaka-extensions`.
 - **The core** (`src/core/`) is pure TypeScript: no database, no framework, no
   runtime. `test/gates.test.ts` holds it to that.
 - **Nothing from a third party in a page**: no CDN, no font service, no

@@ -9,7 +9,7 @@
  * Nothing is used from here (ADR 0089 d2): each extension says where it
  * shows, each place a link to it, and its screens are drawn there.
  */
-import { api, type ExtensionInfo, type ExtensionOffer } from './api.ts';
+import { api, type CatalogItem, type ExtensionInfo, type ExtensionOffer, type TrustedKeyInfo } from './api.ts';
 import ExtensionOfferBox from './ExtensionOffer.svelte';
 import { adminLanguage, say, t } from './messages.ts';
 import TypeNaming, { type Naming } from './TypeNaming.svelte';
@@ -45,6 +45,52 @@ async function part(work: () => Promise<unknown>): Promise<void> {
 let problem = $state('');
 let file = $state.raw<File | null>(null);
 let offer = $state.raw<ExtensionOffer | null>(null);
+
+/**
+ * The list of extensions (ADR 0096 d3): what it offers, installed or updated
+ * by the owner after the same offer as a file's. `undefined` while it is read,
+ * null when it cannot be reached.
+ */
+let catalog = $state.raw<CatalogItem[] | null | undefined>(undefined);
+/** The one from the list whose offer is shown, with the offer. */
+let listed = $state.raw<{ name: string; offer: ExtensionOffer } | null>(null);
+/** The keys the owner trusted (ADR 0096 d2). */
+let keys = $state.raw<TrustedKeyInfo[]>([]);
+$effect(() => {
+  void api.extensionCatalog().then((read) => (catalog = read.catalog), () => (catalog = null));
+  void api.extensionKeys().then((read) => (keys = read.keys), () => (keys = []));
+});
+async function fromList(item: CatalogItem): Promise<void> {
+  problem = '';
+  listed = null;
+  try {
+    listed = { name: item.name, offer: (await api.offerFromCatalog(item.name)).offer };
+  } catch (error) {
+    problem = error instanceof Error ? error.message : String(error);
+  }
+}
+async function acceptListed(): Promise<void> {
+  if (!listed) return;
+  const { name, offer: shown } = listed;
+  problem = '';
+  try {
+    const done = await api.installFromCatalog(name, shown.sha256);
+    onchange(done.extensions);
+    catalog = done.catalog;
+    listed = null;
+    keys = (await api.extensionKeys()).keys;
+  } catch (error) {
+    problem = error instanceof Error ? error.message : String(error);
+  }
+}
+async function removeKey(key: TrustedKeyInfo): Promise<void> {
+  problem = '';
+  try {
+    keys = (await api.removeExtensionKey(key.publicKey)).keys;
+  } catch (error) {
+    problem = error instanceof Error ? error.message : String(error);
+  }
+}
 /** Removing asks once more, on the same button. */
 let removing = $state('');
 
@@ -76,6 +122,7 @@ async function accept(): Promise<void> {
   if (!problem) {
     file = null;
     offer = null;
+    void api.extensionKeys().then((read) => (keys = read.keys), () => {});
     // Installed off because it brings types: the step that names them comes at once (ADR 0089 d1).
     const installed = extensions.find((e) => e.name === name);
     if (installed && !installed.enabled && installed.unnamed?.length) nameTypes(installed);
@@ -179,9 +226,10 @@ async function confirmNames(types: Naming[]): Promise<void> {
             {#if extension.description}<p>{extension.description}</p>{/if}
           </div>
           <label class="check">
-            <input type="checkbox" checked={extension.enabled} onchange={(e) => turn(extension, e.currentTarget.checked, e.currentTarget)} data-extension-on />
+            <input type="checkbox" checked={extension.enabled} disabled={!!extension.outside} onchange={(e) => turn(extension, e.currentTarget.checked, e.currentTarget)} data-extension-on />
             <span>{extension.enabled ? t.ext.on : t.ext.off}</span>
           </label>
+          {#if extension.outside}<p class="outside" data-extension-outside>{say(t.ext.outside, { why: extension.outside })}</p>{/if}
           {#if naming?.extension === extension.name}
             <TypeNaming
               heading={say(t.ext.nameTypes, { extension: extension.displayName })}
@@ -221,13 +269,61 @@ async function confirmNames(types: Naming[]): Promise<void> {
     </ul>
   {/if}
 
-  <h2>{t.ext.install}</h2>
+  {#if catalog !== undefined}
+    <h2>{t.ext.available}</h2>
+    {#if catalog === null}
+      <p class="hint" data-catalog-off>{t.ext.availableOff}</p>
+    {:else}
+      <p class="hint">{t.ext.availableIntro}</p>
+      <ul class="cards" data-list="catalog">
+        {#each catalog as item (item.name)}
+          <li data-catalog={item.name}>
+            <div class="who">
+              <strong>{item.displayName}</strong>
+              <small>{item.installed ? say(t.ext.installedVersion, { version: item.installed }) : item.version}</small>
+              {#if item.description}<p>{item.description}</p>{/if}
+              {#if item.newer}<p data-catalog-newer><strong>{say(t.ext.newerOut, { version: item.version })}</strong></p>{/if}
+              {#if (item.newer || !item.installed) && item.changes.length}
+                <details>
+                  <summary>{t.ext.changes}</summary>
+                  {#each item.changes as change (change.version)}<p class="change"><strong>{change.version}</strong> {change.notes}</p>{/each}
+                </details>
+              {/if}
+              {#if item.outside && (item.newer || !item.installed)}<p class="outside">{say(t.ext.notForThis, { why: item.outside })}</p>{/if}
+            </div>
+            {#if !item.outside && (item.newer || !item.installed)}
+              <button type="button" class:primary={item.newer} onclick={() => fromList(item)} data-catalog-get>{item.newer ? say(t.ext.update, { version: item.version }) : say(t.ext.installVersion, { version: item.version })}</button>
+            {/if}
+            {#if listed?.name === item.name}
+              <div class="offered"><ExtensionOfferBox offer={listed.offer} onaccept={acceptListed} oncancel={() => (listed = null)} /></div>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  {/if}
+
+  <h2>{t.ext.fromFile}</h2>
+  <p class="hint">{t.ext.fromFileHint}</p>
   <label class="field">
     <span>{t.ext.file}</span>
     <input type="file" accept=".uhlaka-extension,.thecms-extension,application/json" onchange={(e) => choose(e.currentTarget.files?.[0])} data-extension-file />
   </label>
   {#if offer}
     <ExtensionOfferBox {offer} onaccept={accept} oncancel={() => ((offer = null), (file = null))} />
+  {/if}
+
+  {#if keys.length}
+    <h2>{t.ext.keys}</h2>
+    <p class="hint">{t.ext.keysIntro}</p>
+    <ul class="cards" data-list="keys">
+      {#each keys as key (key.publicKey)}
+        <li data-key={key.key}>
+          <div class="who"><span>{say(t.ext.keyOf, { publisher: key.publisher, key: key.key, fingerprint: key.fingerprint })}</span></div>
+          <button type="button" class="quiet" onclick={() => removeKey(key)} data-key-remove>{t.ext.keyRemove}</button>
+        </li>
+      {/each}
+    </ul>
   {/if}
 </section>
 
@@ -243,6 +339,9 @@ async function confirmNames(types: Naming[]): Promise<void> {
   .where { flex: 1 0 100%; order: 3; }
   .where ul { list-style: none; margin: var(--sp-1) 0 0; padding: 0; display: grid; gap: 0.2rem; }
   .where .hint { margin: var(--sp-1) 0 0; color: var(--on-surface-variant); }
+  .outside { flex: 1 0 100%; margin: 0; color: var(--error); }
+  .offered { flex: 1 0 100%; }
+  .change { margin: var(--sp-1) 0 0; white-space: pre-line; }
   .link { background: none; border: 0; padding: 0; color: var(--primary); cursor: pointer; font: inherit; text-align: start; }
   .link:hover { text-decoration: underline; }
 </style>

@@ -44,8 +44,9 @@ const leadsTo = (file: string, spec: string): string => (spec.startsWith('.') ? 
 
 // ADR 0095: the extensions reach the program only through the SDK, so that they can move to a repository of their own.
 test('the extensions import only themselves, the SDK and packages, never the program', async () => {
+  // Only the statistics are here now; the others are in uhlaka-extensions (ADR 0096 d1), held to the same there.
   const found = await importsUnder('extensions');
-  expect(found.length).toBeGreaterThan(20);
+  expect(found.length).toBeGreaterThan(0);
   for (const { file, spec } of found) {
     const to = leadsTo(file, spec);
     const fine = spec.startsWith('.') ? to.startsWith('extensions/') || to.startsWith('sdk/') : true;

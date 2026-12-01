@@ -21,9 +21,10 @@
  *                                         a one-time link to choose a new password, for an owner locked out
  *   uhlaka setup-link <site.db> --public=https://cms.example.com
  *                                         a new link for the first owner, while there is none
- *   uhlaka extension <site.db> install <file> [--yes]
- *                                         what an extension asks for, and with --yes, installed (ADR 0026)
- *   uhlaka extension <site.db> list | on|off|remove <name>
+ *   uhlaka extension <site.db> install <file|name> [--yes]
+ *                                         what an extension asks for, and with --yes, installed (ADR 0026);
+ *                                         a name is fetched from the list of extensions (ADR 0096)
+ *   uhlaka extension <site.db> list | available | on|off|remove <name>
  *   uhlaka backup <site.db> [folder]     the whole site in one file, now (ADR 0051)
  *   uhlaka restore <site.db> <file>      a backup put back, after a backup of what is there
  *   uhlaka check-database <address>       whether a database answers, for the installer (ADR 0048)
@@ -51,8 +52,10 @@ import { startEditor } from './server.ts';
 import { DEFAULT_THEME } from './shipped.ts';
 import { databaseKind, shownAddress, Store } from './store.ts';
 import { type ExtensionOffer, extensionHost } from './extensions.ts';
+import type { Signer } from './signature.ts';
 import { startConfined } from './extension-runner.ts';
-import { update } from './update.ts';
+import { newer, outsideRange, update } from './update.ts';
+import { catalog } from './catalog.ts';
 import { VERSION } from './version.ts';
 import { NAME } from '../core/index.ts';
 
@@ -75,8 +78,8 @@ Usage:
   ${NAME} run <site.db> [--port=4323] [--host=127.0.0.1]
   ${NAME} import <site.db> <export.xml> [--no-images] [--types=portfolio,team] [--categories=projects]
   ${NAME} import <site.db> <content.uhlaka.json> [--replace=docs,posts]
-  ${NAME} extension <site.db> list
-  ${NAME} extension <site.db> install <file> [--yes]
+  ${NAME} extension <site.db> list | available
+  ${NAME} extension <site.db> install <file | name> [--yes]
   ${NAME} extension <site.db> on|off|remove <name>
   ${NAME} backup <site.db> [folder]
   ${NAME} restore <site.db> <file.uhlaka-backup>
@@ -115,11 +118,27 @@ async function bring(store: Store, mode: 'served' | 'files', file: string): Prom
 }
 
 /** What an extension asks for, said before it is installed. */
+/** Who signed a package (ADR 0096 d2), in one line. */
+export function signedLine(signer: Signer): string {
+  switch (signer.by) {
+    case 'uhlaka':
+      return `Signed by Uhlaka (key ${signer.key}, ${signer.fingerprint}).`;
+    case 'trusted':
+      return `Signed by ${signer.publisher}, whose key you trusted (${signer.key}, ${signer.fingerprint}).`;
+    case 'new':
+      return `Signed by a key this site does not know yet: ${signer.key}, ${signer.fingerprint}. Install it only if you got it from its author; installing it trusts this key.`;
+    case 'program':
+      return 'It comes with this program.';
+    default:
+      return 'Not signed: accepted only because this program runs from its sources.';
+  }
+}
+
 export function describeOffer(offer: ExtensionOffer): string {
   const { manifest, asks } = offer;
   const lines = [`${manifest.displayName} ${manifest.version}${manifest.publisher ? ` by ${manifest.publisher}` : ''}${offer.replaces ? ` (replaces ${offer.replaces})` : ''}`];
   if (manifest.description) lines.push(manifest.description);
-  lines.push(`SHA-256 ${offer.sha256}`, 'It asks to:');
+  lines.push(`SHA-256 ${offer.sha256}`, signedLine(offer.signer), 'It asks to:');
   if (asks.collections.length) lines.push(`  keep its own ${asks.collections.join(', ')}`);
   if (asks.secrets.length) lines.push(`  hold secrets: ${asks.secrets.join(', ')}`);
   lines.push(asks.egress.length ? `  call ${asks.egress.join(', ')}` : '  call nothing outside this program');
@@ -206,8 +225,18 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
       if (extra === 'list') {
         const all = await store.extensions();
         console.log(all.length ? all.map((e) => `${e.manifest.name} ${e.manifest.version}${e.enabled ? '' : ' (off)'}`).join('\n') : 'No extensions are installed.');
+      } else if (extra === 'available') {
+        // The list of extensions (ADR 0096 d3), with what is installed here.
+        const entries = await catalog().entries();
+        if (!entries) throw new Error('the list of extensions cannot be reached now');
+        const installed = new Map((await store.extensions()).map((e) => [e.manifest.name, e.manifest.version]));
+        for (const e of entries) {
+          const here = installed.get(e.name);
+          console.log(`${e.name} ${e.version}${here ? (newer(e.version, here) ? ` (installed ${here}: update with "install ${e.name}")` : ' (installed)') : ''}${outsideRange(e) ? ' (not for this version of the program)' : ''}`);
+        }
       } else if (extra === 'install' && what) {
-        const text = await Bun.file(what).text();
+        // A file, or the name of an extension on the list (ADR 0096 d3).
+        const text = (await Bun.file(what).exists()) || /[\/\\.]/.test(what) ? await Bun.file(what).text() : (await catalog().file(what)).text;
         const offer = await host.offer(text);
         console.log(describeOffer(offer));
         if (!flags.includes('--yes')) {

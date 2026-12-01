@@ -96,11 +96,14 @@ it apart is how, and the difference is in the details.
   and address in each language, and in each language only what is translated.
 
 **Extensions and AI**
-- Extensions as a single file, accepted for what they ask, with screens,
-  pages, scheduled jobs and events. What an extension adds goes where the
-  admin already has a place for it (Settings, an order's page, Statistics,
-  Add a block), so it looks as if it was always there.
-- AI writing as an extension, with your own key (Claude, OpenAI or Ollama): a
+- Extensions as a single signed file, accepted for what they ask, with
+  screens, pages, scheduled jobs and events, installed and updated from the
+  list of extensions in the admin. Ours are in
+  [uhlaka-extensions](https://github.com/uhlaka-devs/uhlaka-extensions). What
+  an extension adds goes where the admin already has a place for it
+  (Settings, an order's page, Statistics, Add a block), so it looks as if it
+  was always there.
+- AI writing as an extension, with your own key (Claude or OpenAI): a
   block written or rewritten, a page translated, a description suggested. Each
   comes back as a change for you to accept.
 - A whole site written by an AI agent as one file, from a schema made from the
@@ -240,7 +243,7 @@ one structure, and neither can break it.
 ## Licence
 
 The core is [AGPL-3.0-or-later](LICENSE) ([ADR 0020](docs/adr/0020-licence-agpl.md)).
-Themes, language packs and the client SDK are MIT; your themes, extensions and
+Themes, language packs, the SDK and our own extensions are MIT; your themes, extensions and
 the sites you build may carry any licence. Contributions come under a simple
 [CLA](CLA.md).
 

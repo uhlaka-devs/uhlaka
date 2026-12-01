@@ -10,6 +10,14 @@ import { adminLanguage, say, t } from './messages.ts';
 let { offer, onaccept, oncancel }: { offer: ExtensionOffer; onaccept: () => void; oncancel?: () => void } = $props();
 /** A name it proposes, in the admin's language when it has one. */
 const word = (text: string): string => extensionWord(offer.manifest, adminLanguage(), text);
+/** Who signed it (ADR 0096 d2). */
+const signed = $derived.by(() => {
+  const s = offer.signer;
+  if (s.by === 'uhlaka') return say(t.ext.signedUhlaka, { fingerprint: s.fingerprint });
+  if (s.by === 'trusted') return say(t.ext.signedTrusted, { publisher: s.publisher, fingerprint: s.fingerprint });
+  if (s.by === 'new') return say(t.ext.signedNew, { key: s.key, fingerprint: s.fingerprint });
+  return s.by === 'program' ? t.ext.signedProgram : t.ext.signedNone;
+});
 </script>
 
 <div class="offer" data-offer>
@@ -19,6 +27,7 @@ const word = (text: string): string => extensionWord(offer.manifest, adminLangua
   </p>
   {#if offer.manifest.description}<p>{offer.manifest.description}</p>{/if}
   {#if offer.replaces}<p>{say(t.ext.replaces, { version: offer.replaces })}</p>{/if}
+  <p class:warn={offer.signer.by === 'new'} data-signed={offer.signer.by}>{signed}</p>
   <p>{t.ext.asks}</p>
   <ul data-asks>
     {#if offer.asks.collections.length}<li>{say(t.ext.keeps, { list: offer.asks.collections.join(', ') })}</li>{/if}
@@ -43,7 +52,7 @@ const word = (text: string): string => extensionWord(offer.manifest, adminLangua
   {#if offer.shopOff}<p data-shop-off>{t.ext.shopOff}</p>{/if}
   <small class="sum">{say(t.ext.checksum, { sha: offer.sha256 })}</small>
   <div class="row">
-    <button type="button" class="primary" onclick={onaccept} data-accept>{t.ext.accept}</button>
+    <button type="button" class="primary" onclick={onaccept} data-accept>{offer.signer.by === 'new' ? t.ext.acceptNew : t.ext.accept}</button>
     {#if oncancel}<button type="button" class="quiet" onclick={oncancel}>{t.ext.cancel}</button>{/if}
   </div>
 </div>
@@ -52,6 +61,7 @@ const word = (text: string): string => extensionWord(offer.manifest, adminLangua
   .offer { max-width: 46rem; margin: var(--sp-4) 0; padding: var(--sp-3) var(--sp-4); background: var(--secondary-container); border: 1px solid var(--primary); border-radius: var(--shape-sm); }
   .offer p { margin: 0 0 var(--sp-2); }
   .offer ul { margin: 0 0 var(--sp-2); }
+  .warn { padding: var(--sp-2) var(--sp-3); background: var(--error-container); color: var(--on-error-container); border-radius: var(--shape-xs); }
   .sum { display: block; margin-bottom: var(--sp-2); color: var(--on-surface-variant); overflow-wrap: anywhere; }
   .row { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 </style>
