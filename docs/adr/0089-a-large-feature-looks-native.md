@@ -364,12 +364,33 @@ Each step is its own pull request, with its documentation:
    its address, title and the trait's fields only, those behind "Who sees
    it" too.
 
-   *Still to come in step 6:* the **Test** block (questions whose right
-   answers never reach the page), ready-made templates brought by an
-   extension (ADR 0090 d5, with "Mark as done" placed on a lesson's page
-   from the start; until then the owner places it once in Design →
-   Templates → Lessons), a section on a visitor's page in People → Visitors,
-   a certificate at the end, and the extension's rows in "download my data".
+   *The second part, as built (2026-12-01):* the rest of step 6.
+   **Test** is a block in Learning: a title, a short intro, questions, each
+   with its answers one on a line (a right one starts with `*`, one or more
+   may be right), and the mark to pass in % (empty: all right). The site
+   draws the answers as choices (one right: round buttons; more: boxes)
+   and never says which are right: not in the page, its meta and
+   og:description, its excerpt, search, the site's data files (ADR 0057)
+   or an export. A Test is marked by the site, from the block as
+   published, and the extension is told only the score, the mark and
+   whether it passed (a block that asks `questions`, fifth format). A
+   lesson gains the field **A test must be passed to go on**: then "Mark
+   as done" refuses until its Test is passed, and passing it marks the
+   lesson done and goes to the next. Once passed, a Test stays passed.
+   A course finished gives a **certificate**, a page of the site the
+   learner may print, linked from My courses and from the "finished"
+   message; its words are set in Settings → Courses, with `{name}`,
+   `{course}`, `{date}` and `{site}` filled in. An extension's type may
+   bring its **ready-made page** (`page` in the manifest: parts of the
+   entry, its own parts as `trait:<id>`, its blocks as `block:<name>`),
+   made and published with the type, the owner's to change in Design →
+   Templates (ADR 0090 d5): a course comes with Start this course, a
+   lesson with Mark as done. **People → Visitors** shows, on a confirmed
+   visitor, **What they have**: the sections of My account, their orders
+   and their courses. And an extension may answer `account.data`, its rows
+   of a visitor for "download my data" (ADR 0064 d6), waited for five
+   seconds and at most 256 KB; Courses gives a visitor's enrolments,
+   lessons done and test results.
 
 Steps 1 to 3 fix what exists today and are worth doing even without courses.
 

@@ -408,7 +408,7 @@ export async function startEditor(
           actions: manifest.actions.filter((a) => me.role === 'owner' || a.on || reports.includes(a.name)).map(({ name, label, on, ask, each }) => ({ name, label, on, ask, each })),
           messages: manifest.messages,
           // The blocks it adds to the site's pages (ADR 0062 d6), which any author places.
-          blocks: manifest.blocks.map(({ name, label, group }) => ({ name, label, group })),
+          blocks: manifest.blocks.map(({ name, label, group, asks }) => ({ name, label, group, ...(asks ? { asks } : {}) })),
           ...(me.role === 'owner'
             ? {
                 sha256,

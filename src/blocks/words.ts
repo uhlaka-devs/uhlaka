@@ -221,6 +221,7 @@ export const en = {
   membersLevel: 'Your account does not hold the level this page is for.',
   membersAccess: 'Your account does not have access to this page yet.',
   visitorPartHint: 'Shown here to a visitor signed in, with what is theirs.',
+  testEmpty: 'Write the questions in the panel on the right: each with its answers, one on a line, a right one starting with *.',
   membersClosed: 'This page cannot be opened now.',
   membersStatic: 'This page is for members and cannot be opened here.',
   mailConfirmSubject: 'Confirm your address for {site}',

@@ -919,6 +919,30 @@
               "type": "string",
               "maxLength": 600,
               "description": "Line breaks are kept."
+            },
+            "questions": {
+              "type": "array",
+              "maxItems": 30,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "question": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "answers": {
+                    "type": "string",
+                    "maxLength": 1000,
+                    "description": "Line breaks are kept."
+                  }
+                }
+              }
+            },
+            "pass": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
             }
           }
         },

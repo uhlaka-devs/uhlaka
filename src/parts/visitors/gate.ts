@@ -65,6 +65,8 @@ export interface VisitorDeps {
    * extension's; no answer is no.
    */
   access?: (extension: string, visitorId: string, entry: string) => Promise<boolean>;
+  /** What each extension keeps of a visitor, by its name, for "download my data" (ADR 0064 d6). */
+  data?: (visitorId: string) => Promise<Record<string, unknown>>;
 }
 
 /** A message an extension sends a visitor (ADR 0064 d7): its words in the visitor's language, or the site's welcome. */
