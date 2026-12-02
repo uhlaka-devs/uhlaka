@@ -7,7 +7,7 @@ name: Image
 # already published.
 #
 # The program comes from the release's own files, downloaded here with the
-# workflow's token, and is checked by install.sh against the release's checksums
+# workflow's token, and is checked by install.sh against the release's signed checksums
 # inside the build: the repository may be private, and then its releases cannot
 # be downloaded without one.
 on:
@@ -37,7 +37,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.version }}
         run: |
-          gh release download "$TAG" --dir docker --clobber --pattern 'uhlaka-linux-*' --pattern checksums.sha256 --pattern install.sh
+          gh release download "$TAG" --dir docker --clobber --pattern 'uhlaka-linux-*' --pattern checksums.sha256 --pattern checksums.sha256.sig --pattern install.sh
           echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
           echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
       - uses: docker/setup-qemu-action@v3
