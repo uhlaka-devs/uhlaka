@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { cleanFocus, pictureAttrs } from '../src/core/index.ts';
 import { ownerOnly } from '../src/site/accounts.ts';
 import { publishedSite, picturesFrom } from '../src/site/export.ts';
+import { SiteBuilder } from '../src/site/built.ts';
 import { diskFiles, type MediaFiles, mediaFolder, memoryFiles, s3Files } from '../src/site/media-files.ts';
 import { SCHEMA_VERSION } from '../src/site/migrations.ts';
 import { startEditor } from '../src/site/server.ts';
@@ -176,6 +177,10 @@ describe('an S3 storage (d2)', () => {
       // A document stays at the site's own address, which reads it from the storage.
       expect(home).toContain(`href="${pdf.path}"`);
       expect((await store.mediaFile(pdf.name))?.bytes).toEqual(PDF);
+      // The site the server keeps, drawn a file at a time, says the same (ADR 0099).
+      const built = new SiteBuilder(store, { freshMs: 0 });
+      const served = async () => new TextDecoder().decode((await built.file('index.html'))?.body);
+      expect(await served()).toContain(`src="https://media.atelier.example/media/${picture.name}"`);
 
       // Another bucket while the files are in this one would leave them behind.
       await expect(store.setMediaStorage({ ...STORAGE, bucket: 'other' })).rejects.toThrow('move them back to the server first');
@@ -188,6 +193,7 @@ describe('an S3 storage (d2)', () => {
       expect(await store.mediaStorage()).toMatchObject({ on: false, bucket: 'other' });
       expect((await bucket.names()).size).toBe(0);
       expect(String((await publishedSite(store, true)).get('index.html'))).toContain(`src="${picture.path}"`);
+      expect(await served()).toContain(`src="${picture.path}"`);
     } finally {
       await store.close();
     }

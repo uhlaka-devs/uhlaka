@@ -262,10 +262,22 @@ export function useSitePacks(packs: LanguagePack[]): void {
 
 export const wordsFor = (language: string): Words => WORDS.get(language) ?? WORDS.get(language.split('-')[0] ?? '') ?? en;
 
+/** Each language's way of writing a day: made once, since making one costs more than writing a thousand dates (ADR 0099 d6). */
+const DATE_FORMATS = new Map<string, Intl.DateTimeFormat | null>();
+
 /** A post's day, written the way the site's language writes dates. */
 export function dateText(date: string, language: string): string {
+  let format = DATE_FORMATS.get(language);
+  if (format === undefined) {
+    try {
+      format = new Intl.DateTimeFormat(language, { dateStyle: 'long', timeZone: 'UTC' });
+    } catch {
+      format = null;
+    }
+    DATE_FORMATS.set(language, format);
+  }
   try {
-    return new Intl.DateTimeFormat(language, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
+    return format ? format.format(new Date(`${date}T00:00:00Z`)) : date;
   } catch {
     return date;
   }

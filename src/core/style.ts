@@ -257,11 +257,27 @@ export function facesUsed(css: Iterable<string>, faces: readonly FontFace[], cha
 }
 
 /** The characters of these texts, for `facesUsed`; markup is read as text, which only adds a few Latin letters. */
-export function charsOf(texts: Iterable<string>): Set<number> {
-  const chars = new Set<number>();
-  for (const text of texts) for (const c of text) chars.add(c.codePointAt(0) as number);
+export function charsOf(texts: Iterable<string>, chars = new Set<number>()): Set<number> {
+  for (const text of texts) {
+    for (let i = 0; i < text.length; i++) {
+      const unit = text.charCodeAt(i);
+      // Most of a page is ASCII, and the first 128 are counted once (ADR 0099 d6).
+      if (unit < 0x80) {
+        if (!ascii[unit]) {
+          ascii[unit] = 1;
+          chars.add(unit);
+        }
+        continue;
+      }
+      const c = text.codePointAt(i) as number;
+      if (c > 0xffff) i++;
+      chars.add(c);
+    }
+  }
+  ascii.fill(0);
   return chars;
 }
+const ascii = new Uint8Array(0x80);
 
 /** These faces as `@font-face` rules, each file under `FONTS_PATH`. */
 export const fontFacesCss = (faces: readonly FontFace[]): string =>

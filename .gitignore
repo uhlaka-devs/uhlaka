@@ -7,5 +7,6 @@ dist
 coverage
 dist-bin
 .uhlaka-cache/
+bench/results/
 /media/
 *-media/

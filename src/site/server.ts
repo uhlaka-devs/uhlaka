@@ -1574,12 +1574,17 @@ export async function startEditor(
    * visitor's page is the one the runtime made, untouched, with its headers.
    * A page with the bar is that person's alone, so no cache keeps it.
    */
-  async function barred(request: Request, url: URL, answered: Response): Promise<Response> {
-    if (!people || request.method !== 'GET' || !cookieOf(request)) return answered;
-    if (!(answered.headers.get('content-type') ?? '').startsWith('text/html') || ![200, 403, 404].includes(answered.status)) return answered;
+  async function barred(request: Request, url: URL, ip: string): Promise<Response> {
+    if (!people || request.method !== 'GET' || !cookieOf(request)) return site.fetch(request, ip);
     const user = await people.user(request).catch(() => null);
     // Someone who turned the bar off sees the site as a visitor does.
-    if (!user || user.bar === false) return answered;
+    if (!user || user.bar === false) return site.fetch(request, ip);
+    // The page the browser kept is the one without the bar: it is not told the page is the same (ADR 0099 d5).
+    const headers = new Headers(request.headers);
+    headers.delete('if-none-match');
+    const asked = new Request(request, { headers });
+    const answered = await site.fetch(asked, ip);
+    if (!(answered.headers.get('content-type') ?? '').startsWith('text/html') || ![200, 403, 404].includes(answered.status)) return answered;
     const current = await store.site();
     const language = current.adminLanguage || current.language;
     const words = barWords(packFor(language));
@@ -1598,10 +1603,11 @@ export async function startEditor(
     const waiting = writesAll(user.role) ? await store.waiting(orders).catch(() => ({ comments: 0, review: 0, orders: 0 })) : { comments: 0, review: 0, orders: 0 };
     const person = { name: user.name || user.email, role: user.role };
     const bar = barHtml(person, barLinks(person, facts, words, language), waiting, words, language, `${url.pathname}${url.search}`);
-    const headers = new Headers(answered.headers);
-    headers.delete('content-length');
-    headers.set('cache-control', 'private, no-store');
-    return new Response(withBar(await answered.text(), bar), { status: answered.status, headers });
+    const sent = new Headers(answered.headers);
+    sent.delete('content-length');
+    sent.delete('etag');
+    sent.set('cache-control', 'private, no-store');
+    return new Response(withBar(await answered.text(), bar), { status: answered.status, headers: sent });
   }
 
   /**
@@ -1651,7 +1657,7 @@ export async function startEditor(
       const bytes = (await shippedFont(name)) ?? (await store.fontFile(name));
       return bytes ? new Response(bytes as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'font/woff2', 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff' } }) : json({ error: 'not found' }, 404);
     }
-    if (!ADMIN_PATHS.has(url.pathname) && !url.pathname.startsWith('/admin/') && !url.pathname.startsWith(MEDIA_PREFIX)) return barred(request, url, await site.fetch(request, ip));
+    if (!ADMIN_PATHS.has(url.pathname) && !url.pathname.startsWith('/admin/') && !url.pathname.startsWith(MEDIA_PREFIX)) return barred(request, url, ip);
     if (url.pathname === SIGN_OUT_PATH && request.method === 'POST' && people) {
       // The admin bar's form (ADR 0075): the session ends, and the person is left on the page, as a visitor.
       // A form from another site is refused; the cookie is SameSite=Strict, so it would not come with one either.
@@ -1718,7 +1724,7 @@ export async function startEditor(
   };
   const clock = startClock(store, { run: server !== null, jobs, claim: (key, ms) => shared.claim(key, ms) });
   // Search engines told of what is published, when the owner asks for it (ADR 0063 d2).
-  const told = indexNow(store, { files: () => publishedSite(store, true), claim: (key, ms) => shared.claim(key, ms), fetch: options.indexNowFetch, log: options.log });
+  const told = indexNow(store, { files: async () => new Map([['sitemap.xml', (await site.file('sitemap.xml')) ?? '']]), claim: (key, ms) => shared.claim(key, ms), fetch: options.indexNowFetch, log: options.log });
   const unlisten = extensions.listen();
   const unlistenUpload = uploaded.listen();
   return {

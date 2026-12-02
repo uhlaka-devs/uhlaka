@@ -236,8 +236,15 @@ describe('the bar on a served site', () => {
     expect(await (await visit('/about/', 'ana')).text()).toBe(visitor);
     // The others keep theirs.
     expect(await (await visit('/about/', 'owner')).text()).toContain('uhlaka-bar');
+    const kept = (await visit('/about/', 'ana')).headers.get('etag') as string;
+    expect(kept).toBeTruthy();
     expect(((await (await me(true)).json()) as { me: { bar: boolean } }).me.bar).toBe(true);
     expect(await (await visit('/about/', 'ana')).text()).toContain('uhlaka-bar');
+    // The page the browser kept without the bar is not the same as the one with it (ADR 0099 d5).
+    const again = await editor.fetch(new Request(`${PUBLIC}/about/`, { headers: { host: 'cms.example.com', cookie: `${cookies.ana}; uhlaka-lang=en`, 'if-none-match': kept } }));
+    expect(again.status).toBe(200);
+    expect(again.headers.get('etag')).toBeNull();
+    expect(await again.text()).toContain('uhlaka-bar');
     // A profile saved without saying leaves it as it was.
     await store.setProfile(((await store.users()).find((u) => u.email === 'ana@example.com') as { id: string }).id, 'Ana', '');
     expect((await store.users()).find((u) => u.email === 'ana@example.com')?.bar).toBe(true);
