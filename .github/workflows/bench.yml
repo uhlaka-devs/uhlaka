@@ -19,8 +19,9 @@ jobs:
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
-      - run: bun bench/publish.ts 100000
-      - uses: actions/upload-artifact@v4
+      - run: bun bench/publish.ts 100000 --gate
+      - if: always()
+        uses: actions/upload-artifact@v4
         with:
           name: bench-100000
           path: bench/results/latest.json

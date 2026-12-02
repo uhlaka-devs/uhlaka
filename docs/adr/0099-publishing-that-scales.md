@@ -141,6 +141,58 @@ visitor waited for it. The whole build is slower than that 9.8 s, because it
 now writes each file to the database, but it only happens after a change to
 the whole site, in the background.
 
+### d8. A server keeps the entries it read, and reads again only those that changed
+
+*Added 2026-12-02, on Liviu's ask to close the first wave first.*
+
+The process that builds keeps each type's published entries between two
+builds, with a hash of the text each was read from. A build still reads the
+texts (0.2 s for 100,000 in SQLite), but an entry whose text is the same is
+the same object as before, and nothing worked out of it is worked out again:
+its key, its pictures, its excerpt, what its blocks read of the lists, its
+byline and comments. The times the sitemap gives are read with the texts.
+After a restart the first build reads everything once, as before.
+
+### d9. What was just published is live before the lists it moves
+
+The entries whose text changed since the last build (at most 50; more is an
+import) are drawn first, after the site's pages, in every language. That
+generation is made live at once; the rest (every list the entry moved, the
+type's data, the sitemap) is drawn as the next generation and made live when
+it is done. A visitor may see, for a few seconds on a large site, the new
+article on the home page but not yet on page 40 of its category. Each file is
+always whole.
+
+It is not done when what every file is drawn in (the frame: settings, theme,
+menus, layouts) changed with it, nor on a site that had nothing drawn yet:
+those are made live in one step, as d2 says. The bench's `editMs` and `addMs`
+are the time until visitors see the publication; `editAllMs` and `addAllMs`
+until the last list is drawn.
+
+### d10. A sitemap of more than 50,000 addresses is split
+
+The sitemaps protocol allows 50,000 addresses in one file. A larger site's
+`sitemap.xml` is an index of `sitemap-1.xml`, `sitemap-2.xml` and so on;
+IndexNow reads them all. A part that did not change is not written again.
+
+### d11. Memory is let go of as the build goes
+
+A build collects what it drew and wrote every 10,000 files and once at the
+end, instead of when the process next asks for memory. On 20,000 articles
+this took the most a process held from 840 MB to 480 MB.
+
+Measured on 2026-12-02, SQLite, the same machine:
+
+| Articles | Edited, seen | Added, seen | Added, every list | Whole build | Search p95 | Most memory |
+|---:|---:|---:|---:|---:|---:|---:|
+| 20,000 | 0.15 s | 0.17 s | 2.9 s | 22 s | 23 ms | 480 MB |
+| 100,000 | 0.81 s | 0.84 s | 26 s | 208 s | 104 ms | 1.56 GB |
+
+Before d8–d11, 100,000 articles took 5.7 s for an edit and 28 s for a new
+article, and the process held 2.5 GB. The nightly run now fails, as the pull
+request one does, past the limits in `bench/publish.ts`: a publication seen
+within a second, and at most 2,000 MB at 100,000.
+
 ## What we do not do
 
 - **Draw a page when it is asked for, without keeping it.** Every page is
@@ -151,12 +203,13 @@ the whole site, in the background.
 
 ## What is left
 
-- An edit still reads every published entry of the site, to work out what
-  changed: 0.25 s for 20,000, about 1.1 s and 480 MB for 100,000. A whole
-  build of 20,000 holds about 490 MB at its peak. Reaching a second, and
-  staying well within 2 GB, at 100,000 needs a summary of each entry kept
-  beside it, so that the unchanged ones are not read whole, and an entry's
-  own page drawn and made live before the lists it moves. That is the next
-  step of this work; the nightly run measures it.
+- A build still reads the text of every published entry to see what changed
+  (d8): 0.2 s of the 0.8 s at 100,000. Reading less needs the store to mark
+  each change itself, on every database; it is not needed for the target.
+- A new article on 100,000 moves about 14,000 list pages, drawn in the
+  background in 26 s (d9). Lists numbered from the oldest entry would move
+  none, but would change every address of a list page; not done.
+- Search takes about 100 ms at 100,000 (p95), more than at 20,000, because
+  the bench's words are in every article. A real site's words are rarer.
 - `GET /api/check` (the site check in the admin) still builds the whole site
   in memory, as an export does; it runs only when the owner asks.

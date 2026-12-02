@@ -170,6 +170,16 @@ export interface BuildOut {
   fonts: Set<string>;
   /** The pictures and files the library holds: a page that shows another is not published (ADR 0029). */
   media: Set<string>;
+  /** A type's published entries, read again only where they changed (ADR 0099 d8); without it, read whole from the store. */
+  entries?: (type: ContentType) => Promise<Post[]>;
+  /** Filled with every file of the site, drawn now or kept as it was. */
+  paths?: Set<string>;
+  /** When each entry was last published, by `type/slug`, filled as `entries` reads them. */
+  times?: Record<string, string>;
+  /** The entries published since the last build, by `type/slug`: drawn first, before the lists they move (ADR 0099 d9). */
+  first?: Set<string>;
+  /** Called once those are drawn, and the pages with them: the server makes them live, and goes on with the rest. */
+  shown?: () => Promise<void>;
 }
 
 /** Where a page names a typeface: what the stylesheet's faces are chosen by (ADR 0085 d6). */
@@ -190,8 +200,43 @@ const hashed = (...parts: unknown[]): string => Bun.hash(JSON.stringify(parts)).
 /** A short, stable stand-in for a list of hashes. */
 const joined = (keys: string[]): string => Bun.hash(keys.join(' ')).toString(36);
 
+/**
+ * What is worked out of an entry once, as long as it is the same object: a
+ * server keeps its entries from one build to the next (ADR 0099 d8), so an
+ * entry that did not change costs nothing but looking these up.
+ */
+const POST_KEYS = new WeakMap<Post, string>();
+const PICTURES = new WeakMap<Post, string[]>();
+const READS = new WeakMap<Block[], Reads>();
+/** An entry with its sections and its byline and comments, kept while they are the same. */
+const DRESSED = new WeakMap<Post, { key: string; post: Post }>();
+
+type Reads = { top: Map<string, number>; whole: Set<string>; dates: Set<string> };
+
+const MEDIA = new WeakMap<Post, string[]>();
+/** The pictures and files an entry shows, worked out once for each entry. */
+function mediaOf(post: Post): string[] {
+  let found = MEDIA.get(post);
+  if (!found) {
+    found = postImageSources(post);
+    MEDIA.set(post, found);
+  }
+  return found;
+}
+
+/** What a list of blocks reads of the lists of entries, worked out once for each list of blocks. */
+function readsIn(blocks: Block[]): Reads {
+  let found = READS.get(blocks);
+  if (!found) {
+    found = { top: new Map(), whole: new Set(), dates: new Set() };
+    listReads(blocks, found);
+    READS.set(blocks, found);
+  }
+  return found;
+}
+
 /** The lists of entries a block, a type's page or a layout reads (ADR 0099 d3), and how much of each. */
-function listReads(blocks: Block[], into: { top: Map<string, number>; whole: Set<string>; dates: Set<string> }): void {
+function listReads(blocks: Block[], into: Reads): void {
   for (const block of blocks) {
     if (block.type === 'entries') {
       const source = String(block.content.source ?? '');
@@ -244,7 +289,7 @@ export async function buildSite(
 ): Promise<Map<string, string | Uint8Array>> {
   const files = new Map<string, string | Uint8Array>();
   /** Every file of the site, drawn now or kept as it was. */
-  const all = new Set<string>();
+  const all = out?.paths ?? new Set<string>();
   /** The characters of what is drawn now, for the fonts the stylesheet names (ADR 0085 d6). */
   const chars = out?.chars ?? new Set<number>();
   const fonts = out?.fonts ?? new Set<string>();
@@ -278,10 +323,19 @@ export async function buildSite(
   const published = Array.isArray(entries) ? { [POSTS_TYPE]: entries } : entries;
   /** Where each entry is in each other language, for the links between entries there (ADR 0054). */
   const slugs = Object.fromEntries(site.languages.map((language) => [language, slugsIn(language, published)]));
-  const commented = (id: string, post: Post, language: string): Post => {
+  /** An entry as it is drawn: its sections filled, its byline and its comments; the same object while they are the same. */
+  const dressed = (id: string, post: Post, language: string): Post => {
     const author = bylines[`${id}/${post.of ?? post.slug}`];
-    const signed = author ? { ...post, author } : post;
-    return typeById(site, id)?.comments ? { ...signed, comments: comments[commentKey(id, post.of ?? post.slug, language === site.language ? '' : language)] ?? [] } : signed;
+    const said = typeById(site, id)?.comments ? (comments[commentKey(id, post.of ?? post.slug, language === site.language ? '' : language)] ?? []) : null;
+    const blocks = fillSections(post.blocks, sections, language);
+    if (!author && !said && blocks === post.blocks) return post;
+    // Sections are in what every file is drawn from (the frame): a change to one draws everything again.
+    const key = blocks === post.blocks ? JSON.stringify([author ?? null, said]) : '';
+    const kept = DRESSED.get(post);
+    if (key && kept?.key === key) return kept.post;
+    const made = { ...post, blocks, ...(author ? { author } : {}), ...(said ? { comments: said } : {}) };
+    if (key) DRESSED.set(post, { key, post: made });
+    return made;
   };
   /**
    * Each language with its entries (ADR 0054): the main language's as they
@@ -293,7 +347,7 @@ export async function buildSite(
     const types = contentTypes(site)
       .map((type) => {
         const local = typeIn(site, type, language);
-        const own = entriesIn(site, type, published[type.id] ?? [], language, slugs[language] ?? {}).map((post) => commented(type.id, { ...post, blocks: fillSections(post.blocks, sections, language) }, language));
+        const own = entriesIn(site, type, published[type.id] ?? [], language, slugs[language] ?? {}).map((post) => dressed(type.id, post, language));
         return { type: local, main: type, posts: listed(local, own) };
       })
       .filter((t) => t.posts.length > 0);
@@ -341,12 +395,11 @@ export async function buildSite(
     : '';
   /** What one list of entries is, at three depths: each entry, its first entries, its dates. */
   const listKeys = new Map<string, { keys: string[]; whole: string; dates: string; posts: Post[]; at: Map<string, number>; tops: Map<number, string> }>();
-  const postKeys = new WeakMap<Post, string>();
   const postKey = (post: Post): string => {
-    let key = postKeys.get(post);
+    let key = POST_KEYS.get(post);
     if (key === undefined) {
       key = hashed(post);
-      postKeys.set(post, key);
+      POST_KEYS.set(post, key);
     }
     return key;
   };
@@ -386,11 +439,22 @@ export async function buildSite(
     return found;
   };
   /** What a page reads of the lists of entries, as a key: a new post changes a page that lists the latest three, not one that lists none. */
-  const readsOf = (language: string, blocks: Block[], entry?: { type: ContentType; post: Post }): unknown[] => {
+  /** What a layout's sections read in a language, once. */
+  const areaReads = new Map<string, Reads>();
+  const readsOf = (language: string, lists: Block[][], entry?: { type: ContentType; post: Post }): unknown[] => {
     if (!out) return [];
-    const reads = { top: new Map<string, number>(), whole: new Set<string>(), dates: new Set<string>() };
-    listReads(blocks, reads);
-    listReads(Object.values(areasIn(language)).flat(), reads);
+    let around = areaReads.get(language);
+    if (!around) {
+      around = readsIn(Object.values(areasIn(language)).flat());
+      areaReads.set(language, around);
+    }
+    const reads: Reads = { top: new Map(around.top), whole: new Set(around.whole), dates: new Set(around.dates) };
+    for (const blocks of lists) {
+      const own = readsIn(blocks);
+      for (const [id, count] of own.top) reads.top.set(id, Math.max(reads.top.get(id) ?? 0, count));
+      for (const id of own.whole) reads.whole.add(id);
+      for (const id of own.dates) reads.dates.add(id);
+    }
     const said: unknown[] = [];
     if (entry) {
       for (const id of related(entry.type)) reads.whole.add(id);
@@ -420,6 +484,9 @@ export async function buildSite(
     return said;
   };
 
+  /** The addresses drawn first, while they are (ADR 0099 d9); then those that were. */
+  let early: Set<string> | null = null;
+  const drawnFirst = new Set<string>();
   /** A page with an address: drawn, marked for the runtime when it is behind a password or for members, and noted for the sitemap. */
   const page = async (
     path: string,
@@ -429,13 +496,18 @@ export async function buildSite(
   ): Promise<void> => {
     const slug = locked[path];
     const audience = options.audience;
-    if (audience) members.set(path, audience);
+    // Drawn first, before the lists (ADR 0099 d9): only drawn then; what the sitemap says of it is noted in its place, later.
+    if (early) early.add(path);
+    if (!early && audience) members.set(path, audience);
     // A page hidden from search engines is not in the sitemap (ADR 0050 d3); nor is one behind a password or for members.
-    if (!audience) {
-      if (options.hidden) unlisted.add(path);
-      else if (slug === undefined) paths.push(path);
+    if (!early) {
+      if (!audience) {
+        if (options.hidden) unlisted.add(path);
+        else if (slug === undefined) paths.push(path);
+      }
+      about.set(path, { at: options.at, images: options.images ?? [] });
+      if (drawnFirst.has(path)) return;
     }
-    about.set(path, { at: options.at, images: options.images ?? [] });
     /** The page as visitors are given it: a page behind a password or for members says so to the runtime, and search engines are asked to keep none of it. */
     const marked = (html: string): string => {
       let shown = html;
@@ -486,7 +558,7 @@ export async function buildSite(
     targets?.set(path, target);
     await page(
       path,
-      () => hashed('page', p, setting.menu, setting.alternates, language, sizesOf(imageSources(p.blocks)), readsOf(language, p.blocks)),
+      () => hashed('page', p, setting.menu, setting.alternates, language, sizesOf(imageSources(p.blocks)), readsOf(language, [p.blocks])),
       () => renderPage(withAreas(setting.site, sections, language), theme, p, setting.menu, inLanguage(language).listable, setting.alternates),
       {
         hidden: p.noindex,
@@ -501,43 +573,105 @@ export async function buildSite(
   // What a layout shows around the main language's entries and lists (ADR 0035).
   const framed = withAreas(site, sections, site.language);
 
-  for (const { language, types, lists: own, listable } of languages) {
+  /** What every entry and list of a type in a language is drawn in: worked out once. */
+  const languageSettings = new Map<string, ReturnType<typeof languageSettingOf>>();
+  const languageSettingOf = (language: string) => {
     const local = language === site.language ? site : siteIn(site, language, pages);
-    const inFrame = language === site.language ? framed : withAreas(local, sections, language);
-    const localMenu = language === site.language ? menu : menuOf(local, pagesIn(site, language, pages), own);
-    const here = alternates(site, null, pages, language);
+    return {
+      local,
+      inFrame: language === site.language ? framed : withAreas(local, sections, language),
+      localMenu: language === site.language ? menu : menuOf(local, pagesIn(site, language, pages), inLanguage(language).lists),
+      here: alternates(site, null, pages, language),
+    };
+  };
+  const languageSetting = (language: string) => {
+    let found = languageSettings.get(language);
+    if (!found) {
+      found = languageSettingOf(language);
+      languageSettings.set(language, found);
+    }
+    return found;
+  };
+  const settings = new Map<string, ReturnType<typeof settingOf>>();
+  const settingOf = (language: string, typeId: string) => {
+    const { types } = inLanguage(language);
+    const found = types.find((t) => t.type.id === typeId) as (typeof types)[number];
+    const { type, main: original } = found;
+    const template = templates[type.id] ? fillSections(templates[type.id] as Block[], sections, language) : null;
+    return {
+      ...languageSetting(language),
+      type,
+      original,
+      list: found.posts,
+      template,
+      // The type and its page, once: every entry and list of it is drawn from them.
+      kind: out ? hashed(type, template) : '',
+      byMain: new Map((published[type.id] ?? []).map((p) => [p.slug, p])),
+      stock: site.shop && original.sells ? site.shop.stock : null,
+    };
+  };
+  const setting = (language: string, typeId: string) => {
+    const at = `${language}\n${typeId}`;
+    let found = settings.get(at);
+    if (!found) {
+      found = settingOf(language, typeId);
+      settings.set(at, found);
+    }
+    return found;
+  };
+  /** One entry's page, and its data beside it. */
+  const drawEntry = async (language: string, typeId: string, post: Post): Promise<void> => {
+    const { listable } = inLanguage(language);
+    const { inFrame, localMenu, here, type, original, template, kind, byMain, stock } = setting(language, typeId);
+    const from = byMain.get(post.of ?? post.slug) as Post;
+    const path = entryPath(type, post.slug);
+    const shown = site.languages.length ? entryAlternates(site, original, from, here, language) : [];
+    const audience = audienceOf(original.id, from);
+    const sold = stock ? Object.keys(stock).filter((key) => key === stockKey(original.id, from.slug) || key.startsWith(`${stockKey(original.id, from.slug)}#`)).map((key) => [key, (stock[key] ?? 0) > 0]) : null;
+    // An entry in another language is opened in the editor at `ro/<address>` (ADR 0054).
+    const target: EditTarget = { kind: original.id, slug: language === site.language ? post.slug : `${prefixOf(language)}/${post.slug}`, main: from.slug, singular: original.singular };
+    targets?.set(path, target);
+    let pictures = PICTURES.get(post);
+    if (!pictures) {
+      pictures = [...(post.cover ? [post.cover.src] : []), ...imageSources(post.blocks)];
+      PICTURES.set(post, pictures);
+    }
+    await page(
+      path,
+      () => hashed('entry', kind, language, postKey(post), shown, sold, sizesOf(pictures), readsOf(language, template ? [post.blocks, template] : [post.blocks], { type: original, post })),
+      () => renderPost(inFrame, theme, post, localMenu, type, listable, template, shown),
+      {
+        hidden: post.noindex,
+        at: times.entries?.[`${type.id}/${post.of ?? post.slug}`],
+        images: pictures,
+        target,
+        // An extension is asked about the entry, by its type and its address in the main language (ADR 0089 d7).
+        audience: audience?.who === 'extension' ? { ...audience, entry: `${original.id}/${from.slug}` } : audience,
+        data: (html) => json({ format: DATA_FORMAT, kind: 'entry', ...entryData(post, type, path, language, mainOf(html)) }),
+      },
+    );
+  };
+
+  // What was just published is drawn first, in every language, and made live before the lists it moves (ADR 0099 d9).
+  // Only while what every file is drawn in is the same: a new frame is drawn everywhere at once, not half before the rest.
+  if (out?.first?.size && out.shown && out.drawn('404.html') === hashed(frame, '404', site.language, sections)) {
+    early = new Set();
+    for (const { language, types } of languages) {
+      for (const { type, posts: list } of types) {
+        for (const post of list) if (out.first.has(`${type.id}/${post.of ?? post.slug}`)) await drawEntry(language, type.id, post);
+      }
+    }
+    for (const path of early) drawnFirst.add(path);
+    early = null;
+    await out.shown();
+  }
+
+  for (const { language, types } of languages) {
+    const { local, inFrame, localMenu, here } = languageSetting(language);
     const has = (id: string) => (other: string) => !!languages.find((l) => l.language === other)?.types.some((t) => t.type.id === id);
     for (const { type, main: original, posts: list } of types) {
-      const template = templates[type.id] ? fillSections(templates[type.id] as Block[], sections, language) : null;
-      // The type and its page, once: every entry and list of it is drawn from them.
-      const kind = out ? hashed(type, template) : '';
-      const byMain = new Map((published[type.id] ?? []).map((p) => [p.slug, p]));
-      const stock = site.shop && original.sells ? site.shop.stock : null;
-      for (const post of list) {
-        const from = byMain.get(post.of ?? post.slug) as Post;
-        const path = entryPath(type, post.slug);
-        const shown = site.languages.length ? entryAlternates(site, original, from, here, language) : [];
-        const audience = audienceOf(original.id, from);
-        const sold = stock ? Object.keys(stock).filter((key) => key === stockKey(original.id, from.slug) || key.startsWith(`${stockKey(original.id, from.slug)}#`)).map((key) => [key, (stock[key] ?? 0) > 0]) : null;
-        // An entry in another language is opened in the editor at `ro/<address>` (ADR 0054).
-        const target: EditTarget = { kind: original.id, slug: language === site.language ? post.slug : `${prefixOf(language)}/${post.slug}`, main: from.slug, singular: original.singular };
-        targets?.set(path, target);
-        const pictures = [...(post.cover ? [post.cover.src] : []), ...imageSources(post.blocks)];
-        await page(
-          path,
-          () => hashed('entry', kind, language, postKey(post), shown, sold, sizesOf(pictures), readsOf(language, [...post.blocks, ...(template ?? [])], { type: original, post })),
-          () => renderPost(inFrame, theme, post, localMenu, type, listable, template, shown),
-          {
-            hidden: post.noindex,
-            at: times.entries?.[`${type.id}/${post.of ?? post.slug}`],
-            images: pictures,
-            target,
-            // An extension is asked about the entry, by its type and its address in the main language (ADR 0089 d7).
-            audience: audience?.who === 'extension' ? { ...audience, entry: `${original.id}/${from.slug}` } : audience,
-            data: (html) => json({ format: DATA_FORMAT, kind: 'entry', ...entryData(post, type, path, language, mainOf(html)) }),
-          },
-        );
-      }
+      const { kind, byMain } = setting(language, type.id);
+      for (const post of list) await drawEntry(language, type.id, post);
       // What only members see is in no list of data and in no feed; a list still names it, and its page asks who opens it.
       const open = list.filter((post) => !audienceOf(original.id, byMain.get(post.of ?? post.slug) as Post));
       const whole = audiences.types[original.id];
@@ -616,7 +750,7 @@ export async function buildSite(
 
   const shown: [string, string][] = [
     ...pages.flatMap((p) => [...mediaSources(p.blocks), ...(p.shareImage ? [p.shareImage.src] : [])].map((src): [string, string] => [`the page "${p.title}"`, src])),
-    ...posts.flatMap((p) => postImageSources(p).map((src): [string, string] => [`the entry "${p.title}"`, src])),
+    ...posts.flatMap((p) => mediaOf(p).map((src): [string, string] => [`the entry "${p.title}"`, src])),
     ...main.types.flatMap(({ type }) => mediaSources(fillSections(templates[type.id] ?? [], sections, site.language)).map((src): [string, string] => [`the page of "${type.name}"`, src])),
   ];
   for (const [name, blocks] of Object.entries(framed.areas ?? {})) for (const src of mediaSources(blocks)) shown.push([`the section "${name}" of a layout`, src]);
@@ -674,10 +808,7 @@ export async function buildSite(
     await emit(`${prefixOf(language)}/404.html`, () => hashed(frame, '404', language, sections), () => notFoundPage(withAreas(local, sections, language), theme, sections, language, menuOf(local, pagesIn(site, language, pages), own)));
   }
   const listedPaths = paths.filter((path) => !members.has(path));
-  if (site.url) {
-    const sitemap = sitemapFile(site, listedPaths, about);
-    await emit('sitemap.xml', () => hashed(sitemap), () => sitemap);
-  }
+  if (site.url) for (const [path, text] of sitemapFiles(site, listedPaths, about)) await emit(path, () => hashed(text), () => text);
   const robots = robotsFile(site);
   await emit('robots.txt', () => hashed(robots), () => robots);
   if (site.data !== false) {
@@ -696,7 +827,8 @@ export async function buildSite(
   const css = `${used.length ? fontFacesCss(used) : ''}${BASE_CSS}${themeCss(theme)}`;
   await emit(STYLESHEET.slice(1), () => hashed(css), () => css);
   for (const face of used) await emit(`${FONTS_PATH.slice(1)}${face.file}`, () => face.file, async () => (await shippedFont(face.file)) ?? (await fontFile(face.file)) ?? new Uint8Array(0));
-  return out ? new Map([...all].map((path) => [path, ''])) : files;
+  // A site that is kept says its files in `out.paths`.
+  return files;
 }
 
 const DATA_FORMAT = 'uhlaka.data/1';
@@ -737,6 +869,18 @@ export interface PublishedTimes {
  * known, and the site's own pictures it shows (ADR 0058 d3). A picture on
  * another site is that site's to list.
  */
+/** How many addresses one sitemap may list: a larger site's is split, and `sitemap.xml` names the parts (the sitemaps protocol). */
+export const SITEMAP_MAX = 50_000;
+
+/** `sitemap.xml`, and on a site of more than {@link SITEMAP_MAX} addresses the parts it names. */
+export function sitemapFiles(site: Site, paths: string[], about: Map<string, { at?: string | undefined; images: string[] }>, max = SITEMAP_MAX): [string, string][] {
+  if (paths.length <= max) return [['sitemap.xml', sitemapFile(site, paths, about)]];
+  const parts: [string, string][] = [];
+  for (let i = 0; i < paths.length; i += max) parts.push([`sitemap-${parts.length + 1}.xml`, sitemapFile(site, paths.slice(i, i + max), about)]);
+  const index = parts.map(([path]) => `  <sitemap><loc>${xml(`${site.url}/${path}`)}</loc></sitemap>`).join('\n');
+  return [['sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${index}\n</sitemapindex>\n`], ...parts];
+}
+
 function sitemapFile(site: Site, paths: string[], about: Map<string, { at?: string | undefined; images: string[] }>): string {
   let pictures = false;
   const urls = paths.map((path) => {
@@ -849,6 +993,12 @@ export async function fullCheck(store: Store, files: Map<string, string | Uint8A
 /** Whether the home page follows the visitor's browser (ADR 0071 d3): on as soon as there is a second language, unless the owner turned it off. */
 const following = (site: Site): boolean => site.languages.length > 0 && site.visitorLanguage !== false;
 
+/** When pages and entries were last published: the entries' as the built site read them with the entries (ADR 0099 d8). */
+async function timesOf(store: Store, out?: BuildOut): Promise<PublishedTimes> {
+  const times = await store.publishedTimes(!out?.times);
+  return out?.times ? { ...times, entries: out.times } : times;
+}
+
 export async function publishedSite(store: Store, served = false, targets?: Map<string, EditTarget>, out?: BuildOut, stamp = ''): Promise<Map<string, string | Uint8Array>> {
   const theme = await store.publishedTheme();
   if (!theme) throw new Error('the theme is not published yet');
@@ -864,7 +1014,7 @@ export async function publishedSite(store: Store, served = false, targets?: Map<
   const entries: Record<string, Post[]> = {};
   const templates: Record<string, Block[] | null> = {};
   for (const type of contentTypes(site)) {
-    entries[type.id] = await store.publishedEntries(type.id);
+    entries[type.id] = out?.entries ? await out.entries(type) : await store.publishedEntries(type.id);
     templates[type.id] = await store.publishedTemplate(type.id);
   }
   const locks = new Set(await store.lockedPages());
@@ -879,7 +1029,7 @@ export async function publishedSite(store: Store, served = false, targets?: Map<
     out && address
       ? { ...out, put: (path, body, inputs, target) => out.put(path, typeof body === 'string' ? (picturesFrom(new Map([[path, body]]), address, site.url).get(path) as string) : body, inputs, target) }
       : out;
-  const files = await buildSite(site, theme, pages, media, entries, await store.redirects(), templates, await store.publishedSections(), await store.mediaSizes(), await store.shownComments(), locked, await store.bylines(), await store.publishedTimes(), await store.audiences(), targets, (name) => store.fontFile(name), given, address ? `${stamp}\n${address('')}` : stamp);
+  const files = await buildSite(site, theme, pages, media, entries, await store.redirects(), templates, await store.publishedSections(), await store.mediaSizes(), await store.shownComments(), locked, await store.bylines(), await timesOf(store, out), await store.audiences(), targets, (name) => store.fontFile(name), given, address ? `${stamp}\n${address('')}` : stamp);
   return address && !out ? picturesFrom(files, address, site.url) : files;
 }
 

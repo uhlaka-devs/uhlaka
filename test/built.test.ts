@@ -8,7 +8,8 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { postsType } from '../src/core/index.ts';
+import { postsType, type Site } from '../src/core/index.ts';
+import { sitemapFiles } from '../src/site/export.ts';
 import { SiteBuilder, WAIT_MS } from '../src/site/built.ts';
 import { BuiltStore, foldWord } from '../src/site/built-store.ts';
 import { startRuntime } from '../src/site/runtime.ts';
@@ -94,6 +95,48 @@ for (const [name, address] of databases) {
       }
     });
 
+    test('what was just published is live before the lists it moves (d9)', async () => {
+      const store = await site(address);
+      const builder = new SiteBuilder(store, { freshMs: 0 });
+      try {
+        await builder.build();
+        // A new post: its own page first, in a generation of its own; then the home page and the lists it moves.
+        await store.savePost({ slug: 'post-13', title: 'Post 13', date: '2026-01-13', blocks: [text('The newest.')] });
+        await store.publishPost('post-13');
+        const added = (await builder.build()) as NonNullable<Awaited<ReturnType<SiteBuilder['build']>>>;
+        expect(added.shownMs).toBeLessThanOrEqual(added.ms);
+        const paths = async (gen: number) => (await store.database().rows<{ path: string }>('SELECT path FROM built_files WHERE gen = ?', [gen])).map((row) => row.path);
+        const shown = await paths(added.gen - 1);
+        expect(shown).toContain('blog/post-13/index.html');
+        expect(shown).not.toContain('blog/index.html');
+        expect(await paths(added.gen)).toContain('blog/index.html');
+        expect(await read(builder, 'blog/post-13/index.html')).toContain('The newest.');
+        expect(await read(builder, 'index.html')).toContain('Post 13');
+        // A server started again knows nothing it read before: it draws as it always did, in one generation.
+        const again = new SiteBuilder(store, { freshMs: 0 });
+        await store.savePost({ slug: 'post-1', title: 'Post 1', date: '2026-01-01', blocks: [text('Changed after a restart.')] });
+        await store.publishPost('post-1');
+        const restarted = (await again.build()) as NonNullable<Awaited<ReturnType<SiteBuilder['build']>>>;
+        expect(restarted.gen).toBe(added.gen + 1);
+        expect(restarted.shownMs).toBe(restarted.ms);
+        expect(await read(again, 'blog/post-1/index.html')).toContain('Changed after a restart.');
+        // Then it knows: the next one is drawn first.
+        await store.savePost({ slug: 'post-1', title: 'Post 1', date: '2026-01-01', blocks: [text('Changed again.')] });
+        await store.publishPost('post-1');
+        expect((await again.build())?.gen).toBe(restarted.gen + 2);
+        expect(await read(again, 'blog/post-1/index.html')).toContain('Changed again.');
+        // A new name with it: the whole site is drawn in it at once, never half before the rest.
+        const before = (await new BuiltStore(store.database()).live()).gen;
+        await store.setSite({ ...(await store.site()), name: 'Atelier Oak' });
+        await store.savePost({ slug: 'post-1', title: 'Post 1', date: '2026-01-01', blocks: [text('With the new name.')] });
+        await store.publishPost('post-1');
+        expect((await again.build())?.gen).toBe(before + 1);
+        expect(await read(again, 'blog/post-1/index.html')).toContain('Atelier Oak');
+      } finally {
+        await store.close();
+      }
+    });
+
     test('search finds words without their accents, in the title first (d4)', async () => {
       const store = await site(address);
       const builder = new SiteBuilder(store, { freshMs: 0 });
@@ -164,6 +207,16 @@ describe('the runtime (ADR 0099)', () => {
       await store.close();
     }
   });
+});
+
+test('a sitemap of more addresses than one may list is split, and names its parts (d10)', () => {
+  const about = new Map<string, { at?: string; images: string[] }>([['/b/', { at: '2026-01-02T10:00:00Z', images: [] }]]);
+  const files = sitemapFiles({ ...({} as Site), url: 'https://example.com' }, ['/', '/a/', '/b/'], about, 2);
+  expect(files.map(([path]) => path)).toEqual(['sitemap.xml', 'sitemap-1.xml', 'sitemap-2.xml']);
+  expect(files[0]?.[1]).toContain('<sitemapindex');
+  expect(files[0]?.[1]).toContain('<sitemap><loc>https://example.com/sitemap-2.xml</loc></sitemap>');
+  expect(files[2]?.[1]).toContain('<loc>https://example.com/b/</loc><lastmod>2026-01-02</lastmod>');
+  expect(sitemapFiles({ ...({} as Site), url: 'https://example.com' }, ['/'], about, 2).map(([path]) => path)).toEqual(['sitemap.xml']);
 });
 
 test('a word is folded as search keeps it', () => {
