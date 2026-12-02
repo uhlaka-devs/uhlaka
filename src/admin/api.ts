@@ -436,6 +436,22 @@ async function send<T>(path: string, file: Blob): Promise<T> {
   return answer<T>(await fetch(path, { method: 'POST', headers: { ...who(), 'content-type': 'application/octet-stream' }, body: file }));
 }
 
+/** A key for the public API as the admin lists it (ADR 0101 d2); its secret is shown once, when it is made. */
+export interface ApiKeyInfo {
+  id: string;
+  name: string;
+  scopes: string[];
+  review: boolean;
+  createdAt: string;
+  usedAt: string;
+  mine: boolean;
+  /** Whose it is: told to the owner, who sees everyone's. */
+  person?: string;
+}
+export interface ApiKeys {
+  keys: ApiKeyInfo[];
+}
+
 /** A typeface of the site's own: a Google family it keeps, or a face the owner uploaded. */
 export interface SiteFont {
   name: string;
@@ -668,6 +684,12 @@ export const api = {
   setRole: (id: string, role: Role) => call<People>('PUT', '/api/users', { id, role }),
   removeUser: (id: string, to = '') => call<People>('DELETE', `/api/users?id=${encodeURIComponent(id)}${to ? `&to=${encodeURIComponent(to)}` : ''}`),
   setProfile: (name: string, bio: string, picture: string, bar: boolean) => call<State>('PUT', '/api/me', { name, bio, picture, bar }),
+  /** Keys for the public API (ADR 0101 d2): one's own, or everyone's for the owner. */
+  apiKeys: () => call<ApiKeys>('GET', '/api/keys'),
+  makeApiKey: (name: string, scopes: string[], review: boolean) => call<ApiKeys & { secret: string }>('POST', '/api/keys', { name, scopes, review }),
+  removeApiKey: (id: string) => call<ApiKeys>('DELETE', `/api/keys?id=${encodeURIComponent(id)}`),
+  apiOrigins: () => call<{ origins: string[] }>('GET', '/api/keys/origins'),
+  setApiOrigins: (origins: string) => call<{ origins: string[] }>('PUT', '/api/keys/origins', { origins }),
   askReview: (slug: string, kind: Kind) => call<Lists>('POST', '/api/review', { slug, kind }),
   returnReview: (slug: string, kind: Kind, note: string) => call<Lists>('POST', '/api/review/return', { slug, kind, note }),
   setAuthor: (slug: string, kind: Kind, id: string) => call<Lists>('PUT', '/api/author', { slug, kind, id }),

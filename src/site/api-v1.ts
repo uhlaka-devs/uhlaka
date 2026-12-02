@@ -1,0 +1,361 @@
+/**
+ * The public API, version 1 (ADR 0101).
+ *
+ * `/api/v1/` is what another program may rely on: a site's front end of its
+ * own, a script, an app, an AI agent. The admin's own calls under `/api/`
+ * change with the admin and promise nothing; these keep their shape for as
+ * long as `v1` is in the address.
+ *
+ * What is published is read by anyone, as the site shows it to anyone: a
+ * page behind a password or kept for some visitors is left out. Everything
+ * else asks for a key (`Authorization: Bearer uhk_…`), which acts as the
+ * person who made it, with no more than their role and no more than the key
+ * was given (d2, d3). A write goes through the admin's own calls, so it is
+ * cleaned and checked exactly as the builder's is (d5). A session cookie is
+ * never read here: a page of another site cannot act as someone signed in.
+ */
+import { type ContentType, POSTS_TYPE, type Post } from '../core/index.ts';
+import { API_KEY_PREFIX, type ApiKey, type Scope } from './api-keys.ts';
+import type { Store, User } from './store.ts';
+
+export const API_V1 = '/api/v1';
+
+/** How many entries a list gives at once, unless asked for fewer; and the most it gives. */
+const LIST_DEFAULT = 50;
+const LIST_MAX = 200;
+
+interface Param {
+  name: string;
+  in: 'query' | 'path';
+  required?: boolean;
+  description: string;
+  type?: 'string' | 'integer' | 'boolean';
+}
+
+/** One call of the API: what the description says of it, and what it needs. */
+interface Route {
+  method: 'GET' | 'PUT' | 'POST';
+  /** As OpenAPI writes it, `{type}` for a part of the address. */
+  path: string;
+  summary: string;
+  description?: string;
+  tag: 'Site' | 'Pages' | 'Entries' | 'Media' | 'Keys';
+  /** What the key must be allowed; `open` for what anyone reads, `key` for any key at all. */
+  needs: 'open' | 'key' | Scope;
+  params?: Param[];
+  /** The body it takes, described. */
+  body?: { description: string; example: unknown; binary?: true };
+  /** The answer, described. */
+  answer: { description: string; example: unknown };
+}
+
+const DRAFT: Param = { name: 'draft', in: 'query', type: 'boolean', description: 'The draft, as it is being written, with its `revision`: needs a key that may `read`.' };
+const TYPE: Param = { name: 'type', in: 'path', required: true, description: 'The content type\'s id, as `GET /types` lists it.' };
+const SLUG = (what: string): Param => ({ name: 'slug', in: 'query', required: true, description: `The ${what}'s address without its slashes: \`about\`, \`ro/despre\`; the home page is the empty one.` });
+
+const PAGE_EXAMPLE = { slug: 'about', title: 'About us', description: 'Who we are.', inMenu: true, blocks: [{ type: 'hero', content: { title: 'About us' } }] };
+const ENTRY_EXAMPLE = { slug: 'first-post', title: 'First post', date: '2026-12-02', description: '', excerpt: '', cover: null, categories: [], tags: [], fields: {}, blocks: [] };
+
+/** Every call, in the order the description lists them. The handler below answers these and no other. */
+export const ROUTES: readonly Route[] = [
+  { method: 'GET', path: '/site', tag: 'Site', needs: 'open', summary: 'The site: its name, address, languages and content types', answer: { description: 'The site.', example: { name: 'Example', url: 'https://example.com', language: 'en', languages: [], types: [{ id: 'posts', name: 'Posts', singular: 'Post', path: 'blog' }], version: '0.1.0' } } },
+  { method: 'GET', path: '/me', tag: 'Keys', needs: 'key', summary: 'Who the key acts as, and what it may do', answer: { description: 'The key and its person.', example: { name: 'Ana', role: 'editor', key: { id: 'k3Yq…', name: 'My front end', scopes: ['read'], review: false } } } },
+  { method: 'GET', path: '/pages', tag: 'Pages', needs: 'open', summary: 'Every published page, in menu order', params: [DRAFT], answer: { description: 'The pages, without their blocks.', example: { pages: [{ slug: 'about', title: 'About us', description: 'Who we are.', language: 'en', of: 'about', inMenu: true }] } } },
+  { method: 'GET', path: '/page', tag: 'Pages', needs: 'open', summary: 'One page, as published', params: [SLUG('page'), DRAFT], answer: { description: 'The page, with its blocks (`docs/content-schema.json`, `$defs/page`).', example: { page: PAGE_EXAMPLE } } },
+  {
+    method: 'PUT',
+    path: '/page',
+    tag: 'Pages',
+    needs: 'write',
+    summary: 'Write a page\'s draft; a new address makes a new page',
+    description: 'Cleaned as the builder\'s save is. Send the `revision` you read to be told (409) when someone saved after you. Publishing is a call of its own.',
+    body: { description: 'The page, and the revision it was read at.', example: { page: PAGE_EXAMPLE, revision: '2026-12-02T10:00:00.000Z' } },
+    answer: { description: 'The draft as kept, what was cleaned away, and its new revision.', example: { page: PAGE_EXAMPLE, issues: [], revision: '2026-12-02T10:01:00.000Z' } },
+  },
+  { method: 'POST', path: '/page/publish', tag: 'Pages', needs: 'publish', summary: 'Publish a page\'s draft', body: { description: 'The page\'s address.', example: { slug: 'about' } }, answer: { description: 'Done.', example: { published: true } } },
+  { method: 'GET', path: '/types/{type}/entries', tag: 'Entries', needs: 'open', summary: 'A type\'s published entries, in the order its list shows them', params: [TYPE, { name: 'limit', in: 'query', type: 'integer', description: `How many, at most ${LIST_MAX}; ${LIST_DEFAULT} unless said.` }, { name: 'offset', in: 'query', type: 'integer', description: 'How many to skip.' }, DRAFT], answer: { description: 'The entries, with how many there are in all.', example: { entries: [ENTRY_EXAMPLE], total: 1 } } },
+  { method: 'GET', path: '/types/{type}/entry', tag: 'Entries', needs: 'open', summary: 'One entry, as published', params: [TYPE, SLUG('entry'), DRAFT], answer: { description: 'The entry.', example: { entry: ENTRY_EXAMPLE } } },
+  {
+    method: 'PUT',
+    path: '/types/{type}/entry',
+    tag: 'Entries',
+    needs: 'write',
+    summary: 'Write an entry\'s draft; a new address makes a new entry',
+    description: 'Cleaned as the builder\'s save is. A key that sends for review sends the entry for review after each write.',
+    params: [TYPE],
+    body: { description: 'The entry, and the revision it was read at.', example: { entry: ENTRY_EXAMPLE, revision: '2026-12-02T10:00:00.000Z' } },
+    answer: { description: 'The draft as kept, what was cleaned away, its new revision, and whether it waits for review.', example: { entry: ENTRY_EXAMPLE, issues: [], revision: '2026-12-02T10:01:00.000Z', review: false } },
+  },
+  { method: 'POST', path: '/types/{type}/entry/publish', tag: 'Entries', needs: 'publish', summary: 'Publish an entry\'s draft', params: [TYPE], body: { description: 'The entry\'s address.', example: { slug: 'first-post' } }, answer: { description: 'Done.', example: { published: true } } },
+  { method: 'GET', path: '/media', tag: 'Media', needs: 'read', summary: 'The media library', answer: { description: 'Every file, newest first.', example: { media: [{ name: '3f2e….webp', label: 'Team', src: '/media/3f2e….webp', size: 48211 }] } } },
+  {
+    method: 'POST',
+    path: '/media',
+    tag: 'Media',
+    needs: 'media',
+    summary: 'Add a file to the media library',
+    description: 'The body is the file itself; what it is, is read from its bytes. A picture is given its sizes by the server.',
+    params: [{ name: 'label', in: 'query', description: 'What the library calls it.' }],
+    body: { description: 'The file.', example: null, binary: true },
+    answer: { description: 'The file as kept: put its `src` in a page.', example: { item: { name: '3f2e….webp', label: 'Team', src: '/media/3f2e….webp', size: 48211 } } },
+  },
+];
+
+/** What the API needs from the server it is part of. */
+export interface V1Options {
+  store: Store;
+  version: string;
+  /** The admin's calls, made as a person: the same cleaning and the same checks as the builder's. */
+  admin: (request: Request, url: URL, me: User) => Promise<Response>;
+  /** Whether people have accounts here, and so keys: only on a served admin (ADR 0022). */
+  accounts: boolean;
+}
+
+const HEADERS = { 'content-type': 'application/json; charset=utf-8', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
+const answer = (data: unknown, status = 200, more: Record<string, string> = {}): Response => new Response(JSON.stringify(data), { status, headers: { ...HEADERS, 'cache-control': 'no-store', ...more } });
+const refused = (error: string, status: number): Response => answer({ error }, status);
+
+/** The answers of the API, given the server's own calls. */
+export function apiV1(options: V1Options) {
+  const { store } = options;
+
+  /** Who the request's key acts as; null for no key; a refusal for a key that is not one. */
+  async function keyed(request: Request): Promise<{ user: User; key: ApiKey } | null | Response> {
+    const given = request.headers.get('authorization') ?? '';
+    if (!given) return null;
+    const token = /^Bearer\s+(\S+)$/i.exec(given)?.[1] ?? '';
+    if (!options.accounts) return refused('keys are for a site served with accounts (uhlaka serve --public)', 404);
+    const found = token.startsWith(API_KEY_PREFIX) ? await store.apiKeyUser(token) : null;
+    return found ?? refused('this key is not one of the site\'s, or it was removed', 401);
+  }
+
+  /** Who the key acts as when it writes: a key that sends for review is a contributor, whatever its person (d3). */
+  const actingAs = (found: { user: User; key: ApiKey }): User => (found.key.review && found.user.role !== 'contributor' ? { ...found.user, role: 'contributor' } : found.user);
+
+  /** One of the admin's calls, as the key's person, answered as JSON. */
+  async function admin(found: { user: User; key: ApiKey }, method: string, path: string, body?: unknown, raw?: { bytes: ArrayBuffer; length: string }): Promise<{ status: number; data: Record<string, unknown> }> {
+    const url = new URL(`http://api.local${path}`);
+    const headers: Record<string, string> = raw ? { 'content-length': raw.length } : body === undefined ? {} : { 'content-type': 'application/json' };
+    const request = new Request(url, { method, headers, body: raw ? raw.bytes : body === undefined ? undefined : JSON.stringify(body) });
+    const response = await options.admin(request, url, actingAs(found));
+    return { status: response.status, data: (await response.json().catch(() => ({}))) as Record<string, unknown> };
+  }
+
+  /** What anyone may read, as the site shows it: nothing behind a password or kept for some visitors. */
+  async function hidden(): Promise<{ page: (of: string) => boolean; entry: (type: string, slug: string) => boolean }> {
+    const [locked, audiences] = await Promise.all([store.lockedPages(), store.audiences()]);
+    const locks = new Set(locked);
+    return {
+      page: (of) => locks.has(of) || Boolean(audiences.pages[of]),
+      entry: (type, slug) => Boolean(audiences.types[type] || audiences.entries[`${type}/${slug}`]),
+    };
+  }
+
+  async function typeOf(id: string): Promise<ContentType | null> {
+    return (await store.site()).types.find((type) => type.id === id) ?? (id === 'post' ? ((await store.site()).types.find((type) => type.id === POSTS_TYPE) ?? null) : null);
+  }
+
+  /** A read that anyone may make, answered so a browser or a CDN can ask again cheaply. */
+  function open(request: Request, data: unknown): Response {
+    const body = JSON.stringify(data);
+    const tag = `"${new Bun.CryptoHasher('sha256').update(body).digest('base64url').slice(0, 27)}"`;
+    const headers = { ...HEADERS, 'cache-control': 'no-cache', etag: tag };
+    if (request.headers.get('if-none-match') === tag) return new Response(null, { status: 304, headers });
+    return new Response(body, { headers });
+  }
+
+  const entryOut = (post: Post): Omit<Post, 'author' | 'comments'> => {
+    const { author: _a, comments: _c, ...kept } = post;
+    return kept;
+  };
+
+  async function handle(request: Request, url: URL): Promise<Response> {
+    const path = url.pathname.slice(API_V1.length) || '/';
+    const method = request.method;
+    const typed = /^\/types\/([^/]+)\/(entries|entry|entry\/publish)$/.exec(path);
+    const shape = typed ? `/types/{type}/${typed[2]}` : path;
+    const route = ROUTES.find((r) => r.path === shape && r.method === method);
+    if (path === '/openapi.json' && method === 'GET') return open(request, openApi(options.version, url.origin));
+    if (!route) return refused(ROUTES.some((r) => r.path === shape) ? 'this call does not take that method' : 'no such call; the calls are in /api/v1/openapi.json', ROUTES.some((r) => r.path === shape) ? 405 : 404);
+
+    const found = await keyed(request);
+    if (found instanceof Response) return found;
+    const draft = url.searchParams.get('draft') === 'true' || url.searchParams.get('draft') === '1';
+    const needs: 'open' | 'key' | Scope = route.needs === 'open' && draft ? 'read' : route.needs;
+    if (needs !== 'open') {
+      if (!found) return refused('this call needs a key: Authorization: Bearer uhk_…', 401);
+      if (needs !== 'key' && !found.key.scopes.includes(needs)) return refused(`this key may not ${needs === 'read' ? 'read drafts' : needs === 'write' ? 'write' : needs === 'publish' ? 'publish' : 'add files'}`, 403);
+    }
+    const typeId = typed ? decodeURIComponent(typed[1] as string) : '';
+    const type = typed ? await typeOf(typeId) : null;
+    if (typed && !type) return refused(`no content type "${typeId}"`, 404);
+    const slug = (url.searchParams.get('slug') ?? '').replace(/^\/+|\/+$/g, '');
+
+    switch (`${method} ${shape}`) {
+      case 'GET /site': {
+        const site = await store.site();
+        return open(request, { name: site.name, url: site.url, language: site.language, languages: site.languages, types: site.types.map((t) => ({ id: t.id, name: t.name, singular: t.singular, path: t.path, dated: t.dated, fields: t.fields })), version: options.version });
+      }
+      case 'GET /me': {
+        const me = found as { user: User; key: ApiKey };
+        return answer({ name: me.user.name || me.user.email, role: actingAs(me).role, key: { id: me.key.id, name: me.key.name, scopes: me.key.scopes, review: me.key.review } });
+      }
+      case 'GET /pages': {
+        if (draft) {
+          const pages = await store.pages();
+          return answer({ pages: pages.map((p) => ({ slug: p.slug, title: p.title, language: p.language, of: p.of, inMenu: p.inMenu, published: p.published, changed: p.changed })) });
+        }
+        const hide = await hidden();
+        const pages = (await store.published()).filter((p) => !hide.page(p.of));
+        return open(request, { pages: pages.map((p) => ({ slug: p.slug, title: p.title, description: p.description, language: p.language, of: p.of, inMenu: p.inMenu })) });
+      }
+      case 'GET /page': {
+        if (draft) {
+          const read = await admin(found as { user: User; key: ApiKey }, 'GET', `/api/page?kind=page&slug=${encodeURIComponent(slug)}`);
+          return read.status === 200 ? answer({ page: read.data.page, ...(read.data.translation ? { translation: read.data.translation } : {}), revision: read.data.revision ?? null }) : answer(read.data, read.status);
+        }
+        const hide = await hidden();
+        const page = (await store.published()).find((p) => p.slug === slug && !hide.page(p.of));
+        return page ? open(request, { page }) : refused('no such page is published', 404);
+      }
+      case 'PUT /page': {
+        const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+        const page = body && typeof body.page === 'object' && body.page ? (body.page as Record<string, unknown>) : null;
+        if (!page) return refused('send { "page": { "slug": …, "title": …, "blocks": [ … ] } }', 400);
+        const at = String(page.slug ?? '').replace(/^\/+|\/+$/g, '');
+        const placed = await store.locate(at);
+        if (placed?.translated) return refused('a page in another language is written in the admin for now', 400);
+        const exists = placed !== null;
+        const saved = await admin(found as { user: User; key: ApiKey }, 'PUT', '/api/page', { kind: 'page', page, create: !exists, ...(typeof body?.revision === 'string' ? { revision: body.revision } : {}) });
+        if (saved.status !== 200) return answer(saved.data, saved.status);
+        return answer({ page: saved.data.page, issues: saved.data.issues ?? [], revision: saved.data.revision ?? null }, exists ? 200 : 201);
+      }
+      case 'POST /page/publish': {
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const done = await admin(found as { user: User; key: ApiKey }, 'POST', '/api/publish', { kind: 'page', slug: String(body.slug ?? '') });
+        return done.status === 200 ? answer({ published: true }) : answer(done.data, done.status);
+      }
+      case 'GET /types/{type}/entries': {
+        const t = type as ContentType;
+        const limit = Math.min(LIST_MAX, Math.max(1, Number.parseInt(url.searchParams.get('limit') ?? '', 10) || LIST_DEFAULT));
+        const offset = Math.max(0, Number.parseInt(url.searchParams.get('offset') ?? '', 10) || 0);
+        if (draft) {
+          const all = await store.entries(t.id);
+          return answer({ entries: all.slice(offset, offset + limit), total: all.length });
+        }
+        const hide = await hidden();
+        const all = (await store.publishedEntries(t.id)).filter((post) => !hide.entry(t.id, post.slug));
+        return open(request, { entries: all.slice(offset, offset + limit).map(entryOut), total: all.length });
+      }
+      case 'GET /types/{type}/entry': {
+        const t = type as ContentType;
+        if (draft) {
+          const read = await admin(found as { user: User; key: ApiKey }, 'GET', `/api/page?kind=${encodeURIComponent(t.id)}&slug=${encodeURIComponent(slug)}`);
+          return read.status === 200 ? answer({ entry: read.data.page, ...(read.data.translation ? { translation: read.data.translation } : {}), revision: read.data.revision ?? null }) : answer(read.data, read.status);
+        }
+        const hide = await hidden();
+        const post = hide.entry(t.id, slug) ? null : await store.publishedEntry(t.id, slug);
+        return post ? open(request, { entry: entryOut(post) }) : refused('no such entry is published', 404);
+      }
+      case 'PUT /types/{type}/entry': {
+        const t = type as ContentType;
+        const me = found as { user: User; key: ApiKey };
+        const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+        const entry = body && typeof body.entry === 'object' && body.entry ? (body.entry as Record<string, unknown>) : null;
+        if (!entry) return refused('send { "entry": { "slug": …, "title": …, … } }', 400);
+        const at = String(entry.slug ?? '');
+        const exists = (await store.entryDraft(t.id, at)) !== null || (await store.locateEntry(t.id, at)) !== null;
+        const saved = await admin(me, 'PUT', '/api/page', { kind: t.id, page: entry, create: !exists, ...(typeof body?.revision === 'string' ? { revision: body.revision } : {}) });
+        if (saved.status !== 200) return answer(saved.data, saved.status);
+        const kept = saved.data.page as { slug?: string } | undefined;
+        // A key that sends for review sends what it wrote (ADR 0055 d4): an editor reads it and publishes it.
+        let review = false;
+        if (me.key.review && kept?.slug) {
+          const sent = await admin(me, 'POST', '/api/review', { kind: t.id, slug: kept.slug });
+          review = sent.status === 200;
+        }
+        return answer({ entry: saved.data.page, issues: saved.data.issues ?? [], revision: saved.data.revision ?? null, review }, exists ? 200 : 201);
+      }
+      case 'POST /types/{type}/entry/publish': {
+        const t = type as ContentType;
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const done = await admin(found as { user: User; key: ApiKey }, 'POST', '/api/publish', { kind: t.id, slug: String(body.slug ?? '') });
+        return done.status === 200 ? answer({ published: true }) : answer(done.data, done.status);
+      }
+      case 'GET /media': {
+        const read = await admin(found as { user: User; key: ApiKey }, 'GET', '/api/media');
+        return answer({ media: read.data.media ?? [] }, read.status);
+      }
+      case 'POST /media': {
+        const label = url.searchParams.get('label') ?? '';
+        const bytes = await request.arrayBuffer();
+        const added = await admin(found as { user: User; key: ApiKey }, 'POST', `/api/media?label=${encodeURIComponent(label)}`, undefined, { bytes, length: String(bytes.byteLength) });
+        return added.status === 200 ? answer({ item: added.data.item }, 201) : answer(added.data, added.status);
+      }
+    }
+    return refused('no such call', 404);
+  }
+
+  return { handle };
+}
+
+/**
+ * The description of the API in OpenAPI 3.1, made from `ROUTES`: what this
+ * program answers is what it says. Served at `/api/v1/openapi.json` and kept
+ * in `docs/openapi.json` (`bun tools/content-schema.ts`).
+ */
+export function openApi(version: string, server = ''): Record<string, unknown> {
+  const paths: Record<string, Record<string, unknown>> = {};
+  for (const route of ROUTES) {
+    const security = route.needs === 'open' ? (route.params?.includes(DRAFT) ? [{}, { key: [] }] : []) : [{ key: [] }];
+    const operation: Record<string, unknown> = {
+      operationId: `${route.method.toLowerCase()}${route.path.replace(/\{(\w+)\}/g, 'By_$1').replace(/[^A-Za-z0-9]+(.)?/g, (_m, c: string | undefined) => (c ? c.toUpperCase() : ''))}`,
+      tags: [route.tag],
+      summary: route.summary,
+      description: [route.description ?? '', route.needs === 'open' ? 'Anyone may read what is published.' : route.needs === 'key' ? 'Needs a key.' : `Needs a key that may \`${route.needs}\`.`].filter(Boolean).join('\n\n'),
+      ...(security.length ? { security } : {}),
+      ...(route.params?.length ? { parameters: route.params.map((p) => ({ name: p.name, in: p.in, required: p.required === true, description: p.description, schema: { type: p.type ?? 'string' } })) } : {}),
+      ...(route.body
+        ? {
+            requestBody: {
+              required: true,
+              description: route.body.description,
+              content: route.body.binary ? { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } : { 'application/json': { schema: { type: 'object' }, example: route.body.example } },
+            },
+          }
+        : {}),
+      responses: {
+        [route.method === 'GET' ? '200' : route.path.endsWith('/publish') ? '200' : route.method === 'PUT' ? '200' : '201']: { description: route.answer.description, content: { 'application/json': { schema: { type: 'object' }, example: route.answer.example } } },
+        ...(route.method === 'PUT' ? { '201': { description: 'A new page or entry was made.' }, '409': { description: 'Someone saved it after the revision you sent; nothing was saved.' } } : {}),
+        ...(route.needs !== 'open' ? { '401': { description: 'No key, or not one of the site\'s.' }, '403': { description: 'The key, or its person, may not do this.' } } : {}),
+        '404': { description: 'Nothing at that address.' },
+      },
+    };
+    const at = `${API_V1}${route.path}`;
+    paths[at] = { ...(paths[at] ?? {}), [route.method.toLowerCase()]: operation };
+  }
+  paths[`${API_V1}/openapi.json`] = { get: { operationId: 'getOpenApi', tags: ['Site'], summary: 'This description', responses: { '200': { description: 'OpenAPI 3.1.' } } } };
+  return {
+    openapi: '3.1.0',
+    info: {
+      title: 'Uhlaka API',
+      version: version ? `1 (Uhlaka ${version})` : '1',
+      description:
+        'The public API of a site made with Uhlaka (ADR 0101). What is published is read without a key; everything else needs a key made in the admin, under Me → API keys, sent as `Authorization: Bearer uhk_…`. A key acts as its person, with no more than their role and no more than it was allowed. Pages and entries are the documents of `docs/content-schema.json`.',
+      license: { name: 'AGPL-3.0-or-later' },
+    },
+    ...(server ? { servers: [{ url: server }] } : {}),
+    tags: [
+      { name: 'Site', description: 'The site and this description.' },
+      { name: 'Pages', description: 'Pages, as published or as drafts.' },
+      { name: 'Entries', description: 'Entries of the content types.' },
+      { name: 'Media', description: 'The media library.' },
+      { name: 'Keys', description: 'The key that calls.' },
+    ],
+    components: { securitySchemes: { key: { type: 'http', scheme: 'bearer', description: 'A key made under Me → API keys: `uhk_…`.' } } },
+    paths,
+  };
+}
+
+/** The description as `docs/openapi.json` holds it: no version and no address, which a site's own adds (`bun tools/content-schema.ts`). */
+export const openApiText = (): string => `${JSON.stringify(openApi(''), null, 2)}\n`;

@@ -47,6 +47,12 @@ export const MIGRATIONS: readonly Migration[] = [
       await store.moveMediaOut();
     },
   },
+  {
+    to: 4,
+    what: 'keys for the public API (ADR 0101 d2)',
+    // A new table, `api_keys`, which the schema makes; nothing that was there changes.
+    up: async () => {},
+  },
 ];
 
 /** The newest version this program knows: what a new database is stamped with. */

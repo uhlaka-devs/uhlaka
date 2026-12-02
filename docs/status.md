@@ -15,6 +15,7 @@ and in the README; stage 3, part by part, in [ADR 0060](adr/0060-stage-3-core-an
 | Theme builder: tokens, block defaults and variants, themes as files | done |
 | Images uploaded and kept with the site, each offered at the size that fits a phone or a wide screen (srcset); headings, lists and links from a bar on the page; blocks moved by dragging | done |
 | The media library on disk, not in the database, or in an S3 storage the owner chooses, moved there and back from the admin; an older site's files moved out at the update; the smaller copies made by the server as WebP, whatever way a picture comes; a point of each picture that stays in sight when a page cuts it (ADR 0100) | done (proposed) |
+| A public API at `/api/v1/` (ADR 0101): what is published read by anyone, drafts written and published with a key each person makes under Me, which acts as them with no more than it was allowed, or sends what it writes for review; other sites' pages let in by the owner; its OpenAPI description served by each site and kept in `docs/openapi.json`. Webhooks and MCP come next | done (proposed) |
 | Header and footer: logo, button and links from the site, layout from the theme | done |
 | Content types the owner defines (a new site has none, ADR 0093), first in the side menu with a gear for each type's fields and "+ New type" (ADR 0094): entries at `/<type>/<entry>/`, categories, tags, paged lists, Atom feed | done |
 | Admin with sections: pages, posts, media, menu and settings, theme | done |

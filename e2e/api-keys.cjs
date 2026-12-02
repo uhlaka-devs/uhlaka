@@ -1,0 +1,125 @@
+/**
+ * Keys for the public API, in a real browser (ADR 0101): the owner makes a
+ * key under Me, sees its secret once, and a program uses it to write and
+ * publish a page; the owner lets a front end on another site in, then removes
+ * the key, and the program is shut out.
+ *
+ *   node e2e/api-keys.cjs [folder for screenshots]
+ */
+const { chromium } = require('playwright');
+const coverage = require('./coverage.cjs');
+const { spawn, execFileSync } = require('node:child_process');
+const { mkdtempSync, rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+
+const root = join(__dirname, '..');
+const cli = (...args) => execFileSync('bun', ['src/site/cli.ts', ...args], { cwd: root, encoding: 'utf8' });
+const assert = (condition, message) => {
+  if (!condition) throw new Error(`FAILED: ${message}`);
+  console.log(`ok  ${message}`);
+};
+const PORT = 4431;
+const PUBLIC = `http://127.0.0.1:${PORT}`;
+const PASSWORD = 'a long enough password';
+
+(async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'uhlaka-e2e-api-'));
+  const db = join(dir, 'site.db');
+  const shots = process.argv[2];
+  cli('init', db);
+  execFileSync(
+    'bun',
+    [
+      '-e',
+      `const { Store } = await import('./src/site/store.ts');
+       const store = await Store.open(process.argv[1]);
+       await store.addUser({ email: 'olga@example.com', name: 'Olga', role: 'owner', password: '${PASSWORD}' });
+       await store.close();`,
+      db,
+    ],
+    { cwd: root },
+  );
+
+  const server = spawn('bun', ['src/site/cli.ts', 'serve', db, `--public=${PUBLIC}`, `--port=${PORT}`], { cwd: root });
+  await new Promise((resolve, reject) => {
+    let out = '';
+    server.stdout.on('data', (chunk) => {
+      out += chunk;
+      if (out.includes('Sign in there')) resolve();
+    });
+    server.stderr.on('data', (chunk) => process.stderr.write(chunk));
+    server.on('exit', () => reject(new Error('the editor stopped')));
+  });
+
+  const browser = await coverage.launch(chromium, 'api-keys');
+  try {
+    const errors = [];
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
+    page.on('pageerror', (e) => errors.push(String(e)));
+    page.on('dialog', (dialog) => dialog.accept());
+    await page.goto(`${PUBLIC}/admin/`);
+    const form = page.locator('[data-sign-in]');
+    await form.locator('[data-email]').fill('olga@example.com');
+    await form.locator('[data-password]').fill(PASSWORD);
+    await form.getByRole('button').click();
+    await page.locator('[data-nav="me"]').click();
+    const keys = page.locator('[data-api-keys]');
+    await keys.waitFor();
+    assert((await keys.textContent()).includes('You have no keys.'), 'Me shows the API keys, none yet');
+
+    // A key that writes and publishes.
+    await keys.locator('[data-api-key-name]').fill('Front end');
+    await keys.locator('[data-api-key-scope="write"]').check();
+    await keys.locator('[data-api-key-scope="publish"]').check();
+    await keys.locator('[data-api-key-form] button[type="submit"]').click();
+    const secret = await keys.locator('[data-api-key-secret]').inputValue();
+    assert(/^uhk_[A-Za-z0-9_-]{12}_[A-Za-z0-9_-]{43}$/.test(secret), 'the new key is shown once');
+    await keys.locator('[data-api-key-made] button', { hasText: 'Copy' }).click();
+    await keys.locator('[data-api-key-made] button', { hasText: 'Copied' }).waitFor();
+    if (shots) await page.screenshot({ path: join(shots, 'api-key-made.png'), fullPage: true });
+    await keys.locator('[data-api-key-made] button', { hasText: 'Done' }).click();
+    await keys.locator('[data-api-key-secret]').waitFor({ state: 'detached' });
+    assert((await keys.locator('[data-api-key-list] li').count()) === 1, 'the key is listed, without its secret');
+
+    // A program uses it.
+    const call = (method, path, body) =>
+      fetch(`${PUBLIC}/api/v1${path}`, { method, headers: { authorization: `Bearer ${secret}`, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const made = await call('PUT', '/page', { page: { slug: 'from-api', title: 'Written by a program', blocks: [{ type: 'hero', content: { title: 'Hello from the API' } }] } });
+    assert(made.status === 201, `a page written through the API (${made.status})`);
+    assert((await call('POST', '/page/publish', { slug: 'from-api' })).status === 200, 'and published by a call of its own');
+    const shown = await (await fetch(`${PUBLIC}/from-api/`)).text();
+    assert(shown.includes('Hello from the API'), 'the site shows it');
+    const read = await (await fetch(`${PUBLIC}/api/v1/page?slug=from-api`)).json();
+    assert(read.page.title === 'Written by a program', 'anyone reads it back without a key');
+
+    // The owner lets in a front end on another site.
+    await page.locator('[data-api-origins] textarea').fill('https://front.example\nnot an address');
+    await page.locator('[data-api-origins] button[type="submit"]').click();
+    await page.locator('[data-api-origins] [role="status"]').waitFor();
+    assert((await page.locator('[data-api-origins] textarea').inputValue()) === 'https://front.example', 'only real addresses are kept');
+    const preflight = await fetch(`${PUBLIC}/api/v1/pages`, { method: 'OPTIONS', headers: { origin: 'https://front.example', 'access-control-request-method': 'GET' } });
+    assert(preflight.status === 204 && preflight.headers.get('access-control-allow-origin') === 'https://front.example', 'its pages may call the API');
+
+    // Removed, the program is shut out.
+    await page.reload();
+    await page.locator('[data-nav="me"]').click();
+    await keys.locator('[data-api-key-list] small', { hasText: 'last used' }).waitFor();
+    await keys.locator('[data-api-key-remove]').click();
+    await keys.locator('[data-api-key-list]').waitFor({ state: 'detached' });
+    assert((await call('GET', '/me')).status === 401, 'a removed key is nothing');
+
+    assert(errors.length === 0, `no errors in the browser ${errors.join(' | ')}`);
+  } catch (error) {
+    if (shots) await browser.contexts()[0]?.pages()[0]?.screenshot({ path: join(shots, 'failure.png') }).catch(() => {});
+    throw error;
+  } finally {
+    await browser.close();
+    server.kill();
+  }
+  rmSync(dir, { recursive: true, force: true });
+  console.log('\nAPI keys work.');
+})().catch((error) => {
+  console.error(error.message ?? error);
+  process.exit(1);
+});

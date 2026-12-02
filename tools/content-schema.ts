@@ -11,6 +11,7 @@
  */
 import { BLOCKS, type BlockDef, COUPON_CODE_MAX, COUPON_KINDS, ENTRY_PART, MAX_COMBINATIONS, MAX_PRODUCT_OPTIONS, MAX_SHIPPING, MAX_VALUES, ORDER_STATES, type Field, FORM_FIELD_KINDS, LIST_LOOKS, MARKS, TABLE_MAX_COLUMNS, TABLE_MAX_ROWS, TRAIT_PART_PLACES, TRAIT_PART_SHOWS, TYPE_FIELD_KINDS } from '../src/core/index.ts';
 import { CONTENT_FORMAT } from '../src/site/transfer.ts';
+import { openApiText } from '../src/site/api-v1.ts';
 
 type Schema = Record<string, unknown>;
 
@@ -396,5 +397,7 @@ export const contentSchemaText = (): string => `${JSON.stringify(contentSchema()
 
 if (import.meta.main) {
   await Bun.write(new URL('../docs/content-schema.json', import.meta.url), contentSchemaText());
-  console.log('Wrote docs/content-schema.json');
+  // The public API's description (ADR 0101 d6) lives beside the content's schema, made from the code the same way.
+  await Bun.write(new URL('../docs/openapi.json', import.meta.url), openApiText());
+  console.log('Wrote docs/content-schema.json and docs/openapi.json');
 }

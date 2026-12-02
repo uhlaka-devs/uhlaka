@@ -102,3 +102,4 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0098 — Nothing lost: two people on one page, and updates as safe as extensions](0098-nothing-lost.md)
 - [ADR 0099 — Publishing that scales: only what changed is drawn, the site kept in the database](0099-publishing-that-scales.md)
 - [ADR 0100 — The media library on disk, its sizes made by the server, and the point that stays in sight](0100-media-on-disk-sizes-made-by-the-server.md) (Proposed)
+- [ADR 0101 — A public API with keys: what is published read by anyone, the rest as a person](0101-a-public-api-with-keys.md) (Proposed)
