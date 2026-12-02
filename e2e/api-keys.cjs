@@ -109,6 +109,29 @@ const PASSWORD = 'a long enough password';
     await keys.locator('[data-api-key-list]').waitFor({ state: 'detached' });
     assert((await call('GET', '/me')).status === 401, 'a removed key is nothing');
 
+    // AI agents (ADR 0103): a key made for an agent, sending for review; what to paste carries it; the agent meets the site over MCP.
+    const agents = page.locator('[data-ai-agents]');
+    assert((await agents.locator('[data-ai-agent-review]').isChecked()) && (await agents.locator('[data-ai-agent-scope="publish"]').isDisabled()), 'an agent sends for review unless told otherwise, and then cannot publish');
+    await agents.locator('[data-ai-agent-form] button[type="submit"]').click();
+    const pasted = await agents.locator('[data-ai-agent-snippet="claude-code"] pre').textContent();
+    const agentKey = /Bearer (uhk_[A-Za-z0-9_-]+)/.exec(pasted)?.[1] ?? '';
+    assert(pasted.includes(`${PUBLIC}/api/mcp`) && agentKey, 'what to paste names the address and carries the key');
+    assert((await agents.locator('[data-ai-agent-snippet]').count()) === 3, 'for Claude Code, for a JSON file, and for an app that starts a program');
+    await agents.locator('[data-ai-agent-snippet="json"] button').click();
+    await agents.locator('[data-ai-agent-snippet="json"] button', { hasText: 'Copied' }).waitFor();
+    await keys.locator('[data-api-key-list] li', { hasText: 'AI agent' }).waitFor();
+    assert((await keys.locator('[data-api-key-list] li', { hasText: 'AI agent' }).textContent()).includes('for review'), 'the agent\'s key is listed with the others, for review');
+    if (shots) await page.screenshot({ path: join(shots, 'ai-agents.png'), fullPage: true });
+    const mcp = async (method, params, id = 1) => (await fetch(`${PUBLIC}/api/mcp`, { method: 'POST', headers: { authorization: `Bearer ${agentKey}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id, method, params }) })).json();
+    const met = await mcp('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } });
+    assert(met.result.serverInfo.name === 'uhlaka', 'an agent meets the site over MCP');
+    const tools = (await mcp('tools/list', {}, 2)).result.tools.map((tool) => tool.name);
+    assert(tools.includes('write_entry') && !tools.includes('write_page') && !tools.includes('publish_page'), 'an agent for review is not shown what it may not do');
+    const home = JSON.parse((await mcp('tools/call', { name: 'read_page', arguments: { slug: 'from-api' } }, 3)).result.content[0].text);
+    assert(home.page.title === 'Written by a program', 'and reads the site through the API');
+    await agents.locator('[data-ai-agent-ready] > button', { hasText: 'Done' }).click();
+    await agents.locator('[data-ai-agent-form]').waitFor();
+
     // Webhooks, the owner's: one that cannot be reached waits, says why, and can be sent again.
     const hooks = page.locator('[data-webhooks]');
     await hooks.locator('[data-webhook-url]').fill('https://hooks.invalid/in');

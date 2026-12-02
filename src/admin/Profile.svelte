@@ -5,13 +5,17 @@
  * and on their page. Each person sets their own.
  */
 import { api, type State } from './api.ts';
+import AiAgents from './AiAgents.svelte';
 import ApiKeys from './ApiKeys.svelte';
 import Webhooks from './Webhooks.svelte';
 import ImageField from './ImageField.svelte';
 import { t } from './messages.ts';
 import SchemeChoice from './SchemeChoice.svelte';
 
-let { me, accounts = false, onsaved }: { me: State['me']; accounts?: boolean; onsaved: (state: State) => void } = $props();
+let { me, accounts = false, siteFile = '', onsaved }: { me: State['me']; accounts?: boolean; siteFile?: string; onsaved: (state: State) => void } = $props();
+
+/** A key made for an agent shows in the list of keys at once. */
+let keysMade = $state(0);
 
 // svelte-ignore state_referenced_locally
 let name = $state(me.name);
@@ -64,8 +68,10 @@ async function save(event: SubmitEvent): Promise<void> {
   </form>
   <!-- Kept on this device as soon as it is chosen, not with the form (ADR 0084 d4). -->
   <SchemeChoice />
+  <!-- AI agents through MCP (ADR 0103 d5): a key for one on a served site, the command on one's own computer. -->
+  <AiAgents {accounts} {siteFile} onmade={() => keysMade++} />
   <!-- Keys for the public API (ADR 0101 d2): only where people have accounts. -->
-  {#if accounts}<ApiKeys owner={me.role === 'owner'} />{/if}
+  {#if accounts}{#key keysMade}<ApiKeys owner={me.role === 'owner'} />{/key}{/if}
   <!-- Webhooks (ADR 0102): the owner's. -->
   {#if accounts && me.role === 'owner'}<Webhooks />{/if}
 </section>

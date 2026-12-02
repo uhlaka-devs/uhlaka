@@ -27,6 +27,10 @@
  *   uhlaka extension <site.db> list | available | on|off|remove <name>
  *   uhlaka backup <site.db> [folder]     the whole site in one file, now (ADR 0051)
  *   uhlaka restore <site.db> <file>      a backup put back, after a backup of what is there
+ *   uhlaka mcp <site.db> [--allow=read,write,publish,media]
+ *                                         an AI agent's MCP server, on standard input and output, as the owner (ADR 0103 d3)
+ *   uhlaka mcp --site=https://cms.example.com
+ *                                         the same for a served site's /api/mcp, with the key in UHLAKA_API_KEY (d4)
  *   uhlaka check-database <address>       whether a database answers, for the installer (ADR 0048)
  *   uhlaka update [--check]               the newest release, in place of this program, if its signature holds (ADR 0098)
  *   uhlaka rollback [<site.db>] [--yes]   the program before the last update, and the site as it was then if the update changed it
@@ -58,6 +62,8 @@ import { startConfined } from './extension-runner.ts';
 import { newer, outsideRange, update } from './update.ts';
 import { backUpFirst, rollback } from './rollback.ts';
 import { catalog } from './catalog.ts';
+import { apiRequest, mcpBridge, mcpServer, serveLines } from './mcp.ts';
+import { SCOPES, type Scope } from './api-keys.ts';
 import { VERSION } from './version.ts';
 import { NAME } from '../core/index.ts';
 
@@ -85,6 +91,8 @@ Usage:
   ${NAME} extension <site.db> on|off|remove <name>
   ${NAME} backup <site.db> [folder]
   ${NAME} restore <site.db> <file.uhlaka-backup>
+  ${NAME} mcp <site.db> [--allow=read,write,publish,media]
+  ${NAME} mcp --site=https://cms.example.com      (the key in UHLAKA_API_KEY)
   ${NAME} check-database <postgres://... | mysql://...>
   ${NAME} update [--check]
   ${NAME} rollback [<site.db>] [--yes]
@@ -317,6 +325,36 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
     }
     return;
   }
+  if (command === 'mcp') {
+    // An AI agent's server (ADR 0103): what it reads and writes are lines of standard input and output, so nothing else is printed there.
+    const write = (line: string): void => void process.stdout.write(`${line}\n`);
+    const site = option('site');
+    if (site) {
+      const key = process.env.UHLAKA_API_KEY ?? '';
+      if (!/^https?:\/\//.test(site)) throw new Error('give the served site\'s address, like --site=https://cms.example.com');
+      if (!key) throw new Error('give a key made under Me → API keys in UHLAKA_API_KEY');
+      await serveLines(mcpBridge(site, key).answer, Bun.stdin.stream(), write);
+      return undefined;
+    }
+    const address = dbPath || process.env.UHLAKA_SITE || '';
+    if (!address) throw new Error(`give the site: ${NAME} mcp <site.db>, or ${NAME} mcp --site=https://cms.example.com`);
+    if (missing() || (!dbPath && databaseKind(address) === 'sqlite' && !existsSync(address.replace(/^sqlite:\/\//i, '')))) throw new Error(`${shownAddress(address)} does not exist`);
+    const asked = option('allow') ? option('allow').split(',').map((s) => s.trim()) : [...SCOPES];
+    const unknown = asked.filter((s) => !(SCOPES as readonly string[]).includes(s));
+    if (unknown.length) throw new Error(`--allow takes ${SCOPES.join(', ')}; not ${unknown.join(', ')}`);
+    const scopes = asked as Scope[];
+    const store = await Store.open(address, { beforeMigrating: backUpFirst(backupsFolder(address)), log: (line) => console.error(line) });
+    const editor = await startEditor(store, { ...kept(address), listen: false, log: (line) => console.error(line) });
+    console.error(`MCP for ${shownAddress(address)}, as its owner${scopes.length < SCOPES.length ? `, allowed: ${scopes.join(', ') || 'reading what is published'}` : ''}. It stops when the agent closes it.`);
+    try {
+      const server = mcpServer({ version: VERSION, caller: { scopes, review: false }, call: (call) => editor.asOwner(apiRequest('http://127.0.0.1', call), scopes) });
+      await serveLines(server.answer, Bun.stdin.stream(), write);
+    } finally {
+      editor.stop();
+      await store.close().catch(() => {});
+    }
+    return undefined;
+  }
   if (command === 'version') {
     console.log(`${NAME} ${VERSION}`);
     return;
@@ -339,7 +377,7 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
   }
   if (command === 'edit' && dbPath) {
     if (missing()) throw new Error(`${shown} does not exist`);
-    const editor = await startEditor(await openSite(dbPath), { ...mail(), ...kept(dbPath), ...(extra ? { port: Number(extra) } : {}) });
+    const editor = await startEditor(await openSite(dbPath), { ...mail(), ...kept(dbPath), siteFile: databaseKind(dbPath) === 'sqlite' ? resolve(dbPath.replace(/^sqlite:\/\//i, '')) : dbPath, ...(extra ? { port: Number(extra) } : {}) });
     console.log(
       `Editing ${shown}. Open this address (it carries the key to the editor):\n\n  ${editor.url}\n\n` +
         `The site, as visitors see it, is at http://127.0.0.1:${editor.port}/, with its forms, comments and search.\nPress Ctrl+C to stop.`,

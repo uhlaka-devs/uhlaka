@@ -169,7 +169,12 @@ export function apiV1(options: V1Options) {
     return kept;
   };
 
-  async function handle(request: Request, url: URL): Promise<Response> {
+  /**
+   * One call of the API. `as` is a caller already known, instead of a key:
+   * `uhlaka mcp` on the computer that holds the site acts as its owner, as
+   * `uhlaka edit` does (ADR 0103 d3).
+   */
+  async function handle(request: Request, url: URL, as?: { user: User; key: ApiKey }): Promise<Response> {
     const path = url.pathname.slice(API_V1.length) || '/';
     const method = request.method;
     const typed = /^\/types\/([^/]+)\/(entries|entry|entry\/publish)$/.exec(path);
@@ -178,7 +183,7 @@ export function apiV1(options: V1Options) {
     if (path === '/openapi.json' && method === 'GET') return open(request, openApi(options.version, url.origin));
     if (!route) return refused(ROUTES.some((r) => r.path === shape) ? 'this call does not take that method' : 'no such call; the calls are in /api/v1/openapi.json', ROUTES.some((r) => r.path === shape) ? 405 : 404);
 
-    const found = await keyed(request);
+    const found = as ?? (await keyed(request));
     if (found instanceof Response) return found;
     const draft = url.searchParams.get('draft') === 'true' || url.searchParams.get('draft') === '1';
     const needs: 'open' | 'key' | Scope = route.needs === 'open' && draft ? 'read' : route.needs;

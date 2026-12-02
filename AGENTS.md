@@ -49,7 +49,10 @@ Rules that keep the site editable and good-looking:
 **Working on a running site** rather than a file: its public API (ADR 0101)
 is at `/api/v1/`, described at `/api/v1/openapi.json` and in
 [`docs/openapi.json`](docs/openapi.json). Ask its owner for a key (Me → API
-keys); a key that sends for review is the right one for an agent.
+keys); a key that sends for review is the right one for an agent. An agent
+that speaks MCP (ADR 0103) is given the same calls as tools at `/api/mcp`
+with that key, or by `uhlaka mcp <site.db>` on the computer that holds the
+site; Me → AI agents in the admin gives what to paste.
 
 What Uhlaka is and what it does: [README.md](README.md),
 [docs/status.md](docs/status.md).
