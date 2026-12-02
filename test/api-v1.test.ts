@@ -1,0 +1,318 @@
+/**
+ * The public API (ADR 0101): what is published read by anyone, keys that act
+ * as their person with no more than they were allowed, writes cleaned and
+ * checked as the builder's are, other sites' pages let in by the owner, and a
+ * description made from the code.
+ */
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { postsType } from '../src/core/index.ts';
+import { cleanOrigins, cleanScopes } from '../src/site/api-keys.ts';
+import { openApi, openApiText, ROUTES } from '../src/site/api-v1.ts';
+import { type EditorServer, startEditor } from '../src/site/server.ts';
+import { Store } from '../src/site/store.ts';
+import plain from '../themes/plain.json';
+
+const PUBLIC = 'https://cms.example.com';
+const PASSWORD = 'a long enough password';
+const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
+
+describe('the public API, on a served site', () => {
+  let dir: string;
+  let store: Store;
+  let editor: EditorServer;
+  const cookies: Record<string, string> = {};
+  const ids: Record<string, string> = {};
+
+  /** A call of the public API, with a key or none, from a page of another site or from a program. */
+  const v1 = async (method: string, path: string, options: { key?: string; body?: unknown; origin?: string; headers?: Record<string, string>; raw?: Uint8Array } = {}) => {
+    const headers: Record<string, string> = { host: 'cms.example.com', ...(options.headers ?? {}) };
+    if (options.key) headers.authorization = `Bearer ${options.key}`;
+    if (options.origin) headers.origin = options.origin;
+    if (options.body !== undefined) headers['content-type'] = 'application/json';
+    const response = await editor.fetch(new Request(`${PUBLIC}/api/v1${path}`, { method, headers, body: (options.raw as Uint8Array<ArrayBuffer> | undefined) ?? (options.body === undefined ? undefined : JSON.stringify(options.body)) }));
+    const text = await response.text();
+    return { status: response.status, headers: response.headers, data: (text ? JSON.parse(text) : {}) as Record<string, unknown> };
+  };
+  /** A call of the admin, as someone signed in. */
+  const admin = async (who: string, method: string, path: string, body?: unknown) => {
+    const response = await editor.fetch(
+      new Request(`${PUBLIC}${path}`, {
+        method,
+        headers: { host: 'cms.example.com', origin: PUBLIC, 'x-uhlaka-request': '1', cookie: cookies[who] ?? '', ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      }),
+    );
+    return { status: response.status, data: (await response.json()) as Record<string, unknown> };
+  };
+  const keyFor = async (who: string, scopes: string[], review = false): Promise<string> => {
+    const made = await admin(who, 'POST', '/api/keys', { name: `${who}'s key`, scopes, review });
+    expect(made.status).toBe(200);
+    return String(made.data.secret);
+  };
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'uhlaka-api-'));
+    store = await Store.open(join(dir, 'site.db'));
+    await store.setSite({ name: 'S', url: 'https://example.com', types: [postsType()] });
+    await store.setTheme(plain);
+    await store.publishTheme();
+    editor = await startEditor(store, { listen: false, public: PUBLIC });
+    for (const [who, role] of [
+      ['olga', 'owner'],
+      ['ana', 'editor'],
+      ['dan', 'author'],
+      ['cat', 'contributor'],
+    ] as const) {
+      const user = await store.addUser({ email: `${who}@example.com`, name: who, role, password: PASSWORD });
+      ids[who] = user.id;
+      cookies[who] = `uhlaka_session=${await store.startSession(user.id)}`;
+    }
+    await store.savePage({ slug: '', title: 'Home', blocks: [] });
+    await store.savePage({ slug: 'about', title: 'About', description: 'Who we are.', blocks: [{ type: 'hero', content: { title: 'About us' } }] });
+    await store.savePage({ slug: 'secret', title: 'Secret', blocks: [] });
+    await store.savePage({ slug: 'club', title: 'Club', blocks: [] });
+    await store.savePage({ slug: 'draft-only', title: 'Not yet', blocks: [] });
+    for (const slug of ['', 'about', 'secret', 'club']) await store.publish(slug);
+    await store.lockPage('secret', 'open sesame');
+    await store.setAudience('page', 'club', { who: 'signed' });
+    await store.saveEntry('posts', { slug: 'hello', title: 'Hello', date: '2026-12-01', blocks: [] });
+    await store.saveEntry('posts', { slug: 'members', title: 'Members', date: '2026-12-02', blocks: [] });
+    await store.publishEntry('posts', 'hello');
+    await store.publishEntry('posts', 'members');
+    await store.setAudience('entry', 'posts/members', { who: 'signed' });
+  });
+  afterEach(async () => {
+    editor.stop();
+    await store.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  test('what is published is read without a key; nothing behind a password or kept for some visitors', async () => {
+    const site = await v1('GET', '/site');
+    expect(site.status).toBe(200);
+    expect(site.data).toMatchObject({ name: 'S', url: 'https://example.com', language: 'en' });
+    expect((site.data.types as { id: string }[]).map((t) => t.id)).toEqual(['posts']);
+
+    const pages = await v1('GET', '/pages');
+    expect((pages.data.pages as { slug: string }[]).map((p) => p.slug)).toEqual(['', 'about']);
+    const about = await v1('GET', '/page?slug=about');
+    expect(about.data.page).toMatchObject({ slug: 'about', title: 'About', blocks: [{ type: 'hero' }] });
+    expect((await v1('GET', '/page?slug=/about/')).status).toBe(200);
+    expect((await v1('GET', '/page?slug=')).data.page).toMatchObject({ title: 'Home' });
+    for (const slug of ['secret', 'club', 'draft-only', 'nowhere']) expect((await v1('GET', `/page?slug=${slug}`)).status).toBe(404);
+
+    const entries = await v1('GET', '/types/posts/entries');
+    expect(entries.data.total).toBe(1);
+    expect((entries.data.entries as { slug: string }[]).map((e) => e.slug)).toEqual(['hello']);
+    expect((await v1('GET', '/types/posts/entry?slug=hello')).data.entry).toMatchObject({ title: 'Hello' });
+    expect((await v1('GET', '/types/posts/entry?slug=members')).status).toBe(404);
+    expect((await v1('GET', '/types/nothing/entries')).status).toBe(404);
+    // A whole type kept for some visitors is left out with its entries.
+    await store.setAudience('type', 'posts', { who: 'signed' });
+    expect((await v1('GET', '/types/posts/entries')).data.total).toBe(0);
+  });
+
+  test('a list in pages, and a read asked again is answered 304', async () => {
+    for (let i = 0; i < 5; i++) {
+      await store.saveEntry('posts', { slug: `p${i}`, title: `P${i}`, date: `2026-11-0${i + 1}`, blocks: [] });
+      await store.publishEntry('posts', `p${i}`);
+    }
+    const first = await v1('GET', '/types/posts/entries?limit=2');
+    expect(first.data.total).toBe(6);
+    expect((first.data.entries as unknown[]).length).toBe(2);
+    expect(((await v1('GET', '/types/posts/entries?limit=2&offset=5')).data.entries as unknown[]).length).toBe(1);
+    const tag = first.headers.get('etag') ?? '';
+    expect(tag).toStartWith('"');
+    const again = await v1('GET', '/types/posts/entries?limit=2', { headers: { 'if-none-match': tag } });
+    expect(again.status).toBe(304);
+  });
+
+  test('a key acts as its person, with no more than it was allowed', async () => {
+    expect((await v1('GET', '/me')).status).toBe(401);
+    expect((await v1('GET', '/me', { key: 'uhk_nope' })).status).toBe(401);
+    expect((await v1('GET', '/me', { key: 'uhk_AAAAAAAAAAAA_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' })).status).toBe(401);
+    const reader = await keyFor('ana', ['read']);
+    expect(reader).toMatch(/^uhk_[A-Za-z0-9_-]{12}_[A-Za-z0-9_-]{43}$/);
+    expect((await v1('GET', '/me', { key: reader })).data).toMatchObject({ name: 'ana', role: 'editor', key: { scopes: ['read'], review: false } });
+    // A session cookie is never read here: a page of another site cannot act as someone signed in.
+    const withCookie = await editor.fetch(new Request(`${PUBLIC}/api/v1/me`, { headers: { host: 'cms.example.com', cookie: cookies.ana ?? '' } }));
+    expect(withCookie.status).toBe(401);
+    // Drafts need `read`; writing needs `write`.
+    expect((await v1('GET', '/pages?draft=true')).status).toBe(401);
+    const drafts = await v1('GET', '/pages?draft=true', { key: reader });
+    expect((drafts.data.pages as { slug: string }[]).map((p) => p.slug)).toContain('draft-only');
+    const draft = await v1('GET', '/page?slug=draft-only&draft=true', { key: reader });
+    expect(draft.data.page).toMatchObject({ title: 'Not yet' });
+    expect(typeof draft.data.revision).toBe('string');
+    expect((await v1('GET', '/types/posts/entries?draft=1', { key: reader })).data.total).toBe(2);
+    expect((await v1('GET', '/types/posts/entry?slug=members&draft=true', { key: reader })).data.entry).toMatchObject({ title: 'Members' });
+    const refused = await v1('PUT', '/page', { key: reader, body: { page: { slug: 'x', title: 'X', blocks: [] } } });
+    expect(refused.status).toBe(403);
+    expect(refused.data.error).toBe('this key may not write');
+    expect((await v1('POST', '/page/publish', { key: reader, body: { slug: 'about' } })).status).toBe(403);
+    expect((await v1('POST', '/media', { key: reader, raw: PNG })).status).toBe(403);
+    // Removed, it is nothing.
+    const listed = await admin('ana', 'GET', '/api/keys');
+    const [made] = listed.data.keys as { id: string; usedAt: string; mine: boolean }[];
+    expect(made?.mine).toBe(true);
+    expect(made?.usedAt).not.toBe('');
+    expect((await admin('ana', 'DELETE', `/api/keys?id=${made?.id}`)).status).toBe(200);
+    expect((await v1('GET', '/me', { key: reader })).status).toBe(401);
+  });
+
+  test('a write is cleaned and checked as the builder\'s is; publishing is a call of its own', async () => {
+    const key = await keyFor('ana', ['read', 'write', 'publish']);
+    const made = await v1('PUT', '/page', { key, body: { page: { slug: 'services', title: 'Services', blocks: [{ type: 'hero', content: { title: 'What we do', nonsense: '<script>' } }, { type: 'nope' }] } } });
+    expect(made.status).toBe(201);
+    expect(made.data.page).toMatchObject({ slug: 'services', blocks: [{ type: 'hero' }] });
+    expect((made.data.page as { blocks: unknown[] }).blocks).toHaveLength(1);
+    expect((made.data.issues as unknown[]).length).toBeGreaterThan(0);
+    // Not published until asked.
+    expect((await v1('GET', '/page?slug=services')).status).toBe(404);
+    const revision = String(made.data.revision);
+    // Someone saves it in the builder; a write from the older revision is refused, and nothing is lost.
+    await Bun.sleep(5);
+    await admin('olga', 'PUT', '/api/page', { kind: 'page', page: { slug: 'services', title: 'Our services', blocks: [] } });
+    const late = await v1('PUT', '/page', { key, body: { page: { slug: 'services', title: 'Mine', blocks: [] }, revision } });
+    expect(late.status).toBe(409);
+    expect((late.data.conflict as { name: string }).name).toBe('olga');
+    expect((await store.draft('services'))?.title).toBe('Our services');
+    const updated = await v1('PUT', '/page', { key, body: { page: { slug: 'services', title: 'Services', blocks: [] } } });
+    expect(updated.status).toBe(200);
+    expect((await v1('POST', '/page/publish', { key, body: { slug: 'services' } })).data).toEqual({ published: true });
+    expect((await v1('GET', '/page?slug=services')).data.page).toMatchObject({ title: 'Services' });
+    // A reserved address is refused, as in the builder; and a body without a page.
+    expect((await v1('PUT', '/page', { key, body: { page: { slug: 'admin', title: 'A', blocks: [] } } })).status).toBe(409);
+    expect((await v1('PUT', '/page', { key, body: { nothing: true } })).status).toBe(400);
+    // An entry, the same way.
+    const entry = await v1('PUT', '/types/posts/entry', { key, body: { entry: { slug: 'news', title: 'News', date: '2026-12-02', blocks: [] } } });
+    expect(entry.status).toBe(201);
+    expect(entry.data.review).toBe(false);
+    expect((await v1('PUT', '/types/posts/entry', { key, body: { entry: { slug: 'news', title: 'News!', date: '2026-12-02', blocks: [] } } })).status).toBe(200);
+    expect((await v1('PUT', '/types/posts/entry', { key, body: {} })).status).toBe(400);
+    expect((await v1('POST', '/types/posts/entry/publish', { key, body: { slug: 'news' } })).data).toEqual({ published: true });
+    expect((await v1('GET', '/types/posts/entry?slug=news')).data.entry).toMatchObject({ title: 'News!' });
+    expect(await store.entryAuthor('posts', 'news')).toBe(ids.ana as string);
+  });
+
+  test('a key is no more than its person: an author writes their own entries, a contributor does not publish', async () => {
+    const author = await keyFor('dan', ['write', 'publish']);
+    expect((await v1('PUT', '/page', { key: author, body: { page: { slug: 'x', title: 'X', blocks: [] } } })).status).toBe(403);
+    expect((await v1('PUT', '/types/posts/entry', { key: author, body: { entry: { slug: 'hello', title: 'Taken', blocks: [] } } })).status).toBe(403);
+    expect((await v1('PUT', '/types/posts/entry', { key: author, body: { entry: { slug: 'dans', title: 'Dan\'s', blocks: [] } } })).status).toBe(201);
+    expect((await v1('POST', '/types/posts/entry/publish', { key: author, body: { slug: 'dans' } })).status).toBe(200);
+    const contributor = await keyFor('cat', ['write', 'publish']);
+    expect((await v1('PUT', '/types/posts/entry', { key: contributor, body: { entry: { slug: 'cats', title: 'Cat\'s', blocks: [] } } })).status).toBe(201);
+    expect((await v1('POST', '/types/posts/entry/publish', { key: contributor, body: { slug: 'cats' } })).status).toBe(403);
+    // The owner's settings are the owner's, even through a key.
+    expect((await admin('ana', 'PUT', '/api/keys/origins', { origins: ['https://front.example'] })).status).toBe(403);
+  });
+
+  test('a key that sends for review writes as a contributor, and each write waits to be read', async () => {
+    const key = await keyFor('olga', ['write', 'publish'], true);
+    expect((await v1('GET', '/me', { key })).data).toMatchObject({ role: 'contributor', key: { review: true } });
+    const written = await v1('PUT', '/types/posts/entry', { key, body: { entry: { slug: 'agent', title: 'Written by an agent', blocks: [] } } });
+    expect(written.status).toBe(201);
+    expect(written.data.review).toBe(true);
+    expect((await store.reviews()).map((r) => r.slug)).toContain('agent');
+    expect((await v1('POST', '/types/posts/entry/publish', { key, body: { slug: 'agent' } })).status).toBe(403);
+    expect((await v1('PUT', '/page', { key, body: { page: { slug: 'x', title: 'X', blocks: [] } } })).status).toBe(403);
+    expect(await store.entryPublished('posts', 'agent')).toBe(false);
+  });
+
+  test('files go to the media library with a key that may add them', async () => {
+    const key = await keyFor('ana', ['read', 'media']);
+    const added = await v1('POST', '/media?label=Dot', { key, raw: PNG, headers: { 'content-type': 'image/png' } });
+    expect(added.status).toBe(201);
+    const item = added.data.item as { name: string; label: string; src: string };
+    expect(item.label).toBe('Dot');
+    const listed = await v1('GET', '/media', { key });
+    expect((listed.data.media as { name: string }[]).map((m) => m.name)).toContain(item.name);
+  });
+
+  test('the owner lets pages of other sites call the API from a browser', async () => {
+    const front = 'https://front.example';
+    expect((await v1('GET', '/pages', { origin: front })).status).toBe(403);
+    expect((await v1('OPTIONS', '/pages', { origin: front })).status).toBe(403);
+    // Its own pages always may.
+    expect((await v1('GET', '/pages', { origin: PUBLIC })).status).toBe(200);
+    const set = await admin('olga', 'PUT', '/api/keys/origins', { origins: `${front}\nnot an address\nhttp://example.org\n${front}` });
+    expect(set.data.origins).toEqual([front]);
+    expect((await admin('ana', 'GET', '/api/keys/origins')).data.origins).toEqual([front]);
+    const read = await v1('GET', '/pages', { origin: front });
+    expect(read.status).toBe(200);
+    expect(read.headers.get('access-control-allow-origin')).toBe(front);
+    const asked = await v1('OPTIONS', '/page', { origin: front, headers: { 'access-control-request-method': 'PUT' } });
+    expect(asked.status).toBe(204);
+    expect(asked.headers.get('access-control-allow-headers')).toContain('authorization');
+    expect((await v1('GET', '/pages', { origin: 'https://other.example' })).status).toBe(403);
+    await admin('olga', 'PUT', '/api/keys/origins', { origins: ['*'] });
+    expect((await v1('GET', '/pages', { origin: 'https://other.example' })).headers.get('access-control-allow-origin')).toBe('https://other.example');
+  });
+
+  test('keys: each person\'s own; the owner sees and removes anyone\'s; gone with their person', async () => {
+    await keyFor('ana', ['read']);
+    await keyFor('dan', ['write']);
+    expect(((await admin('dan', 'GET', '/api/keys')).data.keys as unknown[]).length).toBe(1);
+    const all = (await admin('olga', 'GET', '/api/keys')).data.keys as { id: string; person: string; mine: boolean }[];
+    expect(all.map((k) => k.person).sort()).toEqual(['ana', 'dan']);
+    const anas = all.find((k) => k.person === 'ana') as { id: string };
+    expect((await admin('dan', 'DELETE', `/api/keys?id=${anas.id}`)).status).toBe(404);
+    expect((await admin('olga', 'DELETE', `/api/keys?id=${anas.id}`)).status).toBe(200);
+    expect((await admin('ana', 'POST', '/api/keys', { name: '', scopes: ['read'] })).status).toBe(400);
+    expect((await admin('ana', 'POST', '/api/keys', { name: 'x', scopes: ['everything'] })).status).toBe(400);
+    expect((await admin('ana', 'PATCH', '/api/keys')).status).toBe(404);
+    const dans = await keyFor('dan', ['read']);
+    await store.removeUser(ids.dan as string);
+    expect((await v1('GET', '/me', { key: dans })).status).toBe(401);
+    expect(await store.apiKeys()).toEqual([]);
+  });
+
+  test('a call that is not one is told where the calls are', async () => {
+    expect((await v1('GET', '/nothing')).status).toBe(404);
+    expect((await v1('DELETE', '/page')).status).toBe(405);
+    const described = await v1('GET', '/openapi.json');
+    expect(described.data.openapi).toBe('3.1.0');
+    expect((described.data.servers as { url: string }[])[0]?.url).toBe(PUBLIC);
+  });
+});
+
+describe('the public API, on someone\'s own computer', () => {
+  test('what is published is read; keys are for a served site', async () => {
+    const store = await Store.open(':memory:');
+    await store.setSite({ name: 'Local', types: [] });
+    await store.savePage({ slug: 'about', title: 'About', blocks: [] });
+    await store.publish('about');
+    const editor = await startEditor(store, { listen: false });
+    try {
+      const call = (path: string, headers: Record<string, string> = {}) => editor.fetch(new Request(`http://127.0.0.1:${editor.port}/api/v1${path}`, { headers: { host: `127.0.0.1:${editor.port}`, ...headers } }));
+      expect((await (await call('/pages')).json()).pages.map((p: { slug: string }) => p.slug)).toEqual(['about']);
+      expect((await call('/me', { authorization: 'Bearer uhk_x' })).status).toBe(404);
+      expect((await call('/me')).status).toBe(401);
+    } finally {
+      editor.stop();
+      await store.close();
+    }
+  });
+});
+
+describe('the description of the API', () => {
+  test('every call is described, and the file in docs/ is the one the code makes now (run `bun tools/content-schema.ts`)', async () => {
+    const described = openApi('9.9.9', 'https://example.com') as { info: { version: string }; paths: Record<string, Record<string, unknown>> };
+    expect(described.info.version).toBe('1 (Uhlaka 9.9.9)');
+    for (const route of ROUTES) expect(described.paths[`/api/v1${route.path}`]?.[route.method.toLowerCase()]).toBeDefined();
+    const ids = Object.values(described.paths).flatMap((p) => Object.values(p).map((o) => (o as { operationId: string }).operationId));
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(await Bun.file(new URL('../docs/openapi.json', import.meta.url)).text()).toBe(openApiText());
+  });
+
+  test('scopes and origins are cleaned', () => {
+    expect(cleanScopes(['publish', 'read', 'read', 'all'])).toEqual(['read', 'publish']);
+    expect(cleanScopes('read')).toEqual([]);
+    expect(cleanOrigins(['https://a.example/', 'http://localhost:5173', 'http://a.example', 'https://a.example/path', '*', '*'])).toEqual(['https://a.example', 'http://localhost:5173', '*']);
+    expect(cleanOrigins(null)).toEqual([]);
+  });
+});

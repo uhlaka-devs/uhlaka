@@ -46,6 +46,11 @@ Rules that keep the site editable and good-looking:
 - **More than one language:** `settings.languages`, and each page's
   `translations` (ADR 0032). Write the main language first.
 
+**Working on a running site** rather than a file: its public API (ADR 0101)
+is at `/api/v1/`, described at `/api/v1/openapi.json` and in
+[`docs/openapi.json`](docs/openapi.json). Ask its owner for a key (Me → API
+keys); a key that sends for review is the right one for an agent.
+
 What Uhlaka is and what it does: [README.md](README.md),
 [docs/status.md](docs/status.md).
 

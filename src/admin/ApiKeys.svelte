@@ -1,0 +1,165 @@
+<script lang="ts">
+/**
+ * Me → API keys (ADR 0101 d2): keys another program uses to act as this
+ * person, with no more than their role and only what the key allows. The
+ * secret is shown once, when the key is made. The owner sees everyone's keys
+ * and may remove any, and chooses which other sites' pages may call the API
+ * from a browser (d4).
+ */
+import { onMount } from 'svelte';
+import { api, type ApiKeyInfo } from './api.ts';
+import { say, t } from './messages.ts';
+
+let { owner }: { owner: boolean } = $props();
+
+const SCOPES = ['read', 'write', 'publish', 'media'] as const;
+let keys = $state<ApiKeyInfo[]>([]);
+let name = $state('');
+let scopes = $state<Record<string, boolean>>({ read: true, write: false, publish: false, media: false });
+let review = $state(false);
+let secret = $state('');
+let copied = $state(false);
+let origins = $state('');
+let originsSaved = $state(false);
+let problem = $state('');
+
+const day = (at: string): string => new Date(at).toLocaleDateString(undefined, { dateStyle: 'medium' });
+
+async function attempt(work: () => Promise<void>): Promise<void> {
+  problem = '';
+  try {
+    await work();
+  } catch (error) {
+    problem = error instanceof Error ? error.message : String(error);
+  }
+}
+
+onMount(() =>
+  attempt(async () => {
+    keys = (await api.apiKeys()).keys;
+    if (owner) origins = (await api.apiOrigins()).origins.join('\n');
+  }),
+);
+
+const make = (event: SubmitEvent) => {
+  event.preventDefault();
+  return attempt(async () => {
+    const made = await api.makeApiKey(name, SCOPES.filter((s) => scopes[s]), review);
+    keys = made.keys;
+    secret = made.secret;
+    copied = false;
+    name = '';
+  });
+};
+const copy = () =>
+  attempt(async () => {
+    await navigator.clipboard.writeText(secret);
+    copied = true;
+  });
+const remove = (key: ApiKeyInfo) => {
+  if (!confirm(say(t.keys.removeConfirm, { name: key.name }))) return;
+  return attempt(async () => {
+    keys = (await api.removeApiKey(key.id)).keys;
+  });
+};
+const saveOrigins = (event: SubmitEvent) => {
+  event.preventDefault();
+  return attempt(async () => {
+    origins = (await api.setApiOrigins(origins)).origins.join('\n');
+    originsSaved = true;
+  });
+};
+</script>
+
+<section class="keys" data-api-keys>
+  <h2>{t.keys.heading}</h2>
+  <p class="hint">{t.keys.intro}</p>
+  <p class="hint">{say(t.keys.docs, { address: `${location.origin}/api/v1/openapi.json` })}</p>
+
+  {#if secret}
+    <div class="made" role="status" data-api-key-made>
+      <strong>{t.keys.madeTitle}</strong>
+      <div class="row">
+        <input type="text" readonly value={secret} aria-label={t.keys.madeTitle} onfocus={(e) => e.currentTarget.select()} data-api-key-secret />
+        <button type="button" onclick={copy}>{copied ? t.keys.copied : t.keys.copy}</button>
+      </div>
+      <p class="hint">{t.keys.madeHint}</p>
+      <button type="button" class="quiet" onclick={() => (secret = '')}>{t.keys.done}</button>
+    </div>
+  {/if}
+
+  {#if keys.length}
+    <ul data-api-key-list>
+      {#each keys as key (key.id)}
+        <li>
+          <div>
+            <strong>{key.name}</strong>
+            {#if !key.mine && key.person}<span class="hint">{say(t.keys.of, { name: key.person })}</span>{/if}
+            <small>
+              {key.scopes.map((s) => t.keys[s as (typeof SCOPES)[number]]).join(', ')}{#if key.review} · {t.keys.reviewTag}{/if}
+              · {say(t.keys.created, { date: day(key.createdAt) })} · {key.usedAt ? say(t.keys.used, { date: day(key.usedAt) }) : t.keys.unused}
+            </small>
+          </div>
+          <button type="button" class="quiet" onclick={() => remove(key)} data-api-key-remove>{t.keys.remove}</button>
+        </li>
+      {/each}
+    </ul>
+  {:else}
+    <p class="hint">{t.keys.none}</p>
+  {/if}
+
+  <form onsubmit={make} data-api-key-form>
+    <label class="field">
+      <span>{t.keys.name}</span>
+      <input type="text" maxlength="80" required bind:value={name} data-api-key-name />
+      <small>{t.keys.nameHint}</small>
+    </label>
+    <fieldset>
+      <legend>{t.keys.may}</legend>
+      {#each SCOPES as scope (scope)}
+        <label class="check"><input type="checkbox" bind:checked={scopes[scope]} data-api-key-scope={scope} /><span>{t.keys[scope]}</span></label>
+      {/each}
+      <small class="hint">{t.keys.readHint}</small>
+    </fieldset>
+    <label class="check">
+      <input type="checkbox" bind:checked={review} data-api-key-review />
+      <span>{t.keys.review}<small>{t.keys.reviewHint}</small></span>
+    </label>
+    <button type="submit" class="primary">{t.keys.make}</button>
+  </form>
+
+  {#if owner}
+    <form onsubmit={saveOrigins} data-api-origins>
+      <label class="field">
+        <span>{t.keys.originsHeading}</span>
+        <textarea rows="3" bind:value={origins} oninput={() => (originsSaved = false)}></textarea>
+        <small>{t.keys.originsHint}</small>
+      </label>
+      <button type="submit">{t.keys.originsSave}</button>
+      {#if originsSaved}<span role="status">{t.keys.originsSaved}</span>{/if}
+    </form>
+  {/if}
+  {#if problem}<p class="bad" role="alert">{problem}</p>{/if}
+</section>
+
+<style>
+  .keys { display: grid; gap: var(--sp-3); max-width: 36rem; margin-top: var(--sp-6); padding-top: var(--sp-4); border-top: 1px solid var(--outline-variant); }
+  h2 { margin: 0; font-size: var(--size-xl); }
+  p { margin: 0; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+  li { display: flex; gap: var(--sp-3); justify-content: space-between; align-items: center; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--outline-variant); border-radius: var(--radius-m, 8px); }
+  li div { display: grid; gap: 0.15rem; min-width: 0; }
+  li small { color: var(--on-surface-variant); }
+  form { display: grid; gap: var(--sp-3); justify-items: start; }
+  form .field { width: 100%; }
+  fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: var(--sp-1); }
+  legend { padding: 0; margin-bottom: var(--sp-1); }
+  .check { display: flex; gap: var(--sp-2); align-items: flex-start; }
+  .check input { margin-top: 0.2rem; }
+  .check span { display: grid; gap: 0.2rem; }
+  .check small { color: var(--on-surface-variant); }
+  .made { display: grid; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--primary); border-radius: var(--radius-m, 8px); }
+  .made > button { justify-self: start; }
+  .row { display: flex; gap: var(--sp-2); }
+  .row input { flex: 1; min-width: 0; font-family: var(--font-mono, monospace); }
+</style>

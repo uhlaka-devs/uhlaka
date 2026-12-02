@@ -40,6 +40,9 @@ import { ownExample, sitePageTitle } from './site-pages.ts';
 import { PREVIEW_PATH, previewToken } from './preview.ts';
 import { languages, packFor } from './languages.ts';
 import { accounts, cleanPublicAddress, cookieOf, ownerOnly, shown } from './accounts.ts';
+import { API_V1, apiV1 } from './api-v1.ts';
+import { WEBHOOK_EVENTS, webhooks } from './webhooks.ts';
+import { VERSION } from './version.ts';
 import { backTo, barHtml, barLinks, barWords, SIGN_OUT_PATH, withBar } from './admin-bar.ts';
 import { shopGate } from '../parts/shop/gate.ts';
 import { extensionHost, type Spawn } from './extensions.ts';
@@ -260,6 +263,8 @@ export async function startEditor(
     searchConsoleFetch?: (url: string, init: RequestInit) => Promise<Response>;
     /** How IndexNow is told; the tests give their own. */
     indexNowFetch?: (url: string, init: RequestInit) => Promise<Response>;
+    /** How webhooks are sent (ADR 0102); tests answer them here. */
+    webhookFetch?: (url: string, init: RequestInit) => Promise<Response>;
     /** How Google Fonts is asked for a family's files (ADR 0085 d6); the tests give their own. */
     fontsFetch?: (url: string, init?: RequestInit) => Promise<Response>;
   } = {},
@@ -1611,6 +1616,106 @@ export async function startEditor(
   }
 
   /**
+   * Me → API keys (ADR 0101 d2): each person makes and removes their own; the
+   * owner sees everyone's and may remove any. The secret is in the answer
+   * that makes it, and nowhere after. The sites whose pages may call the API
+   * from a browser are the owner's to set (d4).
+   */
+  async function keysApi(request: Request, url: URL, me: User): Promise<Response> {
+    if (!people) return json({ error: 'keys are for a served admin, with accounts' }, 404);
+    const owner = me.role === 'owner';
+    if (url.pathname === '/api/keys/origins') {
+      if (request.method === 'GET') return json({ origins: await store.apiOrigins() });
+      if (request.method !== 'PUT') return json({ error: 'not found' }, 404);
+      const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+      return json({ origins: await store.setApiOrigins(body.origins) });
+    }
+    const listed = async () => {
+      const keys = await store.apiKeys(owner ? undefined : me.id);
+      const users = owner ? new Map((await store.users()).map((u) => [u.id, u.name || u.email])) : null;
+      return { keys: keys.map((key) => ({ ...key, mine: key.userId === me.id, ...(users ? { person: users.get(key.userId) ?? '' } : {}) })) };
+    };
+    if (request.method === 'GET') return json(await listed());
+    if (request.method === 'POST') {
+      const made = await store.makeApiKey(me.id, await request.json().catch(() => ({})));
+      return json({ secret: made.secret, key: made.key, ...(await listed()) });
+    }
+    if (request.method === 'DELETE') {
+      if (!(await store.deleteApiKey(url.searchParams.get('id') ?? '', owner ? undefined : me.id))) return json({ error: 'no such key' }, 404);
+      return json(await listed());
+    }
+    return json({ error: 'not found' }, 404);
+  }
+
+  /** The owner's webhooks (ADR 0102): sent what happens here, signed, sent again until taken. */
+  const hooks = webhooks(store, { fetch: options.webhookFetch, site: async () => (await store.site()).url || publicAddress || '', log: options.log });
+  async function webhooksApi(request: Request, url: URL): Promise<Response> {
+    const body = request.method === 'GET' || request.method === 'DELETE' ? {} : ((await request.json().catch(() => ({}))) as Record<string, unknown>);
+    const id = url.searchParams.get('id') ?? String(body.id ?? '');
+    const listed = async () => ({ hooks: await Promise.all((await hooks.list()).map(async (hook) => ({ ...hook, deliveries: await hooks.deliveries(hook.id) }))), events: WEBHOOK_EVENTS });
+    const route = `${request.method} ${url.pathname}`;
+    switch (route) {
+      case 'GET /api/webhooks':
+        return json(await listed());
+      case 'POST /api/webhooks': {
+        const made = await hooks.make(body);
+        return json({ secret: made.secret, hook: made.hook, ...(await listed()) });
+      }
+      case 'PUT /api/webhooks':
+        await hooks.change(id, body);
+        return json(await listed());
+      case 'DELETE /api/webhooks':
+        if (!(await hooks.remove(id))) return json({ error: 'no such webhook' }, 404);
+        return json(await listed());
+      case 'POST /api/webhooks/test': {
+        // A ping, to this webhook only, whatever it listens to: the receiver is tried before anything real is sent.
+        const [sent] = await hooks.queue({ name: 'ping', data: { webhook: id } }, id);
+        if (!sent) return json({ error: 'no such webhook' }, 404);
+        return json({ delivery: sent, ...(await listed()) });
+      }
+      case 'POST /api/webhooks/again':
+        return json({ delivery: await hooks.again(id), ...(await listed()) });
+      default:
+        return json({ error: 'not found' }, 404);
+    }
+  }
+
+  /**
+   * The public API (ADR 0101), with what a browser on another site may do:
+   * only the owner's sites are let in (d4), and a session cookie is never
+   * read, so no page can act as someone signed in.
+   */
+  const v1 = apiV1({
+    store,
+    version: VERSION,
+    accounts: people !== null,
+    admin: async (request, url, me) => {
+      if (ownerOnly(request.method, url.pathname) && me.role !== 'owner') return json({ error: 'only the owner may do this' }, 403);
+      return api(request, url, me);
+    },
+  });
+  async function publicApi(request: Request, url: URL): Promise<Response> {
+    const origin = request.headers.get('origin');
+    const own = people ? publicAddress : `http://${request.headers.get('host') ?? url.host}`;
+    const origins = origin && origin !== own ? await store.apiOrigins() : [];
+    const allowed = !origin || origin === own || origins.includes('*') || origins.includes(origin);
+    const cors: Record<string, string> = origin && allowed && origin !== own ? { 'access-control-allow-origin': origin, vary: 'origin', 'access-control-expose-headers': 'etag' } : {};
+    if (request.method === 'OPTIONS') {
+      if (!allowed) return json({ error: 'this site\'s owner has not let pages of that site call its API' }, 403);
+      return new Response(null, { status: 204, headers: { ...cors, 'access-control-allow-methods': 'GET, PUT, POST', 'access-control-allow-headers': 'authorization, content-type, if-none-match', 'access-control-max-age': '600' } });
+    }
+    if (!allowed) return json({ error: 'this site\'s owner has not let pages of that site call its API' }, 403);
+    let response: Response;
+    try {
+      response = await v1.handle(request, url);
+    } catch (error) {
+      response = json({ error: error instanceof Error ? error.message : String(error) }, 400);
+    }
+    for (const [name, value] of Object.entries(cors)) response.headers.set(name, value);
+    return response;
+  }
+
+  /**
    * The admin's own addresses are never for search engines: whatever they answer, a page to
    * sign in or an error, carries noindex. The site's pages and its media are left as they are.
    */
@@ -1627,6 +1732,8 @@ export async function startEditor(
     const host = request.headers.get('host') ?? url.host;
     if (people ? host !== new URL(publicAddress).host : host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return json({ error: 'wrong host' }, 403);
 
+    // The public API (ADR 0101): keys, not the admin's session, and its own rules for other sites' pages.
+    if (url.pathname === API_V1 || url.pathname.startsWith(`${API_V1}/`)) return publicApi(request, url);
     if (url.pathname.startsWith('/api/')) {
       const origin = request.headers.get('origin');
       if (origin && origin !== (people ? publicAddress : `http://${host}`)) return json({ error: 'wrong origin' }, 403);
@@ -1645,6 +1752,8 @@ export async function startEditor(
         } else if (!sameToken(request.headers.get('x-uhlaka-token'), token)) return json({ error: 'no token' }, 401);
         if (ownerOnly(request.method, url.pathname) && me.role !== 'owner') return json({ error: 'only the owner may do this' }, 403);
         if (url.pathname.startsWith('/api/users')) return people ? await people.people(request, url, me) : json({ error: 'accounts are for a served admin' }, 404);
+        if (url.pathname === '/api/keys' || url.pathname === '/api/keys/origins') return await keysApi(request, url, me);
+        if (url.pathname === '/api/webhooks' || url.pathname.startsWith('/api/webhooks/')) return await webhooksApi(request, url);
         return await api(request, url, me);
       } catch (error) {
         return json({ error: error instanceof Error ? error.message : String(error) }, 400);
@@ -1719,6 +1828,8 @@ export async function startEditor(
     void uploaded.tick().catch((error: unknown) => (options.log ?? console.log)(`The site was not uploaded: ${error instanceof Error ? error.message : String(error)}`));
     if (backed) void backed.tick(now).catch((error: unknown) => (options.log ?? console.log)(`The backup could not be made: ${error instanceof Error ? error.message : String(error)}`));
     await extensions.jobs(now);
+    // Webhooks not yet taken are sent again (ADR 0102).
+    await hooks.tick().catch((error: unknown) => (options.log ?? console.log)(`Webhooks could not be sent: ${error instanceof Error ? error.message : String(error)}`));
     // What visitor accounts and the shop wait for: mail to send, accounts never confirmed, carts forgotten (ADR 0064, ADR 0065).
     await site.chores(now);
   };
@@ -1732,6 +1843,8 @@ export async function startEditor(
   };
   const told = indexNow(store, { files: async () => new Map([['sitemap.xml', await sitemap()]]), claim: (key, ms) => shared.claim(key, ms), fetch: options.indexNowFetch, log: options.log });
   const unlisten = extensions.listen();
+  // What happens here, sent to the owner's webhooks (ADR 0102).
+  const unhook = store.onEvent((event) => void hooks.queue(event).catch((error: unknown) => (options.log ?? console.log)(`A webhook could not be queued: ${error instanceof Error ? error.message : String(error)}`)));
   const unlistenUpload = uploaded.listen();
   return {
     url: people ? `${publicAddress}/admin/` : `http://127.0.0.1:${port}/admin/#token=${token}`,
@@ -1743,6 +1856,7 @@ export async function startEditor(
       clock.stop();
       told.stop();
       unlisten();
+      unhook();
       unlistenUpload();
       site.stop();
       extensions.close();

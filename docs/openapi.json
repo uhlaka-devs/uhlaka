@@ -1,0 +1,835 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Uhlaka API",
+    "version": "1",
+    "description": "The public API of a site made with Uhlaka (ADR 0101). What is published is read without a key; everything else needs a key made in the admin, under Me → API keys, sent as `Authorization: Bearer uhk_…`. A key acts as its person, with no more than their role and no more than it was allowed. Pages and entries are the documents of `docs/content-schema.json`.",
+    "license": {
+      "name": "AGPL-3.0-or-later"
+    }
+  },
+  "tags": [
+    {
+      "name": "Site",
+      "description": "The site and this description."
+    },
+    {
+      "name": "Pages",
+      "description": "Pages, as published or as drafts."
+    },
+    {
+      "name": "Entries",
+      "description": "Entries of the content types."
+    },
+    {
+      "name": "Media",
+      "description": "The media library."
+    },
+    {
+      "name": "Keys",
+      "description": "The key that calls."
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "key": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "A key made under Me → API keys: `uhk_…`."
+      }
+    }
+  },
+  "paths": {
+    "/api/v1/site": {
+      "get": {
+        "operationId": "getSite",
+        "tags": [
+          "Site"
+        ],
+        "summary": "The site: its name, address, languages and content types",
+        "description": "Anyone may read what is published.",
+        "responses": {
+          "200": {
+            "description": "The site.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "name": "Example",
+                  "url": "https://example.com",
+                  "language": "en",
+                  "languages": [],
+                  "types": [
+                    {
+                      "id": "posts",
+                      "name": "Posts",
+                      "singular": "Post",
+                      "path": "blog"
+                    }
+                  ],
+                  "version": "0.1.0"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing at that address."
+          }
+        }
+      }
+    },
+    "/api/v1/me": {
+      "get": {
+        "operationId": "getMe",
+        "tags": [
+          "Keys"
+        ],
+        "summary": "Who the key acts as, and what it may do",
+        "description": "Needs a key.",
+        "security": [
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The key and its person.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "name": "Ana",
+                  "role": "editor",
+                  "key": {
+                    "id": "k3Yq…",
+                    "name": "My front end",
+                    "scopes": [
+                      "read"
+                    ],
+                    "review": false
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or not one of the site's."
+          },
+          "403": {
+            "description": "The key, or its person, may not do this."
+          },
+          "404": {
+            "description": "Nothing at that address."
+          }
+        }
+      }
+    },
+    "/api/v1/pages": {
+      "get": {
+        "operationId": "getPages",
+        "tags": [
+          "Pages"
+        ],
+        "summary": "Every published page, in menu order",
+        "description": "Anyone may read what is published.",
+        "security": [
+          {},
+          {
+            "key": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "draft",
+            "in": "query",
+            "required": false,
+            "description": "The draft, as it is being written, with its `revision`: needs a key that may `read`.",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The pages, without their blocks.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "pages": [
+                    {
+                      "slug": "about",
+                      "title": "About us",
+                      "description": "Who we are.",
+                      "language": "en",
+                      "of": "about",
+                      "inMenu": true
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing at that address."
+          }
+        }
+      }
+    },
+    "/api/v1/page": {
+      "get": {
+        "operationId": "getPage",
+        "tags": [
+          "Pages"
+        ],
+        "summary": "One page, as published",
+        "description": "Anyone may read what is published.",
+        "security": [
+          {},
+          {
+            "key": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "query",
+            "required": true,
+            "description": "The page's address without its slashes: `about`, `ro/despre`; the home page is the empty one.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "draft",
+            "in": "query",
+            "required": false,
+            "description": "The draft, as it is being written, with its `revision`: needs a key that may `read`.",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page, with its blocks (`docs/content-schema.json`, `$defs/page`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "page": {
+                    "slug": "about",
+                    "title": "About us",
+                    "description": "Who we are.",
+                    "inMenu": true,
+                    "blocks": [
+                      {
+                        "type": "hero",
+                        "content": {
+                          "title": "About us"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing at that address."
+          }
+        }
+      },
+      "put": {
+        "operationId": "putPage",
+        "tags": [
+          "Pages"
+        ],
+        "summary": "Write a page's draft; a new address makes a new page",
+        "description": "Cleaned as the builder's save is. Send the `revision` you read to be told (409) when someone saved after you. Publishing is a call of its own.\n\nNeeds a key that may `write`.",
+        "security": [
+          {
+            "key": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The page, and the revision it was read at.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              },
+              "example": {
+                "page": {
+                  "slug": "about",
+                  "title": "About us",
+                  "description": "Who we are.",
+                  "inMenu": true,
+                  "blocks": [
+                    {
+                      "type": "hero",
+                      "content": {
+                        "title": "About us"
+                      }
+                    }
+                  ]
+                },
+                "revision": "2026-12-02T10:00:00.000Z"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The draft as kept, what was cleaned away, and its new revision.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "page": {
+                    "slug": "about",
+                    "title": "About us",
+                    "description": "Who we are.",
+                    "inMenu": true,
+                    "blocks": [
+                      {
+                        "type": "hero",
+                        "content": {
+                          "title": "About us"
+                        }
+                      }
+                    ]
+                  },
+                  "issues": [],
+                  "revision": "2026-12-02T10:01:00.000Z"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "A new page or entry was made."
+          },
+          "401": {
+            "description": "No key, or not one of the site's."
+          },
+          "403": {
+            "description": "The key, or its person, may not do this."
+          },
+          "404": {
+            "description": "Nothing at that address."
+          },
+          "409": {
+            "description": "Someone saved it after the revision you sent; nothing was saved."
+          }
+        }
+      }
+    },
+    "/api/v1/page/publish": {
+      "post": {
+        "operationId": "postPagePublish",
+        "tags": [
+          "Pages"
+        ],
+        "summary": "Publish a page's draft",
+        "description": "Needs a key that may `publish`.",
+        "security": [
+          {
+            "key": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The page's address.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              },
+              "example": {
+                "slug": "about"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "published": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or not one of the site's."
+          },
+          "403": {
+            "description": "The key, or its person, may not do this."
+          },
+          "404": {
+            "description": "Nothing at that address."
+          }
+        }
+      }
+    },
+    "/api/v1/types/{type}/entries": {
+      "get": {
+        "operationId": "getTypesByTypeEntries",
+        "tags": [
+          "Entries"
+        ],
+        "summary": "A type's published entries, in the order its list shows them",
+        "description": "Anyone may read what is published.",
+        "security": [
+          {},
+          {
+            "key": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "type",
+            "in": "path",
+            "required": true,
+            "description": "The content type's id, as `GET /types` lists it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "How many, at most 200; 50 unless said.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "How many to skip.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "draft",
+            "in": "query",
+            "required": false,
+            "description": "The draft, as it is being written, with its `revision`: needs a key that may `read`.",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The entries, with how many there are in all.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "entries": [
+                    {
+                      "slug": "first-post",
+                      "title": "First post",
+                      "date": "2026-12-02",
+                      "description": "",
+                      "excerpt": "",
+                      "cover": null,
+                      "categories": [],
+                      "tags": [],
+                      "fields": {},
+                      "blocks": []
+                    }
+                  ],
+                  "total": 1
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing at that address."
+          }
+        }
+      }
+    },
+    "/api/v1/types/{type}/entry": {
+      "get": {
+        "operationId": "getTypesByTypeEntry",
+        "tags": [
+          "Entries"
+        ],
+        "summary": "One entry, as published",
+        "description": "Anyone may read what is published.",
+        "security": [
+          {},
+          {
+            "key": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "type",
+            "in": "path",
+            "required": true,
+            "description": "The content type's id, as `GET /types` lists it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "in": "query",
+            "required": true,
+            "description": "The entry's address without its slashes: `about`, `ro/despre`; the home page is the empty one.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "draft",
+            "in": "query",
+            "required": false,
+            "description": "The draft, as it is being written, with its `revision`: needs a key that may `read`.",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The entry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "entry": {
+                    "slug": "first-post",
+                    "title": "First post",
+                    "date": "2026-12-02",
+                    "description": "",
+                    "excerpt": "",
+                    "cover": null,
+                    "categories": [],
+                    "tags": [],
+                    "fields": {},
+                    "blocks": []
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing at that address."
+          }
+        }
+      },
+      "put": {
+        "operationId": "putTypesByTypeEntry",
+        "tags": [
+          "Entries"
+        ],
+        "summary": "Write an entry's draft; a new address makes a new entry",
+        "description": "Cleaned as the builder's save is. A key that sends for review sends the entry for review after each write.\n\nNeeds a key that may `write`.",
+        "security": [
+          {
+            "key": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "type",
+            "in": "path",
+            "required": true,
+            "description": "The content type's id, as `GET /types` lists it.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The entry, and the revision it was read at.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              },
+              "example": {
+                "entry": {
+                  "slug": "first-post",
+                  "title": "First post",
+                  "date": "2026-12-02",
+                  "description": "",
+                  "excerpt": "",
+                  "cover": null,
+                  "categories": [],
+                  "tags": [],
+                  "fields": {},
+                  "blocks": []
+                },
+                "revision": "2026-12-02T10:00:00.000Z"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The draft as kept, what was cleaned away, its new revision, and whether it waits for review.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "entry": {
+                    "slug": "first-post",
+                    "title": "First post",
+                    "date": "2026-12-02",
+                    "description": "",
+                    "excerpt": "",
+                    "cover": null,
+                    "categories": [],
+                    "tags": [],
+                    "fields": {},
+                    "blocks": []
+                  },
+                  "issues": [],
+                  "revision": "2026-12-02T10:01:00.000Z",
+                  "review": false
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "A new page or entry was made."
+          },
+          "401": {
+            "description": "No key, or not one of the site's."
+          },
+          "403": {
+            "description": "The key, or its person, may not do this."
+          },
+          "404": {
+            "description": "Nothing at that address."
+          },
+          "409": {
+            "description": "Someone saved it after the revision you sent; nothing was saved."
+          }
+        }
+      }
+    },
+    "/api/v1/types/{type}/entry/publish": {
+      "post": {
+        "operationId": "postTypesByTypeEntryPublish",
+        "tags": [
+          "Entries"
+        ],
+        "summary": "Publish an entry's draft",
+        "description": "Needs a key that may `publish`.",
+        "security": [
+          {
+            "key": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "type",
+            "in": "path",
+            "required": true,
+            "description": "The content type's id, as `GET /types` lists it.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The entry's address.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              },
+              "example": {
+                "slug": "first-post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "published": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or not one of the site's."
+          },
+          "403": {
+            "description": "The key, or its person, may not do this."
+          },
+          "404": {
+            "description": "Nothing at that address."
+          }
+        }
+      }
+    },
+    "/api/v1/media": {
+      "get": {
+        "operationId": "getMedia",
+        "tags": [
+          "Media"
+        ],
+        "summary": "The media library",
+        "description": "Needs a key that may `read`.",
+        "security": [
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every file, newest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "media": [
+                    {
+                      "name": "3f2e….webp",
+                      "label": "Team",
+                      "src": "/media/3f2e….webp",
+                      "size": 48211
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or not one of the site's."
+          },
+          "403": {
+            "description": "The key, or its person, may not do this."
+          },
+          "404": {
+            "description": "Nothing at that address."
+          }
+        }
+      },
+      "post": {
+        "operationId": "postMedia",
+        "tags": [
+          "Media"
+        ],
+        "summary": "Add a file to the media library",
+        "description": "The body is the file itself; what it is, is read from its bytes. A picture is given its sizes by the server.\n\nNeeds a key that may `media`.",
+        "security": [
+          {
+            "key": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "label",
+            "in": "query",
+            "required": false,
+            "description": "What the library calls it.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The file.",
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The file as kept: put its `src` in a page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "item": {
+                    "name": "3f2e….webp",
+                    "label": "Team",
+                    "src": "/media/3f2e….webp",
+                    "size": 48211
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or not one of the site's."
+          },
+          "403": {
+            "description": "The key, or its person, may not do this."
+          },
+          "404": {
+            "description": "Nothing at that address."
+          }
+        }
+      }
+    },
+    "/api/v1/openapi.json": {
+      "get": {
+        "operationId": "getOpenApi",
+        "tags": [
+          "Site"
+        ],
+        "summary": "This description",
+        "responses": {
+          "200": {
+            "description": "OpenAPI 3.1."
+          }
+        }
+      }
+    }
+  }
+}

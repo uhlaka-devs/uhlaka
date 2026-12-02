@@ -5,11 +5,13 @@
  * and on their page. Each person sets their own.
  */
 import { api, type State } from './api.ts';
+import ApiKeys from './ApiKeys.svelte';
+import Webhooks from './Webhooks.svelte';
 import ImageField from './ImageField.svelte';
 import { t } from './messages.ts';
 import SchemeChoice from './SchemeChoice.svelte';
 
-let { me, onsaved }: { me: State['me']; onsaved: (state: State) => void } = $props();
+let { me, accounts = false, onsaved }: { me: State['me']; accounts?: boolean; onsaved: (state: State) => void } = $props();
 
 // svelte-ignore state_referenced_locally
 let name = $state(me.name);
@@ -62,6 +64,10 @@ async function save(event: SubmitEvent): Promise<void> {
   </form>
   <!-- Kept on this device as soon as it is chosen, not with the form (ADR 0084 d4). -->
   <SchemeChoice />
+  <!-- Keys for the public API (ADR 0101 d2): only where people have accounts. -->
+  {#if accounts}<ApiKeys owner={me.role === 'owner'} />{/if}
+  <!-- Webhooks (ADR 0102): the owner's. -->
+  {#if accounts && me.role === 'owner'}<Webhooks />{/if}
 </section>
 
 <style>

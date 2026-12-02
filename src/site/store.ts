@@ -143,6 +143,8 @@ import type { SearchConsoleSettings } from './search-console.ts';
 import { BACKED_UP_VISITOR_TABLES, VISITOR_TABLES, visitorSchema, visitorTable } from '../parts/visitors/schema.ts';
 import { BACKED_UP_SHOP_TABLES, SHOP_TABLES, shopSchema, shopTable } from '../parts/shop/schema.ts';
 import type { UpdateNote } from './rollback.ts';
+import { API_KEY_PREFIX, API_KEYS_MAX, API_ORIGINS, type ApiKey, cleanOrigins, cleanScopes } from './api-keys.ts';
+import { timingSafeEqual } from 'node:crypto';
 import './languages.ts';
 
 /** What is kept with translations: a page, or a section (ADR 0033). */
@@ -271,6 +273,9 @@ const SQLITE: Dialect = {
     'CREATE TABLE IF NOT EXISTS font_files (name TEXT PRIMARY KEY, bytes BLOB NOT NULL)',
     'CREATE TABLE IF NOT EXISTS saved_by (kind TEXT NOT NULL, slug TEXT NOT NULL, user_id TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (kind, slug))',
     'CREATE TABLE IF NOT EXISTS editing (kind TEXT NOT NULL, slug TEXT NOT NULL, user_id TEXT NOT NULL, seen_at TEXT NOT NULL, PRIMARY KEY (kind, slug, user_id))',
+    'CREATE TABLE IF NOT EXISTS api_keys (id TEXT PRIMARY KEY, hash TEXT NOT NULL, user_id TEXT NOT NULL, name TEXT NOT NULL, scopes TEXT NOT NULL, review INTEGER NOT NULL, created_at TEXT NOT NULL, used_at TEXT)',
+    'CREATE TABLE IF NOT EXISTS webhooks (id TEXT PRIMARY KEY, url TEXT NOT NULL, events TEXT NOT NULL, secret TEXT NOT NULL, active INTEGER NOT NULL, created_at TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS webhook_deliveries (id TEXT PRIMARY KEY, hook_id TEXT NOT NULL, event TEXT NOT NULL, body TEXT NOT NULL, tries INTEGER NOT NULL, next_at TEXT NOT NULL, state TEXT NOT NULL, code INTEGER NOT NULL, error TEXT NOT NULL, created_at TEXT NOT NULL, done_at TEXT)',
   ],
   params: (query) => query,
   upsert: (table, columns, key, update) =>
@@ -319,6 +324,9 @@ const POSTGRES: Dialect = {
     'CREATE TABLE IF NOT EXISTS font_files (name VARCHAR(255) PRIMARY KEY, bytes BYTEA NOT NULL)',
     'CREATE TABLE IF NOT EXISTS saved_by (kind VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, user_id VARCHAR(40) NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (kind, slug))',
     'CREATE TABLE IF NOT EXISTS editing (kind VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, user_id VARCHAR(40) NOT NULL, seen_at VARCHAR(40) NOT NULL, PRIMARY KEY (kind, slug, user_id))',
+    'CREATE TABLE IF NOT EXISTS api_keys (id VARCHAR(40) PRIMARY KEY, hash VARCHAR(64) NOT NULL, user_id VARCHAR(40) NOT NULL, name VARCHAR(255) NOT NULL, scopes VARCHAR(255) NOT NULL, review INTEGER NOT NULL, created_at VARCHAR(40) NOT NULL, used_at VARCHAR(40))',
+    'CREATE TABLE IF NOT EXISTS webhooks (id VARCHAR(40) PRIMARY KEY, url TEXT NOT NULL, events TEXT NOT NULL, secret VARCHAR(64) NOT NULL, active INTEGER NOT NULL, created_at VARCHAR(40) NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS webhook_deliveries (id VARCHAR(40) PRIMARY KEY, hook_id VARCHAR(40) NOT NULL, event VARCHAR(40) NOT NULL, body TEXT NOT NULL, tries INTEGER NOT NULL, next_at VARCHAR(40) NOT NULL, state VARCHAR(20) NOT NULL, code INTEGER NOT NULL, error TEXT NOT NULL, created_at VARCHAR(40) NOT NULL, done_at VARCHAR(40))',
   ],
   params: (query) => {
     let n = 0;
@@ -366,6 +374,9 @@ const MYSQL: Dialect = {
     `CREATE TABLE IF NOT EXISTS font_files (name VARCHAR(255) PRIMARY KEY, bytes LONGBLOB NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS saved_by (kind VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, user_id VARCHAR(40) NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (kind, slug)) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS editing (kind VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, user_id VARCHAR(40) NOT NULL, seen_at VARCHAR(40) NOT NULL, PRIMARY KEY (kind, slug, user_id)) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS api_keys (id VARCHAR(40) PRIMARY KEY, hash VARCHAR(64) NOT NULL, user_id VARCHAR(40) NOT NULL, name VARCHAR(255) NOT NULL, scopes VARCHAR(255) NOT NULL, review INTEGER NOT NULL, created_at VARCHAR(40) NOT NULL, used_at VARCHAR(40)) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS webhooks (id VARCHAR(40) PRIMARY KEY, url TEXT NOT NULL, events TEXT NOT NULL, secret VARCHAR(64) NOT NULL, active INTEGER NOT NULL, created_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS webhook_deliveries (id VARCHAR(40) PRIMARY KEY, hook_id VARCHAR(40) NOT NULL, event VARCHAR(40) NOT NULL, body LONGTEXT NOT NULL, tries INTEGER NOT NULL, next_at VARCHAR(40) NOT NULL, state VARCHAR(20) NOT NULL, code INTEGER NOT NULL, error TEXT NOT NULL, created_at VARCHAR(40) NOT NULL, done_at VARCHAR(40)) ${MYSQL_TABLE}`,
   ],
   params: (query) => query,
   upsert: (table, columns, _key, update) =>
@@ -2812,6 +2823,7 @@ export class Store {
     await this.run('DELETE FROM user_bar WHERE id = ?', [id]);
     await this.run('DELETE FROM sessions WHERE user_id = ?', [id]);
     await this.run('DELETE FROM links WHERE user_id = ?', [id]);
+    await this.run('DELETE FROM api_keys WHERE user_id = ?', [id]);
     await this.run('DELETE FROM users WHERE id = ?', [id]);
     await this.touch();
   }
@@ -2838,6 +2850,64 @@ export class Store {
 
   async endSession(secret: string): Promise<void> {
     await this.run('DELETE FROM sessions WHERE id = ?', [hashOf(secret)]);
+  }
+
+  // Keys for the public API (ADR 0101 d2): each a person's, with what it may do. Only the hash of its secret is kept.
+
+  /** A new key for someone: what it is, and the secret, shown once and never again. */
+  async makeApiKey(userId: string, input: unknown, now = new Date()): Promise<{ key: ApiKey; secret: string }> {
+    const user = await this.user(userId);
+    if (!user?.active) throw new Error('no such person');
+    const raw = isObject(input) ? input : {};
+    const name = String(raw.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (!name) throw new Error('a key has a name, to know it by later');
+    const scopes = cleanScopes(raw.scopes);
+    if (!scopes.length) throw new Error('a key may do at least one thing');
+    if ((await this.rows('SELECT id FROM api_keys WHERE user_id = ?', [userId])).length >= API_KEYS_MAX) throw new Error(`a person has at most ${API_KEYS_MAX} keys; remove one first`);
+    const id = Buffer.from(crypto.getRandomValues(new Uint8Array(9))).toString('base64url');
+    const secret = newSecret();
+    const review = raw.review === true;
+    await this.run('INSERT INTO api_keys (id, hash, user_id, name, scopes, review, created_at, used_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [id, hashOf(secret), userId, name, scopes.join(' '), review ? 1 : 0, now.toISOString(), null]);
+    return { key: { id, userId, name, scopes, review, createdAt: now.toISOString(), usedAt: '' }, secret: `${API_KEY_PREFIX}${id}_${secret}` };
+  }
+
+  /** Someone's keys, or everyone's when no one is named; newest first. */
+  async apiKeys(userId?: string): Promise<ApiKey[]> {
+    const rows = await this.rows<Row>(`SELECT id, user_id, name, scopes, review, created_at, used_at FROM api_keys${userId === undefined ? '' : ' WHERE user_id = ?'} ORDER BY created_at DESC, id`, userId === undefined ? [] : [userId]);
+    return rows.map((row) => ({ id: String(row.id), userId: String(row.user_id), name: String(row.name), scopes: cleanScopes(String(row.scopes).split(' ')), review: Number(row.review) === 1, createdAt: String(row.created_at), usedAt: row.used_at ? String(row.used_at) : '' }));
+  }
+
+  /** Removes a key; only its person's when one is named. Whether there was one. */
+  async deleteApiKey(id: string, userId?: string): Promise<boolean> {
+    return (await this.changed(`DELETE FROM api_keys WHERE id = ?${userId === undefined ? '' : ' AND user_id = ?'}`, userId === undefined ? [id] : [id, userId])) === 1;
+  }
+
+  /** Who a key's secret acts as, with the key, while that person is still here. Its last use is kept to the minute. */
+  async apiKeyUser(token: string, now = new Date()): Promise<{ user: User; key: ApiKey } | null> {
+    const found = /^uhk_([A-Za-z0-9_-]{12})_([A-Za-z0-9_-]{43})$/.exec(token);
+    if (!found) return null;
+    const [, id = '', secret = ''] = found;
+    const row = await this.row<Row>('SELECT id, hash, user_id, name, scopes, review, created_at, used_at FROM api_keys WHERE id = ?', [id]);
+    if (!row) return null;
+    const given = Buffer.from(hashOf(secret));
+    const kept = Buffer.from(String(row.hash));
+    if (given.length !== kept.length || !timingSafeEqual(given, kept)) return null;
+    const user = await this.user(String(row.user_id));
+    if (!user?.active) return null;
+    const usedAt = row.used_at ? String(row.used_at) : '';
+    if (!usedAt || now.getTime() - Date.parse(usedAt) > 60_000) await this.run('UPDATE api_keys SET used_at = ? WHERE id = ?', [now.toISOString(), id]);
+    return { user, key: { id, userId: user.id, name: String(row.name), scopes: cleanScopes(String(row.scopes).split(' ')), review: Number(row.review) === 1, createdAt: String(row.created_at), usedAt: now.toISOString() } };
+  }
+
+  /** The sites whose pages may call the API from a browser (ADR 0101 d4). */
+  async apiOrigins(): Promise<string[]> {
+    return cleanOrigins(await this.getMeta(API_ORIGINS));
+  }
+
+  async setApiOrigins(input: unknown): Promise<string[]> {
+    const origins = cleanOrigins(input);
+    await this.setMeta(API_ORIGINS, origins);
+    return origins;
   }
 
   /** A link that works once, for a while. A new link of the same kind for the same person replaces the old one. */
