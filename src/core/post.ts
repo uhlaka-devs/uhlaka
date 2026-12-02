@@ -31,6 +31,8 @@ export interface Post extends Seo {
   /** What its type asks for besides: a client's name, a price, a second picture (ADR 0010). */
   fields: Record<string, unknown>;
   blocks: Block[];
+  /** Where it stands in an undated type's list, smallest first (ADR 0097 d1); absent: after those that have one, by title. */
+  order?: number;
   /** What the shop sells it at (ADR 0065 d2): only on an entry of a type that sells. */
   product?: Product;
   /** Who wrote it, as the site shows them (ADR 0055 d3): filled in to draw it, never kept. */
@@ -135,6 +137,10 @@ function cleanCategories(input: unknown, max = MAX_CATEGORIES): string[] {
   return out;
 }
 
+/** The highest order an entry may carry (ADR 0097 d1). */
+export const MAX_ORDER = 9999;
+const isOrder = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= MAX_ORDER;
+
 /**
  * Untrusted input as a clean post. `today` dates a post that has no valid date
  * of its own; the caller supplies it, so the core never asks what day it is.
@@ -158,6 +164,7 @@ export function normalizePost(input: unknown, today = '1970-01-01', type: Conten
       tags: type.categories ? cleanCategories(raw.tags, MAX_TAGS) : [],
       fields: cleanTypeFields(type, raw.fields, isDate),
       blocks,
+      ...(!type.dated && isOrder(raw.order) ? { order: raw.order } : {}),
       ...(type.sells ? { product: normalizeProduct(raw.product) } : {}),
       ...cleanSeo(raw),
       ...(isObject(raw.translations) && Object.keys(raw.translations).length ? { translations: normalizeEntryTranslations(raw.translations) } : {}),
@@ -192,9 +199,33 @@ export const postDescription = (post: Post): string => post.description || post.
 export const newestFirst = (posts: Post[]): Post[] =>
   [...posts].sort((a, b) => (a.date === b.date ? a.slug.localeCompare(b.slug) : a.date < b.date ? 1 : -1));
 
-/** Entries in the order their type lists them: by date, newest first, or by title. */
+/** Entries in the order their type lists them: by date, newest first; or by the order the owner gave them, then by title (ADR 0097 d1). */
 export const listed = (type: ContentType, entries: Post[]): Post[] =>
-  type.dated ? newestFirst(entries) : [...entries].sort((a, b) => a.title.localeCompare(b.title) || a.slug.localeCompare(b.slug));
+  type.dated
+    ? newestFirst(entries)
+    : [...entries].sort((a, b) => (a.order ?? MAX_ORDER + 1) - (b.order ?? MAX_ORDER + 1) || a.title.localeCompare(b.title) || a.slug.localeCompare(b.slug));
+
+/**
+ * A type's entries as the sections of a manual (ADR 0097 d2): each category
+ * where its first entry stands, with the entries whose first category it is,
+ * in the order given. Those without a category come first, under no name.
+ */
+export function sectionsOf(entries: readonly Post[]): { name: string; slug: string; posts: Post[] }[] {
+  const groups = new Map<string, { name: string; slug: string; posts: Post[] }>();
+  const loose: Post[] = [];
+  for (const post of entries) {
+    const name = post.categories[0];
+    if (!name) {
+      loose.push(post);
+      continue;
+    }
+    const slug = slugify(name);
+    const group = groups.get(slug) ?? { name, slug, posts: [] };
+    group.posts.push(post);
+    groups.set(slug, group);
+  }
+  return [...(loose.length ? [{ name: '', slug: '', posts: loose }] : []), ...groups.values()];
+}
 
 /** Every category these posts use (or every tag), by name, with the posts in each. */
 export function categoriesOf(posts: Post[], by: 'categories' | 'tags' = 'categories'): { name: string; slug: string; posts: Post[] }[] {

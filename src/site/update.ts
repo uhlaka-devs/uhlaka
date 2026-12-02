@@ -14,10 +14,11 @@ import { VERSION } from './version.ts';
 /**
  * The keys that sign the program's releases, by name (ADR 0098 d4): apart
  * from those that sign extensions (ADR 0096 d2), so neither can stand for the
- * other. The private half is made and kept by the project's owners, never in
- * this repository; a release is signed with the secret UHLAKA_RELEASE_KEY.
+ * other. Made on 2026-12-02 on its owners' computer; the private half is only
+ * there and the secret UHLAKA_RELEASE_KEY. Fingerprint
+ * 3f2e ddfc 6033 93dc 5a9f ee8b a529 f17b.
  */
-export const RELEASE_KEYS: Readonly<Record<string, string>> = {};
+export const RELEASE_KEYS: Readonly<Record<string, string>> = { 'uhlaka-release-2026': 'h1LqOghtQ3RZgDxFts4N0oe1F1IDEFi6EmWapj1Vv4c' };
 
 /** The file beside `checksums.sha256` that signs it: the key's name, a space, the signature in base64. */
 export const SIGNATURE_FILE = 'checksums.sha256.sig';

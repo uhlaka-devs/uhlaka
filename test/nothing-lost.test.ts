@@ -218,6 +218,32 @@ describe('two people on one page, in the served editor', () => {
     expect((await call('dan', 'POST', '/api/preview', { kind: 'page', slug: 'about' })).status).toBe(403);
   });
 
+  test('a link previews an entry, in its type\'s page, and opens nothing once it is gone', async () => {
+    await store.saveEntry('posts', { slug: 'oak', title: 'Oak table', date: '2026-12-01', blocks: [{ type: 'hero', content: { title: 'Entry draft words' } }] });
+    const made = await call('ana', 'POST', '/api/preview', { kind: 'posts', slug: 'oak' });
+    expect(made.status).toBe(200);
+    const runtime = startRuntime(store, { listen: false, log: () => {} });
+    try {
+      const page = await runtime.fetch(new Request(`http://site.local${made.data.path}`));
+      expect(page.status).toBe(200);
+      const html = await page.text();
+      expect(html).toContain('Entry draft words');
+      expect(html).toContain('<title>Oak table');
+      await store.deleteEntry('posts', 'oak');
+      expect((await runtime.fetch(new Request(`http://site.local${made.data.path}`))).status).toBe(404);
+      // A link to a type that is no longer there opens nothing either.
+      const { token } = previewToken(await store.previewSecret(), 'gone', 'x');
+      expect((await runtime.fetch(new Request(`http://site.local/_/preview/${token}`))).status).toBe(404);
+      const { token: page404 } = previewToken(await store.previewSecret(), 'page', 'nowhere');
+      expect((await runtime.fetch(new Request(`http://site.local/_/preview/${page404}`))).status).toBe(404);
+    } finally {
+      runtime.stop();
+    }
+    // Only what is saved, and never a section, gets a link.
+    expect((await call('ana', 'POST', '/api/preview', { kind: 'posts', slug: 'never-saved' })).status).toBe(404);
+    expect((await call('ana', 'POST', '/api/preview', { kind: '_section', slug: 'x' })).status).toBe(404);
+  });
+
   test('a link\'s signature and time are checked', () => {
     const now = new Date('2026-12-02T08:00:00Z');
     const { token, until } = previewToken('a secret of thirty-two characters!', 'page', 'about', now);

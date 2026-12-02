@@ -12,6 +12,7 @@ import {
   entryPath,
   pageDescription,
   pagePath,
+  MAX_ORDER,
   postDescription,
   listPath,
   type MenuList,
@@ -1546,6 +1547,25 @@ onMount(() => {
             <textarea rows="3" maxlength="400" value={post.excerpt} oninput={(e) => change({ ...post, excerpt: e.currentTarget.value }, { step: false, redraw: false })} data-post-excerpt></textarea>
             <small>{t.posts.excerptHint}</small>
           </label>
+          {#if !type.dated}
+          <label class="field">
+            <span>{t.posts.order}</span>
+            <input
+              type="number"
+              min="0"
+              max={MAX_ORDER}
+              step="1"
+              value={post.order ?? ''}
+              onchange={(e) => {
+                const n = e.currentTarget.valueAsNumber;
+                const { order: _old, ...rest } = post;
+                change(Number.isInteger(n) && n >= 0 && n <= MAX_ORDER ? { ...rest, order: n } : rest, { step: false });
+              }}
+              data-post-order
+            />
+            <small>{t.posts.orderHint}</small>
+          </label>
+          {/if}
           <div class="field">
             <ImageField label={t.posts.cover} value={post.cover} onchange={(cover) => change({ ...post, cover: cover.src ? cover : null }, { step: false })} />
           </div>
@@ -1649,7 +1669,7 @@ onMount(() => {
 
 <style>
   .conflict { position: fixed; z-index: 50; top: 4.5rem; left: 50%; translate: -50% 0; width: min(32rem, calc(100vw - 2rem)); display: grid; gap: var(--sp-2); padding: var(--sp-4); border-radius: var(--shape-lg); background: var(--surface-high); color: var(--on-surface); border: 1px solid var(--outline-variant); box-shadow: var(--elev-3); }
-  .conflict h2 { margin: 0; font-size: var(--size-l); }
+  .conflict h2 { margin: 0; font-size: var(--size-l); text-transform: none; letter-spacing: normal; }
   .conflict p { margin: 0; }
   .conflict .choices { display: flex; gap: var(--sp-2); justify-content: flex-end; }
   .move-link { margin: 0; padding: 0; border: 0; background: none; color: var(--primary); text-decoration: underline; cursor: pointer; font: inherit; }

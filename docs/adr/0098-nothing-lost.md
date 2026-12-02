@@ -149,5 +149,6 @@ forward again.
   command.
 - Every later change to a table is a numbered step. Media on disk (point 7 of
   the recommendations) is the first: step 3.
-- The release key must be made, and its public half put in the program, before
-  the first signed release; until then `uhlaka update` installs nothing.
+- The release key was made on 2026-12-02 (fingerprint
+  3f2e ddfc 6033 93dc 5a9f ee8b a529 f17b). A release made without its secret
+  is not published, so every release from this one on is signed.

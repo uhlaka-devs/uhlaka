@@ -2241,6 +2241,12 @@
         "excerpt": {
           "type": "string"
         },
+        "order": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9999,
+          "description": "Where it stands in an undated type's list, smallest first (ADR 0097 d1)."
+        },
         "cover": {
           "anyOf": [
             {
@@ -2352,7 +2358,8 @@
                 "grid",
                 "cards",
                 "magazine",
-                "titles"
+                "titles",
+                "sections"
               ]
             },
             "hide": {
@@ -2402,6 +2409,10 @@
             },
             "contents": {
               "type": "boolean"
+            },
+            "nav": {
+              "type": "boolean",
+              "description": "The type's entries beside it, in sections (ADR 0097 d3)."
             },
             "section": {
               "type": "string",
