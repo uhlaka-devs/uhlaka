@@ -1,5 +1,7 @@
 # Installs Uhlaka on Windows from its GitHub releases, checked against the
-# release's checksums before anything is put in place.
+# release's checksums before anything is put in place. Windows cannot check the
+# release's Ed25519 signature without a library (ADR 0098 d4); the program
+# checks it on every "uhlaka update".
 #
 #   irm https://github.com/uhlaka-devs/uhlaka/releases/download/v0.1.0-alpha.13/install.ps1 | iex
 #

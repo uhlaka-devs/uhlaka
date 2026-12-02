@@ -134,9 +134,12 @@ import { DAYS_KEPT, type Kind, KINDS, summed } from '../../extensions/stats/rows
 import { isIndexNowKey } from './indexnow.ts';
 import { type PackageSignature, signatureOf } from './signature.ts';
 import { outsideRange } from './update.ts';
+import { VERSION } from './version.ts';
+import { NewerDatabase, SCHEMA_VERSION, stepsFrom } from './migrations.ts';
 import type { SearchConsoleSettings } from './search-console.ts';
-import { BACKED_UP_VISITOR_TABLES, visitorSchema, visitorTable } from '../parts/visitors/schema.ts';
-import { BACKED_UP_SHOP_TABLES, shopSchema, shopTable } from '../parts/shop/schema.ts';
+import { BACKED_UP_VISITOR_TABLES, VISITOR_TABLES, visitorSchema, visitorTable } from '../parts/visitors/schema.ts';
+import { BACKED_UP_SHOP_TABLES, SHOP_TABLES, shopSchema, shopTable } from '../parts/shop/schema.ts';
+import type { UpdateNote } from './rollback.ts';
 import './languages.ts';
 
 /** What is kept with translations: a page, or a section (ADR 0033). */
@@ -260,6 +263,8 @@ const SQLITE: Dialect = {
     'CREATE TABLE IF NOT EXISTS extension_files (id TEXT PRIMARY KEY, extension TEXT NOT NULL, order_id TEXT NOT NULL, name TEXT NOT NULL, type TEXT NOT NULL, buyer INTEGER NOT NULL, size INTEGER NOT NULL, bytes BLOB NOT NULL, created_at TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS fonts (name TEXT PRIMARY KEY, label TEXT NOT NULL, faces TEXT NOT NULL, created_at TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS font_files (name TEXT PRIMARY KEY, bytes BLOB NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS saved_by (kind TEXT NOT NULL, slug TEXT NOT NULL, user_id TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (kind, slug))',
+    'CREATE TABLE IF NOT EXISTS editing (kind TEXT NOT NULL, slug TEXT NOT NULL, user_id TEXT NOT NULL, seen_at TEXT NOT NULL, PRIMARY KEY (kind, slug, user_id))',
   ],
   params: (query) => query,
   upsert: (table, columns, key, update) =>
@@ -305,6 +310,8 @@ const POSTGRES: Dialect = {
     'CREATE TABLE IF NOT EXISTS extension_files (id VARCHAR(40) PRIMARY KEY, extension VARCHAR(64) NOT NULL, order_id VARCHAR(64) NOT NULL, name VARCHAR(255) NOT NULL, type VARCHAR(100) NOT NULL, buyer INTEGER NOT NULL, size INTEGER NOT NULL, bytes BYTEA NOT NULL, created_at VARCHAR(40) NOT NULL)',
     'CREATE TABLE IF NOT EXISTS fonts (name VARCHAR(64) PRIMARY KEY, label VARCHAR(255) NOT NULL, faces TEXT NOT NULL, created_at VARCHAR(40) NOT NULL)',
     'CREATE TABLE IF NOT EXISTS font_files (name VARCHAR(255) PRIMARY KEY, bytes BYTEA NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS saved_by (kind VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, user_id VARCHAR(40) NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (kind, slug))',
+    'CREATE TABLE IF NOT EXISTS editing (kind VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, user_id VARCHAR(40) NOT NULL, seen_at VARCHAR(40) NOT NULL, PRIMARY KEY (kind, slug, user_id))',
   ],
   params: (query) => {
     let n = 0;
@@ -349,6 +356,8 @@ const MYSQL: Dialect = {
     `CREATE TABLE IF NOT EXISTS extension_files (id VARCHAR(40) PRIMARY KEY, extension VARCHAR(64) NOT NULL, order_id VARCHAR(64) NOT NULL, name VARCHAR(255) NOT NULL, type VARCHAR(100) NOT NULL, buyer INTEGER NOT NULL, size INTEGER NOT NULL, bytes LONGBLOB NOT NULL, created_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS fonts (name VARCHAR(64) PRIMARY KEY, label VARCHAR(255) NOT NULL, faces LONGTEXT NOT NULL, created_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS font_files (name VARCHAR(255) PRIMARY KEY, bytes LONGBLOB NOT NULL) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS saved_by (kind VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, user_id VARCHAR(40) NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (kind, slug)) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS editing (kind VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, user_id VARCHAR(40) NOT NULL, seen_at VARCHAR(40) NOT NULL, PRIMARY KEY (kind, slug, user_id)) ${MYSQL_TABLE}`,
   ],
   params: (query) => query,
   upsert: (table, columns, _key, update) =>
@@ -471,6 +480,8 @@ export type LinkKind = 'setup' | 'invite' | 'reset';
 
 /** How many publications of one page or entry are kept, to bring back. */
 export const VERSIONS_KEPT = 20;
+/** For how many seconds someone who said they have a page open is still shown as editing it (ADR 0098 d2). */
+export const EDITING_SEEN = 45;
 
 export const PASSWORD_MIN = 10;
 const PASSWORD_MAX = 200;
@@ -499,6 +510,22 @@ const siteId = (id: unknown): SitePage => {
 
 /** When the last file an extension made was kept, so that the next one sorts after it (saveExtensionFile). */
 let lastFileTime = 0;
+
+/** How a database is opened (ADR 0098 d5). */
+export interface OpenOptions {
+  /** Runs before an existing site changes shape: from the version it is at to this program's. A failure stops the opening, and nothing is changed. */
+  beforeMigrating?: (store: Store, from: number, to: number) => Promise<void>;
+  /** Where each step is said. */
+  log?: (line: string) => void;
+}
+
+/** Where the schema version and the program that last opened the database are kept (ADR 0098 d5): neither is in a backup. */
+const SCHEMA = 'schema';
+const PROGRAM = 'program';
+/** The key that signs links to preview a draft (ADR 0098 d3): this server's, so a site put back elsewhere does not open its links. */
+const PREVIEW_SECRET = 'preview:secret';
+/** What the program noted before it changed the site's shape (ADR 0098 d6), for `uhlaka rollback`. */
+const UPDATE_NOTE = 'update:note';
 
 export class Store {
   readonly kind: DatabaseKind;
@@ -538,21 +565,92 @@ export class Store {
     }
   }
 
-  /** Opens a site's database, creating its tables when they are not there. */
-  static async open(address: string): Promise<Store> {
+  /**
+   * Opens a site's database, creating its tables when they are not there and
+   * bringing an older one to this program's schema version (ADR 0098 d5).
+   * `beforeMigrating` runs first when an existing site is about to change
+   * shape: the program backs it up there. A database newer than this program
+   * is refused (`NewerDatabase`), and nothing in it is changed.
+   */
+  static async open(address: string, options: OpenOptions = {}): Promise<Store> {
     const kind = databaseKind(address);
     const sql =
       kind === 'sqlite'
         ? new SQL({ adapter: 'sqlite', filename: address.replace(/^sqlite:\/\//i, ''), create: true } as unknown as ConstructorParameters<typeof SQL>[0])
         : new SQL(address.replace(/^mariadb:/i, 'mysql:'));
     const store = new Store(sql, kind);
-    await store.prepare();
+    try {
+      await store.prepare(options);
+    } catch (error) {
+      await sql.close();
+      throw error;
+    }
     return store;
   }
 
-  private async prepare(): Promise<void> {
+  /** The schema version this database is at (ADR 0098 d5); one made before there were versions is at 1. */
+  async schemaVersion(): Promise<number> {
+    const found = Number(await this.getMeta(SCHEMA));
+    return Number.isInteger(found) && found >= 1 ? found : 1;
+  }
+
+  /** The program that last opened this database, as it said its version; empty before ADR 0098. */
+  async lastProgram(): Promise<string> {
+    const found = await this.getMeta(PROGRAM);
+    return typeof found === 'string' ? found : '';
+  }
+
+  /**
+   * Runs the steps from version `from` to this program's (ADR 0098 d5), each
+   * recorded once done, so a step cut short is the first to run next time.
+   */
+  async migrate(from: number, log: (line: string) => void = () => {}): Promise<number> {
+    let at = from;
+    for (const step of stepsFrom(from)) {
+      log(`Bringing the database to schema version ${step.to}: ${step.what}.`);
+      await step.up(this.database(), this);
+      await this.setMeta(SCHEMA, step.to);
+      at = step.to;
+    }
+    return at;
+  }
+
+  /** What was noted before the last change of the site's shape (ADR 0098 d6), or null. */
+  async updateNote(): Promise<UpdateNote | null> {
+    const note = await this.getMeta(UPDATE_NOTE);
+    if (!isObject(note) || typeof note.backup !== 'string' || !Number.isInteger(note.from)) return null;
+    return { from: Number(note.from), to: Number(note.to), program: String(note.program ?? ''), by: String(note.by ?? ''), backup: note.backup, at: String(note.at ?? '') };
+  }
+
+  async setUpdateNote(note: UpdateNote): Promise<void> {
+    await this.setMeta(UPDATE_NOTE, note);
+  }
+
+  /**
+   * Takes away every table of the site but `meta`, which keeps what belongs to
+   * this server (the backup settings, the static host), and says the database
+   * is at `schema`: an older program then makes the tables in its own shape
+   * and puts its backup back into them (ADR 0098 d7). Only `uhlaka rollback`
+   * does this, after a backup of everything.
+   */
+  async dropSiteTables(schema: number): Promise<void> {
+    const tables = [...this.dialect.schema, ...VISITOR_TABLES.map((t) => visitorTable(t) as string), ...SHOP_TABLES.map((t) => shopTable(t) as string)]
+      .map((statement) => /^CREATE TABLE IF NOT EXISTS (\w+)/.exec(statement)?.[1] ?? '')
+      .filter((table) => table && table !== 'meta');
+    for (const table of new Set(tables)) await this.sql.unsafe(`DROP TABLE IF EXISTS ${table}`);
+    await this.setMeta(SCHEMA, schema);
+  }
+
+  private async prepare(options: OpenOptions): Promise<void> {
     if (this.kind === 'sqlite') await this.sql.unsafe('PRAGMA journal_mode = WAL');
+    // Asked before the tables are made: a database without them is new, and takes the newest shape as it is.
+    const existed = await this.hasTable('meta');
+    const found = existed ? await this.schemaVersion() : SCHEMA_VERSION;
+    if (found > SCHEMA_VERSION) throw new NewerDatabase(found, SCHEMA_VERSION, await this.lastProgram());
     for (const statement of this.dialect.schema) await this.sql.unsafe(statement);
+    if (!existed) await this.setMeta(SCHEMA, SCHEMA_VERSION);
+    else if (found < SCHEMA_VERSION && !(await this.isEmpty())) await options.beforeMigrating?.(this, found, SCHEMA_VERSION);
+    if (found < SCHEMA_VERSION) await this.migrate(found, options.log);
     // A site made before there were content types kept its posts in a table of their own (ADR 0010). Only SQLite files are that old.
     if (this.kind === 'sqlite' && (await this.rows("SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = 'posts'")).length) {
       await this.sql.begin(async (tx) => {
@@ -565,6 +663,7 @@ export class Store {
     await this.moveCopies();
     await this.keepOldContactForm();
     await this.moveVisits();
+    if ((await this.lastProgram()) !== VERSION) await this.setMeta(PROGRAM, VERSION);
   }
 
   /**
@@ -1614,6 +1713,89 @@ export class Store {
     const kept = await this.rows<{ at: string }>('SELECT at FROM versions WHERE kind = ? AND slug = ? ORDER BY at DESC', [kind, slug]);
     const oldest = kept[VERSIONS_KEPT - 1];
     if (kept.length > VERSIONS_KEPT && oldest) await this.run('DELETE FROM versions WHERE kind = ? AND slug = ? AND at < ?', [kind, slug, oldest.at]);
+  }
+
+  /**
+   * The row a page, a section or an entry is kept in (ADR 0098 d1): a
+   * translation is kept in its page's or its entry's. `kind` is `page`,
+   * `_section` or a content type.
+   */
+  private where(kind: string): { table: 'pages' | 'sections' | 'entries'; key: string; params: (slug: string) => string[] } {
+    if (kind === 'page') return { table: 'pages', key: 'slug = ?', params: (slug) => [slug] };
+    if (kind === '_section') return { table: 'sections', key: 'slug = ?', params: (slug) => [slug] };
+    return { table: 'entries', key: 'type = ? AND slug = ?', params: (slug) => [kind, slug] };
+  }
+
+  /** When a page, a section or an entry was last saved: what an editor compares before saving over it (ADR 0098 d1). Null when it is not there. */
+  async revision(kind: string, slug: string): Promise<string | null> {
+    const { table, key, params } = this.where(kind);
+    const row = await this.row<{ updated_at: string }>(`SELECT updated_at FROM ${table} WHERE ${key}`, params(slug));
+    return row ? String(row.updated_at) : null;
+  }
+
+  /** Who saved it last, and when (ADR 0098 d1); null when nobody has since ADR 0098, or it was saved on one's own computer. */
+  async savedBy(kind: string, slug: string): Promise<{ userId: string; at: string } | null> {
+    const row = await this.row<{ user_id: string; at: string }>('SELECT user_id, at FROM saved_by WHERE kind = ? AND slug = ?', [kind, slug]);
+    return row ? { userId: String(row.user_id), at: String(row.at) } : null;
+  }
+
+  async setSavedBy(kind: string, slug: string, userId: string): Promise<void> {
+    await this.run(this.dialect.upsert('saved_by', ['kind', 'slug', 'user_id', 'at'], ['kind', 'slug'], ['user_id', 'at']), [kind, slug, userId, (await this.revision(kind, slug)) ?? new Date().toISOString()]);
+  }
+
+  /**
+   * Keeps a draft someone else saved among the versions before it is saved
+   * over (ADR 0098 d1): "Keep mine" throws nothing away. Kept at the time it
+   * was saved, beside the publications.
+   */
+  async keepDraft(kind: string, slug: string): Promise<void> {
+    const { table, key, params } = this.where(kind);
+    const row = await this.row<{ draft: string; updated_at: string }>(`SELECT draft, updated_at FROM ${table} WHERE ${key}`, params(slug));
+    if (row) await this.keepVersion(kind === '_section' ? 'section' : kind, slug, String(row.draft), String(row.updated_at));
+  }
+
+  /** Keeps a page, a section or an entry someone wrote and did not save among its versions (ADR 0098 d1): "Take theirs" throws nothing away either. */
+  async keepAside(kind: string, slug: string, doc: unknown, now = new Date()): Promise<void> {
+    await this.keepVersion(kind === '_section' ? 'section' : kind, slug, JSON.stringify(doc), now.toISOString());
+  }
+
+  /**
+   * Says that someone has a page, a section or an entry open (ADR 0098 d2),
+   * and gives the others who said so within `EDITING_SEEN` seconds. The
+   * editor says it every 20 seconds while it is open; nothing is pushed.
+   */
+  async seeEditing(kind: string, slug: string, userId: string, now = new Date()): Promise<string[]> {
+    const at = now.toISOString();
+    await this.run(this.dialect.upsert('editing', ['kind', 'slug', 'user_id', 'seen_at'], ['kind', 'slug', 'user_id'], ['seen_at']), [kind, slug, userId, at]);
+    // Rows nobody renewed for an hour are of editors long gone.
+    await this.run('DELETE FROM editing WHERE seen_at < ?', [new Date(now.getTime() - 3_600_000).toISOString()]);
+    const since = new Date(now.getTime() - EDITING_SEEN * 1000).toISOString();
+    const rows = await this.rows<{ user_id: string }>('SELECT user_id FROM editing WHERE kind = ? AND slug = ? AND seen_at >= ? AND user_id <> ? ORDER BY seen_at DESC', [kind, slug, since, userId]);
+    return rows.map((row) => String(row.user_id));
+  }
+
+  /** Someone closed it, or went to another page: the others stop seeing them at once. */
+  async leaveEditing(userId: string, kind?: string, slug?: string): Promise<void> {
+    if (kind === undefined || slug === undefined) await this.run('DELETE FROM editing WHERE user_id = ?', [userId]);
+    else await this.run('DELETE FROM editing WHERE kind = ? AND slug = ? AND user_id = ?', [kind, slug, userId]);
+  }
+
+  /** The key that signs links to preview a draft (ADR 0098 d3), made the first time one is asked for. */
+  async previewSecret(): Promise<string> {
+    return (await this.keptPreviewSecret()) ?? this.resetPreviewSecret();
+  }
+
+  /** The key, if one was ever made: a visitor's request never makes one. */
+  async keptPreviewSecret(): Promise<string | null> {
+    const kept = await this.getMeta(PREVIEW_SECRET);
+    return typeof kept === 'string' && kept.length >= 32 ? kept : null;
+  }
+
+  /** A new key: every preview link made before stops opening. */
+  async resetPreviewSecret(): Promise<string> {
+    const secret = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
+    await this.setMeta(PREVIEW_SECRET, secret);
+    return secret;
   }
 
   /** The kept publications of a page or an entry, newest first: when, and the title it had. */
@@ -2979,7 +3161,9 @@ export class Store {
    * their account is still there), the backup settings and Valkey's address.
    * A row of a table or a column this program does not know is refused.
    */
-  async restoreRows(rows: AsyncIterable<{ table: string; row: Row }>): Promise<number> {
+  async restoreRows(rows: AsyncIterable<{ table: string; row: Row }>, schema = SCHEMA_VERSION): Promise<number> {
+    // A backup made by a newer program may hold what this one cannot read (ADR 0098 d5).
+    if (schema > SCHEMA_VERSION) throw new NewerDatabase(schema, SCHEMA_VERSION, '');
     let count = 0;
     // The settings come first in a backup. A site whose visitor accounts were ever turned on has their
     // tables, made before the transaction: on MySQL, making a table ends one (ADR 0064 d6).
@@ -3027,6 +3211,9 @@ export class Store {
         if (optional.includes('visitor_levels')) await run('DELETE FROM visitor_levels WHERE visitor_id NOT IN (SELECT id FROM visitors)');
       }
     });
+    // Its rows are in the shape of the version it was made at: the same steps bring them forward.
+    await this.setMeta(SCHEMA, schema);
+    await this.migrate(schema);
     await this.touch();
     return count;
   }
@@ -3083,7 +3270,7 @@ const UPLOAD_SETTINGS = 'upload';
 const UPLOAD_SENT = 'upload:sent';
 const UPLOAD_HISTORY = 'upload:history';
 /** Meta that belongs to the server the site runs on, not to the site. */
-const NOT_BACKED_UP_META = [BACKUP_SETTINGS, BACKUP_LAST, 'valkey', UPLOAD_SETTINGS, UPLOAD_SENT, UPLOAD_HISTORY];
+const NOT_BACKED_UP_META = [BACKUP_SETTINGS, BACKUP_LAST, 'valkey', UPLOAD_SETTINGS, UPLOAD_SENT, UPLOAD_HISTORY, SCHEMA, PROGRAM, PREVIEW_SECRET, UPDATE_NOTE];
 /** The statistics extension (ADR 0062 d8), whose rows the totals kept before it are moved into. */
 export const STATS = 'stats';
 /** Every table a backup holds, in the order it is written and read back. Sessions and one-time links are not in it. */
