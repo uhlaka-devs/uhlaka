@@ -9,7 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createBlock } from '../src/core/index.ts';
 import { startClock } from '../src/site/clock.ts';
-import { FRESH_MS, startRuntime } from '../src/site/runtime.ts';
+import { startRuntime } from '../src/site/runtime.ts';
+import { BuiltStore } from '../src/site/built-store.ts';
 import { startEditor } from '../src/site/server.ts';
 import { ANSWER_MS, isValkeyAddress, localShared, openShared, RETRY_MS, shownAddress, switchable, testValkey, type ValkeyClient, valkeyShared } from '../src/site/shared.ts';
 import { Store } from '../src/site/store.ts';
@@ -198,7 +199,7 @@ describe('Valkey', () => {
 });
 
 describe('the site', () => {
-  test('a runtime serves a version another process built, without building it', async () => {
+  test('a runtime serves a version another process built, without building it (ADR 0099 d1)', async () => {
     const store = await Store.open(join(dir, 'site.db'));
     await store.setTheme(plain);
     await store.publishTheme();
@@ -210,14 +211,13 @@ describe('the site', () => {
     const second = startRuntime(store, { listen: false, log: () => {}, shared });
     try {
       expect((await first.fetch(new Request('http://site.local/'))).status).toBe(200);
-      const version = await store.siteVersion();
-      for (let i = 0; i < 50 && (await shared.get(`page:${version}:index.html`)) === null; i++) await Bun.sleep(10);
-      await shared.set(`page:${version}:index.html`, 'kept by another process', 60_000);
-      expect(await (await second.fetch(new Request('http://site.local/'))).text()).toBe('kept by another process');
-      // Once it has built its own, it serves that.
-      expect((await second.fetch(new Request('http://site.local/nowhere/'))).status).toBe(404);
-      await Bun.sleep(FRESH_MS / 100);
+      const built = new BuiltStore(store.database());
+      const live = await built.live();
+      expect(live.gen).toBe(1);
+      // The second reads the rows the first wrote: the same bytes, and no generation of its own.
       expect(await (await second.fetch(new Request('http://site.local/'))).text()).toContain('<title>Atelier</title>');
+      expect((await second.fetch(new Request('http://site.local/nowhere/'))).status).toBe(404);
+      expect((await built.live()).gen).toBe(1);
     } finally {
       first.stop();
       second.stop();

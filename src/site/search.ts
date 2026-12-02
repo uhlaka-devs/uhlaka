@@ -93,6 +93,12 @@ export function search(index: SearchDoc[], query: string, limit = SEARCH_RESULTS
     .map(({ doc }) => ({ path: doc.path, title: doc.title, snippet: snippet(doc.text, wanted) }));
 }
 
+/** Pages the site's index found (ADR 0099 d4), in its order, each with the words around its first match. */
+export function hitsOf(found: { path: string; title: string; text: string }[], query: string): SearchHit[] {
+  const wanted = words(query.slice(0, SEARCH_MAX_QUERY));
+  return found.map((doc) => ({ path: doc.path, title: doc.title, snippet: snippet(doc.text, wanted) }));
+}
+
 /** About thirty words around the first match, each match marked. */
 function snippet(text: string, wanted: string[]): string {
   const { text: plain, at } = folded(text);

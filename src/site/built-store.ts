@@ -1,5 +1,5 @@
 /**
- * Where the built site is kept (ADR 0098): in the site's own database, one
+ * Where the built site is kept (ADR 0099): in the site's own database, one
  * row for each file, so that no process holds the whole site in its memory
  * and every process serves the same files. Rows are written in generations:
  * a publication writes only the files that changed, as a new generation,
@@ -220,11 +220,20 @@ export class BuiltStore {
         [words.map((w) => `${w}:*`).join(' & '), language, words.map((w) => `${w}:*`).join(' & '), limit],
       );
     } else {
-      const against = words.map((w) => `+${w}*`).join(' ');
-      rows = await this.db.rows<Found>(
-        'SELECT path, language, title, body FROM search_docs WHERE MATCH(ftitle, fbody) AGAINST (? IN BOOLEAN MODE) AND language = ? ORDER BY (MATCH(ftitle) AGAINST (? IN BOOLEAN MODE)) * 10 + MATCH(ftitle, fbody) AGAINST (? IN BOOLEAN MODE) DESC, path LIMIT ?',
-        [against, language, against, against, limit],
-      );
+      // MySQL's index leaves out words shorter than three letters: those are looked for in what it finds, or, alone, word by word.
+      const long = words.filter((w) => w.length >= 3);
+      const short = words.filter((w) => w.length < 3);
+      const against = long.map((w) => `+${w}*`).join(' ');
+      const found = long.length
+        ? await this.db.rows<Found & { ftitle: string; fbody: string }>(
+            'SELECT path, language, title, body, ftitle, fbody FROM search_docs WHERE MATCH(ftitle, fbody) AGAINST (? IN BOOLEAN MODE) AND language = ? ORDER BY (MATCH(ftitle) AGAINST (? IN BOOLEAN MODE)) * 10 + MATCH(ftitle, fbody) AGAINST (? IN BOOLEAN MODE) DESC, path LIMIT ?',
+            [against, language, against, against, short.length ? limit * 10 : limit],
+          )
+        : await this.db.rows<Found & { ftitle: string; fbody: string }>(
+            `SELECT path, language, title, body, ftitle, fbody FROM search_docs WHERE language = ? AND ${short.map(() => "CONCAT(' ', ftitle, ' ', fbody) LIKE ?").join(' AND ')} ORDER BY path LIMIT ?`,
+            [language, ...short.map((w) => `% ${w}%`), limit],
+          );
+      rows = found.filter((r) => short.every((w) => ` ${r.ftitle} ${r.fbody}`.includes(` ${w}`))).slice(0, limit);
     }
     return rows.map((r) => ({ path: r.path, language: r.language, title: r.title, text: r.body }));
   }
@@ -232,7 +241,7 @@ export class BuiltStore {
 
 const hashOf = (bytes: Uint8Array): string => new Bun.CryptoHasher('sha1').update(bytes).digest('base64url');
 
-/** The built site's tables, as each database writes them. None is in a backup (ADR 0098 d1). */
+/** The built site's tables, as each database writes them. None is in a backup (ADR 0099 d1). */
 function schemaOf(kind: Database['kind']): string[] {
   if (kind === 'sqlite') {
     return [

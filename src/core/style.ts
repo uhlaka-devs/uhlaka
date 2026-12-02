@@ -261,7 +261,7 @@ export function charsOf(texts: Iterable<string>, chars = new Set<number>()): Set
   for (const text of texts) {
     for (let i = 0; i < text.length; i++) {
       const unit = text.charCodeAt(i);
-      // Most of a page is ASCII, and the first 128 are counted once (ADR 0098 d6).
+      // Most of a page is ASCII, and the first 128 are counted once (ADR 0099 d6).
       if (unit < 0x80) {
         if (!ascii[unit]) {
           ascii[unit] = 1;

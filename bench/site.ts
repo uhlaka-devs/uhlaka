@@ -1,5 +1,5 @@
 /**
- * A site of many entries, for the benchmarks (ADR 0098): written straight into
+ * A site of many entries, for the benchmarks (ADR 0099): written straight into
  * the database, as a site that grew over years would be. Each entry has two
  * paragraphs, a category, two tags and a date, as a news site's do.
  */

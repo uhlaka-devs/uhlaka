@@ -1,5 +1,5 @@
 /**
- * The published site as the server keeps it (ADR 0098): built into the
+ * The published site as the server keeps it (ADR 0099): built into the
  * database, a file at a time, and drawn again only where a publication
  * changed something. One process builds at a time, whichever it is; every
  * process serves the live generation from the database, so none holds the
@@ -16,7 +16,7 @@ import type { Store } from './store.ts';
 import type { EditTarget } from './admin-bar.ts';
 import { VERSION } from './version.ts';
 
-/** How long a request waits for a build under way before it is given the generation before (ADR 0098 d2). */
+/** How long a request waits for a build under way before it is given the generation before (ADR 0099 d2). */
 export const WAIT_MS = 1000;
 
 /** How long the right to build is taken for; a build renews it as it goes. */
@@ -34,7 +34,7 @@ const KEPT_BYTES = 32 * 1024 * 1024;
 /** One file of the live site. */
 export interface BuiltFile {
   body: Uint8Array;
-  /** The hash of its bytes: its ETag (ADR 0098 d5). */
+  /** The hash of its bytes: its ETag (ADR 0099 d5). */
   hash: string;
   /** What it is in the editor, for a page or an entry (ADR 0075). */
   target: EditTarget | null;
@@ -61,7 +61,7 @@ let stamp: Promise<string> | null = null;
 /**
  * What the program that draws the site is: its version and, run from its
  * sources, when each of them last changed. A program that draws differently
- * draws every file again (ADR 0098 d3).
+ * draws every file again (ADR 0099 d3).
  */
 export function programStamp(): Promise<string> {
   stamp ??= (async () => {
@@ -191,7 +191,7 @@ export class SiteBuilder {
     return found;
   }
 
-  /** The pages search finds, best first (ADR 0098 d4). */
+  /** The pages search finds, best first (ADR 0099 d4). */
   async search(query: string, language: string, limit: number): Promise<SearchRow[]> {
     const live = await this.ready();
     return live.gen === 0 ? [] : this.kept.search(query, language, limit);

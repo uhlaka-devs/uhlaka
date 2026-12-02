@@ -261,7 +261,7 @@ export function useSitePacks(packs: LanguagePack[]): void {
 
 export const wordsFor = (language: string): Words => WORDS.get(language) ?? WORDS.get(language.split('-')[0] ?? '') ?? en;
 
-/** Each language's way of writing a day: made once, since making one costs more than writing a thousand dates (ADR 0098 d6). */
+/** Each language's way of writing a day: made once, since making one costs more than writing a thousand dates (ADR 0099 d6). */
 const DATE_FORMATS = new Map<string, Intl.DateTimeFormat | null>();
 
 /** A post's day, written the way the site's language writes dates. */

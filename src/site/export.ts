@@ -157,7 +157,7 @@ export const lockOf = (html: string): string | null => {
 
 /**
  * Where a build puts what it draws, when it is kept rather than returned
- * (ADR 0098). Each file comes with what it was drawn from, as a hash: a file
+ * (ADR 0099). Each file comes with what it was drawn from, as a hash: a file
  * whose inputs are the same as last time is not drawn again.
  */
 export interface BuildOut {
@@ -187,7 +187,7 @@ const hashed = (...parts: unknown[]): string => Bun.hash(JSON.stringify(parts)).
 /** A short, stable stand-in for a list of hashes. */
 const joined = (keys: string[]): string => Bun.hash(keys.join(' ')).toString(36);
 
-/** The lists of entries a block, a type's page or a layout reads (ADR 0098 d3), and how much of each. */
+/** The lists of entries a block, a type's page or a layout reads (ADR 0099 d3), and how much of each. */
 function listReads(blocks: Block[], into: { top: Map<string, number>; whole: Set<string>; dates: Set<string> }): void {
   for (const block of blocks) {
     if (block.type === 'entries') {
@@ -204,7 +204,7 @@ function listReads(blocks: Block[], into: { top: Map<string, number>; whole: Set
  * stored images, only those something published shows are included.
  *
  * Given `out`, nothing is returned: each file goes there as it is drawn, and
- * a file drawn before from the same inputs is not drawn again (ADR 0098).
+ * a file drawn before from the same inputs is not drawn again (ADR 0099).
  */
 export async function buildSite(
   site: Site,
@@ -234,7 +234,7 @@ export async function buildSite(
   targets?: Map<string, EditTarget>,
   /** The bytes of a file of the site's own fonts (ADR 0085 d6). */
   fontFile: (name: string) => Promise<Uint8Array | null> = async () => null,
-  /** Where each file goes as it is drawn, when the site is kept rather than returned (ADR 0098). */
+  /** Where each file goes as it is drawn, when the site is kept rather than returned (ADR 0099). */
   out?: BuildOut,
   /** What else every file is drawn from: the program itself, for a build that is kept. */
   stamp = '',
@@ -310,7 +310,7 @@ export async function buildSite(
   /** What the sitemap says of an address besides where it is: when it last changed, and its pictures (ADR 0058 d3). */
   const about = new Map<string, { at?: string | undefined; images: string[] }>();
 
-  // What every file is drawn from (ADR 0098 d3): the program, the site's settings, theme, sections and menus.
+  // What every file is drawn from (ADR 0099 d3): the program, the site's settings, theme, sections and menus.
   // A picture's sizes are each page's own; only those the frame shows are here.
   const areas = new Map<string, Record<string, Block[]>>();
   /** What a layout shows around pages in a language (ADR 0035): its sections, filled. */
@@ -359,11 +359,16 @@ export async function buildSite(
     return found;
   };
   /** The types linked to or from a type, and itself when it links (ADR 0052): an entry shows what they hold. */
+  const linked = new Map<string, string[]>();
   const related = (type: ContentType): string[] => {
+    const known = linked.get(type.id);
+    if (known) return known;
     const all = contentTypes(site);
     const own = linkFields(type).map((field) => field.to ?? '');
     const inward = all.filter((other) => linkFields(other, type.id).length > 0).map((other) => other.id);
-    return [...new Set([...own, ...inward, ...(own.length ? [type.id] : [])])];
+    const found = [...new Set([...own, ...inward, ...(own.length ? [type.id] : [])])];
+    linked.set(type.id, found);
+    return found;
   };
   /** What a page reads of the lists of entries, as a key: a new post changes a page that lists the latest three, not one that lists none. */
   const readsOf = (language: string, blocks: Block[], entry?: { type: ContentType; post: Post }): unknown[] => {
@@ -473,6 +478,8 @@ export async function buildSite(
     const has = (id: string) => (other: string) => !!languages.find((l) => l.language === other)?.types.some((t) => t.type.id === id);
     for (const { type, main: original, posts: list } of types) {
       const template = templates[type.id] ? fillSections(templates[type.id] as Block[], sections, language) : null;
+      // The type and its page, once: every entry and list of it is drawn from them.
+      const kind = out ? hashed(type, template) : '';
       const byMain = new Map((published[type.id] ?? []).map((p) => [p.slug, p]));
       const stock = site.shop && original.sells ? site.shop.stock : null;
       for (const post of list) {
@@ -487,7 +494,7 @@ export async function buildSite(
         const pictures = [...(post.cover ? [post.cover.src] : []), ...imageSources(post.blocks)];
         await page(
           path,
-          () => hashed('entry', type, language, postKey(post), template, shown, sold, sizesOf(pictures), readsOf(language, [...post.blocks, ...(template ?? [])], { type: original, post })),
+          () => hashed('entry', kind, language, postKey(post), shown, sold, sizesOf(pictures), readsOf(language, [...post.blocks, ...(template ?? [])], { type: original, post })),
           () => renderPost(inFrame, theme, post, localMenu, type, listable, template, shown),
           {
             hidden: post.noindex,
@@ -508,7 +515,7 @@ export async function buildSite(
         listData.push({ type: type.id, name: type.name, path: at, language, data: `/${jsonOf(at)}` });
         await emit(
           jsonOf(at),
-          () => hashed('list-data', type, language, joined(open.map(postKey))),
+          () => hashed('list-data', kind, language, joined(open.map(postKey))),
           () => json({ format: DATA_FORMAT, kind: 'list', path: at, language, type: { id: type.id, name: type.name }, entries: open.map((post) => ({ ...entryData(post, type, entryPath(type, post.slug), language), data: `/${jsonOf(entryPath(type, post.slug))}` })) }),
         );
       }
@@ -537,7 +544,7 @@ export async function buildSite(
           const alternatesHere = i === 0 ? one.alternates : here;
           await page(
             path,
-            () => hashed('list', type, language, shown.heading, shown.newer, shown.older, cut.length, some.map(postKey), sizesOf(some.map((post) => post.cover?.src)), alternatesHere, one.person ?? null, one.noindex ?? false),
+            () => hashed('list', kind, language, shown.heading, shown.newer, shown.older, cut.length, some.map(postKey), sizesOf(some.map((post) => post.cover?.src)), alternatesHere, one.person ?? null, one.noindex ?? false),
             () => renderBlogList(inFrame, shown, localMenu, type, alternatesHere, { person: one.person ?? null, noindex: one.noindex }),
             // A whole type for members is so in each of its lists (ADR 0064 d4).
             { hidden: one.noindex, audience: whole },
@@ -547,7 +554,7 @@ export async function buildSite(
       // A feed names every entry by its full address, so it needs the site's own.
       if (site.url && type.feed && !whole) {
         const newest = open.slice(0, FEED_ENTRIES);
-        await emit(feedPath(type).slice(1), () => hashed('feed', local.url, local.name, local.language, type, newest.map(postKey)), () => feed(local, type, open));
+        await emit(feedPath(type).slice(1), () => hashed('feed', local.url, local.name, local.language, kind, newest.map(postKey)), () => feed(local, type, open));
       }
     }
     // Each person's page across every dated type of this language (ADR 0056 d3), newest first.
@@ -590,7 +597,7 @@ export async function buildSite(
   for (const [where, src] of shown) {
     const name = mediaNameOf(src);
     if (!name || all.has(src.slice(1))) continue;
-    // A site kept by its server reads its files from the library as they are asked for (ADR 0098 d4): only marked here.
+    // A site kept by its server reads its files from the library as they are asked for (ADR 0099 d4): only marked here.
     const bytes = out ? (out.media.has(name) ? new Uint8Array(0) : null) : await media(name);
     // A site that would show a broken picture, or link to a missing file, is not published quietly.
     if (!bytes) throw new Error(`${where} ${mediaKindOf(name) === 'image' ? 'shows an image' : 'links to a file'} this site does not have: ${src}`);

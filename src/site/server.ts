@@ -1619,7 +1619,7 @@ export async function startEditor(
   };
   const clock = startClock(store, { run: server !== null, jobs, claim: (key, ms) => shared.claim(key, ms) });
   // Search engines told of what is published, when the owner asks for it (ADR 0063 d2).
-  const told = indexNow(store, { files: () => publishedSite(store, true), claim: (key, ms) => shared.claim(key, ms), fetch: options.indexNowFetch, log: options.log });
+  const told = indexNow(store, { files: async () => new Map([['sitemap.xml', (await site.file('sitemap.xml')) ?? '']]), claim: (key, ms) => shared.claim(key, ms), fetch: options.indexNowFetch, log: options.log });
   const unlisten = extensions.listen();
   const unlistenUpload = uploaded.listen();
   return {
