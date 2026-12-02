@@ -182,8 +182,10 @@ export function s3Files(storage: StorageSettings): MediaFiles {
     where: `${storage.bucket}/${storage.prefix}`,
     read: async (name) => {
       if (!named(name)) return null;
+      // A file of a bucket knows its size only once asked (`stat`); cut to it, it is sent and read in parts like any other.
       const file = client.file(key(name), { type: typeOf(name) });
-      return (await file.exists()) ? file : null;
+      const found = await file.stat().catch(() => null);
+      return found ? file.slice(0, found.size, typeOf(name)) : null;
     },
     write: async (name, bytes) => {
       if (!named(name)) throw new Error(`not a name of the library: ${name}`);

@@ -13,6 +13,9 @@ function disposition(kind: 'inline' | 'attachment', label: string, name: string)
   return `${kind}; filename*=UTF-8''${encodeURIComponent(file)}`;
 }
 
+/** What a response is given: a file of the folder as it is (Bun sends it from the disk), a file of a bucket as a stream, which Bun's response takes only so. */
+const body = (blob: Blob): Blob | ReadableStream => ('presign' in blob ? blob.stream() : blob);
+
 export function mediaResponse(
   request: Request,
   name: string,
@@ -32,10 +35,10 @@ export function mediaResponse(
     const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
     if (start >= size || start > end) return new Response(null, { status: 416, headers: { ...all, 'content-range': `bytes */${size}` } });
     const part = file.blob.slice(start, end + 1);
-    return new Response(request.method === 'HEAD' ? null : part, {
+    return new Response(request.method === 'HEAD' ? null : body(part), {
       status: 206,
       headers: { ...all, 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': String(end + 1 - start) },
     });
   }
-  return new Response(request.method === 'HEAD' ? null : file.blob, { headers: { ...all, 'content-length': String(size) } });
+  return new Response(request.method === 'HEAD' ? null : body(file.blob), { headers: { ...all, 'content-length': String(size) } });
 }

@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { cleanFocus, pictureAttrs } from '../src/core/index.ts';
 import { ownerOnly } from '../src/site/accounts.ts';
 import { publishedSite, picturesFrom } from '../src/site/export.ts';
-import { diskFiles, type MediaFiles, mediaFolder, memoryFiles } from '../src/site/media-files.ts';
+import { diskFiles, type MediaFiles, mediaFolder, memoryFiles, s3Files } from '../src/site/media-files.ts';
 import { SCHEMA_VERSION } from '../src/site/migrations.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
@@ -268,6 +268,141 @@ describe('the point that stays in sight (d4)', () => {
       expect((await store.mediaSizes())[picture.name]).toBeUndefined();
     } finally {
       editor.stop();
+      await store.close();
+    }
+  });
+});
+
+/** An S3 storage on this computer, as Bun's client and the public address need it: keys under `/files/`, read at `/public/`. */
+function bucketServer() {
+  const objects = new Map<string, Uint8Array>();
+  const server = Bun.serve({
+    port: 0,
+    async fetch(request) {
+      const url = new URL(request.url);
+      if (url.pathname.startsWith('/public/')) {
+        const found = objects.get(decodeURIComponent(url.pathname.slice('/public/'.length)));
+        return found ? new Response(found as BodyInit) : new Response('Not found', { status: 404 });
+      }
+      if (!url.pathname.startsWith('/files')) return new Response('<Error><Code>NoSuchBucket</Code></Error>', { status: 404 });
+      const key = decodeURIComponent(url.pathname.replace(/^\/files\/?/, ''));
+      if (request.method === 'PUT') {
+        objects.set(key, new Uint8Array(await request.arrayBuffer()));
+        return new Response('', { headers: { etag: '"x"' } });
+      }
+      if (request.method === 'DELETE') {
+        objects.delete(key);
+        return new Response(null, { status: 204 });
+      }
+      if (request.method === 'GET' && !key) {
+        const prefix = url.searchParams.get('prefix') ?? '';
+        const items = [...objects.keys()].filter((k) => k.startsWith(prefix)).map((k) => `<Contents><Key>${k}</Key><Size>${objects.get(k)?.length}</Size></Contents>`);
+        return new Response(`<?xml version="1.0" encoding="UTF-8"?><ListBucketResult><Name>files</Name><Prefix>${prefix}</Prefix><KeyCount>${items.length}</KeyCount><MaxKeys>1000</MaxKeys><IsTruncated>false</IsTruncated>${items.join('')}</ListBucketResult>`, { headers: { 'content-type': 'application/xml' } });
+      }
+      const found = objects.get(key);
+      if (!found) return new Response('<Error><Code>NoSuchKey</Code></Error>', { status: 404 });
+      if (request.method === 'HEAD') return new Response(null, { headers: { 'content-length': String(found.length), etag: '"x"' } });
+      const range = /^bytes=(\d+)-(\d+)?$/.exec(request.headers.get('range') ?? '');
+      if (range) return new Response(found.slice(Number(range[1]), range[2] ? Number(range[2]) + 1 : found.length) as BodyInit, { status: 206, headers: { etag: '"x"' } });
+      return new Response(found as BodyInit, { headers: { etag: '"x"' } });
+    },
+  });
+  const settings = { ...STORAGE, endpoint: `http://127.0.0.1:${server.port}`, publicUrl: `http://127.0.0.1:${server.port}/public` };
+  return { server, objects, settings };
+}
+
+describe('an S3 storage reached over the network (d2)', () => {
+  test('the files are written at the folder of the bucket, listed, read and removed; other keys stay', async () => {
+    const s3 = bucketServer();
+    try {
+      const files = s3Files(s3.settings);
+      expect(files.kind).toBe('s3');
+      expect(files.where).toBe('files/media/');
+      const name = `${'a'.repeat(32)}.pdf`;
+      await files.write(name, PDF);
+      s3.objects.set('media/not-ours.txt', PDF);
+      expect([...s3.objects.keys()]).toContain(`media/${name}`);
+      expect([...(await files.names())]).toEqual([name]);
+      expect(new Uint8Array(await ((await files.read(name)) as Blob).arrayBuffer())).toEqual(PDF);
+      expect(await files.read(`${'b'.repeat(32)}.pdf`)).toBeNull();
+      expect(await files.read('../secret')).toBeNull();
+      await expect(files.write('../secret', PDF)).rejects.toThrow('not a name of the library');
+      await files.remove(name);
+      await files.remove('not-ours.txt');
+      expect(await files.names()).toEqual(new Set());
+      expect(s3.objects.has('media/not-ours.txt')).toBe(true);
+    } finally {
+      s3.server.stop(true);
+    }
+  });
+
+  test('the owner tests the storage, moves every file there in the background, and back', async () => {
+    const s3 = bucketServer();
+    const store = await Store.open(join(dir, 'network.db'));
+    const lines: string[] = [];
+    const editor = await startEditor(store, { listen: false, log: (line: string) => lines.push(line) });
+    const call = async (method: string, path: string, body?: unknown) => {
+      const response = await editor.fetch(
+        new Request(`http://127.0.0.1:4321${path}`, { method, headers: { host: '127.0.0.1:4321', 'x-uhlaka-token': editor.token, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }),
+      );
+      return { status: response.status, data: (await response.json()) as Record<string, any> };
+    };
+    const until = async (to: string) => {
+      for (let i = 0; i < 200; i++) {
+        const { data } = await call('GET', '/api/media/storage');
+        if (data.moving?.to === to && data.moving.ended) return data;
+        await Bun.sleep(10);
+      }
+      throw new Error('the move did not end');
+    };
+    try {
+      const picture = await store.addMedia(solidPng(600, 300, 7), 'wide.png');
+      expect((await call('POST', '/api/media/storage/test', {})).data.error).toBe('a storage needs at least its bucket');
+      expect((await call('PUT', '/api/media/storage', { storage: {} })).data.error).toBe('a storage needs at least its bucket');
+      expect((await call('POST', '/api/media/storage/move', { to: 's3' })).data.error).toContain('set the S3 storage');
+
+      const tested = await call('POST', '/api/media/storage/test', { storage: s3.settings });
+      expect(tested.data).toEqual({ ok: true, address: s3.settings.publicUrl });
+      const refused = await call('POST', '/api/media/storage/test', { storage: { ...s3.settings, bucket: 'other' } });
+      expect(refused.status).toBe(400);
+
+      await call('PUT', '/api/media/storage', { storage: s3.settings });
+      // Kept, then tested with the secret sent back as `***`.
+      expect((await call('POST', '/api/media/storage/test', {})).data.ok).toBe(true);
+      expect((await call('POST', '/api/media/storage/move', { to: 's3' })).status).toBe(200);
+      const there = await until('s3');
+      expect(there.moving).toMatchObject({ to: 's3', ended: 'ok', done: 2, of: 2 });
+      expect(there.place.kind).toBe('s3');
+      expect(s3.objects.has(`media/${picture.name}`)).toBe(true);
+      expect((await call('POST', '/api/media/storage/move', { to: 's3' })).data.error).toBe('the files are kept there already');
+      // A file is sent from the bucket, at the site's own address too.
+      expect((await store.mediaFile(picture.name))?.bytes.length).toBeGreaterThan(0);
+      const asked = (headers: Record<string, string> = {}) => editor.fetch(new Request(`http://127.0.0.1:4321/media/${picture.name}`, { headers: { host: '127.0.0.1:4321', ...headers } }));
+      const stored = new Uint8Array(s3.objects.get(`media/${picture.name}`) as Uint8Array);
+      const whole = await asked();
+      expect(whole.status).toBe(200);
+      expect(new Uint8Array(await whole.arrayBuffer())).toEqual(stored);
+      const part = await asked({ range: 'bytes=1-3' });
+      expect(part.status).toBe(206);
+      expect(new Uint8Array(await part.arrayBuffer())).toEqual((s3.objects.get(`media/${picture.name}`) as Uint8Array).slice(1, 4));
+
+      await call('POST', '/api/media/storage/move', { to: 'disk' });
+      const back = await until('disk');
+      expect(back.moving.ended).toBe('ok');
+      expect(back.place.kind).toBe(store.localFiles().kind);
+      expect([...s3.objects.keys()].filter((k) => k.startsWith('media/'))).toEqual([]);
+      expect(lines.some((line) => line.includes('files moved to'))).toBe(true);
+
+      // A bucket that stops answering ends the move with what went wrong, and the files stay where they were.
+      s3.server.stop(true);
+      await call('POST', '/api/media/storage/move', { to: 's3' });
+      const stopped = await until('s3');
+      expect(stopped.moving.ended).not.toBe('ok');
+      expect(stopped.place.kind).toBe(store.localFiles().kind);
+      expect(await store.hasMedia(picture.name)).toBe(true);
+    } finally {
+      editor.stop();
+      s3.server.stop(true);
       await store.close();
     }
   });
