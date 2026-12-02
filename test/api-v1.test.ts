@@ -271,6 +271,35 @@ describe('the public API, on a served site', () => {
     expect(await store.apiKeys()).toEqual([]);
   });
 
+  test('the admin\'s own page calls it with its session, as the person, with their role as the limit (ADR 0104 d1)', async () => {
+    const own = (who: string) => ({ headers: { 'x-uhlaka-request': '1', cookie: cookies[who] ?? '' }, origin: PUBLIC });
+    const me = await v1('GET', '/me', own('ana'));
+    expect(me.status).toBe(200);
+    expect(me.data).toMatchObject({ name: 'ana', role: 'editor', key: { id: 'session', scopes: ['read', 'write', 'publish', 'media'] } });
+    // A draft, its revision, a save and a publish: what the builder does.
+    const draft = await v1('GET', '/page?slug=draft-only&draft=1', own('ana'));
+    expect(draft.status).toBe(200);
+    expect(draft.data.page).toMatchObject({ title: 'Not yet' });
+    const saved = await v1('PUT', '/page', { ...own('ana'), body: { page: { ...(draft.data.page as object), title: 'Now' }, revision: draft.data.revision } });
+    expect(saved.status).toBe(200);
+    expect((await v1('POST', '/page/publish', { ...own('ana'), body: { slug: 'draft-only' } })).status).toBe(200);
+    expect((await v1('GET', '/page?slug=draft-only')).data.page).toMatchObject({ title: 'Now' });
+    // Their role is the limit: a contributor does not publish.
+    expect((await v1('POST', '/page/publish', { ...own('cat'), body: { slug: 'about' } })).status).toBe(403);
+    // Not signed in: told to sign in, as the admin's calls are.
+    const out = await v1('GET', '/page?slug=draft-only&draft=1', { headers: { 'x-uhlaka-request': '1' }, origin: PUBLIC });
+    expect(out.status).toBe(401);
+    expect(out.data.signIn).toBe(true);
+    // The cookie alone is not the admin: no header, no session (a link or a form of another site).
+    expect((await v1('GET', '/page?slug=draft-only&draft=1', { headers: { cookie: cookies.ana ?? '' } })).status).toBe(401);
+    // A page of another site, even one the owner lets in, never acts as someone signed in.
+    expect(await admin('olga', 'PUT', '/api/keys/origins', { origins: ['https://front.example.org'] })).toMatchObject({ status: 200 });
+    expect((await v1('GET', '/me', { headers: { 'x-uhlaka-request': '1', cookie: cookies.ana ?? '' }, origin: 'https://front.example.org' })).status).toBe(403);
+    // A key, when one is sent, is read instead of the session.
+    const key = await keyFor('dan', ['read']);
+    expect((await v1('GET', '/me', { key, ...own('ana') })).data).toMatchObject({ name: 'dan', role: 'author' });
+  });
+
   test('a call that is not one is told where the calls are', async () => {
     expect((await v1('GET', '/nothing')).status).toBe(404);
     expect((await v1('DELETE', '/page')).status).toBe(405);
@@ -292,6 +321,10 @@ describe('the public API, on someone\'s own computer', () => {
       expect((await (await call('/pages')).json()).pages.map((p: { slug: string }) => p.slug)).toEqual(['about']);
       expect((await call('/me', { authorization: 'Bearer uhk_x' })).status).toBe(404);
       expect((await call('/me')).status).toBe(401);
+      // The admin on this computer: the token from the address (ADR 0104 d1).
+      expect((await (await call('/me', { 'x-uhlaka-token': editor.token })).json()).role).toBe('owner');
+      expect((await call('/page?slug=about&draft=1', { 'x-uhlaka-token': editor.token })).status).toBe(200);
+      expect((await call('/me', { 'x-uhlaka-token': 'wrong' })).status).toBe(401);
     } finally {
       editor.stop();
       await store.close();

@@ -1,0 +1,58 @@
+# ADR 0104 — The admin on the public API, and drafts for an outside front end
+
+- **Status:** Proposed
+- **Date:** 2026-12-02
+- **Asked by:** Liviu, 2026-12-02 (point 2 of the recommendations in `uhlaka-private`, `decisions/architecture-recommendations-2026-12-02.md`, section "Headless, and Svelte": "pune. așa facem"). The fourth step of workstream D, after the public API (ADR 0101), webhooks (ADR 0102) and MCP (ADR 0103).
+- **Builds on:** ADR 0022 (the served admin and its sessions), ADR 0098 (the revision check and the preview link), ADR 0101 (the public API with keys)
+
+Uhlaka is hybrid, as WordPress and Craft are: it serves its own site and can
+feed another front end through `/api/v1/`. The lesson taken from Zveltio is
+that the engine must not depend on its own UI: what the admin does with a
+site's content, another front end (a phone app, another admin, an agent) must
+be able to do through the same calls. So the admin itself becomes a client of
+the public API for content, and whatever it needs there, v1 has to offer.
+And a site whose pages are drawn by another front end needs to show a draft
+there before it is published.
+
+## Decisions
+
+### d1. The admin's own page calls v1 with its session
+
+`/api/v1/` answers the admin's page without a key, as the person signed in:
+
+- on a served site, the session cookie together with `x-uhlaka-request: 1`,
+  the header the admin's own calls already send (ADR 0022), and only from the
+  site's own origin. A page of another site cannot send that header without
+  asking first, and v1 lets other origins send only `authorization`,
+  `content-type` and `if-none-match`; a page of another site that sends it
+  anyway is refused, even one the owner lets call the API;
+- on one's own computer, the token from the address (`x-uhlaka-token`), as
+  every call of the local admin.
+
+It acts with every scope (`read`, `write`, `publish`, `media`): the person's
+role, which the admin's calls check, is the limit, exactly as in the builder.
+`GET /me` shows it as the key `session`. A key, when one is sent, is read
+instead. The session cookie alone is never read: without the header, the call
+is a program's or another site's, and reads only what is published (ADR 0101
+d3 stands for them).
+
+### d2. The admin's content calls go through v1 (in steps)
+
+Opening, saving and publishing a page or an entry, and the media library, go
+through `/api/v1/`. Where the admin needs more than v1 offered (a
+translation, keeping someone else's draft among the versions), v1 grows the
+field, documented in its description, so any front end has it too. The
+admin's calls under `/api/` that are about the site's set-up (settings,
+theme, people, extensions, forms, the shop, backups) stay there for now: they
+are the owner's, and promise nothing.
+
+### d3. A draft shown on an outside front end
+
+To be decided and built in the next step of this workstream, and recorded
+here then.
+
+## What this does not change
+
+- The rules of ADR 0101 for keys and for other sites' pages.
+- `/api/` keeps answering every call the admin makes; only who calls what
+  changes.

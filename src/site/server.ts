@@ -41,7 +41,7 @@ import { PREVIEW_PATH, previewToken } from './preview.ts';
 import { languages, packFor } from './languages.ts';
 import { accounts, cleanPublicAddress, cookieOf, ownerOnly, shown } from './accounts.ts';
 import { API_V1, apiV1 } from './api-v1.ts';
-import type { ApiKey, Scope } from './api-keys.ts';
+import { type ApiKey, SCOPES, type Scope } from './api-keys.ts';
 import { apiRequest, MCP_PATH, mcpServer } from './mcp.ts';
 import { WEBHOOK_EVENTS, webhooks } from './webhooks.ts';
 import { VERSION } from './version.ts';
@@ -1702,6 +1702,28 @@ export async function startEditor(
       return api(request, url, me);
     },
   });
+  /**
+   * The admin's own page calling the public API (ADR 0104 d1): no key, but the
+   * session and the header only the admin's page sends, from the site's own
+   * origin; on one's own computer, the token from the address. It acts as the
+   * person, with every scope: their role, checked by the admin's calls, is
+   * the limit. A key, when one is sent, is read instead; anything else is a
+   * program or a page of another site, which only reads what is published.
+   */
+  async function adminSession(request: Request, origin: string | null, own: string): Promise<{ user: User; key: ApiKey } | Response | null> {
+    if (request.headers.get('authorization')) return null;
+    const asKey = (user: User): { user: User; key: ApiKey } => ({ user, key: { id: 'session', userId: user.id, name: 'the admin', scopes: [...SCOPES], review: false, createdAt: '', usedAt: '' } });
+    if (people) {
+      if (request.headers.get('x-uhlaka-request') !== '1') return null;
+      if (origin && origin !== own) return json({ error: 'wrong origin' }, 403);
+      const user = await people.user(request);
+      return user ? asKey(user) : json({ error: 'sign in first', signIn: true }, 401);
+    }
+    const given = request.headers.get('x-uhlaka-token');
+    if (given === null) return null;
+    return sameToken(given, token) ? asKey(LOCAL_OWNER) : json({ error: 'no token' }, 401);
+  }
+
   async function publicApi(request: Request, url: URL): Promise<Response> {
     const origin = request.headers.get('origin');
     const own = people ? publicAddress : `http://${request.headers.get('host') ?? url.host}`;
@@ -1715,7 +1737,9 @@ export async function startEditor(
     if (!allowed) return json({ error: 'this site\'s owner has not let pages of that site call its API' }, 403);
     let response: Response;
     try {
-      response = await v1.handle(request, url);
+      const session = await adminSession(request, origin, own);
+      if (session instanceof Response) return session;
+      response = await v1.handle(request, url, session ?? undefined);
     } catch (error) {
       response = json({ error: error instanceof Error ? error.message : String(error) }, 400);
     }
