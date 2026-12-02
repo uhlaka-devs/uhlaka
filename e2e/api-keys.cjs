@@ -101,6 +101,19 @@ const PASSWORD = 'a long enough password';
     const preflight = await fetch(`${PUBLIC}/api/v1/pages`, { method: 'OPTIONS', headers: { origin: 'https://front.example', 'access-control-request-method': 'GET' } });
     assert(preflight.status === 204 && preflight.headers.get('access-control-allow-origin') === 'https://front.example', 'its pages may call the API');
 
+    // Its preview address (ADR 0104 d3): the admin's preview link opens a draft there, and the front end reads it with the token.
+    await page.locator('[data-api-preview]').fill('https://front.example/preview');
+    await page.locator('[data-api-origins] button[type="submit"]').click();
+    await page.locator('[data-api-origins] + [role="alert"], section [role="alert"]').first().waitFor();
+    await page.locator('[data-api-preview]').fill('https://front.example/preview?slug={slug}&token={token}');
+    await page.locator('[data-api-origins] button[type="submit"]').click();
+    await page.locator('[data-api-origins] [role="status"]').waitFor();
+    const previewMade = await page.evaluate(async () => (await fetch('/api/preview', { method: 'POST', headers: { 'x-uhlaka-request': '1', 'content-type': 'application/json' }, body: JSON.stringify({ slug: 'from-api', kind: 'page' }) })).json());
+    const outside = new URL(previewMade.outside);
+    assert(outside.origin === 'https://front.example' && outside.searchParams.get('slug') === 'from-api', `the preview link names the front end (${previewMade.outside})`);
+    const previewed = await (await fetch(`${PUBLIC}/api/v1/page?slug=from-api&preview=${encodeURIComponent(outside.searchParams.get('token'))}`)).json();
+    assert(previewed.preview === true && previewed.page.title === 'Written by a program', 'the front end reads the draft with its token, without a key');
+
     // Removed, the program is shut out.
     await page.reload();
     await page.locator('[data-nav="me"]').click();
