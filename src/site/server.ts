@@ -37,11 +37,11 @@ import { contentFileName, contentParts, exportContent } from './transfer.ts';
 import { zipFiles } from './zip.ts';
 import { type MenuItem, menuOf, pageSetting, renderParts, renderPostParts } from './document.ts';
 import { ownExample, sitePageTitle } from './site-pages.ts';
-import { PREVIEW_PATH, previewToken } from './preview.ts';
+import { PREVIEW_PATH, previewToken, readPreviewToken } from './preview.ts';
 import { languages, packFor } from './languages.ts';
 import { accounts, cleanPublicAddress, cookieOf, ownerOnly, shown } from './accounts.ts';
 import { API_V1, apiV1 } from './api-v1.ts';
-import { type ApiKey, SCOPES, type Scope } from './api-keys.ts';
+import { type ApiKey, fillPreviewUrl, SCOPES, type Scope } from './api-keys.ts';
 import { apiRequest, MCP_PATH, mcpServer } from './mcp.ts';
 import { WEBHOOK_EVENTS, webhooks } from './webhooks.ts';
 import { VERSION } from './version.ts';
@@ -1093,7 +1093,9 @@ export async function startEditor(
     const at = asked === SECTION_KIND ? null : await rowOf(asked, slug);
     if (!at || (await store.revision(at.kind, at.slug)) === null) return json({ error: 'only a page or an entry that is saved can be previewed' }, 404);
     const { token, until } = previewToken(await store.previewSecret(), at.kind, slug);
-    return json({ path: `${PREVIEW_PATH}${token}`, until: until.toISOString() });
+    // The same draft on a front end of the site's own, when the owner named one (ADR 0104 d3).
+    const outside = await store.apiPreviewUrl();
+    return json({ path: `${PREVIEW_PATH}${token}`, until: until.toISOString(), ...(outside ? { outside: fillPreviewUrl(outside, at.kind, slug, token) } : {}) });
   }
 
   /**
@@ -1636,10 +1638,12 @@ export async function startEditor(
     if (!people) return json({ error: 'keys are for a served admin, with accounts' }, 404);
     const owner = me.role === 'owner';
     if (url.pathname === '/api/keys/origins') {
-      if (request.method === 'GET') return json({ origins: await store.apiOrigins() });
+      if (request.method === 'GET') return json({ origins: await store.apiOrigins(), preview: await store.apiPreviewUrl() });
       if (request.method !== 'PUT') return json({ error: 'not found' }, 404);
       const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
-      return json({ origins: await store.setApiOrigins(body.origins) });
+      // The front end's preview address (ADR 0104 d3), checked first: a wrong one changes nothing.
+      const preview = 'preview' in body ? await store.setApiPreviewUrl(body.preview) : await store.apiPreviewUrl();
+      return json({ origins: await store.setApiOrigins(body.origins), preview });
     }
     const listed = async () => {
       const keys = await store.apiKeys(owner ? undefined : me.id);
@@ -1700,6 +1704,9 @@ export async function startEditor(
     store,
     version: VERSION,
     accounts: people !== null,
+    // A preview token (ADR 0098 d3) opens that one draft through the API too, for a front end of the site's own (ADR 0104 d3).
+    previewed: async (token) => readPreviewToken(await store.previewSecret(), token),
+    draft: (request, url) => api(request, url, LOCAL_OWNER),
     admin: async (request, url, me) => {
       if (ownerOnly(request.method, url.pathname) && me.role !== 'owner') return json({ error: 'only the owner may do this' }, 403);
       return api(request, url, me);

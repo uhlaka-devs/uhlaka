@@ -10,6 +10,8 @@ import { say, t } from './messages.ts';
 let { slug, kind, stopper }: { slug: string; kind: Kind; stopper: boolean } = $props();
 
 let link = $state('');
+/** The same draft on the site's own front end (ADR 0104 d3); '' when the owner named none. */
+let outside = $state('');
 let until = $state('');
 let copied = $state(false);
 let stopped = $state(false);
@@ -29,17 +31,19 @@ const make = () =>
   attempt(async () => {
     const made = await api.previewLink(slug, kind);
     link = `${location.origin}${made.path}`;
+    outside = made.outside ?? '';
     until = new Date(made.until).toLocaleDateString(undefined, { dateStyle: 'medium' });
   });
 const copy = () =>
   attempt(async () => {
-    await navigator.clipboard.writeText(link);
+    await navigator.clipboard.writeText(outside || link);
     copied = true;
   });
 const stop = () =>
   attempt(async () => {
     await api.stopPreviews();
     link = '';
+    outside = '';
     stopped = true;
   });
 </script>
@@ -48,8 +52,9 @@ const stop = () =>
   <h3>{t.together.preview}</h3>
   <p class="hint">{t.together.previewHint}</p>
   {#if link}
+    {#if outside}<p class="hint" data-preview-outside>{t.together.previewOutside}</p>{/if}
     <div class="row">
-      <input type="text" readonly value={link} aria-label={t.together.preview} onfocus={(e) => e.currentTarget.select()} data-preview-url />
+      <input type="text" readonly value={outside || link} aria-label={t.together.preview} onfocus={(e) => e.currentTarget.select()} data-preview-url />
       <button type="button" onclick={copy} data-preview-copy>{copied ? t.together.copied : t.together.copy}</button>
     </div>
     <p class="hint">{say(t.together.previewMade, { date: until })}</p>

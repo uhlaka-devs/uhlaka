@@ -214,6 +214,15 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "preview",
+            "in": "query",
+            "required": false,
+            "description": "A preview token, as the admin's preview link carries it (`{token}` in the front end's preview address): the draft of that one page or entry, without a key, for 7 days.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -514,6 +523,15 @@
             "description": "The draft, as it is being written, with its `revision`: needs a key that may `read`.",
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "name": "preview",
+            "in": "query",
+            "required": false,
+            "description": "A preview token, as the admin's preview link carries it (`{token}` in the front end's preview address): the draft of that one page or entry, without a key, for 7 days.",
+            "schema": {
+              "type": "string"
             }
           }
         ],

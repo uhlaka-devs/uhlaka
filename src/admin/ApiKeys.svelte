@@ -20,6 +20,7 @@ let review = $state(false);
 let secret = $state('');
 let copied = $state(false);
 let origins = $state('');
+let preview = $state('');
 let originsSaved = $state(false);
 let problem = $state('');
 
@@ -37,7 +38,11 @@ async function attempt(work: () => Promise<void>): Promise<void> {
 onMount(() =>
   attempt(async () => {
     keys = (await api.apiKeys()).keys;
-    if (owner) origins = (await api.apiOrigins()).origins.join('\n');
+    if (owner) {
+      const shown = await api.apiOrigins();
+      origins = shown.origins.join('\n');
+      preview = shown.preview;
+    }
   }),
 );
 
@@ -65,7 +70,9 @@ const remove = (key: ApiKeyInfo) => {
 const saveOrigins = (event: SubmitEvent) => {
   event.preventDefault();
   return attempt(async () => {
-    origins = (await api.setApiOrigins(origins)).origins.join('\n');
+    const saved = await api.setApiOrigins(origins, preview);
+    origins = saved.origins.join('\n');
+    preview = saved.preview;
     originsSaved = true;
   });
 };
@@ -134,6 +141,11 @@ const saveOrigins = (event: SubmitEvent) => {
         <span>{t.keys.originsHeading}</span>
         <textarea rows="3" bind:value={origins} oninput={() => (originsSaved = false)}></textarea>
         <small>{t.keys.originsHint}</small>
+      </label>
+      <label class="field">
+        <span>{t.keys.previewHeading}</span>
+        <input type="url" bind:value={preview} oninput={() => (originsSaved = false)} placeholder="https://www.example.com/api/preview?slug=&#123;slug&#125;&amp;token=&#123;token&#125;" data-api-preview />
+        <small>{t.keys.previewHint}</small>
       </label>
       <button type="submit">{t.keys.originsSave}</button>
       {#if originsSaved}<span role="status">{t.keys.originsSaved}</span>{/if}

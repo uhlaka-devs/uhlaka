@@ -558,7 +558,8 @@ export const api = {
   editing: (slug: string, kind: Kind) => call<{ editors: { name: string }[]; revision: string | null }>('POST', '/api/editing', { slug, kind }),
   leaveEditing: () => call<{ ok: boolean }>('DELETE', '/api/editing'),
   /** A link to the draft for someone without an account, for 7 days (ADR 0098 d3); and every such link stopped. */
-  previewLink: (slug: string, kind: Kind) => call<{ path: string; until: string }>('POST', '/api/preview', { slug, kind }),
+  /** `outside`: the same draft on the site's own front end, when the owner named its preview address (ADR 0104 d3). */
+  previewLink: (slug: string, kind: Kind) => call<{ path: string; until: string; outside?: string }>('POST', '/api/preview', { slug, kind }),
   stopPreviews: () => call<{ ok: boolean }>('DELETE', '/api/preview'),
   /** What was written here, kept among the versions before theirs is taken (ADR 0098 d1); a translation's is not. */
   setAside: (page: Doc, kind: Kind, translation: TranslationInfo | null) => call<{ setAside: boolean }>('PUT', '/api/page', { page, kind, setAside: true, ...(translation ? { translation } : {}) }),
@@ -740,8 +741,9 @@ export const api = {
   removeWebhook: (id: string) => call<Webhooks>('DELETE', `/api/webhooks?id=${encodeURIComponent(id)}`),
   testWebhook: (id: string) => call<Webhooks>('POST', '/api/webhooks/test', { id }),
   webhookAgain: (id: string) => call<Webhooks>('POST', '/api/webhooks/again', { id }),
-  apiOrigins: () => call<{ origins: string[] }>('GET', '/api/keys/origins'),
-  setApiOrigins: (origins: string) => call<{ origins: string[] }>('PUT', '/api/keys/origins', { origins }),
+  apiOrigins: () => call<{ origins: string[]; preview: string }>('GET', '/api/keys/origins'),
+  /** The sites let in, and the front end's preview address (ADR 0104 d3): a wrong address is refused, and nothing is saved. */
+  setApiOrigins: (origins: string, preview: string) => call<{ origins: string[]; preview: string }>('PUT', '/api/keys/origins', { origins, preview }),
   askReview: (slug: string, kind: Kind) => call<Lists>('POST', '/api/review', { slug, kind }),
   returnReview: (slug: string, kind: Kind, note: string) => call<Lists>('POST', '/api/review/return', { slug, kind, note }),
   setAuthor: (slug: string, kind: Kind, id: string) => call<Lists>('PUT', '/api/author', { slug, kind, id }),

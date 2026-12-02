@@ -68,8 +68,27 @@ are the owner's, and promise nothing.
 
 ### d3. A draft shown on an outside front end
 
-To be decided and built in the next step of this workstream, and recorded
-here then.
+A site whose pages another front end draws needs to show a draft there
+before it is published. The preview link of ADR 0098 d3 already carries a
+signed token naming one page or entry, for 7 days, which "Stop every preview
+link" closes; it is reused rather than a new kind of secret:
+
+- The owner names the front end's **preview address** under Me → API keys,
+  beside the sites let in: `https://` (or `http://` on one's own computer),
+  with `{token}` where the token goes and, if it wants them, `{slug}` and
+  `{type}` (`page`, or a content type's id). A wrong address is refused with
+  why, and nothing is saved.
+- With one named, the builder's preview link gives that address, filled, and
+  the site's own link stays in the answer (`path`).
+- `GET /api/v1/page` and `GET /api/v1/types/{type}/entry` take
+  `?preview=<token>`: without a key, the draft of that one page or entry, as
+  the builder has it, with `preview: true`, never cached and never indexed.
+  A token for another address or type, a token that ran out, or any token
+  once every link is stopped, is told 404.
+
+The front end calls this from its server, or from the visitor's browser when
+its site is among those let in (ADR 0101 d4). Nothing else of the draft is
+opened: lists still show what is published.
 
 ## What this does not change
 

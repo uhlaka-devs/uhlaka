@@ -9,7 +9,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { postsType } from '../src/core/index.ts';
-import { cleanOrigins, cleanScopes } from '../src/site/api-keys.ts';
+import { cleanOrigins, cleanPreviewUrl, cleanScopes, fillPreviewUrl } from '../src/site/api-keys.ts';
 import { openApi, openApiText, ROUTES } from '../src/site/api-v1.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
@@ -362,6 +362,48 @@ describe('the public API, on a served site', () => {
     expect(((await v1('GET', '/media', own('dan'))).data.media as { label: string }[]).map((m) => m.label)).toContain('Dot');
   });
 
+  test('a draft shown on the site\'s own front end, with the preview link\'s token and no key (ADR 0104 d3)', async () => {
+    // The owner names the front end's preview address; a wrong one is refused and changes nothing.
+    expect((await admin('olga', 'PUT', '/api/keys/origins', { origins: [], preview: 'https://front.example.org/preview' })).status).toBe(400);
+    expect((await admin('olga', 'PUT', '/api/keys/origins', { origins: [], preview: 'ftp://front.example.org/{token}' })).status).toBe(400);
+    expect((await admin('olga', 'GET', '/api/keys/origins')).data.preview).toBe('');
+    expect((await admin('ana', 'PUT', '/api/keys/origins', { origins: [], preview: 'https://front.example.org/p?t={token}' })).status).toBe(403);
+    const set = await admin('olga', 'PUT', '/api/keys/origins', { origins: ['https://front.example.org'], preview: 'https://front.example.org/api/preview?type={type}&slug={slug}&token={token}' });
+    expect(set.data).toMatchObject({ origins: ['https://front.example.org'], preview: 'https://front.example.org/api/preview?type={type}&slug={slug}&token={token}' });
+    // The preview link now says where the front end shows it.
+    await store.savePage({ slug: 'about', title: 'About, changed', blocks: [] });
+    const made = await admin('ana', 'POST', '/api/preview', { slug: 'about', kind: 'page' });
+    const outside = new URL(String(made.data.outside));
+    expect(outside.origin + outside.pathname).toBe('https://front.example.org/api/preview');
+    expect(outside.searchParams.get('type')).toBe('page');
+    expect(outside.searchParams.get('slug')).toBe('about');
+    const token = outside.searchParams.get('token') ?? '';
+    expect(String(made.data.path)).toEndWith(token);
+    // The front end reads that draft with the token, from its server or from the visitor's browser.
+    const read = await v1('GET', `/page?slug=about&preview=${encodeURIComponent(token)}`, { origin: 'https://front.example.org' });
+    expect(read.status).toBe(200);
+    expect(read.data).toMatchObject({ page: { title: 'About, changed' }, preview: true });
+    expect(read.headers.get('x-robots-tag')).toContain('noindex');
+    expect(read.headers.get('cache-control')).toBe('no-store');
+    expect(read.headers.get('access-control-allow-origin')).toBe('https://front.example.org');
+    expect((await v1('GET', '/page?slug=about')).data.page).toMatchObject({ title: 'About' });
+    // Only the one draft it was made for, and not once every link is stopped.
+    expect((await v1('GET', `/page?slug=draft-only&preview=${encodeURIComponent(token)}`)).status).toBe(404);
+    expect((await v1('GET', `/types/posts/entry?slug=about&preview=${encodeURIComponent(token)}`)).status).toBe(404);
+    expect((await v1('GET', '/page?slug=about&preview=nonsense')).status).toBe(404);
+    // An entry, the same way.
+    await store.saveEntry('posts', { slug: 'hello', title: 'Hello, changed', date: '2026-12-01', blocks: [] });
+    const entry = await admin('ana', 'POST', '/api/preview', { slug: 'hello', kind: 'posts' });
+    const entryToken = new URL(String(entry.data.outside)).searchParams.get('token') ?? '';
+    expect(new URL(String(entry.data.outside)).searchParams.get('type')).toBe('posts');
+    expect((await v1('GET', `/types/posts/entry?slug=hello&preview=${encodeURIComponent(entryToken)}`)).data.entry).toMatchObject({ title: 'Hello, changed' });
+    expect((await admin('ana', 'DELETE', '/api/preview')).status).toBe(200);
+    expect((await v1('GET', `/page?slug=about&preview=${encodeURIComponent(token)}`)).status).toBe(404);
+    // Cleared, the link is the site's own again.
+    await admin('olga', 'PUT', '/api/keys/origins', { origins: [], preview: '' });
+    expect((await admin('ana', 'POST', '/api/preview', { slug: 'about', kind: 'page' })).data.outside).toBeUndefined();
+  });
+
   test('a call that is not one is told where the calls are', async () => {
     expect((await v1('GET', '/nothing')).status).toBe(404);
     expect((await v1('DELETE', '/page')).status).toBe(405);
@@ -402,6 +444,16 @@ describe('the description of the API', () => {
     const ids = Object.values(described.paths).flatMap((p) => Object.values(p).map((o) => (o as { operationId: string }).operationId));
     expect(new Set(ids).size).toBe(ids.length);
     expect(await Bun.file(new URL('../docs/openapi.json', import.meta.url)).text()).toBe(openApiText());
+  });
+
+  test('a front end\'s preview address is checked, and filled with what it opens', () => {
+    expect(cleanPreviewUrl('')).toBe('');
+    expect(cleanPreviewUrl(' https://f.example/p/{slug}?t={token} ')).toBe('https://f.example/p/{slug}?t={token}');
+    expect(cleanPreviewUrl('http://localhost:3000/api/draft?token={token}')).toBe('http://localhost:3000/api/draft?token={token}');
+    expect(() => cleanPreviewUrl('https://f.example/p')).toThrow('{token}');
+    expect(() => cleanPreviewUrl('http://f.example/p?t={token}')).toThrow('https://');
+    expect(() => cleanPreviewUrl('https://me:pw@f.example/?t={token}')).toThrow('no name or password');
+    expect(fillPreviewUrl('https://f.example/{type}/{slug}?t={token}', 'page', 'ro/despre', 'a.b')).toBe('https://f.example/page/ro%2Fdespre?t=a.b');
   });
 
   test('scopes and origins are cleaned', () => {

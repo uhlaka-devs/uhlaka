@@ -49,6 +49,7 @@ interface Route {
   answer: { description: string; example: unknown };
 }
 
+const PREVIEW: Param = { name: 'preview', in: 'query', description: 'A preview token, as the admin\'s preview link carries it (`{token}` in the front end\'s preview address): the draft of that one page or entry, without a key, for 7 days.' };
 const DRAFT: Param = { name: 'draft', in: 'query', type: 'boolean', description: 'The draft, as it is being written, with its `revision`: needs a key that may `read`.' };
 const TYPE: Param = { name: 'type', in: 'path', required: true, description: 'The content type\'s id, as `GET /types` lists it.' };
 const SLUG = (what: string): Param => ({ name: 'slug', in: 'query', required: true, description: `The ${what}'s address without its slashes: \`about\`, \`ro/despre\`; the home page is the empty one.` });
@@ -61,7 +62,7 @@ export const ROUTES: readonly Route[] = [
   { method: 'GET', path: '/site', tag: 'Site', needs: 'open', summary: 'The site: its name, address, languages and content types', answer: { description: 'The site.', example: { name: 'Example', url: 'https://example.com', language: 'en', languages: [], types: [{ id: 'posts', name: 'Posts', singular: 'Post', path: 'blog' }], version: '0.1.0' } } },
   { method: 'GET', path: '/me', tag: 'Keys', needs: 'key', summary: 'Who the key acts as, and what it may do', answer: { description: 'The key and its person.', example: { name: 'Ana', role: 'editor', key: { id: 'k3Yq…', name: 'My front end', scopes: ['read'], review: false } } } },
   { method: 'GET', path: '/pages', tag: 'Pages', needs: 'open', summary: 'Every published page, in menu order', params: [DRAFT], answer: { description: 'The pages, without their blocks.', example: { pages: [{ slug: 'about', title: 'About us', description: 'Who we are.', language: 'en', of: 'about', inMenu: true }] } } },
-  { method: 'GET', path: '/page', tag: 'Pages', needs: 'open', summary: 'One page, as published', params: [SLUG('page'), DRAFT], answer: { description: 'The page, with its blocks (`docs/content-schema.json`, `$defs/page`).', example: { page: PAGE_EXAMPLE } } },
+  { method: 'GET', path: '/page', tag: 'Pages', needs: 'open', summary: 'One page, as published', params: [SLUG('page'), DRAFT, PREVIEW], answer: { description: 'The page, with its blocks (`docs/content-schema.json`, `$defs/page`).', example: { page: PAGE_EXAMPLE } } },
   {
     method: 'PUT',
     path: '/page',
@@ -75,7 +76,7 @@ export const ROUTES: readonly Route[] = [
   },
   { method: 'POST', path: '/page/publish', tag: 'Pages', needs: 'publish', summary: 'Publish a page\'s draft', body: { description: 'The page\'s address.', example: { slug: 'about' } }, answer: { description: 'Done.', example: { published: true } } },
   { method: 'GET', path: '/types/{type}/entries', tag: 'Entries', needs: 'open', summary: 'A type\'s published entries, in the order its list shows them', params: [TYPE, { name: 'limit', in: 'query', type: 'integer', description: `How many, at most ${LIST_MAX}; ${LIST_DEFAULT} unless said.` }, { name: 'offset', in: 'query', type: 'integer', description: 'How many to skip.' }, DRAFT], answer: { description: 'The entries, with how many there are in all.', example: { entries: [ENTRY_EXAMPLE], total: 1 } } },
-  { method: 'GET', path: '/types/{type}/entry', tag: 'Entries', needs: 'open', summary: 'One entry, as published', params: [TYPE, SLUG('entry'), DRAFT], answer: { description: 'The entry.', example: { entry: ENTRY_EXAMPLE } } },
+  { method: 'GET', path: '/types/{type}/entry', tag: 'Entries', needs: 'open', summary: 'One entry, as published', params: [TYPE, SLUG('entry'), DRAFT, PREVIEW], answer: { description: 'The entry.', example: { entry: ENTRY_EXAMPLE } } },
   {
     method: 'PUT',
     path: '/types/{type}/entry',
@@ -111,6 +112,10 @@ export interface V1Options {
   admin: (request: Request, url: URL, me: User) => Promise<Response>;
   /** Whether people have accounts here, and so keys: only on a served admin (ADR 0022). */
   accounts: boolean;
+  /** What a preview token opens (ADR 0098 d3), or null when it is not one or ran out. */
+  previewed?: (token: string) => Promise<{ kind: string; slug: string } | null>;
+  /** The admin's read of a draft, for a preview token: no person, only the one draft the token names. */
+  draft?: (request: Request, url: URL) => Promise<Response>;
 }
 
 const HEADERS = { 'content-type': 'application/json; charset=utf-8', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
@@ -197,6 +202,20 @@ export function apiV1(options: V1Options) {
     const type = typed ? await typeOf(typeId) : null;
     if (typed && !type) return refused(`no content type "${typeId}"`, 404);
     const slug = (url.searchParams.get('slug') ?? '').replace(/^\/+|\/+$/g, '');
+
+    // A draft shown on a front end of the site's own (ADR 0104 d3): the token names the one page or entry it opens.
+    const token = url.searchParams.get('preview');
+    if (token !== null && method === 'GET' && (shape === '/page' || shape === '/types/{type}/entry')) {
+      const kind = shape === '/page' ? 'page' : (type as ContentType).id;
+      const opened = options.previewed ? await options.previewed(token) : null;
+      if (!opened || !options.draft || opened.kind !== kind || opened.slug !== slug) return refused('this preview token is not one for that address, or it ran out', 404);
+      const asked = new URL(`http://api.local/api/page?kind=${encodeURIComponent(kind)}&slug=${encodeURIComponent(slug)}`);
+      const read = await options.draft(new Request(asked), asked);
+      const data = (await read.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!read.ok) return answer(data, read.status);
+      const doc = kind === 'page' ? data.page : entryOut(data.page as Post);
+      return answer({ [kind === 'page' ? 'page' : 'entry']: doc, ...(data.translation ? { translation: data.translation } : {}), preview: true });
+    }
 
     switch (`${method} ${shape}`) {
       case 'GET /site': {
