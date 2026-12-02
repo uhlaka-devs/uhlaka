@@ -37,6 +37,7 @@ import { contentFileName, contentParts, exportContent } from './transfer.ts';
 import { zipFiles } from './zip.ts';
 import { type MenuItem, menuOf, pageSetting, renderParts, renderPostParts } from './document.ts';
 import { ownExample, sitePageTitle } from './site-pages.ts';
+import { PREVIEW_PATH, previewToken } from './preview.ts';
 import { languages, packFor } from './languages.ts';
 import { accounts, cleanPublicAddress, cookieOf, ownerOnly, shown } from './accounts.ts';
 import { backTo, barHtml, barLinks, barWords, SIGN_OUT_PATH, withBar } from './admin-bar.ts';
@@ -828,6 +829,9 @@ export async function startEditor(
     if (path === '/api/media') return method === 'DELETE' ? no('only the owner and the editors delete from the library') : method === 'PUT' ? no('only the owner and the editors rename files and describe pictures') : null;
     if (path.startsWith('/api/extensions')) return path.split('/')[4] === 'each' ? no() : null;
     if (path === '/api/locks') return reading ? null : no();
+    // Saying who has a page open is everyone's (ADR 0098 d2); a preview link is for what they may change (d3), and only those who write everything stop them all.
+    if (path === '/api/editing') return null;
+    if (path === '/api/preview' && method === 'DELETE') return no('only the owner and the editors stop the preview links');
     const body = reading || method === 'DELETE' ? {} : ((await request.clone().json().catch(() => ({}))) as Record<string, unknown>);
     const kind = String(url.searchParams.get('kind') ?? body.kind ?? 'page');
     if (path === '/api/schedule') {
@@ -836,6 +840,7 @@ export async function startEditor(
       return method === 'POST' ? mine(kind, String(body.slug ?? '')) : mine(url.searchParams.get('kind') ?? '', url.searchParams.get('slug') ?? '');
     }
     if (path === '/api/review') return method === 'POST' ? mine(kind, String(body.slug ?? '')) : no();
+    if (path === '/api/preview') return mine(kind, String(body.slug ?? ''));
     if (!['/api/page', '/api/publish', '/api/translate', '/api/split'].includes(path)) return no();
     if (reading) return null;
     if (path === '/api/publish' && me.role === 'contributor') return no('a contributor sends an entry for review; an editor publishes it');
@@ -1028,7 +1033,98 @@ export async function startEditor(
     return people.afterImport(secret, from);
   }
 
+  /**
+   * The row a page, a section or an entry the builder names is kept in
+   * (ADR 0098 d1): its kind (`page`, `_section` or a type) and the address
+   * of what it is a translation of. Null for what is not kept that way: a
+   * type's page, a page of the site.
+   */
+  async function rowOf(asked: string, slug: string): Promise<{ kind: string; slug: string } | null> {
+    if (asked === 'page') return { kind: 'page', slug: (await store.locate(slug))?.of ?? slug };
+    if (asked === SECTION_KIND) return { kind: SECTION_KIND, slug: (await store.locateSection(slug))?.of ?? slug };
+    if (asked.startsWith('template:') || asked.startsWith(SITE_PAGE_KIND)) return null;
+    const type = await store.type(asked === 'post' ? POSTS_TYPE : asked);
+    return { kind: type.id, slug: (await store.locateEntry(type.id, slug))?.of ?? slug };
+  }
+
+  /** What the builder is told of someone: their name, or their address when they gave none. */
+  const nameOf = async (id: string): Promise<string> => {
+    const user = await store.user(id);
+    return user ? user.name || user.email : '';
+  };
+
+  /**
+   * Two people on one page (ADR 0098): `POST /api/editing` says the builder
+   * has it open and gives who else has, and when it was last saved; `DELETE`
+   * says it was closed. `POST /api/preview` makes a link to its draft for
+   * someone without an account; `DELETE` stops every link made so far.
+   */
+  async function together(request: Request, url: URL, me: User): Promise<Response> {
+    const body = request.method === 'POST' ? ((await request.json().catch(() => ({}))) as Record<string, unknown>) : {};
+    if (url.pathname === '/api/editing') {
+      if (request.method === 'DELETE') {
+        await store.leaveEditing(me.id);
+        return json({ ok: true });
+      }
+      const at = await rowOf(String(body.kind ?? 'page'), String(body.slug ?? ''));
+      if (!at) return json({ editors: [], revision: null });
+      const others = await store.seeEditing(at.kind, at.slug, me.id);
+      return json({ editors: (await Promise.all(others.map(nameOf))).filter(Boolean).map((name) => ({ name })), revision: await store.revision(at.kind, at.slug) });
+    }
+    if (request.method === 'DELETE') {
+      await store.resetPreviewSecret();
+      return json({ ok: true });
+    }
+    const asked = String(body.kind ?? 'page');
+    const slug = String(body.slug ?? '');
+    const at = asked === SECTION_KIND ? null : await rowOf(asked, slug);
+    if (!at || (await store.revision(at.kind, at.slug)) === null) return json({ error: 'only a page or an entry that is saved can be previewed' }, 404);
+    const { token, until } = previewToken(await store.previewSecret(), at.kind, slug);
+    return json({ path: `${PREVIEW_PATH}${token}`, until: until.toISOString() });
+  }
+
+  /**
+   * The builder's calls, with a save checked against the one it opened
+   * (ADR 0098 d1): saved by someone else since, it is refused with who and
+   * when, and the builder offers to take theirs or keep its own. Keeping its
+   * own sends `keepTheirs`, and their draft is kept among the versions first.
+   */
   async function api(request: Request, url: URL, me: User): Promise<Response> {
+    const route = `${request.method} ${url.pathname}`;
+    if (url.pathname !== '/api/editing' && url.pathname !== '/api/preview' && route !== 'PUT /api/page' && route !== 'GET /api/page') return apiCalls(request, url, me);
+    const refused = await refusedTo(request, url, me);
+    if (refused) return refused;
+    if (url.pathname === '/api/editing' || url.pathname === '/api/preview') return together(request, url, me);
+    const body = route === 'PUT /api/page' ? ((await request.clone().json().catch(() => ({}))) as Record<string, unknown>) : {};
+    const asked = String(url.searchParams.get('kind') ?? body.kind ?? 'page');
+    const page = isObject(body.page) ? body.page : {};
+    const translation = isObject(body.translation) ? body.translation : null;
+    const slug = route === 'GET /api/page' ? (url.searchParams.get('slug') ?? '') : String(translation?.of ?? page.slug ?? '');
+    const at = await rowOf(asked, slug).catch(() => null);
+    if (at && route === 'PUT /api/page' && body.create !== true && typeof body.revision === 'string') {
+      const now = await store.revision(at.kind, at.slug);
+      if (now !== null && now !== body.revision) {
+        const by = await store.savedBy(at.kind, at.slug);
+        const saved = by && by.at === now ? by : null;
+        return json({ error: 'someone saved this after you opened it', conflict: { at: now, revision: now, name: saved ? await nameOf(saved.userId) : '', you: saved?.userId === me.id } }, 409);
+      }
+      if (body.keepTheirs === true) await store.keepDraft(at.kind, at.slug);
+    }
+    // "Take theirs": what was written here is kept among the versions, and nothing is saved over theirs. A translation's words are not a page of their own.
+    if (at && route === 'PUT /api/page' && body.setAside === true) {
+      if (translation) return json({ setAside: false });
+      const doc = at.kind === 'page' || at.kind === SECTION_KIND ? normalizePage(body.page).page : normalizePost(body.page, undefined, await store.type(at.kind)).post;
+      await store.keepAside(at.kind, at.slug, doc);
+      return json({ setAside: true, revision: await store.revision(at.kind, at.slug) });
+    }
+    const answered = await apiCalls(request, url, me);
+    if (!at || !answered.ok) return answered;
+    if (route === 'PUT /api/page') await store.setSavedBy(at.kind, at.slug, me.id);
+    const data = (await answered.json()) as Record<string, unknown>;
+    return json({ ...data, revision: await store.revision(at.kind, at.slug) }, answered.status);
+  }
+
+  async function apiCalls(request: Request, url: URL, me: User): Promise<Response> {
     const refused = await refusedTo(request, url, me);
     if (refused) return refused;
     if (url.pathname === '/api/extensions' || url.pathname.startsWith('/api/extensions/')) return extensionsApi(request, url, me);

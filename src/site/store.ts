@@ -140,8 +140,9 @@ import { VERSION } from './version.ts';
 import { NewerDatabase, SCHEMA_VERSION, stepsFrom } from './migrations.ts';
 import { diskFiles, type MediaFiles, makeSizes, mediaFolder, memoryFiles, normalizeStorage, pictureSize, s3Files, type StorageSettings } from './media-files.ts';
 import type { SearchConsoleSettings } from './search-console.ts';
-import { BACKED_UP_VISITOR_TABLES, visitorSchema, visitorTable } from '../parts/visitors/schema.ts';
-import { BACKED_UP_SHOP_TABLES, shopSchema, shopTable } from '../parts/shop/schema.ts';
+import { BACKED_UP_VISITOR_TABLES, VISITOR_TABLES, visitorSchema, visitorTable } from '../parts/visitors/schema.ts';
+import { BACKED_UP_SHOP_TABLES, SHOP_TABLES, shopSchema, shopTable } from '../parts/shop/schema.ts';
+import type { UpdateNote } from './rollback.ts';
 import './languages.ts';
 
 /** What is kept with translations: a page, or a section (ADR 0033). */
@@ -487,6 +488,8 @@ export type LinkKind = 'setup' | 'invite' | 'reset';
 
 /** How many publications of one page or entry are kept, to bring back. */
 export const VERSIONS_KEPT = 20;
+/** For how many seconds someone who said they have a page open is still shown as editing it (ADR 0098 d2). */
+export const EDITING_SEEN = 45;
 
 export const PASSWORD_MIN = 10;
 const PASSWORD_MAX = 200;
@@ -538,6 +541,8 @@ const SCHEMA = 'schema';
 const PROGRAM = 'program';
 /** The key that signs links to preview a draft (ADR 0098 d3): this server's, so a site put back elsewhere does not open its links. */
 const PREVIEW_SECRET = 'preview:secret';
+/** What the program noted before it changed the site's shape (ADR 0098 d6), for `uhlaka rollback`. */
+const UPDATE_NOTE = 'update:note';
 
 export class Store {
   readonly kind: DatabaseKind;
@@ -637,6 +642,32 @@ export class Store {
       at = step.to;
     }
     return at;
+  }
+
+  /** What was noted before the last change of the site's shape (ADR 0098 d6), or null. */
+  async updateNote(): Promise<UpdateNote | null> {
+    const note = await this.getMeta(UPDATE_NOTE);
+    if (!isObject(note) || typeof note.backup !== 'string' || !Number.isInteger(note.from)) return null;
+    return { from: Number(note.from), to: Number(note.to), program: String(note.program ?? ''), by: String(note.by ?? ''), backup: note.backup, at: String(note.at ?? '') };
+  }
+
+  async setUpdateNote(note: UpdateNote): Promise<void> {
+    await this.setMeta(UPDATE_NOTE, note);
+  }
+
+  /**
+   * Takes away every table of the site but `meta`, which keeps what belongs to
+   * this server (the backup settings, the static host), and says the database
+   * is at `schema`: an older program then makes the tables in its own shape
+   * and puts its backup back into them (ADR 0098 d7). Only `uhlaka rollback`
+   * does this, after a backup of everything.
+   */
+  async dropSiteTables(schema: number): Promise<void> {
+    const tables = [...this.dialect.schema, ...VISITOR_TABLES.map((t) => visitorTable(t) as string), ...SHOP_TABLES.map((t) => shopTable(t) as string)]
+      .map((statement) => /^CREATE TABLE IF NOT EXISTS (\w+)/.exec(statement)?.[1] ?? '')
+      .filter((table) => table && table !== 'meta');
+    for (const table of new Set(tables)) await this.sql.unsafe(`DROP TABLE IF EXISTS ${table}`);
+    await this.setMeta(SCHEMA, schema);
   }
 
   private async prepare(options: OpenOptions): Promise<void> {
@@ -1711,6 +1742,89 @@ export class Store {
     const kept = await this.rows<{ at: string }>('SELECT at FROM versions WHERE kind = ? AND slug = ? ORDER BY at DESC', [kind, slug]);
     const oldest = kept[VERSIONS_KEPT - 1];
     if (kept.length > VERSIONS_KEPT && oldest) await this.run('DELETE FROM versions WHERE kind = ? AND slug = ? AND at < ?', [kind, slug, oldest.at]);
+  }
+
+  /**
+   * The row a page, a section or an entry is kept in (ADR 0098 d1): a
+   * translation is kept in its page's or its entry's. `kind` is `page`,
+   * `_section` or a content type.
+   */
+  private where(kind: string): { table: 'pages' | 'sections' | 'entries'; key: string; params: (slug: string) => string[] } {
+    if (kind === 'page') return { table: 'pages', key: 'slug = ?', params: (slug) => [slug] };
+    if (kind === '_section') return { table: 'sections', key: 'slug = ?', params: (slug) => [slug] };
+    return { table: 'entries', key: 'type = ? AND slug = ?', params: (slug) => [kind, slug] };
+  }
+
+  /** When a page, a section or an entry was last saved: what an editor compares before saving over it (ADR 0098 d1). Null when it is not there. */
+  async revision(kind: string, slug: string): Promise<string | null> {
+    const { table, key, params } = this.where(kind);
+    const row = await this.row<{ updated_at: string }>(`SELECT updated_at FROM ${table} WHERE ${key}`, params(slug));
+    return row ? String(row.updated_at) : null;
+  }
+
+  /** Who saved it last, and when (ADR 0098 d1); null when nobody has since ADR 0098, or it was saved on one's own computer. */
+  async savedBy(kind: string, slug: string): Promise<{ userId: string; at: string } | null> {
+    const row = await this.row<{ user_id: string; at: string }>('SELECT user_id, at FROM saved_by WHERE kind = ? AND slug = ?', [kind, slug]);
+    return row ? { userId: String(row.user_id), at: String(row.at) } : null;
+  }
+
+  async setSavedBy(kind: string, slug: string, userId: string): Promise<void> {
+    await this.run(this.dialect.upsert('saved_by', ['kind', 'slug', 'user_id', 'at'], ['kind', 'slug'], ['user_id', 'at']), [kind, slug, userId, (await this.revision(kind, slug)) ?? new Date().toISOString()]);
+  }
+
+  /**
+   * Keeps a draft someone else saved among the versions before it is saved
+   * over (ADR 0098 d1): "Keep mine" throws nothing away. Kept at the time it
+   * was saved, beside the publications.
+   */
+  async keepDraft(kind: string, slug: string): Promise<void> {
+    const { table, key, params } = this.where(kind);
+    const row = await this.row<{ draft: string; updated_at: string }>(`SELECT draft, updated_at FROM ${table} WHERE ${key}`, params(slug));
+    if (row) await this.keepVersion(kind === '_section' ? 'section' : kind, slug, String(row.draft), String(row.updated_at));
+  }
+
+  /** Keeps a page, a section or an entry someone wrote and did not save among its versions (ADR 0098 d1): "Take theirs" throws nothing away either. */
+  async keepAside(kind: string, slug: string, doc: unknown, now = new Date()): Promise<void> {
+    await this.keepVersion(kind === '_section' ? 'section' : kind, slug, JSON.stringify(doc), now.toISOString());
+  }
+
+  /**
+   * Says that someone has a page, a section or an entry open (ADR 0098 d2),
+   * and gives the others who said so within `EDITING_SEEN` seconds. The
+   * editor says it every 20 seconds while it is open; nothing is pushed.
+   */
+  async seeEditing(kind: string, slug: string, userId: string, now = new Date()): Promise<string[]> {
+    const at = now.toISOString();
+    await this.run(this.dialect.upsert('editing', ['kind', 'slug', 'user_id', 'seen_at'], ['kind', 'slug', 'user_id'], ['seen_at']), [kind, slug, userId, at]);
+    // Rows nobody renewed for an hour are of editors long gone.
+    await this.run('DELETE FROM editing WHERE seen_at < ?', [new Date(now.getTime() - 3_600_000).toISOString()]);
+    const since = new Date(now.getTime() - EDITING_SEEN * 1000).toISOString();
+    const rows = await this.rows<{ user_id: string }>('SELECT user_id FROM editing WHERE kind = ? AND slug = ? AND seen_at >= ? AND user_id <> ? ORDER BY seen_at DESC', [kind, slug, since, userId]);
+    return rows.map((row) => String(row.user_id));
+  }
+
+  /** Someone closed it, or went to another page: the others stop seeing them at once. */
+  async leaveEditing(userId: string, kind?: string, slug?: string): Promise<void> {
+    if (kind === undefined || slug === undefined) await this.run('DELETE FROM editing WHERE user_id = ?', [userId]);
+    else await this.run('DELETE FROM editing WHERE kind = ? AND slug = ? AND user_id = ?', [kind, slug, userId]);
+  }
+
+  /** The key that signs links to preview a draft (ADR 0098 d3), made the first time one is asked for. */
+  async previewSecret(): Promise<string> {
+    return (await this.keptPreviewSecret()) ?? this.resetPreviewSecret();
+  }
+
+  /** The key, if one was ever made: a visitor's request never makes one. */
+  async keptPreviewSecret(): Promise<string | null> {
+    const kept = await this.getMeta(PREVIEW_SECRET);
+    return typeof kept === 'string' && kept.length >= 32 ? kept : null;
+  }
+
+  /** A new key: every preview link made before stops opening. */
+  async resetPreviewSecret(): Promise<string> {
+    const secret = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
+    await this.setMeta(PREVIEW_SECRET, secret);
+    return secret;
   }
 
   /** The kept publications of a page or an entry, newest first: when, and the title it had. */
@@ -3386,7 +3500,7 @@ const UPLOAD_SETTINGS = 'upload';
 const UPLOAD_SENT = 'upload:sent';
 const UPLOAD_HISTORY = 'upload:history';
 /** Meta that belongs to the server the site runs on, not to the site. */
-const NOT_BACKED_UP_META = [BACKUP_SETTINGS, BACKUP_LAST, 'valkey', UPLOAD_SETTINGS, UPLOAD_SENT, UPLOAD_HISTORY, SCHEMA, PROGRAM, PREVIEW_SECRET, MEDIA_STORAGE];
+const NOT_BACKED_UP_META = [BACKUP_SETTINGS, BACKUP_LAST, 'valkey', UPLOAD_SETTINGS, UPLOAD_SENT, UPLOAD_HISTORY, SCHEMA, PROGRAM, PREVIEW_SECRET, UPDATE_NOTE, MEDIA_STORAGE];
 /** The statistics extension (ADR 0062 d8), whose rows the totals kept before it are moved into. */
 export const STATS = 'stats';
 /** Every table a backup holds, in the order it is written and read back. Sessions and one-time links are not in it. */

@@ -9,7 +9,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NAME, REPOSITORY } from '../src/core/index.ts';
 import { SHIPPED_LANGUAGES, SHIPPED_THEMES } from '../src/site/shipped.ts';
-import { isCompiled, newer, newestTag, platformName, releaseFile, update } from '../src/site/update.ts';
+import { makeKey } from '../src/site/signature.ts';
+import { isCompiled, newer, newestTag, platformName, RELEASE_KEYS, releaseFile, releaseLine, releaseProblem, SIGNATURE_FILE, signRelease, update } from '../src/site/update.ts';
+import { signCommand } from '../tools/sign-release.ts';
 import { VERSION } from '../src/site/version.ts';
 import { build, PLATFORMS } from '../tools/build.ts';
 
@@ -18,11 +20,19 @@ const dir = await mkdtemp(join(tmpdir(), 'uhlaka-install-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
 
 const sha256 = (bytes: Uint8Array | string): string => new Bun.CryptoHasher('sha256').update(bytes).digest('hex');
+// The releases these tests make are signed with a key of their own (ADR 0098 d4), which install.sh is given as RELEASE_KEY.
+const testKey = makeKey('test-release');
+const testKeys = { [testKey.key]: testKey.jwk.x };
+/** Writes a release's checksums, signed as the release workflow signs them. */
+const listed = async (folder: string, sums: string, key = testKey): Promise<void> => {
+  await writeFile(join(folder, 'checksums.sha256'), sums);
+  await writeFile(join(folder, SIGNATURE_FILE), signRelease(sums, key));
+};
 // Nothing is asked unless a test gives the answers (INSTALL_TTY): run from a terminal, the script would wait for one.
 const sh = (args: string[], env: Record<string, string> = {}, cwd = root) => {
   const run = Bun.spawnSync(['sh', ...args.map((a) => (a === 'install.sh' ? join(root, a) : a))], {
     cwd,
-    env: { PATH: process.env.PATH ?? '', HOME: dir, INSTALL_TTY: '/dev/null', ...env },
+    env: { PATH: process.env.PATH ?? '', HOME: dir, INSTALL_TTY: '/dev/null', RELEASE_KEY: `${testKey.key} ${testKey.jwk.x}`, ...env },
   });
   return { code: run.exitCode, out: run.stdout.toString(), err: run.stderr.toString() };
 };
@@ -66,7 +76,7 @@ describe('the install script', () => {
     const file = releaseFile(platformName());
     const program = `#!/bin/sh\necho "${NAME} 9.9.9"\n`;
     await writeFile(join(release, file), program);
-    await writeFile(join(release, 'checksums.sha256'), `${sha256(program)}  ${file}\n`);
+    await listed(release, `${sha256(program)}  ${file}\n`);
     const answers = join(dir, 'answers');
     // cPanel, then a number that is not offered, then this computer.
     await writeFile(answers, '6\n9\n1\n');
@@ -84,7 +94,7 @@ describe('the install script', () => {
     const files = ['compose.yaml', 'Dockerfile', 'install.sh'];
     for (const name of files) await writeFile(join(release, name), await readFile(join(root, name === 'install.sh' ? name : `docker/${name}`)));
     const sums = await Promise.all(files.map(async (name) => `${sha256(await readFile(join(release, name)))}  ${name}`));
-    await writeFile(join(release, 'checksums.sha256'), `${sums.join('\n')}\n`);
+    await listed(release, `${sums.join('\n')}\n`);
     const env = { RELEASE_URL: `file://${release}` };
     const settings = async (folder: string) => Object.fromEntries((await readFile(join(folder, 'uhlaka', '.env'), 'utf8')).split('\n').filter((l) => /^[A-Z]/.test(l)).map((l) => l.split(/=(.*)/s).slice(0, 2)));
 
@@ -143,7 +153,7 @@ describe('the install script', () => {
     const file = releaseFile(platformName());
     const program = `#!/bin/sh\necho "${NAME} 9.9.9"\n`;
     await writeFile(join(release, file), program);
-    await writeFile(join(release, 'checksums.sha256'), `${sha256(program)}  ${file}\n`);
+    await listed(release, `${sha256(program)}  ${file}\n`);
     const bin = join(dir, 'bin');
     const good = sh(['install.sh'], { RELEASE_URL: `file://${release}`, INSTALL_DIR: bin });
     expect(good.err).toBe('');
@@ -157,7 +167,14 @@ describe('the install script', () => {
     expect(bad.err).toContain('does not match its checksum; nothing was installed');
     expect(await Bun.file(join(bin, NAME)).exists()).toBe(false);
 
-    await writeFile(join(release, 'checksums.sha256'), `${sha256('x')}  another-file\n`);
+    // Signed with another key, or changed after it was signed: nothing is installed.
+    await listed(release, `${sha256(program)}  ${file}\n`, makeKey('test-release'));
+    expect(sh(['install.sh'], { RELEASE_URL: `file://${release}`, INSTALL_DIR: bin }).err).toContain('does not hold');
+    await listed(release, `${sha256(program)}  ${file}\n`, makeKey('a-stranger'));
+    expect(sh(['install.sh'], { RELEASE_URL: `file://${release}`, INSTALL_DIR: bin }).err).toContain('a key this script does not know (a-stranger)');
+    await rm(join(release, SIGNATURE_FILE));
+    expect(sh(['install.sh'], { RELEASE_URL: `file://${release}`, INSTALL_DIR: bin }).err).toContain('the release is not signed');
+    await listed(release, `${sha256('x')}  another-file\n`);
     expect(sh(['install.sh'], { RELEASE_URL: `file://${release}`, INSTALL_DIR: bin }).err).toContain('lists no checksum');
     expect(sh(['install.sh'], { RELEASE_URL: `file://${join(dir, 'nowhere')}`, INSTALL_DIR: bin }).err).toContain('could not download');
   });
@@ -167,10 +184,12 @@ describe('update', () => {
   const file = releaseFile('linux-x64');
   const program = new TextEncoder().encode('the new program');
   /** A release on GitHub, as fetch sees it. */
-  const releases = (tag: string, sums = `${sha256(program)}  ${file}\n`) => async (url: string): Promise<Response> => {
+  const releases = (tag: string, listedSums = `${sha256(program)}  ${file}\n`, signature?: string) => async (url: string): Promise<Response> => {
+    const sums = `${releaseLine(tag)}\n${listedSums}`;
     // As GitHub lists them: not newest first, with an extension's release among them.
     if (url.endsWith('/releases?per_page=100')) return Response.json(tag ? [{ tag_name: 'v0.0.1' }, { tag_name: tag }, { tag_name: 'ai-v9.0.0' }, { tag_name: 'v99.0.0', draft: true }] : []);
     if (url.endsWith(`/${tag}/checksums.sha256`)) return new Response(sums);
+    if (url.endsWith(`/${tag}/${SIGNATURE_FILE}`)) return signature === '' ? new Response('not found', { status: 404 }) : new Response(signature ?? signRelease(sums, testKey));
     if (url.endsWith(`/${tag}/${file}`)) return new Response(program);
     return new Response('not found', { status: 404 });
   };
@@ -181,7 +200,7 @@ describe('update', () => {
     const executable = join(dir, 'program');
     await writeFile(executable, 'the old program');
     await chmod(executable, 0o755);
-    expect(await update({ fetch: releases('v1.0.0'), current: '0.9.0', compiled: true, executable, platform: 'linux-x64', say })).toBe('updated');
+    expect(await update({ fetch: releases('v1.0.0'), current: '0.9.0', compiled: true, executable, platform: 'linux-x64', say, keys: testKeys })).toBe('updated');
     expect(await Bun.file(executable).text()).toBe('the new program');
     expect(said.at(-2)).toContain('is now 1.0.0 (it was 0.9.0)');
     // The program it replaced is kept, to go back to.
@@ -193,7 +212,7 @@ describe('update', () => {
   test('changes nothing when the download does not match, or there is nothing newer', async () => {
     const executable = join(dir, 'kept');
     await writeFile(executable, 'the old program');
-    const options = { current: '0.9.0', compiled: true, executable, platform: 'linux-x64', say };
+    const options = { current: '0.9.0', compiled: true, executable, platform: 'linux-x64', say, keys: testKeys };
     await expect(update({ ...options, fetch: releases('v1.0.0', `${sha256('something else')}  ${file}\n`) })).rejects.toThrow('does not match its checksum');
     await expect(update({ ...options, fetch: releases('v1.0.0', 'abc  other-file\n') })).rejects.toThrow('has nothing for');
     await expect(update({ ...options, fetch: releases('') })).rejects.toThrow('has no version');
@@ -203,6 +222,49 @@ describe('update', () => {
     expect(said.at(-1)).toContain('1.0.0 is out; this is 0.9.0');
     await expect(update({ ...options, fetch: releases('v1.0.0'), compiled: false })).rejects.toThrow('runs from the sources');
     expect(await Bun.file(executable).text()).toBe('the old program');
+  });
+
+  test('refuses a release that is not signed by Uhlaka, or not for the version asked (ADR 0098 d4)', async () => {
+    const executable = join(dir, 'unsigned');
+    await writeFile(executable, 'the old program');
+    const options = { current: '0.9.0', compiled: true, executable, platform: 'linux-x64', say, keys: testKeys };
+    const sums = `${releaseLine('v1.0.0')}\n${sha256(program)}  ${file}\n`;
+    await expect(update({ ...options, fetch: releases('v1.0.0', undefined, '') })).rejects.toThrow('release v1.0.0 is not signed; nothing was changed');
+    const stranger = makeKey('someone-else');
+    await expect(update({ ...options, fetch: releases('v1.0.0', undefined, signRelease(sums, stranger)) })).rejects.toThrow('a key this program does not know (someone-else)');
+    // A key of the same name with another public half: the signature does not hold.
+    await expect(update({ ...options, fetch: releases('v1.0.0', undefined, signRelease(sums, { ...stranger, key: testKey.key })) })).rejects.toThrow('does not hold');
+    // The checksums of an older release, signed, served for a newer one.
+    await expect(update({ ...options, fetch: releases('v1.0.0', undefined, signRelease(`${releaseLine('v0.5.0')}\n${sha256(program)}  ${file}\n`, testKey)) })).rejects.toThrow('does not hold');
+    const old = `${releaseLine('v0.5.0')}\n${sha256(program)}  ${file}\n`;
+    expect(releaseProblem(old, signRelease(old, testKey), 'v1.0.0', testKeys)).toContain('not those of release v1.0.0');
+    // The program's own keys: one release key, apart from the extensions' (ADR 0096 d2).
+    await expect(update({ ...options, keys: undefined, fetch: releases('v1.0.0') })).rejects.toThrow('does not know');
+    expect(await Bun.file(executable).text()).toBe('the old program');
+  });
+
+  test('a release is signed by the tool the workflow runs, and only with a release key', async () => {
+    const folder = join(dir, 'to-sign');
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, 'checksums.sha256'), `${sha256(program)}  ${file}\n`);
+    const keyFile = join(dir, 'test-release.key.json');
+    await writeFile(keyFile, JSON.stringify(testKey));
+    await signCommand([folder, 'v1.2.3', '--key', keyFile], testKeys, () => {});
+    const sums = await Bun.file(join(folder, 'checksums.sha256')).text();
+    expect(sums).toBe(`# ${NAME} v1.2.3\n${sha256(program)}  ${file}\n`);
+    expect(releaseProblem(sums, await Bun.file(join(folder, SIGNATURE_FILE)).text(), 'v1.2.3', testKeys)).toBeNull();
+    // Signed again (a run tried twice), the line is not doubled.
+    await signCommand([folder, 'v1.2.3', '--key', keyFile], testKeys, () => {});
+    expect(await Bun.file(join(folder, 'checksums.sha256')).text()).toBe(sums);
+    await expect(signCommand([folder, 'v1.2.3', '--key', keyFile], {}, () => {})).rejects.toThrow("not one of the program's release keys");
+    await expect(signCommand([folder, 'v1.2.3', '--key', join(dir, 'none.json')], testKeys, () => {})).rejects.toThrow('UHLAKA_RELEASE_KEY is not set');
+    await expect(signCommand([folder, '1.2.3', '--key', keyFile], testKeys, () => {})).rejects.toThrow("a release's tag is v");
+  });
+
+  test('install.sh carries the release key the program does', async () => {
+    const script = await Bun.file(join(root, 'install.sh')).text();
+    const own = /\nOWN_RELEASE_KEY="([^"]*)"\n/.exec(script)?.[1];
+    expect(own).toBe(Object.entries(RELEASE_KEYS).map(([name, key]) => `${name} ${key}`).join(''));
   });
 
   test('takes the newest version from the list, not the first one listed', () => {

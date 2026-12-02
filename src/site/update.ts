@@ -1,12 +1,56 @@
 /**
  * `uhlaka update`: the newest release from GitHub Releases, put in place of
- * the program that runs it. The file is checked against the release's
- * `checksums.sha256` before anything is replaced; a file that does not match
- * is thrown away, and the program stays as it was.
+ * the program that runs it. The release's `checksums.sha256` must carry
+ * Uhlaka's signature (ADR 0098 d4) and name the version asked for, and the
+ * file must match it, before anything is replaced; anything else is thrown
+ * away, and the program stays as it was.
  */
+import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 import { chmod, rename, rm } from 'node:fs/promises';
 import { NAME, REPOSITORY } from '../core/index.ts';
+import type { KeyFile } from './signature.ts';
 import { VERSION } from './version.ts';
+
+/**
+ * The keys that sign the program's releases, by name (ADR 0098 d4): apart
+ * from those that sign extensions (ADR 0096 d2), so neither can stand for the
+ * other. The private half is made and kept by the project's owners, never in
+ * this repository; a release is signed with the secret UHLAKA_RELEASE_KEY.
+ */
+export const RELEASE_KEYS: Readonly<Record<string, string>> = {};
+
+/** The file beside `checksums.sha256` that signs it: the key's name, a space, the signature in base64. */
+export const SIGNATURE_FILE = 'checksums.sha256.sig';
+
+/** The line a release's checksums start with: which release they are, so the checksums of one cannot pass for another's. */
+export const releaseLine = (tag: string): string => `# ${NAME} ${tag}`;
+
+/** Signs a release's checksums (`tools/sign-release.ts`): the text of its signature file. */
+export function signRelease(checksums: string, file: KeyFile): string {
+  return `${file.key} ${sign(null, Buffer.from(checksums), createPrivateKey({ key: file.jwk, format: 'jwk' })).toString('base64')}\n`;
+}
+
+/**
+ * Why a release's checksums are not to be trusted, or null: they carry no
+ * signature, one by a key this program does not know, one that does not hold,
+ * or they say they are another release's.
+ */
+export function releaseProblem(checksums: string, signature: string, tag: string, keys: Readonly<Record<string, string>> = RELEASE_KEYS): string | null {
+  const [name = '', value = ''] = signature.trim().split(/\s+/);
+  if (!name || !value) return `release ${tag} is not signed; nothing was changed`;
+  const publicKey = keys[name];
+  if (!publicKey) return `release ${tag} is signed with a key this program does not know (${name}); nothing was changed`;
+  let holds = false;
+  try {
+    const key = createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: publicKey }, format: 'jwk' });
+    holds = verify(null, Buffer.from(checksums), key, Buffer.from(value, 'base64'));
+  } catch {
+    holds = false;
+  }
+  if (!holds) return `the signature of release ${tag} does not hold: its files were changed after it was signed; nothing was changed`;
+  if (checksums.split('\n')[0]?.trim() !== releaseLine(tag)) return `the checksums signed are not those of release ${tag}; nothing was changed`;
+  return null;
+}
 
 /** This computer's platform, as releases name it: `linux-x64`, `darwin-arm64`, `windows-x64`. */
 export const platformName = (platform: string = process.platform, arch: string = process.arch): string => `${platform === 'win32' ? 'windows' : platform}-${arch}`;
@@ -93,6 +137,8 @@ export interface UpdateOptions {
   compiled?: boolean;
   /** Only say whether there is a newer one. */
   check?: boolean;
+  /** The keys a release may be signed with: Uhlaka's, unless a test gives its own. */
+  keys?: Readonly<Record<string, string>>;
   say?: (line: string) => void;
 }
 
@@ -121,6 +167,10 @@ export async function update(options: UpdateOptions = {}): Promise<'newest' | 'a
   const file = releaseFile(options.platform ?? platformName());
   const base = `${options.downloads ?? `https://github.com/${REPOSITORY}/releases/download`}/${tag}`;
   const sums = await (await asked(`${base}/checksums.sha256`)).text();
+  // Signed by Uhlaka, for this release (ADR 0098 d4): checked before the program is even downloaded.
+  const signature = await get(`${base}/${SIGNATURE_FILE}`);
+  const problem = releaseProblem(sums, signature.ok ? await signature.text() : '', tag, options.keys);
+  if (problem) throw new Error(problem);
   const expected = sums.split('\n').find((line) => line.trim().endsWith(`  ${file}`))?.split(/\s+/)[0];
   if (!expected) throw new Error(`release ${tag} has nothing for ${file}`);
   const bytes = new Uint8Array(await (await asked(`${base}/${file}`)).arrayBuffer());
