@@ -17,6 +17,7 @@ import { IMPORT_MAX_BYTES } from '../import/run.ts';
 import { cleanMoveFrom, fetchBackup, type Fetch as MoveFetch, type MoveFrom } from './move.ts';
 import { databaseKind, type Store } from './store.ts';
 import { VERSION } from './version.ts';
+import { NewerDatabase, SCHEMA_VERSION } from './migrations.ts';
 
 export const BACKUP_FORMAT = 'uhlaka.backup/1';
 export const BACKUP_SUFFIX = '.uhlaka-backup';
@@ -200,7 +201,8 @@ export async function writeBackup(store: Store, dir: string, kind: string, now: 
     if (!gzip.write(line)) await once(gzip, 'drain');
   };
   try {
-    await write(`${JSON.stringify({ format: BACKUP_FORMAT, version: VERSION, at: now.toISOString(), database: store.kind })}\n`);
+    // The schema version its rows are in (ADR 0098 d5): put back into a newer program, they are brought forward.
+    await write(`${JSON.stringify({ format: BACKUP_FORMAT, version: VERSION, at: now.toISOString(), database: store.kind, schema: await store.schemaVersion() })}\n`);
     for await (const { table, row } of store.backupRows()) await write(asLine(table, row));
     gzip.end();
     await once(out, 'close');
@@ -221,6 +223,8 @@ export interface BackupHeader {
   version: string;
   at: string;
   database: string;
+  /** The schema version of its rows (ADR 0098 d5); 1 in a backup made before there were versions. */
+  schema: number;
 }
 
 /** What a backup file says it is; an error when it is not one. */
@@ -259,7 +263,8 @@ export async function* readBackup(path: string, onHeader?: (header: BackupHeader
     }
     if (fromOldName(head.format) !== BACKUP_FORMAT) throw new Error('this file is not a Uhlaka backup');
     started = true;
-    onHeader?.({ format: String(head.format), version: String(head.version ?? ''), at: String(head.at ?? ''), database: String(head.database ?? '') });
+    const schema = Number(head.schema);
+    onHeader?.({ format: String(head.format), version: String(head.version ?? ''), at: String(head.at ?? ''), database: String(head.database ?? ''), schema: Number.isInteger(schema) && schema >= 1 ? schema : 1 });
     for (let line = await next(); !line.done; line = await next()) {
       if (!line.value) continue;
       let parsed: { t?: unknown; r?: unknown } = {};
@@ -298,9 +303,11 @@ export function listBackups(dir: string): BackupFile[] {
 /**
  * What a person made or brought on purpose (ADR 0051, amended 2026-11-24): a
  * backup made by hand, with "Back up now" or `uhlaka backup`, and one uploaded.
+ * So are those made before an update changed the site's shape, and before a
+ * rollback put an older one back (ADR 0098 d6, d7): they are how one goes back.
  * The number kept never deletes these; their owner does, from the admin.
  */
-export const keptByHand = (name: string): boolean => name.startsWith('manual-') || name.startsWith('uploaded-');
+export const keptByHand = (name: string): boolean => name.startsWith('manual-') || name.startsWith('uploaded-') || name.startsWith('before-update-') || name.startsWith('before-rollback-');
 
 /** Deletes what is past the number kept, oldest first, of the backups the site made itself; never the one named in `spare`, nor one made by hand. */
 export function pruneBackups(dir: string, keep: number, spare = ''): string[] {
@@ -449,10 +456,11 @@ export function backups(
   async function restore(name: string, now = new Date()): Promise<number> {
     const path = join(dir, name);
     if (!isBackupName(name) || !existsSync(path)) throw new Error('there is no such backup');
-    await backupHeader(path);
+    const { schema } = await backupHeader(path);
+    if (schema > SCHEMA_VERSION) throw new NewerDatabase(schema, SCHEMA_VERSION, '');
     const before = await make('before-restore', now, name);
     if (!before.ok) throw new Error(`nothing was put back: the backup of what is there now failed (${before.error})`);
-    const count = await store.restoreRows(readBackup(path));
+    const count = await store.restoreRows(readBackup(path), schema);
     log(`Put back ${name} (${count} rows); what was there before is in ${before.name}.`);
     return count;
   }

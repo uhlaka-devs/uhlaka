@@ -34,6 +34,7 @@ import {
 import { main } from '../src/site/cli.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
+import { SCHEMA_VERSION } from '../src/site/migrations.ts';
 import plain from '../themes/plain.json';
 
 const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='), (c) => c.charCodeAt(0));
@@ -191,7 +192,7 @@ for (const [name, address] of databases) {
       const twin = await writeBackup(store, folder, 'site', new Date('2026-11-21T03:00:00Z'));
       expect(twin.name).toBe('site-2026-11-21-030000-2.uhlaka-backup');
       pruneBackups(folder, 1, file.name);
-      expect(await backupHeader(join(folder, file.name))).toEqual({ format: 'uhlaka.backup/1', version: expect.any(String), at: '2026-11-21T03:00:00.000Z', database: store.kind });
+      expect(await backupHeader(join(folder, file.name))).toEqual({ format: 'uhlaka.backup/1', version: expect.any(String), at: '2026-11-21T03:00:00.000Z', database: store.kind, schema: SCHEMA_VERSION });
       // What the server keeps for itself is not in the file; the site's sessions are not either.
       const tables = new Set<string>();
       for await (const { table, row } of readBackup(join(folder, file.name))) {

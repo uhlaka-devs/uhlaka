@@ -96,7 +96,7 @@ export function meaningsFor(schema: EntrySchema | undefined, kind: TypeFieldKind
 export const fieldMeaning = (type: ContentType, meaning: FieldMeaning): TypeField | undefined => type.fields.find((f) => f.means === meaning);
 
 /** A list of entries (ADR 0085 d7, a type's template since ADR 0088): one under another (as before), the picture beside, a grid, a grid of boxes; the first large and the others in a row of three, and date and title only (ADR 0090 d4). */
-export const LIST_LOOKS = ['stack', 'side', 'grid', 'cards', 'magazine', 'titles'] as const;
+export const LIST_LOOKS = ['stack', 'side', 'grid', 'cards', 'magazine', 'titles', 'sections'] as const;
 export type ListLook = (typeof LIST_LOOKS)[number];
 /** What a card may leave out; absent: it shows all of them. */
 export const CARD_PARTS = ['picture', 'meta', 'excerpt'] as const;
@@ -168,18 +168,20 @@ export interface EntryExtras {
   nextPrev?: true;
   share?: true;
   contents?: true;
+  /** The type's entries beside it, in sections, its contents on the other side (ADR 0097 d3). */
+  nav?: true;
   /** Where its picture sits (ADR 0088); absent: under the title. */
   cover?: Exclude<EntryCover, 'below'>;
   /** A section drawn after each entry's blocks (ADR 0085 d8): a sign-up, "Call us". Absent: none. */
   section?: string;
 }
-export const ENTRY_EXTRAS = ['readingTime', 'author', 'nextPrev', 'share', 'contents'] as const;
+export const ENTRY_EXTRAS = ['readingTime', 'author', 'nextPrev', 'share', 'contents', 'nav'] as const;
 
 /** A type's extras, cleaned: only what differs from before is kept. */
 export function cleanEntryExtras(raw: unknown): { entry?: EntryExtras } {
   if (!isObject(raw)) return {};
   const entry: EntryExtras = {};
-  for (const key of ['readingTime', 'nextPrev', 'share', 'contents'] as const) if (raw[key] === true) entry[key] = true;
+  for (const key of ['readingTime', 'nextPrev', 'share', 'contents', 'nav'] as const) if (raw[key] === true) entry[key] = true;
   if (raw.author === false) entry.author = false;
   if (typeof raw.cover === 'string' && raw.cover !== ENTRY_COVERS[0] && (ENTRY_COVERS as readonly string[]).includes(raw.cover)) entry.cover = raw.cover as EntryExtras['cover'];
   if (slugify(raw.section)) entry.section = slugify(raw.section);

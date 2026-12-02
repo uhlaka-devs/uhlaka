@@ -6,7 +6,7 @@
  * the page puts them.
  */
 import type { Block, ContentType, Crumb, MenuLink, Post, Site } from '../core/index.ts';
-import { areaBlock, entryContents, entryPath, listPath, neighbours, pictureIn, placesRelated, postsType, readingMinutes, shownPrice, typeAuthorPath } from '../core/index.ts';
+import { areaBlock, entryContents, entryPath, listPath, neighbours, pictureIn, placesRelated, postsType, readingMinutes, sectionsOf, shownPrice, typeAuthorPath } from '../core/index.ts';
 import EntryFields from './EntryFields.svelte';
 import { type EntryLists, setEntry } from './editing.ts';
 import BlockView from './BlockView.svelte';
@@ -54,6 +54,8 @@ const words = $derived(wordsFor(site.language));
 /** The parts its traits add, where the owner put them on the default page (ADR 0089 step 4). */
 const partsAt = (place: 'before' | 'after') => (kind.parts ?? []).filter((p) => p.place === place);
 const contents = $derived(extras.contents ? entryContents(post.blocks) : []);
+/** The type's entries in sections, beside this one (ADR 0097 d3); null when the type does not show them. */
+const beside = $derived(extras.nav ? sectionsOf(lists[kind.id]?.entries ?? []) : null);
 const around = $derived(extras.nextPrev ? neighbours(lists[kind.id]?.entries ?? [], post.slug) : { previous: null, next: null });
 /** Where the entry is shared from: its whole address, so only once the site has one. */
 const shareUrl = $derived(extras.share && site.url ? `${site.url}${entryPath(kind, post.slug)}` : '');
@@ -80,6 +82,45 @@ setEntry({ post, type: type ?? postsType(), language: site.language, editing: ed
 </script>
 
 <Shell {site} {menu} current={listPath(kind)} {editing} {lists} layout={kind.layout}>
+  {#if beside}
+    <div class="entry-nav-wrap" data-toc={contents.length ? '' : undefined}>
+      <div class="entry-nav-main">{@render entry()}</div>
+      {#if contents.length}
+        <nav class="entry-toc" aria-label={words.contents}>
+          <p class="entry-nav-title">{words.contents}</p>
+          <ol>{#each contents as item (item.id)}<li class:sub={item.level === 3}><a href={`#${item.id}`}>{item.text}</a></li>{/each}</ol>
+        </nav>
+      {/if}
+      <nav class="entry-nav" aria-label={kind.name}>
+        {#if site.served && !editing}
+          <form class="search-form" role="search" method="get" action="/_/search">
+            <label class="search-label" for="entry-nav-q">{words.search}</label>
+            {#if site.languages.includes(site.language)}<input type="hidden" name="l" value={site.language} />{/if}
+            <input id="entry-nav-q" name="q" type="search" maxlength="200" placeholder={words.search} required />
+          </form>
+        {/if}
+        {#each beside as group (group.slug)}
+          {#if group.name}<p class="entry-nav-title">{group.name}</p>{/if}
+          <ul>
+            {#each group.posts as one (one.slug)}<li><a href={entryPath(kind, one.slug)} aria-current={one.slug === post.slug ? 'page' : undefined}>{one.title}</a></li>{/each}
+          </ul>
+        {/each}
+      </nav>
+    </div>
+  {:else}
+    {@render entry()}
+  {/if}
+  {#if kind.comments && !editing}<Comments {site} type={kind} {post} />{/if}
+  {#if forBar && site.shop}
+    <!-- Shown once the Buy part has scrolled away, while the style keeps "Add to cart" in view (ADR 0085 d8). -->
+    <div class="buy-bar" aria-hidden="true">
+      <p><strong>{post.title}</strong> <ShopPrice shop={site.shop} shown={forBar} language={site.language} tag="span" /></p>
+      <a class="button" href="#buy" tabindex="-1">{words.shopBuy}</a>
+    </div>
+  {/if}
+</Shell>
+
+{#snippet entry()}
   <Breadcrumbs {crumbs} language={site.language} />
   <article class="post" data-cover={kind.entry?.cover}>
     {#if template}
@@ -97,12 +138,12 @@ setEntry({ post, type: type ?? postsType(), language: site.language, editing: ed
           <h1>{post.title}</h1>
           {#if post.cover}{@const pa = pictureIn(site, kind.layout, post.cover.src, 'full')}
             {#if zooms}
-              <a class="post-zoom post-cover" id="zoom-from" href="#zoom-whole" aria-label={words.zoomOpen}><img src={post.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} alt={post.cover.alt} /></a>
+              <a class="post-zoom post-cover" id="zoom-from" href="#zoom-whole" aria-label={words.zoomOpen}><img src={post.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} style={pa.style} alt={post.cover.alt} /></a>
               <div class="zoom-whole" id="zoom-whole" role="dialog" aria-label={post.cover.alt || post.title}>
                 <a class="zoom-close" href="#zoom-from"><span aria-hidden="true">×</span><span class="site-hide">{words.zoomClose}</span></a>
                 <img src={post.cover.src} alt={post.cover.alt} loading="lazy" decoding="async" />
               </div>
-            {:else}<img class="post-cover" src={post.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} alt={post.cover.alt} />{/if}
+            {:else}<img class="post-cover" src={post.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} style={pa.style} alt={post.cover.alt} />{/if}
           {/if}
           <EntryFields type={kind} {post} language={site.language} />
           {#if site.shop && kind.sells}<Buy shop={site.shop} {post} typeId={kind.id} language={site.language} />{/if}
@@ -151,12 +192,4 @@ setEntry({ post, type: type ?? postsType(), language: site.language, editing: ed
       </nav>
     {/if}
   </article>
-  {#if kind.comments && !editing}<Comments {site} type={kind} {post} />{/if}
-  {#if forBar && site.shop}
-    <!-- Shown once the Buy part has scrolled away, while the style keeps "Add to cart" in view (ADR 0085 d8). -->
-    <div class="buy-bar" aria-hidden="true">
-      <p><strong>{post.title}</strong> <ShopPrice shop={site.shop} shown={forBar} language={site.language} tag="span" /></p>
-      <a class="button" href="#buy" tabindex="-1">{words.shopBuy}</a>
-    </div>
-  {/if}
-</Shell>
+{/snippet}

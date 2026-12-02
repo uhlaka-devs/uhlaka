@@ -331,6 +331,8 @@ const PORT = 4431;
     await page.locator('[data-order-number]').waitFor();
     await page.locator('[data-order-discount]').waitFor();
     assert(true, 'the order shows its coupon');
+    // The extension's section is read once it has its rows: the server may still be drawing the site.
+    await page.locator('[data-placed="parcels/parcels.shipments"]', { hasText: 'PX-OURS' }).waitFor();
     const shipment = await page.locator('[data-placed="parcels/parcels.shipments"]').innerText();
     assert(shipment.includes('Parcel shipments') && shipment.includes('PX-OURS') && !shipment.includes('PX-THEIRS') && !shipment.includes('Parcels\n'), "an extension's section on the order's page shows what is of that order, without the extension's name");
     await page.locator('[data-order-invoice-make]').click();

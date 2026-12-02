@@ -1,7 +1,7 @@
 <script lang="ts">
 /** A list of entries: a type's front page, a later page of it, one category or tag, one person's (with who they are), or one period (ADR 0056). */
 import type { Byline, ContentType, Crumb, MenuLink, Post, Site } from '../core/index.ts';
-import { entryPath, listPath, pictureIn, postExcerpt, postsType, shownPrice } from '../core/index.ts';
+import { entryPath, listPath, pictureIn, postDescription, postExcerpt, postsType, sectionsOf, shownPrice } from '../core/index.ts';
 import Breadcrumbs from './Breadcrumbs.svelte';
 import PostMeta from './PostMeta.svelte';
 import Shell from './Shell.svelte';
@@ -47,6 +47,8 @@ let {
 const kind = $derived(type ?? postsType());
 const typeOf = (i: number): ContentType => kinds[i] ?? kind;
 const words = $derived(wordsFor(site.language));
+/** A type's list in sections (ADR 0097 d2): its categories in order, each with its entries' titles. */
+const sections = $derived(kind.list?.look === 'sections' && !person && !kinds.length ? sectionsOf(posts) : null);
 /** A product's price and whether it is on sale or sold out, while the shop is on (ADR 0085 d8); null for any other entry. */
 const priced = (post: Post, i: number) => (site.shop && typeOf(i).sells && post.product ? shownPrice(site.shop, post.product, typeOf(i).id, post.of ?? post.slug) : null);
 /** The pages to number: the first, the last, and two on each side of this one; null where some are left out. */
@@ -76,12 +78,22 @@ const shownNumbers = $derived.by(() => {
         <h1>{heading}</h1>
       {/if}
       {#if posts.length === 0}<p class="lead">{words.noPosts}</p>{/if}
+      {#if sections}
+        {#each sections as group (group.slug)}
+          <div class="blog-section">
+            {#if group.name}<h2>{group.name}</h2>{/if}
+            <ul class="blog-section-list">
+              {#each group.posts as post (post.slug)}<li><a href={entryPath(kind, post.slug)}>{post.title}</a>{#if postDescription(post)}<p>{postDescription(post)}</p>{/if}</li>{/each}
+            </ul>
+          </div>
+        {/each}
+      {:else}
       <ul class="posts">
         {#each posts as post, i (`${typeOf(i).id}/${post.slug}`)}
           {@const shown = priced(post, i)}
           {@const badge = shown ? (!shown.left ? words.shopSoldOut : shown.sale !== null ? words.shopSale : '') : ''}
           <li class="post-card" class:has-picture={!!post.cover}>
-            {#if post.cover}{@const pa = pictureIn(site, kind.layout, post.cover.src, 'card')}<a class="post-picture" href={entryPath(typeOf(i), post.slug)} tabindex="-1" aria-hidden="true">{#if badge}{@render tag(badge, !shown?.left)}{/if}<img src={post.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} alt="" loading="lazy" decoding="async" /></a>{:else if badge}{@render tag(badge, !shown?.left)}{/if}
+            {#if post.cover}{@const pa = pictureIn(site, kind.layout, post.cover.src, 'card')}<a class="post-picture" href={entryPath(typeOf(i), post.slug)} tabindex="-1" aria-hidden="true">{#if badge}{@render tag(badge, !shown?.left)}{/if}<img src={post.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} style={pa.style} alt="" loading="lazy" decoding="async" /></a>{:else if badge}{@render tag(badge, !shown?.left)}{/if}
             <PostMeta type={typeOf(i)} {post} language={site.language} />
             <h2><a href={entryPath(typeOf(i), post.slug)}>{post.title}</a></h2>
             {#if shown && site.shop}<ShopPrice shop={site.shop} {shown} language={site.language} />{/if}
@@ -90,6 +102,7 @@ const shownNumbers = $derived.by(() => {
           </li>
         {/each}
       </ul>
+      {/if}
       {#if newer || older}
         <nav class="pager" aria-label={words.pages}>
           {#if newer}<a rel="prev" href={newer}>{words.newer}</a>{/if}

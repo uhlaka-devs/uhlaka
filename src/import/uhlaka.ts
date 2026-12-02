@@ -6,7 +6,7 @@
  * (ADR 0092): the entries of the content types in `replace` take the file's
  * version, for a site whose entries are written somewhere else.
  */
-import { type Audience, type Coupon, fromOldName, isObject, normalizeShopSettings, OLD_NAME, normalizeAudience, normalizeLevels, normalizePost, normalizeTypes, POSTS_TYPE, READY_LAYOUTS, reservedSlugs, type ContentType, type Layout, type Site, SITE_PAGES } from '../core/index.ts';
+import { type Audience, cleanFocus, type Coupon, type Focus, fromOldName, isObject, normalizeShopSettings, OLD_NAME, normalizeAudience, normalizeLevels, normalizePost, normalizeTypes, POSTS_TYPE, READY_LAYOUTS, reservedSlugs, type ContentType, type Layout, type Site, SITE_PAGES } from '../core/index.ts';
 import { CONTENT_FORMAT, type ContentDoc, type ContentFile } from '../site/transfer.ts';
 import { cleanEmail, type Store } from '../site/store.ts';
 import { normalizeVisitorSettings } from '../parts/visitors/gate.ts';
@@ -126,7 +126,7 @@ export function readContentFile(text: string): ContentFile {
     media: list<unknown>(raw.media)
       .filter(isObject)
       .filter((m) => typeof m.data === 'string')
-      .map((m) => ({ name: String(m.name ?? ''), label: String(m.label ?? ''), ...(typeof m.alt === 'string' && m.alt ? { alt: m.alt } : {}), data: m.data as string, variants: list<unknown>(m.variants).filter((v): v is string => typeof v === 'string') })),
+      .map((m) => ({ name: String(m.name ?? ''), label: String(m.label ?? ''), ...(typeof m.alt === 'string' && m.alt ? { alt: m.alt } : {}), data: m.data as string, variants: [], ...(cleanFocus(m.focus) ? { focus: cleanFocus(m.focus) as Focus } : {}) })),
   };
 }
 
@@ -189,8 +189,8 @@ export async function runContentImport(store: Store, file: ContentFile, options:
     try {
       const stored = await store.addMedia(new Uint8Array(Buffer.from(item.data, 'base64')), item.label);
       if (item.alt) await store.setMediaTexts(stored.name, { alt: item.alt }).catch(() => undefined);
+      if (item.focus) await store.setMediaFocus(stored.name, item.focus).catch(() => undefined);
       images++;
-      for (const variant of item.variants) await store.addVariant(stored.name, new Uint8Array(Buffer.from(variant, 'base64'))).catch(() => undefined);
     } catch (error) {
       failed.push(`the file "${item.label || item.name}" (${reason(error)})`);
     }

@@ -394,3 +394,44 @@ summary.faq-question{cursor:pointer}
 .post[data-cover=behind] .post-head:has(.post-cover){position:relative;isolation:isolate;padding-block:var(--t-space-xl);color:var(--t-color-background);--t-color-link:currentColor;--t-color-muted:currentColor}
 .post[data-cover=behind] .post-head:has(.post-cover)::before{content:"";position:absolute;inset:0;z-index:-1;background-color:var(--t-color-text);opacity:.55}
 .post[data-cover=behind] .post-head .post-cover{position:absolute;inset:0;z-index:-2;width:100%;height:100%;max-width:none;margin:0;border-radius:0;object-fit:cover}
+/* A type read as documentation (ADR 0097): its list in sections; an entry with the type's entries beside it and its contents on the other side. */
+.blog-section{padding-block:var(--t-space-sm);border-top:1px solid var(--t-color-border)}
+.blog-section h2{font-size:var(--t-size-lg);margin:var(--t-space-sm) 0}
+.blog-section-list{list-style:none;margin:0 0 var(--t-space-md);padding:0;display:grid;gap:var(--t-space-sm)}
+@media (min-width:48.01rem){.blog-section-list{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--t-space-lg)}}
+.blog-section-list a{font-weight:600}
+.blog-section-list p{margin:.15em 0 0;font-size:var(--t-size-sm);color:var(--t-color-muted);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
+.entry-nav-wrap{display:grid;grid-template-columns:minmax(0,1fr);max-width:calc(var(--t-width-wide) + 8rem);margin-inline:auto}
+.entry-nav-main .b{--b-width:var(--t-width-content);padding-block:var(--t-space-sm)}
+.entry-nav-main .prose h2{font-size:var(--t-size-xl);margin-top:var(--t-space-lg);padding-bottom:var(--t-space-xs);border-bottom:1px solid var(--t-color-border)}
+.entry-nav-main .prose h3{font-size:var(--t-size-lg)}
+.entry-nav-main .prose :is(h2,h3){scroll-margin-top:var(--t-space-md)}
+.entry-nav-main .post-head{--b-width:var(--t-width-content)}
+.entry-nav-main .post-head{padding-top:var(--t-space-md)}
+.entry-nav-main .post-head h1{font-size:min(var(--t-size-2xl),9vw);line-height:1.15;margin-bottom:0}
+.blog[data-look=sections] h1{font-size:min(var(--t-size-2xl),9vw)}
+.entry-nav-main .crumbs{--b-width:var(--t-width-content);padding-bottom:0}
+.entry-nav,.entry-toc{font-size:var(--t-size-sm);padding:var(--t-space-md)}
+.entry-nav ul,.entry-toc ol{list-style:none;margin:0 0 var(--t-space-md);padding:0}
+.entry-nav-title{margin:0 0 var(--t-space-xs);font-size:.75rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--t-color-muted)}
+.entry-nav a,.entry-toc a{display:block;padding:.3em var(--t-space-sm);border-inline-start:2px solid var(--t-color-border);color:inherit;text-decoration:none}
+.entry-nav a:hover,.entry-toc a:hover{color:var(--t-color-link)}
+.entry-nav a[aria-current=page]{border-inline-start-color:var(--t-color-link,var(--t-color-primary));color:var(--t-color-link,var(--t-color-primary));font-weight:700;background:color-mix(in srgb,var(--t-color-link,var(--t-color-primary)) 10%,transparent)}
+.entry-toc li.sub a{padding-inline-start:calc(2*var(--t-space-sm))}
+.entry-nav .search-form{margin:0 0 var(--t-space-md)}
+.entry-nav .search-form input{background:var(--t-color-surface,var(--t-color-background))}
+.entry-nav .search-form input{flex-basis:100%}
+.entry-toc{display:none}
+@media (max-width:64rem){.entry-nav{border-top:1px solid var(--t-color-border);margin-inline:var(--t-space-md)}}
+@media (min-width:64.01rem){
+  .entry-nav-wrap{grid-template-columns:15rem minmax(0,1fr);column-gap:var(--t-space-lg);padding-inline:var(--t-space-md)}
+  .entry-nav{grid-column:1;grid-row:1;position:sticky;top:0;align-self:start;max-height:100vh;overflow-y:auto;padding-inline:0 var(--t-space-md);border-inline-end:1px solid var(--t-color-border)}
+  .entry-nav-main{grid-column:2}
+  .entry-nav-main .b{padding-inline:0}
+}
+@media (min-width:80.01rem){
+  .entry-nav-wrap[data-toc]{grid-template-columns:15rem minmax(0,1fr) 13rem}
+  .entry-nav-wrap[data-toc] .entry-toc{display:block;grid-column:3;grid-row:1;position:sticky;top:0;align-self:start;max-height:100vh;overflow-y:auto;padding-inline:0}
+  .entry-nav-wrap[data-toc] .post-contents{display:none}
+}
+@media (prefers-reduced-motion:no-preference){html:has(.entry-nav-wrap){scroll-behavior:smooth}}

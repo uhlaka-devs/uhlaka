@@ -57,12 +57,14 @@ import {
   parseExtension,
   missingTypes,
   canVary,
+  CENTRE,
+  cleanFocus,
+  type Focus,
   imageExt,
   imageSize,
   mediaSources,
   isMediaName,
   MAX_BYTES,
-  MEDIA_MAX_BYTES,
   MEDIA_TYPES,
   mediaExt,
   type MediaKind,
@@ -134,9 +136,13 @@ import { DAYS_KEPT, type Kind, KINDS, summed } from '../../extensions/stats/rows
 import { isIndexNowKey } from './indexnow.ts';
 import { type PackageSignature, signatureOf } from './signature.ts';
 import { outsideRange } from './update.ts';
+import { VERSION } from './version.ts';
+import { NewerDatabase, SCHEMA_VERSION, stepsFrom } from './migrations.ts';
+import { diskFiles, type MediaFiles, makeSizes, mediaFolder, memoryFiles, normalizeStorage, pictureSize, s3Files, type StorageSettings } from './media-files.ts';
 import type { SearchConsoleSettings } from './search-console.ts';
-import { BACKED_UP_VISITOR_TABLES, visitorSchema, visitorTable } from '../parts/visitors/schema.ts';
-import { BACKED_UP_SHOP_TABLES, shopSchema, shopTable } from '../parts/shop/schema.ts';
+import { BACKED_UP_VISITOR_TABLES, VISITOR_TABLES, visitorSchema, visitorTable } from '../parts/visitors/schema.ts';
+import { BACKED_UP_SHOP_TABLES, SHOP_TABLES, shopSchema, shopTable } from '../parts/shop/schema.ts';
+import type { UpdateNote } from './rollback.ts';
 import './languages.ts';
 
 /** What is kept with translations: a page, or a section (ADR 0033). */
@@ -204,6 +210,8 @@ export interface MediaItem {
   height: number;
   /** The widths of the smaller copies it has. */
   variants: number[];
+  /** The point that stays in sight when a page crops the picture (ADR 0100 d4); none: the middle. */
+  focus?: Focus;
 }
 
 export type DatabaseKind = 'sqlite' | 'postgres' | 'mysql';
@@ -232,7 +240,7 @@ const SQLITE: Dialect = {
     'CREATE TABLE IF NOT EXISTS pages (slug TEXT PRIMARY KEY, position INTEGER NOT NULL, draft TEXT NOT NULL, published TEXT, published_at TEXT, updated_at TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS sections (slug TEXT PRIMARY KEY, position INTEGER NOT NULL, draft TEXT NOT NULL, published TEXT, published_at TEXT, updated_at TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS entries (type TEXT NOT NULL, slug TEXT NOT NULL, draft TEXT NOT NULL, published TEXT, published_at TEXT, updated_at TEXT NOT NULL, PRIMARY KEY (type, slug))',
-    'CREATE TABLE IF NOT EXISTS media (name TEXT PRIMARY KEY, label TEXT NOT NULL, size INTEGER NOT NULL, bytes BLOB NOT NULL, created_at TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS media (name TEXT PRIMARY KEY, label TEXT NOT NULL, size INTEGER NOT NULL, created_at TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, received_at TEXT NOT NULL, form TEXT NOT NULL, page TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL, body TEXT NOT NULL, consent TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, role TEXT NOT NULL, password TEXT NOT NULL, created_at TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at TEXT NOT NULL)',
@@ -242,8 +250,9 @@ const SQLITE: Dialect = {
     'CREATE TABLE IF NOT EXISTS versions (kind TEXT NOT NULL, slug TEXT NOT NULL, at TEXT NOT NULL, doc TEXT NOT NULL, PRIMARY KEY (kind, slug, at))',
     'CREATE TABLE IF NOT EXISTS media_sizes (name TEXT PRIMARY KEY, width INTEGER NOT NULL, height INTEGER NOT NULL)',
     'CREATE TABLE IF NOT EXISTS media_texts (name TEXT PRIMARY KEY, alt TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS media_focus (name TEXT PRIMARY KEY, x INTEGER NOT NULL, y INTEGER NOT NULL)',
     'CREATE TABLE IF NOT EXISTS schedule (kind TEXT NOT NULL, slug TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (kind, slug))',
-    'CREATE TABLE IF NOT EXISTS media_variants (name TEXT PRIMARY KEY, original TEXT NOT NULL, width INTEGER NOT NULL, bytes BLOB NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS media_variants (name TEXT PRIMARY KEY, original TEXT NOT NULL, width INTEGER NOT NULL)',
     'CREATE TABLE IF NOT EXISTS page_locks (slug TEXT PRIMARY KEY, hash TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS extension_jobs (extension TEXT NOT NULL, action TEXT NOT NULL, last_at TEXT NOT NULL, PRIMARY KEY (extension, action))',
     'CREATE TABLE IF NOT EXISTS comments (id TEXT PRIMARY KEY, type TEXT NOT NULL, entry TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL, body TEXT NOT NULL, consent TEXT NOT NULL, at TEXT NOT NULL, approved INTEGER NOT NULL)',
@@ -260,6 +269,8 @@ const SQLITE: Dialect = {
     'CREATE TABLE IF NOT EXISTS extension_files (id TEXT PRIMARY KEY, extension TEXT NOT NULL, order_id TEXT NOT NULL, name TEXT NOT NULL, type TEXT NOT NULL, buyer INTEGER NOT NULL, size INTEGER NOT NULL, bytes BLOB NOT NULL, created_at TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS fonts (name TEXT PRIMARY KEY, label TEXT NOT NULL, faces TEXT NOT NULL, created_at TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS font_files (name TEXT PRIMARY KEY, bytes BLOB NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS saved_by (kind TEXT NOT NULL, slug TEXT NOT NULL, user_id TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (kind, slug))',
+    'CREATE TABLE IF NOT EXISTS editing (kind TEXT NOT NULL, slug TEXT NOT NULL, user_id TEXT NOT NULL, seen_at TEXT NOT NULL, PRIMARY KEY (kind, slug, user_id))',
   ],
   params: (query) => query,
   upsert: (table, columns, key, update) =>
@@ -277,7 +288,7 @@ const POSTGRES: Dialect = {
     'CREATE TABLE IF NOT EXISTS pages (slug VARCHAR(255) PRIMARY KEY, position INTEGER NOT NULL, draft TEXT NOT NULL, published TEXT, published_at VARCHAR(40), updated_at VARCHAR(40) NOT NULL)',
     'CREATE TABLE IF NOT EXISTS sections (slug VARCHAR(255) PRIMARY KEY, position INTEGER NOT NULL, draft TEXT NOT NULL, published TEXT, published_at VARCHAR(40), updated_at VARCHAR(40) NOT NULL)',
     'CREATE TABLE IF NOT EXISTS entries (type VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, draft TEXT NOT NULL, published TEXT, published_at VARCHAR(40), updated_at VARCHAR(40) NOT NULL, PRIMARY KEY (type, slug))',
-    'CREATE TABLE IF NOT EXISTS media (name VARCHAR(255) PRIMARY KEY, label TEXT NOT NULL, size INTEGER NOT NULL, bytes BYTEA NOT NULL, created_at VARCHAR(40) NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS media (name VARCHAR(255) PRIMARY KEY, label TEXT NOT NULL, size INTEGER NOT NULL, created_at VARCHAR(40) NOT NULL)',
     'CREATE TABLE IF NOT EXISTS messages (id VARCHAR(40) PRIMARY KEY, received_at VARCHAR(40) NOT NULL, form VARCHAR(255) NOT NULL, page TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL, body TEXT NOT NULL, consent TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS users (id VARCHAR(40) PRIMARY KEY, email VARCHAR(255) NOT NULL UNIQUE, name TEXT NOT NULL, role VARCHAR(20) NOT NULL, password TEXT NOT NULL, created_at VARCHAR(40) NOT NULL)',
     'CREATE TABLE IF NOT EXISTS sessions (id VARCHAR(64) PRIMARY KEY, user_id VARCHAR(40) NOT NULL, expires_at VARCHAR(40) NOT NULL)',
@@ -287,8 +298,9 @@ const POSTGRES: Dialect = {
     'CREATE TABLE IF NOT EXISTS versions (kind VARCHAR(64) NOT NULL, slug VARCHAR(255) NOT NULL, at VARCHAR(40) NOT NULL, doc TEXT NOT NULL, PRIMARY KEY (kind, slug, at))',
     'CREATE TABLE IF NOT EXISTS media_sizes (name VARCHAR(255) PRIMARY KEY, width INTEGER NOT NULL, height INTEGER NOT NULL)',
     'CREATE TABLE IF NOT EXISTS media_texts (name VARCHAR(255) PRIMARY KEY, alt TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS media_focus (name VARCHAR(255) PRIMARY KEY, x INTEGER NOT NULL, y INTEGER NOT NULL)',
     'CREATE TABLE IF NOT EXISTS schedule (kind VARCHAR(64) NOT NULL, slug VARCHAR(255) NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (kind, slug))',
-    'CREATE TABLE IF NOT EXISTS media_variants (name VARCHAR(255) PRIMARY KEY, original VARCHAR(255) NOT NULL, width INTEGER NOT NULL, bytes BYTEA NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS media_variants (name VARCHAR(255) PRIMARY KEY, original VARCHAR(255) NOT NULL, width INTEGER NOT NULL)',
     'CREATE TABLE IF NOT EXISTS page_locks (slug VARCHAR(255) PRIMARY KEY, hash TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS extension_jobs (extension VARCHAR(64) NOT NULL, action VARCHAR(64) NOT NULL, last_at VARCHAR(40) NOT NULL, PRIMARY KEY (extension, action))',
     'CREATE TABLE IF NOT EXISTS comments (id VARCHAR(40) PRIMARY KEY, type VARCHAR(255) NOT NULL, entry VARCHAR(255) NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL, body TEXT NOT NULL, consent TEXT NOT NULL, at VARCHAR(40) NOT NULL, approved INTEGER NOT NULL)',
@@ -305,6 +317,8 @@ const POSTGRES: Dialect = {
     'CREATE TABLE IF NOT EXISTS extension_files (id VARCHAR(40) PRIMARY KEY, extension VARCHAR(64) NOT NULL, order_id VARCHAR(64) NOT NULL, name VARCHAR(255) NOT NULL, type VARCHAR(100) NOT NULL, buyer INTEGER NOT NULL, size INTEGER NOT NULL, bytes BYTEA NOT NULL, created_at VARCHAR(40) NOT NULL)',
     'CREATE TABLE IF NOT EXISTS fonts (name VARCHAR(64) PRIMARY KEY, label VARCHAR(255) NOT NULL, faces TEXT NOT NULL, created_at VARCHAR(40) NOT NULL)',
     'CREATE TABLE IF NOT EXISTS font_files (name VARCHAR(255) PRIMARY KEY, bytes BYTEA NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS saved_by (kind VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, user_id VARCHAR(40) NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (kind, slug))',
+    'CREATE TABLE IF NOT EXISTS editing (kind VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, user_id VARCHAR(40) NOT NULL, seen_at VARCHAR(40) NOT NULL, PRIMARY KEY (kind, slug, user_id))',
   ],
   params: (query) => {
     let n = 0;
@@ -321,7 +335,7 @@ const MYSQL: Dialect = {
     `CREATE TABLE IF NOT EXISTS pages (slug VARCHAR(255) PRIMARY KEY, position INTEGER NOT NULL, draft LONGTEXT NOT NULL, published LONGTEXT, published_at VARCHAR(40), updated_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS sections (slug VARCHAR(255) PRIMARY KEY, position INTEGER NOT NULL, draft LONGTEXT NOT NULL, published LONGTEXT, published_at VARCHAR(40), updated_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS entries (type VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, draft LONGTEXT NOT NULL, published LONGTEXT, published_at VARCHAR(40), updated_at VARCHAR(40) NOT NULL, PRIMARY KEY (type, slug)) ${MYSQL_TABLE}`,
-    `CREATE TABLE IF NOT EXISTS media (name VARCHAR(255) PRIMARY KEY, label TEXT NOT NULL, size INTEGER NOT NULL, bytes LONGBLOB NOT NULL, created_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS media (name VARCHAR(255) PRIMARY KEY, label TEXT NOT NULL, size INTEGER NOT NULL, created_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS messages (id VARCHAR(40) PRIMARY KEY, received_at VARCHAR(40) NOT NULL, form VARCHAR(255) NOT NULL, page TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL, body TEXT NOT NULL, consent TEXT NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS users (id VARCHAR(40) PRIMARY KEY, email VARCHAR(255) NOT NULL UNIQUE, name TEXT NOT NULL, role VARCHAR(20) NOT NULL, password TEXT NOT NULL, created_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS sessions (id VARCHAR(64) PRIMARY KEY, user_id VARCHAR(40) NOT NULL, expires_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
@@ -331,8 +345,9 @@ const MYSQL: Dialect = {
     `CREATE TABLE IF NOT EXISTS versions (kind VARCHAR(64) NOT NULL, slug VARCHAR(255) NOT NULL, at VARCHAR(40) NOT NULL, doc LONGTEXT NOT NULL, PRIMARY KEY (kind, slug, at)) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS media_sizes (name VARCHAR(255) PRIMARY KEY, width INTEGER NOT NULL, height INTEGER NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS media_texts (name VARCHAR(255) PRIMARY KEY, alt TEXT NOT NULL) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS media_focus (name VARCHAR(255) PRIMARY KEY, x INTEGER NOT NULL, y INTEGER NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS schedule (kind VARCHAR(64) NOT NULL, slug VARCHAR(255) NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (kind, slug)) ${MYSQL_TABLE}`,
-    `CREATE TABLE IF NOT EXISTS media_variants (name VARCHAR(255) PRIMARY KEY, original VARCHAR(255) NOT NULL, width INTEGER NOT NULL, bytes LONGBLOB NOT NULL) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS media_variants (name VARCHAR(255) PRIMARY KEY, original VARCHAR(255) NOT NULL, width INTEGER NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS page_locks (slug VARCHAR(255) PRIMARY KEY, hash TEXT NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS extension_jobs (extension VARCHAR(64) NOT NULL, action VARCHAR(64) NOT NULL, last_at VARCHAR(40) NOT NULL, PRIMARY KEY (extension, action)) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS comments (id VARCHAR(40) PRIMARY KEY, type VARCHAR(255) NOT NULL, entry VARCHAR(255) NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL, body TEXT NOT NULL, consent TEXT NOT NULL, at VARCHAR(40) NOT NULL, approved INTEGER NOT NULL) ${MYSQL_TABLE}`,
@@ -349,6 +364,8 @@ const MYSQL: Dialect = {
     `CREATE TABLE IF NOT EXISTS extension_files (id VARCHAR(40) PRIMARY KEY, extension VARCHAR(64) NOT NULL, order_id VARCHAR(64) NOT NULL, name VARCHAR(255) NOT NULL, type VARCHAR(100) NOT NULL, buyer INTEGER NOT NULL, size INTEGER NOT NULL, bytes LONGBLOB NOT NULL, created_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS fonts (name VARCHAR(64) PRIMARY KEY, label VARCHAR(255) NOT NULL, faces LONGTEXT NOT NULL, created_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS font_files (name VARCHAR(255) PRIMARY KEY, bytes LONGBLOB NOT NULL) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS saved_by (kind VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, user_id VARCHAR(40) NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (kind, slug)) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS editing (kind VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, user_id VARCHAR(40) NOT NULL, seen_at VARCHAR(40) NOT NULL, PRIMARY KEY (kind, slug, user_id)) ${MYSQL_TABLE}`,
   ],
   params: (query) => query,
   upsert: (table, columns, _key, update) =>
@@ -471,6 +488,8 @@ export type LinkKind = 'setup' | 'invite' | 'reset';
 
 /** How many publications of one page or entry are kept, to bring back. */
 export const VERSIONS_KEPT = 20;
+/** For how many seconds someone who said they have a page open is still shown as editing it (ADR 0098 d2). */
+export const EDITING_SEEN = 45;
 
 export const PASSWORD_MIN = 10;
 const PASSWORD_MAX = 200;
@@ -500,12 +519,42 @@ const siteId = (id: unknown): SitePage => {
 /** When the last file an extension made was kept, so that the next one sorts after it (saveExtensionFile). */
 let lastFileTime = 0;
 
+/** How a database is opened (ADR 0098 d5). */
+export interface OpenOptions {
+  /** Runs before an existing site changes shape: from the version it is at to this program's. A failure stops the opening, and nothing is changed. */
+  beforeMigrating?: (store: Store, from: number, to: number) => Promise<void>;
+  /** Where each step is said. */
+  log?: (line: string) => void;
+  /**
+   * Where the library's files are kept (ADR 0100 d1). Left out: the S3 storage
+   * the owner chose, or else the folder `mediaFolder` names, or memory for a
+   * site in memory.
+   */
+  media?: MediaFiles;
+}
+
+/** Where the owner's choice of where the library's files are kept is (ADR 0100 d2); it belongs to the server, not in a backup. */
+const MEDIA_STORAGE = 'media:storage';
+
+/** Where the schema version and the program that last opened the database are kept (ADR 0098 d5): neither is in a backup. */
+const SCHEMA = 'schema';
+const PROGRAM = 'program';
+/** The key that signs links to preview a draft (ADR 0098 d3): this server's, so a site put back elsewhere does not open its links. */
+const PREVIEW_SECRET = 'preview:secret';
+/** What the program noted before it changed the site's shape (ADR 0098 d6), for `uhlaka rollback`. */
+const UPDATE_NOTE = 'update:note';
+
 export class Store {
   readonly kind: DatabaseKind;
   private readonly dialect: Dialect;
 
   private readonly listeners = new Set<(event: SiteEvent) => void>();
   private readonly touched = new Set<() => void>();
+
+  /** Where the library's files are kept (ADR 0100): set when the site is opened. */
+  private files: MediaFiles = memoryFiles();
+  /** The folder on this computer they are kept in when no S3 storage is chosen (memory, for a site in memory). */
+  private local: MediaFiles = this.files;
 
   private constructor(private readonly sql: SQL, kind: DatabaseKind) {
     this.kind = kind;
@@ -538,21 +587,99 @@ export class Store {
     }
   }
 
-  /** Opens a site's database, creating its tables when they are not there. */
-  static async open(address: string): Promise<Store> {
+  /**
+   * Opens a site's database, creating its tables when they are not there and
+   * bringing an older one to this program's schema version (ADR 0098 d5).
+   * `beforeMigrating` runs first when an existing site is about to change
+   * shape: the program backs it up there. A database newer than this program
+   * is refused (`NewerDatabase`), and nothing in it is changed.
+   */
+  static async open(address: string, options: OpenOptions = {}): Promise<Store> {
     const kind = databaseKind(address);
     const sql =
       kind === 'sqlite'
         ? new SQL({ adapter: 'sqlite', filename: address.replace(/^sqlite:\/\//i, ''), create: true } as unknown as ConstructorParameters<typeof SQL>[0])
         : new SQL(address.replace(/^mariadb:/i, 'mysql:'));
     const store = new Store(sql, kind);
-    await store.prepare();
+    try {
+      store.local = options.media && options.media.kind !== 's3' ? options.media : address === ':memory:' ? memoryFiles() : diskFiles(mediaFolder(address));
+      store.files = options.media ?? store.local;
+      // The S3 storage the owner chose, once the database says so; a site given its files' place keeps it.
+      if (!options.media && (await store.hasTable('meta'))) {
+        const chosen = await store.mediaStorage();
+        if (chosen?.on) store.files = s3Files(chosen);
+      }
+      await store.prepare(options);
+    } catch (error) {
+      await sql.close();
+      throw error;
+    }
     return store;
   }
 
-  private async prepare(): Promise<void> {
+  /** The schema version this database is at (ADR 0098 d5); one made before there were versions is at 1. */
+  async schemaVersion(): Promise<number> {
+    const found = Number(await this.getMeta(SCHEMA));
+    return Number.isInteger(found) && found >= 1 ? found : 1;
+  }
+
+  /** The program that last opened this database, as it said its version; empty before ADR 0098. */
+  async lastProgram(): Promise<string> {
+    const found = await this.getMeta(PROGRAM);
+    return typeof found === 'string' ? found : '';
+  }
+
+  /**
+   * Runs the steps from version `from` to this program's (ADR 0098 d5), each
+   * recorded once done, so a step cut short is the first to run next time.
+   */
+  async migrate(from: number, log: (line: string) => void = () => {}): Promise<number> {
+    let at = from;
+    for (const step of stepsFrom(from)) {
+      log(`Bringing the database to schema version ${step.to}: ${step.what}.`);
+      await step.up(this.database(), this);
+      await this.setMeta(SCHEMA, step.to);
+      at = step.to;
+    }
+    return at;
+  }
+
+  /** What was noted before the last change of the site's shape (ADR 0098 d6), or null. */
+  async updateNote(): Promise<UpdateNote | null> {
+    const note = await this.getMeta(UPDATE_NOTE);
+    if (!isObject(note) || typeof note.backup !== 'string' || !Number.isInteger(note.from)) return null;
+    return { from: Number(note.from), to: Number(note.to), program: String(note.program ?? ''), by: String(note.by ?? ''), backup: note.backup, at: String(note.at ?? '') };
+  }
+
+  async setUpdateNote(note: UpdateNote): Promise<void> {
+    await this.setMeta(UPDATE_NOTE, note);
+  }
+
+  /**
+   * Takes away every table of the site but `meta`, which keeps what belongs to
+   * this server (the backup settings, the static host), and says the database
+   * is at `schema`: an older program then makes the tables in its own shape
+   * and puts its backup back into them (ADR 0098 d7). Only `uhlaka rollback`
+   * does this, after a backup of everything.
+   */
+  async dropSiteTables(schema: number): Promise<void> {
+    const tables = [...this.dialect.schema, ...VISITOR_TABLES.map((t) => visitorTable(t) as string), ...SHOP_TABLES.map((t) => shopTable(t) as string)]
+      .map((statement) => /^CREATE TABLE IF NOT EXISTS (\w+)/.exec(statement)?.[1] ?? '')
+      .filter((table) => table && table !== 'meta');
+    for (const table of new Set(tables)) await this.sql.unsafe(`DROP TABLE IF EXISTS ${table}`);
+    await this.setMeta(SCHEMA, schema);
+  }
+
+  private async prepare(options: OpenOptions): Promise<void> {
     if (this.kind === 'sqlite') await this.sql.unsafe('PRAGMA journal_mode = WAL');
+    // Asked before the tables are made: a database without them is new, and takes the newest shape as it is.
+    const existed = await this.hasTable('meta');
+    const found = existed ? await this.schemaVersion() : SCHEMA_VERSION;
+    if (found > SCHEMA_VERSION) throw new NewerDatabase(found, SCHEMA_VERSION, await this.lastProgram());
     for (const statement of this.dialect.schema) await this.sql.unsafe(statement);
+    if (!existed) await this.setMeta(SCHEMA, SCHEMA_VERSION);
+    else if (found < SCHEMA_VERSION && !(await this.isEmpty())) await options.beforeMigrating?.(this, found, SCHEMA_VERSION);
+    if (found < SCHEMA_VERSION) await this.migrate(found, options.log);
     // A site made before there were content types kept its posts in a table of their own (ADR 0010). Only SQLite files are that old.
     if (this.kind === 'sqlite' && (await this.rows("SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = 'posts'")).length) {
       await this.sql.begin(async (tx) => {
@@ -565,6 +692,7 @@ export class Store {
     await this.moveCopies();
     await this.keepOldContactForm();
     await this.moveVisits();
+    if ((await this.lastProgram()) !== VERSION) await this.setMeta(PROGRAM, VERSION);
   }
 
   /**
@@ -1616,6 +1744,89 @@ export class Store {
     if (kept.length > VERSIONS_KEPT && oldest) await this.run('DELETE FROM versions WHERE kind = ? AND slug = ? AND at < ?', [kind, slug, oldest.at]);
   }
 
+  /**
+   * The row a page, a section or an entry is kept in (ADR 0098 d1): a
+   * translation is kept in its page's or its entry's. `kind` is `page`,
+   * `_section` or a content type.
+   */
+  private where(kind: string): { table: 'pages' | 'sections' | 'entries'; key: string; params: (slug: string) => string[] } {
+    if (kind === 'page') return { table: 'pages', key: 'slug = ?', params: (slug) => [slug] };
+    if (kind === '_section') return { table: 'sections', key: 'slug = ?', params: (slug) => [slug] };
+    return { table: 'entries', key: 'type = ? AND slug = ?', params: (slug) => [kind, slug] };
+  }
+
+  /** When a page, a section or an entry was last saved: what an editor compares before saving over it (ADR 0098 d1). Null when it is not there. */
+  async revision(kind: string, slug: string): Promise<string | null> {
+    const { table, key, params } = this.where(kind);
+    const row = await this.row<{ updated_at: string }>(`SELECT updated_at FROM ${table} WHERE ${key}`, params(slug));
+    return row ? String(row.updated_at) : null;
+  }
+
+  /** Who saved it last, and when (ADR 0098 d1); null when nobody has since ADR 0098, or it was saved on one's own computer. */
+  async savedBy(kind: string, slug: string): Promise<{ userId: string; at: string } | null> {
+    const row = await this.row<{ user_id: string; at: string }>('SELECT user_id, at FROM saved_by WHERE kind = ? AND slug = ?', [kind, slug]);
+    return row ? { userId: String(row.user_id), at: String(row.at) } : null;
+  }
+
+  async setSavedBy(kind: string, slug: string, userId: string): Promise<void> {
+    await this.run(this.dialect.upsert('saved_by', ['kind', 'slug', 'user_id', 'at'], ['kind', 'slug'], ['user_id', 'at']), [kind, slug, userId, (await this.revision(kind, slug)) ?? new Date().toISOString()]);
+  }
+
+  /**
+   * Keeps a draft someone else saved among the versions before it is saved
+   * over (ADR 0098 d1): "Keep mine" throws nothing away. Kept at the time it
+   * was saved, beside the publications.
+   */
+  async keepDraft(kind: string, slug: string): Promise<void> {
+    const { table, key, params } = this.where(kind);
+    const row = await this.row<{ draft: string; updated_at: string }>(`SELECT draft, updated_at FROM ${table} WHERE ${key}`, params(slug));
+    if (row) await this.keepVersion(kind === '_section' ? 'section' : kind, slug, String(row.draft), String(row.updated_at));
+  }
+
+  /** Keeps a page, a section or an entry someone wrote and did not save among its versions (ADR 0098 d1): "Take theirs" throws nothing away either. */
+  async keepAside(kind: string, slug: string, doc: unknown, now = new Date()): Promise<void> {
+    await this.keepVersion(kind === '_section' ? 'section' : kind, slug, JSON.stringify(doc), now.toISOString());
+  }
+
+  /**
+   * Says that someone has a page, a section or an entry open (ADR 0098 d2),
+   * and gives the others who said so within `EDITING_SEEN` seconds. The
+   * editor says it every 20 seconds while it is open; nothing is pushed.
+   */
+  async seeEditing(kind: string, slug: string, userId: string, now = new Date()): Promise<string[]> {
+    const at = now.toISOString();
+    await this.run(this.dialect.upsert('editing', ['kind', 'slug', 'user_id', 'seen_at'], ['kind', 'slug', 'user_id'], ['seen_at']), [kind, slug, userId, at]);
+    // Rows nobody renewed for an hour are of editors long gone.
+    await this.run('DELETE FROM editing WHERE seen_at < ?', [new Date(now.getTime() - 3_600_000).toISOString()]);
+    const since = new Date(now.getTime() - EDITING_SEEN * 1000).toISOString();
+    const rows = await this.rows<{ user_id: string }>('SELECT user_id FROM editing WHERE kind = ? AND slug = ? AND seen_at >= ? AND user_id <> ? ORDER BY seen_at DESC', [kind, slug, since, userId]);
+    return rows.map((row) => String(row.user_id));
+  }
+
+  /** Someone closed it, or went to another page: the others stop seeing them at once. */
+  async leaveEditing(userId: string, kind?: string, slug?: string): Promise<void> {
+    if (kind === undefined || slug === undefined) await this.run('DELETE FROM editing WHERE user_id = ?', [userId]);
+    else await this.run('DELETE FROM editing WHERE kind = ? AND slug = ? AND user_id = ?', [kind, slug, userId]);
+  }
+
+  /** The key that signs links to preview a draft (ADR 0098 d3), made the first time one is asked for. */
+  async previewSecret(): Promise<string> {
+    return (await this.keptPreviewSecret()) ?? this.resetPreviewSecret();
+  }
+
+  /** The key, if one was ever made: a visitor's request never makes one. */
+  async keptPreviewSecret(): Promise<string | null> {
+    const kept = await this.getMeta(PREVIEW_SECRET);
+    return typeof kept === 'string' && kept.length >= 32 ? kept : null;
+  }
+
+  /** A new key: every preview link made before stops opening. */
+  async resetPreviewSecret(): Promise<string> {
+    const secret = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
+    await this.setMeta(PREVIEW_SECRET, secret);
+    return secret;
+  }
+
   /** The kept publications of a page or an entry, newest first: when, and the title it had. */
   async versions(kind: string, at: string): Promise<{ at: string; title: string }[]> {
     const found = kind === 'page' ? await this.locate(at) : null;
@@ -1863,16 +2074,59 @@ export class Store {
     const max = MAX_BYTES[kind];
     if (bytes.length > max) throw new Error(`${kind === 'image' ? 'an image' : kind === 'document' ? 'a document' : kind === 'audio' ? 'a sound file' : 'a video'} is at most ${max / 1024 / 1024} MB${kind === 'video' ? '; a longer film goes on a video service, and the page shows it from there' : ''}`);
     const name = `${new Bun.CryptoHasher('sha256').update(bytes).digest('hex').slice(0, 32)}.${ext}`;
-    await this.run(this.dialect.insertNew('media', ['name', 'label', 'size', 'bytes', 'created_at']), [name, str(label, 200).trim(), bytes.length, bytes, new Date().toISOString()]);
-    if (kind === 'image') await this.recordSize(name, bytes);
-    return (await this.media()).find((m) => m.name === name) as MediaItem;
+    // The file first, then the row that names it: a row never names a file that is not there.
+    await this.files.write(name, bytes);
+    await this.run(this.dialect.insertNew('media', ['name', 'label', 'size', 'created_at']), [name, str(label, 200).trim(), bytes.length, new Date().toISOString()]);
+    if (kind === 'image') {
+      const size = await this.recordSize(name, bytes);
+      await this.makeVariants(name, bytes, size.width);
+    }
+    return (await this.mediaItem(name)) as MediaItem;
   }
 
-  /** Keeps how wide and high a picture is, as its bytes say. */
+  /** Keeps how wide and high a picture is, as it is shown (ADR 0100 d3): Bun reads it, turned as it was taken; the bytes' own header when Bun cannot read them. */
   private async recordSize(name: string, bytes: Uint8Array): Promise<{ width: number; height: number }> {
-    const size = imageSize(bytes) ?? { width: 0, height: 0 };
+    const size = (await pictureSize(bytes)) ?? imageSize(bytes) ?? { width: 0, height: 0 };
     await this.run(this.dialect.upsert('media_sizes', ['name', 'width', 'height'], ['name'], ['width', 'height']), [name, size.width, size.height]);
     return size;
+  }
+
+  /**
+   * Makes the smaller copies a picture lacks (ADR 0100 d3), on the server, as
+   * WebP. A copy made before, by a browser, is kept. Returns how many it made.
+   */
+  private async makeVariants(name: string, bytes: Uint8Array, width: number): Promise<number> {
+    const have = new Set((await this.rows<{ width: number | string }>('SELECT width FROM media_variants WHERE original = ?', [name])).map((r) => Number(r.width)));
+    if (!canVary(name) || wantedWidths(width).every((w) => have.has(w))) return 0;
+    let made = 0;
+    for (const copy of await makeSizes(name, bytes, width)) {
+      if (have.has(copy.width)) continue;
+      const variant = variantName(name, copy.width, 'webp');
+      await this.files.write(variant, copy.bytes);
+      await this.run(this.dialect.insertNew('media_variants', ['name', 'original', 'width']), [variant, name, copy.width]);
+      made++;
+    }
+    return made;
+  }
+
+  /**
+   * Makes the smaller copies every picture lacks (ADR 0100 d3): pictures
+   * stored before the server made them, or by a browser that could not. One
+   * picture at a time; `onstep` says how far it is. Returns how many pictures
+   * got copies.
+   */
+  async fillVariants(onstep: (done: number, of: number) => void = () => {}): Promise<number> {
+    const variants = await this.variantWidths();
+    const todo = (await this.media()).filter((m) => m.kind === 'image' && canVary(m.name) && wantedWidths(m.width).some((w) => !(variants.get(m.name) ?? []).some((v) => v.width === w)));
+    let filled = 0;
+    for (const [i, item] of todo.entries()) {
+      onstep(i, todo.length);
+      const blob = await this.files.read(item.name);
+      if (blob && (await this.makeVariants(item.name, new Uint8Array(await blob.arrayBuffer()), item.width)) > 0) filled++;
+    }
+    onstep(todo.length, todo.length);
+    if (filled) await this.touch();
+    return filled;
   }
 
   /** How wide and high each stored picture is, read once from its bytes for a picture stored before this was kept. */
@@ -1902,6 +2156,7 @@ export class Store {
     const sizes = await this.sizes();
     const variants = await this.variantWidths();
     const texts = new Map((await this.rows<{ name: string; alt: string }>('SELECT name, alt FROM media_texts')).map((r) => [r.name, r.alt]));
+    const focus = await this.focusPoints();
     return (await this.rows<{ name: string; label: string; size: number | string; created_at: string }>('SELECT name, label, size, created_at FROM media ORDER BY created_at DESC, name')).map((row) => ({
       name: row.name,
       kind: mediaKindOf(row.name),
@@ -1914,39 +2169,30 @@ export class Store {
       width: sizes.get(row.name)?.width ?? 0,
       height: sizes.get(row.name)?.height ?? 0,
       variants: (variants.get(row.name) ?? []).map((v) => v.width),
+      ...(focus.has(row.name) ? { focus: focus.get(row.name) as Focus } : {}),
     }));
+  }
+
+  /** One file of the library, as `media()` lists it; null when there is none. */
+  private async mediaItem(name: string): Promise<MediaItem | null> {
+    return (await this.media()).find((m) => m.name === name) ?? null;
+  }
+
+  /** Each picture's point that stays in sight when a page crops it (ADR 0100 d4), by name. */
+  private async focusPoints(): Promise<Map<string, Focus>> {
+    return new Map((await this.rows<{ name: string; x: number | string; y: number | string }>('SELECT name, x, y FROM media_focus')).map((r) => [r.name, { x: Number(r.x), y: Number(r.y) }]));
   }
 
   /** Each picture's size and smaller copies (ADR 0005 d8): what an exported page needs to offer the right one. */
   async mediaSizes(): Promise<Record<string, MediaSize>> {
     const sizes = await this.sizes();
     const variants = await this.variantWidths();
+    const focus = await this.focusPoints();
     const all: Record<string, MediaSize> = {};
-    for (const [name, size] of sizes) if (size.width > 0) all[name] = { ...size, variants: (variants.get(name) ?? []).map((v) => v.name) };
+    for (const [name, size] of sizes) if (size.width > 0) all[name] = { ...size, variants: (variants.get(name) ?? []).map((v) => v.name), ...(focus.has(name) ? { focus: focus.get(name) as Focus } : {}) };
     return all;
   }
 
-  /**
-   * Keeps a smaller copy of a stored picture, made by the browser (ADR 0005
-   * d6). What it is, is read from its bytes: a WebP or JPEG at one of the
-   * widths that picture wants, drawn in its proportions.
-   */
-  async addVariant(original: string, bytes: Uint8Array): Promise<MediaItem> {
-    const item = (await this.media()).find((m) => m.name === original);
-    if (!item) throw new Error('no such image');
-    if (!canVary(original) || !item.width) throw new Error('this image keeps one size');
-    if (bytes.length > MEDIA_MAX_BYTES) throw new Error('the image is too large');
-    const ext = imageExt(bytes);
-    const size = imageSize(bytes);
-    if ((ext !== 'webp' && ext !== 'jpg') || !size) throw new Error('a smaller copy is a WebP or a JPEG');
-    if (!wantedWidths(item.width).includes(size.width)) throw new Error(`a smaller copy of this image is ${wantedWidths(item.width).join(', ')} pixels wide`);
-    if (Math.abs(size.height - (item.height * size.width) / item.width) > 2) throw new Error('a smaller copy keeps the proportions of the image');
-    await this.run('DELETE FROM media_variants WHERE original = ? AND width = ?', [original, size.width]);
-    await this.run(this.dialect.insertNew('media_variants', ['name', 'original', 'width', 'bytes']), [variantName(original, size.width, ext), original, size.width, bytes]);
-    return (await this.media()).find((m) => m.name === original) as MediaItem;
-  }
-
-  /** A stored file, or a smaller copy of a picture: its type, its bytes, and the name it was uploaded under. */
   /**
    * The fonts of the site's own (ADR 0085 d6): Google families it downloaded
    * and faces the owner uploaded, each by its name (`google:…`, `own:…`).
@@ -2006,20 +2252,47 @@ export class Store {
     return row ? new Uint8Array(row.bytes) : null;
   }
 
-  async mediaFile(name: string): Promise<{ type: string; bytes: Uint8Array; label: string } | null> {
+  /**
+   * A stored file, or a smaller copy of a picture, as it is sent (ADR 0100):
+   * its type, the name it was uploaded under, and the file itself, read only
+   * as it is sent, so a film is never all in memory.
+   */
+  async mediaBlob(name: string): Promise<{ type: string; blob: Blob; label: string } | null> {
     const variant = variantOf(name);
-    if (variant) {
-      const row = await this.row<{ bytes: Uint8Array }>('SELECT bytes FROM media_variants WHERE name = ?', [name]);
-      return row ? { type: MEDIA_TYPES[name.split('.').pop() as MediaExt], bytes: new Uint8Array(row.bytes), label: '' } : null;
-    }
-    if (!isMediaName(name)) return null;
-    const row = await this.row<{ bytes: Uint8Array; label: string }>('SELECT bytes, label FROM media WHERE name = ?', [name]);
-    return row ? { type: MEDIA_TYPES[name.split('.').pop() as MediaExt], bytes: new Uint8Array(row.bytes), label: row.label } : null;
+    const row = variant
+      ? await this.row<{ name: string }>('SELECT name FROM media_variants WHERE name = ?', [name])
+      : isMediaName(name)
+        ? await this.row<{ name: string; label: string }>('SELECT name, label FROM media WHERE name = ?', [name])
+        : null;
+    if (!row) return null;
+    const blob = await this.files.read(name);
+    return blob ? { type: MEDIA_TYPES[name.split('.').pop() as MediaExt], blob, label: String((row as { label?: string }).label ?? '') } : null;
   }
 
-  /** Whether the library holds this file, without reading it. */
+  /** A stored file, or a smaller copy of a picture: its type, its bytes, and the name it was uploaded under. */
+  async mediaFile(name: string): Promise<{ type: string; bytes: Uint8Array; label: string } | null> {
+    const found = await this.mediaBlob(name);
+    return found ? { type: found.type, bytes: new Uint8Array(await found.blob.arrayBuffer()), label: found.label } : null;
+  }
+
+  /** Whether the library holds this file, or this smaller copy of a picture, without reading it. */
   async hasMedia(name: string): Promise<boolean> {
+    if (variantOf(name)) return (await this.row<{ name: string }>('SELECT name FROM media_variants WHERE name = ?', [name])) !== null;
     return isMediaName(name) && (await this.row<{ name: string }>('SELECT name FROM media WHERE name = ?', [name])) !== null;
+  }
+
+  /**
+   * Sets the point of a picture that stays in sight when a page crops it
+   * (ADR 0100 d4); null puts it back in the middle.
+   */
+  async setMediaFocus(name: string, focus: unknown): Promise<MediaItem> {
+    if (!(await this.hasMedia(name)) || variantOf(name)) throw new Error('no such file');
+    if (mediaKindOf(name) !== 'image') throw new Error('only a picture has a point that stays in sight');
+    const point = focus === null ? null : cleanFocus(focus);
+    if (focus !== null && !point) throw new Error('a point is two numbers from 0 to 100: from the left and from the top');
+    if (point && (point.x !== CENTRE.x || point.y !== CENTRE.y)) await this.run(this.dialect.upsert('media_focus', ['name', 'x', 'y'], ['name'], ['x', 'y']), [name, point.x, point.y]);
+    else await this.run('DELETE FROM media_focus WHERE name = ?', [name]);
+    return (await this.mediaItem(name)) as MediaItem;
   }
 
   /** Where this file is shown or linked to: the titles of pages (draft or published), and the header when it is the logo. */
@@ -2075,10 +2348,130 @@ export class Store {
   async deleteMedia(name: string): Promise<void> {
     const used = await this.mediaUsedBy(name);
     if (used.length) throw new Error(`this ${mediaKindOf(name) === 'image' ? 'image' : 'file'} is used on: ${used.join(', ')}`);
+    const variants = await this.rows<{ name: string }>('SELECT name FROM media_variants WHERE original = ?', [name]);
     await this.run('DELETE FROM media WHERE name = ?', [name]);
     await this.run('DELETE FROM media_sizes WHERE name = ?', [name]);
     await this.run('DELETE FROM media_texts WHERE name = ?', [name]);
+    await this.run('DELETE FROM media_focus WHERE name = ?', [name]);
     await this.run('DELETE FROM media_variants WHERE original = ?', [name]);
+    // The rows first: a file left behind by a failure is only space, a row without its file a broken picture.
+    for (const one of [name, ...variants.map((v) => v.name)]) await this.files.remove(one);
+  }
+
+  /** Where the library's files are kept now (ADR 0100): the folder, or the bucket and its folder; and the folder on this computer. */
+  mediaPlace(): { kind: MediaFiles['kind']; where: string; folder: string } {
+    return { kind: this.files.kind, where: this.files.where, folder: this.local.where };
+  }
+
+  /** The folder on this computer, where the files go back to from an S3 storage. */
+  localFiles(): MediaFiles {
+    return this.local;
+  }
+
+  /** The S3 storage the owner chose for the library's files (ADR 0100 d2), on or off; null for none ever set. */
+  async mediaStorage(): Promise<StorageSettings | null> {
+    return normalizeStorage(await this.getMeta(MEDIA_STORAGE));
+  }
+
+  /** Keeps the S3 storage's settings without moving anything: set before a move, or a key changed while in use. */
+  async setMediaStorage(storage: StorageSettings): Promise<void> {
+    const now = await this.mediaStorage();
+    // The files are in that bucket: another bucket, folder or service would leave every picture behind.
+    if (this.files.kind === 's3' && now && (now.endpoint !== storage.endpoint || now.bucket !== storage.bucket || now.prefix !== storage.prefix)) {
+      throw new Error('the files are kept in this bucket now: move them back to the server first, then choose another storage');
+    }
+    await this.setMeta(MEDIA_STORAGE, { ...storage, on: this.files.kind === 's3' });
+    if (this.files.kind === 's3') this.files = s3Files(storage);
+  }
+
+  /**
+   * Moves every file of the library to another place (ADR 0100 d2): each is
+   * written there and read back before the site uses the new place; then the
+   * old copies are removed. A move cut short leaves the site on the old place,
+   * with every file still there, and can simply be made again. `storage` is
+   * the S3 storage moved to, or null for the folder.
+   */
+  async moveMedia(to: MediaFiles, storage: StorageSettings | null, onstep: (done: number, of: number) => void = () => {}): Promise<number> {
+    const from = this.files;
+    const names = [
+      ...(await this.rows<{ name: string }>('SELECT name FROM media ORDER BY name')).map((r) => r.name),
+      ...(await this.rows<{ name: string }>('SELECT name FROM media_variants ORDER BY name')).map((r) => r.name),
+    ];
+    const there = await to.names();
+    for (const [i, name] of names.entries()) {
+      onstep(i, names.length);
+      if (there.has(name)) continue;
+      const file = await from.read(name);
+      if (!file) continue;
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      await to.write(name, bytes);
+      const back = await to.read(name);
+      if (!back || back.size !== bytes.length) throw new Error(`${name} did not arrive whole in ${to.where}; the site still keeps its files in ${from.where}`);
+    }
+    onstep(names.length, names.length);
+    if (storage) await this.setMeta(MEDIA_STORAGE, { ...storage, on: true });
+    else {
+      const kept = await this.mediaStorage();
+      if (kept) await this.setMeta(MEDIA_STORAGE, { ...kept, on: false });
+    }
+    this.files = to;
+    // The old copies go once nothing reads them; in a bucket, only the names the library gives.
+    for (const name of names) await from.remove(name).catch(() => {});
+    await this.touch();
+    return names.length;
+  }
+
+  /** Removes from where files are kept every file of the library that no row names. */
+  private async forgetMediaFiles(): Promise<number> {
+    const named = new Set([
+      ...(await this.rows<{ name: string }>('SELECT name FROM media')).map((r) => r.name),
+      ...(await this.rows<{ name: string }>('SELECT name FROM media_variants')).map((r) => r.name),
+    ]);
+    let removed = 0;
+    for (const name of await this.files.names()) {
+      if (named.has(name)) continue;
+      await this.files.remove(name);
+      removed++;
+    }
+    return removed;
+  }
+
+  /**
+   * Schema version 3 (ADR 0100 d1): the library's files leave the database
+   * for the place they are kept now, a few at a time, each read back before
+   * the next; then the `bytes` columns go, and a SQLite file gives the space
+   * back. Run again after it was cut short, it writes the same files again
+   * (a file is named by its bytes) and goes on.
+   */
+  async moveMediaOut(log: (line: string) => void = () => {}): Promise<number> {
+    let moved = 0;
+    for (const table of ['media', 'media_variants'] as const) {
+      if (!(await this.hasColumn(table, 'bytes'))) continue;
+      const total = Number((await this.row<{ n: number | string }>(`SELECT COUNT(*) AS n FROM ${table}`))?.n ?? 0);
+      for (let offset = 0; offset < total; offset += 20) {
+        for (const row of await this.rows<{ name: string; bytes: Uint8Array }>(`SELECT name, bytes FROM ${table} ORDER BY name LIMIT 20 OFFSET ${offset}`)) {
+          const bytes = new Uint8Array(row.bytes);
+          await this.files.write(row.name, bytes);
+          const back = await this.files.read(row.name);
+          if (!back || back.size !== bytes.length) throw new Error(`${row.name} could not be written to ${this.files.where}; the files stay in the database`);
+          moved++;
+        }
+      }
+      log(`${total} ${table === 'media' ? 'files' : 'smaller copies'} moved to ${this.files.where}.`);
+      await this.run(`ALTER TABLE ${table} DROP COLUMN bytes`);
+    }
+    if (moved && this.kind === 'sqlite') await this.sql.unsafe('VACUUM');
+    return moved;
+  }
+
+  /** Whether a table has a column: what a step of the schema asks before it changes one. */
+  private async hasColumn(table: string, column: string): Promise<boolean> {
+    if (this.kind === 'sqlite') return (await this.rows<{ name: string }>(`PRAGMA table_info(${table})`)).some((c) => c.name === column);
+    const query =
+      this.kind === 'postgres'
+        ? 'SELECT 1 AS found FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ? AND column_name = ?'
+        : 'SELECT 1 AS found FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?';
+    return (await this.rows(query, [table, column])).length > 0;
   }
 
   /**
@@ -2954,8 +3347,11 @@ export class Store {
   async *backupRows(): AsyncGenerator<{ table: string; row: Row }> {
     // The visitors' tables, once the owner has turned the accounts on (ADR 0064 d6); the shop's, once it was (ADR 0065).
     const optional = await this.optionalTables();
+    // The library's files are carried in the backup as they always were, as each row's `bytes` (ADR 0100 d6): from the files, or from the database before they were moved out of it.
+    const inDatabase = await this.hasColumn('media', 'bytes');
     for (const table of [...BACKUP_TABLES, ...optional]) {
       const key = TABLE_KEYS[table] as string[];
+      const withFile = (table === 'media' || table === 'media_variants') && !inDatabase;
       const order = key.map((column) => (column === 'key' ? this.dialect.key : column)).join(', ');
       const step = table === 'media' || table === 'media_variants' || table === 'extension_files' || table === 'font_files' ? 20 : 500;
       for (let offset = 0; ; offset += step) {
@@ -2965,7 +3361,14 @@ export class Store {
           // Only a file's bytes are bytes; a text a database gives as bytes is read as text, so it goes back into any of the three.
           const asRead = (column: string, value: unknown): unknown =>
             !(value instanceof Uint8Array) ? value : column === 'bytes' ? new Uint8Array(value) : new TextDecoder().decode(value);
-          yield { table, row: Object.fromEntries(Object.entries(row).map(([column, value]) => [column, asRead(column, value)])) };
+          const read = Object.fromEntries(Object.entries(row).map(([column, value]) => [column, asRead(column, value)]));
+          if (withFile) {
+            const file = await this.files.read(String(row.name));
+            // A file lost from the folder is left out with its row: the backup says what the site can show.
+            if (!file) continue;
+            read.bytes = new Uint8Array(await file.arrayBuffer());
+          }
+          yield { table, row: read };
         }
         if (rows.length < step) break;
       }
@@ -2979,7 +3382,9 @@ export class Store {
    * their account is still there), the backup settings and Valkey's address.
    * A row of a table or a column this program does not know is refused.
    */
-  async restoreRows(rows: AsyncIterable<{ table: string; row: Row }>): Promise<number> {
+  async restoreRows(rows: AsyncIterable<{ table: string; row: Row }>, schema = SCHEMA_VERSION): Promise<number> {
+    // A backup made by a newer program may hold what this one cannot read (ADR 0098 d5).
+    if (schema > SCHEMA_VERSION) throw new NewerDatabase(schema, SCHEMA_VERSION, '');
     let count = 0;
     // The settings come first in a backup. A site whose visitor accounts were ever turned on has their
     // tables, made before the transaction: on MySQL, making a table ends one (ADR 0064 d6).
@@ -3003,7 +3408,8 @@ export class Store {
       for (const table of [...BACKUP_TABLES, ...optional]) if (table !== 'meta') await run(`DELETE FROM ${table}`);
       // A backup from before the statistics were an extension holds their totals: they go to its rows (ADR 0062 d8).
       const visits: VisitRow[] = [];
-      for await (const { table, row } of all()) {
+      for await (const { table, row: given } of all()) {
+        let row = given;
         if (table === 'visits') {
           visits.push({ day: String(row.day), kind: String(row.kind) as Kind, name: String(row.name ?? ''), hits: Number(row.hits) || 0 });
           count++;
@@ -3012,6 +3418,12 @@ export class Store {
         const columns = TABLE_COLUMNS[table];
         if (!columns || !([...BACKUP_TABLES, ...optional] as readonly string[]).includes(table)) throw new Error(`a backup holds a table this program does not know: ${table}`);
         if (table === 'meta' && NOT_BACKED_UP_META.includes(String(row.key))) continue;
+        // A file of the library goes to where files are kept, and its row without it (ADR 0100 d6).
+        if ((table === 'media' || table === 'media_variants') && row.bytes instanceof Uint8Array) {
+          const { bytes, ...rest } = row;
+          await this.files.write(String(row.name), bytes as Uint8Array);
+          row = rest;
+        }
         const names = Object.keys(row);
         const unknown = names.find((name) => !columns.includes(name));
         if (unknown) throw new Error(`a backup holds a column this program does not know: ${table}.${unknown}`);
@@ -3027,6 +3439,11 @@ export class Store {
         if (optional.includes('visitor_levels')) await run('DELETE FROM visitor_levels WHERE visitor_id NOT IN (SELECT id FROM visitors)');
       }
     });
+    // Its rows are in the shape of the version it was made at: the same steps bring them forward.
+    await this.setMeta(SCHEMA, schema);
+    await this.migrate(schema);
+    // The files of the library the site had before, which the backup does not name, go (ADR 0100 d6).
+    await this.forgetMediaFiles();
     await this.touch();
     return count;
   }
@@ -3083,7 +3500,7 @@ const UPLOAD_SETTINGS = 'upload';
 const UPLOAD_SENT = 'upload:sent';
 const UPLOAD_HISTORY = 'upload:history';
 /** Meta that belongs to the server the site runs on, not to the site. */
-const NOT_BACKED_UP_META = [BACKUP_SETTINGS, BACKUP_LAST, 'valkey', UPLOAD_SETTINGS, UPLOAD_SENT, UPLOAD_HISTORY];
+const NOT_BACKED_UP_META = [BACKUP_SETTINGS, BACKUP_LAST, 'valkey', UPLOAD_SETTINGS, UPLOAD_SENT, UPLOAD_HISTORY, SCHEMA, PROGRAM, PREVIEW_SECRET, UPDATE_NOTE, MEDIA_STORAGE];
 /** The statistics extension (ADR 0062 d8), whose rows the totals kept before it are moved into. */
 export const STATS = 'stats';
 /** Every table a backup holds, in the order it is written and read back. Sessions and one-time links are not in it. */
@@ -3098,6 +3515,7 @@ export const BACKUP_TABLES = [
   'media_sizes',
   'media_variants',
   'media_texts',
+  'media_focus',
   'messages',
   'message_answers',
   'comments',
@@ -3162,7 +3580,7 @@ const TOUCHING = [
   'deleteSection',
   'publishEntry',
   'deleteEntry',
-  'addVariant',
+  'setMediaFocus',
   'deleteMedia',
   'addComment',
   'approveComment',

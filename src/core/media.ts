@@ -192,9 +192,9 @@ export function imageSize(bytes: Uint8Array): { width: number; height: number } 
 }
 
 /**
- * Smaller copies of a picture (ADR 0005 d8), made by the browser when it is
- * uploaded: a phone is sent the one that fits its screen. The program stays
- * one file, with no image library in it.
+ * Smaller copies of a picture (ADR 0005 d8): a phone is sent the one that fits
+ * its screen. The server makes them, as WebP, whatever way the picture came in
+ * (ADR 0100 d3); a copy a browser made before is kept as it is.
  */
 export const VARIANT_WIDTHS = [480, 960, 1600] as const;
 
@@ -215,11 +215,33 @@ export const canVary = (name: string): boolean => /\.(png|jpg|webp)$/.test(name)
 /** The widths a picture this wide gets smaller copies at. */
 export const wantedWidths = (width: number): number[] => VARIANT_WIDTHS.filter((w) => w < width);
 
-/** What the site knows of a stored picture: its size, and its smaller copies by name. */
+/**
+ * The point of a picture that stays in sight when a page crops it (ADR 0100
+ * d4): from the left and from the top, in percent. The middle when none is set.
+ */
+export interface Focus {
+  x: number;
+  y: number;
+}
+
+export const CENTRE: Focus = { x: 50, y: 50 };
+
+/** A point as it is kept: two whole numbers from 0 to 100; null for anything else. */
+export function cleanFocus(value: unknown): Focus | null {
+  if (!value || typeof value !== 'object') return null;
+  const { x, y } = value as Record<string, unknown>;
+  const one = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100 ? Math.round(v) : null);
+  const cx = one(x);
+  const cy = one(y);
+  return cx === null || cy === null ? null : { x: cx, y: cy };
+}
+
+/** What the site knows of a stored picture: its size, its smaller copies by name, and its point (ADR 0100 d4). */
 export interface MediaSize {
   width: number;
   height: number;
   variants: string[];
+  focus?: Focus;
 }
 
 /**
@@ -263,15 +285,17 @@ export function pictureAttrs(
   src: string,
   measure: string,
   share: Share,
-): { width?: number; height?: number; srcset?: string; sizes?: string } {
+): { width?: number; height?: number; srcset?: string; sizes?: string; style?: string } {
   const name = mediaNameOf(src);
   const known = name ? pictures?.sizes[name] : undefined;
   if (!known) return {};
+  // Where a page crops the picture, its point stays in sight; the middle is what a browser keeps anyway.
+  const focus = known.focus && (known.focus.x !== CENTRE.x || known.focus.y !== CENTRE.y) ? { style: `object-position:${known.focus.x}% ${known.focus.y}%` } : {};
   const variants = known.variants
     .map((v) => ({ v, width: variantOf(v)?.width ?? 0 }))
     .filter((c) => c.width > 0 && c.width < known.width)
     .sort((a, b) => a.width - b.width);
-  if (!variants.length) return { width: known.width, height: known.height };
+  if (!variants.length) return { width: known.width, height: known.height, ...focus };
   const full = measure === '100vw' ? '100vw' : `min(100vw, ${measure})`;
   const sizes = { full, half: `(max-width: 40rem) 100vw, calc(${full} / 2)`, card: '(max-width: 30rem) 100vw, 20rem', thumb: '6rem' }[share];
   return {
@@ -279,5 +303,6 @@ export function pictureAttrs(
     height: known.height,
     srcset: [...variants.map((c) => `${mediaPath(c.v)} ${c.width}w`), `${src} ${known.width}w`].join(', '),
     sizes,
+    ...focus,
   };
 }

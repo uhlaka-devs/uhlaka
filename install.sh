@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs Uhlaka from its GitHub releases, checked against the release's
-# checksums before anything is put in place (ADR 0023). It asks, one step at a
+# signed checksums before anything is put in place (ADR 0023, ADR 0098). It asks, one step at a
 # time, where the site will live and what it needs there (ADR 0048):
 #
 #   curl -fsSL https://github.com/uhlaka-devs/uhlaka/releases/download/v0.1.0-alpha.13/install.sh | sh
@@ -35,6 +35,8 @@ set -eu
 # The product's name, as in src/core/name.ts (a test keeps them the same).
 NAME=uhlaka
 REPOSITORY=uhlaka-devs/uhlaka
+# The key that signs the releases (ADR 0098 d4), as RELEASE_KEYS in src/site/update.ts (a test keeps them the same).
+OWN_RELEASE_KEY="uhlaka-release-2026 h1LqOghtQ3RZgDxFts4N0oe1F1IDEFi6EmWapj1Vv4c"
 
 host=
 public=
@@ -298,7 +300,8 @@ elif [ "$version" = latest ]; then
   [ -n "$tag" ] || fail "GitHub lists no release of $REPOSITORY yet"
   base="https://github.com/$REPOSITORY/releases/download/$tag"
 else
-  base="https://github.com/$REPOSITORY/releases/download/v${version#v}"
+  tag="v${version#v}"
+  base="https://github.com/$REPOSITORY/releases/download/$tag"
 fi
 
 download() {
@@ -314,6 +317,27 @@ download() {
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 download "$base/checksums.sha256" "$work/checksums.sha256" || fail "could not download the checksums from $base"
+
+# The checksums are signed with Uhlaka's release key (ADR 0098 d4): its name, then its public half.
+# RELEASE_KEY names another, the same way, to try a build signed with one.
+RELEASE_KEY=${RELEASE_KEY:-"$OWN_RELEASE_KEY"}
+download "$base/checksums.sha256.sig" "$work/checksums.sha256.sig" || fail "the release is not signed (no checksums.sha256.sig); nothing was installed"
+signed_by=$(awk '{ print $1 }' "$work/checksums.sha256.sig")
+[ -n "$RELEASE_KEY" ] && [ "$signed_by" = "${RELEASE_KEY%% *}" ] || fail "the release is signed with a key this script does not know ($signed_by); nothing was installed"
+if [ -n "${tag:-}" ] && [ "$(head -n 1 "$work/checksums.sha256")" != "# $NAME $tag" ]; then
+  fail "the checksums signed are not those of $tag; nothing was installed"
+fi
+# Read by openssl, as a public key: the prefix that says Ed25519, then the key's 32 bytes.
+half=$(printf '%s' "${RELEASE_KEY#* }" | tr '_-' '/+')
+printf -- '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA%s=\n-----END PUBLIC KEY-----\n' "$half" >"$work/release-key.pem"
+awk '{ print $2 }' "$work/checksums.sha256.sig" | openssl base64 -d -A >"$work/signature" 2>/dev/null || true
+checked=$(openssl pkeyutl -verify -pubin -inkey "$work/release-key.pem" -rawin -in "$work/checksums.sha256" -sigfile "$work/signature" 2>&1) || true
+case "$checked" in
+  *'Verified Successfully'*) ;;
+  *'Verification Failure'*) fail "the release's signature does not hold: its files were changed after it was signed; nothing was installed" ;;
+  # An openssl too old for Ed25519 (macOS ships LibreSSL), or none: the checksums still stand; the program checks every update itself.
+  *) echo "The release's signature could not be checked here (openssl with Ed25519 is needed); going on with its checksums." ;;
+esac
 
 # fetch <file>: downloaded into $work, and kept only if it is the one the release lists, byte for byte.
 fetch() {

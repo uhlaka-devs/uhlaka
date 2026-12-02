@@ -33,6 +33,9 @@ jobs:
         env:
           UHLAKA_TEST_POSTGRES: postgres://uhlaka:pw@127.0.0.1:5432/uhlaka
           UHLAKA_TEST_MYSQL: mysql://uhlaka:pw@127.0.0.1:3306/uhlaka
+      # Publishing that scales (ADR 0099 d7): a site of 20,000 articles, built, changed and served, within the limits in bench/publish.ts.
+      - name: Publishing on 20,000 articles
+        run: bun bench/publish.ts 20000 --gate
       # An extension that tries to get out (ADR 0076 d7). The run above kept its sockets shut; this one, as root,
       # also gives it a user of its own, and fails rather than skip that part. The user must reach bun and the sources.
       - name: An extension kept apart
@@ -87,6 +90,7 @@ jobs:
           node e2e/seo-tools.cjs
           node e2e/visitors.cjs
           node e2e/backups.cjs
+          node e2e/media-storage.cjs
           node e2e/relations.cjs
           node e2e/stats.cjs
           node e2e/entry-languages.cjs
@@ -100,6 +104,7 @@ jobs:
           node e2e/upload.cjs
           node e2e/move.cjs
           node e2e/extension-types.cjs
+          node e2e/nothing-lost.cjs
       # The whole source tree, both kinds of test together. Below the floor, or a file no test measures, fails the build.
       - name: Coverage
         shell: bash

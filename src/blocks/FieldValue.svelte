@@ -27,7 +27,7 @@ const number = (n: number): string => {
 {#if field.kind === 'link'}
   <a href={(value as LinkValue).href} rel={relOf(value as LinkValue)}>{(value as LinkValue).label}</a>
 {:else if field.kind === 'image'}{@const pa = pic((value as ImageValue).src, 'card')}
-  <img src={(value as ImageValue).src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} alt={(value as ImageValue).alt} loading="lazy" decoding="async" />
+  <img src={(value as ImageValue).src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} style={pa.style} alt={(value as ImageValue).alt} loading="lazy" decoding="async" />
 {:else if field.kind === 'file'}
   <a href={(value as FileValue).src} class="entry-file">{(value as FileValue).label || (value as FileValue).src.split('/').pop()}</a>
 {:else if field.kind === 'date'}
@@ -41,7 +41,7 @@ const number = (n: number): string => {
     {#each linked as entry (entry.slug)}
       <li>
         <a href={entryPath(target, entry.slug)}>
-          {#if entry.cover}{@const pa = pic(entry.cover.src, 'card')}<img src={entry.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} alt="" loading="lazy" decoding="async" />{/if}
+          {#if entry.cover}{@const pa = pic(entry.cover.src, 'card')}<img src={entry.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} style={pa.style} alt="" loading="lazy" decoding="async" />{/if}
           <span>{entry.title}</span>
         </a>
       </li>

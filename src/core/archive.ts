@@ -57,19 +57,34 @@ export function periodsOf<P extends { date: string } = Post>(posts: P[], length:
   const found = new Map<string, P[]>();
   for (const post of posts) {
     const period = post.date.slice(0, length);
-    found.set(period, [...(found.get(period) ?? []), post]);
+    const own = found.get(period);
+    if (own) own.push(post);
+    else found.set(period, [post]);
   }
   return [...found.entries()].sort(([a], [b]) => (a < b ? 1 : -1)).map(([period, own]) => ({ period, posts: own }));
 }
+
+/** Each language's way of writing a month and a day, made once: making one costs more than writing many. */
+const PERIOD_FORMATS = new Map<string, Intl.DateTimeFormat | null>();
 
 /** What a period's list is headed, in the site's language: "2026", "noiembrie 2026", "21 noiembrie 2026". */
 export function periodName(period: string, language: string): string {
   const [year, month, day] = period.split('-');
   if (!month) return year as string;
   const date = new Date(`${year}-${month}-${day ?? '01'}T00:00:00Z`);
-  const options: Intl.DateTimeFormatOptions = day ? { dateStyle: 'long', timeZone: 'UTC' } : { month: 'long', year: 'numeric', timeZone: 'UTC' };
+  const key = `${language}\n${day ? 'day' : 'month'}`;
+  let format = PERIOD_FORMATS.get(key);
+  if (format === undefined) {
+    const options: Intl.DateTimeFormatOptions = day ? { dateStyle: 'long', timeZone: 'UTC' } : { month: 'long', year: 'numeric', timeZone: 'UTC' };
+    try {
+      format = new Intl.DateTimeFormat(language, options);
+    } catch {
+      format = null;
+    }
+    PERIOD_FORMATS.set(key, format);
+  }
   try {
-    return new Intl.DateTimeFormat(language, options).format(date);
+    return format ? format.format(date) : period;
   } catch {
     return period;
   }

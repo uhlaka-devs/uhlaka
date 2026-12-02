@@ -6,7 +6,8 @@
  */
 import { timingSafeEqual } from 'node:crypto';
 import type { Mailer } from './mail.ts';
-import { lockOf, membersOf, publishedSite } from './export.ts';
+import { lockOf, membersOf } from './export.ts';
+import { contentsOf, SiteBuilder } from './built.ts';
 import { mediaResponse } from './serve-media.ts';
 import { EMBED_ORIGINS, fillSections, LANGUAGE_COOKIE, mediaKindOf, preferredLanguage, prefixOf, type SitePage, VISITOR_MARKS } from '../core/index.ts';
 import { fillVisitorParts, hasVisitorParts } from './visitor-parts.ts';
@@ -15,9 +16,10 @@ import { lockCookie, lockedPage } from './locks.ts';
 import { startClock } from './clock.ts';
 import { type Batches, batches, type DrawPage, type ExtensionHostApi, extensionHost, type Spawn } from './extensions.ts';
 import { routePage, sitePageFrame } from './route-page.ts';
+import { PREVIEW_PATH, previewPage, readPreviewToken } from './preview.ts';
 import { startForms } from './forms.ts';
 import { localShared, type Shared } from './shared.ts';
-import { resultsPage, search, SEARCH_MAX_QUERY, type SearchDoc, searchIndex } from './search.ts';
+import { hitsOf, resultsPage, SEARCH_MAX_QUERY, SEARCH_RESULTS } from './search.ts';
 import { visits as countVisits, type Visits } from './stats.ts';
 import type { Store } from './store.ts';
 import { siteMailer } from './site-mail.ts';
@@ -38,6 +40,10 @@ export interface Runtime {
   visitors: VisitorGate;
   /** The shop (ADR 0065), loaded only once the owner turns it on. */
   shop: ShopGate;
+  /** One file of the published site as it is served now (ADR 0099): text as a string. */
+  file: (path: string) => Promise<string | Uint8Array | undefined>;
+  /** Builds what a publication changed, now, rather than at the next visit; resolves once it is live. */
+  build: () => Promise<unknown>;
   /** What a page's address is in the editor, for the admin bar (ADR 0075): null for any other address. */
   editTarget: (pathname: string) => Promise<EditTarget | null>;
   /** What the site's clock does for the parts the owner turned on: their chores, and the mail they wait to send. */
@@ -52,8 +58,6 @@ export interface Runtime {
  */
 export const FRESH_MS = 1000;
 
-/** How long a built page is kept where the processes share it: a version nobody asks for any more is gone after this. */
-export const PAGE_MS = 3_600_000;
 
 export const TYPES: Record<string, string> = {
   html: 'text/html; charset=utf-8',
@@ -110,6 +114,8 @@ export function startRuntime(
     extensions?: ExtensionHostApi;
     /** What the site's processes share (ADR 0044 d4); this process alone when not given. */
     shared?: Shared;
+    /** How long a CDN may keep a page, in seconds (ADR 0099 d5); UHLAKA_CDN_SECONDS when not given, none by default. */
+    cdnSeconds?: number;
   } = {},
 ): Runtime {
   const now = options.now ?? Date.now;
@@ -122,9 +128,6 @@ export function startRuntime(
   const told = batches(extensions, { log: options.log });
   const visits = countVisits(store, shared, { now, told });
   const forms = startForms(store, { listen: false, mailer: options.mailer, to: options.to, from: options.from, log: options.log, shared, ask: extensions.ask });
-  type Files = Map<string, string | Uint8Array>;
-  type Built = { version: string; files: Promise<Files>; ready: boolean; targets: Map<string, EditTarget> };
-  let built: Built | null = null;
   let asked: { at: number; version: Promise<string> } | null = null;
 
   /** The site's version, asked at most once in FRESH_MS. */
@@ -133,34 +136,20 @@ export function startRuntime(
     return asked.version;
   };
 
-  /** The published site, built again only when what visitors see has changed. A site with nothing published yet is no site. */
-  const site = async (): Promise<Files> => {
-    const at = await version();
-    if (!built || built.version !== at) {
-      const targets = new Map<string, EditTarget>();
-      const made: Built = { version: at, files: publishedSite(store, true, targets).catch(() => new Map() as Files), ready: false, targets };
-      built = made;
-      void made.files.then(async (files) => {
-        made.ready = true;
-        // Kept where the other processes find it, so they serve this version without building it.
-        const pages = [...files].filter((entry): entry is [string, string] => typeof entry[1] === 'string');
-        for (let i = 0; i < pages.length; i += 50) await Promise.all(pages.slice(i, i + 50).map(([path, body]) => shared.set(`page:${at}:${path}`, body, PAGE_MS)));
-      });
-    }
-    return built.files;
-  };
+  /**
+   * The published site, kept in the database a file at a time (ADR 0099):
+   * built again only where what visitors see has changed, and only by one
+   * process at a time; the others read what it wrote.
+   */
+  const builder = new SiteBuilder(store, { now, freshMs: FRESH_MS, log: options.log, version });
 
-  /** One file of the published site: from this process's build once it has one, before that from what the processes share. */
+  /** One file of the published site, text as a string; undefined when the site has none at that address. */
   const fileOf = async (path: string): Promise<string | Uint8Array | undefined> => {
-    const at = await version();
-    if (!(built?.version === at && built.ready)) {
-      const kept = await shared.get(`page:${at}:${path}`);
-      if (kept !== null) return kept;
-    }
-    return (await site()).get(path);
+    const found = await builder.file(path);
+    return found ? contentsOf(path, found.body) : undefined;
   };
 
-  /** What an address is in the editor: read from this process's own build, which a person signed in waits for. */
+  /** What an address is in the editor: kept with the page when it was built. */
   const editTarget = async (pathname: string): Promise<EditTarget | null> => {
     let path: string;
     try {
@@ -169,15 +158,20 @@ export function startRuntime(
       return null;
     }
     if (path.endsWith('/index.html')) path = path.slice(0, -'index.html'.length);
-    await site();
-    return built?.targets.get(path) ?? null;
+    if (!path.endsWith('/') || path.split('/').some((part) => part === '..')) return null;
+    return (await builder.file(`${path.slice(1)}index.html`))?.target ?? null;
+  };
+
+  /** The site's frame in a language: its page for a missing address, or the main language's. */
+  const frameIn = async (language: string): Promise<string | undefined> => {
+    const own = language ? await fileOf(`${language}/404.html`) : undefined;
+    const frame = typeof own === 'string' ? own : await fileOf('404.html');
+    return typeof frame === 'string' ? frame : undefined;
   };
 
   /** What an extension's route answers as a page (ADR 0062 d6), in the frame of the site's pages in that language. */
   const drawPage: DrawPage = async (page, language) => {
-    const files = await site();
-    const own = language ? files.get(`${language}/404.html`) : undefined;
-    const frame = typeof own === 'string' ? own : files.get('404.html');
+    const frame = await frameIn(language);
     const theme = await store.publishedTheme();
     if (typeof frame !== 'string' || !theme) return null;
     return routePage(frame, { ...(await store.site()), formDefs: await store.formsByName(), extensionBlocks: await store.extensionBlocks() }, theme, page);
@@ -191,10 +185,8 @@ export function startRuntime(
    * designed (ADR 0089 d5), that page around the place its own part goes.
    */
   const frameFor = async (language: string, which?: SitePage): Promise<string | null> => {
-    const files = await site();
-    const own = language ? files.get(`${language}/404.html`) : undefined;
-    const frame = typeof own === 'string' ? own : files.get('404.html');
-    if (typeof frame !== 'string') return null;
+    const frame = await frameIn(language);
+    if (frame === undefined) return null;
     if (!which) return frame;
     const at = await version();
     if (designed?.version !== at) designed = { version: at, frames: new Map() };
@@ -289,11 +281,11 @@ export function startRuntime(
     const wanted = preferredLanguage(request.headers.get('accept-language') ?? '', [current.language, ...current.languages]);
     if (wanted === null || wanted === current.language) return { location: null };
     const home = `${prefixOf(wanted)}/index.html`;
-    return { location: (await site()).has(home) ? `/${prefixOf(wanted)}/` : null };
+    return { location: (await builder.file(home)) ? `/${prefixOf(wanted)}/` : null };
   };
 
-  /** What search reads, made once for each build of the site. */
-  const indexes = new WeakMap<Map<string, string | Uint8Array>, SearchDoc[]>();
+  /** How long a cache between the site and its visitors (a CDN) may keep a page (ADR 0099 d5): none unless the operator says. */
+  const shared_ = Math.max(0, Math.floor(options.cdnSeconds ?? Number(process.env.UHLAKA_CDN_SECONDS ?? 0)) || 0);
 
   const file = (path: string, body: string | Uint8Array, status = 200): Response =>
     new Response(body as BodyInit, {
@@ -301,7 +293,7 @@ export function startRuntime(
       headers: {
         'content-type': TYPES[path.split('.').pop() ?? ''] ?? 'application/octet-stream',
         // A stored image is named by its bytes, so it never changes; a page may change at the next publication.
-        'cache-control': path.startsWith('media/') ? 'public, max-age=31536000, immutable' : 'public, max-age=0, must-revalidate',
+        'cache-control': path.startsWith('media/') ? 'public, max-age=31536000, immutable' : `public, max-age=0, must-revalidate${shared_ ? `, s-maxage=${shared_}` : ''}`,
         // The site's data is for apps and other sites to read, from wherever they run (ADR 0057 d3).
         ...(path.endsWith('.json') ? { 'access-control-allow-origin': '*' } : {}),
         ...HEADERS,
@@ -324,6 +316,26 @@ export function startRuntime(
       if (answered.headers.get('content-type')?.startsWith('text/html')) for (const [key, value] of Object.entries(HEADERS)) answered.headers.set(key, value);
       return answered;
     }
+    if (url.pathname.startsWith(PREVIEW_PATH) && (request.method === 'GET' || request.method === 'HEAD')) {
+      // A draft, through a link someone made for it (ADR 0098 d3): for 7 days, kept by no cache, listed by no search engine.
+      const secret = await store.keptPreviewSecret();
+      const opened = secret ? readPreviewToken(secret, url.pathname.slice(PREVIEW_PATH.length)) : null;
+      const theme = (await store.publishedTheme()) ?? (await store.theme());
+      // The frames are read from the built site first: the preview draws in them, and asks for them as it goes (ADR 0099 d1).
+      const current = await store.site();
+      const frames = new Map<string, string | null>();
+      for (const prefix of ['', ...(current.languages ?? []).filter((one) => one !== current.language).map(prefixOf)]) {
+        const frame = await fileOf(prefix ? `${prefix}/404.html` : '404.html');
+        frames.set(prefix, typeof frame === 'string' ? frame : null);
+      }
+      const frameFor = (prefix: string): string | null => frames.get(prefix) ?? null;
+      const html = opened && theme ? await previewPage(store, opened, frameFor, theme) : null;
+      const shown = html ? file('preview.html', html) : file('404.html', frameFor('') ?? 'not found\n', 404);
+      shown.headers.set('cache-control', 'private, no-store');
+      shown.headers.set('x-robots-tag', 'noindex, nofollow');
+      shown.headers.set('referrer-policy', 'no-referrer');
+      return shown;
+    }
     if (url.pathname === '/_/unlock' && request.method === 'POST') {
       // A password given for a page behind one (ADR 0043): right, and the visitor keeps its key; wrong, and they are told.
       if (Number(request.headers.get('content-length') ?? 0) > 4096) return new Response('too large\n', { status: 413 });
@@ -340,19 +352,18 @@ export function startRuntime(
       });
     }
     if (url.pathname === '/_/search' && (request.method === 'GET' || request.method === 'HEAD')) {
-      const files = await site();
-      const main = files.get('404.html');
+      const main = await fileOf('404.html');
       if (typeof main !== 'string') return new Response('nothing is published yet\n', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } });
-      const index = indexes.get(files) ?? searchIndex(files);
-      indexes.set(files, index);
       const query = (url.searchParams.get('q') ?? '').trim().slice(0, SEARCH_MAX_QUERY);
       void visits.searched(request, query).catch(() => {});
       // Asked from a page in another language: answered in it, with its pages, in its frame (ADR 0054).
       const asked = (url.searchParams.get('l') ?? '').toLowerCase();
-      const own = /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/.test(asked) ? files.get(`${asked}/404.html`) : undefined;
+      const own = /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/.test(asked) ? await fileOf(`${asked}/404.html`) : undefined;
       const frame = typeof own === 'string' ? own : main;
       const language = /<html lang="([^"]+)"/.exec(frame)?.[1] ?? 'en';
-      const page = file('search.html', resultsPage(frame, language, query, search(index.filter((doc) => doc.language === language), query), typeof own === 'string' ? asked : ''));
+      // The index the site keeps in its database finds the pages; the words around each match are read here (ADR 0099 d4).
+      const hits = hitsOf(await builder.search(query, language, SEARCH_RESULTS), query);
+      const page = file('search.html', resultsPage(frame, language, query, hits, typeof own === 'string' ? asked : ''));
       page.headers.set('cache-control', 'no-store');
       return page;
     }
@@ -388,7 +399,8 @@ export function startRuntime(
     // The home page, asked for by a browser that prefers another of the site's languages and by a visitor who chose none (ADR 0071 d3).
     const greeting = path === '' ? await homeFor(request) : null;
     if (greeting?.location) return new Response(null, { status: 302, headers: { location: greeting.location, vary: 'Accept-Language, Cookie', 'cache-control': 'private, no-store' } });
-    const body = await fileOf(own);
+    const found = await builder.file(own);
+    const body = found ? contentsOf(own, found.body) : undefined;
     // An old address the export keeps answers here with a real 301, as Cloudflare and Apache do with its lists (ADR 0036).
     const moved = typeof body === 'string' ? /<meta http-equiv="refresh" content="0; url=([^"]+)">/.exec(body)?.[1] : undefined;
     if (moved) return new Response(null, { status: 301, headers: { location: moved.replaceAll('&amp;', '&') } });
@@ -409,11 +421,12 @@ export function startRuntime(
       page.headers.set('cache-control', 'private, no-store');
       return page;
     }
-    // A document, sound or video is read from the library when it is asked for, in the part a player asks for (ADR 0046).
+    // Every file of the library is read from where it is kept when it is asked for (ADR 0100), in the part a player asks for (ADR 0046): the built site only says it is shown. Its name is its bytes, so it is its ETag (ADR 0099 d5).
     const stored = /^media\/([^/]+)$/.exec(own)?.[1];
-    if (stored && body !== undefined && mediaKindOf(stored) !== 'image') {
-      const kept = await store.mediaFile(stored);
-      if (kept) return mediaResponse(request, stored, kept, { ...HEADERS, 'cache-control': 'public, max-age=31536000, immutable' });
+    if (stored && body !== undefined) {
+      if (request.headers.get('if-none-match') === `"${stored}"`) return new Response(null, { status: 304, headers: { etag: `"${stored}"`, 'cache-control': 'public, max-age=31536000, immutable' } });
+      const kept = await store.mediaBlob(stored);
+      if (kept) return mediaResponse(request, stored, kept, { ...HEADERS, etag: `"${stored}"`, 'cache-control': 'public, max-age=31536000, immutable' });
     }
     if (body !== undefined) {
       if (own.endsWith('.html')) void visits.seen(request, ip, url.pathname).catch(() => {});
@@ -427,21 +440,28 @@ export function startRuntime(
         if (greeting) shown.headers.set('vary', 'Accept-Language, Cookie');
         return shown;
       }
+      // The same file is the same bytes: a browser or a CDN that has it is told so, and given nothing again (ADR 0099 d5).
+      const etag = found && members === null ? `"${found.hash}"` : null;
+      if (etag && request.headers.get('if-none-match')?.split(',').some((one) => one.trim().replace(/^W\//, '') === etag)) {
+        const same = new Response(null, { status: 304, headers: { etag, 'cache-control': file(own, '').headers.get('cache-control') as string } });
+        if (greeting) same.headers.set('vary', 'Accept-Language, Cookie');
+        return same;
+      }
       const shown = file(own, body);
+      if (etag) shown.headers.set('etag', etag);
       if (members !== null) shown.headers.set('cache-control', 'private, no-store');
       // The same address answers by the browser's language and the visitor's choice: a cache in between must keep them apart.
       if (greeting) shown.headers.set('vary', 'Accept-Language, Cookie');
       return shown;
     }
-    const files = await site();
     // An address without its last slash leads to the page that has one.
-    if (files.has(`${path}/index.html`)) return new Response(null, { status: 301, headers: { location: `${url.pathname}/${url.search}` } });
+    if (path !== '\0' && (await builder.file(`${path}/index.html`))) return new Response(null, { status: 301, headers: { location: `${url.pathname}/${url.search}` } });
     // The key that proves to IndexNow the site is the one telling it (ADR 0063 d2), only while the owner asks for that.
     const asked = /^\/([a-zA-Z0-9-]{8,128})\.txt$/.exec(url.pathname)?.[1];
     if (asked && (await store.site()).indexNow && asked === (await store.indexNowKey())) return new Response(asked, { headers: { 'content-type': 'text/plain; charset=utf-8', ...HEADERS } });
     // An address the site does not have is noted for the owner, unless it is a robot looking for another software's files (ADR 0063 d1).
     if (request.method === 'GET' && !PROBE.test(url.pathname)) void store.addNotFound(url.pathname, refererOf(request)).catch(() => {});
-    const missing = files.get('404.html');
+    const missing = await fileOf('404.html');
     return missing === undefined ? new Response('nothing is published yet\n', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } }) : file('404.html', missing, 404);
   }
 
@@ -471,9 +491,12 @@ export function startRuntime(
     told,
     visitors,
     shop,
+    file: fileOf,
+    build: () => builder.ready(),
     editTarget,
     chores,
     stop: () => {
+      builder.stop();
       void visits.flush().then(() => told.stop());
       clock.stop();
       unlisten();
