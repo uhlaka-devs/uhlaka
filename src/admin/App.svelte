@@ -1649,7 +1649,7 @@ onMount(() => {
 
 <style>
   .conflict { position: fixed; z-index: 50; top: 4.5rem; left: 50%; translate: -50% 0; width: min(32rem, calc(100vw - 2rem)); display: grid; gap: var(--sp-2); padding: var(--sp-4); border-radius: var(--shape-lg); background: var(--surface-high); color: var(--on-surface); border: 1px solid var(--outline-variant); box-shadow: var(--elev-3); }
-  .conflict h2 { margin: 0; font-size: var(--size-l); }
+  .conflict h2 { margin: 0; font-size: var(--size-l); text-transform: none; letter-spacing: normal; }
   .conflict p { margin: 0; }
   .conflict .choices { display: flex; gap: var(--sp-2); justify-content: flex-end; }
   .move-link { margin: 0; padding: 0; border: 0; background: none; color: var(--primary); text-decoration: underline; cursor: pointer; font: inherit; }
