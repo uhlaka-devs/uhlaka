@@ -8,9 +8,9 @@ const type = (raw: Record<string, unknown> = {}): ContentType => normalizeTypes(
 const ready = <T extends { id: string }>(all: readonly T[], id: string): T => all.find((r) => r.id === id) as T;
 
 describe('ready-made templates (ADR 0090)', () => {
-  test('the program brings six for the list and four for the entry, named by look, the first of each the look a type has by default', () => {
-    expect(READY_LISTS.map((r) => r.id)).toEqual(['classic', 'magazine', 'gallery', 'boxes', 'beside', 'titles']);
-    expect(READY_ENTRIES.map((r) => r.id)).toEqual(['reading', 'cover', 'showcase', 'plain']);
+  test('the program brings seven for the list and five for the entry, named by look, the first of each the look a type has by default', () => {
+    expect(READY_LISTS.map((r) => r.id)).toEqual(['classic', 'magazine', 'gallery', 'boxes', 'beside', 'titles', 'sections']);
+    expect(READY_ENTRIES.map((r) => r.id)).toEqual(['reading', 'cover', 'showcase', 'plain', 'columns']);
     expect(readyListOf(type())?.id).toBe('classic');
   });
 
