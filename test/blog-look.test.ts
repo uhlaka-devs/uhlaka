@@ -93,6 +93,14 @@ describe('"Back to top" floating in the corner (ADR 0085 d8)', () => {
   });
 });
 
+describe('less room between bands on a phone', () => {
+  test('the two largest spaces at three fifths under the phone width, the others as they are', () => {
+    const css = themeCss(parseTheme(plain).theme as Theme);
+    expect(css).toMatch(/@media \(max-width:48rem\)\{:root\{--t-space-lg:calc\([^)]+ \* \.6\);--t-space-xl:calc\([^)]+ \* \.6\)\}\}/);
+    expect(css).not.toContain('--t-space-md:calc(');
+  });
+});
+
 describe('the page for a missing address and the search results (ADR 0085 d7)', () => {
   async function store(name: string, settings: Record<string, unknown>): Promise<Store> {
     const one = await Store.open(join(dir, `${name}.db`));

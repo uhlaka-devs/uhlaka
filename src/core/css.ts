@@ -219,6 +219,18 @@ function textCss(theme: Theme): string {
   return css;
 }
 
+/**
+ * The two largest spaces at three fifths on a phone: the room above and below each band, made
+ * for a wide screen, would otherwise take a fifth of a phone's height between two of them.
+ */
+function phoneSpace(theme: Theme): string {
+  const vars = (['lg', 'xl'] as const).flatMap((name) => {
+    const value = theme.tokens.space[name];
+    return value !== undefined && isFreeValue('space', value) ? [`${tokenVar('space', name)}:calc(${freeValueCss('space', value)} * .6)`] : [];
+  });
+  return vars.length ? `@media (max-width:48rem){:root{${vars.join(';')}}}\n` : '';
+}
+
 /** The theme as a stylesheet: its tokens, each block type's default and variants, then the header and footer. */
 export function themeCss(theme: Theme, options: { preview?: boolean } = {}): string {
   const shows = shownBy(theme);
@@ -232,6 +244,7 @@ export function themeCss(theme: Theme, options: { preview?: boolean } = {}): str
     }
   }
   let css = rule(':root', [...colorVars(colorsFor(theme, first)), ...vars, ...(otherPalette(theme) || first === 'dark' ? [`color-scheme:${first}`] : [])].join(';'));
+  css += phoneSpace(theme);
   if (!otherPalette(theme)) css += logoRule(':root', first);
   if (otherPalette(theme)) {
     css += switchRule(':root', first);

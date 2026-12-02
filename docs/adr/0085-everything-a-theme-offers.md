@@ -364,6 +364,14 @@ who asked for less motion, see it from the start. No script. The choice sits
 under the "Back to top" box in the footer's panel, shown while the box is
 ticked.
 
+**Less room on a phone** (*Proposed*, 2026-12-02, asked by Liviu for uhlaka.org;
+waiting for David). The two largest spacing tokens, `lg` (the room above and
+below a block) and `xl` (a hero's), are set by the style for a wide screen. On a
+screen 48rem wide or less they take 60% of that value, so two bands meet with
+96px between their words instead of 160px. Only those two tokens change; a
+value the style gives as a token name, and the smaller tokens, stay as they are.
+It is CSS on the style's variables, so the editor's phone view shows it too.
+
 **The dark logo** follows what the site shows (ADR 0074): the visitor's device,
 or the switch in the header. Both pictures are in the page; CSS shows one.
 
