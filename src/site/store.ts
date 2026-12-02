@@ -480,6 +480,8 @@ export type LinkKind = 'setup' | 'invite' | 'reset';
 
 /** How many publications of one page or entry are kept, to bring back. */
 export const VERSIONS_KEPT = 20;
+/** For how many seconds someone who said they have a page open is still shown as editing it (ADR 0098 d2). */
+export const EDITING_SEEN = 45;
 
 export const PASSWORD_MIN = 10;
 const PASSWORD_MAX = 200;
@@ -1711,6 +1713,84 @@ export class Store {
     const kept = await this.rows<{ at: string }>('SELECT at FROM versions WHERE kind = ? AND slug = ? ORDER BY at DESC', [kind, slug]);
     const oldest = kept[VERSIONS_KEPT - 1];
     if (kept.length > VERSIONS_KEPT && oldest) await this.run('DELETE FROM versions WHERE kind = ? AND slug = ? AND at < ?', [kind, slug, oldest.at]);
+  }
+
+  /**
+   * The row a page, a section or an entry is kept in (ADR 0098 d1): a
+   * translation is kept in its page's or its entry's. `kind` is `page`,
+   * `_section` or a content type.
+   */
+  private where(kind: string): { table: 'pages' | 'sections' | 'entries'; key: string; params: (slug: string) => string[] } {
+    if (kind === 'page') return { table: 'pages', key: 'slug = ?', params: (slug) => [slug] };
+    if (kind === '_section') return { table: 'sections', key: 'slug = ?', params: (slug) => [slug] };
+    return { table: 'entries', key: 'type = ? AND slug = ?', params: (slug) => [kind, slug] };
+  }
+
+  /** When a page, a section or an entry was last saved: what an editor compares before saving over it (ADR 0098 d1). Null when it is not there. */
+  async revision(kind: string, slug: string): Promise<string | null> {
+    const { table, key, params } = this.where(kind);
+    const row = await this.row<{ updated_at: string }>(`SELECT updated_at FROM ${table} WHERE ${key}`, params(slug));
+    return row ? String(row.updated_at) : null;
+  }
+
+  /** Who saved it last, and when (ADR 0098 d1); null when nobody has since ADR 0098, or it was saved on one's own computer. */
+  async savedBy(kind: string, slug: string): Promise<{ userId: string; at: string } | null> {
+    const row = await this.row<{ user_id: string; at: string }>('SELECT user_id, at FROM saved_by WHERE kind = ? AND slug = ?', [kind, slug]);
+    return row ? { userId: String(row.user_id), at: String(row.at) } : null;
+  }
+
+  async setSavedBy(kind: string, slug: string, userId: string): Promise<void> {
+    await this.run(this.dialect.upsert('saved_by', ['kind', 'slug', 'user_id', 'at'], ['kind', 'slug'], ['user_id', 'at']), [kind, slug, userId, (await this.revision(kind, slug)) ?? new Date().toISOString()]);
+  }
+
+  /**
+   * Keeps a draft someone else saved among the versions before it is saved
+   * over (ADR 0098 d1): "Keep mine" throws nothing away. Kept at the time it
+   * was saved, beside the publications.
+   */
+  async keepDraft(kind: string, slug: string): Promise<void> {
+    const { table, key, params } = this.where(kind);
+    const row = await this.row<{ draft: string; updated_at: string }>(`SELECT draft, updated_at FROM ${table} WHERE ${key}`, params(slug));
+    if (row) await this.keepVersion(kind === '_section' ? 'section' : kind, slug, String(row.draft), String(row.updated_at));
+  }
+
+  /**
+   * Says that someone has a page, a section or an entry open (ADR 0098 d2),
+   * and gives the others who said so within `EDITING_SEEN` seconds. The
+   * editor says it every 20 seconds while it is open; nothing is pushed.
+   */
+  async seeEditing(kind: string, slug: string, userId: string, now = new Date()): Promise<string[]> {
+    const at = now.toISOString();
+    await this.run(this.dialect.upsert('editing', ['kind', 'slug', 'user_id', 'seen_at'], ['kind', 'slug', 'user_id'], ['seen_at']), [kind, slug, userId, at]);
+    // Rows nobody renewed for an hour are of editors long gone.
+    await this.run('DELETE FROM editing WHERE seen_at < ?', [new Date(now.getTime() - 3_600_000).toISOString()]);
+    const since = new Date(now.getTime() - EDITING_SEEN * 1000).toISOString();
+    const rows = await this.rows<{ user_id: string }>('SELECT user_id FROM editing WHERE kind = ? AND slug = ? AND seen_at >= ? AND user_id <> ? ORDER BY seen_at DESC', [kind, slug, since, userId]);
+    return rows.map((row) => String(row.user_id));
+  }
+
+  /** Someone closed it, or went to another page: the others stop seeing them at once. */
+  async leaveEditing(userId: string, kind?: string, slug?: string): Promise<void> {
+    if (kind === undefined || slug === undefined) await this.run('DELETE FROM editing WHERE user_id = ?', [userId]);
+    else await this.run('DELETE FROM editing WHERE kind = ? AND slug = ? AND user_id = ?', [kind, slug, userId]);
+  }
+
+  /** The key that signs links to preview a draft (ADR 0098 d3), made the first time one is asked for. */
+  async previewSecret(): Promise<string> {
+    return (await this.keptPreviewSecret()) ?? this.resetPreviewSecret();
+  }
+
+  /** The key, if one was ever made: a visitor's request never makes one. */
+  async keptPreviewSecret(): Promise<string | null> {
+    const kept = await this.getMeta(PREVIEW_SECRET);
+    return typeof kept === 'string' && kept.length >= 32 ? kept : null;
+  }
+
+  /** A new key: every preview link made before stops opening. */
+  async resetPreviewSecret(): Promise<string> {
+    const secret = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
+    await this.setMeta(PREVIEW_SECRET, secret);
+    return secret;
   }
 
   /** The kept publications of a page or an entry, newest first: when, and the title it had. */

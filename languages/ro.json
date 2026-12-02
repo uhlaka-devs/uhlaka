@@ -1851,6 +1851,7 @@
   "site.lockedOpen": "Deschide pagina",
   "site.lockedWrong": "Aceasta nu este parola ei.",
   "site.lockedStatic": "Această pagină este protejată cu o parolă și nu poate fi deschisă aici.",
+  "site.previewNote": "Previzualizarea unei ciorne: nu este încă publicată.",
   "site.search": "Caută",
   "site.searchNone": "Nimic de pe acest site nu se potrivește cu „{query}”.",
   "site.searchFound": "Pagini care se potrivesc cu „{query}”",

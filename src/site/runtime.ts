@@ -15,6 +15,7 @@ import { lockCookie, lockedPage } from './locks.ts';
 import { startClock } from './clock.ts';
 import { type Batches, batches, type DrawPage, type ExtensionHostApi, extensionHost, type Spawn } from './extensions.ts';
 import { routePage, sitePageFrame } from './route-page.ts';
+import { PREVIEW_PATH, previewPage, readPreviewToken } from './preview.ts';
 import { startForms } from './forms.ts';
 import { localShared, type Shared } from './shared.ts';
 import { resultsPage, search, SEARCH_MAX_QUERY, type SearchDoc, searchIndex } from './search.ts';
@@ -323,6 +324,23 @@ export function startRuntime(
       // A page it answers with is a page of the site, with the site's rules (ADR 0062 d6).
       if (answered.headers.get('content-type')?.startsWith('text/html')) for (const [key, value] of Object.entries(HEADERS)) answered.headers.set(key, value);
       return answered;
+    }
+    if (url.pathname.startsWith(PREVIEW_PATH) && (request.method === 'GET' || request.method === 'HEAD')) {
+      // A draft, through a link someone made for it (ADR 0098 d3): for 7 days, kept by no cache, listed by no search engine.
+      const secret = await store.keptPreviewSecret();
+      const opened = secret ? readPreviewToken(secret, url.pathname.slice(PREVIEW_PATH.length)) : null;
+      const files = await site();
+      const theme = (await store.publishedTheme()) ?? (await store.theme());
+      const frameFor = (prefix: string): string | null => {
+        const frame = files.get(prefix ? `${prefix}/404.html` : '404.html');
+        return typeof frame === 'string' ? frame : null;
+      };
+      const html = opened && theme ? await previewPage(store, opened, frameFor, theme) : null;
+      const shown = html ? file('preview.html', html) : file('404.html', frameFor('') ?? 'not found\n', 404);
+      shown.headers.set('cache-control', 'private, no-store');
+      shown.headers.set('x-robots-tag', 'noindex, nofollow');
+      shown.headers.set('referrer-policy', 'no-referrer');
+      return shown;
     }
     if (url.pathname === '/_/unlock' && request.method === 'POST') {
       // A password given for a page behind one (ADR 0043): right, and the visitor keeps its key; wrong, and they are told.
