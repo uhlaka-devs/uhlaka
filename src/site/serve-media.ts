@@ -16,7 +16,7 @@ function disposition(kind: 'inline' | 'attachment', label: string, name: string)
 export function mediaResponse(
   request: Request,
   name: string,
-  file: { type: string; bytes: Uint8Array; label: string },
+  file: { type: string; blob: Blob; label: string },
   headers: Record<string, string>,
 ): Response {
   const kind = mediaKindOf(name);
@@ -24,17 +24,18 @@ export function mediaResponse(
   if (kind === 'document') all['content-disposition'] = disposition(name.endsWith('.pdf') ? 'inline' : 'attachment', file.label, name);
   // The site's strict policy keeps the browser's own PDF reader from opening; a PDF is drawn by that reader, never by the site's pages.
   if (name.endsWith('.pdf')) delete all['content-security-policy'];
-  const size = file.bytes.length;
+  // The file is read only as it is sent (ADR 0100): from the folder or the storage, the part asked for.
+  const size = file.blob.size;
   const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('range') ?? '');
   if (range && (range[1] || range[2])) {
     const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
     const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
     if (start >= size || start > end) return new Response(null, { status: 416, headers: { ...all, 'content-range': `bytes */${size}` } });
-    const part = file.bytes.subarray(start, end + 1);
-    return new Response(request.method === 'HEAD' ? null : (part as Uint8Array<ArrayBuffer>), {
+    const part = file.blob.slice(start, end + 1);
+    return new Response(request.method === 'HEAD' ? null : part, {
       status: 206,
-      headers: { ...all, 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': String(part.length) },
+      headers: { ...all, 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': String(end + 1 - start) },
     });
   }
-  return new Response(request.method === 'HEAD' ? null : (file.bytes as Uint8Array<ArrayBuffer>), { headers: { ...all, 'content-length': String(size) } });
+  return new Response(request.method === 'HEAD' ? null : file.blob, { headers: { ...all, 'content-length': String(size) } });
 }

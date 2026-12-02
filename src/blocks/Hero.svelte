@@ -23,5 +23,5 @@ const shown = (link: HeroContent['action']): link is NonNullable<HeroContent['ac
       </p>
     {/if}
   </div>
-  {#if c.image}{@const pa = pic(c.image.src, 'half')}<img class="hero-image" src={c.image.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} alt={c.image.alt} />{/if}
+  {#if c.image}{@const pa = pic(c.image.src, 'half')}<img class="hero-image" src={c.image.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} style={pa.style} alt={c.image.alt} />{/if}
 </div>

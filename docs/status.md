@@ -13,7 +13,8 @@ and in the README; stage 3, part by part, in [ADR 0060](adr/0060-stage-3-core-an
 | Static export with sitemap and robots.txt, for a simple site, to a folder or as a ZIP from the admin; it says what only the server does | done |
 | Visual editor: add, move, remove, type on the page, style with theme tokens | done |
 | Theme builder: tokens, block defaults and variants, themes as files | done |
-| Images uploaded and kept with the site, each offered at the size that fits a phone or a wide screen (srcset made in the browser); headings, lists and links from a bar on the page; blocks moved by dragging | done |
+| Images uploaded and kept with the site, each offered at the size that fits a phone or a wide screen (srcset); headings, lists and links from a bar on the page; blocks moved by dragging | done |
+| The media library on disk, not in the database, or in an S3 storage the owner chooses, moved there and back from the admin; an older site's files moved out at the update; the smaller copies made by the server as WebP, whatever way a picture comes; a point of each picture that stays in sight when a page cuts it (ADR 0100) | done (proposed) |
 | Header and footer: logo, button and links from the site, layout from the theme | done |
 | Content types the owner defines (a new site has none, ADR 0093), first in the side menu with a gear for each type's fields and "+ New type" (ADR 0094): entries at `/<type>/<entry>/`, categories, tags, paged lists, Atom feed | done |
 | Admin with sections: pages, posts, media, menu and settings, theme | done |

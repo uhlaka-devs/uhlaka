@@ -409,10 +409,10 @@ export function startRuntime(
       page.headers.set('cache-control', 'private, no-store');
       return page;
     }
-    // A document, sound or video is read from the library when it is asked for, in the part a player asks for (ADR 0046).
+    // Every file of the library is read from where it is kept when it is asked for (ADR 0100), in the part a player asks for (ADR 0046): the built site only says it is shown.
     const stored = /^media\/([^/]+)$/.exec(own)?.[1];
-    if (stored && body !== undefined && mediaKindOf(stored) !== 'image') {
-      const kept = await store.mediaFile(stored);
+    if (stored && body !== undefined) {
+      const kept = await store.mediaBlob(stored);
       if (kept) return mediaResponse(request, stored, kept, { ...HEADERS, 'cache-control': 'public, max-age=31536000, immutable' });
     }
     if (body !== undefined) {

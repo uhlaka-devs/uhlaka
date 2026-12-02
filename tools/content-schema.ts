@@ -152,7 +152,7 @@ export function contentSchema(): Schema {
       media: {
         type: 'array',
         description: 'Files carried in the file. A new site may leave it empty and use https addresses for pictures.',
-        items: { type: 'object', required: ['label', 'data'], properties: { name: { type: 'string' }, label: { type: 'string' }, alt: { type: 'string', description: 'For a picture: the words offered for people who cannot see it (ADR 0072).' }, data: { type: 'string', contentEncoding: 'base64' }, variants: { type: 'array', items: { type: 'string', contentEncoding: 'base64' } } } },
+        items: { type: 'object', required: ['label', 'data'], properties: { name: { type: 'string' }, label: { type: 'string' }, alt: { type: 'string', description: 'For a picture: the words offered for people who cannot see it (ADR 0072).' }, data: { type: 'string', contentEncoding: 'base64' }, variants: { type: 'array', items: { type: 'string', contentEncoding: 'base64' }, description: 'Not read: the site makes the smaller copies itself (ADR 0100).' }, focus: { type: 'object', required: ['x', 'y'], additionalProperties: false, properties: { x: { type: 'integer', minimum: 0, maximum: 100 }, y: { type: 'integer', minimum: 0, maximum: 100 } }, description: 'For a picture: the point, in percent from the left and from the top, that stays in sight when a page crops it (ADR 0100).' } } },
       },
     },
     $defs: {

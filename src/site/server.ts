@@ -52,6 +52,7 @@ import { catalog, type CatalogFetch, changesSince } from './catalog.ts';
 import { cleanTrustedKeys, fingerprint } from './signature.ts';
 import { exportedFiles, fullCheck, publishedSite } from './export.ts';
 import { type Fetch, uploads } from './upload.ts';
+import { mediaStorage } from './media-storage.ts';
 import { indexNow } from './indexnow.ts';
 import { seoRows, setSeo } from './seo-table.ts';
 import { cleanSearchConsole, type SearchReport, searchReport } from './search-console.ts';
@@ -390,6 +391,9 @@ export async function startEditor(
   const listed = catalog({ fetch: options.catalogFetch });
   // Deploy as static site (ADR 0086): the site sent to its host, by the button or after each publish.
   const uploaded = uploads(store, { fetch: options.uploadFetch, delayMs: options.uploadDelayMs, claim: (key, ms) => shared.claim(key, ms), log: options.log });
+  const stored = mediaStorage(store, { fetch: options.uploadFetch, log: options.log });
+  // The pictures stored before the server made their smaller copies get them now, one after another (ADR 0100 d3).
+  void store.fillVariants().catch(() => {});
   const backed = options.backups ? backups(store, { dir: options.backups, remote: options.backupRemote, moveFetch: options.moveFetch, claim: (key, ms) => shared.claim(key, ms), log: options.log }) : null;
   // The site itself, at the same address as its admin, as WordPress serves both (ADR 0044).
   const shop = shopGate(store);
@@ -821,7 +825,7 @@ export async function startEditor(
     if (path === '/api/me' || path === '/api/state' || path === '/api/check' || path === '/api/render' || path === '/api/versions' || path === '/api/version' || path === '/api/forms') return reading || path === '/api/me' || path === '/api/render' ? null : no();
     if (path === '/api/media/used') return null;
     if (path.startsWith('/api/fonts')) return reading ? null : no('only the owner chooses the typefaces');
-    if (path === '/api/media' || path === '/api/media/variant') return method === 'DELETE' ? no('only the owner and the editors delete from the library') : method === 'PUT' ? no('only the owner and the editors rename files and describe pictures') : null;
+    if (path === '/api/media') return method === 'DELETE' ? no('only the owner and the editors delete from the library') : method === 'PUT' ? no('only the owner and the editors rename files and describe pictures') : null;
     if (path.startsWith('/api/extensions')) return path.split('/')[4] === 'each' ? no() : null;
     if (path === '/api/locks') return reading ? null : no();
     const body = reading || method === 'DELETE' ? {} : ((await request.clone().json().catch(() => ({}))) as Record<string, unknown>);
@@ -1054,12 +1058,8 @@ export async function startEditor(
       await store.forgetOldMessages();
       return json({ comments: await store.comments() });
     }
-    if (url.pathname === '/api/media/variant' && request.method === 'POST') {
-      // A smaller copy the browser made of a stored picture (ADR 0005 d8); what it is, is read from its bytes.
-      if (Number(request.headers.get('content-length') ?? 0) > MEDIA_MAX_BYTES) return json({ error: 'the image is too large' }, 413);
-      const item = await store.addVariant(url.searchParams.get('name') ?? '', new Uint8Array(await request.arrayBuffer()));
-      return json({ item });
-    }
+    // Where the files are kept, and moving them (ADR 0100 d2): the owner's.
+    if (url.pathname === '/api/media/storage' || url.pathname.startsWith('/api/media/storage/')) return stored.api(request, url);
     if (url.pathname === '/api/media/used' && request.method === 'GET') {
       // Where a file is shown or linked to, as its details say (ADR 0072 d4).
       return json({ usedBy: await store.mediaUsedBy(url.searchParams.get('name') ?? '') });
@@ -1080,8 +1080,11 @@ export async function startEditor(
     if (url.pathname === '/api/fonts' || url.pathname.startsWith('/api/fonts/')) return fontsApi(request, url);
     const body = request.method === 'GET' || request.method === 'DELETE' ? {} : ((await request.json()) as Record<string, unknown>);
     if (url.pathname === '/api/media' && request.method === 'PUT') {
-      // A file renamed, a picture described (ADR 0072 d2, d3).
-      const item = await store.setMediaTexts(url.searchParams.get('name') ?? '', { label: body.label, alt: body.alt });
+      // A file renamed, a picture described (ADR 0072 d2, d3), the point of a picture that stays in sight (ADR 0100 d4).
+      const name = url.searchParams.get('name') ?? '';
+      let item = body.label !== undefined || body.alt !== undefined ? await store.setMediaTexts(name, { label: body.label, alt: body.alt }) : null;
+      if ('focus' in body) item = await store.setMediaFocus(name, body.focus);
+      if (!item) return json({ error: 'nothing to change' }, 400);
       return json({ item, media: await store.media() });
     }
     // Settings → Visitor accounts (ADR 0064): nothing of them is loaded until the owner turns them on.
@@ -1565,7 +1568,7 @@ export async function startEditor(
     if (url.pathname.startsWith(MEDIA_PREFIX)) {
       // An <img> cannot carry the token, so a stored file is read without it. Its name is the hash of its bytes.
       const name = url.pathname.slice(MEDIA_PREFIX.length);
-      const file = await store.mediaFile(name);
+      const file = await store.mediaBlob(name);
       return file ? mediaResponse(request, name, file, SECURITY) : json({ error: 'not found' }, 404);
     }
     switch (url.pathname) {

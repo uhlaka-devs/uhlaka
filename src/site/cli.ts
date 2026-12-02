@@ -88,7 +88,10 @@ Usage:
   ${NAME} version
 
 UHLAKA_SITE and UHLAKA_PUBLIC stand for the site and the public address when they are not given.
-Backups are kept in UHLAKA_BACKUPS, or in "backups" beside the site's file.`;
+Backups are kept in UHLAKA_BACKUPS, or in "backups" beside the site's file.
+The media library's files are kept in UHLAKA_MEDIA, or in "<site>-media" beside the site's file
+(for PostgreSQL or MySQL, "media/<kind>-<database>" in the folder the program runs in), unless
+the owner moved them to an S3 storage.`;
 
 /**
  * Fills a new site with the sample pages, and no content type (ADR 0093). False when it already holds one: then nothing is written.

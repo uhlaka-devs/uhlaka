@@ -280,7 +280,29 @@
             "items": {
               "type": "string",
               "contentEncoding": "base64"
-            }
+            },
+            "description": "Not read: the site makes the smaller copies itself (ADR 0100)."
+          },
+          "focus": {
+            "type": "object",
+            "required": [
+              "x",
+              "y"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "x": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "y": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              }
+            },
+            "description": "For a picture: the point, in percent from the left and from the top, that stays in sight when a page crops it (ADR 0100)."
           }
         }
       }

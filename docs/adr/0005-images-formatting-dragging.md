@@ -2,6 +2,7 @@
 
 - **Status:** Accepted. d8 added 2026-11-20 (owner: "da", to: the browser makes 3–4 widths at upload, no image library, so the program stays one file; the export writes srcset and sizes that follow the layout and the block's width; the pictures already stored are redone once, in the browser)
 - **Date:** 2026-11-16
+- **Changed by:** [ADR 0100](0100-media-on-disk-sizes-made-by-the-server.md) d3 (the smaller copies are made by the server, whatever way a picture comes)
 - **Builds on:** ADR 0001 d7 (content is data, never markup), d9 (a site is one
   file), ADR 0003 (the editor works on the real page).
 

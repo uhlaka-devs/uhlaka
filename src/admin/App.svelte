@@ -1163,7 +1163,7 @@ onMount(() => {
             {/key}
           {/if}
         {:else if view === 'media'}
-          <MediaLibrary />
+          <MediaLibrary {owner} />
         {:else if view === 'forms'}
           {#key formAsked}<Forms site={site.site} open={formAsked} onchange={(forms) => site && (site = { ...site, forms: forms.map((f) => ({ name: f.name, title: f.title })) })} />{/key}
         {:else if view === 'messages'}

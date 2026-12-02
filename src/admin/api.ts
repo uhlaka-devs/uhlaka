@@ -357,8 +357,30 @@ export interface MediaItem {
   uploadedAt: string;
   width: number;
   height: number;
-  /** The widths of its smaller copies (ADR 0005 d8). */
+  /** The widths of its smaller copies (ADR 0005 d8), made by the server (ADR 0100 d3). */
   variants: number[];
+  /** The point that stays in sight when a page crops the picture, in percent (ADR 0100 d4); none: the middle. */
+  focus?: { x: number; y: number };
+}
+
+/** An S3 storage, as Settings and Deploy keep it (ADR 0086 d9, ADR 0100 d2). */
+export interface MediaStorageSettings {
+  on: boolean;
+  endpoint: string;
+  bucket: string;
+  region: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  prefix: string;
+  publicUrl: string;
+}
+
+/** Where the library's files are kept, and a move under way (ADR 0100 d2). */
+export interface MediaStorageState {
+  place: { kind: 'disk' | 's3' | 'memory'; where: string; folder: string };
+  storage: MediaStorageSettings | null;
+  moving: { to: 'disk' | 's3'; done: number; of: number; ended: string } | null;
+  trial: boolean;
 }
 
 const hash = new URLSearchParams(location.hash.slice(1));
@@ -570,7 +592,7 @@ export const api = {
   comments: () => call<{ comments: Comment[] }>('GET', '/api/comments'),
   approveComment: (id: string) => call<{ comments: Comment[] }>('POST', `/api/comments?id=${encodeURIComponent(id)}`),
   removeComment: (id: string) => call<{ comments: Comment[] }>('DELETE', `/api/comments?id=${encodeURIComponent(id)}`),
-  setMedia: (name: string, texts: { label?: string; alt?: string }) => call<{ item: MediaItem; media: MediaItem[] }>('PUT', `/api/media?name=${encodeURIComponent(name)}`, texts),
+  setMedia: (name: string, texts: { label?: string; alt?: string; focus?: { x: number; y: number } | null }) => call<{ item: MediaItem; media: MediaItem[] }>('PUT', `/api/media?name=${encodeURIComponent(name)}`, texts),
   mediaUsedBy: (name: string) => call<{ usedBy: string[] }>('GET', `/api/media/used?name=${encodeURIComponent(name)}`),
   removeMedia: (name: string) => call<{ media: MediaItem[] }>('DELETE', `/api/media?name=${encodeURIComponent(name)}`),
   importPlan: (file: Blob, types: string[], categories: string[]) =>
@@ -587,7 +609,10 @@ export const api = {
     return send(`/api/media?label=${encodeURIComponent(label)}`, file);
   },
   /** A smaller copy of a stored picture, made here (ADR 0005 d8). */
-  addVariant: (name: string, file: Blob) => send<{ item: MediaItem }>(`/api/media/variant?name=${encodeURIComponent(name)}`, file),
+  mediaStorage: () => call<MediaStorageState>('GET', '/api/media/storage'),
+  setMediaStorage: (storage: MediaStorageSettings) => call<MediaStorageState>('PUT', '/api/media/storage', { storage }),
+  testMediaStorage: (storage: MediaStorageSettings) => call<{ ok: boolean; address: string }>('POST', '/api/media/storage/test', { storage }),
+  moveMedia: (to: 'disk' | 's3') => call<MediaStorageState>('POST', '/api/media/storage/move', { to }),
   signIn: (email: string, password: string) => call<{ me: Me }>('POST', '/api/session', { email, password }),
   signOut: () => call<{ signedOut: boolean }>('DELETE', '/api/session'),
   link: (secret: string) =>

@@ -70,7 +70,7 @@ const footerArea = $derived(frame.footer ? area(site.footerSection ?? '') : null
 
 {#if site.background}{@const pa = pictureIn(site, layout, site.background.src, 'full')}
 <!-- Shown only while the style puts the page in a box (ADR 0085 d8). -->
-<div class="site-backdrop" aria-hidden="true"><img src={site.background.src} srcset={pa.srcset} sizes="100vw" alt="" decoding="async" /></div>
+<div class="site-backdrop" aria-hidden="true"><img src={site.background.src} srcset={pa.srcset} sizes="100vw" style={pa.style} alt="" decoding="async" /></div>
 {/if}
 {#if bar && bar.children.length}
 <div class="site-bar" data-site={mark('header')}><BlockView block={bar} /></div>

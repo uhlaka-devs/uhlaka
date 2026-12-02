@@ -28,7 +28,7 @@ const mark = $derived(part.shows === 'visitor' ? visitorMark(part.trait.split('/
       {#each s.entries as entry (entry.slug)}
         <li>
           <a href={entryPath(s.type, entry.slug)}>
-            {#if entry.cover}{@const pa = pic(entry.cover.src, 'card')}<img src={entry.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} alt="" loading="lazy" decoding="async" />{/if}
+            {#if entry.cover}{@const pa = pic(entry.cover.src, 'card')}<img src={entry.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} style={pa.style} alt="" loading="lazy" decoding="async" />{/if}
             <span>{entry.title}</span>
           </a>
         </li>

@@ -26,6 +26,9 @@ import { HIDDEN } from './backup.ts';
 import { CLOUDFLARE_FILE_MAX, cloudflareHost, GITHUB_BRANCH, githubHost, type HostSite } from './hosts.ts';
 import { TYPES } from './runtime.ts';
 import { isUntrusted, REMOTE_PROTOCOLS, remoteHost, type RemoteProtocol } from './remote.ts';
+import { normalizeStorage, STORAGE_PREFIX, type StorageSettings } from './media-files.ts';
+
+export { normalizeStorage, STORAGE_PREFIX, type StorageSettings };
 
 /** The hosts that can be chosen now. */
 export const HOST_KINDS = ['netlify', 'cloudflare', 'github', 'ftp', 'folder'] as const;
@@ -59,26 +62,6 @@ export interface HostSettings {
   branch: string;
 }
 
-/**
- * The storage the site's files go to when the host is too small for them (d9):
- * an S3 storage, set as the backup's copy is (ADR 0051 d4), and the public
- * address it serves them from.
- */
-export interface StorageSettings {
-  /** Off by default: a beginner who never meets a limit never sees it. */
-  on: boolean;
-  endpoint: string;
-  bucket: string;
-  region: string;
-  accessKeyId: string;
-  /** Shown back as `***`. */
-  secretAccessKey: string;
-  /** The folder inside the bucket, ending in `/`. */
-  prefix: string;
-  /** Where visitors read the files: `https://media.example.com`, with no `/` at the end. */
-  publicUrl: string;
-}
-
 /** How visitors reach the site (d2), the host, whether each publish is uploaded by itself (d4), and the files' own storage (d9). */
 export interface UploadSettings {
   reach: 'served' | 'files';
@@ -88,8 +71,6 @@ export interface UploadSettings {
 }
 
 export const DEFAULT_UPLOAD_SETTINGS: UploadSettings = { reach: 'served', host: null, auto: true, storage: null };
-/** The folder of the bucket the files go to, when none is given. */
-export const STORAGE_PREFIX = 'media/';
 
 /** What was sent to a host, address by address. */
 export interface SentList {
@@ -203,29 +184,6 @@ export function normalizeUploadSettings(input: unknown): UploadSettings {
         }
       : null;
   return { reach: raw.reach === 'files' ? 'files' : 'served', host, auto: raw.auto === undefined ? true : raw.auto === true, storage: normalizeStorage(raw.storage) };
-}
-
-/** An address on the web, with no `/` at the end; anything else is nothing. */
-const webAddress = (value: unknown): string => {
-  const given = text(value).replace(/\/+$/, '');
-  return /^https?:\/\/[^\s"'<>()\\]+$/.test(given) ? given : '';
-};
-
-/** The storage as it is kept: a bucket is what makes one (d9). */
-export function normalizeStorage(input: unknown): StorageSettings | null {
-  const raw = (input && typeof input === 'object' ? input : null) as Record<string, unknown> | null;
-  if (!raw || !text(raw.bucket)) return null;
-  const prefix = text(raw.prefix, 200).replace(/\.\.+/g, '').replace(/[^a-zA-Z0-9_./-]/g, '').replace(/\/+/g, '/').replace(/^\//, '');
-  return {
-    on: raw.on === true,
-    endpoint: webAddress(raw.endpoint),
-    bucket: text(raw.bucket, 63).replace(/[^a-zA-Z0-9._-]/g, ''),
-    region: text(raw.region, 40) || 'auto',
-    accessKeyId: text(raw.accessKeyId, 200),
-    secretAccessKey: text(raw.secretAccessKey, 200),
-    prefix: prefix === '' ? STORAGE_PREFIX : prefix.endsWith('/') ? prefix : `${prefix}/`,
-    publicUrl: webAddress(raw.publicUrl),
-  };
 }
 
 /** The settings as the admin is shown them: the keys left out. */
