@@ -90,6 +90,14 @@ const setStyle = (style: BlockStyle): void =>
   <input type="checkbox" checked={site.backToTop === true} onchange={(e) => setPart('backToTop', e.currentTarget.checked)} data-site-back-to-top />
   <span>{t.site.backToTop}</span>
 </label>
+{#if site.backToTop}
+  <label class="field"><span>{t.site.toTop}</span>
+    <select value={theme.layout.footer.toTop ?? 'line'} onchange={(e) => { const where = e.currentTarget.value; apply((d) => { if (where === 'floating') d.layout.footer.toTop = 'floating'; else delete d.layout.footer.toTop; }); }} data-layout-to-top>
+      <option value="line">{t.site.toTopLine}</option>
+      <option value="floating">{t.site.toTopFloating}</option>
+    </select>
+  </label>
+{/if}
 
 {#each site.languages as language (language)}
   <label class="field">

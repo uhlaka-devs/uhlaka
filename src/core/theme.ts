@@ -34,6 +34,8 @@ export interface BlockTheme {
  */
 export const HEADER_ARRANGEMENTS = ['inline', 'centered', 'stacked', 'menu-centre', 'logo-centre'] as const;
 export const FOOTER_ARRANGEMENTS = ['inline', 'centered'] as const;
+/** Where the "Back to top" link sits: the first is how it was before, kept as an absence. */
+export const TO_TOP = ['line', 'floating'] as const;
 export type HeaderArrangement = (typeof HEADER_ARRANGEMENTS)[number];
 export type FooterArrangement = (typeof FOOTER_ARRANGEMENTS)[number];
 
@@ -84,7 +86,8 @@ export interface ThemeLayout {
     shrink?: true;
     style?: BlockStyle;
   };
-  footer: { arrangement: FooterArrangement; style?: BlockStyle };
+  /** `toTop`: the site's "Back to top" link as a button floating in the corner once the page is scrolled. Absent: at the end of the footer's line. */
+  footer: { arrangement: FooterArrangement; toTop?: 'floating'; style?: BlockStyle };
   /** The panel a menu item opens (ADR 0008), how the current item is marked, and the menu on a phone. Absent: `colour`, `below`. */
   menu: { style?: BlockStyle; current?: MenuCurrent; phone?: MenuPhone };
   /** The bar above the header (ADR 0085 d3): what it shows is the site's, its look the style's. */
@@ -288,6 +291,9 @@ export function parseTheme(input: unknown): { theme: Theme | null; issues: Issue
         if (typeof raw[flag] !== 'boolean') issues.push({ path: `${at}.${flag}`, message: 'true or false' });
         else if (raw[flag]) theme.layout.header[flag] = true;
       }
+    } else if (part === 'footer') {
+      const toTop = pick(TO_TOP, raw.toTop, `${at}.toTop`, issues);
+      if (toTop === 'floating') theme.layout.footer.toTop = toTop;
     } else if (part === 'text' || part === 'button' || part === 'field') {
       parseLook(part, raw, theme, issues);
       continue;

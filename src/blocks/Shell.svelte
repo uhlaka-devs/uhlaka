@@ -178,7 +178,7 @@ const footerArea = $derived(frame.footer ? area(site.footerSection ?? '') : null
         {#each footerLinks as link}<a href={link.href}>{link.label}</a>{/each}
       </nav>
     {/if}
-    {#if site.backToTop}<a class="to-top" href="#top">{words.backToTop}<span aria-hidden="true"> ↑</span></a>{/if}
+    {#if site.backToTop}<a class="to-top" href="#top"><span class="to-top-words">{words.backToTop}</span><span aria-hidden="true"> ↑</span></a>{/if}
   </div>
 </footer>
 {/if}

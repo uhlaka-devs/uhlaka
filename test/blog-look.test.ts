@@ -70,10 +70,26 @@ describe('the footer in columns and "Back to top"', () => {
     const footer = /<footer[\s\S]*<\/footer>/.exec(body)?.[0] ?? '';
     expect(footer).toContain('class="footer-area"');
     expect(footer.indexOf('Open every day')).toBeLessThan(footer.indexOf('class="site-in"'));
-    expect(footer).toContain('<a class="to-top" href="#top">Back to top');
+    expect(footer).toContain('<a class="to-top" href="#top"><span class="to-top-words">Back to top</span>');
     const before = renderParts(normalizeSite({ name: 'S' }), parseTheme(plain).theme as Theme, page, []).body;
     expect(before).not.toContain('footer-area');
     expect(before).not.toContain('to-top');
+  });
+});
+
+describe('"Back to top" floating in the corner (ADR 0085 d8)', () => {
+  const withFooter = (footer: Record<string, unknown>) => parseTheme({ ...plain, layout: { footer } });
+  test('a choice of the style, kept only when floating, anything else reported', () => {
+    expect(withFooter({ arrangement: 'inline', toTop: 'floating' }).theme?.layout.footer.toTop).toBe('floating');
+    expect(withFooter({ arrangement: 'inline', toTop: 'line' }).theme?.layout.footer).not.toContainKey('toTop');
+    expect(withFooter({ arrangement: 'inline', toTop: 'corner' }).issues.map((i) => i.path)).toContain('layout.footer.toTop');
+  });
+  test('drawn as a round button in the corner, shown once the page is scrolled where the browser can', () => {
+    const css = themeCss(withFooter({ arrangement: 'inline', toTop: 'floating' }).theme as Theme);
+    expect(css).toContain('.site-footer .to-top{position:fixed');
+    expect(css).toContain('@supports (animation-timeline:scroll()){@media (prefers-reduced-motion:no-preference){.site-footer .to-top{animation:uh-to-top');
+    expect(css).toContain('.to-top-words{position:absolute');
+    expect(themeCss(parseTheme(plain).theme as Theme)).not.toContain('uh-to-top');
   });
 });
 

@@ -513,6 +513,13 @@ const assert = (condition, message) => {
     // "Back to top" (ADR 0085 d7): the site's choice, at the end of the footer's line.
     await page.locator('[data-site-back-to-top]').check();
     await canvas.locator('.site-footer .to-top').waitFor();
+    // Floating in the corner is the style's choice (ADR 0085 d8), and goes back to the line.
+    const toTopIs = (position) => page.waitForFunction((p) => getComputedStyle(document.querySelector('iframe').contentDocument.querySelector('.site-footer .to-top')).position === p, position);
+    await page.locator('[data-layout-to-top]').selectOption('floating');
+    await toTopIs('fixed');
+    await page.locator('[data-layout-to-top]').selectOption('line');
+    await toTopIs('static');
+    assert(true, '"Back to top" floats in the corner, and comes back to the footer line');
     await page.locator('[data-site-footer-section]').selectOption('');
     await page.locator('[data-site-back-to-top]').uncheck();
     await canvas.locator('.site-footer .to-top').waitFor({ state: 'detached' });
