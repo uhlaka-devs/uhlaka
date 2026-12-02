@@ -1724,7 +1724,13 @@ export async function startEditor(
   };
   const clock = startClock(store, { run: server !== null, jobs, claim: (key, ms) => shared.claim(key, ms) });
   // Search engines told of what is published, when the owner asks for it (ADR 0063 d2).
-  const told = indexNow(store, { files: async () => new Map([['sitemap.xml', (await site.file('sitemap.xml')) ?? '']]), claim: (key, ms) => shared.claim(key, ms), fetch: options.indexNowFetch, log: options.log });
+  // A large site's sitemap names its parts: what they list is read as one (ADR 0099 d10).
+  const sitemap = async (): Promise<string> => {
+    const index = String((await site.file('sitemap.xml')) ?? '');
+    const parts = [...index.matchAll(/<sitemap><loc>[^<]*\/(sitemap-\d+\.xml)<\/loc><\/sitemap>/g)].map((found) => found[1] as string);
+    return parts.length ? (await Promise.all(parts.map(async (part) => String((await site.file(part)) ?? '')))).join('\n') : index;
+  };
+  const told = indexNow(store, { files: async () => new Map([['sitemap.xml', await sitemap()]]), claim: (key, ms) => shared.claim(key, ms), fetch: options.indexNowFetch, log: options.log });
   const unlisten = extensions.listen();
   const unlistenUpload = uploaded.listen();
   return {

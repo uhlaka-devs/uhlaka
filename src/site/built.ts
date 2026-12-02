@@ -13,6 +13,7 @@ import { type BuildOut, publishedSite } from './export.ts';
 import { type BuiltLive, type BuiltRow, BuiltStore, type SearchRow } from './built-store.ts';
 import { searchIndex } from './search.ts';
 import type { Store } from './store.ts';
+import { type ContentType, listed, normalizePost, type Post } from '../core/index.ts';
 import type { EditTarget } from './admin-bar.ts';
 import { VERSION } from './version.ts';
 
@@ -30,6 +31,12 @@ const FORGET_AFTER_MS = 10_000;
 
 /** How many bytes of files read from the database a process keeps at hand, newest first. */
 const KEPT_BYTES = 32 * 1024 * 1024;
+
+/** How many files are drawn between two collections of what they left behind. */
+const COLLECT_EVERY = 10_000;
+
+/** How many entries published at once are still drawn first, before the lists (ADR 0099 d9): more is an import, drawn as it comes. */
+const FIRST_MAX = 50;
 
 /** One file of the live site. */
 export interface BuiltFile {
@@ -50,6 +57,8 @@ export interface BuildReport {
   /** Files the site no longer has. */
   gone: number;
   ms: number;
+  /** When what was just published was live, before the lists it moves (ADR 0099 d9); the whole build when it was not drawn first. */
+  shownMs: number;
 }
 
 const TEXT = /\.(html|css|xml|txt|json|js)$/;
@@ -92,6 +101,14 @@ export class SiteBuilder {
   private stopped = false;
   /** The inputs of every file of the generation this process made last: the next build compares with them. */
   private made: { gen: number; inputs: Map<string, string> } | null = null;
+  /**
+   * Each type's published entries as this process last read them, with the
+   * text each was read from (ADR 0099 d8): an entry whose text is the same is
+   * the same object, and nothing worked out of it is worked out again.
+   */
+  private read = new Map<string, { texts: Map<string, { text: bigint; post: Post }>; type: string; list: Post[] }>();
+  /** Resolved each time something just published is live, before the rest of its build. */
+  private shownNow: { promise: Promise<void>; resolve: () => void } | null = null;
 
   constructor(
     private readonly store: Store,
@@ -127,7 +144,8 @@ export class SiteBuilder {
     const [live, version] = await Promise.all([this.current(), this.version()]);
     if (live.version === version && live.gen > 0) return live;
     const build = this.start();
-    const waited = live.gen === 0 ? await build : await Promise.race([build, Bun.sleep(WAIT_MS).then(() => undefined)]);
+    const shown = this.shownNow?.promise.then(() => 'shown' as const);
+    const waited = live.gen === 0 ? await build : await Promise.race([build, ...(shown ? [shown] : []), Bun.sleep(WAIT_MS).then(() => undefined)]);
     if (waited === undefined) return live;
     this.live = { at: this.now(), value: this.kept.live() };
     return this.live.value;
@@ -143,6 +161,8 @@ export class SiteBuilder {
       this.again = true;
       return this.running;
     }
+    let resolve = (): void => {};
+    this.shownNow = { promise: new Promise<void>((done) => (resolve = done)), resolve: () => resolve() };
     const run = (async (): Promise<BuildReport | null> => {
       let report: BuildReport | null = null;
       do {
@@ -156,6 +176,7 @@ export class SiteBuilder {
     })();
     this.running = run;
     void run.finally(() => {
+      this.shownNow?.resolve();
       if (this.running === run) this.running = null;
     });
     return run;
@@ -218,23 +239,38 @@ export class SiteBuilder {
       // A program that draws differently draws every file again, and forgets those it no longer makes all the same.
       // Read from the database unless this process made the live generation itself, and so knows it.
       const before = this.made?.gen === live.gen ? this.made.inputs : await this.kept.inputs(live.gen);
+      // A build that read the generation from the database read no entries either: every one is new to it.
+      const known = this.made?.gen === live.gen;
+      const hadFiles = before.size > 0;
       this.made = null;
-      const gen = live.gen + 1;
+      let gen = live.gen + 1;
+      let shownMs = 0;
       const rows: BuiltRow[] = [];
       const found: SearchRow[] = [];
       /** Pages drawn now that search keeps none of: behind a password, for members, hidden from search engines, a list. */
       const unfound: string[] = [];
       let drawn = 0;
       let renewed = Date.now();
+      let written = 0;
       const flush = async (): Promise<void> => {
+        written += rows.length;
         if (rows.length) await this.kept.write(gen, rows.splice(0));
+        // What was drawn and written is let go of now, not when the process next asks for memory: a large site's build stays small.
+        if (written >= COLLECT_EVERY) {
+          written = 0;
+          Bun.gc(true);
+        }
         if (found.length || unfound.length) await this.kept.index(found.splice(0), unfound.splice(0));
         if (Date.now() - renewed > CLAIM_MS / 4) {
           await this.kept.claim(this.owner, CLAIM_MS, Date.now());
           renewed = Date.now();
         }
       };
-      const after = new Map(before);
+      // The inputs as they are after this build: those before, changed in place as files are drawn (each is asked for before it is drawn).
+      const after = before;
+      /** The entries published since this process last read them, by `type/slug`. */
+      const first = new Set<string>();
+      const times: Record<string, string> = {};
       const media = new Set<string>();
       for (const item of await this.store.media()) media.add(item.name);
       for (const size of Object.values(await this.store.mediaSizes())) for (const variant of size.variants) media.add(variant);
@@ -256,10 +292,26 @@ export class SiteBuilder {
         chars: new Set(whole ? [] : live.chars),
         fonts: new Set(whole ? [] : live.fonts),
         media,
+        paths: new Set(),
+        entries: (type) => this.entries(type, known ? first : null, times),
+        times,
+        first,
+        // What was just published, live now, before the lists it moves: the rest of the build is a generation of its own.
+        shown: async () => {
+          // Not on a site that had no files yet: half of it would be shown.
+          if (whole || !known || first.size === 0 || first.size > FIRST_MAX || !hadFiles) return;
+          await flush();
+          await this.kept.flip({ ...live, gen, chars: [...out.chars], fonts: [...out.fonts], at: Date.now() });
+          this.live = null;
+          shownMs = Math.round(performance.now() - began);
+          this.shownNow?.resolve();
+          gen++;
+        },
       };
       let paths: Set<string>;
       try {
-        paths = new Set((await publishedSite(this.store, true, undefined, out, program)).keys());
+        await publishedSite(this.store, true, undefined, out, program);
+        paths = out.paths as Set<string>;
       } catch (error) {
         this.options.log?.(`The site was not built: ${error instanceof Error ? error.message : String(error)}`);
         rows.length = 0;
@@ -285,12 +337,45 @@ export class SiteBuilder {
       await this.kept.flip({ gen, version, chars: [...out.chars], fonts: [...out.fonts], whole: program, at: Date.now(), vacuumed: forget ? live.gen : live.vacuumed });
       this.live = null;
       this.made = { gen, inputs: after };
-      if (forget) await this.kept.vacuum(live.vacuumed, live.gen);
-      const report = { gen, files: paths.size, drawn, gone: gone.length, ms: Math.round(performance.now() - began) };
+      if (forget) await this.kept.vacuum(live.vacuumed, live.gen, gen);
+      // What the build left behind is let go of before the next one makes more.
+      Bun.gc(true);
+      const ms = Math.round(performance.now() - began);
+      const report = { gen, files: paths.size, drawn, gone: gone.length, ms, shownMs: shownMs || ms };
       return report;
     } finally {
       await this.kept.release(this.owner);
     }
+  }
+
+  /**
+   * A type's published entries, in the order its list shows them: those whose
+   * text is the same as when this process last read it are the same objects
+   * (ADR 0099 d8). The others are noted in `changed`, to be drawn first.
+   */
+  private async entries(type: ContentType, changed: Set<string> | null, times: Record<string, string>): Promise<Post[]> {
+    const rows = await this.store.publishedTexts(type.id);
+    for (const row of rows) if (row.published_at) times[`${type.id}/${row.slug}`] = String(row.published_at);
+    const shape = JSON.stringify(type);
+    const had = this.read.get(type.id);
+    const before = had?.type === shape ? had.texts : new Map<string, { text: bigint; post: Post }>();
+    const texts = new Map<string, { text: bigint; post: Post }>();
+    let moved = rows.length !== before.size;
+    for (const row of rows) {
+      const kept = before.get(row.slug);
+      // The text's hash is kept, not the text: a few MB for 100,000 entries, not hundreds.
+      const text = BigInt(Bun.hash(row.published));
+      if (kept?.text === text) {
+        texts.set(row.slug, kept);
+        continue;
+      }
+      moved = true;
+      changed?.add(`${type.id}/${row.slug}`);
+      texts.set(row.slug, { text, post: normalizePost(JSON.parse(row.published), undefined, type).post });
+    }
+    const list = !moved && had?.type === shape ? had.list : listed(type, [...texts.values()].map((one) => one.post));
+    this.read.set(type.id, { texts, type: shape, list });
+    return list;
   }
 
   stop(): void {

@@ -1401,9 +1401,9 @@ export class Store {
   }
 
   /** When each published page and entry was last published (ADR 0058 d3): the sitemap's dates. */
-  async publishedTimes(): Promise<{ pages: Record<string, string>; entries: Record<string, string> }> {
+  async publishedTimes(withEntries = true): Promise<{ pages: Record<string, string>; entries: Record<string, string> }> {
     const pages = await this.rows<{ slug: string; published_at: string | null }>('SELECT slug, published_at FROM pages WHERE published IS NOT NULL');
-    const entries = await this.rows<{ type: string; slug: string; published_at: string | null }>('SELECT type, slug, published_at FROM entries WHERE published IS NOT NULL');
+    const entries = withEntries ? await this.rows<{ type: string; slug: string; published_at: string | null }>('SELECT type, slug, published_at FROM entries WHERE published IS NOT NULL') : [];
     return {
       pages: Object.fromEntries(pages.filter((row) => row.published_at).map((row) => [row.slug, String(row.published_at)])),
       entries: Object.fromEntries(entries.filter((row) => row.published_at).map((row) => [`${row.type}/${row.slug}`, String(row.published_at)])),
@@ -2030,6 +2030,11 @@ export class Store {
     const type = await this.type(typeId);
     const rows = await this.rows<{ published: string }>('SELECT published FROM entries WHERE type = ? AND published IS NOT NULL', [typeId]);
     return listed(type, rows.map((row) => normalizePost(JSON.parse(row.published), undefined, type).post));
+  }
+
+  /** What each entry of a type published, as it is kept: the built site reads only those that changed since it last read them (ADR 0099 d8). */
+  publishedTexts(typeId: string): Promise<{ slug: string; published: string; published_at: string | null }[]> {
+    return this.rows<{ slug: string; published: string; published_at: string | null }>('SELECT slug, published, published_at FROM entries WHERE type = ? AND published IS NOT NULL', [typeId]);
   }
 
   /** One entry as visitors see it: what was last published, or null. The shop reads a product's price here (ADR 0065 d3). */

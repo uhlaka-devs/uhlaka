@@ -159,7 +159,7 @@ export class BuiltStore {
    * when that says the file is gone. Called a while after a flip, so a request
    * that read the generation before has its answer by then.
    */
-  async vacuum(from: number, gen: number): Promise<void> {
+  async vacuum(from: number, gen: number, newest = gen): Promise<void> {
     await this.ready();
     for (let at = from + 1; at <= gen; at++) {
       const written = (await this.db.rows<{ path: string }>('SELECT path FROM built_files WHERE gen = ?', [at])).map((row) => row.path);
@@ -170,7 +170,7 @@ export class BuiltStore {
       await this.db.run('DELETE FROM built_files WHERE gen = ? AND body IS NULL', [at]);
     }
     // A generation a build began and never made live: nothing will read it.
-    await this.db.run('DELETE FROM built_files WHERE gen > ?', [gen + 1]);
+    await this.db.run('DELETE FROM built_files WHERE gen > ?', [newest + 1]);
   }
 
   /** Forgets the whole built site: the next build draws everything. */
