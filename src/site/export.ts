@@ -69,7 +69,6 @@ import {
   prefixOf,
   withoutRightAnswers,
   linkFields,
-  neighbours,
   stockKey,
 } from '../core/index.ts';
 import { wordsFor } from '../blocks/words.ts';
@@ -177,6 +176,10 @@ export interface BuildOut {
 const FONT_NAMES = /font-family:([^;}]+)|--t-font-[a-z0-9-]+:([^;}]+)/g;
 
 const json = (value: unknown): string => `${JSON.stringify(value, null, 1)}\n`;
+
+/** Each entry's excerpt by what the entry is, across builds: a few MB for 100,000 entries. */
+const EXCERPTS = new Map<string, string>();
+const EXCERPTS_KEPT = 250_000;
 
 /** Bumped when the drawing of every file changes in a way its inputs do not say: a site kept by its server is then drawn again whole. */
 const BUILD_FORMAT = 1;
@@ -337,7 +340,7 @@ export async function buildSite(
       )
     : '';
   /** What one list of entries is, at three depths: each entry, its first entries, its dates. */
-  const listKeys = new Map<string, { keys: string[]; whole: string; dates: string; posts: Post[] }>();
+  const listKeys = new Map<string, { keys: string[]; whole: string; dates: string; posts: Post[]; at: Map<string, number>; tops: Map<number, string> }>();
   const postKeys = new WeakMap<Post, string>();
   const postKey = (post: Post): string => {
     let key = postKeys.get(post);
@@ -353,8 +356,20 @@ export async function buildSite(
     if (!found) {
       const list = (inLanguage(language).listable[id]?.entries ?? []) as Post[];
       const keys = list.map(postKey);
-      found = { keys, whole: joined(keys), dates: joined(list.map((p) => p.date)), posts: list };
+      found = { keys, whole: joined(keys), dates: joined(list.map((p) => p.date)), posts: list, at: new Map(list.map((p, i) => [p.slug, i])), tops: new Map() };
       listKeys.set(at, found);
+    }
+    return found;
+  };
+  /** An entry's excerpt: kept from one build to the next by what the entry is, since every list of data names it (ADR 0099 d6). */
+  const excerptOf = (post: Post): string => {
+    if (!out) return postExcerpt(post);
+    const key = postKey(post);
+    let found = EXCERPTS.get(key);
+    if (found === undefined) {
+      found = postExcerpt(post);
+      if (EXCERPTS.size >= EXCERPTS_KEPT) EXCERPTS.clear();
+      EXCERPTS.set(key, found);
     }
     return found;
   };
@@ -374,17 +389,31 @@ export async function buildSite(
   const readsOf = (language: string, blocks: Block[], entry?: { type: ContentType; post: Post }): unknown[] => {
     if (!out) return [];
     const reads = { top: new Map<string, number>(), whole: new Set<string>(), dates: new Set<string>() };
-    listReads([...blocks, ...Object.values(areasIn(language)).flat()], reads);
+    listReads(blocks, reads);
+    listReads(Object.values(areasIn(language)).flat(), reads);
     const said: unknown[] = [];
     if (entry) {
       for (const id of related(entry.type)) reads.whole.add(id);
       if (entry.type.entry?.nextPrev) {
-        const { previous, next } = neighbours(listKey(language, entry.type.id).posts, entry.post.slug);
+        // Found by its place, not by looking through the list for each entry.
+        const list = listKey(language, entry.type.id);
+        const at = list.at.get(entry.post.slug);
+        const previous = at === undefined ? null : (list.posts[at - 1] ?? null);
+        const next = at === undefined ? null : (list.posts[at + 1] ?? null);
         said.push(['around', previous && [previous.slug, previous.title], next && [next.slug, next.title]]);
       }
     }
     for (const id of reads.whole) said.push(['whole', id, listKey(language, id).whole]);
-    for (const [id, count] of reads.top) if (!reads.whole.has(id)) said.push(['top', id, joined(listKey(language, id).keys.slice(0, count))]);
+    for (const [id, count] of reads.top) {
+      if (reads.whole.has(id)) continue;
+      const list = listKey(language, id);
+      let top = list.tops.get(count);
+      if (top === undefined) {
+        top = joined(list.keys.slice(0, count));
+        list.tops.set(count, top);
+      }
+      said.push(['top', id, top]);
+    }
     for (const id of reads.dates) if (!reads.whole.has(id)) said.push(['dates', id, listKey(language, id).dates]);
     return said;
   };
@@ -516,7 +545,7 @@ export async function buildSite(
         await emit(
           jsonOf(at),
           () => hashed('list-data', kind, language, joined(open.map(postKey))),
-          () => json({ format: DATA_FORMAT, kind: 'list', path: at, language, type: { id: type.id, name: type.name }, entries: open.map((post) => ({ ...entryData(post, type, entryPath(type, post.slug), language), data: `/${jsonOf(entryPath(type, post.slug))}` })) }),
+          () => json({ format: DATA_FORMAT, kind: 'list', path: at, language, type: { id: type.id, name: type.name }, entries: open.map((post) => ({ ...entryData(post, type, entryPath(type, post.slug), language, undefined, excerptOf(post)), data: `/${jsonOf(entryPath(type, post.slug))}` })) }),
         );
       }
       const listed = site.languages.length ? listAlternates(site, original, has(type.id), here, language) : [];
@@ -673,7 +702,7 @@ const jsonOf = (path: string): string => `${path.slice(1)}index.json`;
 const mainOf = (html: unknown): string => (typeof html === 'string' ? (/<main[^>]*>([\s\S]*?)<\/main>/.exec(html)?.[1] ?? '').trim() : '');
 
 /** An entry as data: what its type shows, without what is kept only for the editor. */
-function entryData(post: Post, type: ContentType, path: string, language: string, html?: string): Record<string, unknown> {
+function entryData(post: Post, type: ContentType, path: string, language: string, html?: string, excerpt = postExcerpt(post)): Record<string, unknown> {
   return {
     path,
     type: type.id,
@@ -681,7 +710,7 @@ function entryData(post: Post, type: ContentType, path: string, language: string
     title: post.title,
     description: post.description,
     date: post.date,
-    excerpt: postExcerpt(post),
+    excerpt,
     cover: post.cover,
     categories: post.categories,
     tags: post.tags,

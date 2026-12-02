@@ -125,15 +125,21 @@ archive is gathered once instead of copied for each entry.
 tags, a date) and measures the first build, one article changed, one added,
 the site renamed, a page served and a search. CI runs it on 20,000 articles
 for every pull request and fails past the limits written in it; a nightly run
-measures 100,000. The results are kept as `bench/results/latest.json`, to be
-published on uhlaka.org with the rest of point 9.
+measures 100,000. Each run writes `bench/results/latest.json` (the nightly one keeps
+it as an artifact of the run), to be published on uhlaka.org with the rest of
+point 9.
 
 Measured on 2026-12-02, SQLite, one core of the build machine:
 
 | Articles | Files | Whole build | One edited | One added | Page p95 | Search p95 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 2,000 | 7,260 | 2.2 s | 0.22 s | 0.26 s | <1 ms | 4 ms |
-| 20,000 | 54,024 | 21 s | 1.4 s | 4.5 s | | |
+| 2,000 | 7,260 | 2.2 s | 0.22 s | 0.26 s | 0.1 ms | 4 ms |
+| 20,000 | 54,024 | 18.7 s | 1.2 s | 2.8 s | 0.1 ms | 17 ms |
+
+Before this ADR, 20,000 articles took 9.8 s at every publication, and every
+visitor waited for it. The whole build is slower than that 9.8 s, because it
+now writes each file to the database, but it only happens after a change to
+the whole site, in the background.
 
 ## What we do not do
 
@@ -146,8 +152,11 @@ Measured on 2026-12-02, SQLite, one core of the build machine:
 ## What is left
 
 - An edit still reads every published entry of the site, to work out what
-  changed: 0.25 s for 20,000, about 1.1 s and 480 MB for 100,000. Reaching a
-  second at 100,000 needs a summary of each entry kept beside it, so that the
-  unchanged ones are not read whole. That is the next step of this work.
+  changed: 0.25 s for 20,000, about 1.1 s and 480 MB for 100,000. A whole
+  build of 20,000 holds about 490 MB at its peak. Reaching a second, and
+  staying well within 2 GB, at 100,000 needs a summary of each entry kept
+  beside it, so that the unchanged ones are not read whole, and an entry's
+  own page drawn and made live before the lists it moves. That is the next
+  step of this work; the nightly run measures it.
 - `GET /api/check` (the site check in the admin) still builds the whole site
   in memory, as an export does; it runs only when the owner asks.
