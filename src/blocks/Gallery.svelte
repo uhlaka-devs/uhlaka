@@ -18,7 +18,7 @@ const pic = picture();
       {#if item.image}{@const pa = pic(item.image.src, 'card')}
         <li>
           <figure class="figure">
-            <img src={item.image.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} alt={item.image.alt} loading="lazy" decoding="async" />
+            <img src={item.image.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} style={pa.style} alt={item.image.alt} loading="lazy" decoding="async" />
             {#if item.caption || editing}<figcaption data-edit={mark(`images.${i}.caption`)}>{item.caption}</figcaption>{/if}
           </figure>
         </li>

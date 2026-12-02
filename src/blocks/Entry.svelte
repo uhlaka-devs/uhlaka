@@ -40,7 +40,7 @@ const traitPart = $derived(shown && c.part.startsWith('trait:') ? shown.type.par
     <div class="post-head">
       <PostMeta {type} {post} {language} />
       <h1>{post.title}</h1>
-      {#if post.cover}{@const pa = pic(post.cover.src, 'full')}<img class="post-cover" src={post.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} alt={post.cover.alt} />{/if}
+      {#if post.cover}{@const pa = pic(post.cover.src, 'full')}<img class="post-cover" src={post.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} style={pa.style} alt={post.cover.alt} />{/if}
       <EntryFields {type} {post} {language} />
       {#if shop && type.sells}<Buy {shop} {post} typeId={type.id} {language} />{/if}
     </div>
@@ -49,7 +49,7 @@ const traitPart = $derived(shown && c.part.startsWith('trait:') ? shown.type.par
   {:else if c.part === 'meta'}
     <PostMeta {type} {post} {language} />
   {:else if c.part === 'cover'}
-    {#if post.cover}{@const pa = pic(post.cover.src, 'full')}<img class="post-cover" src={post.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} alt={post.cover.alt} />{/if}
+    {#if post.cover}{@const pa = pic(post.cover.src, 'full')}<img class="post-cover" src={post.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} style={pa.style} alt={post.cover.alt} />{/if}
   {:else if c.part === 'fields'}
     <EntryFields {type} {post} {language} />
   {:else if c.part === 'buy'}
@@ -67,7 +67,7 @@ const traitPart = $derived(shown && c.part.startsWith('trait:') ? shown.type.par
     {#if field.kind === 'link'}
       {#if isLink(value as LinkValue | null)}<p><a href={(value as LinkValue).href}>{(value as LinkValue).label}</a></p>{/if}
     {:else if field.kind === 'image'}
-      {#if (value as ImageValue | null)?.src}{@const pa = pic((value as ImageValue).src, 'card')}<img src={(value as ImageValue).src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} alt={(value as ImageValue).alt} loading="lazy" decoding="async" />{/if}
+      {#if (value as ImageValue | null)?.src}{@const pa = pic((value as ImageValue).src, 'card')}<img src={(value as ImageValue).src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} style={pa.style} alt={(value as ImageValue).alt} loading="lazy" decoding="async" />{/if}
     {:else if field.kind === 'date'}
       {#if value}<p><time datetime={value as string}>{dateText(value as string, language)}</time></p>{/if}
     {:else if field.kind === 'entries'}

@@ -39,6 +39,14 @@ export const MIGRATIONS: readonly Migration[] = [
     // Two new tables, `saved_by` and `editing`, which the schema makes; nothing that was there changes.
     up: async () => {},
   },
+  {
+    to: 3,
+    what: "the media library's files moved out of the database, to a folder or an S3 storage (ADR 0100 d1)",
+    // A new table, `media_focus`, which the schema makes; the files leave `media` and `media_variants`, then their `bytes` columns go.
+    up: async (_db, store) => {
+      await store.moveMediaOut();
+    },
+  },
 ];
 
 /** The newest version this program knows: what a new database is stamped with. */

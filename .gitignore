@@ -7,3 +7,5 @@ dist
 coverage
 dist-bin
 .uhlaka-cache/
+/media/
+*-media/

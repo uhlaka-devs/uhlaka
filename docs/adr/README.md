@@ -100,3 +100,4 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0096 — Extensions signed, listed and in their own repository](0096-extensions-signed-listed-and-in-their-own-repository.md)
 - [ADR 0097 — A type read as documentation: its guides beside, in an order you choose](0097-a-type-read-as-documentation.md)
 - [ADR 0098 — Nothing lost: two people on one page, and updates as safe as extensions](0098-nothing-lost.md)
+- [ADR 0100 — The media library on disk, its sizes made by the server, and the point that stays in sight](0100-media-on-disk-sizes-made-by-the-server.md) (Proposed)

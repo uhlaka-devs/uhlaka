@@ -1,0 +1,243 @@
+/**
+ * Where the library's files are kept (ADR 0100): in a folder on the server by
+ * default, or in an S3 storage when the owner chooses one. The database keeps
+ * what a file is called, what it is and where it is used; the bytes are here.
+ *
+ * A file is named by its bytes (`<hash>.<format>`, a smaller copy
+ * `<hash>-<width>.<format>`), so a name never comes to mean another file and
+ * a file written twice is the same file.
+ *
+ * The smaller copies of a picture and their WebP are made here too, by the
+ * server, with Bun's own image library: whatever way a picture came in (the
+ * admin, an import, the API, an extension), it gets them.
+ */
+import { existsSync } from 'node:fs';
+import { mkdir, readdir, rename, rm } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import { canVary, MEDIA_TYPES, type MediaExt, wantedWidths } from '../core/index.ts';
+
+/**
+ * The storage the site's files go to when the host is too small for them (ADR 0086 d9; ADR 0100 d2):
+ * an S3 storage, set as the backup's copy is (ADR 0051 d4), and the public
+ * address it serves them from.
+ */
+export interface StorageSettings {
+  /** Off by default: a beginner who never meets a limit never sees it. */
+  on: boolean;
+  endpoint: string;
+  bucket: string;
+  region: string;
+  accessKeyId: string;
+  /** Shown back as `***`. */
+  secretAccessKey: string;
+  /** The folder inside the bucket, ending in `/`. */
+  prefix: string;
+  /** Where visitors read the files: `https://media.example.com`, with no `/` at the end. */
+  publicUrl: string;
+}
+
+/** The folder of the bucket the files go to, when none is given. */
+export const STORAGE_PREFIX = 'media/';
+
+const text = (value: unknown, max = 500): string => (typeof value === 'string' ? value.trim().slice(0, max) : '');
+
+/** An address on the web, with no `/` at the end; anything else is nothing. */
+const webAddress = (value: unknown): string => {
+  const given = text(value).replace(/\/+$/, '');
+  return /^https?:\/\/[^\s"'<>()\\]+$/.test(given) ? given : '';
+};
+
+/** The storage as it is kept: a bucket is what makes one (ADR 0086 d9). */
+export function normalizeStorage(input: unknown): StorageSettings | null {
+  const raw = (input && typeof input === 'object' ? input : null) as Record<string, unknown> | null;
+  if (!raw || !text(raw.bucket)) return null;
+  const prefix = text(raw.prefix, 200).replace(/\.\.+/g, '').replace(/[^a-zA-Z0-9_./-]/g, '').replace(/\/+/g, '/').replace(/^\//, '');
+  return {
+    on: raw.on === true,
+    endpoint: webAddress(raw.endpoint),
+    bucket: text(raw.bucket, 63).replace(/[^a-zA-Z0-9._-]/g, ''),
+    region: text(raw.region, 40) || 'auto',
+    accessKeyId: text(raw.accessKeyId, 200),
+    secretAccessKey: text(raw.secretAccessKey, 200),
+    prefix: prefix === '' ? STORAGE_PREFIX : prefix.endsWith('/') ? prefix : `${prefix}/`,
+    publicUrl: webAddress(raw.publicUrl),
+  };
+}
+
+/** Where the library's files are kept: a folder, an S3 storage, or memory for a site that lives in memory. */
+export interface MediaFiles {
+  /** `disk`, `s3` or `memory`: what the admin names. */
+  readonly kind: 'disk' | 's3' | 'memory';
+  /** The folder, or the bucket and its folder: said to the owner, never a secret. */
+  readonly where: string;
+  /** The file, read only when it is sent; null when there is none. */
+  read(name: string): Promise<Blob | null>;
+  write(name: string, bytes: Uint8Array): Promise<void>;
+  remove(name: string): Promise<void>;
+  /** Every file kept, by name. */
+  names(): Promise<Set<string>>;
+}
+
+/** A name the library gives: a file, or a smaller copy of a picture. Nothing else is read or written. */
+const NAME = /^[a-f0-9]{32}(-\d{2,4})?\.[a-z0-9]{2,4}$/;
+const named = (name: string): boolean => NAME.test(name);
+
+const typeOf = (name: string): string => MEDIA_TYPES[name.split('.').pop() as MediaExt] ?? 'application/octet-stream';
+
+/**
+ * Where the files of a site are kept on this computer (ADR 0100 d1):
+ * UHLAKA_MEDIA; or, for a site that is a file, a folder beside it named after
+ * it (`site.db` → `site-media`); or, for a database on a server, a folder
+ * named after the database under `media` in the folder the program runs in
+ * (`/var/lib/uhlaka/media/postgres-uhlaka`). Two sites never share one.
+ */
+export function mediaFolder(site: string, given = process.env.UHLAKA_MEDIA ?? ''): string {
+  if (given) return resolve(given);
+  const server = /^(postgres(?:ql)?|mysql|mariadb):\/\/[^/]*\/([^?#]*)/i.exec(site);
+  if (server) {
+    const kind = (server[1] as string).toLowerCase().startsWith('postgres') ? 'postgres' : 'mysql';
+    const name = decodeURIComponent(server[2] as string).replace(/[^a-zA-Z0-9_-]/g, '') || 'site';
+    return resolve('media', `${kind}-${name}`);
+  }
+  if (/^(postgres(ql)?|mysql|mariadb):/i.test(site)) return resolve('media', 'site');
+  return `${resolve(site.replace(/^sqlite:\/\//i, '')).replace(/\.[^./\\]+$/, '')}-media`;
+}
+
+/**
+ * A folder: each file under the first two letters of its name, so that no
+ * folder holds a hundred thousand files. A file is written whole under
+ * another name first, so a reader never meets half of one.
+ */
+export function diskFiles(root: string): MediaFiles {
+  const path = (name: string): string => join(root, name.slice(0, 2), name);
+  return {
+    kind: 'disk',
+    where: root,
+    read: async (name) => {
+      if (!named(name)) return null;
+      const file = Bun.file(path(name), { type: typeOf(name) });
+      return (await file.exists()) ? file : null;
+    },
+    write: async (name, bytes) => {
+      if (!named(name)) throw new Error(`not a name of the library: ${name}`);
+      const to = path(name);
+      await mkdir(dirname(to), { recursive: true });
+      const part = `${to}.${crypto.randomUUID().slice(0, 8)}.part`;
+      await Bun.write(part, bytes);
+      await rename(part, to);
+    },
+    remove: async (name) => {
+      if (named(name)) await rm(path(name), { force: true });
+    },
+    names: async () => {
+      const found = new Set<string>();
+      if (!existsSync(root)) return found;
+      for (const shard of await readdir(root)) {
+        if (!/^[a-f0-9]{2}$/.test(shard)) continue;
+        for (const name of await readdir(join(root, shard))) if (named(name)) found.add(name);
+      }
+      return found;
+    },
+  };
+}
+
+/** Memory: for a site that lives in memory (`:memory:`), as the tests make them. */
+export function memoryFiles(): MediaFiles {
+  const kept = new Map<string, Uint8Array>();
+  return {
+    kind: 'memory',
+    where: 'memory',
+    read: async (name) => {
+      const bytes = kept.get(name);
+      return bytes ? new Blob([bytes as Uint8Array<ArrayBuffer>], { type: typeOf(name) }) : null;
+    },
+    write: async (name, bytes) => {
+      if (!named(name)) throw new Error(`not a name of the library: ${name}`);
+      kept.set(name, new Uint8Array(bytes));
+    },
+    remove: async (name) => {
+      kept.delete(name);
+    },
+    names: async () => new Set(kept.keys()),
+  };
+}
+
+/**
+ * An S3 storage (ADR 0100 d2): the same settings as the storage of a static
+ * site (ADR 0086 d9), each file at `<folder><name>`, so a static upload to the
+ * same bucket finds them there already. Only the keys the library names are
+ * listed or removed; other files in the bucket stay.
+ */
+export function s3Files(storage: StorageSettings): MediaFiles {
+  const client = new Bun.S3Client({
+    endpoint: storage.endpoint || undefined,
+    bucket: storage.bucket,
+    region: storage.region,
+    accessKeyId: storage.accessKeyId,
+    secretAccessKey: storage.secretAccessKey,
+  });
+  const key = (name: string): string => `${storage.prefix}${name}`;
+  return {
+    kind: 's3',
+    where: `${storage.bucket}/${storage.prefix}`,
+    read: async (name) => {
+      if (!named(name)) return null;
+      // A file of a bucket knows its size only once asked (`stat`); cut to it, it is sent and read in parts like any other.
+      const file = client.file(key(name), { type: typeOf(name) });
+      const found = await file.stat().catch(() => null);
+      return found ? file.slice(0, found.size, typeOf(name)) : null;
+    },
+    write: async (name, bytes) => {
+      if (!named(name)) throw new Error(`not a name of the library: ${name}`);
+      await client.write(key(name), bytes, { type: typeOf(name) });
+    },
+    remove: async (name) => {
+      if (named(name)) await client.delete(key(name));
+    },
+    names: async () => {
+      const found = new Set<string>();
+      let continuationToken: string | undefined;
+      do {
+        const listed = await client.list({ prefix: storage.prefix, maxKeys: 1000, ...(continuationToken ? { continuationToken } : {}) });
+        for (const item of listed.contents ?? []) {
+          const name = item.key.slice(storage.prefix.length);
+          if (named(name)) found.add(name);
+        }
+        continuationToken = listed.isTruncated ? listed.nextContinuationToken : undefined;
+      } while (continuationToken);
+      return found;
+    },
+  };
+}
+
+/** How good a smaller copy is: what most sites choose, a little under what the eye notices. */
+export const WEBP_QUALITY = 80;
+
+/** What Bun's image library reads of a picture: its size as it is shown (a phone's photo turned the way it was taken). */
+export async function pictureSize(bytes: Uint8Array): Promise<{ width: number; height: number } | null> {
+  try {
+    const { width, height } = await new Bun.Image(bytes).metadata();
+    return width > 0 && height > 0 ? { width, height } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The smaller copies a picture wants (ADR 0100 d3), each a WebP at one of
+ * the library's widths, drawn the way the picture is shown. A picture that
+ * moves (GIF), one Bun cannot read on this computer (AVIF on Linux) or one
+ * already small keeps one size, as before.
+ */
+export async function makeSizes(name: string, bytes: Uint8Array, width: number): Promise<{ width: number; bytes: Uint8Array }[]> {
+  if (!canVary(name)) return [];
+  const made: { width: number; bytes: Uint8Array }[] = [];
+  for (const wanted of wantedWidths(width)) {
+    try {
+      made.push({ width: wanted, bytes: await new Bun.Image(bytes).resize(wanted).webp({ quality: WEBP_QUALITY }).bytes() });
+    } catch {
+      return made;
+    }
+  }
+  return made;
+}

@@ -16,12 +16,11 @@ import { Store } from '../src/site/store.ts';
 import { CONTENT_FORMAT, contentFileName, type ContentFile, exportContent } from '../src/site/transfer.ts';
 import { zipFiles } from '../src/site/zip.ts';
 import plain from '../themes/plain.json';
+import { solidPng } from './fixtures/pictures.ts';
 
 const be32 = (n: number): number[] => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
-const le24 = (n: number): number[] => [n & 255, (n >> 8) & 255, (n >> 16) & 255];
 const text = (s: string): number[] => [...s].map((c) => c.charCodeAt(0));
 const png = (width: number, height: number, tag = 0): Uint8Array => Uint8Array.from([0x89, ...text('PNG'), 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, ...text('IHDR'), ...be32(width), ...be32(height), 8, 6, 0, 0, 0, tag]);
-const webpX = (width: number, height: number): Uint8Array => Uint8Array.from([...text('RIFF'), 22, 0, 0, 0, ...text('WEBPVP8X'), 10, 0, 0, 0, 0, 0, 0, 0, ...le24(width - 1), ...le24(height - 1)]);
 const paragraph = (words: string) => [{ type: 'paragraph', children: [{ text: words }] }];
 const textBlock = (id: string, words: string) => ({ id, type: 'text', content: { body: paragraph(words) } });
 
@@ -64,8 +63,8 @@ async function fullSite(store: Store): Promise<void> {
   await store.setTheme(plain);
   await store.publishTheme();
   await store.setTheme({ ...plain, name: 'Plain, being changed' });
-  const picture = await store.addMedia(png(1000, 500), 'workshop.png');
-  await store.addVariant(picture.name, webpX(480, 240));
+  const picture = await store.addMedia(solidPng(1000, 500), 'workshop.png');
+  await store.setMediaFocus(picture.name, { x: 20, y: 30 });
   await store.addMedia(png(10, 10, 7), 'unused.png');
   await store.savePage({ slug: '', title: 'Home', blocks: [textBlock('b_home', 'Welcome'), { id: 'b_pic', type: 'image', content: { image: { src: picture.path, alt: 'The workshop' } } }] });
   await store.publish('');
@@ -126,7 +125,8 @@ describe('the content in one file (ADR 0057 d1)', () => {
     expect(file.comments).toEqual([{ type: 'projects', entry: 'bridge', name: 'Ion', body: 'Beautiful', at: expect.any(String) }]);
     // The whole site carries its whole library, each picture with its smaller copies.
     expect(file.media.map((m) => m.label).sort()).toEqual(['unused.png', 'workshop.png']);
-    expect(file.media.find((m) => m.label === 'workshop.png')?.variants).toHaveLength(1);
+    // The copies are made again by the site that imports the file (ADR 0100 d3); the point goes with the picture.
+    expect(file.media.find((m) => m.label === 'workshop.png')).toMatchObject({ variants: [], focus: { x: 20, y: 30 } });
     const words = JSON.stringify(file);
     for (const kept of ['ion@example.com', 'spam@example.com', 'Buy now', 'maria@example.com', 'open sesame', 'argon2', 'a long password here']) expect(words).not.toContain(kept);
   });
@@ -195,7 +195,7 @@ describe('the content in one file (ADR 0057 d1)', () => {
       expect((await other.scheduled()).map((s) => s.slug)).toEqual(['soon']);
       expect((await other.users()).map((u) => [u.email, u.role, u.active, u.bio])).toEqual([['ana@example.com', 'author', false, 'Makes chairs.']]);
       expect((await other.comments()).map((c) => [c.name, c.email, c.approved])).toEqual([['Ion', '', true]]);
-      expect((await other.media()).find((m) => m.label === 'workshop.png')?.variants).toEqual([480]);
+      expect((await other.media()).find((m) => m.label === 'workshop.png')).toMatchObject({ variants: [480, 960], focus: { x: 20, y: 30 } });
       expect(await other.messages()).toEqual([]);
 
       // Brought again, nothing is replaced, and each thing left alone is named.

@@ -8,7 +8,7 @@
  * (ADR 0064 d6), and even then without anything to sign in with; so are the
  * shop's orders, which name their buyers (ADR 0065).
  */
-import { type Audience, type ContentType, type Form, type Layout, type Level, mediaNameOf, normalizeShopSettings, type Redirect, type Site, SITE_PAGES, type SitePage, slugify, type Theme } from '../core/index.ts';
+import { type Audience, type ContentType, type Focus, type Form, type Layout, type Level, mediaNameOf, normalizeShopSettings, type Redirect, type Site, SITE_PAGES, type SitePage, slugify, type Theme } from '../core/index.ts';
 import type { Store } from './store.ts';
 import { normalizeVisitorSettings } from '../parts/visitors/gate.ts';
 import type { ContentVisitor } from '../parts/visitors/transfer.ts';
@@ -60,8 +60,10 @@ export interface ContentMedia {
   alt?: string;
   /** The file's bytes, in base64. */
   data: string;
-  /** The picture's smaller copies (ADR 0005 d8), in base64. */
+  /** Left empty: the site that imports the file makes a picture's smaller copies itself (ADR 0100 d3). A file from before carries them, and they are not read. */
   variants: string[];
+  /** The point of a picture that stays in sight when a page crops it (ADR 0100 d4); left out for the middle. */
+  focus?: Focus;
 }
 
 export interface TypePart {
@@ -241,17 +243,11 @@ export async function exportContent(store: Store, asked: string[] = [], now = ne
   // The files themselves, last: those the parts name, or the whole library with the whole site.
   const library = await store.media();
   const wanted = whole ? new Set(library.map((m) => m.name)) : mediaIn(file, new Set());
-  const sizes = await store.mediaSizes();
   for (const item of library) {
     if (!wanted.has(item.name)) continue;
     const kept = await store.mediaFile(item.name);
     if (!kept) continue;
-    const variants: string[] = [];
-    for (const name of sizes[item.name]?.variants ?? []) {
-      const copy = await store.mediaFile(name);
-      if (copy) variants.push(base64(copy.bytes));
-    }
-    file.media.push({ name: item.name, label: item.label, ...(item.alt ? { alt: item.alt } : {}), data: base64(kept.bytes), variants });
+    file.media.push({ name: item.name, label: item.label, ...(item.alt ? { alt: item.alt } : {}), data: base64(kept.bytes), variants: [], ...(item.focus ? { focus: item.focus } : {}) });
   }
   return file;
 }
