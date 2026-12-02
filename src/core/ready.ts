@@ -25,6 +25,7 @@ export const READY_LISTS: readonly ReadyList[] = [
   { id: 'boxes', list: { look: 'cards', excerpt: 'short', more: true } },
   { id: 'beside', list: { look: 'side', excerpt: 'short' } },
   { id: 'titles', list: { look: 'titles', hide: ['picture', 'excerpt'] } },
+  { id: 'sections', list: { look: 'sections' } },
 ];
 
 /** The entry tab's, in the order shown; the first is the one a new type starts with (d3). */
@@ -33,6 +34,7 @@ export const READY_ENTRIES: readonly ReadyEntry[] = [
   { id: 'cover', entry: { cover: 'behind', author: false, share: true } },
   { id: 'showcase', entry: { cover: 'above', author: false, nextPrev: true } },
   { id: 'plain', entry: { cover: 'none', author: false } },
+  { id: 'columns', entry: { nav: true, contents: true, nextPrev: true, cover: 'none', author: false } },
 ];
 
 /** The choices of an entry a ready-made template sets: its picture and its extras (not the section after it). */

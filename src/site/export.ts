@@ -394,6 +394,8 @@ export async function buildSite(
     const said: unknown[] = [];
     if (entry) {
       for (const id of related(entry.type)) reads.whole.add(id);
+      // The type's entries beside it, in sections (ADR 0097 d3): every title, category and place.
+      if (entry.type.entry?.nav) reads.whole.add(entry.type.id);
       if (entry.type.entry?.nextPrev) {
         // Found by its place, not by looking through the list for each entry.
         const list = listKey(language, entry.type.id);
@@ -564,8 +566,10 @@ export async function buildSite(
             ]
           : []),
       ];
+      // A list in sections reads as a table of contents: all on one page (ADR 0097 d2).
+      const perPage = type.list?.look === 'sections' ? Number.MAX_SAFE_INTEGER : undefined;
       for (const one of pagesOf) {
-        const cut = paginate(one.posts);
+        const cut = paginate(one.posts, perPage);
         const numbers = cut.map((_, j) => one.path(j + 1));
         for (const [i, some] of cut.entries()) {
           const path = numbers[i] as string;

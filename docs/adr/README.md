@@ -98,4 +98,5 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0094 — Content types lead the side menu: each type, a gear for its fields, "+ New type"](0094-content-types-lead-the-side-menu.md)
 - [ADR 0095 — Extensions ready for a repository of their own: an SDK, their tests beside them, the program out of reach](0095-extensions-ready-for-a-repository-of-their-own.md)
 - [ADR 0096 — Extensions signed, listed and in their own repository](0096-extensions-signed-listed-and-in-their-own-repository.md)
+- [ADR 0097 — A type read as documentation: its guides beside, in an order you choose](0097-a-type-read-as-documentation.md)
 - [ADR 0099 — Publishing that scales: only what changed is drawn, the site kept in the database](0099-publishing-that-scales.md)

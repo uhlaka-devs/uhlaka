@@ -333,7 +333,7 @@ const ownPages = $derived(SITE_PAGES.filter((id) => (id === 'account' ? accounts
               <span class="hero"><i></i><span class="w"><s class="d"></s><u></u></span></span><s></s><s></s><s class="short"></s><span class="extras"><b></b><b></b><b></b></span>
             {/if}
           </span>
-          <span class="n">{t.templates.ready.names[ready.id]}{#if ready.id === 'magazine' || ready.id === 'titles'}<em>{t.templates.ready.new}</em>{/if}</span>
+          <span class="n">{t.templates.ready.names[ready.id]}{#if ready.id === 'sections' || ready.id === 'columns'}<em>{t.templates.ready.new}</em>{/if}</span>
           <span class="d">{t.templates.ready.lines[ready.id]}</span>
         </button>
       {/each}
@@ -375,6 +375,8 @@ const ownPages = $derived(SITE_PAGES.filter((id) => (id === 'account' ? accounts
   .pic.magazine i:first-child { grid-column: 1 / -1; }
   .pic.titles { grid-template-rows: repeat(4, 1fr); gap: 4px; }
   .pic.titles i { height: 4px; align-self: center; }
+  .pic.sections { grid-template-columns: repeat(2, 1fr); grid-template-rows: repeat(2, 1fr); column-gap: 6px; }
+  .pic.sections i { height: 4px; align-self: center; }
 
   /* Ready-made templates (ADR 0090 d3): a picture of each, drawn with the site's own colours. */
   .ready-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex-wrap: wrap; }
@@ -440,4 +442,9 @@ const ownPages = $derived(SITE_PAGES.filter((id) => (id === 'account' ? accounts
   .mini.cover .hero u, .mini.cover .hero s { background: var(--bg); opacity: 0.95; }
   .mini.showcase .hero { grid-template-rows: 18px auto; }
   .mini.showcase .extras, .mini.plain .extras, .mini.plain .hero i { display: none; }
+  /* ADR 0097: the list in sections, two columns of titles; the entry between the other entries and its contents. */
+  .mini.sections { grid-template-columns: repeat(2, 1fr); align-content: start; column-gap: 6px; }
+  .mini.sections .e i, .mini.sections .w s.d { display: none; }
+  .mini.columns { padding-inline: 18px 16px; background: linear-gradient(var(--line), var(--line)) 13px 5px / 1px calc(100% - 10px) no-repeat, linear-gradient(var(--accent), var(--accent)) 4px 16px / 7px 2px no-repeat, linear-gradient(var(--line), var(--line)) calc(100% - 4px) 8px / 8px 2px no-repeat, linear-gradient(var(--line), var(--line)) calc(100% - 4px) 14px / 8px 2px no-repeat, var(--bg); }
+  .mini.columns .hero i, .mini.columns .extras { display: none; }
 </style>
