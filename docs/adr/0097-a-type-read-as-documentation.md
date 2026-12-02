@@ -3,7 +3,7 @@
 - **Status:** Accepted (David, 2026-12-01, through Liviu: "da, il ai", to the proposal of a "Documentation" template in the program that any site may pick). Asked by Liviu, 2026-12-01: the guides on uhlaka.org should be laid out as the documentation on zveltio.com.
 - **Date:** 2026-12-01
 - **Builds on:** ADR 0010 and 0015 (content types), ADR 0035 (layouts), ADR 0085 d7 (an entry's extras: contents, previous and next), ADR 0088 (templates), ADR 0090 (ready-made templates)
-- **Sketches:** [`docs/adr/0097/`](0097/): `before.jpg`, a guide on uhlaka.org as it is drawn today; `after.jpg`, the same guide laid out as below (a mock-up, made in the browser).
+- **Sketches:** [`docs/adr/0097/`](0097/): `before.jpg`, a guide on uhlaka.org as it is drawn today; `after-light.png`, `after-dark.png` and `after-phone.png`, the same guide as built here; `list-light.png`, the list in sections.
 
 uhlaka.org keeps its guides as a content type, as any site would keep a
 manual, a help centre or a knowledge base. Drawn today, the type reads as a
