@@ -397,6 +397,8 @@ export interface Imported {
 
 /** A one-time link's secret: the first owner, an invitation, a new password. */
 export const linkSecret = hash.get('link') ?? '';
+/** The public API (ADR 0101): the admin opens, saves and publishes content through it, as any front end can (ADR 0104). */
+const V1 = '/api/v1';
 const who = (): Record<string, string> => (token ? { 'x-uhlaka-token': token } : { 'x-uhlaka-request': '1' });
 
 /** Someone else saved what is being saved, after it was opened here (ADR 0098 d1): who, and when. */
@@ -519,7 +521,9 @@ export const api = {
   setSeo: (row: { type: string; slug: string; seoTitle: string; description: string }) => call<{ row: SeoRow }>('PUT', '/api/seo', row),
   notFound: () => call<{ notFound: NotFound[] }>('GET', '/api/not-found'),
   forgetNotFound: (path: string | null) => call<{ notFound: NotFound[] }>('DELETE', path === null ? '/api/not-found' : `/api/not-found?path=${encodeURIComponent(path)}`),
-  page: (slug: string, kind: Kind = 'page') => call<{ page: Doc; translation?: TranslationInfo; revision?: string | null }>('GET', `/api/page?kind=${kind}&slug=${encodeURIComponent(slug)}`),
+  /** A page is opened through the public API, as any front end opens it (ADR 0104 d2). */
+  page: (slug: string, kind: Kind = 'page') =>
+    call<{ page: Doc; translation?: TranslationInfo; revision?: string | null }>('GET', kind === 'page' ? `${V1}/page?draft=1&slug=${encodeURIComponent(slug)}` : `/api/page?kind=${kind}&slug=${encodeURIComponent(slug)}`),
   translate: (slug: string, language: string, kind: Kind = 'page') => call<{ page: Page; translation: TranslationInfo } & Lists>('POST', '/api/translate', { slug, language, kind }),
   split: (of: string, language: string, kind: Kind = 'page') => call<{ page: Page; translation: TranslationInfo } & Lists>('POST', '/api/split', { of, language, kind }),
   check: () => call<{ check: { broken: { href: string; from: string[] }[]; unnamed: { src: string; on: string[] }[]; untranslated?: { slug: string; language: string; missing: number }[]; redirects?: RedirectProblem[]; server?: string[]; seo?: { problem: 'long' | 'duplicate' | 'hidden' | 'blocked'; pages: string[]; title?: string }[] } }>('GET', '/api/check'),
@@ -529,8 +533,15 @@ export const api = {
   versions: (slug: string, kind: Kind = 'page') => call<{ versions: { at: string; title: string }[] }>('GET', `/api/versions?kind=${kind}&slug=${encodeURIComponent(slug)}`),
   version: (slug: string, at: string, kind: Kind = 'page') => call<{ page: Doc }>('GET', `/api/version?kind=${kind}&slug=${encodeURIComponent(slug)}&at=${encodeURIComponent(at)}`),
   /** With `revision`, refused (`SavedByOther`) when someone else saved it since (ADR 0098 d1); `keepTheirs` keeps their draft among the versions first. */
-  save: (page: Doc, create = false, kind: Kind = 'page', translation: TranslationInfo | null = null, revision: string | null = null, keepTheirs = false) =>
-    call<{ page: Doc; translation?: TranslationInfo; revision?: string | null } & Lists>('PUT', '/api/page', { page, create, kind, ...(translation ? { translation } : {}), ...(revision ? { revision } : {}), ...(keepTheirs ? { keepTheirs } : {}) }),
+  save: async (page: Doc, create = false, kind: Kind = 'page', translation: TranslationInfo | null = null, revision: string | null = null, keepTheirs = false) => {
+    const choices = { ...(create ? { create } : {}), ...(translation ? { translation } : {}), ...(revision ? { revision } : {}), ...(keepTheirs ? { keepTheirs } : {}) };
+    if (kind !== 'page') return call<{ page: Doc; translation?: TranslationInfo; revision?: string | null } & Lists>('PUT', '/api/page', { page, kind, ...choices });
+    // A page is saved through the public API (ADR 0104 d2); the builder's lists are read after it.
+    const saved = await call<{ page: Doc; translation?: TranslationInfo; revision?: string | null }>('PUT', `${V1}/page`, { page, ...choices });
+    return { ...saved, ...(await api.lists()) };
+  },
+  /** The builder's lists: what a save or a publish through the public API leaves to be read again. */
+  lists: () => call<Lists>('GET', '/api/lists'),
   /** Says this page is open here, and hears who else has it open and when it was last saved (ADR 0098 d2). */
   editing: (slug: string, kind: Kind) => call<{ editors: { name: string }[]; revision: string | null }>('POST', '/api/editing', { slug, kind }),
   leaveEditing: () => call<{ ok: boolean }>('DELETE', '/api/editing'),
@@ -540,7 +551,11 @@ export const api = {
   /** What was written here, kept among the versions before theirs is taken (ADR 0098 d1); a translation's is not. */
   setAside: (page: Doc, kind: Kind, translation: TranslationInfo | null) => call<{ setAside: boolean }>('PUT', '/api/page', { page, kind, setAside: true, ...(translation ? { translation } : {}) }),
   remove: (slug: string, kind: Kind = 'page') => call<Lists>('DELETE', `/api/page?kind=${kind}&slug=${encodeURIComponent(slug)}`),
-  publish: (slug: string, kind: Kind = 'page') => call<Lists>('POST', '/api/publish', { slug, kind }),
+  publish: async (slug: string, kind: Kind = 'page'): Promise<Lists> => {
+    if (kind !== 'page') return call<Lists>('POST', '/api/publish', { slug, kind });
+    await call<{ published: boolean }>('POST', `${V1}/page/publish`, { slug });
+    return api.lists();
+  },
   render: (page: Doc, kind: Kind = 'page') => call<{ body: string; css: string }>('POST', '/api/render', { page, kind }),
   setSite: (site: Site) => call<State>('PUT', '/api/site', { site }),
   setTheme: (theme: Theme) => call<State>('PUT', '/api/theme', { theme }),

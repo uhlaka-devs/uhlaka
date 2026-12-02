@@ -68,8 +68,9 @@ export const ROUTES: readonly Route[] = [
     tag: 'Pages',
     needs: 'write',
     summary: 'Write a page\'s draft; a new address makes a new page',
-    description: 'Cleaned as the builder\'s save is. Send the `revision` you read to be told (409) when someone saved after you. Publishing is a call of its own.',
-    body: { description: 'The page, and the revision it was read at.', example: { page: PAGE_EXAMPLE, revision: '2026-12-02T10:00:00.000Z' } },
+    description:
+      'Cleaned as the builder\'s save is. Send the `revision` you read to be told (409) when someone saved after you; send it with `keepTheirs: true` to save over theirs, which is kept among the page\'s versions first. Send `create: true` to be told (409) when the address is taken, instead of writing over that page. A page in another language is written at its own address, and its words are kept with the page it is of; `translation: { of, language }` names it when its own address is being changed. Publishing is a call of its own.',
+    body: { description: 'The page, the revision it was read at, and the choices above.', example: { page: PAGE_EXAMPLE, revision: '2026-12-02T10:00:00.000Z' } },
     answer: { description: 'The draft as kept, what was cleaned away, and its new revision.', example: { page: PAGE_EXAMPLE, issues: [], revision: '2026-12-02T10:01:00.000Z' } },
   },
   { method: 'POST', path: '/page/publish', tag: 'Pages', needs: 'publish', summary: 'Publish a page\'s draft', body: { description: 'The page\'s address.', example: { slug: 'about' } }, answer: { description: 'Done.', example: { published: true } } },
@@ -228,12 +229,16 @@ export function apiV1(options: V1Options) {
         const page = body && typeof body.page === 'object' && body.page ? (body.page as Record<string, unknown>) : null;
         if (!page) return refused('send { "page": { "slug": …, "title": …, "blocks": [ … ] } }', 400);
         const at = String(page.slug ?? '').replace(/^\/+|\/+$/g, '');
-        const placed = await store.locate(at);
-        if (placed?.translated) return refused('a page in another language is written in the admin for now', 400);
+        // A page in another language is written at its own address: its words are kept with the page it is of (ADR 0032).
+        // `translation` names it outright, for a translation whose own address is being changed.
+        const named = body?.translation && typeof body.translation === 'object' ? (body.translation as Record<string, unknown>) : null;
+        const placed = named ? await store.locate(String(named.of ?? '')) : await store.locate(at);
         const exists = placed !== null;
-        const saved = await admin(found as { user: User; key: ApiKey }, 'PUT', '/api/page', { kind: 'page', page, create: !exists, ...(typeof body?.revision === 'string' ? { revision: body.revision } : {}) });
+        if (body?.create === true && exists) return refused('a page with this address already exists', 409);
+        const translation = named ? { of: String(named.of ?? ''), language: String(named.language ?? ''), split: named.split === true } : placed?.translated ? { of: placed.of, language: placed.language, split: placed.split } : null;
+        const saved = await admin(found as { user: User; key: ApiKey }, 'PUT', '/api/page', { kind: 'page', page: { ...page, slug: at }, create: !exists, ...(translation ? { translation } : {}), ...(typeof body?.revision === 'string' ? { revision: body.revision } : {}), ...(body?.keepTheirs === true ? { keepTheirs: true } : {}) });
         if (saved.status !== 200) return answer(saved.data, saved.status);
-        return answer({ page: saved.data.page, issues: saved.data.issues ?? [], revision: saved.data.revision ?? null }, exists ? 200 : 201);
+        return answer({ page: saved.data.page, ...(saved.data.translation ? { translation: saved.data.translation } : {}), issues: saved.data.issues ?? [], revision: saved.data.revision ?? null }, exists ? 200 : 201);
       }
       case 'POST /page/publish': {
         const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;

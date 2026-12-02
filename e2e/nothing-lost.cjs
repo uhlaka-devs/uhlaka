@@ -67,7 +67,7 @@ const PORT = 4397;
 
     // Two windows on one page (d1): the second save is refused, and keeping one's own keeps the other among the versions.
     const second = await open();
-    const saved = (page) => page.waitForResponse((r) => r.url().endsWith('/api/page') && r.request().method() === 'PUT');
+    const saved = (page) => page.waitForResponse((r) => /\/api\/(v1\/)?page$/.test(new URL(r.url()).pathname) && r.request().method() === 'PUT');
     let answer = saved(second);
     await second.locator('[data-description]').fill('Written in the second window.');
     assert((await answer).ok(), 'the second window saves first');
@@ -86,7 +86,7 @@ const PORT = 4397;
     answer = saved(second);
     await second.locator('[data-description]').fill('Written again in the second window.');
     assert((await answer).status() === 409, 'the other window is refused in turn');
-    const reopened = second.waitForResponse((r) => r.url().includes('/api/page?') && r.request().method() === 'GET');
+    const reopened = second.waitForResponse((r) => /\/api\/(v1\/)?page$/.test(new URL(r.url()).pathname) && r.request().method() === 'GET');
     await second.locator('[data-take-theirs]').click();
     await reopened;
     await second.locator('[data-save-conflict]').waitFor({ state: 'detached' });

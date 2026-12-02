@@ -105,7 +105,7 @@ const PORT = 4398;
     if (await settingsOpen.isVisible()) await settingsOpen.click();
     await page.locator('[data-translation-address]').fill('despre');
     await page.locator('[data-translation-address]').press('Tab');
-    await page.waitForResponse((r) => r.url().endsWith('/api/page') && r.request().method() === 'PUT');
+    await page.waitForResponse((r) => /\/api\/(v1\/)?page$/.test(new URL(r.url()).pathname) && r.request().method() === 'PUT');
     await page.locator('[data-back]').click();
     await page.locator('button[data-open="ro/despre"]').waitFor();
     assert(true, 'a translation has an address of its own');

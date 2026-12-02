@@ -836,7 +836,7 @@ export async function startEditor(
     const path = url.pathname;
     const method = request.method;
     const reading = method === 'GET';
-    if (path === '/api/me' || path === '/api/state' || path === '/api/check' || path === '/api/render' || path === '/api/versions' || path === '/api/version' || path === '/api/forms') return reading || path === '/api/me' || path === '/api/render' ? null : no();
+    if (path === '/api/me' || path === '/api/state' || path === '/api/lists' || path === '/api/check' || path === '/api/render' || path === '/api/versions' || path === '/api/version' || path === '/api/forms') return reading || path === '/api/me' || path === '/api/render' ? null : no();
     if (path === '/api/media/used') return null;
     if (path.startsWith('/api/fonts')) return reading ? null : no('only the owner chooses the typefaces');
     if (path === '/api/media') return method === 'DELETE' ? no('only the owner and the editors delete from the library') : method === 'PUT' ? no('only the owner and the editors rename files and describe pictures') : null;
@@ -1455,6 +1455,9 @@ export async function startEditor(
       }
     }
     switch (route) {
+      // The builder's lists alone, after a save or a publish made through the public API (ADR 0104 d2).
+      case 'GET /api/lists':
+        return json(await lists());
       case 'GET /api/state':
         return json(await state(me));
       case 'GET /api/check':

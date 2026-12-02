@@ -300,6 +300,37 @@ describe('the public API, on a served site', () => {
     expect((await v1('GET', '/me', { key, ...own('ana') })).data).toMatchObject({ name: 'dan', role: 'author' });
   });
 
+  test('what the builder needs of a page is in v1: create, keepTheirs, a translation, and the lists after (ADR 0104 d2)', async () => {
+    const own = { headers: { 'x-uhlaka-request': '1', cookie: cookies.ana ?? '' }, origin: PUBLIC };
+    // create: told the address is taken, nothing written over.
+    const taken = await v1('PUT', '/page', { ...own, body: { page: { slug: 'about', title: 'Other' }, create: true } });
+    expect(taken.status).toBe(409);
+    expect((await v1('GET', '/page?slug=about&draft=1', own)).data.page).toMatchObject({ title: 'About' });
+    expect((await v1('PUT', '/page', { ...own, body: { page: { slug: 'fresh', title: 'Fresh' }, create: true } })).status).toBe(201);
+    // keepTheirs: someone saved after it was read; saved over theirs, theirs kept among the versions.
+    const read = await v1('GET', '/page?slug=about&draft=1', own);
+    await store.savePage({ slug: 'about', title: 'Theirs', blocks: [] });
+    const refused = await v1('PUT', '/page', { ...own, body: { page: { ...(read.data.page as object), title: 'Mine' }, revision: read.data.revision } });
+    expect(refused.status).toBe(409);
+    const conflict = refused.data.conflict as { revision: string };
+    const kept = await v1('PUT', '/page', { ...own, body: { page: { ...(read.data.page as object), title: 'Mine' }, revision: conflict.revision, keepTheirs: true } });
+    expect(kept.status).toBe(200);
+    expect((await store.versions('page', 'about')).some((v) => v.title === 'Theirs')).toBe(true);
+    // A page in another language is written at its own address.
+    await store.setSite({ ...(await store.site()), languages: ['ro'] });
+    expect((await admin('ana', 'POST', '/api/translate', { slug: 'about', language: 'ro', kind: 'page' })).status).toBe(200);
+    const ro = await v1('GET', '/page?slug=ro/about&draft=1', own);
+    expect(ro.status).toBe(200);
+    const written = await v1('PUT', '/page', { ...own, body: { page: { ...(ro.data.page as object), title: 'Despre' }, revision: ro.data.revision } });
+    expect(written.status).toBe(200);
+    expect(written.data.translation).toMatchObject({ of: 'about', language: 'ro' });
+    expect((await store.draft('about'))?.title).toBe('Mine');
+    expect((await v1('GET', '/page?slug=ro/about&draft=1', own)).data.page).toMatchObject({ title: 'Despre' });
+    // The builder's lists, read after a save through v1.
+    const lists = await admin('ana', 'GET', '/api/lists');
+    expect((lists.data.pages as { slug: string }[]).map((p) => p.slug)).toContain('fresh');
+  });
+
   test('a call that is not one is told where the calls are', async () => {
     expect((await v1('GET', '/nothing')).status).toBe(404);
     expect((await v1('DELETE', '/page')).status).toBe(405);

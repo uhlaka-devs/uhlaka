@@ -39,9 +39,23 @@ d3 stands for them).
 ### d2. The admin's content calls go through v1 (in steps)
 
 Opening, saving and publishing a page or an entry, and the media library, go
-through `/api/v1/`. Where the admin needs more than v1 offered (a
-translation, keeping someone else's draft among the versions), v1 grows the
-field, documented in its description, so any front end has it too. The
+through `/api/v1/`. Where the admin needs more than v1 offered, v1 grows the
+field, documented in its description, so any front end has it too.
+
+For pages (built first), `PUT /api/v1/page` grew:
+
+- `keepTheirs: true` with the newer `revision`: saved over what someone else
+  saved, theirs kept among the page's versions first (ADR 0098 d1);
+- `create: true`: refused (409) when the address is taken, instead of
+  writing over that page;
+- a page in another language is written at its own address (`ro/despre`),
+  its words kept with the page it is of; `translation: { of, language }`
+  names it outright, for a translation whose own address is changing.
+
+What the builder lists beside the canvas (pages, entries, sections) is the
+admin's own, so after a save or a publish through v1 it reads them with
+`GET /api/lists`. "Take theirs", sections, templates and the other kinds the
+builder edits stay on `/api/page`. The
 admin's calls under `/api/` that are about the site's set-up (settings,
 theme, people, extensions, forms, the shop, backups) stay there for now: they
 are the owner's, and promise nothing.
