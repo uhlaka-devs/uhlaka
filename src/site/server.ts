@@ -1106,6 +1106,13 @@ export async function startEditor(
       }
       if (body.keepTheirs === true) await store.keepDraft(at.kind, at.slug);
     }
+    // "Take theirs": what was written here is kept among the versions, and nothing is saved over theirs. A translation's words are not a page of their own.
+    if (at && route === 'PUT /api/page' && body.setAside === true) {
+      if (translation) return json({ setAside: false });
+      const doc = at.kind === 'page' || at.kind === SECTION_KIND ? normalizePage(body.page).page : normalizePost(body.page, undefined, await store.type(at.kind)).post;
+      await store.keepAside(at.kind, at.slug, doc);
+      return json({ setAside: true, revision: await store.revision(at.kind, at.slug) });
+    }
     const answered = await apiCalls(request, url, me);
     if (!at || !answered.ok) return answered;
     if (route === 'PUT /api/page') await store.setSavedBy(at.kind, at.slug, me.id);

@@ -1754,6 +1754,11 @@ export class Store {
     if (row) await this.keepVersion(kind === '_section' ? 'section' : kind, slug, String(row.draft), String(row.updated_at));
   }
 
+  /** Keeps a page, a section or an entry someone wrote and did not save among its versions (ADR 0098 d1): "Take theirs" throws nothing away either. */
+  async keepAside(kind: string, slug: string, doc: unknown, now = new Date()): Promise<void> {
+    await this.keepVersion(kind === '_section' ? 'section' : kind, slug, JSON.stringify(doc), now.toISOString());
+  }
+
   /**
    * Says that someone has a page, a section or an entry open (ADR 0098 d2),
    * and gives the others who said so within `EDITING_SEEN` seconds. The
