@@ -342,7 +342,7 @@ so a style or a site written before draws as before.
 | The shop's list | always, while the shop is on | a list of a type that sells shows each product's price, the old price struck through when it is on sale |
 | The badge on a product | style: `layout.shop.badge` | on: "Sale" on a product on sale and "Sold out" on one with none left, in a corner of its picture; off (absent) |
 | Zoom on a product's picture | style: `layout.shop.zoom` | off (absent) or on: the picture of a product's page grows under the pointer, and a click opens it whole over the page |
-| "Back to top" floating | style: `layout.footer.toTop` | `line` (absent, as before: at the end of the footer's line) or `floating`: the same link, drawn as a round button in the style's primary colour in the bottom corner of the screen, shown once the page has scrolled half a screen (*Proposed*, see below) |
+| "Back to top" floating | style: `layout.footer.toTop` | `line` (absent, as before: at the end of the footer's line) or `floating`: the same link, drawn as a round button in the style's primary colour in the bottom corner of the screen, shown once the page has scrolled half a screen (accepted 2026-12-02, see below) |
 | "Add to cart" kept in view | style: `layout.shop.bar` | off (absent) or on, on every screen: once the product's Buy part has scrolled away above, a bar at the bottom of the screen shows its name, price and "Add to cart", which leads back to the Buy part (where its options and quantity are) |
 
 **Without script**, as the rest: appearing uses the browser's view timelines
@@ -354,8 +354,8 @@ motion** (`prefers-reduced-motion`) gets none of it: no appearing, no lift, no
 zoom, the sidebar and the bar still keep their place. In the editor nothing
 appears or moves, so every block can be chosen.
 
-**"Back to top" floating** (*Proposed*, 2026-12-02, asked by Liviu for uhlaka.org;
-waiting for David). Whether there is a "Back to top" link stays the site's
+**"Back to top" floating** (accepted by David and Liviu on 2026-12-02, asked by
+Liviu for uhlaka.org; uhlaka#164). Whether there is a "Back to top" link stays the site's
 (`backToTop`, d7); where it sits is the style's. Floating, it is the same link
 in the footer, placed in the corner by CSS, its words kept for screen readers
 and an arrow shown. It appears as the page scrolls by the browser's scroll
@@ -364,8 +364,8 @@ who asked for less motion, see it from the start. No script. The choice sits
 under the "Back to top" box in the footer's panel, shown while the box is
 ticked.
 
-**Less room on a phone** (*Proposed*, 2026-12-02, asked by Liviu for uhlaka.org;
-waiting for David). The two largest spacing tokens, `lg` (the room above and
+**Less room on a phone** (accepted by David and Liviu on 2026-12-02, asked by
+Liviu for uhlaka.org; uhlaka#164). The two largest spacing tokens, `lg` (the room above and
 below a block) and `xl` (a hero's), are set by the style for a wide screen. On a
 screen 48rem wide or less they take 60% of that value, so two bands meet with
 96px between their words instead of 160px. Only those two tokens change; a
