@@ -4,6 +4,7 @@
  * session cookie and a header only the admin's own page sends (ADR 0022).
  */
 import type { AccountSection, Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, ExtensionCollection, ExtensionType, Page, Post, ShopSettings, Site, Theme, OrderState, Coupon } from '../core/index.ts';
+import { SECTION_KIND, SITE_PAGE_KIND } from '../core/index.ts';
 import type { Order } from '../parts/shop/pages.ts';
 import type { ViewDocument } from '../view/index.ts';
 import type { ExtensionOffer } from '../site/extensions.ts';
@@ -399,6 +400,12 @@ export interface Imported {
 export const linkSecret = hash.get('link') ?? '';
 /** The public API (ADR 0101): the admin opens, saves and publishes content through it, as any front end can (ADR 0104). */
 const V1 = '/api/v1';
+/** Where a page or an entry is in the public API; null for what the builder alone edits (sections, a type's page, the site's own pages). */
+function v1Of(kind: Kind): string | null {
+  if (kind === 'page') return `${V1}/page`;
+  if (kind === SECTION_KIND || kind.startsWith('template:') || kind.startsWith(SITE_PAGE_KIND)) return null;
+  return `${V1}/types/${encodeURIComponent(kind)}/entry`;
+}
 const who = (): Record<string, string> => (token ? { 'x-uhlaka-token': token } : { 'x-uhlaka-request': '1' });
 
 /** Someone else saved what is being saved, after it was opened here (ADR 0098 d1): who, and when. */
@@ -522,8 +529,12 @@ export const api = {
   notFound: () => call<{ notFound: NotFound[] }>('GET', '/api/not-found'),
   forgetNotFound: (path: string | null) => call<{ notFound: NotFound[] }>('DELETE', path === null ? '/api/not-found' : `/api/not-found?path=${encodeURIComponent(path)}`),
   /** A page is opened through the public API, as any front end opens it (ADR 0104 d2). */
-  page: (slug: string, kind: Kind = 'page') =>
-    call<{ page: Doc; translation?: TranslationInfo; revision?: string | null }>('GET', kind === 'page' ? `${V1}/page?draft=1&slug=${encodeURIComponent(slug)}` : `/api/page?kind=${kind}&slug=${encodeURIComponent(slug)}`),
+  page: async (slug: string, kind: Kind = 'page'): Promise<{ page: Doc; translation?: TranslationInfo; revision?: string | null }> => {
+    const at = v1Of(kind);
+    if (!at) return call('GET', `/api/page?kind=${kind}&slug=${encodeURIComponent(slug)}`);
+    const read = await call<{ page?: Doc; entry?: Doc; translation?: TranslationInfo; revision?: string | null }>('GET', `${at}?draft=1&slug=${encodeURIComponent(slug)}`);
+    return { page: (read.page ?? read.entry) as Doc, ...(read.translation ? { translation: read.translation } : {}), revision: read.revision ?? null };
+  },
   translate: (slug: string, language: string, kind: Kind = 'page') => call<{ page: Page; translation: TranslationInfo } & Lists>('POST', '/api/translate', { slug, language, kind }),
   split: (of: string, language: string, kind: Kind = 'page') => call<{ page: Page; translation: TranslationInfo } & Lists>('POST', '/api/split', { of, language, kind }),
   check: () => call<{ check: { broken: { href: string; from: string[] }[]; unnamed: { src: string; on: string[] }[]; untranslated?: { slug: string; language: string; missing: number }[]; redirects?: RedirectProblem[]; server?: string[]; seo?: { problem: 'long' | 'duplicate' | 'hidden' | 'blocked'; pages: string[]; title?: string }[] } }>('GET', '/api/check'),
@@ -535,10 +546,11 @@ export const api = {
   /** With `revision`, refused (`SavedByOther`) when someone else saved it since (ADR 0098 d1); `keepTheirs` keeps their draft among the versions first. */
   save: async (page: Doc, create = false, kind: Kind = 'page', translation: TranslationInfo | null = null, revision: string | null = null, keepTheirs = false) => {
     const choices = { ...(create ? { create } : {}), ...(translation ? { translation } : {}), ...(revision ? { revision } : {}), ...(keepTheirs ? { keepTheirs } : {}) };
-    if (kind !== 'page') return call<{ page: Doc; translation?: TranslationInfo; revision?: string | null } & Lists>('PUT', '/api/page', { page, kind, ...choices });
-    // A page is saved through the public API (ADR 0104 d2); the builder's lists are read after it.
-    const saved = await call<{ page: Doc; translation?: TranslationInfo; revision?: string | null }>('PUT', `${V1}/page`, { page, ...choices });
-    return { ...saved, ...(await api.lists()) };
+    const at = v1Of(kind);
+    if (!at) return call<{ page: Doc; translation?: TranslationInfo; revision?: string | null } & Lists>('PUT', '/api/page', { page, kind, ...choices });
+    // A page or an entry is saved through the public API (ADR 0104 d2); the builder's lists are read after it.
+    const saved = await call<{ page?: Doc; entry?: Doc; translation?: TranslationInfo; revision?: string | null }>('PUT', at, kind === 'page' ? { page, ...choices } : { entry: page, ...choices });
+    return { page: (saved.page ?? saved.entry) as Doc, ...(saved.translation ? { translation: saved.translation } : {}), revision: saved.revision ?? null, ...(await api.lists()) };
   },
   /** The builder's lists: what a save or a publish through the public API leaves to be read again. */
   lists: () => call<Lists>('GET', '/api/lists'),
@@ -552,8 +564,9 @@ export const api = {
   setAside: (page: Doc, kind: Kind, translation: TranslationInfo | null) => call<{ setAside: boolean }>('PUT', '/api/page', { page, kind, setAside: true, ...(translation ? { translation } : {}) }),
   remove: (slug: string, kind: Kind = 'page') => call<Lists>('DELETE', `/api/page?kind=${kind}&slug=${encodeURIComponent(slug)}`),
   publish: async (slug: string, kind: Kind = 'page'): Promise<Lists> => {
-    if (kind !== 'page') return call<Lists>('POST', '/api/publish', { slug, kind });
-    await call<{ published: boolean }>('POST', `${V1}/page/publish`, { slug });
+    const at = v1Of(kind);
+    if (!at) return call<Lists>('POST', '/api/publish', { slug, kind });
+    await call<{ published: boolean }>('POST', `${at}/publish`, { slug });
     return api.lists();
   },
   render: (page: Doc, kind: Kind = 'page') => call<{ body: string; css: string }>('POST', '/api/render', { page, kind }),
@@ -567,7 +580,8 @@ export const api = {
     send<{ font: SiteFont; fonts: SiteFont[] }>(`/api/fonts/own?label=${encodeURIComponent(label)}&weight=${encodeURIComponent(weight)}&style=${encodeURIComponent(style)}`, file),
   deleteFont: (name: string) => call<{ fonts: SiteFont[] }>('DELETE', `/api/fonts?name=${encodeURIComponent(name)}`),
   publishTheme: () => call<State>('POST', '/api/theme/publish', {}),
-  media: () => call<{ media: MediaItem[] }>('GET', '/api/media'),
+  /** The media library, read and added to through the public API (ADR 0104 d2). */
+  media: () => call<{ media: MediaItem[] }>('GET', `${V1}/media`),
   messages: () => call<{ messages: Message[]; keep: number }>('GET', '/api/messages'),
   messagesFrom: (email: string) => call<{ messages: Message[]; comments: Comment[]; keep: number }>('GET', `/api/messages?email=${encodeURIComponent(email.trim())}`),
   removeMessage: (id: string) => call<{ messages: Message[]; keep: number }>('DELETE', `/api/messages?id=${encodeURIComponent(id)}`),
@@ -679,7 +693,8 @@ export const api = {
   importForget: () => call<ImportProgress>('DELETE', '/api/import'),
   /** The body is the file itself; the server reads what it is from its bytes. */
   async upload(file: Blob, label: string): Promise<{ item: MediaItem; media: MediaItem[] }> {
-    return send(`/api/media?label=${encodeURIComponent(label)}`, file);
+    const { item } = await send<{ item: MediaItem }>(`${V1}/media?label=${encodeURIComponent(label)}`, file);
+    return { item, ...(await api.media()) };
   },
   /** A smaller copy of a stored picture, made here (ADR 0005 d8). */
   mediaStorage: () => call<MediaStorageState>('GET', '/api/media/storage'),

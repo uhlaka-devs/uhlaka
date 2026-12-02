@@ -52,6 +52,12 @@ For pages (built first), `PUT /api/v1/page` grew:
   its words kept with the page it is of; `translation: { of, language }`
   names it outright, for a translation whose own address is changing.
 
+Entries (built second) take the same through `PUT /api/v1/types/{type}/entry`:
+`keepTheirs`, `create`, and an entry in another language at its own address
+(ADR 0054). The media library is listed and added to through
+`GET`/`POST /api/v1/media`; renaming, describing, the focal point and
+deleting stay on `/api/media`, the editors' work.
+
 What the builder lists beside the canvas (pages, entries, sections) is the
 admin's own, so after a save or a publish through v1 it reads them with
 `GET /api/lists`. "Take theirs", sections, templates and the other kinds the

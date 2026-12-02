@@ -82,7 +82,8 @@ export const ROUTES: readonly Route[] = [
     tag: 'Entries',
     needs: 'write',
     summary: 'Write an entry\'s draft; a new address makes a new entry',
-    description: 'Cleaned as the builder\'s save is. A key that sends for review sends the entry for review after each write.',
+    description:
+      'Cleaned as the builder\'s save is. A key that sends for review sends the entry for review after each write. As for a page: `revision` (409 when someone saved after you), `keepTheirs: true`, `create: true`, and an entry in another language written at its own address (`translation: { of, language }` names it outright).',
     params: [TYPE],
     body: { description: 'The entry, and the revision it was read at.', example: { entry: ENTRY_EXAMPLE, revision: '2026-12-02T10:00:00.000Z' } },
     answer: { description: 'The draft as kept, what was cleaned away, its new revision, and whether it waits for review.', example: { entry: ENTRY_EXAMPLE, issues: [], revision: '2026-12-02T10:01:00.000Z', review: false } },
@@ -273,9 +274,14 @@ export function apiV1(options: V1Options) {
         const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
         const entry = body && typeof body.entry === 'object' && body.entry ? (body.entry as Record<string, unknown>) : null;
         if (!entry) return refused('send { "entry": { "slug": …, "title": …, … } }', 400);
-        const at = String(entry.slug ?? '');
-        const exists = (await store.entryDraft(t.id, at)) !== null || (await store.locateEntry(t.id, at)) !== null;
-        const saved = await admin(me, 'PUT', '/api/page', { kind: t.id, page: entry, create: !exists, ...(typeof body?.revision === 'string' ? { revision: body.revision } : {}) });
+        const at = String(entry.slug ?? '').replace(/^\/+|\/+$/g, '');
+        // An entry in another language is written at its own address (ADR 0054), or named outright by `translation`.
+        const named = body?.translation && typeof body.translation === 'object' ? (body.translation as Record<string, unknown>) : null;
+        const located = named ? null : await store.locateEntry(t.id, at);
+        const translation = named ? { of: String(named.of ?? ''), language: String(named.language ?? ''), split: named.split === true } : located ? { of: located.of, language: located.language, split: located.split } : null;
+        const exists = translation !== null || (await store.entryDraft(t.id, at)) !== null;
+        if (body?.create === true && exists) return refused('an entry with this address already exists', 409);
+        const saved = await admin(me, 'PUT', '/api/page', { kind: t.id, page: { ...entry, slug: at }, create: !exists, ...(translation ? { translation } : {}), ...(typeof body?.revision === 'string' ? { revision: body.revision } : {}), ...(body?.keepTheirs === true ? { keepTheirs: true } : {}) });
         if (saved.status !== 200) return answer(saved.data, saved.status);
         const kept = saved.data.page as { slug?: string } | undefined;
         // A key that sends for review sends what it wrote (ADR 0055 d4): an editor reads it and publishes it.
@@ -284,7 +290,7 @@ export function apiV1(options: V1Options) {
           const sent = await admin(me, 'POST', '/api/review', { kind: t.id, slug: kept.slug });
           review = sent.status === 200;
         }
-        return answer({ entry: saved.data.page, issues: saved.data.issues ?? [], revision: saved.data.revision ?? null, review }, exists ? 200 : 201);
+        return answer({ entry: saved.data.page, ...(saved.data.translation ? { translation: saved.data.translation } : {}), issues: saved.data.issues ?? [], revision: saved.data.revision ?? null, review }, exists ? 200 : 201);
       }
       case 'POST /types/{type}/entry/publish': {
         const t = type as ContentType;

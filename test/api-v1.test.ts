@@ -331,6 +331,37 @@ describe('the public API, on a served site', () => {
     expect((lists.data.pages as { slug: string }[]).map((p) => p.slug)).toContain('fresh');
   });
 
+  test('entries and the media library, as the builder uses them through v1 (ADR 0104 d2)', async () => {
+    const own = (who: string) => ({ headers: { 'x-uhlaka-request': '1', cookie: cookies[who] ?? '' }, origin: PUBLIC });
+    expect((await v1('PUT', '/types/posts/entry', { ...own('ana'), body: { entry: { slug: 'hello', title: 'Again' }, create: true } })).status).toBe(409);
+    const read = await v1('GET', '/types/posts/entry?slug=hello&draft=1', own('ana'));
+    await store.saveEntry('posts', { slug: 'hello', title: 'Theirs', date: '2026-12-01', blocks: [] });
+    const refused = await v1('PUT', '/types/posts/entry', { ...own('ana'), body: { entry: { ...(read.data.entry as object), title: 'Mine' }, revision: read.data.revision } });
+    expect(refused.status).toBe(409);
+    const kept = await v1('PUT', '/types/posts/entry', { ...own('ana'), body: { entry: { ...(read.data.entry as object), title: 'Mine' }, revision: (refused.data.conflict as { revision: string }).revision, keepTheirs: true } });
+    expect(kept.status).toBe(200);
+    expect((await store.versions('posts', 'hello')).some((v) => v.title === 'Theirs')).toBe(true);
+    // An entry in another language, at its own address.
+    await store.setSite({ ...(await store.site()), languages: ['ro'] });
+    expect((await admin('ana', 'POST', '/api/translate', { slug: 'hello', language: 'ro', kind: 'posts' })).status).toBe(200);
+    const ro = await v1('GET', '/types/posts/entry?slug=ro/hello&draft=1', own('ana'));
+    expect(ro.status).toBe(200);
+    expect(ro.data.translation).toMatchObject({ of: 'hello', language: 'ro' });
+    const written = await v1('PUT', '/types/posts/entry', { ...own('ana'), body: { entry: { ...(ro.data.entry as object), title: 'Salut' }, revision: ro.data.revision } });
+    expect(written.status).toBe(200);
+    expect(written.data.translation).toMatchObject({ of: 'hello', language: 'ro' });
+    expect((await store.entryDraft('posts', 'hello'))?.title).toBe('Mine');
+    // An author's own entry, as the builder saves it: theirs, and not someone else's.
+    const mine = await v1('PUT', '/types/posts/entry', { ...own('dan'), body: { entry: { slug: 'dans', title: 'Dan writes' } } });
+    expect(mine.status).toBe(201);
+    expect(await store.entryAuthor('posts', 'dans')).toBe(ids.dan as string);
+    expect((await v1('PUT', '/types/posts/entry', { ...own('dan'), body: { entry: { slug: 'hello', title: 'Not his' } } })).status).toBe(403);
+    // The library: added with the session, listed after.
+    const added = await v1('POST', '/media?label=Dot', { ...own('dan'), raw: PNG, headers: { ...own('dan').headers, 'content-type': 'application/octet-stream' } });
+    expect(added.status).toBe(201);
+    expect(((await v1('GET', '/media', own('dan'))).data.media as { label: string }[]).map((m) => m.label)).toContain('Dot');
+  });
+
   test('a call that is not one is told where the calls are', async () => {
     expect((await v1('GET', '/nothing')).status).toBe(404);
     expect((await v1('DELETE', '/page')).status).toBe(405);

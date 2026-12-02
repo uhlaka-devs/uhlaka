@@ -553,7 +553,7 @@
           "Entries"
         ],
         "summary": "Write an entry's draft; a new address makes a new entry",
-        "description": "Cleaned as the builder's save is. A key that sends for review sends the entry for review after each write.\n\nNeeds a key that may `write`.",
+        "description": "Cleaned as the builder's save is. A key that sends for review sends the entry for review after each write. As for a page: `revision` (409 when someone saved after you), `keepTheirs: true`, `create: true`, and an entry in another language written at its own address (`translation: { of, language }` names it outright).\n\nNeeds a key that may `write`.",
         "security": [
           {
             "key": []
