@@ -41,6 +41,8 @@ import { PREVIEW_PATH, previewToken } from './preview.ts';
 import { languages, packFor } from './languages.ts';
 import { accounts, cleanPublicAddress, cookieOf, ownerOnly, shown } from './accounts.ts';
 import { API_V1, apiV1 } from './api-v1.ts';
+import type { ApiKey, Scope } from './api-keys.ts';
+import { apiRequest, MCP_PATH, mcpServer } from './mcp.ts';
 import { WEBHOOK_EVENTS, webhooks } from './webhooks.ts';
 import { VERSION } from './version.ts';
 import { backTo, barHtml, barLinks, barWords, SIGN_OUT_PATH, withBar } from './admin-bar.ts';
@@ -175,6 +177,8 @@ export interface EditorServer {
   port: number;
   /** One request, answered without a network: what the tests call. */
   fetch: (request: Request) => Promise<Response>;
+  /** One call of the public API as the site's owner, allowed only `scopes`: `uhlaka mcp` on the computer that holds the site (ADR 0103 d3). */
+  asOwner: (request: Request, scopes: readonly Scope[]) => Promise<Response>;
   stop: () => void;
 }
 
@@ -231,6 +235,8 @@ export async function startEditor(
     public?: string;
     /** Where to listen; this machine unless said otherwise. */
     hostname?: string;
+    /** The site's file or database, as `uhlaka mcp` is given it: the "AI agents" screen shows it on one's own computer (ADR 0103 d5). */
+    siteFile?: string;
     /** How an extension's process is started; the tests give their own. */
     spawnExtension?: Spawn;
     /** How the list of extensions and their files are fetched (ADR 0096 d3); the network unless a test gives its own. */
@@ -472,6 +478,8 @@ export async function startEditor(
     // Who may be named an entry's author, and whose name a list shows (ADR 0055 d2).
     people: (await store.users()).map((u) => ({ id: u.id, name: u.name || (writesAll(me.role) ? u.email : ''), role: u.role })),
     accounts: people !== null,
+    // How an AI agent reaches the site (ADR 0103 d5): on one's own computer, the command and its site.
+    ...(people ? {} : { siteFile: options.siteFile ?? '' }),
     shared: shared.status(),
     // A backup that failed is said at the top of the admin until one succeeds (ADR 0051 d6).
     backupFailed: me.role === 'owner' && backed !== null && (await backed.last())?.ok === false,
@@ -1716,6 +1724,35 @@ export async function startEditor(
   }
 
   /**
+   * MCP over HTTP (ADR 0103 d2): an AI agent's messages, with a key, answered
+   * by the public API's own calls as the key's person. Only POST, answered
+   * with JSON: nothing is pushed to the agent, so no stream is kept open.
+   * A page of another site is refused, whoever it lists (d2).
+   */
+  async function mcpHttp(request: Request, url: URL): Promise<Response> {
+    const origin = request.headers.get('origin');
+    if (origin && origin !== (people ? publicAddress : `http://${request.headers.get('host') ?? url.host}`)) return json({ error: 'wrong origin' }, 403);
+    if (!people) return json({ error: 'MCP over the network is for a site served with accounts; on this computer, start: uhlaka mcp <site.db>' }, 404);
+    if (request.method !== 'POST') return new Response(JSON.stringify({ error: 'MCP here is POST only' }), { status: 405, headers: { allow: 'POST', 'content-type': 'application/json; charset=utf-8' } });
+    const token = /^Bearer\s+(\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1] ?? '';
+    const found = token ? await store.apiKeyUser(token) : null;
+    if (!found) return new Response(JSON.stringify({ error: token ? 'this key is not one of the site\'s, or it was removed' : 'send a key: Authorization: Bearer uhk_… (made under Me → API keys)' }), { status: 401, headers: { 'www-authenticate': 'Bearer realm="uhlaka"', 'content-type': 'application/json; charset=utf-8' } });
+    let message: unknown;
+    try {
+      message = await request.json();
+    } catch {
+      return json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'not JSON' } }, 400);
+    }
+    const server = mcpServer({ version: VERSION, caller: { scopes: found.key.scopes, review: found.key.review }, call: (call) => {
+        const asked = apiRequest(publicAddress, call);
+        return v1.handle(asked, new URL(asked.url), found);
+      },
+    });
+    const answered = await server.answer(message);
+    return answered === null ? new Response(null, { status: 202 }) : json(answered);
+  }
+
+  /**
    * The admin's own addresses are never for search engines: whatever they answer, a page to
    * sign in or an error, carries noindex. The site's pages and its media are left as they are.
    */
@@ -1734,6 +1771,13 @@ export async function startEditor(
 
     // The public API (ADR 0101): keys, not the admin's session, and its own rules for other sites' pages.
     if (url.pathname === API_V1 || url.pathname.startsWith(`${API_V1}/`)) return publicApi(request, url);
+    if (url.pathname === MCP_PATH) {
+      try {
+        return await mcpHttp(request, url);
+      } catch (error) {
+        return json({ error: error instanceof Error ? error.message : String(error) }, 400);
+      }
+    }
     if (url.pathname.startsWith('/api/')) {
       const origin = request.headers.get('origin');
       if (origin && origin !== (people ? publicAddress : `http://${host}`)) return json({ error: 'wrong origin' }, 403);
@@ -1852,6 +1896,10 @@ export async function startEditor(
     token,
     port,
     fetch: handle,
+    asOwner: (request, scopes) => {
+      const key: ApiKey = { id: 'local', userId: LOCAL_OWNER.id, name: 'uhlaka mcp', scopes: [...scopes], review: false, createdAt: '', usedAt: '' };
+      return v1.handle(request, new URL(request.url), { user: LOCAL_OWNER, key });
+    },
     stop: () => {
       clock.stop();
       told.stop();

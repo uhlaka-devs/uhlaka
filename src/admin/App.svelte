@@ -1247,7 +1247,7 @@ onMount(() => {
         {:else if view === 'review'}
           <Reviews {types} entries={site.entries} people={site.people} onopen={(slug, of) => edit(slug, of)} />
         {:else if view === 'me'}
-          <Profile me={site.me} accounts={site.accounts} onsaved={(next) => (site = next)} />
+          <Profile me={site.me} accounts={site.accounts} siteFile={site.siteFile} onsaved={(next) => (site = next)} />
         {:else if view === 'extensions'}
           <Extensions extensions={site.extensions} shop={site.shop.on} onchange={(next) => site && (site = { ...site, extensions: next })} {onplace} onparts={reload} onsettings={() => ((design = ''), (view = 'settings'))} />
         {:else if view.startsWith('ext:')}

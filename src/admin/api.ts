@@ -257,6 +257,8 @@ export interface State {
   people: Person[];
   /** The admin is served to others, with accounts; false on one's own computer. */
   accounts: boolean;
+  /** On one's own computer: the site's file, for `uhlaka mcp` (ADR 0103 d5). */
+  siteFile?: string;
   /** Where the site's processes share what they keep, and whether Valkey answers (ADR 0044 d4). */
   shared: SharedStatus;
   /** The last backup failed (ADR 0051 d6); told to the owner only. */
