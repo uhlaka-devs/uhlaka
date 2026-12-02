@@ -303,9 +303,11 @@ export function listBackups(dir: string): BackupFile[] {
 /**
  * What a person made or brought on purpose (ADR 0051, amended 2026-11-24): a
  * backup made by hand, with "Back up now" or `uhlaka backup`, and one uploaded.
+ * So are those made before an update changed the site's shape, and before a
+ * rollback put an older one back (ADR 0098 d6, d7): they are how one goes back.
  * The number kept never deletes these; their owner does, from the admin.
  */
-export const keptByHand = (name: string): boolean => name.startsWith('manual-') || name.startsWith('uploaded-');
+export const keptByHand = (name: string): boolean => name.startsWith('manual-') || name.startsWith('uploaded-') || name.startsWith('before-update-') || name.startsWith('before-rollback-');
 
 /** Deletes what is past the number kept, oldest first, of the backups the site made itself; never the one named in `spare`, nor one made by hand. */
 export function pruneBackups(dir: string, keep: number, spare = ''): string[] {

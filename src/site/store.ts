@@ -137,8 +137,9 @@ import { outsideRange } from './update.ts';
 import { VERSION } from './version.ts';
 import { NewerDatabase, SCHEMA_VERSION, stepsFrom } from './migrations.ts';
 import type { SearchConsoleSettings } from './search-console.ts';
-import { BACKED_UP_VISITOR_TABLES, visitorSchema, visitorTable } from '../parts/visitors/schema.ts';
-import { BACKED_UP_SHOP_TABLES, shopSchema, shopTable } from '../parts/shop/schema.ts';
+import { BACKED_UP_VISITOR_TABLES, VISITOR_TABLES, visitorSchema, visitorTable } from '../parts/visitors/schema.ts';
+import { BACKED_UP_SHOP_TABLES, SHOP_TABLES, shopSchema, shopTable } from '../parts/shop/schema.ts';
+import type { UpdateNote } from './rollback.ts';
 import './languages.ts';
 
 /** What is kept with translations: a page, or a section (ADR 0033). */
@@ -521,6 +522,8 @@ const SCHEMA = 'schema';
 const PROGRAM = 'program';
 /** The key that signs links to preview a draft (ADR 0098 d3): this server's, so a site put back elsewhere does not open its links. */
 const PREVIEW_SECRET = 'preview:secret';
+/** What the program noted before it changed the site's shape (ADR 0098 d6), for `uhlaka rollback`. */
+const UPDATE_NOTE = 'update:note';
 
 export class Store {
   readonly kind: DatabaseKind;
@@ -608,6 +611,32 @@ export class Store {
       at = step.to;
     }
     return at;
+  }
+
+  /** What was noted before the last change of the site's shape (ADR 0098 d6), or null. */
+  async updateNote(): Promise<UpdateNote | null> {
+    const note = await this.getMeta(UPDATE_NOTE);
+    if (!isObject(note) || typeof note.backup !== 'string' || !Number.isInteger(note.from)) return null;
+    return { from: Number(note.from), to: Number(note.to), program: String(note.program ?? ''), by: String(note.by ?? ''), backup: note.backup, at: String(note.at ?? '') };
+  }
+
+  async setUpdateNote(note: UpdateNote): Promise<void> {
+    await this.setMeta(UPDATE_NOTE, note);
+  }
+
+  /**
+   * Takes away every table of the site but `meta`, which keeps what belongs to
+   * this server (the backup settings, the static host), and says the database
+   * is at `schema`: an older program then makes the tables in its own shape
+   * and puts its backup back into them (ADR 0098 d7). Only `uhlaka rollback`
+   * does this, after a backup of everything.
+   */
+  async dropSiteTables(schema: number): Promise<void> {
+    const tables = [...this.dialect.schema, ...VISITOR_TABLES.map((t) => visitorTable(t) as string), ...SHOP_TABLES.map((t) => shopTable(t) as string)]
+      .map((statement) => /^CREATE TABLE IF NOT EXISTS (\w+)/.exec(statement)?.[1] ?? '')
+      .filter((table) => table && table !== 'meta');
+    for (const table of new Set(tables)) await this.sql.unsafe(`DROP TABLE IF EXISTS ${table}`);
+    await this.setMeta(SCHEMA, schema);
   }
 
   private async prepare(options: OpenOptions): Promise<void> {
@@ -3156,7 +3185,7 @@ const UPLOAD_SETTINGS = 'upload';
 const UPLOAD_SENT = 'upload:sent';
 const UPLOAD_HISTORY = 'upload:history';
 /** Meta that belongs to the server the site runs on, not to the site. */
-const NOT_BACKED_UP_META = [BACKUP_SETTINGS, BACKUP_LAST, 'valkey', UPLOAD_SETTINGS, UPLOAD_SENT, UPLOAD_HISTORY, SCHEMA, PROGRAM, PREVIEW_SECRET];
+const NOT_BACKED_UP_META = [BACKUP_SETTINGS, BACKUP_LAST, 'valkey', UPLOAD_SETTINGS, UPLOAD_SENT, UPLOAD_HISTORY, SCHEMA, PROGRAM, PREVIEW_SECRET, UPDATE_NOTE];
 /** The statistics extension (ADR 0062 d8), whose rows the totals kept before it are moved into. */
 export const STATS = 'stats';
 /** Every table a backup holds, in the order it is written and read back. Sessions and one-time links are not in it. */
