@@ -412,7 +412,7 @@ const assert = (condition, message) => {
     const variantCalls = [];
     page.on('request', (r) => r.url().includes('/api/media/variant') && variantCalls.push(r.url()));
     page.on('response', async (r) => {
-      if (r.request().method() === 'POST' && /\/api\/media\?/.test(r.url())) copies.push(...(((await r.json().catch(() => ({}))).item ?? {}).variants ?? []));
+      if (r.request().method() === 'POST' && /\/api\/(v1\/)?media\?/.test(r.url())) copies.push(...(((await r.json().catch(() => ({}))).item ?? {}).variants ?? []));
     });
     await page.locator('[data-media-file]').setInputFiles(photo);
     const img = canvas.locator('.b-image img');

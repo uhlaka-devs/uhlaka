@@ -49,6 +49,7 @@ interface Route {
   answer: { description: string; example: unknown };
 }
 
+const PREVIEW: Param = { name: 'preview', in: 'query', description: 'A preview token, as the admin\'s preview link carries it (`{token}` in the front end\'s preview address): the draft of that one page or entry, without a key, for 7 days.' };
 const DRAFT: Param = { name: 'draft', in: 'query', type: 'boolean', description: 'The draft, as it is being written, with its `revision`: needs a key that may `read`.' };
 const TYPE: Param = { name: 'type', in: 'path', required: true, description: 'The content type\'s id, as `GET /types` lists it.' };
 const SLUG = (what: string): Param => ({ name: 'slug', in: 'query', required: true, description: `The ${what}'s address without its slashes: \`about\`, \`ro/despre\`; the home page is the empty one.` });
@@ -61,27 +62,29 @@ export const ROUTES: readonly Route[] = [
   { method: 'GET', path: '/site', tag: 'Site', needs: 'open', summary: 'The site: its name, address, languages and content types', answer: { description: 'The site.', example: { name: 'Example', url: 'https://example.com', language: 'en', languages: [], types: [{ id: 'posts', name: 'Posts', singular: 'Post', path: 'blog' }], version: '0.1.0' } } },
   { method: 'GET', path: '/me', tag: 'Keys', needs: 'key', summary: 'Who the key acts as, and what it may do', answer: { description: 'The key and its person.', example: { name: 'Ana', role: 'editor', key: { id: 'k3Yq…', name: 'My front end', scopes: ['read'], review: false } } } },
   { method: 'GET', path: '/pages', tag: 'Pages', needs: 'open', summary: 'Every published page, in menu order', params: [DRAFT], answer: { description: 'The pages, without their blocks.', example: { pages: [{ slug: 'about', title: 'About us', description: 'Who we are.', language: 'en', of: 'about', inMenu: true }] } } },
-  { method: 'GET', path: '/page', tag: 'Pages', needs: 'open', summary: 'One page, as published', params: [SLUG('page'), DRAFT], answer: { description: 'The page, with its blocks (`docs/content-schema.json`, `$defs/page`).', example: { page: PAGE_EXAMPLE } } },
+  { method: 'GET', path: '/page', tag: 'Pages', needs: 'open', summary: 'One page, as published', params: [SLUG('page'), DRAFT, PREVIEW], answer: { description: 'The page, with its blocks (`docs/content-schema.json`, `$defs/page`).', example: { page: PAGE_EXAMPLE } } },
   {
     method: 'PUT',
     path: '/page',
     tag: 'Pages',
     needs: 'write',
     summary: 'Write a page\'s draft; a new address makes a new page',
-    description: 'Cleaned as the builder\'s save is. Send the `revision` you read to be told (409) when someone saved after you. Publishing is a call of its own.',
-    body: { description: 'The page, and the revision it was read at.', example: { page: PAGE_EXAMPLE, revision: '2026-12-02T10:00:00.000Z' } },
+    description:
+      'Cleaned as the builder\'s save is. Send the `revision` you read to be told (409) when someone saved after you; send it with `keepTheirs: true` to save over theirs, which is kept among the page\'s versions first. Send `create: true` to be told (409) when the address is taken, instead of writing over that page. A page in another language is written at its own address, and its words are kept with the page it is of; `translation: { of, language }` names it when its own address is being changed. Publishing is a call of its own.',
+    body: { description: 'The page, the revision it was read at, and the choices above.', example: { page: PAGE_EXAMPLE, revision: '2026-12-02T10:00:00.000Z' } },
     answer: { description: 'The draft as kept, what was cleaned away, and its new revision.', example: { page: PAGE_EXAMPLE, issues: [], revision: '2026-12-02T10:01:00.000Z' } },
   },
   { method: 'POST', path: '/page/publish', tag: 'Pages', needs: 'publish', summary: 'Publish a page\'s draft', body: { description: 'The page\'s address.', example: { slug: 'about' } }, answer: { description: 'Done.', example: { published: true } } },
   { method: 'GET', path: '/types/{type}/entries', tag: 'Entries', needs: 'open', summary: 'A type\'s published entries, in the order its list shows them', params: [TYPE, { name: 'limit', in: 'query', type: 'integer', description: `How many, at most ${LIST_MAX}; ${LIST_DEFAULT} unless said.` }, { name: 'offset', in: 'query', type: 'integer', description: 'How many to skip.' }, DRAFT], answer: { description: 'The entries, with how many there are in all.', example: { entries: [ENTRY_EXAMPLE], total: 1 } } },
-  { method: 'GET', path: '/types/{type}/entry', tag: 'Entries', needs: 'open', summary: 'One entry, as published', params: [TYPE, SLUG('entry'), DRAFT], answer: { description: 'The entry.', example: { entry: ENTRY_EXAMPLE } } },
+  { method: 'GET', path: '/types/{type}/entry', tag: 'Entries', needs: 'open', summary: 'One entry, as published', params: [TYPE, SLUG('entry'), DRAFT, PREVIEW], answer: { description: 'The entry.', example: { entry: ENTRY_EXAMPLE } } },
   {
     method: 'PUT',
     path: '/types/{type}/entry',
     tag: 'Entries',
     needs: 'write',
     summary: 'Write an entry\'s draft; a new address makes a new entry',
-    description: 'Cleaned as the builder\'s save is. A key that sends for review sends the entry for review after each write.',
+    description:
+      'Cleaned as the builder\'s save is. A key that sends for review sends the entry for review after each write. As for a page: `revision` (409 when someone saved after you), `keepTheirs: true`, `create: true`, and an entry in another language written at its own address (`translation: { of, language }` names it outright).',
     params: [TYPE],
     body: { description: 'The entry, and the revision it was read at.', example: { entry: ENTRY_EXAMPLE, revision: '2026-12-02T10:00:00.000Z' } },
     answer: { description: 'The draft as kept, what was cleaned away, its new revision, and whether it waits for review.', example: { entry: ENTRY_EXAMPLE, issues: [], revision: '2026-12-02T10:01:00.000Z', review: false } },
@@ -109,6 +112,10 @@ export interface V1Options {
   admin: (request: Request, url: URL, me: User) => Promise<Response>;
   /** Whether people have accounts here, and so keys: only on a served admin (ADR 0022). */
   accounts: boolean;
+  /** What a preview token opens (ADR 0098 d3), or null when it is not one or ran out. */
+  previewed?: (token: string) => Promise<{ kind: string; slug: string } | null>;
+  /** The admin's read of a draft, for a preview token: no person, only the one draft the token names. */
+  draft?: (request: Request, url: URL) => Promise<Response>;
 }
 
 const HEADERS = { 'content-type': 'application/json; charset=utf-8', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
@@ -196,6 +203,20 @@ export function apiV1(options: V1Options) {
     if (typed && !type) return refused(`no content type "${typeId}"`, 404);
     const slug = (url.searchParams.get('slug') ?? '').replace(/^\/+|\/+$/g, '');
 
+    // A draft shown on a front end of the site's own (ADR 0104 d3): the token names the one page or entry it opens.
+    const token = url.searchParams.get('preview');
+    if (token !== null && method === 'GET' && (shape === '/page' || shape === '/types/{type}/entry')) {
+      const kind = shape === '/page' ? 'page' : (type as ContentType).id;
+      const opened = options.previewed ? await options.previewed(token) : null;
+      if (!opened || !options.draft || opened.kind !== kind || opened.slug !== slug) return refused('this preview token is not one for that address, or it ran out', 404);
+      const asked = new URL(`http://api.local/api/page?kind=${encodeURIComponent(kind)}&slug=${encodeURIComponent(slug)}`);
+      const read = await options.draft(new Request(asked), asked);
+      const data = (await read.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!read.ok) return answer(data, read.status);
+      const doc = kind === 'page' ? data.page : entryOut(data.page as Post);
+      return answer({ [kind === 'page' ? 'page' : 'entry']: doc, ...(data.translation ? { translation: data.translation } : {}), preview: true });
+    }
+
     switch (`${method} ${shape}`) {
       case 'GET /site': {
         const site = await store.site();
@@ -228,12 +249,16 @@ export function apiV1(options: V1Options) {
         const page = body && typeof body.page === 'object' && body.page ? (body.page as Record<string, unknown>) : null;
         if (!page) return refused('send { "page": { "slug": …, "title": …, "blocks": [ … ] } }', 400);
         const at = String(page.slug ?? '').replace(/^\/+|\/+$/g, '');
-        const placed = await store.locate(at);
-        if (placed?.translated) return refused('a page in another language is written in the admin for now', 400);
+        // A page in another language is written at its own address: its words are kept with the page it is of (ADR 0032).
+        // `translation` names it outright, for a translation whose own address is being changed.
+        const named = body?.translation && typeof body.translation === 'object' ? (body.translation as Record<string, unknown>) : null;
+        const placed = named ? await store.locate(String(named.of ?? '')) : await store.locate(at);
         const exists = placed !== null;
-        const saved = await admin(found as { user: User; key: ApiKey }, 'PUT', '/api/page', { kind: 'page', page, create: !exists, ...(typeof body?.revision === 'string' ? { revision: body.revision } : {}) });
+        if (body?.create === true && exists) return refused('a page with this address already exists', 409);
+        const translation = named ? { of: String(named.of ?? ''), language: String(named.language ?? ''), split: named.split === true } : placed?.translated ? { of: placed.of, language: placed.language, split: placed.split } : null;
+        const saved = await admin(found as { user: User; key: ApiKey }, 'PUT', '/api/page', { kind: 'page', page: { ...page, slug: at }, create: !exists, ...(translation ? { translation } : {}), ...(typeof body?.revision === 'string' ? { revision: body.revision } : {}), ...(body?.keepTheirs === true ? { keepTheirs: true } : {}) });
         if (saved.status !== 200) return answer(saved.data, saved.status);
-        return answer({ page: saved.data.page, issues: saved.data.issues ?? [], revision: saved.data.revision ?? null }, exists ? 200 : 201);
+        return answer({ page: saved.data.page, ...(saved.data.translation ? { translation: saved.data.translation } : {}), issues: saved.data.issues ?? [], revision: saved.data.revision ?? null }, exists ? 200 : 201);
       }
       case 'POST /page/publish': {
         const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
@@ -268,9 +293,14 @@ export function apiV1(options: V1Options) {
         const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
         const entry = body && typeof body.entry === 'object' && body.entry ? (body.entry as Record<string, unknown>) : null;
         if (!entry) return refused('send { "entry": { "slug": …, "title": …, … } }', 400);
-        const at = String(entry.slug ?? '');
-        const exists = (await store.entryDraft(t.id, at)) !== null || (await store.locateEntry(t.id, at)) !== null;
-        const saved = await admin(me, 'PUT', '/api/page', { kind: t.id, page: entry, create: !exists, ...(typeof body?.revision === 'string' ? { revision: body.revision } : {}) });
+        const at = String(entry.slug ?? '').replace(/^\/+|\/+$/g, '');
+        // An entry in another language is written at its own address (ADR 0054), or named outright by `translation`.
+        const named = body?.translation && typeof body.translation === 'object' ? (body.translation as Record<string, unknown>) : null;
+        const located = named ? null : await store.locateEntry(t.id, at);
+        const translation = named ? { of: String(named.of ?? ''), language: String(named.language ?? ''), split: named.split === true } : located ? { of: located.of, language: located.language, split: located.split } : null;
+        const exists = translation !== null || (await store.entryDraft(t.id, at)) !== null;
+        if (body?.create === true && exists) return refused('an entry with this address already exists', 409);
+        const saved = await admin(me, 'PUT', '/api/page', { kind: t.id, page: { ...entry, slug: at }, create: !exists, ...(translation ? { translation } : {}), ...(typeof body?.revision === 'string' ? { revision: body.revision } : {}), ...(body?.keepTheirs === true ? { keepTheirs: true } : {}) });
         if (saved.status !== 200) return answer(saved.data, saved.status);
         const kept = saved.data.page as { slug?: string } | undefined;
         // A key that sends for review sends what it wrote (ADR 0055 d4): an editor reads it and publishes it.
@@ -279,7 +309,7 @@ export function apiV1(options: V1Options) {
           const sent = await admin(me, 'POST', '/api/review', { kind: t.id, slug: kept.slug });
           review = sent.status === 200;
         }
-        return answer({ entry: saved.data.page, issues: saved.data.issues ?? [], revision: saved.data.revision ?? null, review }, exists ? 200 : 201);
+        return answer({ entry: saved.data.page, ...(saved.data.translation ? { translation: saved.data.translation } : {}), issues: saved.data.issues ?? [], revision: saved.data.revision ?? null, review }, exists ? 200 : 201);
       }
       case 'POST /types/{type}/entry/publish': {
         const t = type as ContentType;

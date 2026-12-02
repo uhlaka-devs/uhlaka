@@ -214,6 +214,15 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "preview",
+            "in": "query",
+            "required": false,
+            "description": "A preview token, as the admin's preview link carries it (`{token}` in the front end's preview address): the draft of that one page or entry, without a key, for 7 days.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -254,7 +263,7 @@
           "Pages"
         ],
         "summary": "Write a page's draft; a new address makes a new page",
-        "description": "Cleaned as the builder's save is. Send the `revision` you read to be told (409) when someone saved after you. Publishing is a call of its own.\n\nNeeds a key that may `write`.",
+        "description": "Cleaned as the builder's save is. Send the `revision` you read to be told (409) when someone saved after you; send it with `keepTheirs: true` to save over theirs, which is kept among the page's versions first. Send `create: true` to be told (409) when the address is taken, instead of writing over that page. A page in another language is written at its own address, and its words are kept with the page it is of; `translation: { of, language }` names it when its own address is being changed. Publishing is a call of its own.\n\nNeeds a key that may `write`.",
         "security": [
           {
             "key": []
@@ -262,7 +271,7 @@
         ],
         "requestBody": {
           "required": true,
-          "description": "The page, and the revision it was read at.",
+          "description": "The page, the revision it was read at, and the choices above.",
           "content": {
             "application/json": {
               "schema": {
@@ -515,6 +524,15 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "preview",
+            "in": "query",
+            "required": false,
+            "description": "A preview token, as the admin's preview link carries it (`{token}` in the front end's preview address): the draft of that one page or entry, without a key, for 7 days.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -553,7 +571,7 @@
           "Entries"
         ],
         "summary": "Write an entry's draft; a new address makes a new entry",
-        "description": "Cleaned as the builder's save is. A key that sends for review sends the entry for review after each write.\n\nNeeds a key that may `write`.",
+        "description": "Cleaned as the builder's save is. A key that sends for review sends the entry for review after each write. As for a page: `revision` (409 when someone saved after you), `keepTheirs: true`, `create: true`, and an entry in another language written at its own address (`translation: { of, language }` names it outright).\n\nNeeds a key that may `write`.",
         "security": [
           {
             "key": []

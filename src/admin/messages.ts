@@ -850,7 +850,9 @@ export const en = {
     reviewTag: 'for review',
     originsHeading: 'Other sites\' pages that may call the API',
     originsHint: 'Only for a front end that calls the API from the visitor\'s browser. One address on each line, such as https://shop.example.com; * lets in any site. Programs on a server need nothing here.',
-    originsSave: 'Save the sites',
+    previewHeading: 'Preview address on your own front end',
+    previewHint: 'For a site whose pages another front end draws (headless). The admin\'s preview link opens a draft there: {token} is the preview token, which your front end sends back to the API as ?preview=; {slug} and {type} say what it is. Leave it empty to preview on this site.',
+    originsSave: 'Save',
     originsSaved: 'Saved.',
   },
   // AI agents (ADR 0103): an agent given the site through MCP.
@@ -1241,6 +1243,7 @@ export const en = {
     preview: 'Preview link',
     previewHint: 'A link to this draft for someone without an account',
     previewMade: 'Anyone with this link sees the draft, as it is when they open it, until {date}.',
+    previewOutside: 'On your front end:',
     previewSaveFirst: 'Saved pages only: save it first.',
     copy: 'Copy',
     copied: 'Copied',

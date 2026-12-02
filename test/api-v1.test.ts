@@ -9,7 +9,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { postsType } from '../src/core/index.ts';
-import { cleanOrigins, cleanScopes } from '../src/site/api-keys.ts';
+import { cleanOrigins, cleanPreviewUrl, cleanScopes, fillPreviewUrl } from '../src/site/api-keys.ts';
 import { openApi, openApiText, ROUTES } from '../src/site/api-v1.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
@@ -271,6 +271,139 @@ describe('the public API, on a served site', () => {
     expect(await store.apiKeys()).toEqual([]);
   });
 
+  test('the admin\'s own page calls it with its session, as the person, with their role as the limit (ADR 0104 d1)', async () => {
+    const own = (who: string) => ({ headers: { 'x-uhlaka-request': '1', cookie: cookies[who] ?? '' }, origin: PUBLIC });
+    const me = await v1('GET', '/me', own('ana'));
+    expect(me.status).toBe(200);
+    expect(me.data).toMatchObject({ name: 'ana', role: 'editor', key: { id: 'session', scopes: ['read', 'write', 'publish', 'media'] } });
+    // A draft, its revision, a save and a publish: what the builder does.
+    const draft = await v1('GET', '/page?slug=draft-only&draft=1', own('ana'));
+    expect(draft.status).toBe(200);
+    expect(draft.data.page).toMatchObject({ title: 'Not yet' });
+    const saved = await v1('PUT', '/page', { ...own('ana'), body: { page: { ...(draft.data.page as object), title: 'Now' }, revision: draft.data.revision } });
+    expect(saved.status).toBe(200);
+    expect((await v1('POST', '/page/publish', { ...own('ana'), body: { slug: 'draft-only' } })).status).toBe(200);
+    expect((await v1('GET', '/page?slug=draft-only')).data.page).toMatchObject({ title: 'Now' });
+    // Their role is the limit: a contributor does not publish.
+    expect((await v1('POST', '/page/publish', { ...own('cat'), body: { slug: 'about' } })).status).toBe(403);
+    // Not signed in: told to sign in, as the admin's calls are.
+    const out = await v1('GET', '/page?slug=draft-only&draft=1', { headers: { 'x-uhlaka-request': '1' }, origin: PUBLIC });
+    expect(out.status).toBe(401);
+    expect(out.data.signIn).toBe(true);
+    // The cookie alone is not the admin: no header, no session (a link or a form of another site).
+    expect((await v1('GET', '/page?slug=draft-only&draft=1', { headers: { cookie: cookies.ana ?? '' } })).status).toBe(401);
+    // A page of another site, even one the owner lets in, never acts as someone signed in.
+    expect(await admin('olga', 'PUT', '/api/keys/origins', { origins: ['https://front.example.org'] })).toMatchObject({ status: 200 });
+    expect((await v1('GET', '/me', { headers: { 'x-uhlaka-request': '1', cookie: cookies.ana ?? '' }, origin: 'https://front.example.org' })).status).toBe(403);
+    // A key, when one is sent, is read instead of the session.
+    const key = await keyFor('dan', ['read']);
+    expect((await v1('GET', '/me', { key, ...own('ana') })).data).toMatchObject({ name: 'dan', role: 'author' });
+  });
+
+  test('what the builder needs of a page is in v1: create, keepTheirs, a translation, and the lists after (ADR 0104 d2)', async () => {
+    const own = { headers: { 'x-uhlaka-request': '1', cookie: cookies.ana ?? '' }, origin: PUBLIC };
+    // create: told the address is taken, nothing written over.
+    const taken = await v1('PUT', '/page', { ...own, body: { page: { slug: 'about', title: 'Other' }, create: true } });
+    expect(taken.status).toBe(409);
+    expect((await v1('GET', '/page?slug=about&draft=1', own)).data.page).toMatchObject({ title: 'About' });
+    expect((await v1('PUT', '/page', { ...own, body: { page: { slug: 'fresh', title: 'Fresh' }, create: true } })).status).toBe(201);
+    // keepTheirs: someone saved after it was read; saved over theirs, theirs kept among the versions.
+    const read = await v1('GET', '/page?slug=about&draft=1', own);
+    await store.savePage({ slug: 'about', title: 'Theirs', blocks: [] });
+    const refused = await v1('PUT', '/page', { ...own, body: { page: { ...(read.data.page as object), title: 'Mine' }, revision: read.data.revision } });
+    expect(refused.status).toBe(409);
+    const conflict = refused.data.conflict as { revision: string };
+    const kept = await v1('PUT', '/page', { ...own, body: { page: { ...(read.data.page as object), title: 'Mine' }, revision: conflict.revision, keepTheirs: true } });
+    expect(kept.status).toBe(200);
+    expect((await store.versions('page', 'about')).some((v) => v.title === 'Theirs')).toBe(true);
+    // A page in another language is written at its own address.
+    await store.setSite({ ...(await store.site()), languages: ['ro'] });
+    expect((await admin('ana', 'POST', '/api/translate', { slug: 'about', language: 'ro', kind: 'page' })).status).toBe(200);
+    const ro = await v1('GET', '/page?slug=ro/about&draft=1', own);
+    expect(ro.status).toBe(200);
+    const written = await v1('PUT', '/page', { ...own, body: { page: { ...(ro.data.page as object), title: 'Despre' }, revision: ro.data.revision } });
+    expect(written.status).toBe(200);
+    expect(written.data.translation).toMatchObject({ of: 'about', language: 'ro' });
+    expect((await store.draft('about'))?.title).toBe('Mine');
+    expect((await v1('GET', '/page?slug=ro/about&draft=1', own)).data.page).toMatchObject({ title: 'Despre' });
+    // The builder's lists, read after a save through v1.
+    const lists = await admin('ana', 'GET', '/api/lists');
+    expect((lists.data.pages as { slug: string }[]).map((p) => p.slug)).toContain('fresh');
+  });
+
+  test('entries and the media library, as the builder uses them through v1 (ADR 0104 d2)', async () => {
+    const own = (who: string) => ({ headers: { 'x-uhlaka-request': '1', cookie: cookies[who] ?? '' }, origin: PUBLIC });
+    expect((await v1('PUT', '/types/posts/entry', { ...own('ana'), body: { entry: { slug: 'hello', title: 'Again' }, create: true } })).status).toBe(409);
+    const read = await v1('GET', '/types/posts/entry?slug=hello&draft=1', own('ana'));
+    await store.saveEntry('posts', { slug: 'hello', title: 'Theirs', date: '2026-12-01', blocks: [] });
+    const refused = await v1('PUT', '/types/posts/entry', { ...own('ana'), body: { entry: { ...(read.data.entry as object), title: 'Mine' }, revision: read.data.revision } });
+    expect(refused.status).toBe(409);
+    const kept = await v1('PUT', '/types/posts/entry', { ...own('ana'), body: { entry: { ...(read.data.entry as object), title: 'Mine' }, revision: (refused.data.conflict as { revision: string }).revision, keepTheirs: true } });
+    expect(kept.status).toBe(200);
+    expect((await store.versions('posts', 'hello')).some((v) => v.title === 'Theirs')).toBe(true);
+    // An entry in another language, at its own address.
+    await store.setSite({ ...(await store.site()), languages: ['ro'] });
+    expect((await admin('ana', 'POST', '/api/translate', { slug: 'hello', language: 'ro', kind: 'posts' })).status).toBe(200);
+    const ro = await v1('GET', '/types/posts/entry?slug=ro/hello&draft=1', own('ana'));
+    expect(ro.status).toBe(200);
+    expect(ro.data.translation).toMatchObject({ of: 'hello', language: 'ro' });
+    const written = await v1('PUT', '/types/posts/entry', { ...own('ana'), body: { entry: { ...(ro.data.entry as object), title: 'Salut' }, revision: ro.data.revision } });
+    expect(written.status).toBe(200);
+    expect(written.data.translation).toMatchObject({ of: 'hello', language: 'ro' });
+    expect((await store.entryDraft('posts', 'hello'))?.title).toBe('Mine');
+    // An author's own entry, as the builder saves it: theirs, and not someone else's.
+    const mine = await v1('PUT', '/types/posts/entry', { ...own('dan'), body: { entry: { slug: 'dans', title: 'Dan writes' } } });
+    expect(mine.status).toBe(201);
+    expect(await store.entryAuthor('posts', 'dans')).toBe(ids.dan as string);
+    expect((await v1('PUT', '/types/posts/entry', { ...own('dan'), body: { entry: { slug: 'hello', title: 'Not his' } } })).status).toBe(403);
+    // The library: added with the session, listed after.
+    const added = await v1('POST', '/media?label=Dot', { ...own('dan'), raw: PNG, headers: { ...own('dan').headers, 'content-type': 'application/octet-stream' } });
+    expect(added.status).toBe(201);
+    expect(((await v1('GET', '/media', own('dan'))).data.media as { label: string }[]).map((m) => m.label)).toContain('Dot');
+  });
+
+  test('a draft shown on the site\'s own front end, with the preview link\'s token and no key (ADR 0104 d3)', async () => {
+    // The owner names the front end's preview address; a wrong one is refused and changes nothing.
+    expect((await admin('olga', 'PUT', '/api/keys/origins', { origins: [], preview: 'https://front.example.org/preview' })).status).toBe(400);
+    expect((await admin('olga', 'PUT', '/api/keys/origins', { origins: [], preview: 'ftp://front.example.org/{token}' })).status).toBe(400);
+    expect((await admin('olga', 'GET', '/api/keys/origins')).data.preview).toBe('');
+    expect((await admin('ana', 'PUT', '/api/keys/origins', { origins: [], preview: 'https://front.example.org/p?t={token}' })).status).toBe(403);
+    const set = await admin('olga', 'PUT', '/api/keys/origins', { origins: ['https://front.example.org'], preview: 'https://front.example.org/api/preview?type={type}&slug={slug}&token={token}' });
+    expect(set.data).toMatchObject({ origins: ['https://front.example.org'], preview: 'https://front.example.org/api/preview?type={type}&slug={slug}&token={token}' });
+    // The preview link now says where the front end shows it.
+    await store.savePage({ slug: 'about', title: 'About, changed', blocks: [] });
+    const made = await admin('ana', 'POST', '/api/preview', { slug: 'about', kind: 'page' });
+    const outside = new URL(String(made.data.outside));
+    expect(outside.origin + outside.pathname).toBe('https://front.example.org/api/preview');
+    expect(outside.searchParams.get('type')).toBe('page');
+    expect(outside.searchParams.get('slug')).toBe('about');
+    const token = outside.searchParams.get('token') ?? '';
+    expect(String(made.data.path)).toEndWith(token);
+    // The front end reads that draft with the token, from its server or from the visitor's browser.
+    const read = await v1('GET', `/page?slug=about&preview=${encodeURIComponent(token)}`, { origin: 'https://front.example.org' });
+    expect(read.status).toBe(200);
+    expect(read.data).toMatchObject({ page: { title: 'About, changed' }, preview: true });
+    expect(read.headers.get('x-robots-tag')).toContain('noindex');
+    expect(read.headers.get('cache-control')).toBe('no-store');
+    expect(read.headers.get('access-control-allow-origin')).toBe('https://front.example.org');
+    expect((await v1('GET', '/page?slug=about')).data.page).toMatchObject({ title: 'About' });
+    // Only the one draft it was made for, and not once every link is stopped.
+    expect((await v1('GET', `/page?slug=draft-only&preview=${encodeURIComponent(token)}`)).status).toBe(404);
+    expect((await v1('GET', `/types/posts/entry?slug=about&preview=${encodeURIComponent(token)}`)).status).toBe(404);
+    expect((await v1('GET', '/page?slug=about&preview=nonsense')).status).toBe(404);
+    // An entry, the same way.
+    await store.saveEntry('posts', { slug: 'hello', title: 'Hello, changed', date: '2026-12-01', blocks: [] });
+    const entry = await admin('ana', 'POST', '/api/preview', { slug: 'hello', kind: 'posts' });
+    const entryToken = new URL(String(entry.data.outside)).searchParams.get('token') ?? '';
+    expect(new URL(String(entry.data.outside)).searchParams.get('type')).toBe('posts');
+    expect((await v1('GET', `/types/posts/entry?slug=hello&preview=${encodeURIComponent(entryToken)}`)).data.entry).toMatchObject({ title: 'Hello, changed' });
+    expect((await admin('ana', 'DELETE', '/api/preview')).status).toBe(200);
+    expect((await v1('GET', `/page?slug=about&preview=${encodeURIComponent(token)}`)).status).toBe(404);
+    // Cleared, the link is the site's own again.
+    await admin('olga', 'PUT', '/api/keys/origins', { origins: [], preview: '' });
+    expect((await admin('ana', 'POST', '/api/preview', { slug: 'about', kind: 'page' })).data.outside).toBeUndefined();
+  });
+
   test('a call that is not one is told where the calls are', async () => {
     expect((await v1('GET', '/nothing')).status).toBe(404);
     expect((await v1('DELETE', '/page')).status).toBe(405);
@@ -292,6 +425,10 @@ describe('the public API, on someone\'s own computer', () => {
       expect((await (await call('/pages')).json()).pages.map((p: { slug: string }) => p.slug)).toEqual(['about']);
       expect((await call('/me', { authorization: 'Bearer uhk_x' })).status).toBe(404);
       expect((await call('/me')).status).toBe(401);
+      // The admin on this computer: the token from the address (ADR 0104 d1).
+      expect((await (await call('/me', { 'x-uhlaka-token': editor.token })).json()).role).toBe('owner');
+      expect((await call('/page?slug=about&draft=1', { 'x-uhlaka-token': editor.token })).status).toBe(200);
+      expect((await call('/me', { 'x-uhlaka-token': 'wrong' })).status).toBe(401);
     } finally {
       editor.stop();
       await store.close();
@@ -307,6 +444,16 @@ describe('the description of the API', () => {
     const ids = Object.values(described.paths).flatMap((p) => Object.values(p).map((o) => (o as { operationId: string }).operationId));
     expect(new Set(ids).size).toBe(ids.length);
     expect(await Bun.file(new URL('../docs/openapi.json', import.meta.url)).text()).toBe(openApiText());
+  });
+
+  test('a front end\'s preview address is checked, and filled with what it opens', () => {
+    expect(cleanPreviewUrl('')).toBe('');
+    expect(cleanPreviewUrl(' https://f.example/p/{slug}?t={token} ')).toBe('https://f.example/p/{slug}?t={token}');
+    expect(cleanPreviewUrl('http://localhost:3000/api/draft?token={token}')).toBe('http://localhost:3000/api/draft?token={token}');
+    expect(() => cleanPreviewUrl('https://f.example/p')).toThrow('{token}');
+    expect(() => cleanPreviewUrl('http://f.example/p?t={token}')).toThrow('https://');
+    expect(() => cleanPreviewUrl('https://me:pw@f.example/?t={token}')).toThrow('no name or password');
+    expect(fillPreviewUrl('https://f.example/{type}/{slug}?t={token}', 'page', 'ro/despre', 'a.b')).toBe('https://f.example/page/ro%2Fdespre?t=a.b');
   });
 
   test('scopes and origins are cleaned', () => {

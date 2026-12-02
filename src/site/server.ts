@@ -37,11 +37,11 @@ import { contentFileName, contentParts, exportContent } from './transfer.ts';
 import { zipFiles } from './zip.ts';
 import { type MenuItem, menuOf, pageSetting, renderParts, renderPostParts } from './document.ts';
 import { ownExample, sitePageTitle } from './site-pages.ts';
-import { PREVIEW_PATH, previewToken } from './preview.ts';
+import { PREVIEW_PATH, previewToken, readPreviewToken } from './preview.ts';
 import { languages, packFor } from './languages.ts';
 import { accounts, cleanPublicAddress, cookieOf, ownerOnly, shown } from './accounts.ts';
 import { API_V1, apiV1 } from './api-v1.ts';
-import type { ApiKey, Scope } from './api-keys.ts';
+import { type ApiKey, fillPreviewUrl, SCOPES, type Scope } from './api-keys.ts';
 import { apiRequest, MCP_PATH, mcpServer } from './mcp.ts';
 import { WEBHOOK_EVENTS, webhooks } from './webhooks.ts';
 import { VERSION } from './version.ts';
@@ -836,7 +836,7 @@ export async function startEditor(
     const path = url.pathname;
     const method = request.method;
     const reading = method === 'GET';
-    if (path === '/api/me' || path === '/api/state' || path === '/api/check' || path === '/api/render' || path === '/api/versions' || path === '/api/version' || path === '/api/forms') return reading || path === '/api/me' || path === '/api/render' ? null : no();
+    if (path === '/api/me' || path === '/api/state' || path === '/api/lists' || path === '/api/check' || path === '/api/render' || path === '/api/versions' || path === '/api/version' || path === '/api/forms') return reading || path === '/api/me' || path === '/api/render' ? null : no();
     if (path === '/api/media/used') return null;
     if (path.startsWith('/api/fonts')) return reading ? null : no('only the owner chooses the typefaces');
     if (path === '/api/media') return method === 'DELETE' ? no('only the owner and the editors delete from the library') : method === 'PUT' ? no('only the owner and the editors rename files and describe pictures') : null;
@@ -1093,7 +1093,9 @@ export async function startEditor(
     const at = asked === SECTION_KIND ? null : await rowOf(asked, slug);
     if (!at || (await store.revision(at.kind, at.slug)) === null) return json({ error: 'only a page or an entry that is saved can be previewed' }, 404);
     const { token, until } = previewToken(await store.previewSecret(), at.kind, slug);
-    return json({ path: `${PREVIEW_PATH}${token}`, until: until.toISOString() });
+    // The same draft on a front end of the site's own, when the owner named one (ADR 0104 d3).
+    const outside = await store.apiPreviewUrl();
+    return json({ path: `${PREVIEW_PATH}${token}`, until: until.toISOString(), ...(outside ? { outside: fillPreviewUrl(outside, at.kind, slug, token) } : {}) });
   }
 
   /**
@@ -1455,6 +1457,9 @@ export async function startEditor(
       }
     }
     switch (route) {
+      // The builder's lists alone, after a save or a publish made through the public API (ADR 0104 d2).
+      case 'GET /api/lists':
+        return json(await lists());
       case 'GET /api/state':
         return json(await state(me));
       case 'GET /api/check':
@@ -1633,10 +1638,12 @@ export async function startEditor(
     if (!people) return json({ error: 'keys are for a served admin, with accounts' }, 404);
     const owner = me.role === 'owner';
     if (url.pathname === '/api/keys/origins') {
-      if (request.method === 'GET') return json({ origins: await store.apiOrigins() });
+      if (request.method === 'GET') return json({ origins: await store.apiOrigins(), preview: await store.apiPreviewUrl() });
       if (request.method !== 'PUT') return json({ error: 'not found' }, 404);
       const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
-      return json({ origins: await store.setApiOrigins(body.origins) });
+      // The front end's preview address (ADR 0104 d3), checked first: a wrong one changes nothing.
+      const preview = 'preview' in body ? await store.setApiPreviewUrl(body.preview) : await store.apiPreviewUrl();
+      return json({ origins: await store.setApiOrigins(body.origins), preview });
     }
     const listed = async () => {
       const keys = await store.apiKeys(owner ? undefined : me.id);
@@ -1697,11 +1704,36 @@ export async function startEditor(
     store,
     version: VERSION,
     accounts: people !== null,
+    // A preview token (ADR 0098 d3) opens that one draft through the API too, for a front end of the site's own (ADR 0104 d3).
+    previewed: async (token) => readPreviewToken(await store.previewSecret(), token),
+    draft: (request, url) => api(request, url, LOCAL_OWNER),
     admin: async (request, url, me) => {
       if (ownerOnly(request.method, url.pathname) && me.role !== 'owner') return json({ error: 'only the owner may do this' }, 403);
       return api(request, url, me);
     },
   });
+  /**
+   * The admin's own page calling the public API (ADR 0104 d1): no key, but the
+   * session and the header only the admin's page sends, from the site's own
+   * origin; on one's own computer, the token from the address. It acts as the
+   * person, with every scope: their role, checked by the admin's calls, is
+   * the limit. A key, when one is sent, is read instead; anything else is a
+   * program or a page of another site, which only reads what is published.
+   */
+  async function adminSession(request: Request, origin: string | null, own: string): Promise<{ user: User; key: ApiKey } | Response | null> {
+    if (request.headers.get('authorization')) return null;
+    const asKey = (user: User): { user: User; key: ApiKey } => ({ user, key: { id: 'session', userId: user.id, name: 'the admin', scopes: [...SCOPES], review: false, createdAt: '', usedAt: '' } });
+    if (people) {
+      if (request.headers.get('x-uhlaka-request') !== '1') return null;
+      if (origin && origin !== own) return json({ error: 'wrong origin' }, 403);
+      const user = await people.user(request);
+      return user ? asKey(user) : json({ error: 'sign in first', signIn: true }, 401);
+    }
+    const given = request.headers.get('x-uhlaka-token');
+    if (given === null) return null;
+    return sameToken(given, token) ? asKey(LOCAL_OWNER) : json({ error: 'no token' }, 401);
+  }
+
   async function publicApi(request: Request, url: URL): Promise<Response> {
     const origin = request.headers.get('origin');
     const own = people ? publicAddress : `http://${request.headers.get('host') ?? url.host}`;
@@ -1715,7 +1747,9 @@ export async function startEditor(
     if (!allowed) return json({ error: 'this site\'s owner has not let pages of that site call its API' }, 403);
     let response: Response;
     try {
-      response = await v1.handle(request, url);
+      const session = await adminSession(request, origin, own);
+      if (session instanceof Response) return session;
+      response = await v1.handle(request, url, session ?? undefined);
     } catch (error) {
       response = json({ error: error instanceof Error ? error.message : String(error) }, 400);
     }

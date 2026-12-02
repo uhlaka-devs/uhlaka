@@ -57,7 +57,7 @@ const PORT = 4395;
     await page.locator('[data-page-address]').fill('despre-noi');
     let moved = moving();
     // Moved, the page is opened again at its new address.
-    const reopened = page.waitForResponse((r) => r.url().includes('/api/page?') && r.url().includes('slug=despre-noi'));
+    const reopened = page.waitForResponse((r) => /\/api\/(v1\/)?page$/.test(new URL(r.url()).pathname) && r.url().includes('slug=despre-noi'));
     await page.locator('[data-page-address]').press('Tab');
     assert((await moved).ok(), 'a page moves to the address typed in the inspector');
     await reopened;

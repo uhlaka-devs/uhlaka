@@ -27,6 +27,8 @@ export const API_KEY_PREFIX = 'uhk_';
 export const API_KEYS_MAX = 20;
 /** Where the meta table keeps the origins. */
 export const API_ORIGINS = 'api:origins';
+/** Where the meta table keeps the address of a front end of the site's own, for previews (ADR 0104 d3). */
+export const API_PREVIEW = 'api:preview';
 export const API_ORIGINS_MAX = 20;
 
 /** The scopes asked for, known ones only, each once, in their own order. */
@@ -62,3 +64,30 @@ export function cleanOrigins(input: unknown): string[] {
   }
   return out.slice(0, API_ORIGINS_MAX);
 }
+
+/**
+ * The address a draft is previewed at on a front end of the site's own
+ * (ADR 0104 d3): https (or http on this computer), with `{token}` where the
+ * preview token goes, and `{slug}` and `{type}` where it wants them. ''
+ * clears it; anything else that is not one is refused with why.
+ */
+export function cleanPreviewUrl(input: unknown): string {
+  const value = typeof input === 'string' ? input.trim() : '';
+  if (!value) return '';
+  if (value.length > 500) throw new Error('the preview address is too long');
+  if (!value.includes('{token}')) throw new Error('the preview address needs {token}, where the preview token goes');
+  let url: URL;
+  try {
+    url = new URL(value.replace(/\{(token|slug|type)\}/g, 'x'));
+  } catch {
+    throw new Error('the preview address is not an address');
+  }
+  const local = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) throw new Error('the preview address starts with https:// (or http:// on this computer)');
+  if (url.username || url.password) throw new Error('the preview address carries no name or password');
+  return value;
+}
+
+/** The preview address with what it opens: the token, the address and the type (`page`, or a content type's id), each encoded. */
+export const fillPreviewUrl = (template: string, kind: string, slug: string, token: string): string =>
+  template.replace(/\{(token|slug|type)\}/g, (_m, name: string) => encodeURIComponent(name === 'token' ? token : name === 'slug' ? slug : kind));

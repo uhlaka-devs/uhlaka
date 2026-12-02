@@ -105,3 +105,4 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0101 — A public API with keys: what is published read by anyone, the rest as a person](0101-a-public-api-with-keys.md) (Proposed)
 - [ADR 0102 — Webhooks: what happens in the site, sent signed, sent again until taken](0102-signed-webhooks.md) (Proposed)
 - [ADR 0103 — MCP for AI agents: the public API's calls as an agent's tools](0103-mcp-for-ai-agents.md) (Proposed)
+- [ADR 0104 — The admin on the public API, and drafts for an outside front end](0104-the-admin-on-the-public-api.md) (Proposed)

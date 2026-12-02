@@ -143,7 +143,7 @@ import type { SearchConsoleSettings } from './search-console.ts';
 import { BACKED_UP_VISITOR_TABLES, VISITOR_TABLES, visitorSchema, visitorTable } from '../parts/visitors/schema.ts';
 import { BACKED_UP_SHOP_TABLES, SHOP_TABLES, shopSchema, shopTable } from '../parts/shop/schema.ts';
 import type { UpdateNote } from './rollback.ts';
-import { API_KEY_PREFIX, API_KEYS_MAX, API_ORIGINS, type ApiKey, cleanOrigins, cleanScopes } from './api-keys.ts';
+import { API_KEY_PREFIX, API_KEYS_MAX, API_ORIGINS, API_PREVIEW, type ApiKey, cleanOrigins, cleanPreviewUrl, cleanScopes } from './api-keys.ts';
 import { timingSafeEqual } from 'node:crypto';
 import './languages.ts';
 
@@ -2908,6 +2908,19 @@ export class Store {
     const origins = cleanOrigins(input);
     await this.setMeta(API_ORIGINS, origins);
     return origins;
+  }
+
+  /** The address of a front end of the site's own where a draft is previewed (ADR 0104 d3); '' for none. */
+  async apiPreviewUrl(): Promise<string> {
+    const kept = await this.getMeta(API_PREVIEW);
+    return typeof kept === 'string' ? kept : '';
+  }
+
+  /** Refused, with why, when it is not one; '' clears it. */
+  async setApiPreviewUrl(input: unknown): Promise<string> {
+    const url = cleanPreviewUrl(input);
+    await this.setMeta(API_PREVIEW, url);
+    return url;
   }
 
   /** A link that works once, for a while. A new link of the same kind for the same person replaces the old one. */
