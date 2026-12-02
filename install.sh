@@ -36,7 +36,7 @@ set -eu
 NAME=uhlaka
 REPOSITORY=uhlaka-devs/uhlaka
 # The key that signs the releases (ADR 0098 d4), as RELEASE_KEYS in src/site/update.ts (a test keeps them the same).
-OWN_RELEASE_KEY=""
+OWN_RELEASE_KEY="uhlaka-release-2026 h1LqOghtQ3RZgDxFts4N0oe1F1IDEFi6EmWapj1Vv4c"
 
 host=
 public=
