@@ -255,11 +255,11 @@ function png(width, height) {
     await page.locator('[data-check-run]').click();
     await page.locator('[data-check-broken]').waitFor({ state: 'detached' });
     assert(true, 'what it finds is listed with the pages it is on, and a site that cannot be read says why');
-    await page.route('**/api/media', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'no media today' }) }));
+    await page.route('**/api/v1/media', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'no media today' }) }));
     await page.locator('[data-nav="media"]').click();
     await page.getByText('no media today').waitFor();
     assert(true, 'a library that cannot be read says why');
-    await page.unroute('**/api/media');
+    await page.unroute('**/api/v1/media');
 
     // Comments wait for the owner: one is approved, the other deleted.
     await page.locator('[data-nav="comments"]').click();
@@ -318,10 +318,10 @@ function png(width, height) {
     await poster.locator('img.preview').waitFor();
     await saved();
     if ((await library.getAttribute('aria-expanded')) === 'true') await library.click();
-    await page.route('**/api/media', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'no media today' }) }));
+    await page.route('**/api/v1/media', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'no media today' }) }));
     await library.click();
     await poster.getByText('no media today').waitFor();
-    await page.unroute('**/api/media');
+    await page.unroute('**/api/v1/media');
     await poster.locator('[data-media-file]').setInputFiles({ name: 'poster.png', mimeType: 'image/png', buffer: png(32, 32) });
     await saved();
     assert(true, 'an image field takes one from the library or a new upload, and says when the library cannot be read');
