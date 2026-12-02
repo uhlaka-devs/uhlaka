@@ -92,6 +92,17 @@ const TWO_ROWS = 'calc(4.5rem + 3 * var(--t-space-sm))';
 const OVER = '.site-header:has(+.layout>main:first-child>.b-hero:first-child)';
 const OVER_HERO = '.site-header+.layout>main:first-child>.b-hero:first-child';
 const SCROLLED = '@supports (animation-timeline:scroll())';
+/**
+ * The "Back to top" link as a round button in the corner, in the style's main colour, its words
+ * kept for screen readers. Where the browser can tie an animation to the scroll, it shows only
+ * once the page has moved; elsewhere, and for a visitor who asked for less motion, it is always there. No script, as everything on the site.
+ */
+const TO_TOP_FLOATING =
+  '.site-footer .to-top{position:fixed;inset-block-end:var(--t-space-md);inset-inline-end:var(--t-space-md);z-index:6;display:grid;place-items:center;width:3rem;height:3rem;margin:0;border-radius:999px;background-color:var(--t-color-primary);color:var(--t-color-on-primary,#fff);box-shadow:0 4px 12px rgb(0 0 0 / .2);font-size:var(--t-size-lg);line-height:1;text-decoration:none}\n' +
+  '.site-footer .to-top:hover{text-decoration:none;filter:brightness(1.1)}\n' +
+  '.site-footer .to-top .to-top-words{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}\n' +
+  `${SCROLLED}{@media (prefers-reduced-motion:no-preference){.site-footer .to-top{animation:uh-to-top linear both;animation-timeline:scroll();animation-range:0 50vh}}}\n` +
+  '@keyframes uh-to-top{from{opacity:0;visibility:hidden}to{opacity:1;visibility:visible}}\n';
 /** How the menu marks the current item and the one under the pointer, past the colour of before. */
 const MENU_TOP = ['.menu>li>a', '.menu>li>details>summary'];
 const MENU_MARKED = ['.menu>li>a[aria-current]', '.menu>li>details>summary.current', '.menu>li>a:hover', '.menu>li>details>summary:hover'];
@@ -208,6 +219,18 @@ function textCss(theme: Theme): string {
   return css;
 }
 
+/**
+ * The two largest spaces at three fifths on a phone: the room above and below each band, made
+ * for a wide screen, would otherwise take a fifth of a phone's height between two of them.
+ */
+function phoneSpace(theme: Theme): string {
+  const vars = (['lg', 'xl'] as const).flatMap((name) => {
+    const value = theme.tokens.space[name];
+    return value !== undefined && isFreeValue('space', value) ? [`${tokenVar('space', name)}:calc(${freeValueCss('space', value)} * .6)`] : [];
+  });
+  return vars.length ? `@media (max-width:48rem){:root{${vars.join(';')}}}\n` : '';
+}
+
 /** The theme as a stylesheet: its tokens, each block type's default and variants, then the header and footer. */
 export function themeCss(theme: Theme, options: { preview?: boolean } = {}): string {
   const shows = shownBy(theme);
@@ -221,6 +244,7 @@ export function themeCss(theme: Theme, options: { preview?: boolean } = {}): str
     }
   }
   let css = rule(':root', [...colorVars(colorsFor(theme, first)), ...vars, ...(otherPalette(theme) || first === 'dark' ? [`color-scheme:${first}`] : [])].join(';'));
+  css += phoneSpace(theme);
   if (!otherPalette(theme)) css += logoRule(':root', first);
   if (otherPalette(theme)) {
     css += switchRule(':root', first);
@@ -251,6 +275,7 @@ export function themeCss(theme: Theme, options: { preview?: boolean } = {}): str
     css += '@keyframes uh-shrink{to{padding-block:var(--t-space-xs)}}@keyframes uh-shrink-logo{to{height:1.75rem}}\n';
   }
   css += rule('.site-footer', join(FOOTER_LAYOUT[footer.arrangement], declarations(footer.style, theme)));
+  if (footer.toTop === 'floating') css += TO_TOP_FLOATING;
   css += rule('.site-header .sub', declarations(menu.style, theme));
   if (menu.current) css += `${MENU_CURRENT_CSS[menu.current]}\n`;
   if (menu.phone) css += MENU_PANEL(menu.phone === 'full');
