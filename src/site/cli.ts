@@ -113,7 +113,7 @@ async function fill(store: Store, mode: 'served' | 'files' = 'served'): Promise<
 async function bring(store: Store, mode: 'served' | 'files', file: string): Promise<boolean> {
   if (!(await store.isEmpty())) return false;
   await store.setUploadSettings({ ...DEFAULT_UPLOAD_SETTINGS, reach: mode });
-  await store.restoreRows(readBackup(file));
+  await store.restoreRows(readBackup(file), (await backupHeader(file)).schema);
   return true;
 }
 

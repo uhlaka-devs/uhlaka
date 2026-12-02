@@ -1,0 +1,67 @@
+/**
+ * The database's schema version and the numbered steps between versions
+ * (ADR 0098 d5).
+ *
+ * The tables in `store.ts` always have the newest shape: a new database is
+ * made in it and stamped with `SCHEMA_VERSION`, and never runs a step. A
+ * database made by an older program says which version it is at (one made
+ * before there were versions is at 1) and is brought forward one step at a
+ * time, each step recorded as soon as it is done. A program that meets a
+ * database newer than it knows refuses to open it, so it never writes into a
+ * shape it does not understand.
+ *
+ * A step is written so that running it again after it was cut short does no
+ * harm: MySQL ends a transaction at every change of a table, and a step may
+ * write files outside the database, so a step is not undone as a whole.
+ * Before the first step an existing site is backed up (`Store.open`'s
+ * `beforeMigrating`), and a backup made at an older version is brought
+ * forward by the same steps when it is put back.
+ */
+import type { Database, Store } from './store.ts';
+
+export interface Migration {
+  /** The version the database is at once this step is done: 2, 3, … in order, none skipped. */
+  to: number;
+  /** What it changes, in a line: said in the log when it runs. */
+  what: string;
+  /**
+   * Brings a database from `to - 1` to `to`. Tables a version adds are made
+   * by the schema before the steps run (`CREATE TABLE IF NOT EXISTS`); a step
+   * changes what is already there: a column, the rows, files.
+   */
+  up: (db: Database, store: Store) => Promise<void>;
+}
+
+export const MIGRATIONS: readonly Migration[] = [
+  {
+    to: 2,
+    what: 'who saved each page, section and entry last, and who has one open (ADR 0098 d1, d2)',
+    // Two new tables, `saved_by` and `editing`, which the schema makes; nothing that was there changes.
+    up: async () => {},
+  },
+];
+
+/** The newest version this program knows: what a new database is stamped with. */
+export const SCHEMA_VERSION: number = MIGRATIONS.at(-1)?.to ?? 1;
+
+/** The steps from version `from` to the newest, in order. */
+export const stepsFrom = (from: number): Migration[] => MIGRATIONS.filter((m) => m.to > from);
+
+/** A database written by a newer program than this one. */
+export class NewerDatabase extends Error {
+  constructor(
+    readonly found: number,
+    readonly known: number,
+    readonly program: string,
+  ) {
+    super(
+      `this database is at schema version ${found}${program ? `, written by Uhlaka ${program}` : ''}; this program knows up to version ${known}. ` +
+        'Update the program (uhlaka update), or put back a backup made before the newer version was installed (uhlaka rollback).',
+    );
+  }
+}
+
+// Each version follows the one before it, so a database is never left between two.
+MIGRATIONS.forEach((m, i) => {
+  if (m.to !== i + 2) throw new Error(`migration ${i + 1} brings the database to ${m.to}, not ${i + 2}`);
+});
