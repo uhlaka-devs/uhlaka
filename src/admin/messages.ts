@@ -853,6 +853,27 @@ export const en = {
     originsSave: 'Save the sites',
     originsSaved: 'Saved.',
   },
+  // Webhooks (ADR 0102): the owner's addresses, told of what happens in the site.
+  hooks: {
+    heading: 'Webhooks',
+    intro: 'Addresses told of what happens in the site, as it happens: a page published, an order paid, a message received. Each call is signed with its secret in the X-Uhlaka-Signature header, and sent again until it is taken.',
+    url: 'Address that receives them',
+    events: 'What it is told of',
+    make: 'Add the webhook',
+    secret: 'Its secret',
+    secretHint: 'Copy it now: the receiver checks each call with it, and it is not shown again.',
+    test: 'Send a test',
+    turnOff: 'Turn off',
+    turnOn: 'Turn on',
+    off: 'off',
+    removeConfirm: 'Remove the webhook {url}? Nothing more is sent to it.',
+    waiting: 'Waiting',
+    sent: 'Sent',
+    failed: 'Gave up',
+    tries: 'tries: {count}',
+    again: 'Send again',
+    nothingSent: 'Nothing sent yet.',
+  },
   // How the admin looks on this device (ADR 0084 d4): kept in this browser, for this person only.
   scheme: {
     label: 'How the admin looks',

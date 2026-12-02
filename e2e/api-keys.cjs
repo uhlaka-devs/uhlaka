@@ -109,6 +109,26 @@ const PASSWORD = 'a long enough password';
     await keys.locator('[data-api-key-list]').waitFor({ state: 'detached' });
     assert((await call('GET', '/me')).status === 401, 'a removed key is nothing');
 
+    // Webhooks, the owner's: one that cannot be reached waits, says why, and can be sent again.
+    const hooks = page.locator('[data-webhooks]');
+    await hooks.locator('[data-webhook-url]').fill('https://hooks.invalid/in');
+    await hooks.locator('[data-webhook-event="page.published"]').check();
+    await hooks.locator('[data-webhook-form] button[type="submit"]').click();
+    const hookSecret = await hooks.locator('[data-webhook-secret]').inputValue();
+    assert(hookSecret.startsWith('whsec_'), 'a webhook is made, its secret shown once');
+    await hooks.locator('[data-webhook-made] button').click();
+    await hooks.locator('[data-webhook-test]').click();
+    await hooks.locator('[data-delivery="waiting"]').waitFor();
+    assert((await hooks.locator('[data-delivery="waiting"]').textContent()).includes('ping'), 'a test that is not taken waits to be sent again');
+    await hooks.locator('[data-delivery-again]').first().click();
+    await hooks.locator('[data-delivery="waiting"] small', { hasText: 'tries: 2' }).waitFor();
+    await hooks.locator('[data-webhook-toggle]').click();
+    await hooks.locator('[data-webhook] small', { hasText: 'off' }).waitFor();
+    if (shots) await page.screenshot({ path: join(shots, 'webhooks.png'), fullPage: true });
+    await hooks.locator('[data-webhook-remove]').click();
+    await hooks.locator('[data-webhook]').waitFor({ state: 'detached' });
+    assert(true, 'turned off, then removed');
+
     assert(errors.length === 0, `no errors in the browser ${errors.join(' | ')}`);
   } catch (error) {
     if (shots) await browser.contexts()[0]?.pages()[0]?.screenshot({ path: join(shots, 'failure.png') }).catch(() => {});
@@ -118,7 +138,7 @@ const PASSWORD = 'a long enough password';
     server.kill();
   }
   rmSync(dir, { recursive: true, force: true });
-  console.log('\nAPI keys work.');
+  console.log('\nAPI keys and webhooks work.');
 })().catch((error) => {
   console.error(error.message ?? error);
   process.exit(1);

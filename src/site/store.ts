@@ -274,6 +274,8 @@ const SQLITE: Dialect = {
     'CREATE TABLE IF NOT EXISTS saved_by (kind TEXT NOT NULL, slug TEXT NOT NULL, user_id TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (kind, slug))',
     'CREATE TABLE IF NOT EXISTS editing (kind TEXT NOT NULL, slug TEXT NOT NULL, user_id TEXT NOT NULL, seen_at TEXT NOT NULL, PRIMARY KEY (kind, slug, user_id))',
     'CREATE TABLE IF NOT EXISTS api_keys (id TEXT PRIMARY KEY, hash TEXT NOT NULL, user_id TEXT NOT NULL, name TEXT NOT NULL, scopes TEXT NOT NULL, review INTEGER NOT NULL, created_at TEXT NOT NULL, used_at TEXT)',
+    'CREATE TABLE IF NOT EXISTS webhooks (id TEXT PRIMARY KEY, url TEXT NOT NULL, events TEXT NOT NULL, secret TEXT NOT NULL, active INTEGER NOT NULL, created_at TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS webhook_deliveries (id TEXT PRIMARY KEY, hook_id TEXT NOT NULL, event TEXT NOT NULL, body TEXT NOT NULL, tries INTEGER NOT NULL, next_at TEXT NOT NULL, state TEXT NOT NULL, code INTEGER NOT NULL, error TEXT NOT NULL, created_at TEXT NOT NULL, done_at TEXT)',
   ],
   params: (query) => query,
   upsert: (table, columns, key, update) =>
@@ -323,6 +325,8 @@ const POSTGRES: Dialect = {
     'CREATE TABLE IF NOT EXISTS saved_by (kind VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, user_id VARCHAR(40) NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (kind, slug))',
     'CREATE TABLE IF NOT EXISTS editing (kind VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, user_id VARCHAR(40) NOT NULL, seen_at VARCHAR(40) NOT NULL, PRIMARY KEY (kind, slug, user_id))',
     'CREATE TABLE IF NOT EXISTS api_keys (id VARCHAR(40) PRIMARY KEY, hash VARCHAR(64) NOT NULL, user_id VARCHAR(40) NOT NULL, name VARCHAR(255) NOT NULL, scopes VARCHAR(255) NOT NULL, review INTEGER NOT NULL, created_at VARCHAR(40) NOT NULL, used_at VARCHAR(40))',
+    'CREATE TABLE IF NOT EXISTS webhooks (id VARCHAR(40) PRIMARY KEY, url TEXT NOT NULL, events TEXT NOT NULL, secret VARCHAR(64) NOT NULL, active INTEGER NOT NULL, created_at VARCHAR(40) NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS webhook_deliveries (id VARCHAR(40) PRIMARY KEY, hook_id VARCHAR(40) NOT NULL, event VARCHAR(40) NOT NULL, body TEXT NOT NULL, tries INTEGER NOT NULL, next_at VARCHAR(40) NOT NULL, state VARCHAR(20) NOT NULL, code INTEGER NOT NULL, error TEXT NOT NULL, created_at VARCHAR(40) NOT NULL, done_at VARCHAR(40))',
   ],
   params: (query) => {
     let n = 0;
@@ -371,6 +375,8 @@ const MYSQL: Dialect = {
     `CREATE TABLE IF NOT EXISTS saved_by (kind VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, user_id VARCHAR(40) NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (kind, slug)) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS editing (kind VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, user_id VARCHAR(40) NOT NULL, seen_at VARCHAR(40) NOT NULL, PRIMARY KEY (kind, slug, user_id)) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS api_keys (id VARCHAR(40) PRIMARY KEY, hash VARCHAR(64) NOT NULL, user_id VARCHAR(40) NOT NULL, name VARCHAR(255) NOT NULL, scopes VARCHAR(255) NOT NULL, review INTEGER NOT NULL, created_at VARCHAR(40) NOT NULL, used_at VARCHAR(40)) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS webhooks (id VARCHAR(40) PRIMARY KEY, url TEXT NOT NULL, events TEXT NOT NULL, secret VARCHAR(64) NOT NULL, active INTEGER NOT NULL, created_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS webhook_deliveries (id VARCHAR(40) PRIMARY KEY, hook_id VARCHAR(40) NOT NULL, event VARCHAR(40) NOT NULL, body LONGTEXT NOT NULL, tries INTEGER NOT NULL, next_at VARCHAR(40) NOT NULL, state VARCHAR(20) NOT NULL, code INTEGER NOT NULL, error TEXT NOT NULL, created_at VARCHAR(40) NOT NULL, done_at VARCHAR(40)) ${MYSQL_TABLE}`,
   ],
   params: (query) => query,
   upsert: (table, columns, _key, update) =>

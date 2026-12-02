@@ -6,6 +6,7 @@
  */
 import { api, type State } from './api.ts';
 import ApiKeys from './ApiKeys.svelte';
+import Webhooks from './Webhooks.svelte';
 import ImageField from './ImageField.svelte';
 import { t } from './messages.ts';
 import SchemeChoice from './SchemeChoice.svelte';
@@ -65,6 +66,8 @@ async function save(event: SubmitEvent): Promise<void> {
   <SchemeChoice />
   <!-- Keys for the public API (ADR 0101 d2): only where people have accounts. -->
   {#if accounts}<ApiKeys owner={me.role === 'owner'} />{/if}
+  <!-- Webhooks (ADR 0102): the owner's. -->
+  {#if accounts && me.role === 'owner'}<Webhooks />{/if}
 </section>
 
 <style>

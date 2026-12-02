@@ -53,6 +53,12 @@ export const MIGRATIONS: readonly Migration[] = [
     // A new table, `api_keys`, which the schema makes; nothing that was there changes.
     up: async () => {},
   },
+  {
+    to: 5,
+    what: 'webhooks and what was sent to them (ADR 0102)',
+    // Two new tables, `webhooks` and `webhook_deliveries`, which the schema makes; nothing that was there changes.
+    up: async () => {},
+  },
 ];
 
 /** The newest version this program knows: what a new database is stamped with. */

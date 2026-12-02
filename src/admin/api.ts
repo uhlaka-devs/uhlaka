@@ -448,6 +448,19 @@ export interface ApiKeyInfo {
   /** Whose it is: told to the owner, who sees everyone's. */
   person?: string;
 }
+/** A webhook as the owner sees it (ADR 0102); its secret is shown once, when it is made. */
+export interface WebhookInfo {
+  id: string;
+  url: string;
+  events: string[];
+  active: boolean;
+  createdAt: string;
+  deliveries: { id: string; event: string; state: 'waiting' | 'sent' | 'failed'; tries: number; code: number; error: string; createdAt: string }[];
+}
+export interface Webhooks {
+  hooks: WebhookInfo[];
+  events: string[];
+}
 export interface ApiKeys {
   keys: ApiKeyInfo[];
 }
@@ -688,6 +701,13 @@ export const api = {
   apiKeys: () => call<ApiKeys>('GET', '/api/keys'),
   makeApiKey: (name: string, scopes: string[], review: boolean) => call<ApiKeys & { secret: string }>('POST', '/api/keys', { name, scopes, review }),
   removeApiKey: (id: string) => call<ApiKeys>('DELETE', `/api/keys?id=${encodeURIComponent(id)}`),
+  /** The owner's webhooks (ADR 0102), each with what was sent to it lately. */
+  webhooks: () => call<Webhooks>('GET', '/api/webhooks'),
+  makeWebhook: (url: string, events: string[]) => call<Webhooks & { secret: string }>('POST', '/api/webhooks', { url, events }),
+  changeWebhook: (id: string, change: { active?: boolean; url?: string; events?: string[] }) => call<Webhooks>('PUT', `/api/webhooks?id=${encodeURIComponent(id)}`, change),
+  removeWebhook: (id: string) => call<Webhooks>('DELETE', `/api/webhooks?id=${encodeURIComponent(id)}`),
+  testWebhook: (id: string) => call<Webhooks>('POST', '/api/webhooks/test', { id }),
+  webhookAgain: (id: string) => call<Webhooks>('POST', '/api/webhooks/again', { id }),
   apiOrigins: () => call<{ origins: string[] }>('GET', '/api/keys/origins'),
   setApiOrigins: (origins: string) => call<{ origins: string[] }>('PUT', '/api/keys/origins', { origins }),
   askReview: (slug: string, kind: Kind) => call<Lists>('POST', '/api/review', { slug, kind }),

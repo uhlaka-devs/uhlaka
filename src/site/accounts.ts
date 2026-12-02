@@ -53,7 +53,7 @@ export const cookieOf = (request: Request, name = SESSION_COOKIE): string => {
  * own entries by the server's other check (ADR 0055).
  */
 export function ownerOnly(method: string, path: string): boolean {
-  if (path.startsWith('/api/import') || path.startsWith('/api/export/') || path === '/api/messages' || path.startsWith('/api/users') || path.startsWith('/api/backups') || path.startsWith('/api/visitors') || path.startsWith('/api/mail') || path === '/api/upload' || path === '/api/upload/test' || path === '/api/upload/storage-test' || path === '/api/upload/sites' || path.startsWith('/api/media/storage')) return true;
+  if (path.startsWith('/api/import') || path.startsWith('/api/export/') || path === '/api/messages' || path.startsWith('/api/users') || path.startsWith('/api/backups') || path.startsWith('/api/visitors') || path.startsWith('/api/mail') || path === '/api/upload' || path === '/api/upload/test' || path === '/api/upload/storage-test' || path === '/api/upload/sites' || path.startsWith('/api/media/storage') || path.startsWith('/api/webhooks')) return true;
   return (path === '/api/theme' || path === '/api/theme/publish' || path === '/api/site' || path === '/api/redirects' || path === '/api/not-found' || path === '/api/search-console' || path === '/api/forms' || path === '/api/performance' || path === '/api/keys/origins' || path.startsWith('/api/fonts')) && method !== 'GET';
 }
 

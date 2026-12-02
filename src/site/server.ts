@@ -41,6 +41,7 @@ import { PREVIEW_PATH, previewToken } from './preview.ts';
 import { languages, packFor } from './languages.ts';
 import { accounts, cleanPublicAddress, cookieOf, ownerOnly, shown } from './accounts.ts';
 import { API_V1, apiV1 } from './api-v1.ts';
+import { WEBHOOK_EVENTS, webhooks } from './webhooks.ts';
 import { VERSION } from './version.ts';
 import { backTo, barHtml, barLinks, barWords, SIGN_OUT_PATH, withBar } from './admin-bar.ts';
 import { shopGate } from '../parts/shop/gate.ts';
@@ -262,6 +263,8 @@ export async function startEditor(
     searchConsoleFetch?: (url: string, init: RequestInit) => Promise<Response>;
     /** How IndexNow is told; the tests give their own. */
     indexNowFetch?: (url: string, init: RequestInit) => Promise<Response>;
+    /** How webhooks are sent (ADR 0102); tests answer them here. */
+    webhookFetch?: (url: string, init: RequestInit) => Promise<Response>;
     /** How Google Fonts is asked for a family's files (ADR 0085 d6); the tests give their own. */
     fontsFetch?: (url: string, init?: RequestInit) => Promise<Response>;
   } = {},
@@ -1644,6 +1647,39 @@ export async function startEditor(
     return json({ error: 'not found' }, 404);
   }
 
+  /** The owner's webhooks (ADR 0102): sent what happens here, signed, sent again until taken. */
+  const hooks = webhooks(store, { fetch: options.webhookFetch, site: async () => (await store.site()).url || publicAddress || '', log: options.log });
+  async function webhooksApi(request: Request, url: URL): Promise<Response> {
+    const body = request.method === 'GET' || request.method === 'DELETE' ? {} : ((await request.json().catch(() => ({}))) as Record<string, unknown>);
+    const id = url.searchParams.get('id') ?? String(body.id ?? '');
+    const listed = async () => ({ hooks: await Promise.all((await hooks.list()).map(async (hook) => ({ ...hook, deliveries: await hooks.deliveries(hook.id) }))), events: WEBHOOK_EVENTS });
+    const route = `${request.method} ${url.pathname}`;
+    switch (route) {
+      case 'GET /api/webhooks':
+        return json(await listed());
+      case 'POST /api/webhooks': {
+        const made = await hooks.make(body);
+        return json({ secret: made.secret, hook: made.hook, ...(await listed()) });
+      }
+      case 'PUT /api/webhooks':
+        await hooks.change(id, body);
+        return json(await listed());
+      case 'DELETE /api/webhooks':
+        if (!(await hooks.remove(id))) return json({ error: 'no such webhook' }, 404);
+        return json(await listed());
+      case 'POST /api/webhooks/test': {
+        // A ping, to this webhook only, whatever it listens to: the receiver is tried before anything real is sent.
+        const [sent] = await hooks.queue({ name: 'ping', data: { webhook: id } }, id);
+        if (!sent) return json({ error: 'no such webhook' }, 404);
+        return json({ delivery: sent, ...(await listed()) });
+      }
+      case 'POST /api/webhooks/again':
+        return json({ delivery: await hooks.again(id), ...(await listed()) });
+      default:
+        return json({ error: 'not found' }, 404);
+    }
+  }
+
   /**
    * The public API (ADR 0101), with what a browser on another site may do:
    * only the owner's sites are let in (d4), and a session cookie is never
@@ -1717,6 +1753,7 @@ export async function startEditor(
         if (ownerOnly(request.method, url.pathname) && me.role !== 'owner') return json({ error: 'only the owner may do this' }, 403);
         if (url.pathname.startsWith('/api/users')) return people ? await people.people(request, url, me) : json({ error: 'accounts are for a served admin' }, 404);
         if (url.pathname === '/api/keys' || url.pathname === '/api/keys/origins') return await keysApi(request, url, me);
+        if (url.pathname === '/api/webhooks' || url.pathname.startsWith('/api/webhooks/')) return await webhooksApi(request, url);
         return await api(request, url, me);
       } catch (error) {
         return json({ error: error instanceof Error ? error.message : String(error) }, 400);
@@ -1791,6 +1828,8 @@ export async function startEditor(
     void uploaded.tick().catch((error: unknown) => (options.log ?? console.log)(`The site was not uploaded: ${error instanceof Error ? error.message : String(error)}`));
     if (backed) void backed.tick(now).catch((error: unknown) => (options.log ?? console.log)(`The backup could not be made: ${error instanceof Error ? error.message : String(error)}`));
     await extensions.jobs(now);
+    // Webhooks not yet taken are sent again (ADR 0102).
+    await hooks.tick().catch((error: unknown) => (options.log ?? console.log)(`Webhooks could not be sent: ${error instanceof Error ? error.message : String(error)}`));
     // What visitor accounts and the shop wait for: mail to send, accounts never confirmed, carts forgotten (ADR 0064, ADR 0065).
     await site.chores(now);
   };
@@ -1804,6 +1843,8 @@ export async function startEditor(
   };
   const told = indexNow(store, { files: async () => new Map([['sitemap.xml', await sitemap()]]), claim: (key, ms) => shared.claim(key, ms), fetch: options.indexNowFetch, log: options.log });
   const unlisten = extensions.listen();
+  // What happens here, sent to the owner's webhooks (ADR 0102).
+  const unhook = store.onEvent((event) => void hooks.queue(event).catch((error: unknown) => (options.log ?? console.log)(`A webhook could not be queued: ${error instanceof Error ? error.message : String(error)}`)));
   const unlistenUpload = uploaded.listen();
   return {
     url: people ? `${publicAddress}/admin/` : `http://127.0.0.1:${port}/admin/#token=${token}`,
@@ -1815,6 +1856,7 @@ export async function startEditor(
       clock.stop();
       told.stop();
       unlisten();
+      unhook();
       unlistenUpload();
       site.stop();
       extensions.close();
