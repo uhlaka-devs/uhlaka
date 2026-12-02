@@ -138,12 +138,12 @@ setEntry({ post, type: type ?? postsType(), language: site.language, editing: ed
           <h1>{post.title}</h1>
           {#if post.cover}{@const pa = pictureIn(site, kind.layout, post.cover.src, 'full')}
             {#if zooms}
-              <a class="post-zoom post-cover" id="zoom-from" href="#zoom-whole" aria-label={words.zoomOpen}><img src={post.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} alt={post.cover.alt} /></a>
+              <a class="post-zoom post-cover" id="zoom-from" href="#zoom-whole" aria-label={words.zoomOpen}><img src={post.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} style={pa.style} alt={post.cover.alt} /></a>
               <div class="zoom-whole" id="zoom-whole" role="dialog" aria-label={post.cover.alt || post.title}>
                 <a class="zoom-close" href="#zoom-from"><span aria-hidden="true">×</span><span class="site-hide">{words.zoomClose}</span></a>
                 <img src={post.cover.src} alt={post.cover.alt} loading="lazy" decoding="async" />
               </div>
-            {:else}<img class="post-cover" src={post.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} alt={post.cover.alt} />{/if}
+            {:else}<img class="post-cover" src={post.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} style={pa.style} alt={post.cover.alt} />{/if}
           {/if}
           <EntryFields type={kind} {post} language={site.language} />
           {#if site.shop && kind.sells}<Buy shop={site.shop} {post} typeId={kind.id} language={site.language} />{/if}

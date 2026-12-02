@@ -28,7 +28,8 @@
  *   uhlaka backup <site.db> [folder]     the whole site in one file, now (ADR 0051)
  *   uhlaka restore <site.db> <file>      a backup put back, after a backup of what is there
  *   uhlaka check-database <address>       whether a database answers, for the installer (ADR 0048)
- *   uhlaka update [--check]               the newest release, in place of this program
+ *   uhlaka update [--check]               the newest release, in place of this program, if its signature holds (ADR 0098)
+ *   uhlaka rollback [<site.db>] [--yes]   the program before the last update, and the site as it was then if the update changed it
  *   uhlaka version
  */
 import './old-env.ts';
@@ -55,6 +56,7 @@ import { type ExtensionOffer, extensionHost } from './extensions.ts';
 import type { Signer } from './signature.ts';
 import { startConfined } from './extension-runner.ts';
 import { newer, outsideRange, update } from './update.ts';
+import { backUpFirst, rollback } from './rollback.ts';
 import { catalog } from './catalog.ts';
 import { VERSION } from './version.ts';
 import { NAME } from '../core/index.ts';
@@ -85,10 +87,14 @@ Usage:
   ${NAME} restore <site.db> <file.uhlaka-backup>
   ${NAME} check-database <postgres://... | mysql://...>
   ${NAME} update [--check]
+  ${NAME} rollback [<site.db>] [--yes]
   ${NAME} version
 
 UHLAKA_SITE and UHLAKA_PUBLIC stand for the site and the public address when they are not given.
-Backups are kept in UHLAKA_BACKUPS, or in "backups" beside the site's file.`;
+Backups are kept in UHLAKA_BACKUPS, or in "backups" beside the site's file.
+The media library's files are kept in UHLAKA_MEDIA, or in "<site>-media" beside the site's file
+(for PostgreSQL or MySQL, "media/<kind>-<database>" in the folder the program runs in), unless
+the owner moved them to an S3 storage.`;
 
 /**
  * Fills a new site with the sample pages, and no content type (ADR 0093). False when it already holds one: then nothing is written.
@@ -113,7 +119,7 @@ async function fill(store: Store, mode: 'served' | 'files' = 'served'): Promise<
 async function bring(store: Store, mode: 'served' | 'files', file: string): Promise<boolean> {
   if (!(await store.isEmpty())) return false;
   await store.setUploadSettings({ ...DEFAULT_UPLOAD_SETTINGS, reach: mode });
-  await store.restoreRows(readBackup(file));
+  await store.restoreRows(readBackup(file), (await backupHeader(file)).schema);
   return true;
 }
 
@@ -165,6 +171,12 @@ const kept = (dbPath: string) => ({
   backups: backupsFolder(dbPath),
 });
 
+/**
+ * Opens a site. One an older program made is backed up into its backups
+ * folder before it is brought to this program's shape (ADR 0098 d6).
+ */
+const openSite = (address: string): Promise<Store> => Store.open(address, { beforeMigrating: backUpFirst(backupsFolder(address)), log: (line) => console.log(line) });
+
 /** Runs one command. A command that starts a server gives it back, so a test can stop it. */
 export async function main(args: string[]): Promise<{ stop: () => void } | undefined> {
   const flags = args.filter((a) => a.startsWith('--'));
@@ -178,7 +190,7 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
   if (!words.length) {
     const site = process.env.UHLAKA_SITE || 'site.db';
     const served = option('public') || process.env.UHLAKA_PUBLIC;
-    const store = await Store.open(site);
+    const store = await openSite(site);
     // On one's own computer a new site is static; served for others, dynamic (ADR 0087 d5).
     if (await fill(store, served ? 'served' : 'files')) console.log(`Created ${shownAddress(site)} with ${DEMO_PAGES.length} sample pages; change them, or remove them, in the editor.`);
     await store.close();
@@ -190,7 +202,7 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
   const missing = (): boolean => !!dbPath && databaseKind(dbPath) === 'sqlite' && !existsSync(dbPath.replace(/^sqlite:\/\//i, ''));
   if (command === 'check-database' && dbPath) {
     // The installer asks this before it writes anything (ADR 0048 d2): the database answers, and the site's tables can be made in it.
-    const store = await Store.open(dbPath).catch((error: unknown) => {
+    const store = await openSite(dbPath).catch((error: unknown) => {
       throw new Error(`${shown} does not answer: ${error instanceof Error ? error.message : String(error)}`);
     });
     await store.close();
@@ -207,7 +219,7 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
     // --from: the site of an existing installation, from its backup (ADR 0086 d10); the kind is still this one's.
     const from = option('from');
     if (from) await backupHeader(from);
-    const store = await Store.open(dbPath);
+    const store = await openSite(dbPath);
     const made = from ? await bring(store, mode, from) : await fill(store, mode);
     await store.close();
     if (made && from) console.log(`Created ${shown} from ${basename(from)}.`);
@@ -218,7 +230,7 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
   }
   if (command === 'extension' && dbPath && extra) {
     if (missing()) throw new Error(`${shown} does not exist`);
-    const store = await Store.open(dbPath);
+    const store = await openSite(dbPath);
     const host = extensionHost(store);
     try {
       const what = words[3] ?? '';
@@ -260,7 +272,7 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
   if ((command === 'backup' || command === 'restore') && dbPath) {
     if (missing()) throw new Error(`${shown} does not exist`);
     if (command === 'restore' && !extra) throw new Error(`give the backup file: ${NAME} restore <site.db> <file.uhlaka-backup>`);
-    const store = await Store.open(dbPath);
+    const store = await openSite(dbPath);
     try {
       if (command === 'backup') {
         const dir = extra ? resolve(extra) : backupsFolder(dbPath);
@@ -291,7 +303,7 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
   if (command === 'upload' && dbPath) {
     // Deploy as static site (ADR 0086 d1): what changed since the last upload, sent to the host set in Deploy as static site.
     if (missing()) throw new Error(`${shown} does not exist`);
-    const store = await Store.open(dbPath);
+    const store = await openSite(dbPath);
     try {
       const sender = uploads(store, { log: () => {} });
       const set = await sender.settings();
@@ -313,9 +325,21 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
     await update({ check: flags.includes('--check') });
     return;
   }
+  if (command === 'rollback') {
+    // The program kept by the last update, and the site as it was before it, when the update changed it (ADR 0098 d7).
+    const site = dbPath || process.env.UHLAKA_SITE || '';
+    const there = !!site && !(databaseKind(site) === 'sqlite' && !existsSync(site.replace(/^sqlite:\/\//i, '')));
+    const store = there ? await openSite(site) : null;
+    try {
+      await rollback({ store, site, dir: backupsFolder(site || 'site.db'), yes: flags.includes('--yes') });
+    } finally {
+      await store?.close().catch(() => {});
+    }
+    return;
+  }
   if (command === 'edit' && dbPath) {
     if (missing()) throw new Error(`${shown} does not exist`);
-    const editor = await startEditor(await Store.open(dbPath), { ...mail(), ...kept(dbPath), ...(extra ? { port: Number(extra) } : {}) });
+    const editor = await startEditor(await openSite(dbPath), { ...mail(), ...kept(dbPath), ...(extra ? { port: Number(extra) } : {}) });
     console.log(
       `Editing ${shown}. Open this address (it carries the key to the editor):\n\n  ${editor.url}\n\n` +
         `The site, as visitors see it, is at http://127.0.0.1:${editor.port}/, with its forms, comments and search.\nPress Ctrl+C to stop.`,
@@ -330,7 +354,7 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
     // A Uhlaka content export goes into a new site or one that has content (ADR 0057 d2).
     const content = isContentFile(text) ? readContentFile(text) : null;
     const plan = content ? null : planImport(text, new Date().toISOString().slice(0, 10), { types: listed('--types'), categories: listed('--categories') });
-    const store = await Store.open(dbPath);
+    const store = await openSite(dbPath);
     try {
       const fresh = await store.isEmpty();
       if (content) {
@@ -375,7 +399,7 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
     // Where the owner is told of a message, and through which mail server: the same way a database is given, as an address.
     const mailer = smtpMailer(process.env.UHLAKA_SMTP);
     const to = process.env.UHLAKA_MAIL_TO ?? '';
-    const store = await Store.open(dbPath);
+    const store = await openSite(dbPath);
     const checks = extensionHost(store);
     const forms = startForms(store, { port: extra ? Number(extra) : 4322, hostname: process.env.UHLAKA_FORMS_HOST ?? '127.0.0.1', mailer, to, from: process.env.UHLAKA_MAIL_FROM, ask: checks.ask });
     console.log(
@@ -391,7 +415,7 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
     if (missing()) throw new Error(`${shown} does not exist`);
     const mailer = smtpMailer(process.env.UHLAKA_SMTP);
     const to = process.env.UHLAKA_MAIL_TO ?? '';
-    const store = await Store.open(dbPath);
+    const store = await openSite(dbPath);
     const { valkey, cacheDir } = kept(dbPath);
     const shared = openShared(valkey || (await store.valkeyAddress()), { dir: cacheDir });
     const runtime = startRuntime(store, { port: option('port') ? Number(option('port')) : 4323, hostname: option('host') || '127.0.0.1', mailer, to, from: process.env.UHLAKA_MAIL_FROM, shared });
@@ -410,7 +434,7 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
   if (command === 'serve' && dbPath) {
     if (missing()) throw new Error(`${shown} does not exist`);
     if (!option('public')) throw new Error('give the address people will open, like --public=https://cms.example.com');
-    const store = await Store.open(dbPath);
+    const store = await openSite(dbPath);
     const editor = await startEditor(store, { ...mail(), ...kept(dbPath), public: option('public'), port: option('port') ? Number(option('port')) : 4321, hostname: option('host') || '127.0.0.1' });
     console.log(
       `Serving ${shown} on port ${editor.port}: the site at ${option('public').replace(/\/+$/, '')}/, its editor at ${editor.url}\n\n` +
@@ -424,7 +448,7 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
     if (missing()) throw new Error(`${shown} does not exist`);
     const address = cleanPublicAddress(option('public'));
     if (!address) throw new Error('give the address of the admin, like --public=https://cms.example.com');
-    const store = await Store.open(dbPath);
+    const store = await openSite(dbPath);
     try {
       if ((await store.users()).some((u) => u.role === 'owner' && u.active)) throw new Error(`${shown} has an owner; they invite others from People`);
       // A new link replaces the one the server printed when it started.
@@ -438,7 +462,7 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
     if (missing()) throw new Error(`${shown} does not exist`);
     const address = cleanPublicAddress(option('public'));
     if (!address) throw new Error('give the address of the admin, like --public=https://cms.example.com');
-    const store = await Store.open(dbPath);
+    const store = await openSite(dbPath);
     try {
       const user = (await store.users()).find((u) => u.email === extra.trim().toLowerCase());
       if (!user) throw new Error(`nobody has an account with ${extra}`);
@@ -450,7 +474,7 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
   }
   if ((command === 'theme' || command === 'export') && dbPath && extra) {
     if (missing()) throw new Error(`${shown} does not exist`);
-    const store = await Store.open(dbPath);
+    const store = await openSite(dbPath);
     try {
       if (command === 'theme') {
         await store.setTheme(await Bun.file(extra).json());

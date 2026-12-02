@@ -1,10 +1,11 @@
 /**
  * Pictures at the size that fits (ADR 0005 d8): the site reads how large a
- * picture is from its bytes, keeps the smaller copies the browser makes, and
- * the export offers them with srcset and sizes that follow the layout and the
- * block's width.
+ * picture is from its bytes, makes the smaller copies itself (ADR 0100 d3),
+ * and the export offers them with srcset and sizes that follow the layout and
+ * the block's width.
  */
 import { afterAll, describe, expect, test } from 'bun:test';
+import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,6 +14,7 @@ import { publishedSite } from '../src/site/export.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
 import plain from '../themes/plain.json';
+import { solidPng } from './fixtures/pictures.ts';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-sizes-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -97,7 +99,7 @@ describe('smaller copies', () => {
 });
 
 describe('the store, the editor and the export', () => {
-  test('keep the copies the browser sends, and the export offers them', async () => {
+  test('the server makes the copies as WebP, and the export offers them', async () => {
     const store = await Store.open(join(dir, 'site.db'));
     const editor = await startEditor(store, { listen: false });
     const send = async (path: string, body: Uint8Array) => {
@@ -107,36 +109,33 @@ describe('the store, the editor and the export', () => {
       return { status: response.status, data: (await response.json()) as Record<string, any> };
     };
     try {
-      const wide = (await send('/api/media?label=wide.png', png(1000, 500))).data.item;
-      expect(wide).toMatchObject({ width: 1000, height: 500, variants: [] });
-      const small = await store.addMedia(png(300, 200, 1));
-      const moving = await store.addMedia(Uint8Array.from([...text('GIF89a'), 0xe8, 0x03, 0xe8, 0x03, 0, 0]));
-
-      // What the browser sends is checked against the picture it belongs to.
-      for (const [name, body, error] of [
-        ['nothing.png', webpX(480, 240), 'no such image'],
-        [moving.name, webpX(480, 480), 'this image keeps one size'],
-        [wide.name, png(480, 240), 'a smaller copy is a WebP or a JPEG'],
-        [wide.name, webpX(500, 250), 'a smaller copy of this image is 480, 960 pixels wide'],
-        [wide.name, webpX(480, 300), 'a smaller copy keeps the proportions of the image'],
-      ] as const) {
-        const answer = await send(`/api/media/variant?name=${name}`, body);
-        expect(answer.status).toBe(400);
-        expect(answer.data.error).toBe(error);
-      }
-      expect((await send(`/api/media/variant?name=${wide.name}`, webpX(480, 240))).data.item.variants).toEqual([480]);
-      // Sent again, a copy replaces the one at that width.
-      await send(`/api/media/variant?name=${wide.name}`, jpeg(480, 240));
-      expect((await store.addVariant(wide.name, webpX(960, 480))).variants).toEqual([480, 960]);
+      // Uploaded through the admin, a picture comes back with its copies made (ADR 0100 d3).
+      const wide = (await send('/api/media?label=wide.png', solidPng(1000, 500))).data.item;
+      expect(wide).toMatchObject({ width: 1000, height: 500, variants: [480, 960] });
       const hash = wide.name.split('.')[0];
-      expect((await store.mediaFile(`${hash}-480.jpg`))?.type).toBe('image/jpeg');
-      expect(await store.mediaFile(`${hash}-480.webp`)).toBeNull();
+      const copy = await store.mediaFile(`${hash}-480.webp`);
+      expect(copy?.type).toBe('image/webp');
+      expect(imageSize(copy?.bytes ?? new Uint8Array())).toEqual({ width: 480, height: 240 });
+      // Too small to need copies, a picture that moves, and bytes Bun cannot draw: one size each, as before.
+      const small = await store.addMedia(solidPng(300, 200, 1));
+      const moving = await store.addMedia(Uint8Array.from([...text('GIF89a'), 0xe8, 0x03, 0xe8, 0x03, 0, 0]));
+      const unreadable = await store.addMedia(png(2000, 1000));
+      expect([small.variants, moving.variants, unreadable.variants]).toEqual([[], [], []]);
+      expect(unreadable).toMatchObject({ width: 2000, height: 1000 });
+      // The browser no longer sends copies: the address is gone.
+      expect((await send(`/api/media/variant?name=${wide.name}`, webpX(480, 240))).status).not.toBe(200);
       const served = await editor.fetch(new Request(`http://127.0.0.1:4321/media/${hash}-960.webp`, { headers: { host: '127.0.0.1:4321' } }));
       expect(served.headers.get('content-type')).toBe('image/webp');
 
       // A picture stored before sizes were kept has its size read once.
       await store.rawForTests('DELETE FROM media_sizes WHERE name = ?', [small.name]);
       expect((await store.media()).find((m) => m.name === small.name)).toMatchObject({ width: 300, height: 200, variants: [] });
+
+      // A picture stored before the server made copies gets them once.
+      await store.rawForTests('DELETE FROM media_variants WHERE original = ?', [wide.name]);
+      expect(await store.fillVariants()).toBe(1);
+      expect((await store.media()).find((m) => m.name === wide.name)?.variants).toEqual([480, 960]);
+      expect(await store.fillVariants()).toBe(0);
 
       await store.setTheme(plain);
       await store.publishTheme();
@@ -149,21 +148,28 @@ describe('the store, the editor and the export', () => {
 
       const files = await publishedSite(store);
       const home = String(files.get('index.html'));
-      const srcset = `/media/${hash}-480.jpg 480w, /media/${hash}-960.webp 960w, ${wide.path} 1000w`;
+      const srcset = `/media/${hash}-480.webp 480w, /media/${hash}-960.webp 960w, ${wide.path} 1000w`;
       expect(home).toContain(`<img src="${wide.path}" srcset="${srcset}" sizes="min(100vw, 64rem)" width="1000" height="500" alt="Wide"`);
       expect(home).toContain(`sizes="min(100vw, 42rem)"`);
       expect(home).toContain(`<img src="${small.path}" width="300" height="200" alt="Wide"`);
       expect(home).not.toContain('onload');
       expect(String(files.get('thin/index.html'))).toContain(`sizes="min(100vw, 42rem)"`);
-      expect(files.has(`media/${hash}-480.jpg`) && files.has(`media/${hash}-960.webp`)).toBe(true);
+      expect(files.has(`media/${hash}-480.webp`) && files.has(`media/${hash}-960.webp`)).toBe(true);
 
-      // Deleted with its picture.
+      // The point that stays in sight goes on the picture wherever a page draws it (ADR 0100 d4).
+      await store.setMediaFocus(wide.name, { x: 30, y: 70 });
+      expect(String((await publishedSite(store)).get('index.html'))).toContain(`height="500" style="object-position:30% 70%" alt="Wide"`);
+      await store.setMediaFocus(wide.name, null);
+      expect(String((await publishedSite(store)).get('index.html'))).not.toContain('object-position');
+
+      // Deleted with its picture, from where the files are kept too.
       await store.savePage({ slug: '', title: 'Home', blocks: [] });
       await store.publish('');
       await store.savePage({ slug: 'thin', title: 'Thin', layout: 'thin', blocks: [] });
       await store.publish('thin');
       await store.deleteMedia(wide.name);
       expect(await store.mediaFile(`${hash}-960.webp`)).toBeNull();
+      expect(existsSync(join(dir, 'site-media', hash.slice(0, 2), `${hash}-960.webp`))).toBe(false);
       expect(Object.keys(await store.mediaSizes())).not.toContain(wide.name);
     } finally {
       editor.stop();

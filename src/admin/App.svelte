@@ -61,7 +61,9 @@ import {
   linkSuggestions,
   type Field,
 } from '../core/index.ts';
-import { api, signedIn, type Doc, type Kind, type PostInfo, type State, type TranslationInfo, type UploadStatus } from './api.ts';
+import { api, SavedByOther, type SaveConflict, signedIn, type Doc, type Kind, type PostInfo, type State, type TranslationInfo, type UploadStatus } from './api.ts';
+import EditingNow from './EditingNow.svelte';
+import PreviewLink from './PreviewLink.svelte';
 import Icon from './Icon.svelte';
 import { applyScheme, storedScheme } from './SchemeChoice.svelte';
 import ContentList from './ContentList.svelte';
@@ -154,6 +156,12 @@ const askType = (id: string): void => {
 let tab = $state<'content' | 'style'>('content');
 let saving = $state<'saved' | 'saving' | 'unsaved' | 'error'>('saved');
 let failure = $state('');
+/** When what is open was last saved, as the server said (ADR 0098 d1): a save is checked against it. */
+let revision = $state<string | null>(null);
+/** Someone else saved it after it was opened here: the choice is asked, and nothing is saved until it is made. */
+let conflict = $state<SaveConflict | null>(null);
+/** Said for a moment beside the state: their newer save was brought in. */
+let notice = $state('');
 /** Design open beside the page, and which of its parts (ADR 0082); '' while blocks are edited. */
 let design = $state<'' | DesignPart>('');
 /** The canvas shows the header as on the site, sticky included, while Design is open. */
@@ -415,22 +423,61 @@ function scheduleSave(): void {
   saveTimer = setTimeout(save, 700);
 }
 
-async function save(): Promise<void> {
+async function save(keepTheirs = false): Promise<void> {
   clearTimeout(saveTimer);
-  if (!page || !site) return;
+  if (!page || !site || conflict) return;
   const sent = page;
   saving = 'saving';
   try {
-    const { pages, sections, posts, entries, templates } = await api.save(sent, false, kind, translation);
+    const saved = await api.save(sent, false, kind, translation, designing ? null : revision, keepTheirs);
+    const { pages, sections, posts, entries, templates } = saved;
     site = { ...site, pages, sections, posts, entries, templates };
+    if (saved.revision) revision = saved.revision;
     // Something may have changed while the request was out; then it is not saved yet.
     saving = page === sent ? 'saved' : 'unsaved';
     failure = '';
   } catch (error) {
+    if (error instanceof SavedByOther) {
+      // Someone else saved it since it was opened (ADR 0098 d1): what is written here waits for the choice.
+      conflict = error.conflict;
+      saving = 'unsaved';
+      return;
+    }
     saving = 'error';
     fail(error);
   }
 }
+
+/** "Take theirs": what was written here goes among the versions, and their page is opened. */
+async function takeTheirs(): Promise<void> {
+  if (!page) return;
+  try {
+    await api.setAside(page, kind, translation);
+    conflict = null;
+    saving = 'saved';
+    await open(page.slug, kind);
+  } catch (error) {
+    fail(error);
+  }
+}
+
+/** "Keep mine": saved over theirs, which is kept among the versions first. */
+async function keepMine(): Promise<void> {
+  if (!conflict) return;
+  revision = conflict.revision;
+  conflict = null;
+  await save(true);
+}
+
+/** A save newer than the one opened here, heard while nothing here waits to be saved: shown at once (ADR 0098 d2). */
+async function heardNewer(at: string): Promise<void> {
+  if (!page || !revision || at <= revision || saving !== 'saved' || conflict) return;
+  await open(page.slug, kind);
+  notice = t.together.reloaded;
+  setTimeout(() => (notice = ''), 6000);
+}
+
+const when = (iso: string): string => new Date(iso).toLocaleTimeString(undefined, { timeStyle: 'short' });
 
 /** Every change to the page goes through here. */
 function change(next: Doc, options: { redraw?: boolean; step?: boolean } = {}): void {
@@ -605,6 +652,8 @@ async function open(slug: string, next: Kind = 'page'): Promise<void> {
     const opened = await api.page(slug, next);
     kind = next;
     page = opened.page;
+    revision = opened.revision ?? null;
+    conflict = null;
     translation = opened.translation ?? null;
     selected = null;
     past = [];
@@ -1164,7 +1213,7 @@ onMount(() => {
             {/key}
           {/if}
         {:else if view === 'media'}
-          <MediaLibrary />
+          <MediaLibrary {owner} />
         {:else if view === 'forms'}
           {#key formAsked}<Forms site={site.site} open={formAsked} onchange={(forms) => site && (site = { ...site, forms: forms.map((f) => ({ name: f.name, title: f.title })) })} />{/key}
         {:else if view === 'messages'}
@@ -1234,7 +1283,8 @@ onMount(() => {
           {#each ['light', 'dark'] as const as scheme (scheme)}<button type="button" aria-pressed={canvasScheme === scheme} onclick={() => { previewScheme = scheme; draw(); }} data-preview-scheme={scheme}>{scheme === 'light' ? t.theme.schemes.previewLight : t.theme.schemes.previewDark}</button>{/each}
         </span>
       {/if}
-      <span class="status" data-state={saving} role="status">{failure && saving === 'error' ? `${t.bar.error}: ${failure}` : t.bar[saving]}</span>
+      <span class="status" data-state={saving} role="status">{failure && saving === 'error' ? `${t.bar.error}: ${failure}` : notice || t.bar[saving]}</span>
+      {#if !designing}{#key `${kind}/${page.slug}`}<EditingNow slug={page.slug} {kind} onnewer={heardNewer} />{/key}{/if}
       <span class="grow"></span>
       {#if owner}
       <!-- One way in to how the site looks: Design, beside the page (ADR 0082). -->
@@ -1251,6 +1301,20 @@ onMount(() => {
         <button type="button" class="primary" onclick={publish} disabled={info?.published && !info.changed && saving === 'saved'}>{t.bar.publish}</button>
       {/if}
     </header>
+
+    {#if conflict}
+      <!-- Someone else saved the page after it was opened here (ADR 0098 d1): their save or this one, and nothing is lost either way. -->
+      <div class="conflict" role="alertdialog" aria-labelledby="conflict-title" data-save-conflict>
+        <h2 id="conflict-title">{t.together.conflictTitle}</h2>
+        <p>{conflict.you ? say(t.together.conflictYou, { time: when(conflict.at) }) : conflict.name ? say(t.together.conflictBy, { name: conflict.name, time: when(conflict.at) }) : say(t.together.conflictSomeone, { time: when(conflict.at) })}</p>
+        <p class="hint">{t.together.conflictAsk}</p>
+        <div class="choices">
+          <button type="button" onclick={takeTheirs} data-take-theirs>{t.together.takeTheirs}</button>
+          <button type="button" class="primary" onclick={keepMine} data-keep-mine>{t.together.keepMine}</button>
+        </div>
+        <p class="hint">{translation ? t.together.takeTheirsHintTranslation : t.together.takeTheirsHint} {t.together.keepMineHint}</p>
+      </div>
+    {/if}
 
     <aside class="left">
       <h2>{t.app.blocks}</h2>
@@ -1586,6 +1650,7 @@ onMount(() => {
         {#if !designing && !sectioning && !translation && !contributor}
           {#key `${kind}/${page.slug}`}<Schedule slug={page.slug} {kind} />{/key}
           {#if kind === 'page' && page.slug !== ''}{#key page.slug}<PageLock slug={page.slug} />{/key}{/if}
+          {#if type || kind === 'page'}{#key `${kind}/${page.slug}`}<PreviewLink slug={page.slug} {kind} stopper={staff} />{/key}{/if}
           {#if type || page.slug !== ''}{#key `${kind}/${page.slug}`}<Audience kind={type ? 'entry' : 'page'} key={type ? `${kind}/${page.slug}` : page.slug} />{/key}{/if}
         {/if}
         {#if !designing && !(type && translation)}
@@ -1603,6 +1668,10 @@ onMount(() => {
 {/if}
 
 <style>
+  .conflict { position: fixed; z-index: 50; top: 4.5rem; left: 50%; translate: -50% 0; width: min(32rem, calc(100vw - 2rem)); display: grid; gap: var(--sp-2); padding: var(--sp-4); border-radius: var(--shape-lg); background: var(--surface-high); color: var(--on-surface); border: 1px solid var(--outline-variant); box-shadow: var(--elev-3); }
+  .conflict h2 { margin: 0; font-size: var(--size-l); text-transform: none; letter-spacing: normal; }
+  .conflict p { margin: 0; }
+  .conflict .choices { display: flex; gap: var(--sp-2); justify-content: flex-end; }
   .move-link { margin: 0; padding: 0; border: 0; background: none; color: var(--primary); text-decoration: underline; cursor: pointer; font: inherit; }
   /* Everything below is drawn with the admin's tokens (src/admin/tokens.css, ADR 0084): roles and steps, never values. */
   :global(html, body) { height: 100%; margin: 0; }

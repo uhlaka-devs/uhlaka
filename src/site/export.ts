@@ -869,7 +869,33 @@ export async function publishedSite(store: Store, served = false, targets?: Map<
   }
   const locks = new Set(await store.lockedPages());
   const locked = Object.fromEntries(pages.filter((p) => locks.has(p.of)).map((p) => [pagePath(p.slug), p.of]));
-  const media: MediaSource = async (name) =>
-    served && mediaKindOf(name) !== 'image' ? ((await store.hasMedia(name)) ? new Uint8Array(0) : null) : ((await store.mediaFile(name))?.bytes ?? null);
-  return buildSite(site, theme, pages, media, entries, await store.redirects(), templates, await store.publishedSections(), await store.mediaSizes(), await store.shownComments(), locked, await store.bylines(), await store.publishedTimes(), await store.audiences(), targets, (name) => store.fontFile(name), out, stamp);
+  // A served site reads each file from where it is kept when a visitor asks (ADR 0100): the build only learns that it is there.
+  const media: MediaSource = async (name) => (served ? ((await store.hasMedia(name)) ? new Uint8Array(0) : null) : ((await store.mediaFile(name))?.bytes ?? null));
+  // Pictures kept in an S3 storage are read by visitors from its public address (ADR 0100 d2).
+  const storage = served && store.mediaPlace().kind === 's3' ? await store.mediaStorage() : null;
+  const address = storage?.publicUrl ? (name: string) => `${storage.publicUrl}/${`${storage.prefix}${name}`.split('/').map(encodeURIComponent).join('/')}` : null;
+  // Drawn a file at a time (ADR 0099), each is given its pictures' addresses as it is written; another storage address draws every file again.
+  const given: BuildOut | undefined =
+    out && address
+      ? { ...out, put: (path, body, inputs, target) => out.put(path, typeof body === 'string' ? (picturesFrom(new Map([[path, body]]), address, site.url).get(path) as string) : body, inputs, target) }
+      : out;
+  const files = await buildSite(site, theme, pages, media, entries, await store.redirects(), templates, await store.publishedSections(), await store.mediaSizes(), await store.shownComments(), locked, await store.bylines(), await store.publishedTimes(), await store.audiences(), targets, (name) => store.fontFile(name), given, address ? `${stamp}\n${address('')}` : stamp);
+  return address && !out ? picturesFrom(files, address, site.url) : files;
+}
+
+/**
+ * The built site with every address of a stored picture, and of its smaller
+ * copies, pointing where `address` says (ADR 0100 d2): in the pages, the
+ * feeds, the sitemap, the JSON and the stylesheet. Documents, sound and video
+ * stay at the site's own address, which reads them from the storage: the
+ * pages' policy lets sound and video come only from the site.
+ */
+export function picturesFrom(files: Map<string, string | Uint8Array>, address: (name: string) => string, siteUrl = ''): Map<string, string | Uint8Array> {
+  const site = siteUrl.replace(/\/+$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const found = new RegExp(`${site ? `(?:${site})?` : ''}/media/([a-f0-9]{32}(?:-\\d{2,4})?\\.[a-z0-9]{2,4})`, 'g');
+  const out = new Map<string, string | Uint8Array>();
+  for (const [path, contents] of files) {
+    out.set(path, typeof contents === 'string' ? contents.replace(found, (all, name: string) => (mediaKindOf(name) === 'image' ? address(name) : all)) : contents);
+  }
+  return out;
 }

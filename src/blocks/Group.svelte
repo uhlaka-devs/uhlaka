@@ -17,7 +17,7 @@ const image = $derived(block.content.image as ImageValue | null | undefined);
 </script>
 
 <div class={['group', columns && `cols cols-${columns}`, columns && block.content.reverse === true && 'reverse', image && 'has-bg']}>
-  {#if image}{@const pa = pic(image.src, 'full')}<img class="group-bg" src={image.src} srcset={pa.srcset} sizes={pa.srcset ? '100vw' : undefined} width={pa.width} height={pa.height} alt={image.alt} aria-hidden={image.alt ? undefined : 'true'} /><span class="group-shade" aria-hidden="true"></span>{/if}
+  {#if image}{@const pa = pic(image.src, 'full')}<img class="group-bg" src={image.src} srcset={pa.srcset} sizes={pa.srcset ? '100vw' : undefined} width={pa.width} height={pa.height} style={pa.style} alt={image.alt} aria-hidden={image.alt ? undefined : 'true'} /><span class="group-shade" aria-hidden="true"></span>{/if}
   {#each block.children ?? [] as child (child.id)}<BlockView block={child} />{/each}
   {#if editing && !block.children?.length}<div class="cms-empty" data-empty="group"></div>{/if}
 </div>

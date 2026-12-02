@@ -4,19 +4,22 @@
  * and video (ADR 0046). Upload, look, delete. A file a page still shows or
  * links to is not deleted; the server says where it is used. A file chosen
  * opens its details beside the list (ADR 0072): its name, the words a picture
- * is offered with, what it is, its address, and where it is used.
+ * is offered with, what it is, its address, and where it is used; for a
+ * picture, the point that stays in sight when a page crops it (ADR 0100 d4).
+ * The owner also chooses where the files are kept (ADR 0100 d2).
  */
 import { onMount } from 'svelte';
 import { api, type MediaItem, signedIn } from './api.ts';
+import MediaStorage from './MediaStorage.svelte';
 import { say, t } from './messages.ts';
-import { ACCEPT_FILES, missing, prepareAll, uploadFile } from './sizes.ts';
+import { ACCEPT_FILES, uploadFile } from './sizes.ts';
+
+let { owner = false }: { owner?: boolean } = $props();
 
 let items = $state.raw<MediaItem[] | null>(null);
 let busy = $state(false);
 let problem = $state('');
 let fileInput: HTMLInputElement | undefined = $state();
-/** The smaller copies being made: how many pictures are done, of how many. */
-let sizing = $state<{ done: number; count: number } | null>(null);
 /** Which kind of file is shown; empty for all. */
 let only = $state<'' | MediaItem['kind']>('');
 const kinds = $derived([...new Set((items ?? []).map((item) => item.kind))]);
@@ -57,17 +60,39 @@ const day = (iso: string): string => {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(document.documentElement.lang || undefined, { year: 'numeric', month: 'long', day: 'numeric' });
 };
 
-/** Pictures uploaded before they were made get their smaller copies here, once (ADR 0005 d8). */
-async function prepare(): Promise<void> {
-  if (!items || sizing) return;
-  items = await prepareAll(items, (done, count) => (sizing = { done, count }));
-  sizing = null;
+/** The point being chosen on the picture, before it is saved. */
+let focus = $state<{ x: number; y: number }>({ x: 50, y: 50 });
+const focusChanged = $derived(!!chosen && (focus.x !== (chosen.focus?.x ?? 50) || focus.y !== (chosen.focus?.y ?? 50)));
+
+/** A click or a tap on the picture puts the point there, in percent of its width and height. */
+function pick(event: MouseEvent): void {
+  const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  focus = { x: Math.round(Math.min(100, Math.max(0, ((event.clientX - box.left) / box.width) * 100))), y: Math.round(Math.min(100, Math.max(0, ((event.clientY - box.top) / box.height) * 100))) };
+}
+
+/** The arrows move the point by 5, for whoever does not use a pointer. */
+function nudge(event: KeyboardEvent): void {
+  const step = { ArrowLeft: [-5, 0], ArrowRight: [5, 0], ArrowUp: [0, -5], ArrowDown: [0, 5] }[event.key];
+  if (!step) return;
+  event.preventDefault();
+  focus = { x: Math.min(100, Math.max(0, focus.x + (step[0] as number))), y: Math.min(100, Math.max(0, focus.y + (step[1] as number))) };
+}
+
+async function saveFocus(point: { x: number; y: number } | null): Promise<void> {
+  if (!chosen) return;
+  note = '';
+  await attempt(() => api.setMedia(chosen.name, { focus: point }));
+  if (!problem) {
+    note = t.media.saved;
+    focus = point ?? { x: 50, y: 50 };
+  }
 }
 
 async function show(item: MediaItem): Promise<void> {
   open = item.name;
   label = item.label || item.name;
   alt = item.alt;
+  focus = { ...(item.focus ?? { x: 50, y: 50 }) };
   note = '';
   copied = false;
   usedBy = null;
@@ -100,10 +125,7 @@ async function copy(path: string): Promise<void> {
   }
 }
 
-onMount(async () => {
-  await attempt(api.media);
-  await prepare();
-});
+onMount(() => attempt(api.media));
 </script>
 
 <section class="screen" data-list="media">
@@ -120,11 +142,6 @@ onMount(async () => {
     </div>
   {/if}
   {#if problem}<p class="bad" role="alert">{problem}</p>{/if}
-  {#if sizing}
-    <p class="hint" data-media-sizing>{say(t.media.sizing, sizing)}</p>
-  {:else if items?.some((item) => missing(item).length > 0)}
-    <p><button type="button" class="quiet" onclick={prepare} data-media-sizes>{t.media.sizes}</button></p>
-  {/if}
   {#if items && items.length === 0}
     <p class="hint">{t.media.empty}</p>
   {:else if items}
@@ -153,7 +170,23 @@ onMount(async () => {
             <h2>{t.media.details}</h2>
             <button type="button" class="quiet" onclick={() => (open = null)} aria-label={t.media.close}>✕</button>
           </header>
-          {#if chosen.kind === 'image'}
+          {#if chosen.kind === 'image' && signedIn.staff}
+            <div class="focus">
+              <!-- A pointer chooses the point with a click; the keyboard with the arrows. -->
+              <button type="button" class="pick" onclick={pick} onkeydown={nudge} aria-label={say(t.media.focusAt, focus)} data-media-focus-pick>
+                <img class="big" src={chosen.path} alt={chosen.alt} />
+                <span class="dot" style="left:{focus.x}%;top:{focus.y}%" aria-hidden="true"></span>
+              </button>
+              <small class="hint">{t.media.focusHint}</small>
+              <div class="crops" aria-hidden="true">
+                {#each ['wide', 'square', 'tall'] as shape (shape)}<img class={shape} src={chosen.path} alt="" style="object-position:{focus.x}% {focus.y}%" />{/each}
+              </div>
+              <p class="row">
+                <button type="button" onclick={() => saveFocus(focus)} disabled={!focusChanged} data-media-focus-save>{t.media.focusSave}</button>
+                {#if chosen.focus}<button type="button" class="quiet" onclick={() => saveFocus(null)} data-media-focus-reset>{t.media.focusReset}</button>{/if}
+              </p>
+            </div>
+          {:else if chosen.kind === 'image'}
             <img class="big" src={chosen.path} alt={chosen.alt} />
           {:else if chosen.kind === 'video'}
             <!-- svelte-ignore a11y_media_has_caption -->
@@ -212,6 +245,7 @@ onMount(async () => {
       {/if}
     </div>
   {/if}
+  {#if owner}<MediaStorage onmoved={() => attempt(api.media)} />{/if}
 </section>
 
 <style>
@@ -244,6 +278,16 @@ onMount(async () => {
   .address { display: grid; justify-items: start; gap: 0.2rem; }
   .address a { max-width: 100%; color: var(--primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .address button { padding: 0.1rem 0; }
+  .focus { display: grid; gap: var(--sp-2); }
+  .pick { position: relative; display: block; padding: 0; border: 0; background: none; cursor: crosshair; line-height: 0; }
+  .pick:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  .pick .big { width: 100%; height: auto; max-height: none; object-fit: fill; }
+  .dot { position: absolute; width: 1.25rem; height: 1.25rem; margin: -0.625rem 0 0 -0.625rem; border: 2px solid var(--surface-lowest); border-radius: 50%; box-shadow: 0 0 0 2px var(--on-surface); pointer-events: none; }
+  .crops { display: flex; gap: var(--sp-2); align-items: end; }
+  .crops img { width: auto; height: 3.5rem; object-fit: cover; }
+  .crops .wide { aspect-ratio: 2; }
+  .crops .square { aspect-ratio: 1; }
+  .crops .tall { aspect-ratio: 3 / 4; }
   .used { display: block; padding: 0; }
   .used li { display: list-item; padding: 0; border: 0; background: none; list-style: disc inside; }
   @media (max-width: 900px) {

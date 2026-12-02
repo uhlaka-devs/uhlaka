@@ -56,6 +56,7 @@ export const en = {
   lockedOpen: 'Open the page',
   lockedWrong: 'That is not its password.',
   lockedStatic: 'This page is protected by a password and cannot be opened here.',
+  previewNote: 'A preview of a draft: it is not published yet.',
   search: 'Search',
   searchNone: 'Nothing on this site matches “{query}”.',
   searchFound: 'Pages that match “{query}”',

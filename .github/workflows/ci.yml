@@ -90,6 +90,7 @@ jobs:
           node e2e/seo-tools.cjs
           node e2e/visitors.cjs
           node e2e/backups.cjs
+          node e2e/media-storage.cjs
           node e2e/relations.cjs
           node e2e/stats.cjs
           node e2e/entry-languages.cjs
@@ -103,6 +104,7 @@ jobs:
           node e2e/upload.cjs
           node e2e/move.cjs
           node e2e/extension-types.cjs
+          node e2e/nothing-lost.cjs
       # The whole source tree, both kinds of test together. Below the floor, or a file no test measures, fails the build.
       - name: Coverage
         shell: bash

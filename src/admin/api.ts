@@ -357,8 +357,30 @@ export interface MediaItem {
   uploadedAt: string;
   width: number;
   height: number;
-  /** The widths of its smaller copies (ADR 0005 d8). */
+  /** The widths of its smaller copies (ADR 0005 d8), made by the server (ADR 0100 d3). */
   variants: number[];
+  /** The point that stays in sight when a page crops the picture, in percent (ADR 0100 d4); none: the middle. */
+  focus?: { x: number; y: number };
+}
+
+/** An S3 storage, as Settings and Deploy keep it (ADR 0086 d9, ADR 0100 d2). */
+export interface MediaStorageSettings {
+  on: boolean;
+  endpoint: string;
+  bucket: string;
+  region: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  prefix: string;
+  publicUrl: string;
+}
+
+/** Where the library's files are kept, and a move under way (ADR 0100 d2). */
+export interface MediaStorageState {
+  place: { kind: 'disk' | 's3' | 'memory'; where: string; folder: string };
+  storage: MediaStorageSettings | null;
+  moving: { to: 'disk' | 's3'; done: number; of: number; ended: string } | null;
+  trial: boolean;
 }
 
 const hash = new URLSearchParams(location.hash.slice(1));
@@ -375,9 +397,26 @@ export interface Imported {
 export const linkSecret = hash.get('link') ?? '';
 const who = (): Record<string, string> => (token ? { 'x-uhlaka-token': token } : { 'x-uhlaka-request': '1' });
 
+/** Someone else saved what is being saved, after it was opened here (ADR 0098 d1): who, and when. */
+export interface SaveConflict {
+  /** Their save: what to send as `revision` to keep one's own over it. */
+  revision: string;
+  at: string;
+  /** Their name; '' when it is not known (saved on one's own computer, or before this was kept). */
+  name: string;
+  /** It was oneself, in another window. */
+  you: boolean;
+}
+export class SavedByOther extends Error {
+  constructor(readonly conflict: SaveConflict) {
+    super('someone saved this after you opened it');
+  }
+}
+
 async function answer<T>(response: Response): Promise<T> {
-  const data = (await response.json()) as T & { error?: string; signIn?: boolean };
+  const data = (await response.json()) as T & { error?: string; signIn?: boolean; conflict?: SaveConflict };
   if (response.status === 401 && data.signIn) throw new SignInNeeded(data.error ?? 'sign in first');
+  if (response.status === 409 && data.conflict) throw new SavedByOther(data.conflict);
   if (!response.ok) throw new Error(data.error ?? `request failed (${response.status})`);
   return data;
 }
@@ -449,7 +488,7 @@ export const api = {
   setSeo: (row: { type: string; slug: string; seoTitle: string; description: string }) => call<{ row: SeoRow }>('PUT', '/api/seo', row),
   notFound: () => call<{ notFound: NotFound[] }>('GET', '/api/not-found'),
   forgetNotFound: (path: string | null) => call<{ notFound: NotFound[] }>('DELETE', path === null ? '/api/not-found' : `/api/not-found?path=${encodeURIComponent(path)}`),
-  page: (slug: string, kind: Kind = 'page') => call<{ page: Doc; translation?: TranslationInfo }>('GET', `/api/page?kind=${kind}&slug=${encodeURIComponent(slug)}`),
+  page: (slug: string, kind: Kind = 'page') => call<{ page: Doc; translation?: TranslationInfo; revision?: string | null }>('GET', `/api/page?kind=${kind}&slug=${encodeURIComponent(slug)}`),
   translate: (slug: string, language: string, kind: Kind = 'page') => call<{ page: Page; translation: TranslationInfo } & Lists>('POST', '/api/translate', { slug, language, kind }),
   split: (of: string, language: string, kind: Kind = 'page') => call<{ page: Page; translation: TranslationInfo } & Lists>('POST', '/api/split', { of, language, kind }),
   check: () => call<{ check: { broken: { href: string; from: string[] }[]; unnamed: { src: string; on: string[] }[]; untranslated?: { slug: string; language: string; missing: number }[]; redirects?: RedirectProblem[]; server?: string[]; seo?: { problem: 'long' | 'duplicate' | 'hidden' | 'blocked'; pages: string[]; title?: string }[] } }>('GET', '/api/check'),
@@ -458,7 +497,17 @@ export const api = {
   unschedule: (kind: Kind, slug: string) => call<{ scheduled: { kind: string; slug: string; at: string }[] }>('DELETE', `/api/schedule?kind=${encodeURIComponent(kind)}&slug=${encodeURIComponent(slug)}`),
   versions: (slug: string, kind: Kind = 'page') => call<{ versions: { at: string; title: string }[] }>('GET', `/api/versions?kind=${kind}&slug=${encodeURIComponent(slug)}`),
   version: (slug: string, at: string, kind: Kind = 'page') => call<{ page: Doc }>('GET', `/api/version?kind=${kind}&slug=${encodeURIComponent(slug)}&at=${encodeURIComponent(at)}`),
-  save: (page: Doc, create = false, kind: Kind = 'page', translation: TranslationInfo | null = null) => call<{ page: Doc; translation?: TranslationInfo } & Lists>('PUT', '/api/page', { page, create, kind, ...(translation ? { translation } : {}) }),
+  /** With `revision`, refused (`SavedByOther`) when someone else saved it since (ADR 0098 d1); `keepTheirs` keeps their draft among the versions first. */
+  save: (page: Doc, create = false, kind: Kind = 'page', translation: TranslationInfo | null = null, revision: string | null = null, keepTheirs = false) =>
+    call<{ page: Doc; translation?: TranslationInfo; revision?: string | null } & Lists>('PUT', '/api/page', { page, create, kind, ...(translation ? { translation } : {}), ...(revision ? { revision } : {}), ...(keepTheirs ? { keepTheirs } : {}) }),
+  /** Says this page is open here, and hears who else has it open and when it was last saved (ADR 0098 d2). */
+  editing: (slug: string, kind: Kind) => call<{ editors: { name: string }[]; revision: string | null }>('POST', '/api/editing', { slug, kind }),
+  leaveEditing: () => call<{ ok: boolean }>('DELETE', '/api/editing'),
+  /** A link to the draft for someone without an account, for 7 days (ADR 0098 d3); and every such link stopped. */
+  previewLink: (slug: string, kind: Kind) => call<{ path: string; until: string }>('POST', '/api/preview', { slug, kind }),
+  stopPreviews: () => call<{ ok: boolean }>('DELETE', '/api/preview'),
+  /** What was written here, kept among the versions before theirs is taken (ADR 0098 d1); a translation's is not. */
+  setAside: (page: Doc, kind: Kind, translation: TranslationInfo | null) => call<{ setAside: boolean }>('PUT', '/api/page', { page, kind, setAside: true, ...(translation ? { translation } : {}) }),
   remove: (slug: string, kind: Kind = 'page') => call<Lists>('DELETE', `/api/page?kind=${kind}&slug=${encodeURIComponent(slug)}`),
   publish: (slug: string, kind: Kind = 'page') => call<Lists>('POST', '/api/publish', { slug, kind }),
   render: (page: Doc, kind: Kind = 'page') => call<{ body: string; css: string }>('POST', '/api/render', { page, kind }),
@@ -570,7 +619,7 @@ export const api = {
   comments: () => call<{ comments: Comment[] }>('GET', '/api/comments'),
   approveComment: (id: string) => call<{ comments: Comment[] }>('POST', `/api/comments?id=${encodeURIComponent(id)}`),
   removeComment: (id: string) => call<{ comments: Comment[] }>('DELETE', `/api/comments?id=${encodeURIComponent(id)}`),
-  setMedia: (name: string, texts: { label?: string; alt?: string }) => call<{ item: MediaItem; media: MediaItem[] }>('PUT', `/api/media?name=${encodeURIComponent(name)}`, texts),
+  setMedia: (name: string, texts: { label?: string; alt?: string; focus?: { x: number; y: number } | null }) => call<{ item: MediaItem; media: MediaItem[] }>('PUT', `/api/media?name=${encodeURIComponent(name)}`, texts),
   mediaUsedBy: (name: string) => call<{ usedBy: string[] }>('GET', `/api/media/used?name=${encodeURIComponent(name)}`),
   removeMedia: (name: string) => call<{ media: MediaItem[] }>('DELETE', `/api/media?name=${encodeURIComponent(name)}`),
   importPlan: (file: Blob, types: string[], categories: string[]) =>
@@ -587,7 +636,10 @@ export const api = {
     return send(`/api/media?label=${encodeURIComponent(label)}`, file);
   },
   /** A smaller copy of a stored picture, made here (ADR 0005 d8). */
-  addVariant: (name: string, file: Blob) => send<{ item: MediaItem }>(`/api/media/variant?name=${encodeURIComponent(name)}`, file),
+  mediaStorage: () => call<MediaStorageState>('GET', '/api/media/storage'),
+  setMediaStorage: (storage: MediaStorageSettings) => call<MediaStorageState>('PUT', '/api/media/storage', { storage }),
+  testMediaStorage: (storage: MediaStorageSettings) => call<{ ok: boolean; address: string }>('POST', '/api/media/storage/test', { storage }),
+  moveMedia: (to: 'disk' | 's3') => call<MediaStorageState>('POST', '/api/media/storage/move', { to }),
   signIn: (email: string, password: string) => call<{ me: Me }>('POST', '/api/session', { email, password }),
   signOut: () => call<{ signedOut: boolean }>('DELETE', '/api/session'),
   link: (secret: string) =>

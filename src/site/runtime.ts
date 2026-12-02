@@ -16,6 +16,7 @@ import { lockCookie, lockedPage } from './locks.ts';
 import { startClock } from './clock.ts';
 import { type Batches, batches, type DrawPage, type ExtensionHostApi, extensionHost, type Spawn } from './extensions.ts';
 import { routePage, sitePageFrame } from './route-page.ts';
+import { PREVIEW_PATH, previewPage, readPreviewToken } from './preview.ts';
 import { startForms } from './forms.ts';
 import { localShared, type Shared } from './shared.ts';
 import { hitsOf, resultsPage, SEARCH_MAX_QUERY, SEARCH_RESULTS } from './search.ts';
@@ -315,6 +316,26 @@ export function startRuntime(
       if (answered.headers.get('content-type')?.startsWith('text/html')) for (const [key, value] of Object.entries(HEADERS)) answered.headers.set(key, value);
       return answered;
     }
+    if (url.pathname.startsWith(PREVIEW_PATH) && (request.method === 'GET' || request.method === 'HEAD')) {
+      // A draft, through a link someone made for it (ADR 0098 d3): for 7 days, kept by no cache, listed by no search engine.
+      const secret = await store.keptPreviewSecret();
+      const opened = secret ? readPreviewToken(secret, url.pathname.slice(PREVIEW_PATH.length)) : null;
+      const theme = (await store.publishedTheme()) ?? (await store.theme());
+      // The frames are read from the built site first: the preview draws in them, and asks for them as it goes (ADR 0099 d1).
+      const current = await store.site();
+      const frames = new Map<string, string | null>();
+      for (const prefix of ['', ...(current.languages ?? []).filter((one) => one !== current.language).map(prefixOf)]) {
+        const frame = await fileOf(prefix ? `${prefix}/404.html` : '404.html');
+        frames.set(prefix, typeof frame === 'string' ? frame : null);
+      }
+      const frameFor = (prefix: string): string | null => frames.get(prefix) ?? null;
+      const html = opened && theme ? await previewPage(store, opened, frameFor, theme) : null;
+      const shown = html ? file('preview.html', html) : file('404.html', frameFor('') ?? 'not found\n', 404);
+      shown.headers.set('cache-control', 'private, no-store');
+      shown.headers.set('x-robots-tag', 'noindex, nofollow');
+      shown.headers.set('referrer-policy', 'no-referrer');
+      return shown;
+    }
     if (url.pathname === '/_/unlock' && request.method === 'POST') {
       // A password given for a page behind one (ADR 0043): right, and the visitor keeps its key; wrong, and they are told.
       if (Number(request.headers.get('content-length') ?? 0) > 4096) return new Response('too large\n', { status: 413 });
@@ -400,11 +421,11 @@ export function startRuntime(
       page.headers.set('cache-control', 'private, no-store');
       return page;
     }
-    // A file of the library is read from it when it is asked for (ADR 0046, ADR 0099 d4): the built site only says that something published shows it.
+    // Every file of the library is read from where it is kept when it is asked for (ADR 0100), in the part a player asks for (ADR 0046): the built site only says it is shown. Its name is its bytes, so it is its ETag (ADR 0099 d5).
     const stored = /^media\/([^/]+)$/.exec(own)?.[1];
     if (stored && body !== undefined) {
       if (request.headers.get('if-none-match') === `"${stored}"`) return new Response(null, { status: 304, headers: { etag: `"${stored}"`, 'cache-control': 'public, max-age=31536000, immutable' } });
-      const kept = await store.mediaFile(stored);
+      const kept = await store.mediaBlob(stored);
       if (kept) return mediaResponse(request, stored, kept, { ...HEADERS, etag: `"${stored}"`, 'cache-control': 'public, max-age=31536000, immutable' });
     }
     if (body !== undefined) {

@@ -1,7 +1,7 @@
 name: Release
 
 # A tag v<version> publishes a release: the program as one file for each
-# platform, the checksums, and the install scripts (tools/build.ts, install.sh,
+# platform, the checksums signed with Uhlaka's release key (ADR 0098 d4), and the install scripts (tools/build.ts, install.sh,
 # install.ps1, and for Docker, docker/). The tag must be the version in package.json.
 # Then the image the ready platforms run (ADR 0048), at ghcr.io/<repository>:<version>.
 #
@@ -18,6 +18,7 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    environment: release
     outputs:
       version: ${{ steps.tag.outputs.name }}
     steps:
@@ -34,7 +35,23 @@ jobs:
           echo "name=$tag" >> "$GITHUB_OUTPUT"
       - run: bun run check
       - run: bun tools/build.ts dist-bin
-      # What people will download, run once before it is published: installed from these files, a site made and exported.
+      # What install.sh fetches beside the program for Docker (ADR 0048) is checked the same way.
+      - name: List every file
+        run: |
+          cp install.sh install.ps1 docker/Dockerfile docker/compose.yaml dist-bin/
+          (cd dist-bin && sha256sum Dockerfile compose.yaml install.sh >>checksums.sha256)
+      # Signed with Uhlaka's release key (ADR 0098 d4); without it nothing is published.
+      # The secret is kept in the "release" environment, which a maintainer approves before each run.
+      - name: Sign
+        env:
+          UHLAKA_RELEASE_KEY: ${{ secrets.UHLAKA_RELEASE_KEY }}
+          TAG: ${{ steps.tag.outputs.name }}
+        run: |
+          key="$RUNNER_TEMP/release.key.json"
+          printf '%s' "$UHLAKA_RELEASE_KEY" > "$key"
+          bun tools/sign-release.ts dist-bin "$TAG" --key "$key"
+          rm -f "$key"
+      # What people will download, run once before it is published: installed from these files, its signature checked, a site made and exported.
       - name: Try the Linux build
         run: |
           RELEASE_URL="file://$PWD/dist-bin" INSTALL_DIR="$RUNNER_TEMP/bin" sh install.sh
@@ -47,9 +64,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.tag.outputs.name }}
         run: |
-          cp install.sh install.ps1 docker/Dockerfile docker/compose.yaml dist-bin/
-          # What install.sh fetches beside the program for Docker (ADR 0048) is checked the same way.
-          (cd dist-bin && sha256sum Dockerfile compose.yaml install.sh >>checksums.sha256)
           # A version with a dash (0.1.0-alpha.1, 0.2.0-beta.3) is a pre-release (ADR 0045).
           case "$TAG" in *-*) pre=--prerelease ;; *) pre= ;; esac
           # Run by hand, the tag is made here, on this commit; a version already released is refused.

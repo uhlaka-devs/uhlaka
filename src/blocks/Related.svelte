@@ -19,7 +19,7 @@ const groups = $derived(backlinks(type, post, lists));
   <ul class="cards entries">
     {#each group.entries as entry (entry.slug)}
       <li class="card entry-card">
-        {#if entry.cover}{@const pa = pic(entry.cover.src, 'card')}<a href={entryPath(group.type, entry.slug)} tabindex="-1" aria-hidden="true"><img src={entry.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} alt="" loading="lazy" decoding="async" /></a>{/if}
+        {#if entry.cover}{@const pa = pic(entry.cover.src, 'card')}<a href={entryPath(group.type, entry.slug)} tabindex="-1" aria-hidden="true"><img src={entry.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} style={pa.style} alt="" loading="lazy" decoding="async" /></a>{/if}
         {#if group.type.dated}<p class="post-meta"><time datetime={entry.date}>{dateText(entry.date, language)}</time></p>{/if}
         <h3><a href={entryPath(group.type, entry.slug)}>{entry.title}</a></h3>
         <p>{postExcerpt(entry)}</p>
