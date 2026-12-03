@@ -1830,6 +1830,7 @@ export async function startEditor(
         } else if (!sameToken(request.headers.get('x-uhlaka-token'), token)) return json({ error: 'no token' }, 401);
         if (ownerOnly(request.method, url.pathname) && me.role !== 'owner') return json({ error: 'only the owner may do this' }, 403);
         if (url.pathname.startsWith('/api/users')) return people ? await people.people(request, url, me) : json({ error: 'accounts are for a served admin' }, 404);
+        if (url.pathname === '/api/me/two-factor' || url.pathname.startsWith('/api/me/two-factor/')) return people ? await people.twoFactor(request, url, me) : json({ error: 'accounts are for a served admin' }, 404);
         if (url.pathname === '/api/keys' || url.pathname === '/api/keys/origins') return await keysApi(request, url, me);
         if (url.pathname === '/api/webhooks' || url.pathname.startsWith('/api/webhooks/')) return await webhooksApi(request, url);
         return await api(request, url, me);

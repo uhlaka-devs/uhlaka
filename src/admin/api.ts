@@ -137,6 +137,21 @@ export interface Me {
   picture: string;
   /** Whether they see the admin bar over the site (ADR 0075). */
   bar: boolean;
+  /** Whether signing in asks them for a code from an app too (ADR 0105). */
+  twoFactor?: boolean;
+}
+/** The password was right and two-factor is on: the code comes next, with this ticket (ADR 0105 d3). */
+export interface CodeNeeded {
+  twoFactor: true;
+  ticket: string;
+}
+/** Me → Two-factor (ADR 0105 d2). */
+export interface TwoFactorState {
+  on: boolean;
+  codesLeft: number;
+  me: Me;
+  /** Ten new backup codes, shown once. */
+  backupCodes?: string[];
 }
 /** Someone who may be named an entry's author (ADR 0055 d2). */
 export interface Person {
@@ -702,11 +717,18 @@ export const api = {
   setMediaStorage: (storage: MediaStorageSettings) => call<MediaStorageState>('PUT', '/api/media/storage', { storage }),
   testMediaStorage: (storage: MediaStorageSettings) => call<{ ok: boolean; address: string }>('POST', '/api/media/storage/test', { storage }),
   moveMedia: (to: 'disk' | 's3') => call<MediaStorageState>('POST', '/api/media/storage/move', { to }),
-  signIn: (email: string, password: string) => call<{ me: Me }>('POST', '/api/session', { email, password }),
+  signIn: (email: string, password: string) => call<{ me: Me } | CodeNeeded>('POST', '/api/session', { email, password }),
+  signInCode: (ticket: string, code: string) => call<{ me: Me }>('POST', '/api/session', { ticket, code }),
+  twoFactor: () => call<TwoFactorState>('GET', '/api/me/two-factor'),
+  startTwoFactor: () => call<{ secret: string; uri: string }>('POST', '/api/me/two-factor', {}),
+  confirmTwoFactor: (code: string) => call<TwoFactorState>('PUT', '/api/me/two-factor', { code }),
+  newBackupCodes: (code: string) => call<TwoFactorState>('POST', '/api/me/two-factor/codes', { code }),
+  turnOffTwoFactor: (code: string) => call<TwoFactorState>('POST', '/api/me/two-factor/off', { code }),
+  turnOffTwoFactorFor: (id: string) => call<People>('POST', '/api/users/two-factor/off', { id }),
   signOut: () => call<{ signedOut: boolean }>('DELETE', '/api/session'),
   link: (secret: string) =>
     call<{ kind: 'setup' | 'invite' | 'reset'; email: string; name: string; site?: { name: string; language: string }; languages?: { language: string; name: string }[] }>('POST', '/api/link', { secret }),
-  useLink: (secret: string, fields: { name?: string; email?: string; password: string; siteName?: string; language?: string }) => call<{ me: Me }>('POST', '/api/link/use', { secret, ...fields }),
+  useLink: (secret: string, fields: { name?: string; email?: string; password: string; siteName?: string; language?: string }) => call<{ me: Me } | CodeNeeded>('POST', '/api/link/use', { secret, ...fields }),
   /**
    * The first page's other way (ADR 0086 d10): the site of an existing
    * installation, from its backup file or from its address and its owner's

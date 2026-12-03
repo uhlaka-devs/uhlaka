@@ -74,6 +74,7 @@ onMount(() => void attempt(api.people));
             <strong>{user.name || user.email}</strong>
             {#if user.name}<small>{user.email}</small>{/if}
             {#if user.id === people.me.id}<small>{t.people.you}</small>{:else if !user.active}<small>{t.people.invited}</small>{/if}
+            {#if user.twoFactor}<small data-has-two-factor>{t.people.twoFactor}</small>{/if}
           </span>
           <select value={user.role} disabled={user.id === people.me.id} onchange={(e) => attempt(() => api.setRole(user.id, e.currentTarget.value as Role))} aria-label={t.people.role} data-role>
             <option value="owner">{t.people.owner}</option>
@@ -83,6 +84,8 @@ onMount(() => void attempt(api.people));
           </select>
           {#if user.id !== people.me.id}
             <button type="button" class="quiet" onclick={() => attempt(() => api.newLink(user.id), user.email)} data-new-link>{t.people.newLink}</button>
+            <!-- For someone who lost their phone and their backup codes (ADR 0105 d4). -->
+            {#if user.twoFactor}<button type="button" class="quiet" onclick={() => attempt(() => api.turnOffTwoFactorFor(user.id))} title={t.people.twoFactorOffHint} data-two-factor-off>{t.people.twoFactorOff}</button>{/if}
             {#if removing === user.id}
               <label class="inline">
                 <span>{t.people.heir}</span>

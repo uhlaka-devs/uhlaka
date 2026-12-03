@@ -10,6 +10,7 @@
 import { createHash } from 'node:crypto';
 import { NAME } from '../core/index.ts';
 import { languages } from './languages.ts';
+import { backupHash, newBackupCodes, newTotpSecret, otpauthUri, totpStep } from './totp.ts';
 import { localShared, type Shared } from './shared.ts';
 import { cleanEmail, cleanRole, type LinkKind, passwordProblem, type Role, type Store, type User } from './store.ts';
 
@@ -24,6 +25,9 @@ const TRIES = 10;
 const TRIES_WINDOW_MS = 15 * 60 * 1000;
 /** How long who a session signs in is kept where the processes share it, before the database is asked again. */
 const SESSION_KEPT_MS = 60_000;
+/** How long the code may be typed after the password (ADR 0105 d3), and an app's new secret waits for its first code (d2). */
+const TICKET_MS = 5 * 60 * 1000;
+const NEW_SECRET_MS = 15 * 60 * 1000;
 const hashed = (value: string): string => createHash('sha256').update(value).digest('hex');
 
 /** The admin's public address: https, or http on this machine for trying it out. Nothing after the host. */
@@ -58,7 +62,7 @@ export function ownerOnly(method: string, path: string): boolean {
 }
 
 /** What the admin may know about the person signed in. */
-export const shown = (user: User): { id: string; email: string; name: string; role: Role; bio: string; picture: string; bar: boolean } => ({
+export const shown = (user: User): { id: string; email: string; name: string; role: Role; bio: string; picture: string; bar: boolean; twoFactor: boolean } => ({
   id: user.id,
   email: user.email,
   name: user.name,
@@ -66,6 +70,7 @@ export const shown = (user: User): { id: string; email: string; name: string; ro
   bio: user.bio ?? '',
   picture: user.picture ?? '',
   bar: user.bar !== false,
+  twoFactor: user.twoFactor === true,
 });
 
 export function accounts(store: Store, publicAddress: string, shared: Shared = localShared()) {
@@ -74,7 +79,33 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
     new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
   const cookie = (secret: string, seconds: number): string =>
     `${SESSION_COOKIE}=${secret}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${seconds}${secure ? '; Secure' : ''}`;
-  const signedIn = async (user: User): Promise<Response> => json({ me: shown(user) }, 200, { 'set-cookie': cookie(await store.startSession(user.id), SESSION_SECONDS) });
+  const startSession = async (user: User): Promise<Response> => json({ me: shown(user) }, 200, { 'set-cookie': cookie(await store.startSession(user.id), SESSION_SECONDS) });
+  /**
+   * The password was right. With two-factor on, no session yet (ADR 0105 d3):
+   * a ticket for five minutes, only its hash kept, and the page asks for the code.
+   */
+  const signedIn = async (user: User): Promise<Response> => {
+    if (!user.twoFactor) return startSession(user);
+    const ticket = crypto.randomUUID();
+    await shared.set(`2fa-ticket:${hashed(ticket)}`, user.id, TICKET_MS);
+    return json({ twoFactor: true, ticket });
+  };
+
+  /** Whether a code from someone's app, or one of their backup codes, is right; each is taken once (d1, d2). */
+  const codeIsRight = async (user: User, typed: string): Promise<boolean> => {
+    const kept = await store.twoFactor(user.id);
+    if (!kept) return false;
+    const step = totpStep(kept.secret, typed);
+    if (step !== null) return store.useTwoFactorStep(user.id, step);
+    return typed.replace(/[^A-Za-z0-9]/g, '').length === 10 && store.useBackupCode(user.id, backupHash(typed));
+  };
+  /** A code asked of someone signed in (turning it off, new backup codes): wrong ones counted with their wrong passwords. */
+  const checkCode = async (user: User, typed: string): Promise<Response | null> => {
+    if (await tooMany(user.email)) return json({ error: 'too many wrong codes; wait a quarter of an hour' }, 429);
+    if (await codeIsRight(user, typed)) return null;
+    await failed(user.email);
+    return json({ error: 'that code is not right' }, 400);
+  };
   const linkUrl = (secret: string): string => `${publicAddress}/admin/#link=${secret}`;
   const hasOwner = async (): Promise<boolean> => (await store.users()).some((u) => u.role === 'owner' && u.active);
 
@@ -128,6 +159,28 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
       const text = (key: string): string => (typeof body[key] === 'string' ? (body[key] as string) : '');
       switch (route) {
         case 'POST /api/session': {
+          if (text('ticket')) {
+            // The second step (ADR 0105 d3): the ticket from the password, and a code.
+            const key = `2fa-ticket:${hashed(text('ticket'))}`;
+            const id = await shared.get(key);
+            const user = id ? await store.user(id) : null;
+            if (!user?.active) return json({ error: 'that took too long; sign in again', signIn: true }, 401);
+            if (!user.twoFactor) {
+              await shared.del(key);
+              return startSession(user);
+            }
+            if (await tooMany(user.email)) {
+              await shared.del(key);
+              return json({ error: 'too many wrong codes; wait a quarter of an hour', signIn: true }, 429);
+            }
+            if (!(await codeIsRight(user, text('code')))) {
+              await failed(user.email);
+              return json({ error: 'that code is not right', twoFactor: true }, 401);
+            }
+            await shared.del(key);
+            await shared.del(`tries:${hashed(user.email)}`);
+            return startSession(user);
+          }
           const email = text('email').trim().toLowerCase();
           if (await tooMany(email)) return json({ error: 'too many wrong passwords; wait a quarter of an hour', signIn: true }, 429);
           const user = await store.checkPassword(email, text('password'));
@@ -135,7 +188,8 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
             await failed(email);
             return json({ error: 'that address and password do not match', signIn: true }, 401);
           }
-          await shared.del(`tries:${hashed(email)}`);
+          // With two-factor, the wrong tries are forgotten only once the code is right too.
+          if (!user.twoFactor) await shared.del(`tries:${hashed(email)}`);
           return signedIn(user);
         }
         case 'DELETE /api/session':
@@ -211,12 +265,70 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
       await store.link(secret, true);
       await changed();
       const who = signIn ? await store.checkPassword(signIn.email.toLowerCase(), signIn.password) : null;
-      if (who?.role === 'owner' && who.active) return json({ ...about, owner: true, me: shown(who) }, 200, { 'set-cookie': cookie(await store.startSession(who.id), SESSION_SECONDS) });
+      if (who?.role === 'owner' && who.active && !who.twoFactor) return json({ ...about, owner: true, me: shown(who) }, 200, { 'set-cookie': cookie(await store.startSession(who.id), SESSION_SECONDS) });
       return json({ ...about, owner: true });
     },
 
     /** Who a session signs in is asked of the database again: a name changed shows at once. */
     changed,
+
+    /**
+     * Me → Two-factor (ADR 0105 d2), for the person signed in:
+     * GET whether it is on and how many backup codes are left; POST a new
+     * secret to show; PUT the first code, which turns it on; POST `off` and
+     * `codes`, each with a code.
+     */
+    async twoFactor(request: Request, url: URL, me: User): Promise<Response> {
+      const body = request.method === 'POST' || request.method === 'PUT' ? ((await request.json().catch(() => ({}))) as Record<string, unknown>) : {};
+      const code = typeof body.code === 'string' ? body.code : '';
+      const pending = `2fa-new:${me.id}`;
+      const status = async (extra: Record<string, unknown> = {}) => {
+        const now = (await store.user(me.id)) as User;
+        return json({ on: now.twoFactor === true, codesLeft: now.twoFactor ? await store.backupCodesLeft(me.id) : 0, me: shown(now), ...extra });
+      };
+      const newCodes = async (): Promise<string[]> => {
+        const codes = newBackupCodes();
+        await store.setBackupCodes(me.id, codes.map(backupHash));
+        return codes;
+      };
+      const route = `${request.method} ${url.pathname}`;
+      if (route === 'GET /api/me/two-factor') return status();
+      if (route === 'POST /api/me/two-factor') {
+        if (me.twoFactor) return json({ error: 'two-factor is already on' }, 400);
+        const secret = newTotpSecret();
+        await shared.set(pending, secret, NEW_SECRET_MS);
+        const site = await store.site();
+        return json({ secret, uri: otpauthUri(site.name || new URL(publicAddress).host, me.email, secret) });
+      }
+      if (route === 'PUT /api/me/two-factor') {
+        if (me.twoFactor) return json({ error: 'two-factor is already on' }, 400);
+        const secret = await shared.get(pending);
+        if (!secret) return json({ error: 'that took too long; start again' }, 400);
+        if (await tooMany(me.email)) return json({ error: 'too many wrong codes; wait a quarter of an hour' }, 429);
+        const step = totpStep(secret, code);
+        if (step === null) {
+          await failed(me.email);
+          return json({ error: 'that code is not right; type the one the app shows now' }, 400);
+        }
+        const codes = newBackupCodes();
+        await store.setTwoFactor(me.id, secret, step, codes.map(backupHash));
+        await shared.del(pending);
+        // Signed out everywhere else (d2): a session someone else had does not keep them in.
+        await store.endOtherSessions(me.id, cookieOf(request));
+        await changed();
+        return status({ backupCodes: codes });
+      }
+      if (route === 'POST /api/me/two-factor/off' || route === 'POST /api/me/two-factor/codes') {
+        if (!me.twoFactor) return json({ error: 'two-factor is not on' }, 400);
+        const refused = await checkCode(me, code);
+        if (refused) return refused;
+        if (url.pathname.endsWith('/codes')) return status({ backupCodes: await newCodes() });
+        await store.deleteTwoFactor(me.id);
+        await changed();
+        return status();
+      }
+      return json({ error: 'not found' }, 404);
+    },
 
     /** The owner's calls about people: who has an account, inviting, links, roles, removing. Each change starts a new generation of sessions kept. */
     async people(request: Request, url: URL, me: User): Promise<Response> {
@@ -233,6 +345,14 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
       const user = await store.user(String(body.id ?? ''));
       if (!user) return json({ error: 'nobody has that account' }, 404);
       return json({ link: linkUrl(await store.makeLink(user.active ? 'reset' : 'invite', user.id, INVITE_HOURS)), ...(await listed()) });
+    }
+    if (url.pathname === '/api/users/two-factor/off' && request.method === 'POST') {
+      // For someone who lost their phone and their codes (ADR 0105 d4); one's own is turned off with a code, in Me.
+      const user = await store.user(String(body.id ?? ''));
+      if (!user) return json({ error: 'nobody has that account' }, 404);
+      if (user.id === me.id) return json({ error: 'turn your own off in Me, with a code' }, 400);
+      await store.deleteTwoFactor(user.id);
+      return json(await listed());
     }
     if (url.pathname !== '/api/users') return json({ error: 'not found' }, 404);
     switch (request.method) {

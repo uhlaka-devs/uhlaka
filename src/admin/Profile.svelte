@@ -11,6 +11,7 @@ import Webhooks from './Webhooks.svelte';
 import ImageField from './ImageField.svelte';
 import { t } from './messages.ts';
 import SchemeChoice from './SchemeChoice.svelte';
+import TwoFactor from './TwoFactor.svelte';
 
 let { me, accounts = false, siteFile = '', onsaved }: { me: State['me']; accounts?: boolean; siteFile?: string; onsaved: (state: State) => void } = $props();
 
@@ -68,6 +69,8 @@ async function save(event: SubmitEvent): Promise<void> {
   </form>
   <!-- Kept on this device as soon as it is chosen, not with the form (ADR 0084 d4). -->
   <SchemeChoice />
+  <!-- Two-factor sign-in (ADR 0105): only where people sign in. -->
+  {#if accounts}<TwoFactor />{/if}
   <!-- AI agents through MCP (ADR 0103 d5): a key for one on a served site, the command on one's own computer. -->
   <AiAgents {accounts} {siteFile} onmade={() => keysMade++} />
   <!-- Keys for the public API (ADR 0101 d2): only where people have accounts. -->

@@ -59,6 +59,12 @@ export const MIGRATIONS: readonly Migration[] = [
     // Two new tables, `webhooks` and `webhook_deliveries`, which the schema makes; nothing that was there changes.
     up: async () => {},
   },
+  {
+    to: 6,
+    what: 'two-factor sign-in (ADR 0105 d5)',
+    // Two new tables, `two_factor` and `two_factor_codes`, which the schema makes; nothing that was there changes.
+    up: async () => {},
+  },
 ];
 
 /** The newest version this program knows: what a new database is stamped with. */
