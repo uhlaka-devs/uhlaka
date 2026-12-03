@@ -89,6 +89,12 @@ function code(secret, ahead = 0) {
     await box.locator('[data-two-factor-off]').waitFor();
     assert(true, 'Me says two-factor is off');
 
+    // Started and given up: nothing changes.
+    await box.locator('[data-turn-on]').click();
+    await box.locator('[data-two-factor-confirm] button', { hasText: 'Cancel' }).click();
+    await box.locator('[data-turn-on]').waitFor();
+    assert(true, 'starting and cancelling leaves it off');
+
     // Turning it on: the QR code, the key to type, then a code from the "app".
     await box.locator('[data-turn-on]').click();
     await box.locator('[data-qr] path').waitFor();
@@ -106,6 +112,9 @@ function code(secret, ahead = 0) {
     const backups = await box.locator('[data-backup-codes] code').allTextContents();
     assert(backups.length === 10, 'ten backup codes are shown once');
     if (shots) await page.screenshot({ path: join(shots, 'two-factor-codes.png'), fullPage: true });
+    await box.locator('[data-copy-codes]').click();
+    await box.locator('[data-copy-codes]', { hasText: 'Copied' }).waitFor();
+    assert((await page.evaluate(() => navigator.clipboard.readText())).split('\n').length === 10, 'the codes are copied, one a line');
     await box.locator('[data-codes-kept]').click();
     assert((await box.locator('[data-two-factor-on]').textContent()).includes('10'), 'Me says it is on, with ten codes left');
 
@@ -134,8 +143,23 @@ function code(secret, ahead = 0) {
     await box.locator('[data-two-factor-on]').waitFor();
     assert((await box.locator('[data-two-factor-on]').textContent()).includes('9'), 'a backup code lets her in once, nine left');
 
-    // Turning it off asks for a code.
+    // New backup codes ask for a code; the old ones stop working.
+    await box.locator('[data-manage-code]').fill('nonsense');
+    await box.locator('[data-new-codes]').click();
+    await box.locator('[role="alert"]').waitFor();
     await box.locator('[data-manage-code]').fill(backups[1]);
+    await box.locator('[data-new-codes]').click();
+    await box.locator('[data-backup-codes]').waitFor();
+    const fresh = await box.locator('[data-backup-codes] code').allTextContents();
+    assert(fresh.length === 10 && !fresh.includes(backups[2]), 'ten new backup codes replace the old');
+    await box.locator('[data-codes-kept]').click();
+
+    // Turning it off asks for a code.
+    await box.locator('[data-manage-code]').fill(backups[2]);
+    await box.locator('[data-turn-off]').click();
+    await box.locator('[role="alert"]').waitFor();
+    assert((await box.locator('[role="alert"]').textContent()).includes('not right'), 'an old backup code no longer works');
+    await box.locator('[data-manage-code]').fill(fresh[0]);
     await box.locator('[data-turn-off]').click();
     await box.locator('[data-two-factor-off]').waitFor();
     assert(true, 'turned off with a backup code');
