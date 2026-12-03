@@ -8,14 +8,17 @@
  * instead of starting one (ADR 0086 d10).
  */
 import { onMount } from 'svelte';
-import { api, linkSecret, SignInNeeded } from './api.ts';
+import { api, type CodeNeeded, linkSecret, SignInNeeded } from './api.ts';
 import App from './App.svelte';
 import { say, t } from './messages.ts';
 
 /** The server's rule (store.ts PASSWORD_MIN); said here so the form can say it first. */
 const PASSWORD_MIN = 10;
 
-let stage = $state<'waiting' | 'in' | 'signIn' | 'link' | 'key' | 'failed'>('waiting');
+let stage = $state<'waiting' | 'in' | 'signIn' | 'code' | 'link' | 'key' | 'failed'>('waiting');
+/** After a right password, with two-factor on (ADR 0105 d3): the ticket, and the code typed. */
+let ticket = $state('');
+let code = $state('');
 let link = $state.raw<Awaited<ReturnType<typeof api.link>> | null>(null);
 /** The first page of a new site (ADR 0048 d4): its name and language, beside the owner's account. */
 let siteName = $state('');
@@ -41,9 +44,15 @@ async function attempt(work: () => Promise<unknown>): Promise<void> {
   busy = true;
   problem = '';
   try {
-    await work();
-    // The link is spent: it should not stay in the address, the history or a bookmark.
+    const done = await work();
+    // The link is spent: it should not stay in the address, the history or a bookmark, even when a code comes next.
     if (linkSecret) history.replaceState(null, '', location.pathname);
+    if (done && typeof done === 'object' && (done as CodeNeeded).twoFactor) {
+      ticket = (done as CodeNeeded).ticket;
+      code = '';
+      stage = 'code';
+      return;
+    }
     stage = 'in';
   } catch (error) {
     problem = message(error);
@@ -55,6 +64,22 @@ async function attempt(work: () => Promise<unknown>): Promise<void> {
 const signIn = (event: SubmitEvent): void => {
   event.preventDefault();
   void attempt(() => api.signIn(email, password));
+};
+
+const signInCode = (event: SubmitEvent): void => {
+  event.preventDefault();
+  void attempt(async () => {
+    try {
+      return await api.signInCode(ticket, code);
+    } catch (error) {
+      // The ticket ran out or too many codes were wrong: back to the password.
+      if (error instanceof SignInNeeded) {
+        stage = 'signIn';
+        password = '';
+      }
+      throw error;
+    }
+  });
 };
 
 const useLink = (event: SubmitEvent): void => {
@@ -150,6 +175,16 @@ onMount(async () => {
         <label class="field"><span>{t.door.password}</span><input type="password" autocomplete="current-password" required bind:value={password} data-password /></label>
         <button type="submit" class="primary" disabled={busy}>{t.door.go}</button>
         <p class="hint">{t.door.forgot}</p>
+      </form>
+    {:else if stage === 'code'}
+      <form onsubmit={signInCode} data-sign-in-code>
+        <h1>{t.door.code}</h1>
+        <p class="hint">{t.door.codeIntro}</p>
+        {#if problem}<p class="bad" role="alert">{problem}</p>{/if}
+        <!-- svelte-ignore a11y_autofocus -->
+        <label class="field"><span>{t.door.codeLabel}</span><input type="text" inputmode="numeric" autocomplete="one-time-code" required maxlength="20" autofocus bind:value={code} data-code /></label>
+        <button type="submit" class="primary" disabled={busy}>{t.door.go}</button>
+        <p class="hint">{t.door.codeLost}</p>
       </form>
     {:else if link?.kind === 'setup' && way === 'import'}
       <form onsubmit={importSite} data-import-site>

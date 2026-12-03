@@ -504,6 +504,11 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
     try {
       const user = (await store.users()).find((u) => u.email === extra.trim().toLowerCase());
       if (!user) throw new Error(`nobody has an account with ${extra}`);
+      // Whoever runs the server is the way back for someone who lost their phone and their codes (ADR 0105 d4).
+      if (user.twoFactor) {
+        await store.deleteTwoFactor(user.id);
+        console.log(`Two-factor sign-in is now off for ${user.email}; they can turn it on again in Me.`);
+      }
       console.log(`Open this link within 3 days to choose a new password for ${user.email}; it works once:\n\n  ${address}/admin/#link=${await store.makeLink(user.active ? 'reset' : 'invite', user.id, 72)}`);
     } finally {
       await store.close();

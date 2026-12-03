@@ -276,6 +276,8 @@ const SQLITE: Dialect = {
     'CREATE TABLE IF NOT EXISTS api_keys (id TEXT PRIMARY KEY, hash TEXT NOT NULL, user_id TEXT NOT NULL, name TEXT NOT NULL, scopes TEXT NOT NULL, review INTEGER NOT NULL, created_at TEXT NOT NULL, used_at TEXT)',
     'CREATE TABLE IF NOT EXISTS webhooks (id TEXT PRIMARY KEY, url TEXT NOT NULL, events TEXT NOT NULL, secret TEXT NOT NULL, active INTEGER NOT NULL, created_at TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS webhook_deliveries (id TEXT PRIMARY KEY, hook_id TEXT NOT NULL, event TEXT NOT NULL, body TEXT NOT NULL, tries INTEGER NOT NULL, next_at TEXT NOT NULL, state TEXT NOT NULL, code INTEGER NOT NULL, error TEXT NOT NULL, created_at TEXT NOT NULL, done_at TEXT)',
+    'CREATE TABLE IF NOT EXISTS two_factor (id TEXT PRIMARY KEY, secret TEXT NOT NULL, last_step INTEGER NOT NULL, created_at TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS two_factor_codes (hash TEXT PRIMARY KEY, user_id TEXT NOT NULL)',
   ],
   params: (query) => query,
   upsert: (table, columns, key, update) =>
@@ -327,6 +329,8 @@ const POSTGRES: Dialect = {
     'CREATE TABLE IF NOT EXISTS api_keys (id VARCHAR(40) PRIMARY KEY, hash VARCHAR(64) NOT NULL, user_id VARCHAR(40) NOT NULL, name VARCHAR(255) NOT NULL, scopes VARCHAR(255) NOT NULL, review INTEGER NOT NULL, created_at VARCHAR(40) NOT NULL, used_at VARCHAR(40))',
     'CREATE TABLE IF NOT EXISTS webhooks (id VARCHAR(40) PRIMARY KEY, url TEXT NOT NULL, events TEXT NOT NULL, secret VARCHAR(64) NOT NULL, active INTEGER NOT NULL, created_at VARCHAR(40) NOT NULL)',
     'CREATE TABLE IF NOT EXISTS webhook_deliveries (id VARCHAR(40) PRIMARY KEY, hook_id VARCHAR(40) NOT NULL, event VARCHAR(40) NOT NULL, body TEXT NOT NULL, tries INTEGER NOT NULL, next_at VARCHAR(40) NOT NULL, state VARCHAR(20) NOT NULL, code INTEGER NOT NULL, error TEXT NOT NULL, created_at VARCHAR(40) NOT NULL, done_at VARCHAR(40))',
+    'CREATE TABLE IF NOT EXISTS two_factor (id VARCHAR(40) PRIMARY KEY, secret VARCHAR(64) NOT NULL, last_step BIGINT NOT NULL, created_at VARCHAR(40) NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS two_factor_codes (hash VARCHAR(64) PRIMARY KEY, user_id VARCHAR(40) NOT NULL)',
   ],
   params: (query) => {
     let n = 0;
@@ -377,6 +381,8 @@ const MYSQL: Dialect = {
     `CREATE TABLE IF NOT EXISTS api_keys (id VARCHAR(40) PRIMARY KEY, hash VARCHAR(64) NOT NULL, user_id VARCHAR(40) NOT NULL, name VARCHAR(255) NOT NULL, scopes VARCHAR(255) NOT NULL, review INTEGER NOT NULL, created_at VARCHAR(40) NOT NULL, used_at VARCHAR(40)) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS webhooks (id VARCHAR(40) PRIMARY KEY, url TEXT NOT NULL, events TEXT NOT NULL, secret VARCHAR(64) NOT NULL, active INTEGER NOT NULL, created_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS webhook_deliveries (id VARCHAR(40) PRIMARY KEY, hook_id VARCHAR(40) NOT NULL, event VARCHAR(40) NOT NULL, body LONGTEXT NOT NULL, tries INTEGER NOT NULL, next_at VARCHAR(40) NOT NULL, state VARCHAR(20) NOT NULL, code INTEGER NOT NULL, error TEXT NOT NULL, created_at VARCHAR(40) NOT NULL, done_at VARCHAR(40)) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS two_factor (id VARCHAR(40) PRIMARY KEY, secret VARCHAR(64) NOT NULL, last_step BIGINT NOT NULL, created_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS two_factor_codes (hash VARCHAR(64) PRIMARY KEY, user_id VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
   ],
   params: (query) => query,
   upsert: (table, columns, _key, update) =>
@@ -493,6 +499,8 @@ export interface User {
   picture?: string;
   /** Whether the admin bar is shown to them over the site (ADR 0075); on unless they turned it off. */
   bar?: boolean;
+  /** Whether signing in asks them for a code from an app too (ADR 0105). */
+  twoFactor?: boolean;
 }
 /** What a one-time link is for: the first owner, someone invited, a new password. */
 export type LinkKind = 'setup' | 'invite' | 'reset';
@@ -2697,7 +2705,7 @@ export class Store {
 
   async users(): Promise<User[]> {
     const rows = await this.rows<Row>(
-      'SELECT u.id, u.email, u.name, u.role, u.password, u.created_at, b.bio, p.src, ub.shown FROM users u LEFT JOIN user_bios b ON b.id = u.id LEFT JOIN user_pictures p ON p.id = u.id LEFT JOIN user_bar ub ON ub.id = u.id ORDER BY u.created_at, u.email',
+      'SELECT u.id, u.email, u.name, u.role, u.password, u.created_at, b.bio, p.src, ub.shown, tf.id AS tf FROM users u LEFT JOIN user_bios b ON b.id = u.id LEFT JOIN user_pictures p ON p.id = u.id LEFT JOIN user_bar ub ON ub.id = u.id LEFT JOIN two_factor tf ON tf.id = u.id ORDER BY u.created_at, u.email',
     );
     return rows.map((r) => ({
       id: String(r.id),
@@ -2709,6 +2717,7 @@ export class Store {
       bio: r.bio ? String(r.bio) : '',
       picture: r.src ? String(r.src) : '',
       bar: r.shown === null || r.shown === undefined || Number(r.shown) !== 0,
+      twoFactor: r.tf !== null && r.tf !== undefined,
     }));
   }
 
@@ -2824,6 +2833,7 @@ export class Store {
     await this.run('DELETE FROM sessions WHERE user_id = ?', [id]);
     await this.run('DELETE FROM links WHERE user_id = ?', [id]);
     await this.run('DELETE FROM api_keys WHERE user_id = ?', [id]);
+    await this.deleteTwoFactor(id);
     await this.run('DELETE FROM users WHERE id = ?', [id]);
     await this.touch();
   }
@@ -2850,6 +2860,53 @@ export class Store {
 
   async endSession(secret: string): Promise<void> {
     await this.run('DELETE FROM sessions WHERE id = ?', [hashOf(secret)]);
+  }
+
+  /** Ends someone's sessions but the one whose secret is given. */
+  async endOtherSessions(userId: string, keep: string): Promise<void> {
+    await this.run('DELETE FROM sessions WHERE user_id = ? AND id <> ?', [userId, hashOf(keep)]);
+  }
+
+  // Two-factor sign-in (ADR 0105): the app's secret, the last step used, and the backup codes' hashes.
+
+  /** Turns it on with a secret the person's app has shown a right code for, and the hashes of new backup codes. */
+  async setTwoFactor(userId: string, secret: string, step: number, codeHashes: string[], now = new Date()): Promise<void> {
+    await this.deleteTwoFactor(userId);
+    await this.run('INSERT INTO two_factor (id, secret, last_step, created_at) VALUES (?, ?, ?, ?)', [userId, secret, step, now.toISOString()]);
+    await this.setBackupCodes(userId, codeHashes);
+  }
+
+  /** Someone's secret and the last step a code was taken for, or null when it is off. */
+  async twoFactor(userId: string): Promise<{ secret: string; lastStep: number } | null> {
+    const row = await this.row<Row>('SELECT secret, last_step FROM two_factor WHERE id = ?', [userId]);
+    return row ? { secret: String(row.secret), lastStep: Number(row.last_step) } : null;
+  }
+
+  /** Takes a step's code once: false when that step, or a later one, was already used. The database's one answer, for two requests at once. */
+  async useTwoFactorStep(userId: string, step: number): Promise<boolean> {
+    return (await this.changed('UPDATE two_factor SET last_step = ? WHERE id = ? AND last_step < ?', [step, userId, step])) === 1;
+  }
+
+  /** Takes a backup code once: whether it was one of theirs. */
+  async useBackupCode(userId: string, hash: string): Promise<boolean> {
+    return (await this.changed('DELETE FROM two_factor_codes WHERE hash = ? AND user_id = ?', [hash, userId])) === 1;
+  }
+
+  /** Replaces someone's backup codes. */
+  async setBackupCodes(userId: string, hashes: string[]): Promise<void> {
+    await this.run('DELETE FROM two_factor_codes WHERE user_id = ?', [userId]);
+    for (const hash of hashes) await this.run('INSERT INTO two_factor_codes (hash, user_id) VALUES (?, ?)', [hash, userId]);
+  }
+
+  /** How many backup codes someone has left. */
+  async backupCodesLeft(userId: string): Promise<number> {
+    return (await this.rows('SELECT hash FROM two_factor_codes WHERE user_id = ?', [userId])).length;
+  }
+
+  /** Turns it off, with the backup codes. */
+  async deleteTwoFactor(userId: string): Promise<void> {
+    await this.run('DELETE FROM two_factor_codes WHERE user_id = ?', [userId]);
+    await this.run('DELETE FROM two_factor WHERE id = ?', [userId]);
   }
 
   // Keys for the public API (ADR 0101 d2): each a person's, with what it may do. Only the hash of its secret is kept.
