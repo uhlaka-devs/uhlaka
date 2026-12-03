@@ -72,12 +72,17 @@ function code(secret, ahead = 0) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
     page.on('pageerror', (e) => errors.push(String(e)));
     const signIn = async () => {
-      await page.goto(`${PUBLIC}/admin/`);
       const form = page.locator('[data-sign-in]');
       await form.locator('[data-email]').fill('olga@example.com');
       await form.locator('[data-password]').fill(PASSWORD);
       await form.getByRole('button').click();
     };
+    // Signing out reloads the admin: wait for the sign-in form it brings, rather than navigating over the reload.
+    const signOut = async () => {
+      await page.locator('[data-sign-out]').click();
+      await page.locator('[data-sign-in]').waitFor();
+    };
+    await page.goto(`${PUBLIC}/admin/`);
     await signIn();
     await page.locator('[data-nav="me"]').click();
     const box = page.locator('[data-two-factor]');
@@ -105,7 +110,7 @@ function code(secret, ahead = 0) {
     assert((await box.locator('[data-two-factor-on]').textContent()).includes('10'), 'Me says it is on, with ten codes left');
 
     // Signing in again asks for the code.
-    await page.locator('[data-sign-out]').click();
+    await signOut();
     await signIn();
     const codeForm = page.locator('[data-sign-in-code]');
     await codeForm.waitFor();
@@ -121,7 +126,7 @@ function code(secret, ahead = 0) {
     await page.locator('[data-nav="me"]').waitFor();
     assert(true, 'the right code lets her in');
 
-    await page.locator('[data-sign-out]').click();
+    await signOut();
     await signIn();
     await codeForm.locator('[data-code]').fill(backups[0].toUpperCase());
     await codeForm.getByRole('button').click();
@@ -134,7 +139,7 @@ function code(secret, ahead = 0) {
     await box.locator('[data-turn-off]').click();
     await box.locator('[data-two-factor-off]').waitFor();
     assert(true, 'turned off with a backup code');
-    await page.locator('[data-sign-out]').click();
+    await signOut();
     await signIn();
     await page.locator('[data-nav="me"]').waitFor();
     assert(true, 'the password alone lets her in again');
