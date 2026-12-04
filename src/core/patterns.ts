@@ -9,7 +9,7 @@
  * English; a language pack gives the others under `admin.patterns.words`).
  * Pictures are left empty: the editor asks for one, the site leaves it out.
  */
-import { type Block, type BlockType, normalizeBlocks } from './blocks.ts';
+import { BLOCKS, type Block, type BlockDef, type BlockType, normalizeBlocks } from './blocks.ts';
 import { paragraphs, type RichText, richTextPlain } from './richtext.ts';
 
 /** The example words of the ready-made parts, in English. */
@@ -253,8 +253,26 @@ const KEEPABLE = new Set(['heroEyebrow', 'plan1', 'plan2', 'plan3', 'planButton'
 /** The example words, in the words given (English for what they leave out), that a page should not be published with. */
 export const placeholderWords = (words: Partial<Record<string, string>> = {}): string[] =>
   Object.entries(wordsOf(words))
-    .filter(([key]) => !KEEPABLE.has(key))
+    .filter(([key, value]) => !KEEPABLE.has(key) && !blockDefaults().has(value.trim()))
     .map(([, value]) => value);
+
+/** The words a block says when it is added on its own: a page may be published with them, as before (ADR 0107 d1 stops only the ready-made parts' own). */
+let defaults: Set<string> | null = null;
+function blockDefaults(): Set<string> {
+  if (defaults) return defaults;
+  const found = new Set<string>();
+  const look = (value: unknown): void => {
+    if (typeof value === 'string') found.add(value.trim());
+    else if (Array.isArray(value)) value.forEach(look);
+    else if (value && typeof value === 'object') Object.values(value).forEach(look);
+  };
+  for (const def of Object.values(BLOCKS) as BlockDef[]) {
+    look(def.create());
+    look(def.children?.());
+  }
+  defaults = found;
+  return found;
+}
 
 /**
  * The example words of the ready-made parts still on a page as they were
