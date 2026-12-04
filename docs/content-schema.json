@@ -683,7 +683,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -717,7 +717,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -762,7 +762,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -821,7 +821,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -874,7 +874,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -920,7 +920,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -989,7 +989,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1032,7 +1032,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1083,7 +1083,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1125,7 +1125,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1173,7 +1173,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1216,7 +1216,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1276,7 +1276,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1326,7 +1326,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1392,7 +1392,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1459,7 +1459,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1518,7 +1518,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1589,7 +1589,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1671,7 +1671,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1726,7 +1726,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1769,7 +1769,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1804,7 +1804,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1834,7 +1834,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1870,7 +1870,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1924,7 +1924,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         },
         "children": {
           "type": "array",
@@ -1985,7 +1985,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         },
         "children": {
           "type": "array",
@@ -2143,7 +2143,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -2205,7 +2205,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -2276,7 +2276,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -2324,7 +2324,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },

@@ -85,7 +85,7 @@ function blockSchema(type: string, def: BlockDef): Schema {
       type: { const: type },
       content: fieldsObject(def.fields),
       variant: { type: 'string', description: "One of the theme's variants for this type." },
-      style: { type: 'object', description: "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point." },
+      style: { type: 'object', description: "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point." },
       ...(def.container
         ? {
             children: {

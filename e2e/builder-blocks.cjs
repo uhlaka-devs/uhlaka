@@ -116,6 +116,25 @@ const PORT = 4482;
     await stored();
     assert(true, 'a divider and a gallery shown one by one are chosen in their panels');
 
+    // Values for a phone (ADR 0107 d3): with the page shown as a phone, the six rows edit the phone's value only.
+    await canvas.locator('main > section.b-features').click();
+    await page.getByRole('tab', { name: 'Style' }).click();
+    const padding = () => canvas.locator('main > section.b-features').evaluate((el) => getComputedStyle(el).paddingTop);
+    const wide = await padding();
+    await page.locator('[data-device="phone"]').click();
+    await page.locator('[data-phone-hint]').waitFor();
+    assert((await page.locator('select[data-style][data-phone]').count()) >= 4, 'on a phone the rows a phone may change are marked');
+    const before = await padding();
+    await page.locator('select[data-style="paddingBlock"][data-phone]').selectOption({ index: 1 });
+    await page.waitForFunction(([b]) => getComputedStyle(document.querySelector('.canvas > iframe').contentDocument.querySelector('main > section.b-features')).paddingTop !== b, [before]);
+    if (shots) await page.screenshot({ path: join(shots, 'phone-values.png') });
+    await page.locator('[data-device="wide"]').click();
+    assert((await page.locator('select[data-style][data-phone]').count()) === 0, 'on a wide screen the rows edit the wide values again');
+    await page.waitForFunction(([w]) => getComputedStyle(document.querySelector('.canvas > iframe').contentDocument.querySelector('main > section.b-features')).paddingTop === w, [wide]);
+    assert(true, 'a phone\'s value changes the block on a phone only');
+    await page.getByRole('tab', { name: 'Content' }).click();
+    await stored();
+
     // Published, on the site: tabs open one at a time without script; the countdown counts.
     await page.getByRole('button', { name: 'Publish' }).click();
     await page.getByText('Published', { exact: true }).waitFor();

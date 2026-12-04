@@ -623,7 +623,7 @@ export function normalizeBlocks(input: unknown): { blocks: Block[]; issues: Issu
         delete block.content.questions;
         delete block.content.pass;
       }
-      const { style, issues: found } = normalizeStyle(raw.style, `${at}.style`);
+      const { style, issues: found } = normalizeStyle(raw.style, `${at}.style`, { phone: true });
       issues.push(...found);
       if (Object.keys(style).length) block.style = style;
       if (isTokenName(raw.variant)) block.variant = raw.variant;

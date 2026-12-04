@@ -5,7 +5,7 @@
  * countdown brings the site's one small script.
  */
 import { describe, expect, test } from 'bun:test';
-import { BLOCK_TYPES, type Block, createBlock, normalizeBlocks, normalizeSite, parseTheme, SITE_ICON_NAMES, type Theme } from '../src/core/index.ts';
+import { BLOCK_TYPES, type Block, blocksCss, countFreeValues, createBlock, normalizeBlocks, normalizeSite, ownValueCount, parseTheme, resetToTheme, SITE_ICON_NAMES, type Theme, withoutOwnValues } from '../src/core/index.ts';
 import { renderPage, renderParts } from '../src/site/document.ts';
 import { SITE_SCRIPT, SITE_SCRIPT_PATH } from '../src/site/site-script.ts';
 import { BLOCK_GROUPS } from '../src/admin/blockGroups.ts';
@@ -139,5 +139,29 @@ describe('one by one, sliding', () => {
     expect(edited(gallery)).not.toContain('slides');
     expect(shown([{ type: 'testimonials', content: { slide: true, items: [{ quote: 'Good' }] } }])).toContain('quotes slides');
     expect(html(gallery)).not.toContain(SITE_SCRIPT_PATH);
+  });
+});
+
+describe('values for a phone (ADR 0107 d3)', () => {
+  test('keep only the six a phone may change, cleaned like any style', () => {
+    const { blocks: [block], issues } = normalizeBlocks([{ type: 'text', content: {}, style: { paddingBlock: { token: 'xl' }, phone: { paddingBlock: { token: 'sm' }, fontSize: { value: '1rem' }, background: { value: '#fff' }, gap: { value: 'red' } } } }]);
+    expect(block?.style).toEqual({ paddingBlock: { token: 'xl' }, phone: { paddingBlock: { token: 'sm' }, fontSize: { value: '1rem' } } });
+    expect(issues.map((i) => i.path)).toEqual(['blocks[0].style.phone.background', 'blocks[0].style.phone.gap']);
+    expect(normalizeBlocks([{ type: 'text', content: {}, style: { phone: {} } }]).blocks[0]?.style).toBeUndefined();
+  });
+
+  test('are drawn under the one phone width, after the block\'s own', () => {
+    const [block] = blocks([{ type: 'text', content: {}, style: { paddingBlock: { token: 'xl' }, phone: { paddingBlock: { token: 'sm' }, textAlign: { value: 'center' } } } }]);
+    const css = blocksCss([block as Block], theme);
+    expect(css).toContain(`[data-b="${block?.id}"][data-b][data-b]{padding-block:var(--t-space-xl)}`);
+    expect(css).toContain(`@media (max-width:48rem){[data-b="${block?.id}"][data-b][data-b]{padding-block:var(--t-space-sm);text-align:center}}`);
+  });
+
+  test('count as the author\'s own and go with "Reset to the style"', () => {
+    const style = { paddingBlock: { token: 'xl' }, phone: { paddingBlock: { value: '3px' }, fontSize: { token: 'sm' } } };
+    expect(ownValueCount(style)).toBe(1);
+    expect(countFreeValues(blocks([{ type: 'text', content: {}, style }]))).toBe(1);
+    expect(withoutOwnValues(style)).toEqual({ paddingBlock: { token: 'xl' }, phone: { fontSize: { token: 'sm' } } });
+    expect(resetToTheme(blocks([{ type: 'text', content: {}, style: { phone: { gap: { value: '1rem' } } } }]))[0]?.style).toBeUndefined();
   });
 });

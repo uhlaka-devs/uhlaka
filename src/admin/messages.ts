@@ -1620,6 +1620,9 @@ export const en = {
     linkNofollow: 'Search engines do not follow this link (nofollow): for paid or untrusted links',
   } as Record<string, string>,
   style: {
+    onPhone: 'On a phone',
+    sameAsWide: 'Same as on a wide screen',
+    phoneHint: 'The page is shown as a phone: the rows marked with a phone change it on a phone only.',
     theme: 'From the style',
     custom: 'My own value',
     invalid: 'Not a valid value',

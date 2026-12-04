@@ -1483,6 +1483,7 @@ onMount(() => {
             <StylePanel
               {block}
               theme={site.theme}
+              phone={device === 'phone'}
               onstyle={(style: BlockStyle) =>
                 patch(block.id, (b) => {
                   const { style: _old, ...rest } = b;
