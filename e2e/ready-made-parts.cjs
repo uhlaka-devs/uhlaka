@@ -58,7 +58,7 @@ const PORT = 4481;
     await page.locator('[data-left-tab="ready"]').click();
     await page.locator('[data-ready-group="top"]').waitFor();
     await page.locator('[data-ready="hero"] iframe').waitFor();
-    await page.frameLocator('[data-ready="hero"] iframe').locator('h1', { hasText: 'A headline that says what you do' }).waitFor();
+    await page.frameLocator('[data-ready="hero"] iframe').locator('h1', { hasText: 'Say in one sentence what you do' }).waitFor();
     if (shots) await page.screenshot({ path: join(shots, 'ready-made-tab.png') });
     assert(true, 'the Ready-made tab shows each part drawn in the site\'s style');
 
@@ -94,7 +94,7 @@ const PORT = 4481;
     await page.locator('[data-new-start]').selectOption('landing');
     if (shots) await page.screenshot({ path: join(shots, 'start-from.png') });
     await page.locator('[data-list="page"] button[type="submit"]').click();
-    await canvas.locator('h1', { hasText: 'A headline that says what you do' }).waitFor();
+    await canvas.locator('h1', { hasText: 'Say in one sentence what you do' }).waitFor();
     await canvas.locator('h2', { hasText: 'Questions people ask' }).waitFor();
     assert((await canvas.locator('.site-header').count()) === 0, 'a landing page starts with its parts, in the Landing page layout');
     assert((await page.locator('[data-page-layout]').inputValue()) === 'landing', 'its layout is the landing page\'s');

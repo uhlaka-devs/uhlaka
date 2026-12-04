@@ -15,7 +15,7 @@ import { paragraphs, type RichText, richTextPlain } from './richtext.ts';
 /** The example words of the ready-made parts, in English. */
 export const PATTERN_WORDS = {
   heroEyebrow: 'Welcome',
-  heroTitle: 'A headline that says what you do',
+  heroTitle: 'Say in one sentence what you do',
   heroText: 'One or two sentences that say for whom, and why they should choose you.',
   mainButton: 'Get in touch',
   otherButton: 'See our work',
@@ -259,7 +259,7 @@ export const placeholderWords = (words: Partial<Record<string, string>> = {}): s
 /**
  * The example words of the ready-made parts still on a page as they were
  * inserted (David, 2026-12-04: the check before publishing stops them, so a
- * beginner does not publish "A headline that says what you do"). A field
+ * beginner does not publish "Say in one sentence what you do"). A field
  * counts when its whole text is one of the examples, in any language given.
  */
 export function exampleWordsIn(blocks: readonly Block[], examples: Iterable<string>): string[] {
