@@ -158,7 +158,7 @@ const input = (e: Event): string => (e.currentTarget as HTMLInputElement | HTMLT
           <input type="text" value={part(name, 'label')} oninput={(e) => onchange(at(name), { ...linkAt(name), label: input(e) })} />
         </label>
         <label><span>{t.inspector.linkHref}</span>
-          <input type="text" value={part(name, 'href')} oninput={(e) => onchange(at(name), { ...linkAt(name), href: input(e) })} />
+          <input type="text" list="popup-links" value={part(name, 'href')} oninput={(e) => onchange(at(name), { ...linkAt(name), href: input(e) })} />
         </label>
         <label class="check"><input type="checkbox" checked={linkAt(name).nofollow === true} onchange={(e) => onchange(at(name), { ...linkAt(name), nofollow: e.currentTarget.checked ? true : undefined })} data-link-nofollow />
           <span>{t.format.linkNofollow}</span>

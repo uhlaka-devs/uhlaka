@@ -110,6 +110,7 @@ jobs:
           node e2e/account-security.cjs
           node e2e/ready-made-parts.cjs
           node e2e/builder-blocks.cjs
+          node e2e/popups.cjs
       # The whole source tree, both kinds of test together. Below the floor, or a file no test measures, fails the build.
       - name: Coverage
         shell: bash

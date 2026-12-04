@@ -10,6 +10,7 @@ export const en = {
   mainMenu: 'Main',
   menu: 'Menu',
   menuClose: 'Close the menu',
+  popupClose: 'Close',
   footerMenu: 'Footer',
   notFound: 'Page not found',
   newer: 'Newer posts',

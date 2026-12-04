@@ -48,6 +48,7 @@ const status = (item: SectionInfo): string => (!item.published ? t.bar.draft : i
         <tr>
           <th>{t.inspector.title}</th>
           <th>{t.sections.usedOn}</th>
+          <th>{t.sections.popup}</th>
           <th>{t.list.status}</th>
           {#if site.languages.length}<th>{t.list.translations}</th>{/if}
         </tr>
@@ -57,6 +58,7 @@ const status = (item: SectionInfo): string => (!item.published ? t.bar.draft : i
           <tr data-section={item.slug}>
             <td><button type="button" class="open" onclick={() => onopen(item.slug)} data-open-section={item.slug}>{item.title}</button></td>
             <td class="quiet" data-used-on>{item.usedOn.length ? item.usedOn.join(', ') : t.sections.unused}</td>
+            <td class="quiet" data-popup-shown>{item.popup ? `${t.sections.where[item.popup.where]} · ${t.sections.when[item.popup.when]}` : t.sections.popupOff}</td>
             <td class="quiet" class:live={item.published && !item.changed}>{status(item)}</td>
             {#if site.languages.length}
               <td class="translations">

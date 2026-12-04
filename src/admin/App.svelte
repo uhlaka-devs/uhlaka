@@ -52,6 +52,7 @@ import {
   languageName,
   prefixOf,
   SECTION_KIND,
+  popupHref,
   SITE_PAGE_KIND,
   isSitePage,
   type SitePage,
@@ -66,6 +67,7 @@ import {
 } from '../core/index.ts';
 import { api, SavedByOther, type SaveConflict, signedIn, type Doc, type Kind, type PostInfo, type State, type TranslationInfo, type UploadStatus } from './api.ts';
 import EditingNow from './EditingNow.svelte';
+import PopupPanel from './PopupPanel.svelte';
 import PreviewLink from './PreviewLink.svelte';
 import Icon from './Icon.svelte';
 import { applyScheme, storedScheme } from './SchemeChoice.svelte';
@@ -232,7 +234,8 @@ const info = $derived(
     : sitePage
       ? site?.templates[kind]
       : // An entry's translation is published with its entry (ADR 0054).
-      (type ? site?.entries[type.id] : site?.pages)?.find((p) => p.slug === page?.slug || (!!type && !!translation && p.slug === translation.of)),
+      // A section's state is the section's, not a page's of the same name.
+      (type ? site?.entries[type.id] : sectioning ? site?.sections : site?.pages)?.find((p) => p.slug === page?.slug || (!!type && !!translation && p.slug === translation.of)),
 );
 /** What the entry block can show on the page being designed: the parts every entry has, then the type's own fields. */
 const parts = $derived(designed ? [...ENTRY_PARTS.map((part) => ({ id: part, name: t.parts[part] ?? part })), ...designed.fields.map((f) => ({ id: `field:${f.key}`, name: f.label })), ...(designed.parts ?? []).map((p) => ({ id: `trait:${p.id}`, name: p.label }))] : []);
@@ -1143,6 +1146,10 @@ onMount(() => {
 {#if !site || !page}
   <p class="notice">{failure || '…'}</p>
 {:else}
+  <!-- Where a link may lead besides an address: the sections shown as pop-ups (ADR 0107 d4), offered by each address field. -->
+  <datalist id="popup-links">
+    {#each site.sections.filter((one) => one.popup) as one (one.slug)}<option value={popupHref(one.slug)} label={say(t.sections.popupLink, { name: one.title })}></option>{/each}
+  </datalist>
   <div class="editor admin" class:building={view === 'edit'}>
     <!-- Like a page builder elsewhere, the builder takes the whole window: the page needs the width. -->
     <nav class="rail" aria-label={t.nav.label} hidden={view === 'edit'}>
@@ -1687,6 +1694,17 @@ onMount(() => {
         {:else if sectioning}
           {@const info = site.sections.find((one) => one.slug === page?.slug)}
           <p class="hint" data-section-used>{t.sections.usedOn}: {info?.usedOn.length ? info.usedOn.join(', ') : t.sections.unused}</p>
+          <PopupPanel
+            popup={(page as Page).popup}
+            name={page.title}
+            layouts={site.site.layouts ?? READY_LAYOUTS}
+            pages={site.pages.filter((p) => !p.translated && languageOf(site!.site, p.slug) === site!.site.language)}
+            onchange={(popup) => {
+              if (!page) return;
+              const { popup: _was, ...rest } = page as Page;
+              change(popup ? { ...rest, popup } : rest, { step: false, redraw: false });
+            }}
+          />
         {:else if 'inMenu' in page}
           {#if kind === 'page' && page.slug !== ''}
             <label class="field">

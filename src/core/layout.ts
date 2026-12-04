@@ -14,6 +14,7 @@ import type { Block } from './blocks.ts';
 import { measureFor, pictureAttrs, type Share } from './media.ts';
 import type { Page, Site } from './page.ts';
 import { fillSections } from './section.ts';
+import { popupsOf } from './popup.ts';
 import { isObject, slugify, str } from './util.ts';
 
 export const LAYOUT_WIDTHS = ['narrow', 'normal', 'wide', 'full'] as const;
@@ -109,8 +110,8 @@ export function layoutAreas(layouts: readonly Layout[], sections: readonly Page[
   return Object.fromEntries(names.map((name) => [name, fillSections([areaBlock(name)], sections, language)[0]?.children ?? []]));
 }
 
-/** The site, ready to draw a page in this language: what each of its layouts' sections holds, the bar above its header (ADR 0085 d3), the footer's and each type's (d7, d8). */
-export const withAreas = (site: Site, sections: readonly Page[], language: string): Site => ({ ...site, areas: layoutAreas(site.layouts ?? READY_LAYOUTS, sections, language, [site.header?.bar ?? '', site.footerSection ?? '', ...site.types.map((t) => t.entry?.section ?? '')]) });
+/** The site, ready to draw a page in this language: its pop-ups (ADR 0107 d4), what each of its layouts' sections holds, the bar above its header (ADR 0085 d3), the footer's and each type's (d7, d8). */
+export const withAreas = (site: Site, sections: readonly Page[], language: string): Site => ({ ...site, popups: popupsOf(sections, language), areas: layoutAreas(site.layouts ?? READY_LAYOUTS, sections, language, [site.header?.bar ?? '', site.footerSection ?? '', ...site.types.map((t) => t.entry?.section ?? '')]) });
 
 /** A picture drawn straight in a page's layout, outside any block (an entry's cover): what fits there (ADR 0005 d8). */
 export const pictureIn = (site: Site, layout: string | undefined, src: string, share: Share): ReturnType<typeof pictureAttrs> =>
