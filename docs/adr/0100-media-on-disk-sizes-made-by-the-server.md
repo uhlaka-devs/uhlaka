@@ -1,6 +1,6 @@
 # ADR 0100 — The media library on disk, its sizes made by the server, and the point that stays in sight
 
-- **Status:** Proposed (asked by Liviu, 2026-12-02: "decizia o iau eu acum. implementam tot ceea ce este necesar"; point 7 of the plan in `uhlaka-private`, `decisions/architecture-recommendations-2026-12-02.md`)
+- **Status:** Accepted (David, 2026-12-04: "accept"). Asked by Liviu, 2026-12-02: "decizia o iau eu acum. implementam tot ceea ce este necesar"; point 7 of the plan in `uhlaka-private`, `decisions/architecture-recommendations-2026-12-02.md`
 - **Date:** 2026-12-02
 - **Builds on:** ADR 0005 d8 (each picture at the size that fits), ADR 0046 (documents, sound and video), ADR 0051 (backups), ADR 0072 (the details of a file), ADR 0086 d9 (the files in a storage of their own), ADR 0098 d5 (schema version and numbered migrations)
 - **Changes:** ADR 0005 d8: the smaller copies are made by the server, not by the browser (d3)

@@ -1,6 +1,6 @@
 # ADR 0098 — Nothing lost: two people on one page, and updates as safe as extensions
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-04: "accept")
 - **Date:** 2026-12-02
 - **Asked by:** Liviu, 2026-12-02: "decizia o iau eu acum. implementam tot ceea ce este necesar. vreau recomandarile tale pentru fiecare punct. adica ceea ce ai face tu ca uhlaka sa fie un competitor adevarat." Points 5 and 6 of the recommendations that followed (`uhlaka-private`, `decisions/architecture-recommendations-2026-12-02.md`).
 - **Builds on:** ADR 0023 (installing), ADR 0039 (publishing later), ADR 0045 (versions; d4, the program kept beside the new one), ADR 0051 (backups), ADR 0055 (authors and contributors), ADR 0096 (signed extensions)

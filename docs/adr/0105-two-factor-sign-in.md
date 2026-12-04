@@ -1,6 +1,6 @@
 # ADR 0105 — Two-factor sign-in for the admin: a code from an app, and backup codes
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-04: "accept")
 - **Date:** 2026-12-03
 - **Asked by:** Liviu, 2026-12-02 (wave 2 of the recommendations in `uhlaka-private`, `decisions/architecture-recommendations-2026-12-02.md`: "2FA/passkeys/jurnal"), narrowed on 2026-12-03 to two-factor only, in small steps. Workstream E.
 - **Builds on:** ADR 0022 (the served admin, its accounts and sessions), ADR 0044 d4 (what the site's processes share), ADR 0098 d5 (numbered schema steps), ADR 0101 (keys for the public API)

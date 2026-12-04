@@ -1,6 +1,6 @@
 # ADR 0101 — A public API with keys: what is published read by anyone, the rest as a person
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-04: "accept")
 - **Date:** 2026-12-02
 - **Asked by:** Liviu, 2026-12-02: "decizia o iau eu acum. implementam tot ceea ce este necesar." Point 2 of the recommendations that followed (`uhlaka-private`, `decisions/architecture-recommendations-2026-12-02.md`), the first step of workstream D in wave 2. Headless as an option, the admin moved onto the same API later: agreed by Liviu the same day ("pune. așa facem").
 - **Builds on:** ADR 0022 (accounts), ADR 0055 (authors and contributors, review), ADR 0064 d4 (who sees a page), ADR 0070 (structure for AI, UI for people), ADR 0098 d1 (a save checked against the one opened)

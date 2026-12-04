@@ -1,6 +1,6 @@
 # ADR 0104 — The admin on the public API, and drafts for an outside front end
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-04: "accept")
 - **Date:** 2026-12-02
 - **Asked by:** Liviu, 2026-12-02 (point 2 of the recommendations in `uhlaka-private`, `decisions/architecture-recommendations-2026-12-02.md`, section "Headless, and Svelte": "pune. așa facem"). The fourth step of workstream D, after the public API (ADR 0101), webhooks (ADR 0102) and MCP (ADR 0103).
 - **Builds on:** ADR 0022 (the served admin and its sessions), ADR 0098 (the revision check and the preview link), ADR 0101 (the public API with keys)
