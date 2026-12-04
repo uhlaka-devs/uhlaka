@@ -75,7 +75,7 @@ function code(secret, ahead = 0) {
       const form = page.locator('[data-sign-in]');
       await form.locator('[data-email]').fill('olga@example.com');
       await form.locator('[data-password]').fill(PASSWORD);
-      await form.getByRole('button').click();
+      await form.locator('button[type="submit"]').click();
     };
     // Signing out reloads the admin: wait for the sign-in form it brings, rather than navigating over the reload.
     const signOut = async () => {

@@ -509,6 +509,11 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
         await store.deleteTwoFactor(user.id);
         console.log(`Two-factor sign-in is now off for ${user.email}; they can turn it on again in Me.`);
       }
+      if (user.passkeys) {
+        // A lost phone may hold their passkeys too (ADR 0106 d1).
+        for (const key of await store.passkeys(user.id)) await store.removePasskey(user.id, key.id);
+        console.log(`Their passkeys (${user.passkeys}) are removed; they can add new ones in Me.`);
+      }
       console.log(`Open this link within 3 days to choose a new password for ${user.email}; it works once:\n\n  ${address}/admin/#link=${await store.makeLink(user.active ? 'reset' : 'invite', user.id, 72)}`);
     } finally {
       await store.close();

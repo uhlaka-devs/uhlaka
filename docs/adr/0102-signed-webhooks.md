@@ -1,6 +1,6 @@
 # ADR 0102 — Webhooks: what happens in the site, sent signed, sent again until taken
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-04: "accept")
 - **Date:** 2026-12-02
 - **Asked by:** Liviu, 2026-12-02 (point 2 of the recommendations in `uhlaka-private`, `decisions/architecture-recommendations-2026-12-02.md`: "Webhook-urile sunt semnate HMAC (ca la Zveltio), reîncercate și listate"). The second step of workstream D, after the public API (ADR 0101).
 - **Builds on:** ADR 0041 (what happens in the site, told to extensions), ADR 0076 d7 (public addresses only), ADR 0101 (the public API)

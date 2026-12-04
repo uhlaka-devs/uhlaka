@@ -54,6 +54,12 @@ that speaks MCP (ADR 0103) is given the same calls as tools at `/api/mcp`
 with that key, or by `uhlaka mcp <site.db>` on the computer that holds the
 site; Me → AI agents in the admin gives what to paste.
 
+An agent's key is never asked for a second factor, even on a site whose
+owner requires one of people (ADR 0106 d4); everything it writes is in the
+owner's activity log under the key's name (People → Activity). Give each
+agent its own key, named for it, so the owner can tell what each did and
+remove one without stopping the others.
+
 What Uhlaka is and what it does: [README.md](README.md),
 [docs/status.md](docs/status.md).
 

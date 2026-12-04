@@ -143,6 +143,18 @@ const linkTargets = $derived.by((): LinkTarget[] => {
 const fixed = $derived(translation !== null && !translation.split);
 /** Which section of the admin is showing: a list, or the builder with one page or post open. */
 let view = $state<'settings' | 'pages' | 'sections' | 'forms' | 'layouts' | 'media' | 'messages' | 'orders' | 'coupons' | 'backups' | 'stats' | 'seo' | 'comments' | 'people' | 'me' | 'review' | 'types' | 'import' | 'export' | 'deploy' | 'extensions' | 'edit' | `list:${string}` | `ext:${string}`>('pages');
+/** Put off until this time, on this device (ADR 0106 d6): the reminder to set up a second factor. */
+const LATER_KEY = 'uhlaka:second-factor-later';
+const LATER_DAYS = 7;
+let secondFactorLater = $state(Number(globalThis.localStorage?.getItem(LATER_KEY) ?? 0) > Date.now());
+function putOffSecondFactor(): void {
+  try {
+    localStorage.setItem(LATER_KEY, String(Date.now() + LATER_DAYS * 86_400_000));
+  } catch {
+    // Without storage, it is put off until the admin is opened again.
+  }
+  secondFactorLater = true;
+}
 let selected = $state<string | null>(null);
 /** The form the Forms screen opens on, when a form block asked for it (ADR 0049). */
 let formAsked = $state('');
@@ -1179,6 +1191,14 @@ onMount(() => {
 
     {#if view !== 'edit'}
     <div class="main">
+      <!-- A nudge, not a rule (ADR 0106 d6): whoever has no second factor is reminded, and may put it off for a week. -->
+      {#if site.accounts && !site.me.twoFactor && !site.me.passkeys && !secondFactorLater && view !== 'me'}
+        <p class="nudge" role="status" data-second-factor-nudge>
+          <span>{t.secondFactorNudge.text}</span>
+          <button type="button" class="text" onclick={() => (view = 'me')} data-second-factor-nudge-go>{t.secondFactorNudge.go}</button>
+          <button type="button" class="text" onclick={putOffSecondFactor} data-second-factor-nudge-later>{t.secondFactorNudge.later}</button>
+        </p>
+      {/if}
       {#if upload?.reach === 'files'}
         <!-- The top bar on a site that is files on a host: where it stands, always in the same place (ADR 0086 d4). -->
         <header class="topbar" data-topbar>
@@ -1715,6 +1735,10 @@ onMount(() => {
   .stack > :global(.screen) { overflow-y: visible; }
   /* The message at the bottom. */
   .toast.published { gap: var(--sp-3); z-index: 40; }
+  /* In the flow above the screen, not over it: it covers nothing. */
+  .nudge { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin: 0; padding: var(--sp-2) var(--sp-8); background: var(--secondary-container); color: var(--on-secondary-container, var(--on-surface)); border-bottom: 1px solid var(--outline-variant); font-size: var(--size-s); }
+  .nudge span { flex: 1 1 20rem; }
+  .nudge button { min-height: 0; padding: var(--sp-1) var(--sp-2); border: 0; background: none; color: var(--primary); font-weight: 700; cursor: pointer; }
   .main { display: flex; flex-direction: column; min-width: 0; height: 100vh; }
   .content { flex: 1; min-height: 0; overflow-y: auto; }
   .topbar { display: flex; align-items: center; gap: var(--sp-3); min-height: 3.5rem; padding: var(--sp-2) var(--sp-6); border-bottom: 1px solid var(--outline-variant); background: var(--surface); }

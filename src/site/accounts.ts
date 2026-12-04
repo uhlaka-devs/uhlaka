@@ -8,13 +8,15 @@
  * secret in a cookie the page's script cannot read, sent only to this site.
  */
 import { createHash } from 'node:crypto';
+import { agentName, describe } from './activity.ts';
 import { NAME } from '../core/index.ts';
 import { languages } from './languages.ts';
 import { backupHash, newBackupCodes, newTotpSecret, otpauthUri, totpStep } from './totp.ts';
 import { localShared, type Shared } from './shared.ts';
 import { cleanEmail, cleanRole, type LinkKind, passwordProblem, type Role, type Store, type User } from './store.ts';
+import { type AssertionAnswer, creationOptions, newChallenge, type RegistrationAnswer, requestOptions, verifyAssertion, verifyRegistration } from './webauthn.ts';
 
-const OPEN_ROUTES = ['POST /api/session', 'DELETE /api/session', 'POST /api/link', 'POST /api/link/use'];
+const OPEN_ROUTES = ['POST /api/session', 'DELETE /api/session', 'POST /api/session/passkey/options', 'POST /api/session/passkey', 'POST /api/link', 'POST /api/link/use'];
 
 export const SESSION_COOKIE = `${NAME}_session`;
 const SESSION_SECONDS = 30 * 86_400;
@@ -28,6 +30,8 @@ const SESSION_KEPT_MS = 60_000;
 /** How long the code may be typed after the password (ADR 0105 d3), and an app's new secret waits for its first code (d2). */
 const TICKET_MS = 5 * 60 * 1000;
 const NEW_SECRET_MS = 15 * 60 * 1000;
+/** How long a passkey's question waits for its answer (ADR 0106 d1). */
+const CHALLENGE_MS = 5 * 60 * 1000;
 const hashed = (value: string): string => createHash('sha256').update(value).digest('hex');
 
 /** The admin's public address: https, or http on this machine for trying it out. Nothing after the host. */
@@ -62,7 +66,7 @@ export function ownerOnly(method: string, path: string): boolean {
 }
 
 /** What the admin may know about the person signed in. */
-export const shown = (user: User): { id: string; email: string; name: string; role: Role; bio: string; picture: string; bar: boolean; twoFactor: boolean } => ({
+export const shown = (user: User): { id: string; email: string; name: string; role: Role; bio: string; picture: string; bar: boolean; twoFactor: boolean; passkeys: number } => ({
   id: user.id,
   email: user.email,
   name: user.name,
@@ -71,7 +75,25 @@ export const shown = (user: User): { id: string; email: string; name: string; ro
   picture: user.picture ?? '',
   bar: user.bar !== false,
   twoFactor: user.twoFactor === true,
+  passkeys: user.passkeys ?? 0,
 });
+
+/** Whether someone has a second factor (ADR 0106 d4): a code from an app, or a passkey. */
+export const hasSecondFactor = (user: User): boolean => user.twoFactor === true || (user.passkeys ?? 0) > 0;
+
+/**
+ * The calls someone may still make while the site requires a second factor
+ * they do not have yet (ADR 0106 d4): setting one up, and signing out.
+ */
+export const allowedBeforeSecondFactor = (method: string, path: string): boolean =>
+  path === '/api/me/two-factor' || path.startsWith('/api/me/two-factor/') || path === '/api/me/passkeys' || path === '/api/me/sessions' || path.startsWith('/api/me/sessions/') || (path === '/api/session' && method === 'DELETE');
+
+/** Who the request came from, as a session and the activity log keep it. */
+export interface Caller {
+  address: string;
+  agent: string;
+}
+export const callerOf = (request: Request, address = ''): Caller => ({ address: address.slice(0, 64), agent: agentName(request.headers.get('user-agent') ?? '') });
 
 export function accounts(store: Store, publicAddress: string, shared: Shared = localShared()) {
   const secure = publicAddress.startsWith('https:');
@@ -79,17 +101,28 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
     new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
   const cookie = (secret: string, seconds: number): string =>
     `${SESSION_COOKIE}=${secret}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${seconds}${secure ? '; Secure' : ''}`;
-  const startSession = async (user: User): Promise<Response> => json({ me: shown(user) }, 200, { 'set-cookie': cookie(await store.startSession(user.id), SESSION_SECONDS) });
+  /** A line of the activity log (ADR 0106 d2). Never in the way: a log that cannot be written does not stop the work. */
+  const log = async (user: User | null, action: string, target: string, caller: Caller, via = ''): Promise<void> => {
+    await store.addActivity({ userId: user?.id ?? '', who: user ? user.name || user.email : '', action, target, via, address: caller.address }).catch(() => {});
+  };
+  const startSession = async (user: User, how: string, caller: Caller): Promise<Response> => {
+    const secret = await store.startSession(user.id, new Date(), { how, agent: caller.agent, address: caller.address });
+    await log(user, 'signed-in', how, caller);
+    return json({ me: shown(user) }, 200, { 'set-cookie': cookie(secret, SESSION_SECONDS) });
+  };
   /**
-   * The password was right. With two-factor on, no session yet (ADR 0105 d3):
-   * a ticket for five minutes, only its hash kept, and the page asks for the code.
+   * The password was right. With a second factor, no session yet (ADR 0105
+   * d3, ADR 0106 d1): a ticket for five minutes, only its hash kept, and the
+   * page asks for a code, or for one of the person's passkeys.
    */
-  const signedIn = async (user: User): Promise<Response> => {
-    if (!user.twoFactor) return startSession(user);
+  const signedIn = async (user: User, how: string, caller: Caller): Promise<Response> => {
+    if (!hasSecondFactor(user)) return startSession(user, how, caller);
     const ticket = crypto.randomUUID();
     await shared.set(`2fa-ticket:${hashed(ticket)}`, user.id, TICKET_MS);
-    return json({ twoFactor: true, ticket });
+    return json({ twoFactor: true, ticket, code: user.twoFactor === true, passkey: (user.passkeys ?? 0) > 0 });
   };
+  const rpId = new URL(publicAddress).hostname;
+  const required = (): Promise<boolean> => store.secondFactorRequired();
 
   /** Whether a code from someone's app, or one of their backup codes, is right; each is taken once (d1, d2). */
   const codeIsRight = async (user: User, typed: string): Promise<boolean> => {
@@ -126,7 +159,11 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
     const kept = await shared.get(key);
     if (kept !== null) return JSON.parse(kept) as User;
     const user = await store.sessionUser(secret);
-    if (user) await shared.set(key, JSON.stringify(user), SESSION_KEPT_MS);
+    if (user) {
+      await shared.set(key, JSON.stringify(user), SESSION_KEPT_MS);
+      // When it was last used, for the person's list of sessions (ADR 0106 d3): to the minute, as this is asked again.
+      await store.sessionSeen(secret).catch(() => {});
+    }
     return user;
   };
 
@@ -138,9 +175,11 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
     },
 
     /** Ends the request's session, from the admin bar's form (ADR 0075): what to set so the browser forgets it. */
-    async signOut(request: Request): Promise<string> {
+    async signOut(request: Request, address = ''): Promise<string> {
       const secret = cookieOf(request);
       if (secret) {
+        const user = await sessionUser(secret);
+        if (user) await log(user, 'signed-out', '', callerOf(request, address));
         await store.endSession(secret);
         await changed();
       }
@@ -151,7 +190,8 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
     user: (request: Request): Promise<User | null> => sessionUser(cookieOf(request)),
 
     /** The calls anyone may make: signing in and out, and a link's form. Null when the path is not one of them. */
-    async open(request: Request, url: URL): Promise<Response | null> {
+    async open(request: Request, url: URL, address = ''): Promise<Response | null> {
+      const caller = callerOf(request, address);
       const route = `${request.method} ${url.pathname}`;
       // Only its own calls' bodies are read: a body is read once, and the rest are for the admin's calls.
       if (!OPEN_ROUTES.includes(route)) return null;
@@ -165,9 +205,9 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
             const id = await shared.get(key);
             const user = id ? await store.user(id) : null;
             if (!user?.active) return json({ error: 'that took too long; sign in again', signIn: true }, 401);
-            if (!user.twoFactor) {
+            if (!hasSecondFactor(user)) {
               await shared.del(key);
-              return startSession(user);
+              return startSession(user, 'password', caller);
             }
             if (await tooMany(user.email)) {
               await shared.del(key);
@@ -175,27 +215,49 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
             }
             if (!(await codeIsRight(user, text('code')))) {
               await failed(user.email);
+              await log(user, 'sign-in-failed', 'code', caller);
               return json({ error: 'that code is not right', twoFactor: true }, 401);
             }
             await shared.del(key);
             await shared.del(`tries:${hashed(user.email)}`);
-            return startSession(user);
+            return startSession(user, 'code', caller);
           }
           const email = text('email').trim().toLowerCase();
           if (await tooMany(email)) return json({ error: 'too many wrong passwords; wait a quarter of an hour', signIn: true }, 429);
           const user = await store.checkPassword(email, text('password'));
           if (!user) {
             await failed(email);
+            // Written only for an address that has an account here: what a stranger types is not kept.
+            const known = (await store.users()).find((u) => u.email === email);
+            if (known) await log(known, 'sign-in-failed', 'password', caller);
             return json({ error: 'that address and password do not match', signIn: true }, 401);
           }
-          // With two-factor, the wrong tries are forgotten only once the code is right too.
-          if (!user.twoFactor) await shared.del(`tries:${hashed(email)}`);
-          return signedIn(user);
+          // With a second factor, the wrong tries are forgotten only once it is right too.
+          if (!hasSecondFactor(user)) await shared.del(`tries:${hashed(email)}`);
+          return signedIn(user, 'password', caller);
         }
-        case 'DELETE /api/session':
+        case 'DELETE /api/session': {
+          const user = await sessionUser(cookieOf(request));
+          if (user) await log(user, 'signed-out', '', caller);
           await store.endSession(cookieOf(request));
           await changed();
           return json({ signedOut: true }, 200, { 'set-cookie': cookie('', 0) });
+        }
+        case 'POST /api/session/passkey/options': {
+          // A passkey's question (ADR 0106 d1): alone, any passkey of this site's, with the fingerprint, face or PIN;
+          // after a password, one of that person's.
+          let userId = '';
+          if (text('ticket')) {
+            userId = (await shared.get(`2fa-ticket:${hashed(text('ticket'))}`)) ?? '';
+            if (!userId) return json({ error: 'that took too long; sign in again', signIn: true }, 401);
+          }
+          const challenge = newChallenge();
+          await shared.set(`passkey-sign:${challenge}`, userId || '-', CHALLENGE_MS);
+          const allow = userId ? await store.passkeys(userId) : [];
+          return json({ options: requestOptions(rpId, challenge, allow, userId ? 'preferred' : 'required') });
+        }
+        case 'POST /api/session/passkey':
+          return this.passkeySignIn(body.response as AssertionAnswer, text('ticket'), caller);
         case 'POST /api/link': {
           const link = await store.link(text('secret'));
           if (!link || (link.kind === 'setup' && (await hasOwner()))) return json({ error: 'this link has been used or has run out' }, 410);
@@ -208,12 +270,12 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
           // POST /api/link/use, the last of OPEN_ROUTES.
           const link = await store.link(text('secret'));
           if (!link) return json({ error: 'this link has been used or has run out' }, 410);
-          return this.useLink(link.kind, link.user, text('secret'), text('name'), text('email'), text('password'), { siteName: text('siteName'), language: text('language') });
+          return this.useLink(link.kind, link.user, text('secret'), text('name'), text('email'), text('password'), { siteName: text('siteName'), language: text('language') }, caller);
         }
       }
     },
 
-    async useLink(kind: LinkKind, user: User | null, secret: string, name: string, email: string, password: string, first: { siteName?: string; language?: string } = {}): Promise<Response> {
+    async useLink(kind: LinkKind, user: User | null, secret: string, name: string, email: string, password: string, first: { siteName?: string; language?: string } = {}, caller: Caller = { address: '', agent: '' }): Promise<Response> {
       // What was typed is checked before the link is spent, so a short password can be tried again.
       const siteName = (first.siteName ?? '').trim().slice(0, 120);
       const language = first.language && languages().some((l) => l.language === first.language) ? first.language : '';
@@ -239,7 +301,45 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
         who = (await store.user((user as User).id)) as User;
       }
       await changed();
-      return signedIn(who);
+      return signedIn(who, 'link', caller);
+    },
+
+    /**
+     * Signing in with a passkey (ADR 0106 d1): the answer to a question this
+     * server asked in the last five minutes, used once, signed by a passkey
+     * kept here. With a ticket, it is the second step after a password, and
+     * the passkey must be that person's.
+     */
+    async passkeySignIn(answer: AssertionAnswer | undefined, ticket: string, caller: Caller): Promise<Response> {
+      if (!answer || typeof answer !== 'object' || typeof answer.id !== 'string' || typeof answer.clientDataJSON !== 'string') return json({ error: 'that is not a passkey\'s answer' }, 400);
+      let challenge = '';
+      try {
+        challenge = String((JSON.parse(Buffer.from(answer.clientDataJSON, 'base64url').toString()) as { challenge?: unknown }).challenge ?? '').replace(/=+$/, '');
+      } catch {
+        return json({ error: 'that is not a passkey\'s answer' }, 400);
+      }
+      const asked = challenge ? await shared.get(`passkey-sign:${challenge}`) : null;
+      if (!asked) return json({ error: 'that took too long; try again' }, 400);
+      await shared.del(`passkey-sign:${challenge}`);
+      const ticketKey = ticket ? `2fa-ticket:${hashed(ticket)}` : '';
+      const ticketUser = ticketKey ? await shared.get(ticketKey) : null;
+      if (ticket && (!ticketUser || ticketUser !== asked)) return json({ error: 'that took too long; sign in again', signIn: true }, 401);
+      if (!ticket && asked !== '-') return json({ error: 'that took too long; try again' }, 400);
+      const kept = await store.passkey(answer.id.replace(/=+$/, ''));
+      const user = kept ? await store.user(kept.userId) : null;
+      if (!kept || !user?.active || (ticketUser && kept.userId !== ticketUser)) return json({ error: 'this passkey is not one of this site\'s; sign in with your password' }, 401);
+      if (await tooMany(user.email)) return json({ error: 'too many wrong tries; wait a quarter of an hour', signIn: true }, 429);
+      try {
+        const count = verifyAssertion(answer, { challenge, origin: publicAddress, rpId, userVerified: !ticket }, kept);
+        await store.passkeyUsed(kept.id, count);
+      } catch (error) {
+        await failed(user.email);
+        await log(user, 'sign-in-failed', 'passkey', caller);
+        return json({ error: error instanceof Error ? error.message : String(error) }, 401);
+      }
+      if (ticketKey) await shared.del(ticketKey);
+      await shared.del(`tries:${hashed(user.email)}`);
+      return startSession(user, 'passkey', caller);
     },
 
     /**
@@ -265,7 +365,7 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
       await store.link(secret, true);
       await changed();
       const who = signIn ? await store.checkPassword(signIn.email.toLowerCase(), signIn.password) : null;
-      if (who?.role === 'owner' && who.active && !who.twoFactor) return json({ ...about, owner: true, me: shown(who) }, 200, { 'set-cookie': cookie(await store.startSession(who.id), SESSION_SECONDS) });
+      if (who?.role === 'owner' && who.active && !hasSecondFactor(who)) return json({ ...about, owner: true, me: shown(who) }, 200, { 'set-cookie': cookie(await store.startSession(who.id, new Date(), { how: 'import' }), SESSION_SECONDS) });
       return json({ ...about, owner: true });
     },
 
@@ -278,7 +378,8 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
      * secret to show; PUT the first code, which turns it on; POST `off` and
      * `codes`, each with a code.
      */
-    async twoFactor(request: Request, url: URL, me: User): Promise<Response> {
+    async twoFactor(request: Request, url: URL, me: User, address = ''): Promise<Response> {
+      const caller = callerOf(request, address);
       const body = request.method === 'POST' || request.method === 'PUT' ? ((await request.json().catch(() => ({}))) as Record<string, unknown>) : {};
       const code = typeof body.code === 'string' ? body.code : '';
       const pending = `2fa-new:${me.id}`;
@@ -316,31 +417,162 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
         // Signed out everywhere else (d2): a session someone else had does not keep them in.
         await store.endOtherSessions(me.id, cookieOf(request));
         await changed();
+        await log(me, 'two-factor.on', '', caller);
         return status({ backupCodes: codes });
       }
       if (route === 'POST /api/me/two-factor/off' || route === 'POST /api/me/two-factor/codes') {
         if (!me.twoFactor) return json({ error: 'two-factor is not on' }, 400);
+        const off = !url.pathname.endsWith('/codes');
+        // A site that requires a second factor keeps the last one (ADR 0106 d4).
+        if (off && !me.passkeys && (await required())) return json({ error: 'this site requires a second factor: add a passkey before you turn this off' }, 400);
         const refused = await checkCode(me, code);
         if (refused) return refused;
-        if (url.pathname.endsWith('/codes')) return status({ backupCodes: await newCodes() });
+        if (!off) {
+          await log(me, 'two-factor.codes', '', caller);
+          return status({ backupCodes: await newCodes() });
+        }
         await store.deleteTwoFactor(me.id);
         await changed();
+        await log(me, 'two-factor.off', '', caller);
         return status();
       }
       return json({ error: 'not found' }, 404);
     },
 
+    /**
+     * Me → Passkeys (ADR 0106 d1): GET one's passkeys; POST the question for
+     * a new one; PUT its answer and a name, which keeps it; DELETE one.
+     */
+    async passkeys(request: Request, url: URL, me: User, address = ''): Promise<Response> {
+      const caller = callerOf(request, address);
+      const body = request.method === 'POST' || request.method === 'PUT' ? ((await request.json().catch(() => ({}))) as Record<string, unknown>) : {};
+      const listed = async (extra: Record<string, unknown> = {}) => {
+        const now = (await store.user(me.id)) as User;
+        const keys = await store.passkeys(me.id);
+        return json({ passkeys: keys.map((k) => ({ id: k.id, name: k.name, createdAt: k.createdAt, usedAt: k.usedAt })), me: shown(now), ...extra });
+      };
+      const pending = `passkey-new:${me.id}`;
+      switch (request.method) {
+        case 'GET':
+          return listed();
+        case 'POST': {
+          const challenge = newChallenge();
+          await shared.set(pending, challenge, CHALLENGE_MS);
+          const site = await store.site();
+          return json({ options: creationOptions({ id: rpId, name: site.name || rpId }, me, challenge, await store.passkeys(me.id)) });
+        }
+        case 'PUT': {
+          const challenge = await shared.get(pending);
+          if (!challenge) return json({ error: 'that took too long; start again' }, 400);
+          await shared.del(pending);
+          let made: ReturnType<typeof verifyRegistration>;
+          try {
+            made = verifyRegistration(body.response as RegistrationAnswer, { challenge, origin: publicAddress, rpId });
+          } catch (error) {
+            return json({ error: error instanceof Error ? error.message : String(error) }, 400);
+          }
+          const name = typeof body.name === 'string' && body.name.trim() ? body.name : callerOf(request).agent || 'Passkey';
+          await store.addPasskey(me.id, { ...made, name });
+          await changed();
+          await log(me, 'passkey.added', name.trim().slice(0, 80), caller);
+          return listed();
+        }
+        case 'DELETE': {
+          const id = url.searchParams.get('id') ?? '';
+          const keys = await store.passkeys(me.id);
+          const gone = keys.find((k) => k.id === id);
+          if (!gone) return json({ error: 'you have no such passkey' }, 404);
+          if (keys.length === 1 && !me.twoFactor && (await required())) return json({ error: 'this site requires a second factor: turn on codes from an app, or add another passkey, before you remove this one' }, 400);
+          await store.removePasskey(me.id, id);
+          await changed();
+          await log(me, 'passkey.removed', gone.name, caller);
+          return listed();
+        }
+        default:
+          return json({ error: 'not found' }, 404);
+      }
+    },
+
+    /**
+     * Me → Sessions (ADR 0106 d3): GET where one is signed in; DELETE one by
+     * its id; POST `/api/me/sessions/others` signs out everywhere else.
+     */
+    async sessions(request: Request, url: URL, me: User, address = ''): Promise<Response> {
+      const caller = callerOf(request, address);
+      const own = store.sessionId(cookieOf(request));
+      const listed = async (extra: Record<string, unknown> = {}) => json({ sessions: (await store.sessions(me.id)).map(({ expiresAt: _e, ...s }) => ({ ...s, current: s.id === own })), ...extra });
+      const route = `${request.method} ${url.pathname}`;
+      if (route === 'GET /api/me/sessions') return listed();
+      if (route === 'POST /api/me/sessions/others') {
+        const ended = await store.endOtherSessions(me.id, cookieOf(request));
+        await changed();
+        await log(me, 'sessions.ended', String(ended), caller);
+        return listed({ ended });
+      }
+      if (route === 'DELETE /api/me/sessions') {
+        const id = url.searchParams.get('id') ?? '';
+        if (id === own) return json({ error: 'to end this one, sign out' }, 400);
+        if (!(await store.endSessionById(me.id, id))) return json({ error: 'you have no such session' }, 404);
+        await changed();
+        await log(me, 'sessions.ended', '1', caller);
+        return listed({ ended: 1 });
+      }
+      return json({ error: 'not found' }, 404);
+    },
+
+    /**
+     * A change made through the admin's calls or the public API, written in
+     * the activity log once it succeeded (ADR 0106 d2). `via` is the key's
+     * name when a program or an agent made it.
+     */
+    async record(request: Request, url: URL, me: User, run: () => Promise<Response>, options: { address?: string; via?: string } = {}): Promise<Response> {
+      if (request.method === 'GET' || request.method === 'HEAD') return run();
+      let body: Record<string, unknown> | null = null;
+      if ((request.headers.get('content-type') ?? '').includes('json')) {
+        const read = await request.clone().json().catch(() => null);
+        body = read && typeof read === 'object' && !Array.isArray(read) ? (read as Record<string, unknown>) : null;
+      }
+      const response = await run();
+      if (response.status < 400) {
+        const what = describe(request.method, url, body);
+        if (what) await log(me, what.action, what.target, callerOf(request, options.address), options.via ?? '');
+      }
+      return response;
+    },
+
     /** The owner's calls about people: who has an account, inviting, links, roles, removing. Each change starts a new generation of sessions kept. */
-    async people(request: Request, url: URL, me: User): Promise<Response> {
-      const answer = await people(request, url, me);
+    async people(request: Request, url: URL, me: User, address = ''): Promise<Response> {
+      const answer = await people(request, url, me, callerOf(request, address));
       if (request.method !== 'GET') await changed();
       return answer;
     },
   };
 
-  async function people(request: Request, url: URL, me: User): Promise<Response> {
+  async function people(request: Request, url: URL, me: User, caller: Caller): Promise<Response> {
     const body = request.method === 'POST' || request.method === 'PUT' ? ((await request.json()) as Record<string, unknown>) : {};
-    const listed = async () => ({ users: await store.users(), me: shown(me) });
+    const listed = async () => ({ users: await store.users(), me: shown(me), secondFactorRequired: await required() });
+    if (url.pathname === '/api/users/activity' && request.method === 'GET') {
+      // The activity log (ADR 0106 d2), for the owner: everyone's, or one person's, a page at a time.
+      const q = url.searchParams;
+      return json({ activity: await store.activity({ userId: q.get('user') ?? '', before: q.get('before') ?? '', limit: Number(q.get('limit') ?? 50) || 50 }) });
+    }
+    if (url.pathname === '/api/users/second-factor' && request.method === 'PUT') {
+      // Everyone must have a second factor (ADR 0106 d4); the owner who turns it on has one already.
+      const on = body.on === true;
+      if (on && !hasSecondFactor((await store.user(me.id)) as User)) return json({ error: 'turn on two-factor sign-in or add a passkey for yourself first, in Me' }, 400);
+      await store.setSecondFactorRequired(on);
+      await log(me, on ? 'second-factor.required' : 'second-factor.optional', '', caller);
+      return json(await listed());
+    }
+    if (url.pathname === '/api/users/sign-out' && request.method === 'POST') {
+      // Someone signed out everywhere (ADR 0106 d3): a lost laptop, someone leaving.
+      const user = await store.user(String(body.id ?? ''));
+      if (!user) return json({ error: 'nobody has that account' }, 404);
+      if (user.id === me.id) return json({ error: 'sign yourself out elsewhere in Me' }, 400);
+      const ended = await store.endAllSessions(user.id);
+      await log(me, 'sessions.ended', `${user.name || user.email}: ${ended}`, caller);
+      return json({ ended, ...(await listed()) });
+    }
     if (url.pathname === '/api/users/link' && request.method === 'POST') {
       const user = await store.user(String(body.id ?? ''));
       if (!user) return json({ error: 'nobody has that account' }, 404);
@@ -351,7 +583,10 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
       const user = await store.user(String(body.id ?? ''));
       if (!user) return json({ error: 'nobody has that account' }, 404);
       if (user.id === me.id) return json({ error: 'turn your own off in Me, with a code' }, 400);
+      // Their passkeys go too (ADR 0106 d1): a lost phone may hold both.
       await store.deleteTwoFactor(user.id);
+      for (const key of await store.passkeys(user.id)) await store.removePasskey(user.id, key.id);
+      await log(me, 'two-factor.off', user.name || user.email, caller);
       return json(await listed());
     }
     if (url.pathname !== '/api/users') return json({ error: 'not found' }, 404);

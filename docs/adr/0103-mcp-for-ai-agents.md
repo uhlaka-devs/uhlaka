@@ -1,6 +1,6 @@
 # ADR 0103 — MCP for AI agents: the public API's calls as an agent's tools
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-04: "accept")
 - **Date:** 2026-12-02
 - **Asked by:** Liviu, 2026-12-02 (point 2 of the recommendations in `uhlaka-private`, `decisions/architecture-recommendations-2026-12-02.md`: an API, webhooks and MCP; "continuăm până la 100%"). The third step of workstream D, after the public API (ADR 0101) and webhooks (ADR 0102).
 - **Builds on:** ADR 0070 (structure for AI, UI for people), ADR 0057 (the content file and its schema), ADR 0101 (the public API with keys)
