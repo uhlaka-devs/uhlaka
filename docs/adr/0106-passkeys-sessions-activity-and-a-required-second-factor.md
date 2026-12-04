@@ -1,0 +1,153 @@
+# ADR 0106 — Account security: passkeys, one's sessions, the activity log, and a second factor the owner can require
+
+- **Status:** Proposed
+- **Date:** 2026-12-04
+- **Asked by:** David, 2026-12-04 (the rest of wave 2, workstream E, of the recommendations in `uhlaka-private`, `decisions/architecture-recommendations-2026-12-02.md`: "2FA/passkeys/jurnal"; ADR 0105 left these as next steps)
+- **Builds on:** ADR 0022 (the served admin, its accounts and sessions), ADR 0044 d4 (what the site's processes share), ADR 0098 d5 (numbered schema steps), ADR 0101 (keys for the public API), ADR 0103 (MCP), ADR 0104 (the admin on the public API), ADR 0105 (two-factor sign-in)
+
+ADR 0105 gave each person a second factor: a code from an app. It left four
+things for later, which every CMS people trust with a business now has, in
+the program or through a plugin: passkeys, a log of who did what, a list of
+where one is signed in, and a way for the owner to make the second factor
+everyone's rule. WordPress gets them from three or four plugins; here they
+come with the program, off until used, and need no new dependency.
+
+## Decisions
+
+### d1. Passkeys: sign in with a fingerprint, a face or a PIN
+
+A passkey is a WebAuthn credential (W3C WebAuthn Level 2) kept by the
+person's device: the computer's fingerprint reader or face camera, the phone
+(also across the room, by its QR code), a password manager or a security
+key. The site keeps only its **public key**, which signs nobody in if it
+leaks.
+
+- **Added in Me → Passkeys**, by someone already signed in, with a name of
+  their choosing ("Work laptop"). Up to 20 per person.
+- **Asked of the browser** as a discoverable credential ("resident key"),
+  with the person verified (fingerprint, face or PIN), and no attestation:
+  the site does not care which maker's device it is, only that the same one
+  signs later. Three algorithms, the ones every authenticator offers:
+  ES256, EdDSA (Ed25519) and RS256 (2048 bits or more).
+- **Checked by the server itself** (`src/site/webauthn.ts`): a small CBOR
+  reader of its own, the public key read from COSE into SPKI by
+  `node:crypto`, and on each use the challenge (32 random bytes, kept for
+  five minutes where the processes share it, used once), the origin (the
+  admin's public address), the site's id (its host name), the flags (the
+  person was present; verified, when the passkey signs in alone) and the
+  signature over the authenticator's data and the hash of what the browser
+  sent. An authenticator's count that goes backwards means a copied device,
+  and is refused.
+- **Signing in with a passkey alone** ("Sign in with a passkey" on the
+  sign-in page) needs no address and no password. A passkey with the person
+  verified is two factors already: something they have, and their
+  fingerprint, face or PIN. No code is asked after it.
+- **After a password, a passkey stands as the second factor.** Someone with
+  a passkey and no app is asked for the passkey after their password;
+  someone with both chooses. A passkey that only proves presence (a touch)
+  is enough here, as the password came first.
+- **Wrong signatures are counted** with wrong passwords and codes (ADR 0105
+  d3), for the same address and quarter of an hour.
+- **When the device is lost**, the ways back of ADR 0105 d4 remove the
+  person's passkeys with their two-factor: the owner's "Turn off two-factor"
+  in People, and `uhlaka reset-link` on the server.
+- **Only on a served admin**, as accounts are. A passkey belongs to a domain:
+  `localhost` works for trying it, an IP address does not.
+
+### d2. The activity log: who did what, when
+
+Every change made through the admin's calls or the public API is written as
+one line once it succeeded: when, who (their name as it was, kept after
+they are gone), what (a part of the site and what was done to it: "Page:
+published", "Theme: saved", "People: changed"), what it was done to (an
+address, a name), from which address, and **with which key**, when a program
+or an AI agent made it with one (ADR 0101, ADR 0103). Signing in (and how),
+a sign-in that failed for an address that has an account, signing out,
+turning two-factor on or off, new backup codes, passkeys added or removed,
+sessions ended, and the owner's rule of d4 are written too.
+
+- **Not written:** reads, and the calls that change nothing worth a line
+  (the "also editing" heartbeat, previews, tests, an import's plan). An
+  address a stranger typed in the sign-in form is not kept.
+- **Read by the owner**, in **People → Activity**: newest first, fifty at a
+  time, everyone's or one person's.
+- **Kept 180 days**; older lines are removed now and then as new ones come.
+- **Not in a backup**, as sessions and two-factor are not: it holds the
+  addresses people came from. A backup put back starts a new log.
+- A log that cannot be written never stops the work it records.
+
+The areas the log names are a closed list the admin has words for
+(`AREAS` in `src/site/activity.ts`); a call it does not know is named by its
+address, so nothing is left out of the log for lack of a word.
+
+### d3. One's sessions, and "sign out everywhere else"
+
+Each session now keeps how it was started (a password, a code, a passkey, a
+link), the browser in a few words ("Firefox · Windows", nothing more of the
+user agent), the address it came from, and when it was last used (to the
+minute). **Me → Where you are signed in** lists them, this one marked; any
+other can be ended, or all of them at once ("Sign out everywhere else"). A
+session is listed by the hash of its secret, which signs nobody in.
+
+**The owner can sign someone out everywhere** from People: for a laptop that
+was lost, or someone who is leaving. Their password stays as it is.
+
+Sessions started before this version show without a browser or an address
+until they end.
+
+### d4. The owner can require a second factor of everyone
+
+**People → Sign-in security** has one choice: everyone who signs in to the
+admin must use two-factor sign-in or a passkey. Off by default.
+
+- **The owner who turns it on has one already**; otherwise it is refused,
+  so the owner cannot lock themselves into the same wall.
+- **Someone without one is let in, to set one up and nothing else.** After
+  their password, the admin shows "One step before the admin" with Me's
+  two-factor and passkeys; every other call of the admin, and the public API
+  called with their session (ADR 0104), answers 403 until they have one.
+  Signing out and their list of sessions stay open.
+- **A last second factor cannot be removed** while it is required: turning
+  two-factor off asks for a passkey first, and the last passkey asks for
+  two-factor first.
+- **API keys are not asked** (ADR 0105 d3): a key is a credential of its
+  own, made by someone already signed in; the owner sees every key and can
+  remove it.
+- It is a setting of the site, kept with it in a backup.
+
+An all-or-nothing rule rather than one per role: a site's people are few,
+and "everyone" is the rule a beginner understands. A role-by-role rule can
+come if a site asks for it.
+
+### d5. Where it is kept
+
+The schema goes to **version 7** (ADR 0098 d5) with three tables, made by the
+schema, and a step that changes nothing that was there: `passkeys` (the
+credential's id, its person, name, public key in SPKI, algorithm, count,
+transports, when added and last used), `session_info` (for each session,
+by the same hash: how, browser, address, started, last used) and
+`activity`, whose ids begin with the time, so the newest come first by the
+key alone. The rule of d4 is a meta value.
+
+None of the three is in a backup. Removing a person removes their passkeys
+and sessions; their lines in the log stay, under their name.
+
+## For AI agents and programs
+
+Nothing changes for a key: an agent keeps working with its key (ADR 0101,
+ADR 0103) whatever the owner requires of people, and what it writes is in
+the log under the key's name, so the owner sees what each agent did. The
+calls of this ADR are the admin's own (`/api/me/passkeys`,
+`/api/me/sessions`, `/api/users/activity`, `/api/users/sign-out`,
+`/api/users/second-factor`), for a person signed in; they are not in the
+public API, as a key must not add passkeys or read where people sign in
+from.
+
+## What this does not do
+
+- **A role-by-role rule** for the second factor (d4).
+- **An email when someone signs in from a new browser**: it needs the site's
+  mail to work for every site; it can come with the mail queue's next step.
+- **The log in the public API**, for an agent to read: it holds people's
+  addresses; it can come with a scope of its own if an owner asks.
+- **Codes by email or SMS**: still not offered (ADR 0105).

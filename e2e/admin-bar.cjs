@@ -56,7 +56,7 @@ const PASSWORD = 'a long enough password';
     await form.locator('[data-name]').fill('Ana');
     await form.locator('[data-email]').fill('ana@example.com');
     await form.locator('[data-password]').fill(PASSWORD);
-    await form.getByRole('button').click();
+    await form.locator('button[type="submit"]').click();
     await owner.locator('[data-nav="people"]').waitFor();
 
     // On the site, the bar is the first thing on the page, at its very top.

@@ -95,6 +95,9 @@ Removing a person removes their two-factor and codes with them.
 
 ## What this does not do (next steps)
 
+Passkeys, the activity log, one's sessions and requiring a second factor
+were decided next, in ADR 0106.
+
 - **Passkeys** (WebAuthn), as a second factor or in place of the password.
 - **The activity log**: who signed in, who changed what, when.
 - **One's sessions**, listed, with "sign out everywhere else".

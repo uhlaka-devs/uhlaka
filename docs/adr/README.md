@@ -107,3 +107,4 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0103 — MCP for AI agents: the public API's calls as an agent's tools](0103-mcp-for-ai-agents.md)
 - [ADR 0104 — The admin on the public API, and drafts for an outside front end](0104-the-admin-on-the-public-api.md)
 - [ADR 0105 — Two-factor sign-in for the admin: a code from an app, and backup codes](0105-two-factor-sign-in.md)
+- [ADR 0106 — Account security: passkeys, one's sessions, the activity log, and a second factor the owner can require](0106-passkeys-sessions-activity-and-a-required-second-factor.md) (Proposed)
