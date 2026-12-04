@@ -5,6 +5,7 @@
  * A message with {places} is filled with `say`; one that depends on a number
  * gives its plural forms.
  */
+import { PATTERN_WORDS } from '../core/patterns.ts';
 import { applyPack, type Catalog, format, isPlural, type LanguagePack, type Message, type Plural } from '../core/language.ts';
 
 export const en = {
@@ -1876,6 +1877,19 @@ export const en = {
     undo: 'Bring back the colours from before',
     appliedOwn: 'Your palette is in use, in the light and in the dark. Change any colour below.',
     applied: 'The {name} palette is in use, in the light and in the dark. The typefaces and everything else stay.',
+  },
+  /** Ready-made parts of a page and ready-made pages (ADR 0107 d1). */
+  patterns: {
+    tabBlocks: 'Blocks',
+    tabReady: 'Ready-made',
+    search: 'Search the ready-made parts',
+    none: 'No ready-made part is called that.',
+    hint: 'Click to add it to the page as a copy that is yours to change. Something that must stay the same on many pages is a section.',
+    startFrom: 'Start from',
+    groups: { top: 'Top of a page', about: 'About', services: 'Services', prices: 'Prices', team: 'Team', testimonials: 'Testimonials', questions: 'Questions', work: 'Our work', action: 'Call to action', contact: 'Contact' } as Record<string, string>,
+    names: { hero: 'Headline with two buttons', 'about-picture': 'A picture beside the text', 'about-text': 'A title and a few paragraphs', 'services-three': 'Three services', 'services-four': 'Four services', 'prices-three': 'Three plans', 'team-three': 'Three people', 'testimonials-three': 'Three clients', questions: 'Four questions', 'work-gallery': 'A gallery', 'action-band': 'A title and a button', 'action-columns': 'Text beside two buttons', 'contact-form': 'Address beside the form' } as Record<string, string>,
+    pages: { empty: 'An empty page', home: 'A home page', about: 'About us', services: 'Services and prices', contact: 'Contact', landing: 'A landing page' } as Record<string, string>,
+    words: { ...PATTERN_WORDS } as Record<string, string>,
   },
   blockGroups: { text: "Text", media: "Pictures and media", ready: "Ready-made sections", forms: "Forms and search", lists: "Lists", layout: "Layout", learning: "Learning" } as Record<string, string>,
   /** A shorter name for a block in "Add a block", where the full one does not fit on a line; the rest use their name. */

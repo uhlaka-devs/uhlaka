@@ -1,0 +1,245 @@
+/**
+ * Ready-made parts of a page (ADR 0107 d1): blocks that already work together,
+ * inserted as a copy that nothing follows afterwards. And the ready-made pages
+ * a new page may start from, each a few of those parts in order.
+ *
+ * They hold words and structure only: no colour, typeface, size or variant of
+ * their own, so they look right under every style. Their words are examples
+ * a person replaces, given in the admin's language (`PATTERN_WORDS` is the
+ * English; a language pack gives the others under `admin.patterns.words`).
+ * Pictures are left empty: the editor asks for one, the site leaves it out.
+ */
+import { type Block, type BlockType, normalizeBlocks } from './blocks.ts';
+import { paragraphs, type RichText } from './richtext.ts';
+
+/** The example words of the ready-made parts, in English. */
+export const PATTERN_WORDS = {
+  heroEyebrow: 'Welcome',
+  heroTitle: 'A headline that says what you do',
+  heroText: 'One or two sentences that say for whom, and why they should choose you.',
+  mainButton: 'Get in touch',
+  otherButton: 'See our work',
+  aboutTitle: 'About us',
+  aboutText: 'Who you are and how you started, in a few sentences.',
+  aboutMore: 'What makes your work different, and what a client can count on.',
+  servicesTitle: 'What we do',
+  servicesIntro: 'A sentence about what you offer.',
+  service1: 'First service',
+  service2: 'Second service',
+  service3: 'Third service',
+  service4: 'Fourth service',
+  serviceText: 'What it is and who it is for, in a sentence.',
+  pricesTitle: 'Prices',
+  pricesIntro: 'Choose the plan that fits you.',
+  plan1: 'Basic',
+  plan2: 'Standard',
+  plan3: 'Complete',
+  price1: '€50',
+  price2: '€100',
+  price3: '€200',
+  period: 'per month',
+  planText: 'For whom this plan is.',
+  features1: 'What is included\nAnother thing',
+  features2: 'Everything in Basic\nOne more thing',
+  features3: 'Everything in Standard\nThe most support',
+  planButton: 'Choose',
+  teamTitle: 'Our team',
+  teamIntro: 'The people you will work with.',
+  person1: 'A name',
+  person2: 'Another name',
+  person3: 'A third name',
+  role: 'What they do',
+  quotesTitle: 'What clients say',
+  quote1: 'What a client said about working with you, in their words.',
+  quote2: 'Another client, another sentence.',
+  quote3: 'A third one, short and true.',
+  client1: 'A client',
+  client2: 'Another client',
+  client3: 'A third client',
+  clientRole: 'Their company',
+  questionsTitle: 'Questions people ask',
+  question1: 'A question people ask often?',
+  question2: 'Another question?',
+  question3: 'How long does it take?',
+  question4: 'How do we start?',
+  answer: 'The answer, in a few sentences.',
+  workTitle: 'Our work',
+  workIntro: 'A few things we made.',
+  actionTitle: 'Ready to start?',
+  actionText: 'One sentence that says what happens when someone gets in touch.',
+  contactTitle: 'Get in touch',
+  contactText: 'Write to us, call, or come by. We answer within a day.',
+  formTitle: 'Write to us',
+};
+
+export type PatternWords = Record<keyof typeof PATTERN_WORDS, string>;
+
+/** Where a ready-made part is listed, in the order a page is built. */
+export const PATTERN_GROUPS = ['top', 'about', 'services', 'prices', 'team', 'testimonials', 'questions', 'work', 'action', 'contact'] as const;
+export type PatternGroup = (typeof PATTERN_GROUPS)[number];
+
+/** A block as a ready-made part writes it: no id yet, never a style or a variant. */
+interface Seed {
+  type: BlockType;
+  content?: Record<string, unknown>;
+  children?: Seed[];
+}
+
+export interface Pattern {
+  id: string;
+  group: PatternGroup;
+  blocks: (w: PatternWords) => Seed[];
+}
+
+const heading = (text: string, level: 2 | 3 = 2): RichText[number] => ({ type: 'heading', level, children: [{ text }] });
+const text = (...nodes: RichText): Seed => ({ type: 'text', content: { body: nodes } });
+const link = (label: string) => ({ label, href: '' });
+const group = (columns: string, children: Seed[]): Seed => ({ type: 'group', content: columns ? { columns } : {}, children });
+
+/** The program's ready-made parts, in the order they are listed. */
+export const PATTERNS: readonly Pattern[] = [
+  {
+    id: 'hero',
+    group: 'top',
+    blocks: (w) => [{ type: 'hero', content: { eyebrow: w.heroEyebrow, title: w.heroTitle, subtitle: w.heroText, action: link(w.mainButton), secondaryAction: link(w.otherButton) } }],
+  },
+  {
+    id: 'about-picture',
+    group: 'about',
+    blocks: (w) => [group('1-1', [{ type: 'image' }, text(heading(w.aboutTitle), ...paragraphs(w.aboutText, w.aboutMore))])],
+  },
+  {
+    id: 'about-text',
+    group: 'about',
+    blocks: (w) => [text(heading(w.aboutTitle), ...paragraphs(w.aboutText, w.aboutMore))],
+  },
+  {
+    id: 'services-three',
+    group: 'services',
+    blocks: (w) => [
+      {
+        type: 'services',
+        content: {
+          title: w.servicesTitle,
+          intro: w.servicesIntro,
+          items: [w.service1, w.service2, w.service3].map((title) => ({ title, text: w.serviceText })),
+        },
+      },
+    ],
+  },
+  {
+    id: 'services-four',
+    group: 'services',
+    blocks: (w) => [
+      {
+        type: 'services',
+        content: { title: w.servicesTitle, items: [w.service1, w.service2, w.service3, w.service4].map((title) => ({ title, text: w.serviceText })) },
+      },
+    ],
+  },
+  {
+    id: 'prices-three',
+    group: 'prices',
+    blocks: (w) => [
+      {
+        type: 'pricing',
+        content: {
+          title: w.pricesTitle,
+          intro: w.pricesIntro,
+          plans: [
+            { name: w.plan1, price: w.price1, period: w.period, text: w.planText, features: w.features1, action: link(w.planButton) },
+            { name: w.plan2, price: w.price2, period: w.period, text: w.planText, features: w.features2, action: link(w.planButton) },
+            { name: w.plan3, price: w.price3, period: w.period, text: w.planText, features: w.features3, action: link(w.planButton) },
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: 'team-three',
+    group: 'team',
+    blocks: (w) => [
+      text(heading(w.teamTitle), ...paragraphs(w.teamIntro)),
+      group(
+        '1-1-1',
+        [w.person1, w.person2, w.person3].map((name) => group('', [{ type: 'image' }, text(heading(name, 3), ...paragraphs(w.role))])),
+      ),
+    ],
+  },
+  {
+    id: 'testimonials-three',
+    group: 'testimonials',
+    blocks: (w) => [
+      {
+        type: 'testimonials',
+        content: {
+          title: w.quotesTitle,
+          items: [
+            { quote: w.quote1, name: w.client1, role: w.clientRole },
+            { quote: w.quote2, name: w.client2, role: w.clientRole },
+            { quote: w.quote3, name: w.client3, role: w.clientRole },
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: 'questions',
+    group: 'questions',
+    blocks: (w) => [{ type: 'faq', content: { title: w.questionsTitle, items: [w.question1, w.question2, w.question3, w.question4].map((question) => ({ question, answer: w.answer })) } }],
+  },
+  {
+    id: 'work-gallery',
+    group: 'work',
+    blocks: (w) => [{ type: 'gallery', content: { title: w.workTitle, intro: w.workIntro, images: [] } }],
+  },
+  {
+    id: 'action-band',
+    group: 'action',
+    blocks: (w) => [group('', [text(heading(w.actionTitle), ...paragraphs(w.actionText)), { type: 'buttons', content: { items: [{ action: link(w.mainButton) }] } }])],
+  },
+  {
+    id: 'action-columns',
+    group: 'action',
+    blocks: (w) => [group('2-1', [text(heading(w.actionTitle), ...paragraphs(w.actionText)), { type: 'buttons', content: { items: [{ action: link(w.mainButton) }, { action: link(w.otherButton) }] } }])],
+  },
+  {
+    id: 'contact-form',
+    group: 'contact',
+    blocks: (w) => [group('1-1', [{ type: 'contact', content: { title: w.contactTitle, text: w.contactText } }, { type: 'form', content: { form: 'contact', title: w.formTitle } }])],
+  },
+];
+
+/** A ready-made page: the parts it is made of, and the layout it asks for, if not the page's own choice. */
+export interface PageStart {
+  id: string;
+  patterns: string[];
+  layout?: string;
+}
+
+/** What a new page may start from (ADR 0107 d1); the first, an empty page, is the default. */
+export const PAGE_STARTS: readonly PageStart[] = [
+  { id: 'empty', patterns: [] },
+  { id: 'home', patterns: ['hero', 'services-three', 'about-picture', 'testimonials-three', 'action-band'] },
+  { id: 'about', patterns: ['about-picture', 'team-three', 'action-band'] },
+  { id: 'services', patterns: ['services-three', 'prices-three', 'questions', 'action-band'] },
+  { id: 'contact', patterns: ['contact-form', 'questions'] },
+  { id: 'landing', patterns: ['hero', 'services-three', 'testimonials-three', 'prices-three', 'questions', 'action-band'], layout: 'landing' },
+];
+
+/** The words given, over the English: a pack that leaves one out says it in English. */
+const wordsOf = (given: Partial<Record<string, string>> = {}): PatternWords =>
+  Object.fromEntries(Object.entries(PATTERN_WORDS).map(([key, english]) => [key, typeof given[key] === 'string' && given[key] ? given[key] : english])) as PatternWords;
+
+/** A ready-made part's blocks, new and cleaned, in the words given; empty for a part there is not. */
+export function patternBlocks(id: string, words?: Partial<Record<string, string>>): Block[] {
+  const pattern = PATTERNS.find((p) => p.id === id);
+  if (!pattern) return [];
+  return normalizeBlocks(pattern.blocks(wordsOf(words))).blocks;
+}
+
+/** A ready-made page's blocks, part after part, in the words given. */
+export function pageStartBlocks(id: string, words?: Partial<Record<string, string>>): Block[] {
+  const start = PAGE_STARTS.find((s) => s.id === id);
+  return (start?.patterns ?? []).flatMap((p) => patternBlocks(p, words));
+}

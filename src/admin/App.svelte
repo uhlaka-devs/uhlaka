@@ -40,6 +40,9 @@ import {
   type Site,
   type Theme,
   parentIdOf,
+  patternBlocks,
+  pageStartBlocks,
+  PAGE_STARTS,
   patchById,
   removeById,
   resetToTheme,
@@ -70,6 +73,7 @@ import ContentList from './ContentList.svelte';
 import Layouts from './Layouts.svelte';
 import { layoutName } from './layouts.ts';
 import { BLOCK_GROUPS, BLOCK_WORDS, matches } from './blockGroups.ts';
+import ReadyParts from './ReadyParts.svelte';
 import { blockNeeds as needsOf, giveStaticSite } from './staticSite.ts';
 import Extensions from './Extensions.svelte';
 import ExtensionScreen from './ExtensionScreen.svelte';
@@ -563,6 +567,29 @@ function add(type: BlockType, content: Record<string, unknown> = {}): void {
   }
 }
 
+/** Which tab of "Add a block" is open: the blocks, or the ready-made parts (ADR 0107 d1). */
+let leftTab = $state<'blocks' | 'ready'>('blocks');
+
+/**
+ * A ready-made part, copied onto the page (ADR 0107 d1): its blocks go after
+ * the band that holds the selected block, else at the end, as one step to undo.
+ */
+function addPattern(id: string): void {
+  if (layoutFixed()) return;
+  if (!page) return;
+  const fresh = patternBlocks(id, t.patterns.words);
+  if (!fresh.length) return;
+  let top = selected && findById(page.blocks, selected) ? selected : null;
+  for (let up = top ? parentIdOf(page.blocks, top) : null; up; up = parentIdOf(page.blocks, up)) top = up;
+  const at = top ? page.blocks.findIndex((b) => b.id === top) + 1 : page.blocks.length;
+  let blocks = page.blocks;
+  fresh.forEach((block, i) => (blocks = insertAt(blocks, null, at + i, block)));
+  failure = '';
+  setBlocks(blocks);
+  selected = fresh[0]?.id ?? null;
+  tab = 'content';
+}
+
 /** An extension's block that is not a Test asks no questions (ADR 0089 step 6). */
 const withoutTest = (fields: Record<string, Field>): Record<string, Field> => Object.fromEntries(Object.entries(fields).filter(([key]) => key !== 'questions' && key !== 'pass'));
 
@@ -777,12 +804,16 @@ async function follow(): Promise<void> {
   }
 }
 
-async function createPage(title: string, newKind: Kind, layout = ''): Promise<void> {
+async function createPage(title: string, newKind: Kind, layout = '', start = 'empty'): Promise<void> {
   const slug = slugify(title);
   if (!site || !title || !slug) return;
+  // A page may start from a ready-made page (ADR 0107 d1); a landing page also takes its layout, unless another was chosen.
+  const ready = newKind === 'page' ? PAGE_STARTS.find((one) => one.id === start) : undefined;
+  const blocks = ready ? pageStartBlocks(ready.id, t.patterns.words) : [];
+  if (ready?.layout && (!layout || layout === STANDARD) && (site.site.layouts ?? READY_LAYOUTS).some((one) => one.id === ready.layout)) layout = ready.layout;
   try {
     // An entry without a date is dated today by the server.
-    const fresh = newKind === 'page' || newKind === SECTION_KIND ? { slug, title, description: '', inMenu: newKind === 'page', blocks: [], ...(layout && layout !== STANDARD ? { layout } : {}) } : ({ slug, title, blocks: [] } as unknown as Post);
+    const fresh = newKind === 'page' || newKind === SECTION_KIND ? { slug, title, description: '', inMenu: newKind === 'page', blocks, ...(layout && layout !== STANDARD ? { layout } : {}) } : ({ slug, title, blocks: [] } as unknown as Post);
     const { pages, sections, posts, entries, templates } = await api.save(fresh, true, newKind);
     site = { ...site, pages, sections, posts, entries, templates };
     await edit(slug, newKind);
@@ -1210,7 +1241,7 @@ onMount(() => {
       <div class="content">
         {#if view === 'pages'}
           <div class="stack">
-            <ContentList kind="page" items={site.pages} site={site.site} adding={adding === 'page'} onadding={() => (adding = '')} onopen={(slug) => edit(slug, 'page')} layouts={site.site.layouts ?? READY_LAYOUTS} oncreate={(title, layout) => createPage(title, 'page', layout)} ontranslate={translatePage} />
+            <ContentList kind="page" items={site.pages} site={site.site} adding={adding === 'page'} onadding={() => (adding = '')} onopen={(slug) => edit(slug, 'page')} layouts={site.site.layouts ?? READY_LAYOUTS} oncreate={(title, layout, start) => createPage(title, 'page', layout, start)} ontranslate={translatePage} />
             <SiteCheck />
           </div>
         {:else if view === 'sections'}
@@ -1293,7 +1324,7 @@ onMount(() => {
     <header class="bar">
       <button type="button" class="quiet" onclick={() => (sitePage && design !== 'templates' ? openTemplates() : ((design = ''), (view = home)))} data-back>← {sitePage ? t.look.parts.templates : designed ? t.ctypes.heading : type ? type.name : t.nav.pages}</button>
       <strong class="doc">{page.title}</strong>
-      <button type="button" onclick={undo} disabled={past.length === 0} title={t.bar.undo} aria-label={t.bar.undo}>↶</button>
+      <button type="button" onclick={undo} disabled={past.length === 0} data-undo title={t.bar.undo} aria-label={t.bar.undo}>↶</button>
       <button type="button" onclick={redo} disabled={future.length === 0} title={t.bar.redo} aria-label={t.bar.redo}>↷</button>
       <span class="devices" role="group" aria-label={t.bar.device}>
         {#each DEVICES as d (d)}<button type="button" aria-pressed={device === d} onclick={() => (device = d)} data-device={d}>{t.bar[d]}</button>{/each}
@@ -1338,6 +1369,13 @@ onMount(() => {
 
     <aside class="left">
       <h2>{t.app.blocks}</h2>
+      <div class="devices left-tabs" role="group" aria-label={t.app.blocks}>
+        <button type="button" aria-pressed={leftTab === 'blocks'} onclick={() => (leftTab = 'blocks')} data-left-tab="blocks">{t.patterns.tabBlocks}</button>
+        <button type="button" aria-pressed={leftTab === 'ready'} onclick={() => (leftTab = 'ready')} data-left-tab="ready">{t.patterns.tabReady}</button>
+      </div>
+      {#if leftTab === 'ready'}
+        <ReadyParts onpick={addPattern} />
+      {:else}
       <input type="search" class="find" placeholder={t.app.blockSearch} aria-label={t.app.blockSearch} bind:value={blockQuery} data-block-search />
       {#each blockGroups as group (group.id)}
         <details class="blocks" open data-block-group={group.id}>
@@ -1378,6 +1416,7 @@ onMount(() => {
         <p class="hint" data-no-block>{t.app.noBlock}</p>
       {/each}
       <p class="hint">{t.app.blocksHint}</p>
+      {/if}
     </aside>
 
     <main class="canvas">
@@ -1772,6 +1811,9 @@ onMount(() => {
   h2:first-child { margin-top: 0; }
   ul { list-style: none; margin: 0 0 var(--sp-3); padding: 0; display: grid; gap: var(--sp-1); }
   .library { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .left-tabs { display: flex; margin-bottom: var(--sp-3); }
+  .left-tabs button { flex: 1; white-space: nowrap; }
+  .left-tabs button:first-child, .left-tabs button:last-child { padding-inline: var(--sp-2); }
   .find { width: 100%; min-height: var(--target); margin-bottom: var(--sp-3); padding: 0 var(--sp-4); border: 0; border-radius: var(--shape-full); background: var(--surface-high); color: inherit; font: var(--body-m); }
   .blocks { margin-bottom: var(--sp-2); }
   .blocks summary { cursor: pointer; padding: var(--sp-1) 0; font: var(--title-s); color: var(--on-surface-variant); }

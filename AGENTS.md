@@ -41,6 +41,11 @@ Rules that keep the site editable and good-looking:
   engines) and `inMenu` when it belongs in the menu; `settings.menu: null` lets
   the site make the menu from those pages. `published` the same as `draft`
   publishes it; left out, it stays a draft for the owner.
+- **A page that works** puts blocks together the way the admin's ready-made
+  parts do ([`src/core/patterns.ts`](src/core/patterns.ts), ADR 0107 d1): a
+  hero, services, a picture beside text in a two-column group, testimonials,
+  questions, a band with one button. Start from those shapes, with the site's
+  own words.
 - **Forms** are defined in `forms` and placed by a `form` block that names
   them. Every form asks for consent; the site has `contact` already.
 - **More than one language:** `settings.languages`, and each page's
