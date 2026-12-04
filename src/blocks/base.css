@@ -502,3 +502,24 @@ div.divider{block-size:calc(2 * var(--d))}
 .slides::scroll-button(*):disabled{opacity:.4;cursor:default}
 .slides::scroll-button(left){content:'‹'/var(--slide-previous,'Previous');left:anchor(left)}
 .slides::scroll-button(right){content:'›'/var(--slide-next,'Next');right:anchor(right)}
+
+/* A pop-up (ADR 0107 d4): the browser's own popover, so Escape and a click outside close it. A box in the middle, a bar at the bottom or a panel at the side; it appears without motion for a visitor who asked for less. */
+button.button{font:inherit;border:0;cursor:pointer}
+.popup{box-sizing:border-box;margin:auto;padding:var(--t-space-md);border:0;border-radius:var(--t-radius-md);background:var(--t-color-background);color:var(--t-color-text);box-shadow:0 1rem 3rem rgb(0 0 0/.25);inline-size:min(40rem,calc(100vw - 2rem));max-block-size:calc(100dvh - 2rem);overflow:auto}
+.popup::backdrop{background:rgb(0 0 0/.4)}
+.popup:focus{outline:0}
+.popup-bar{inset:auto 0 0 0;margin:0;inline-size:100%;max-inline-size:none;max-block-size:60dvh;border-radius:0}
+.popup-bar::backdrop{background:transparent}
+.popup-side{inset:0 0 0 auto;margin:0;block-size:100dvh;max-block-size:none;inline-size:min(26rem,100vw);border-radius:0}
+.popup-close{position:sticky;top:0;float:right;margin:calc(-1 * var(--t-space-xs)) calc(-1 * var(--t-space-xs)) 0 var(--t-space-sm);inline-size:2.5rem;block-size:2.5rem;border:0;border-radius:50%;background:transparent;color:inherit;font:inherit;font-size:1.6rem;line-height:1;cursor:pointer;z-index:1}
+.popup-close:hover{background:var(--t-color-border)}
+.popup .b{padding-inline:0}
+@media (prefers-reduced-motion:no-preference){
+.popup:popover-open{animation:popup-in .2s ease-out}
+.popup-bar:popover-open{animation-name:popup-up}
+.popup-side:popover-open{animation-name:popup-side}
+@keyframes popup-in{from{opacity:0;scale:.96}}
+@keyframes popup-up{from{translate:0 100%}}
+@keyframes popup-side{from{translate:100% 0}}
+}
+.menu-popup{font:inherit;padding:0;border:0;background:none;color:inherit;cursor:pointer}

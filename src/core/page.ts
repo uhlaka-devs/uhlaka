@@ -4,6 +4,7 @@ import type { Form } from './form.ts';
 import type { FontFace } from './style.ts';
 import { type Block, cleanImage, describeBlocks, cleanLink, type ImageValue, type LinkValue, normalizeBlocks } from './blocks.ts';
 import { type Layout, normalizeLayouts } from './layout.ts';
+import { cleanPopup, type Popup, type ShownPopup } from './popup.ts';
 import { normalizeTranslations, type PageTranslation } from './localize.ts';
 import { type MenuNode, normalizeMenu } from './menu.ts';
 import type { Pictures } from './media.ts';
@@ -25,6 +26,8 @@ export interface Page extends Seo {
   translations?: Record<string, PageTranslation>;
   /** The layout it is drawn in (ADR 0035); absent: its type's, or the standard one. */
   layout?: string;
+  /** A section shown as a pop-up (ADR 0107 d4): where, when, how often, how it looks. Absent: it is not one; read on sections only. */
+  popup?: Popup;
 }
 
 /** A block an extension adds, as a page draws it (ADR 0062 d6): the block, and the extension's words to say it in each language. */
@@ -85,6 +88,8 @@ export interface Site {
   layouts?: Layout[];
   /** What each section a layout shows holds, in the language being drawn: filled in to draw a page, never kept. */
   areas?: Record<string, Block[]>;
+  /** The sections shown as pop-ups (ADR 0107 d4), in the language being drawn: filled in to draw a page, never kept. */
+  popups?: ShownPopup[];
   /** The site's forms, by name (ADR 0049): filled in to draw a page, never kept. */
   formDefs?: Record<string, Form>;
   /** The blocks the extensions that are on add (ADR 0062 d6), by `<extension>/<block>`: filled in to draw a page, never kept. */
@@ -171,6 +176,11 @@ const MAX_FOOTER_LINKS = 12;
 
 const LANGUAGE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
 
+const withPopup = (raw: unknown): { popup?: Popup } => {
+  const popup = cleanPopup(raw);
+  return popup ? { popup } : {};
+};
+
 export function normalizePage(input: unknown): { page: Page; issues: Issue[] } {
   const raw = isObject(input) ? input : {};
   const { blocks, issues } = normalizeBlocks(raw.blocks);
@@ -185,6 +195,7 @@ export function normalizePage(input: unknown): { page: Page; issues: Issue[] } {
       blocks,
       translations: normalizeTranslations(raw.translations),
       ...(slugify(raw.layout) ? { layout: slugify(raw.layout) } : {}),
+      ...withPopup(raw.popup),
       ...cleanSeo(raw),
     },
     issues,

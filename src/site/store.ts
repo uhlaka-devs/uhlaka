@@ -119,6 +119,7 @@ import {
   listed,
   type ExtensionEventName,
   type ShownComment,
+  type Popup,
   type Site,
   str,
   type Theme,
@@ -1672,11 +1673,11 @@ export class Store {
   }
 
   /** Every section, with whether it differs from what is published, where it is shown, and its translations. */
-  async sections(): Promise<{ slug: string; title: string; published: boolean; changed: boolean; usedOn: string[]; languages: string[] }[]> {
+  async sections(): Promise<{ slug: string; title: string; published: boolean; changed: boolean; usedOn: string[]; languages: string[]; popup?: Popup }[]> {
     const uses = await this.sectionUses();
     return (await this.rows<{ slug: string; draft: string; published: string | null }>('SELECT slug, draft, published FROM sections ORDER BY position, slug')).map((row) => {
       const page = normalizePage(JSON.parse(row.draft)).page;
-      return { slug: page.slug, title: page.title, published: row.published !== null, changed: row.published !== row.draft, usedOn: uses.get(page.slug) ?? [], languages: Object.keys(page.translations ?? {}) };
+      return { slug: page.slug, title: page.title, published: row.published !== null, changed: row.published !== row.draft, usedOn: uses.get(page.slug) ?? [], languages: Object.keys(page.translations ?? {}), ...(page.popup ? { popup: page.popup } : {}) };
     });
   }
 

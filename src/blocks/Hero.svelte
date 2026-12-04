@@ -1,5 +1,6 @@
 <script lang="ts">
-import { type Block, type HeroContent, isLink, relOf } from '../core/index.ts';
+import { type Block, type HeroContent, isLink } from '../core/index.ts';
+import Action from './Action.svelte';
 import { isEditing, marker, picture } from './editing.ts';
 
 let { block }: { block: Block } = $props();
@@ -18,8 +19,8 @@ const shown = (link: HeroContent['action']): link is NonNullable<HeroContent['ac
     {#if c.subtitle || editing}<p class="lead" data-edit={mark('subtitle')} data-multiline={mark('1')}>{c.subtitle}</p>{/if}
     {#if shown(c.action) || shown(c.secondaryAction)}
       <p class="actions">
-        {#if shown(c.action)}<a class="button" href={c.action.href || undefined} rel={relOf(c.action)}><span data-edit={mark('action.label')}>{c.action.label}</span></a>{/if}
-        {#if shown(c.secondaryAction)}<a class="button quiet" href={c.secondaryAction.href || undefined} rel={relOf(c.secondaryAction)}><span data-edit={mark('secondaryAction.label')}>{c.secondaryAction.label}</span></a>{/if}
+        {#if shown(c.action)}<Action link={c.action} class="button" edit={mark('action.label')} />{/if}
+        {#if shown(c.secondaryAction)}<Action link={c.secondaryAction} class="button quiet" edit={mark('secondaryAction.label')} />{/if}
       </p>
     {/if}
   </div>

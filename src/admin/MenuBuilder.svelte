@@ -95,7 +95,7 @@ const missing = (target: MenuTarget): boolean => target.kind === 'page' && !page
           {#if accounts || node.target.kind === 'account'}<option value="account">{t.menu.account}</option>{/if}
         </select>
         {#if node.target.kind === 'url'}
-          <input type="text" value={node.target.href} placeholder="https://… /contact/" aria-label={t.inspector.linkHref} oninput={(e) => patch(i, { target: { kind: 'url', href: e.currentTarget.value.trim() } })} data-menu-href />
+          <input type="text" list="popup-links" value={node.target.href} placeholder="https://… /contact/" aria-label={t.inspector.linkHref} oninput={(e) => patch(i, { target: { kind: 'url', href: e.currentTarget.value.trim() } })} data-menu-href />
         {/if}
         {#if missing(node.target)}<small class="bad">{t.menu.goneHint}</small>{/if}
         {#if empty(node.target)}<small>{t.menu.noPosts}</small>{/if}

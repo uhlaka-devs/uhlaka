@@ -23,6 +23,7 @@ export * from './menu.ts';
 export * from './name.ts';
 export * from './navigation.ts';
 export * from './page.ts';
+export * from './popup.ts';
 export * from './post.ts';
 export * from './ready.ts';
 export * from './redirect.ts';

@@ -2386,6 +2386,65 @@
           "items": {
             "$ref": "#/$defs/block"
           }
+        },
+        "popup": {
+          "type": "object",
+          "description": "Shown as a pop-up (ADR 0107 d4). A button, a hero or the menu opens it with the address `#popup-<slug>`. Absent: an ordinary section.",
+          "required": [
+            "where",
+            "when",
+            "often",
+            "look"
+          ],
+          "properties": {
+            "where": {
+              "enum": [
+                "all",
+                "layout",
+                "pages"
+              ],
+              "description": "`all` pages; the pages drawn in `layout`; the `pages` named."
+            },
+            "layout": {
+              "type": "string",
+              "description": "With `where: \"layout\"`: the layout's id."
+            },
+            "pages": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "With `where: \"pages\"`: the pages' slugs in the main language (`\"\"` is the home page)."
+            },
+            "when": {
+              "enum": [
+                "now",
+                "5s",
+                "15s",
+                "half",
+                "leave",
+                "button"
+              ],
+              "description": "On arrival (`now`, `5s`, `15s`), after half the page is scrolled (`half`), when the pointer leaves for the browser's bar (`leave`), or only by a button (`button`)."
+            },
+            "often": {
+              "enum": [
+                "visit",
+                "7d",
+                "30d",
+                "always"
+              ],
+              "description": "Once each visit, once then after 7 or 30 days, or every time."
+            },
+            "look": {
+              "enum": [
+                "box",
+                "bar",
+                "side"
+              ],
+              "description": "A box in the middle, a bar at the bottom, a panel at the side."
+            }
+          }
         }
       }
     },

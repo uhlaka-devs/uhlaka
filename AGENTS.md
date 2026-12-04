@@ -55,6 +55,11 @@ Rules that keep the site editable and good-looking:
   **Features** take an `icon` from the schema's closed list. To show a
   gallery, testimonials or entries as a carousel, set `slide: true`; there is
   no carousel block (ADR 0107 d2).
+- **A pop-up is a section** with `popup`: `where` (`all`, `layout` with
+  `layout`, `pages` with `pages`), `when` (`now`, `5s`, `15s`, `half`,
+  `leave`, `button`), `often` (`visit`, `7d`, `30d`, `always`) and `look`
+  (`box`, `bar`, `side`). A button, a hero or the menu opens one with the
+  address `#popup-<slug>`. Keep it short and always worth closing (ADR 0107 d4).
 - **Forms** are defined in `forms` and placed by a `form` block that names
   them. Every form asks for consent; the site has `contact` already.
 - **More than one language:** `settings.languages`, and each page's
