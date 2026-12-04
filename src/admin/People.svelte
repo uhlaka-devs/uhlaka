@@ -19,6 +19,9 @@ let copied = $state(false);
 /** Removing asks once more, on the same button, and to whom what they wrote goes (ADR 0055 d5). */
 let removing = $state('');
 let heir = $state('');
+/** After an invitation: the offer to require a second factor of everyone. */
+let suggest = $state(false);
+const mine = $derived(people ? people.users.find((u) => u.id === people?.me.id) : undefined);
 
 async function attempt(work: () => Promise<People>, linkFor = ''): Promise<void> {
   problem = '';
@@ -35,7 +38,10 @@ function invite(event: SubmitEvent): void {
   event.preventDefault();
   const address = email.trim();
   void attempt(() => api.invite(address, role), address).then(() => {
-    if (!problem) email = '';
+    if (problem) return;
+    email = '';
+    // More than one person now: the owner is offered the rule for everyone (ADR 0106 d6).
+    suggest = !people?.secondFactorRequired;
   });
 }
 
@@ -64,6 +70,18 @@ onMount(() => void attempt(api.people));
         <input type="text" readonly value={made.link} onfocus={(e) => e.currentTarget.select()} data-link-text />
         <button type="button" onclick={copy}>{copied ? t.people.copied : t.people.copy}</button>
       </div>
+    </div>
+  {/if}
+
+  {#if suggest && people && !people.secondFactorRequired}
+    <div class="made" data-suggest-second-factor>
+      <p>{t.people.suggest}</p>
+      {#if mine?.twoFactor || mine?.passkeys}
+        <button type="button" class="primary" onclick={() => attempt(() => api.requireSecondFactor(true)).then(() => (suggest = false))} data-suggest-require>{t.people.suggestYes}</button>
+      {:else}
+        <p class="hint">{t.people.suggestFirst}</p>
+      {/if}
+      <button type="button" class="quiet" onclick={() => (suggest = false)} data-suggest-no>{t.people.suggestNo}</button>
     </div>
   {/if}
 

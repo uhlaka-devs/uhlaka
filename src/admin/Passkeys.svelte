@@ -20,12 +20,12 @@ const works = passkeysWork();
 
 const day = (iso: string): string => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 
-async function attempt(work: () => Promise<{ passkeys: PasskeyInfo[] }>): Promise<void> {
+async function attempt(work: () => Promise<{ passkeys: PasskeyInfo[] }>, changes = true): Promise<void> {
   busy = true;
   problem = '';
   try {
     keys = (await work()).passkeys;
-    onchanged?.();
+    if (changes) onchanged?.();
   } catch (error) {
     problem = passkeyProblem(error, t.passkeys.cancelled);
   } finally {
@@ -43,7 +43,7 @@ const add = (event: SubmitEvent): void => {
   });
 };
 
-onMount(() => void attempt(api.passkeys));
+onMount(() => void attempt(api.passkeys, false));
 </script>
 
 <section class="passkeys" data-passkeys>

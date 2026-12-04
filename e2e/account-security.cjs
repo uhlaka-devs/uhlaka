@@ -90,6 +90,19 @@ async function authenticator(page) {
     // Two browsers signed in as Olga: Me lists both, and ends the other.
     await page.goto(`${PUBLIC}/admin/`);
     await signIn(page, 'olga@example.com');
+    // Without a second factor, a reminder over the screens (ADR 0106 d6), put off for a week on this device.
+    const nudge = page.locator('[data-second-factor-nudge]');
+    await nudge.waitFor();
+    if (shots) await page.screenshot({ path: join(shots, 'second-factor-reminder.png') });
+    await nudge.locator('[data-second-factor-nudge-later]').click();
+    await nudge.waitFor({ state: 'detached' });
+    await page.reload();
+    await page.locator('[data-nav="me"]').waitFor();
+    assert((await nudge.count()) === 0, 'the reminder to set up a second factor is shown, and put off');
+    // The site check names her.
+    await page.locator('[data-check-run]').click();
+    await page.locator('[data-check-second-factor]').waitFor();
+    assert((await page.locator('[data-check-second-factor]').textContent()).includes('Olga'), 'the site check names an owner with a password alone');
     const other = await browser.newPage();
     await other.goto(`${PUBLIC}/admin/`);
     await signIn(other, 'olga@example.com');
@@ -133,11 +146,17 @@ async function authenticator(page) {
     await page.locator('[data-nav="me"]').waitFor();
     assert(true, 'her passkey is the second step');
 
-    // The owner requires a second factor of everyone.
+    // Inviting someone offers the rule for everyone; she takes it.
     await page.locator('[data-nav="people"]').click();
-    await page.locator('[data-require-second-factor]').check();
-    await page.locator('[data-activity-line]').first().waitFor();
-    assert(await page.locator('[data-require-second-factor]').isChecked(), 'the owner requires a second factor');
+    await page.locator('[data-invite-email]').fill('ana@example.com');
+    await page.locator('[data-invite] button[type="submit"]').click();
+    const offer = page.locator('[data-suggest-second-factor]');
+    await offer.waitFor();
+    if (shots) await offer.screenshot({ path: join(shots, 'suggest-second-factor.png') });
+    await offer.locator('[data-suggest-require]').click();
+    await offer.waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.querySelector('[data-require-second-factor]')?.checked === true);
+    assert(true, 'after an invitation, the owner is offered the rule, and requires a second factor');
 
     // Ion has none: he may only set one up.
     await signOut();

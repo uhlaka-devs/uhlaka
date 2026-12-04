@@ -132,6 +132,24 @@ key alone. The rule of d4 is a meta value.
 None of the three is in a backup. Removing a person removes their passkeys
 and sessions; their lines in the log stay, under their name.
 
+### d6. Off by default, and a nudge towards it
+
+The rule of d4 stays off by default (David, 2026-12-04, "da. facem așa":
+yes, we do it so). A beginner alone on a first site who loses their phone
+would be locked out, and on a one-person site that risk is larger than what
+the rule protects; WordPress and Shopify do not require it either. So the
+admin leads people to it instead of forcing it:
+
+- **A reminder** at the top of the admin's screens for whoever has no
+  second factor: "Protect your account", with **Set it up** (to Me) and
+  **Later**, which puts it off for a week on that device. A passkey is the
+  easy way: one touch.
+- **At an invitation**, once more than one person signs in, the owner is
+  offered **Require it of everyone**; an owner without a second factor is
+  told to set up their own first.
+- **The site check** (ADR 0029) names the owners who sign in with a
+  password alone. It is said, not stopped.
+
 ## For AI agents and programs
 
 Nothing changes for a key: an agent keeps working with its key (ADR 0101,
@@ -145,9 +163,10 @@ from.
 
 ## What this does not do
 
-- **A role-by-role rule** for the second factor (d4).
-- **An email when someone signs in from a new browser**: it needs the site's
-  mail to work for every site; it can come with the mail queue's next step.
-- **The log in the public API**, for an agent to read: it holds people's
-  addresses; it can come with a scope of its own if an owner asks.
+- **A role-by-role rule** for the second factor (d4): not now (David,
+  2026-12-04).
+- **An email when someone signs in from a new browser**, **the log read by
+  AI agents with a scope of its own**, and **one screen of what each agent's
+  key may do**: agreed with David on 2026-12-04, to be decided in an ADR of
+  their own.
 - **Codes by email or SMS**: still not offered (ADR 0105).

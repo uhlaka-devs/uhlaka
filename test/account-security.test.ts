@@ -346,6 +346,17 @@ describe('the served admin', () => {
     expect((await call('GET', '/api/state', undefined, ion)).status).toBe(200);
   });
 
+  test('the site check names an owner who signs in with a password alone', async () => {
+    const { cookie } = await ana();
+    await store.addUser({ email: 'ion@example.com', role: 'editor', password: PASSWORD });
+    await store.publishTheme();
+    await store.savePage({ slug: '', title: 'Home', blocks: [] });
+    await call('POST', '/api/publish', { slug: '' }, cookie);
+    expect(((await call('GET', '/api/check', undefined, cookie)).data.check as { secondFactor?: string[] }).secondFactor).toEqual(['Ana']);
+    await addPasskey(cookie);
+    expect(((await call('GET', '/api/check', undefined, cookie)).data.check as { secondFactor?: string[] }).secondFactor).toBeUndefined();
+  });
+
   test('the owner\'s "turn off two-factor" takes someone\'s passkeys too', async () => {
     const { cookie } = await ana();
     const ion = await store.addUser({ email: 'ion@example.com', role: 'editor', password: PASSWORD });

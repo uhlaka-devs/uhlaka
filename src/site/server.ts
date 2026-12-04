@@ -1466,7 +1466,13 @@ export async function startEditor(
         // The published site, built as an export would build it, and read for what it would get wrong (ADR 0029).
         try {
           const files = await publishedSite(store);
-          return json({ check: await fullCheck(store, files) });
+          const check = await fullCheck(store, files);
+          // An owner whose account opens with a password alone (ADR 0106 d6).
+          if (people) {
+            const bare = (await store.users()).filter((u) => u.role === 'owner' && u.active && !hasSecondFactor(u)).map((u) => u.name || u.email);
+            if (bare.length) check.secondFactor = bare;
+          }
+          return json({ check });
         } catch (error) {
           return json({ error: error instanceof Error ? error.message : String(error) }, 409);
         }

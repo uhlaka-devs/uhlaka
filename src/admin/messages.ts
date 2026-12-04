@@ -68,6 +68,7 @@ export const en = {
     broken: 'These links lead to an address the site does not have. The site is not exported until they are fixed:',
     unnamed: 'These pictures have no description, for people who cannot see them:',
     from: 'on {pages}',
+    secondFactor: 'These owners sign in with a password alone: {names}. A passkey or codes from an app, in Me, keep the site safe if a password leaks.',
     untranslated: 'These pages show words of the main language where a translation is missing. They are published as they are:',
     missing: '{count} not translated into {language}',
     redirects: 'These old addresses do not lead where they should:',
@@ -811,6 +812,10 @@ export const en = {
     signOutHint: 'Ends every session they have, on every device: for a lost laptop, or someone leaving. Their password stays the same.',
     secondFactor: 'Sign-in security',
     secondFactorRequire: 'Everyone must use two-factor sign-in or a passkey',
+    suggest: 'More than one person signs in here now. Require a second factor of everyone, so that no account opens with a password alone?',
+    suggestYes: 'Require it of everyone',
+    suggestNo: 'Not now',
+    suggestFirst: 'Turn on two-factor sign-in or add a passkey for yourself first, in Me; then tick the box under Sign-in security below.',
     secondFactorHint: 'Whoever has neither is asked to set one up the next time they open the admin, and can do nothing else until then. Turn on your own first, in Me. API keys are not asked.',
     invited: 'invited, not signed in yet',
     role: 'Role',
@@ -867,6 +872,12 @@ export const en = {
     newCodes: 'New backup codes',
     turnOff: 'Turn off',
     manageHint: 'Both ask for a code first. New backup codes replace the old ones.',
+  },
+  // The reminder to set up a second factor (ADR 0106 d6).
+  secondFactorNudge: {
+    text: 'Protect your account: add a passkey, or turn on codes from an app, so a password alone cannot open it.',
+    go: 'Set it up',
+    later: 'Later',
   },
   // Passkeys (ADR 0106 d1): signing in with a fingerprint, a face or the device's PIN.
   passkeys: {
