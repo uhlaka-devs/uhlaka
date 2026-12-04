@@ -278,6 +278,9 @@ const SQLITE: Dialect = {
     'CREATE TABLE IF NOT EXISTS webhook_deliveries (id TEXT PRIMARY KEY, hook_id TEXT NOT NULL, event TEXT NOT NULL, body TEXT NOT NULL, tries INTEGER NOT NULL, next_at TEXT NOT NULL, state TEXT NOT NULL, code INTEGER NOT NULL, error TEXT NOT NULL, created_at TEXT NOT NULL, done_at TEXT)',
     'CREATE TABLE IF NOT EXISTS two_factor (id TEXT PRIMARY KEY, secret TEXT NOT NULL, last_step INTEGER NOT NULL, created_at TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS two_factor_codes (hash TEXT PRIMARY KEY, user_id TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS passkeys (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, name TEXT NOT NULL, public_key TEXT NOT NULL, alg INTEGER NOT NULL, sign_count INTEGER NOT NULL, transports TEXT NOT NULL, created_at TEXT NOT NULL, used_at TEXT)',
+    'CREATE TABLE IF NOT EXISTS session_info (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, how TEXT NOT NULL, agent TEXT NOT NULL, address TEXT NOT NULL, created_at TEXT NOT NULL, seen_at TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS activity (id TEXT PRIMARY KEY, at TEXT NOT NULL, user_id TEXT NOT NULL, who TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL, via TEXT NOT NULL, address TEXT NOT NULL)',
   ],
   params: (query) => query,
   upsert: (table, columns, key, update) =>
@@ -331,6 +334,9 @@ const POSTGRES: Dialect = {
     'CREATE TABLE IF NOT EXISTS webhook_deliveries (id VARCHAR(40) PRIMARY KEY, hook_id VARCHAR(40) NOT NULL, event VARCHAR(40) NOT NULL, body TEXT NOT NULL, tries INTEGER NOT NULL, next_at VARCHAR(40) NOT NULL, state VARCHAR(20) NOT NULL, code INTEGER NOT NULL, error TEXT NOT NULL, created_at VARCHAR(40) NOT NULL, done_at VARCHAR(40))',
     'CREATE TABLE IF NOT EXISTS two_factor (id VARCHAR(40) PRIMARY KEY, secret VARCHAR(64) NOT NULL, last_step BIGINT NOT NULL, created_at VARCHAR(40) NOT NULL)',
     'CREATE TABLE IF NOT EXISTS two_factor_codes (hash VARCHAR(64) PRIMARY KEY, user_id VARCHAR(40) NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS passkeys (id VARCHAR(255) PRIMARY KEY, user_id VARCHAR(40) NOT NULL, name VARCHAR(255) NOT NULL, public_key TEXT NOT NULL, alg INTEGER NOT NULL, sign_count BIGINT NOT NULL, transports VARCHAR(255) NOT NULL, created_at VARCHAR(40) NOT NULL, used_at VARCHAR(40))',
+    'CREATE TABLE IF NOT EXISTS session_info (id VARCHAR(64) PRIMARY KEY, user_id VARCHAR(40) NOT NULL, how VARCHAR(40) NOT NULL, agent VARCHAR(255) NOT NULL, address VARCHAR(64) NOT NULL, created_at VARCHAR(40) NOT NULL, seen_at VARCHAR(40) NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS activity (id VARCHAR(64) PRIMARY KEY, at VARCHAR(40) NOT NULL, user_id VARCHAR(40) NOT NULL, who VARCHAR(255) NOT NULL, action VARCHAR(64) NOT NULL, target VARCHAR(255) NOT NULL, via VARCHAR(255) NOT NULL, address VARCHAR(64) NOT NULL)',
   ],
   params: (query) => {
     let n = 0;
@@ -383,6 +389,9 @@ const MYSQL: Dialect = {
     `CREATE TABLE IF NOT EXISTS webhook_deliveries (id VARCHAR(40) PRIMARY KEY, hook_id VARCHAR(40) NOT NULL, event VARCHAR(40) NOT NULL, body LONGTEXT NOT NULL, tries INTEGER NOT NULL, next_at VARCHAR(40) NOT NULL, state VARCHAR(20) NOT NULL, code INTEGER NOT NULL, error TEXT NOT NULL, created_at VARCHAR(40) NOT NULL, done_at VARCHAR(40)) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS two_factor (id VARCHAR(40) PRIMARY KEY, secret VARCHAR(64) NOT NULL, last_step BIGINT NOT NULL, created_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS two_factor_codes (hash VARCHAR(64) PRIMARY KEY, user_id VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS passkeys (id VARCHAR(255) PRIMARY KEY, user_id VARCHAR(40) NOT NULL, name VARCHAR(255) NOT NULL, public_key TEXT NOT NULL, alg INTEGER NOT NULL, sign_count BIGINT NOT NULL, transports VARCHAR(255) NOT NULL, created_at VARCHAR(40) NOT NULL, used_at VARCHAR(40)) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS session_info (id VARCHAR(64) PRIMARY KEY, user_id VARCHAR(40) NOT NULL, how VARCHAR(40) NOT NULL, agent VARCHAR(255) NOT NULL, address VARCHAR(64) NOT NULL, created_at VARCHAR(40) NOT NULL, seen_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS activity (id VARCHAR(64) PRIMARY KEY, at VARCHAR(40) NOT NULL, user_id VARCHAR(40) NOT NULL, who VARCHAR(255) NOT NULL, action VARCHAR(64) NOT NULL, target VARCHAR(255) NOT NULL, via VARCHAR(255) NOT NULL, address VARCHAR(64) NOT NULL) ${MYSQL_TABLE}`,
   ],
   params: (query) => query,
   upsert: (table, columns, _key, update) =>
@@ -501,7 +510,64 @@ export interface User {
   bar?: boolean;
   /** Whether signing in asks them for a code from an app too (ADR 0105). */
   twoFactor?: boolean;
+  /** How many passkeys they have (ADR 0106 d1): each signs them in alone, or stands as their second factor. */
+  passkeys?: number;
 }
+/** What the list of someone's sessions shows of each (ADR 0106 d3). */
+export interface SessionListed {
+  id: string;
+  /** How it was started: 'password', 'code', 'passkey', 'link'. */
+  how: string;
+  agent: string;
+  address: string;
+  createdAt: string;
+  seenAt: string;
+  expiresAt: string;
+}
+export interface SessionAbout {
+  how?: string;
+  agent?: string;
+  address?: string;
+}
+/** A passkey kept for someone (ADR 0106 d1): its public key, in SPKI, Base64url. */
+export interface Passkey {
+  id: string;
+  userId: string;
+  name: string;
+  publicKey: string;
+  alg: number;
+  signCount: number;
+  transports: string[];
+  createdAt: string;
+  usedAt: string;
+}
+/** One line of the activity log (ADR 0106 d2). `who` is the name as it was, kept after the person is gone. */
+export interface ActivityEntry {
+  id: string;
+  at: string;
+  userId: string;
+  who: string;
+  action: string;
+  target: string;
+  /** '' in the admin; a key's name when a program or an AI agent did it with one. */
+  via: string;
+  address: string;
+}
+export const PASSKEYS_MAX = 20;
+/** How long the activity log keeps what happened. */
+export const ACTIVITY_DAYS = 180;
+const REQUIRE_SECOND_FACTOR = 'accounts:second-factor-required';
+const passkeyOf = (r: Row): Passkey => ({
+  id: String(r.id),
+  userId: String(r.user_id),
+  name: String(r.name),
+  publicKey: String(r.public_key),
+  alg: Number(r.alg),
+  signCount: Number(r.sign_count),
+  transports: String(r.transports ?? '').split(' ').filter(Boolean),
+  createdAt: String(r.created_at),
+  usedAt: r.used_at ? String(r.used_at) : '',
+});
 /** What a one-time link is for: the first owner, someone invited, a new password. */
 export type LinkKind = 'setup' | 'invite' | 'reset';
 
@@ -2705,7 +2771,7 @@ export class Store {
 
   async users(): Promise<User[]> {
     const rows = await this.rows<Row>(
-      'SELECT u.id, u.email, u.name, u.role, u.password, u.created_at, b.bio, p.src, ub.shown, tf.id AS tf FROM users u LEFT JOIN user_bios b ON b.id = u.id LEFT JOIN user_pictures p ON p.id = u.id LEFT JOIN user_bar ub ON ub.id = u.id LEFT JOIN two_factor tf ON tf.id = u.id ORDER BY u.created_at, u.email',
+      'SELECT u.id, u.email, u.name, u.role, u.password, u.created_at, b.bio, p.src, ub.shown, tf.id AS tf, (SELECT COUNT(*) FROM passkeys pk WHERE pk.user_id = u.id) AS pk FROM users u LEFT JOIN user_bios b ON b.id = u.id LEFT JOIN user_pictures p ON p.id = u.id LEFT JOIN user_bar ub ON ub.id = u.id LEFT JOIN two_factor tf ON tf.id = u.id ORDER BY u.created_at, u.email',
     );
     return rows.map((r) => ({
       id: String(r.id),
@@ -2718,6 +2784,7 @@ export class Store {
       picture: r.src ? String(r.src) : '',
       bar: r.shown === null || r.shown === undefined || Number(r.shown) !== 0,
       twoFactor: r.tf !== null && r.tf !== undefined,
+      passkeys: Number(r.pk ?? 0),
     }));
   }
 
@@ -2834,15 +2901,56 @@ export class Store {
     await this.run('DELETE FROM links WHERE user_id = ?', [id]);
     await this.run('DELETE FROM api_keys WHERE user_id = ?', [id]);
     await this.deleteTwoFactor(id);
+    await this.run('DELETE FROM passkeys WHERE user_id = ?', [id]);
+    await this.run('DELETE FROM session_info WHERE user_id = ?', [id]);
     await this.run('DELETE FROM users WHERE id = ?', [id]);
     await this.touch();
   }
 
-  /** A new session: the secret goes in the person's cookie, its hash stays here. */
-  async startSession(userId: string, now = new Date()): Promise<string> {
+  /**
+   * A new session: the secret goes in the person's cookie, its hash stays here.
+   * With it, what the person's list of sessions shows (ADR 0106 d3): how it
+   * was started, the browser and the address it came from.
+   */
+  async startSession(userId: string, now = new Date(), about: SessionAbout = {}): Promise<string> {
     const secret = newSecret();
+    const at = now.toISOString();
     await this.run('INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)', [hashOf(secret), userId, new Date(now.getTime() + SESSION_DAYS * 86_400_000).toISOString()]);
+    await this.run('INSERT INTO session_info (id, user_id, how, agent, address, created_at, seen_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [hashOf(secret), userId, (about.how ?? '').slice(0, 40), (about.agent ?? '').slice(0, 255), (about.address ?? '').slice(0, 64), at, at]);
     return secret;
+  }
+
+  /** Someone's sessions that have not run out, newest first (ADR 0106 d3). The id is the secret's hash: it signs nobody in. */
+  async sessions(userId: string, now = new Date()): Promise<SessionListed[]> {
+    await this.run('DELETE FROM sessions WHERE user_id = ? AND expires_at <= ?', [userId, now.toISOString()]);
+    await this.run('DELETE FROM session_info WHERE user_id = ? AND id NOT IN (SELECT id FROM sessions WHERE user_id = ?)', [userId, userId]);
+    const rows = await this.rows<Row>('SELECT s.id, s.expires_at, i.how, i.agent, i.address, i.created_at, i.seen_at FROM sessions s LEFT JOIN session_info i ON i.id = s.id WHERE s.user_id = ?', [userId]);
+    return rows
+      .map((r) => ({ id: String(r.id), how: r.how ? String(r.how) : '', agent: r.agent ? String(r.agent) : '', address: r.address ? String(r.address) : '', createdAt: r.created_at ? String(r.created_at) : '', seenAt: r.seen_at ? String(r.seen_at) : '', expiresAt: String(r.expires_at) }))
+      .sort((a, b) => b.seenAt.localeCompare(a.seenAt) || b.createdAt.localeCompare(a.createdAt));
+  }
+
+  /** The hash a session is listed by, for telling which one is the request's own. */
+  sessionId(secret: string): string {
+    return secret ? hashOf(secret) : '';
+  }
+
+  /** Notes that a session was used now; written at most once a minute. */
+  async sessionSeen(secret: string, now = new Date()): Promise<void> {
+    if (!secret) return;
+    await this.run('UPDATE session_info SET seen_at = ? WHERE id = ? AND seen_at < ?', [now.toISOString(), hashOf(secret), new Date(now.getTime() - 60_000).toISOString()]);
+  }
+
+  /** Ends one of someone's sessions by its listed id: whether it was theirs. */
+  async endSessionById(userId: string, id: string): Promise<boolean> {
+    await this.run('DELETE FROM session_info WHERE id = ? AND user_id = ?', [id, userId]);
+    return (await this.changed('DELETE FROM sessions WHERE id = ? AND user_id = ?', [id, userId])) === 1;
+  }
+
+  /** Ends every session of someone's (ADR 0106 d3, the owner's "sign out everywhere"): how many there were. */
+  async endAllSessions(userId: string): Promise<number> {
+    await this.run('DELETE FROM session_info WHERE user_id = ?', [userId]);
+    return this.changed('DELETE FROM sessions WHERE user_id = ?', [userId]);
   }
 
   /** Who a session's secret signs in, while it has not run out. */
@@ -2860,11 +2968,79 @@ export class Store {
 
   async endSession(secret: string): Promise<void> {
     await this.run('DELETE FROM sessions WHERE id = ?', [hashOf(secret)]);
+    await this.run('DELETE FROM session_info WHERE id = ?', [hashOf(secret)]);
   }
 
-  /** Ends someone's sessions but the one whose secret is given. */
-  async endOtherSessions(userId: string, keep: string): Promise<void> {
-    await this.run('DELETE FROM sessions WHERE user_id = ? AND id <> ?', [userId, hashOf(keep)]);
+  /** Ends someone's sessions but the one whose secret is given: how many ended. */
+  async endOtherSessions(userId: string, keep: string): Promise<number> {
+    await this.run('DELETE FROM session_info WHERE user_id = ? AND id <> ?', [userId, hashOf(keep)]);
+    return this.changed('DELETE FROM sessions WHERE user_id = ? AND id <> ?', [userId, hashOf(keep)]);
+  }
+
+  // Passkeys (ADR 0106 d1): a credential's id, its public key and the count its authenticator keeps. Nothing secret.
+
+  async addPasskey(userId: string, key: { id: string; name: string; publicKey: string; alg: number; signCount: number; transports: string[] }, now = new Date()): Promise<void> {
+    if (await this.row('SELECT id FROM passkeys WHERE id = ?', [key.id])) throw new Error('this passkey is already kept here');
+    if ((await this.rows('SELECT id FROM passkeys WHERE user_id = ?', [userId])).length >= PASSKEYS_MAX) throw new Error(`a person has at most ${PASSKEYS_MAX} passkeys; remove one first`);
+    const name = key.name.trim().slice(0, 80) || 'Passkey';
+    await this.run('INSERT INTO passkeys (id, user_id, name, public_key, alg, sign_count, transports, created_at, used_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [key.id, userId, name, key.publicKey, key.alg, key.signCount, key.transports.join(' ').slice(0, 255), now.toISOString(), null]);
+  }
+
+  /** Someone's passkeys, or the one with a credential id, whoever's it is. */
+  async passkeys(userId: string): Promise<Passkey[]> {
+    return (await this.rows<Row>('SELECT * FROM passkeys WHERE user_id = ? ORDER BY created_at', [userId])).map(passkeyOf);
+  }
+
+  async passkey(id: string): Promise<Passkey | null> {
+    const row = await this.row<Row>('SELECT * FROM passkeys WHERE id = ?', [id]);
+    return row ? passkeyOf(row) : null;
+  }
+
+  /** After a right signature: the authenticator's new count, and when. */
+  async passkeyUsed(id: string, signCount: number, now = new Date()): Promise<void> {
+    await this.run('UPDATE passkeys SET sign_count = ?, used_at = ? WHERE id = ?', [signCount, now.toISOString(), id]);
+  }
+
+  async removePasskey(userId: string, id: string): Promise<boolean> {
+    return (await this.changed('DELETE FROM passkeys WHERE id = ? AND user_id = ?', [id, userId])) === 1;
+  }
+
+  /** Whether everyone who signs in to the admin must have a second factor (ADR 0106 d4). */
+  async secondFactorRequired(): Promise<boolean> {
+    return (await this.getMeta(REQUIRE_SECOND_FACTOR)) === true;
+  }
+
+  async setSecondFactorRequired(on: boolean): Promise<void> {
+    await this.setMeta(REQUIRE_SECOND_FACTOR, on);
+  }
+
+  // The activity log (ADR 0106 d2): who did what, when. Kept ACTIVITY_DAYS days.
+
+  async addActivity(entry: Omit<ActivityEntry, 'id' | 'at'>, now = new Date()): Promise<void> {
+    const at = now.toISOString();
+    await this.run('INSERT INTO activity (id, at, user_id, who, action, target, via, address) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
+      `${at}-${newSecret().slice(0, 8)}`,
+      at,
+      entry.userId.slice(0, 40),
+      entry.who.slice(0, 255),
+      entry.action.slice(0, 64),
+      entry.target.slice(0, 255),
+      entry.via.slice(0, 255),
+      entry.address.slice(0, 64),
+    ]);
+    // Older entries go now and then, not on every write.
+    if (Math.random() < 0.02) await this.run('DELETE FROM activity WHERE id < ?', [new Date(now.getTime() - ACTIVITY_DAYS * 86_400_000).toISOString()]);
+  }
+
+  /** The newest entries first, a page at a time: before an entry's id, for one person or for everyone. */
+  async activity(options: { userId?: string; before?: string; limit?: number } = {}): Promise<ActivityEntry[]> {
+    const where: string[] = [];
+    const params: unknown[] = [];
+    if (options.userId) (where.push('user_id = ?'), params.push(options.userId));
+    if (options.before) (where.push('id < ?'), params.push(options.before));
+    const limit = Math.max(1, Math.min(200, Math.floor(options.limit ?? 50)));
+    const rows = await this.rows<Row>(`SELECT * FROM activity${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY id DESC LIMIT ${limit}`, params);
+    return rows.map((r) => ({ id: String(r.id), at: String(r.at), userId: String(r.user_id), who: String(r.who), action: String(r.action), target: String(r.target), via: String(r.via), address: String(r.address) }));
   }
 
   // Two-factor sign-in (ADR 0105): the app's secret, the last step used, and the backup codes' hashes.
@@ -3577,6 +3753,8 @@ export class Store {
       }
       await this.addStatsRows(run, visits);
       await run('DELETE FROM sessions WHERE user_id NOT IN (SELECT id FROM users)');
+      await run('DELETE FROM session_info WHERE user_id NOT IN (SELECT id FROM users)');
+      await run('DELETE FROM passkeys WHERE user_id NOT IN (SELECT id FROM users)');
       await run('DELETE FROM links WHERE user_id NOT IN (SELECT id FROM users) AND user_id <> ?', ['']);
       if (optional.includes('visitors')) {
         await run('DELETE FROM visitor_sessions WHERE visitor_id NOT IN (SELECT id FROM visitors)');
