@@ -65,6 +65,12 @@ export const MIGRATIONS: readonly Migration[] = [
     // Two new tables, `two_factor` and `two_factor_codes`, which the schema makes; nothing that was there changes.
     up: async () => {},
   },
+  {
+    to: 7,
+    what: 'passkeys, the activity log and what each session shows (ADR 0106)',
+    // Three new tables, `passkeys`, `activity` and `session_info`, which the schema makes; sessions started before show without a browser or an address.
+    up: async () => {},
+  },
 ];
 
 /** The newest version this program knows: what a new database is stamped with. */

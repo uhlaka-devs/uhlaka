@@ -1,6 +1,6 @@
 # ADR 0099 — Publishing that scales: only what changed is drawn, the site kept in the database
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-04: "accept")
 - **Date:** 2026-12-02
 - **Asked by:** Liviu, 2026-12-02: "decizia o iau eu acum. implementam tot ceea ce este necesar." (the architecture recommendations, point 1 and the benchmark of point 9)
 - **Builds on:** ADR 0001 d9 (the export), ADR 0042 (search), ADR 0044 (the site is served), ADR 0057 d3 (the site's data), ADR 0085 d6 (the site's own fonts)

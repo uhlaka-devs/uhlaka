@@ -62,7 +62,7 @@ const PASSWORD = 'a long enough password';
     const form = page.locator('[data-sign-in]');
     await form.locator('[data-email]').fill('olga@example.com');
     await form.locator('[data-password]').fill(PASSWORD);
-    await form.getByRole('button').click();
+    await form.locator('button[type="submit"]').click();
     await page.locator('[data-nav="me"]').click();
     const keys = page.locator('[data-api-keys]');
     await keys.waitFor();

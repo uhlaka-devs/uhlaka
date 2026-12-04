@@ -24,6 +24,8 @@ export interface SiteCheck {
   server?: ServerOnly[];
   /** What would hurt the site in search engines (ADR 0050 d5): said, not stopped. */
   seo?: SeoProblem[];
+  /** The owners who sign in with a password alone (ADR 0106 d6), by name: said, not stopped. Only on a served admin. */
+  secondFactor?: string[];
 }
 
 /** A title too long, a title another page has too, a home page hidden from search engines, or a robots.txt that shuts every page (ADR 0058 d5). */

@@ -33,7 +33,7 @@ async function run(): Promise<void> {
   <button type="button" onclick={run} disabled={working} data-check-run>{working ? t.check.working : t.check.run}</button>
   {#if problem}<p class="bad" role="alert">{problem}</p>{/if}
   {#if check}
-    {#if check.broken.length === 0 && check.unnamed.length === 0 && !check.untranslated?.length && !check.redirects?.length && !check.seo?.length}
+    {#if check.broken.length === 0 && check.unnamed.length === 0 && !check.untranslated?.length && !check.redirects?.length && !check.seo?.length && !check.secondFactor?.length}
       <p class="good" data-check-fine>{t.check.fine}</p>
     {/if}
     {#if check.broken.length}
@@ -67,6 +67,9 @@ async function run(): Promise<void> {
           <li data-seo-problem={s.problem}>{#if s.problem !== 'hidden' && s.problem !== 'blocked'}<small>{pages(s.pages)}:</small> {/if}{say(s.problem === 'long' ? t.check.seoLong : s.problem === 'duplicate' ? t.check.seoDuplicate : s.problem === 'blocked' ? t.check.seoBlocked : t.check.seoHidden, { title: s.title ?? '', count: String(LONG_TITLE) })}</li>
         {/each}
       </ul>
+    {/if}
+    {#if check.secondFactor?.length}
+      <p data-check-second-factor>{say(t.check.secondFactor, { names: check.secondFactor.join(', ') })}</p>
     {/if}
     {#if check.untranslated?.length}
       <p>{t.check.untranslated}</p>

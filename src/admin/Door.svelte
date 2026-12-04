@@ -8,16 +8,22 @@
  * instead of starting one (ADR 0086 d10).
  */
 import { onMount } from 'svelte';
-import { api, type CodeNeeded, linkSecret, SignInNeeded } from './api.ts';
+import { api, type CodeNeeded, linkSecret, SecondFactorNeeded, SignInNeeded } from './api.ts';
 import App from './App.svelte';
+import Passkeys from './Passkeys.svelte';
+import { passkeyProblem, passkeysWork, usePasskey } from './passkey.ts';
+import TwoFactor from './TwoFactor.svelte';
 import { say, t } from './messages.ts';
 
 /** The server's rule (store.ts PASSWORD_MIN); said here so the form can say it first. */
 const PASSWORD_MIN = 10;
 
-let stage = $state<'waiting' | 'in' | 'signIn' | 'code' | 'link' | 'key' | 'failed'>('waiting');
+let stage = $state<'waiting' | 'in' | 'signIn' | 'code' | 'link' | 'key' | 'failed' | 'secondFactor'>('waiting');
 /** After a right password, with two-factor on (ADR 0105 d3): the ticket, and the code typed. */
 let ticket = $state('');
+/** What the second step takes: a code from an app, one of the person's passkeys, or either (ADR 0106 d1). */
+let takes = $state({ code: true, passkey: false });
+const passkeys = passkeysWork();
 let code = $state('');
 let link = $state.raw<Awaited<ReturnType<typeof api.link>> | null>(null);
 /** The first page of a new site (ADR 0048 d4): its name and language, beside the owner's account. */
@@ -48,14 +54,16 @@ async function attempt(work: () => Promise<unknown>): Promise<void> {
     // The link is spent: it should not stay in the address, the history or a bookmark, even when a code comes next.
     if (linkSecret) history.replaceState(null, '', location.pathname);
     if (done && typeof done === 'object' && (done as CodeNeeded).twoFactor) {
-      ticket = (done as CodeNeeded).ticket;
+      const needed = done as CodeNeeded;
+      ticket = needed.ticket;
+      takes = { code: needed.code !== false, passkey: needed.passkey === true };
       code = '';
       stage = 'code';
       return;
     }
-    stage = 'in';
+    await enter();
   } catch (error) {
-    problem = message(error);
+    problem = passkeyProblem(error, t.door.passkeyCancelled);
   } finally {
     busy = false;
   }
@@ -65,6 +73,35 @@ const signIn = (event: SubmitEvent): void => {
   event.preventDefault();
   void attempt(() => api.signIn(email, password));
 };
+
+/**
+ * Into the admin, unless the site requires a second factor this person has
+ * not set up yet (ADR 0106 d4): then only that, first.
+ */
+async function enter(): Promise<void> {
+  try {
+    await api.state();
+    stage = 'in';
+  } catch (error) {
+    if (!(error instanceof SecondFactorNeeded)) throw error;
+    stage = 'secondFactor';
+  }
+}
+
+/** A passkey alone, or as the second step after the password (ADR 0106 d1). */
+const withPasskey = (): void =>
+  void attempt(async () => {
+    try {
+      const { options } = await api.signInQuestion(stage === 'code' ? ticket : '');
+      return await api.signInPasskey(await usePasskey(options), stage === 'code' ? ticket : '');
+    } catch (error) {
+      if (error instanceof SignInNeeded) {
+        stage = 'signIn';
+        password = '';
+      }
+      throw error;
+    }
+  });
 
 const signInCode = (event: SubmitEvent): void => {
   event.preventDefault();
@@ -145,8 +182,7 @@ onMount(async () => {
     return;
   }
   try {
-    await api.state();
-    stage = 'in';
+    await enter();
   } catch (error) {
     if (error instanceof SignInNeeded) stage = 'signIn';
     else if (!api.hasToken) stage = 'key';
@@ -174,18 +210,33 @@ onMount(async () => {
         <label class="field"><span>{t.door.email}</span><input type="email" autocomplete="username" required bind:value={email} data-email /></label>
         <label class="field"><span>{t.door.password}</span><input type="password" autocomplete="current-password" required bind:value={password} data-password /></label>
         <button type="submit" class="primary" disabled={busy}>{t.door.go}</button>
+        {#if passkeys}<button type="button" class="quiet" disabled={busy} onclick={withPasskey} data-sign-in-passkey>{t.door.passkey}</button>{/if}
         <p class="hint">{t.door.forgot}</p>
       </form>
     {:else if stage === 'code'}
       <form onsubmit={signInCode} data-sign-in-code>
-        <h1>{t.door.code}</h1>
-        <p class="hint">{t.door.codeIntro}</p>
+        <h1>{takes.code ? t.door.code : t.door.secondStep}</h1>
+        <p class="hint">{takes.code ? t.door.codeIntro : t.door.passkeyIntro}</p>
         {#if problem}<p class="bad" role="alert">{problem}</p>{/if}
-        <!-- svelte-ignore a11y_autofocus -->
-        <label class="field"><span>{t.door.codeLabel}</span><input type="text" inputmode="numeric" autocomplete="one-time-code" required maxlength="20" autofocus bind:value={code} data-code /></label>
-        <button type="submit" class="primary" disabled={busy}>{t.door.go}</button>
-        <p class="hint">{t.door.codeLost}</p>
+        {#if takes.code}
+          <!-- svelte-ignore a11y_autofocus -->
+          <label class="field"><span>{t.door.codeLabel}</span><input type="text" inputmode="numeric" autocomplete="one-time-code" required maxlength="20" autofocus bind:value={code} data-code /></label>
+          <button type="submit" class="primary" disabled={busy}>{t.door.go}</button>
+        {/if}
+        {#if takes.passkey && passkeys}<button type="button" class={takes.code ? 'quiet' : 'primary'} disabled={busy} onclick={withPasskey} data-code-passkey>{t.door.usePasskey}</button>{/if}
+        <p class="hint">{takes.code ? t.door.codeLost : t.door.passkeyLost}</p>
       </form>
+    {:else if stage === 'secondFactor'}
+      <!-- The site requires a second factor (ADR 0106 d4): set one up, then go on. -->
+      <div class="setup" data-second-factor-needed>
+        <h1>{t.door.secondFactor}</h1>
+        <p class="hint">{t.door.secondFactorIntro}</p>
+        {#if problem}<p class="bad" role="alert">{problem}</p>{/if}
+        <TwoFactor />
+        {#if passkeys}<Passkeys />{/if}
+        <button type="button" class="primary" disabled={busy} onclick={() => attempt(async () => null).then(() => void (stage === 'secondFactor' && (problem = t.door.secondFactorStill)))} data-second-factor-go>{t.door.secondFactorGo}</button>
+        <button type="button" class="quiet" onclick={() => void api.signOut().finally(() => location.reload())} data-second-factor-sign-out>{t.door.signOut}</button>
+      </div>
     {:else if link?.kind === 'setup' && way === 'import'}
       <form onsubmit={importSite} data-import-site>
         <h1>{t.door.importSite}</h1>
@@ -249,6 +300,14 @@ onMount(async () => {
   .notice { margin: var(--sp-16) auto; max-width: 30rem; text-align: center; }
   .door { display: grid; place-content: center; justify-items: center; min-height: 100vh; padding: var(--sp-4); box-sizing: border-box; }
   .other { width: min(100%, 24rem); margin-top: var(--sp-3); }
+  .setup { box-sizing: border-box; width: min(100%, 40rem); padding: var(--sp-6); background: var(--surface-lowest); border: 1px solid var(--outline-variant); border-radius: var(--shape-md); }
+  /* What it shows of Me is drawn before the admin's own rules arrive: they are given here. */
+  .setup :global(form) { width: auto; padding: 0; border: 0; background: none; }
+  .setup :global(button) { width: auto; margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--outline-variant); border-radius: var(--shape-sm); background: var(--surface-lowest); color: var(--primary); font: inherit; font-weight: 600; cursor: pointer; }
+  .setup :global(button.primary) { border-color: var(--primary); background: var(--primary); color: var(--on-primary); }
+  .setup :global(button:disabled) { opacity: 0.45; cursor: default; }
+  .setup :global(input) { box-sizing: border-box; padding: var(--sp-2); border: 1px solid var(--outline-variant); border-radius: var(--shape-sm); background: var(--surface-lowest); color: inherit; font: inherit; }
+  .setup :global(.hint) { color: var(--on-surface-variant); font-size: var(--size-s); }
   form { box-sizing: border-box; width: min(100%, 24rem); padding: var(--sp-6); background: var(--surface-lowest); border: 1px solid var(--outline-variant); border-radius: var(--shape-md); }
   h1 { margin: 0 0 var(--sp-3); font-size: var(--size-xl); }
   .field { display: block; margin-bottom: var(--sp-3); }

@@ -39,7 +39,7 @@ import { type MenuItem, menuOf, pageSetting, renderParts, renderPostParts } from
 import { ownExample, sitePageTitle } from './site-pages.ts';
 import { PREVIEW_PATH, previewToken, readPreviewToken } from './preview.ts';
 import { languages, packFor } from './languages.ts';
-import { accounts, cleanPublicAddress, cookieOf, ownerOnly, shown } from './accounts.ts';
+import { accounts, allowedBeforeSecondFactor, cleanPublicAddress, cookieOf, hasSecondFactor, ownerOnly, shown } from './accounts.ts';
 import { API_V1, apiV1 } from './api-v1.ts';
 import { type ApiKey, fillPreviewUrl, SCOPES, type Scope } from './api-keys.ts';
 import { apiRequest, MCP_PATH, mcpServer } from './mcp.ts';
@@ -1466,7 +1466,13 @@ export async function startEditor(
         // The published site, built as an export would build it, and read for what it would get wrong (ADR 0029).
         try {
           const files = await publishedSite(store);
-          return json({ check: await fullCheck(store, files) });
+          const check = await fullCheck(store, files);
+          // An owner whose account opens with a password alone (ADR 0106 d6).
+          if (people) {
+            const bare = (await store.users()).filter((u) => u.role === 'owner' && u.active && !hasSecondFactor(u)).map((u) => u.name || u.email);
+            if (bare.length) check.secondFactor = bare;
+          }
+          return json({ check });
         } catch (error) {
           return json({ error: error instanceof Error ? error.message : String(error) }, 409);
         }
@@ -1707,9 +1713,11 @@ export async function startEditor(
     // A preview token (ADR 0098 d3) opens that one draft through the API too, for a front end of the site's own (ADR 0104 d3).
     previewed: async (token) => readPreviewToken(await store.previewSecret(), token),
     draft: (request, url) => api(request, url, LOCAL_OWNER),
-    admin: async (request, url, me) => {
+    admin: async (request, url, me, key) => {
       if (ownerOnly(request.method, url.pathname) && me.role !== 'owner') return json({ error: 'only the owner may do this' }, 403);
-      return api(request, url, me);
+      // Written in the activity log (ADR 0106 d2), with the key's name when a program or an agent made it.
+      const via = key && key.id !== 'session' ? key.name : '';
+      return people ? people.record(request, url, me, () => api(request, url, me), { via }) : api(request, url, me);
     },
   });
   /**
@@ -1727,6 +1735,7 @@ export async function startEditor(
       if (request.headers.get('x-uhlaka-request') !== '1') return null;
       if (origin && origin !== own) return json({ error: 'wrong origin' }, 403);
       const user = await people.user(request);
+      if (user && !hasSecondFactor(user) && (await store.secondFactorRequired())) return json({ error: 'this site requires two-factor sign-in or a passkey: set one up in Me first', secondFactor: true }, 403);
       return user ? asKey(user) : json({ error: 'sign in first', signIn: true }, 401);
     }
     const given = request.headers.get('x-uhlaka-token');
@@ -1822,18 +1831,32 @@ export async function startEditor(
           // A page of another site cannot send this header without asking first, and nothing here answers that question.
           if (request.headers.get('x-uhlaka-request') !== '1') return json({ error: 'not a call from the admin' }, 403);
           if (request.method === 'POST' && url.pathname === '/api/link/import') return await importAtSetup(request);
-          const open = await people.open(request, url);
+          const open = await people.open(request, url, ip);
           if (open) return open;
           const user = await people.user(request);
           if (!user) return json({ error: 'sign in first', signIn: true }, 401);
+          // A site that requires a second factor (ADR 0106 d4): someone without one may only set one up.
+          if (!hasSecondFactor(user) && !allowedBeforeSecondFactor(request.method, url.pathname) && (await store.secondFactorRequired()))
+            return json({ error: 'this site requires two-factor sign-in or a passkey: set one up to go on', secondFactor: true, me: shown(user) }, 403);
           me = user;
         } else if (!sameToken(request.headers.get('x-uhlaka-token'), token)) return json({ error: 'no token' }, 401);
         if (ownerOnly(request.method, url.pathname) && me.role !== 'owner') return json({ error: 'only the owner may do this' }, 403);
-        if (url.pathname.startsWith('/api/users')) return people ? await people.people(request, url, me) : json({ error: 'accounts are for a served admin' }, 404);
-        if (url.pathname === '/api/me/two-factor' || url.pathname.startsWith('/api/me/two-factor/')) return people ? await people.twoFactor(request, url, me) : json({ error: 'accounts are for a served admin' }, 404);
-        if (url.pathname === '/api/keys' || url.pathname === '/api/keys/origins') return await keysApi(request, url, me);
-        if (url.pathname === '/api/webhooks' || url.pathname.startsWith('/api/webhooks/')) return await webhooksApi(request, url);
-        return await api(request, url, me);
+        const served = people;
+        if (!served) {
+          if (url.pathname.startsWith('/api/users') || url.pathname.startsWith('/api/me/two-factor') || url.pathname === '/api/me/passkeys' || url.pathname.startsWith('/api/me/sessions')) return json({ error: 'accounts are for a served admin' }, 404);
+        } else {
+          if (url.pathname === '/api/me/two-factor' || url.pathname.startsWith('/api/me/two-factor/')) return await served.twoFactor(request, url, me, ip);
+          if (url.pathname === '/api/me/passkeys') return await served.passkeys(request, url, me, ip);
+          if (url.pathname === '/api/me/sessions' || url.pathname.startsWith('/api/me/sessions/')) return await served.sessions(request, url, me, ip);
+        }
+        // Every other change is written in the activity log once it succeeded (ADR 0106 d2).
+        const run = (): Promise<Response> => {
+          if (url.pathname.startsWith('/api/users')) return (served as NonNullable<typeof served>).people(request, url, me, ip);
+          if (url.pathname === '/api/keys' || url.pathname === '/api/keys/origins') return keysApi(request, url, me);
+          if (url.pathname === '/api/webhooks' || url.pathname.startsWith('/api/webhooks/')) return webhooksApi(request, url);
+          return api(request, url, me);
+        };
+        return await (served ? served.record(request, url, me, run, { address: ip }) : run());
       } catch (error) {
         return json({ error: error instanceof Error ? error.message : String(error) }, 400);
       }
@@ -1852,7 +1875,7 @@ export async function startEditor(
       const origin = request.headers.get('origin');
       if (origin && origin !== publicAddress) return json({ error: 'wrong origin' }, 403);
       const fields = new URLSearchParams((await request.text()).slice(0, 4096));
-      return new Response(null, { status: 303, headers: { location: backTo(fields.get('back')), 'set-cookie': await people.signOut(request), 'cache-control': 'no-store' } });
+      return new Response(null, { status: 303, headers: { location: backTo(fields.get('back')), 'set-cookie': await people.signOut(request, ip), 'cache-control': 'no-store' } });
     }
     if (request.method !== 'GET') return json({ error: 'not found' }, 404);
     if (url.pathname.startsWith(MEDIA_PREFIX)) {

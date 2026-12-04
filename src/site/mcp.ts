@@ -226,6 +226,7 @@ const INSTRUCTIONS = [
   'Pages and entries are JSON documents made of blocks; `content_schema` describes them. Writing saves a draft; publishing is a call of its own.',
   'Before changing something, read it with `draft: true` and send back its `revision`. A 409 means someone saved after you: read it again and redo the change.',
   'You act as a person of the site, with no more than their role and no more than the key allows.',
+  'Everything you write is in the owner\'s activity log under this key\'s name.',
 ].join(' ');
 
 /** A part of the content schema and the parts it refers to; without a name, the list of parts. */

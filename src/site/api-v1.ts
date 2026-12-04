@@ -109,7 +109,7 @@ export interface V1Options {
   store: Store;
   version: string;
   /** The admin's calls, made as a person: the same cleaning and the same checks as the builder's. */
-  admin: (request: Request, url: URL, me: User) => Promise<Response>;
+  admin: (request: Request, url: URL, me: User, key?: ApiKey) => Promise<Response>;
   /** Whether people have accounts here, and so keys: only on a served admin (ADR 0022). */
   accounts: boolean;
   /** What a preview token opens (ADR 0098 d3), or null when it is not one or ran out. */
@@ -144,7 +144,7 @@ export function apiV1(options: V1Options) {
     const url = new URL(`http://api.local${path}`);
     const headers: Record<string, string> = raw ? { 'content-length': raw.length } : body === undefined ? {} : { 'content-type': 'application/json' };
     const request = new Request(url, { method, headers, body: raw ? raw.bytes : body === undefined ? undefined : JSON.stringify(body) });
-    const response = await options.admin(request, url, actingAs(found));
+    const response = await options.admin(request, url, actingAs(found), found.key);
     return { status: response.status, data: (await response.json().catch(() => ({}))) as Record<string, unknown> };
   }
 
