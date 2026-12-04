@@ -1,8 +1,7 @@
 # ADR 0107 — The builder catches up: ready-made parts, more blocks, the phone, pop-ups, and four more
 
-- **Status:** Proposed. The direction was approved by David on 2026-12-04
-  ("aprob tot", on the eight additions below, after a comparison with
-  Elementor Free and Pro). The details written here wait for his acceptance.
+- **Status:** Accepted (David, 2026-12-04: "aprob tot" on the eight
+  additions, then "ai acordul meu" on this ADR as written)
 - **Date:** 2026-12-04
 - **Asked by:** David, 2026-12-04 ("constructorul nostru este la fel de avansat
   ca elementor de exemplu? ar mai trebui sa adaugam ceva?")
