@@ -43,9 +43,11 @@ describe('MCP over HTTP, on a served site', () => {
   let next = 1;
   const rpc = (key: string, method: string, params?: unknown) => post({ jsonrpc: '2.0', id: next++, method, ...(params === undefined ? {} : { params }) }, { key });
   const tool = async (key: string, name: string, args: Record<string, unknown> = {}) => said((await rpc(key, 'tools/call', { name, arguments: args })).data);
+  let made = 0;
   const keyFor = async (who: string, scopes: string[], review = false): Promise<string> => {
+    made += 1;
     const response = await editor.fetch(
-      new Request(`${PUBLIC}/api/keys`, { method: 'POST', headers: { host: 'cms.example.com', origin: PUBLIC, 'x-uhlaka-request': '1', cookie: cookies[who] ?? '', 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Agent', scopes, review }) }),
+      new Request(`${PUBLIC}/api/keys`, { method: 'POST', headers: { host: 'cms.example.com', origin: PUBLIC, 'x-uhlaka-request': '1', cookie: cookies[who] ?? '', 'content-type': 'application/json' }, body: JSON.stringify({ name: `Agent ${made}`, scopes, review }) }),
     );
     return String(((await response.json()) as { secret: string }).secret);
   };
@@ -105,7 +107,8 @@ describe('MCP over HTTP, on a served site', () => {
     expect(told.status).toBe(202);
     expect(told.data).toBeNull();
     const listed = (await rpc(key, 'tools/list')).data.result?.tools as { name: string; inputSchema: { type: string } }[];
-    expect(listed.map((t) => t.name)).toEqual(TOOLS.map((t) => t.name));
+    // Everything but the activity log, which only a key that may read it is shown (ADR 0108 d2).
+    expect(listed.map((t) => t.name)).toEqual(TOOLS.filter((t) => t.needs !== 'activity').map((t) => t.name));
     expect(listed.every((t) => t.inputSchema.type === 'object')).toBe(true);
     expect((await rpc(key, 'nothing/here')).data.error?.code).toBe(-32601);
     expect((await post('{not json', { key })).data.error?.code).toBe(-32700);

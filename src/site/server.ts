@@ -18,7 +18,8 @@ import { startClock } from './clock.ts';
 import { cleanMoveFrom, type Fetch as MoveFetch, type MoveFrom } from './move.ts';
 import { backups, keptElsewhere, type Remote, type S3Settings } from './backup.ts';
 import { isEmail, type Mailer, smtpMailer } from './mail.ts';
-import { defaultTemplate as defaultMail, extensionMailKey, mailAddress, normalizeMailSettings, normalizeTemplates, ORDER_TEMPLATES, siteMailer, type Template, TEMPLATES } from './site-mail.ts';
+import { defaultTemplate as defaultMail, extensionMailKey, mailAddress, newBrowserMail, normalizeMailSettings, normalizeTemplates, ORDER_TEMPLATES, siteMailer, type Template, TEMPLATES } from './site-mail.ts';
+import { openMailQueue } from './mail-queue.ts';
 import { startRuntime } from './runtime.ts';
 import { zoneFor } from './stats.ts';
 import { isValkeyAddress, openShared, type Shared, shownAddress, switchable, testValkey } from './shared.ts';
@@ -40,7 +41,7 @@ import { ownExample, sitePageTitle } from './site-pages.ts';
 import { PREVIEW_PATH, previewToken, readPreviewToken } from './preview.ts';
 import { languages, packFor } from './languages.ts';
 import { accounts, allowedBeforeSecondFactor, cleanPublicAddress, cookieOf, hasSecondFactor, ownerOnly, shown } from './accounts.ts';
-import { API_V1, apiV1 } from './api-v1.ts';
+import { API_V1, apiV1, PAUSED } from './api-v1.ts';
 import { type ApiKey, fillPreviewUrl, SCOPES, type Scope } from './api-keys.ts';
 import { apiRequest, MCP_PATH, mcpServer } from './mcp.ts';
 import { WEBHOOK_EVENTS, webhooks } from './webhooks.ts';
@@ -286,7 +287,25 @@ export async function startEditor(
   const fromEnvironment = options.valkey ?? '';
   const keptAt = { dir: options.cacheDir, log: options.log };
   const shared = switchable(options.shared ?? openShared(fromEnvironment || (await store.valkeyAddress()), keptAt));
-  const people = publicAddress ? accounts(store, publicAddress, shared) : null;
+  const mailEnvironment = { mailer: options.mailer ?? null, from: options.from };
+  const people = publicAddress
+    ? accounts(store, publicAddress, shared, {
+        // A sign-in from a new browser, told by email through the site's queue (ADR 0108 d1); nothing is queued without a mail server.
+        newBrowser: async (user, caller, at) => {
+          if (!user.email || !(await siteMailer(store, mailEnvironment))) return;
+          const site = await store.site();
+          const message = newBrowserMail(site.adminLanguage || site.language, {
+            name: user.name || user.email,
+            site: site.name || new URL(publicAddress).host,
+            browser: caller.agent || '?',
+            address: caller.address || '?',
+            when: at.toISOString().slice(0, 16).replace('T', ' '),
+            link: `${publicAddress}/admin/#at=me`,
+          });
+          await (await openMailQueue(store, mailEnvironment, options.log ?? console.log)).queue(user.email, 'new-browser', message);
+        },
+      })
+    : null;
   /** On one's own computer, whoever has the key is the owner. */
   const LOCAL_OWNER: User = { id: 'local', email: '', name: '', role: 'owner', active: true, createdAt: '' };
 
@@ -409,7 +428,7 @@ export async function startEditor(
   const backed = options.backups ? backups(store, { dir: options.backups, remote: options.backupRemote, moveFetch: options.moveFetch, claim: (key, ms) => shared.claim(key, ms), log: options.log }) : null;
   // The site itself, at the same address as its admin, as WordPress serves both (ADR 0044).
   const shop = shopGate(store);
-  const site = startRuntime(store, { listen: false, extensions, shared, mailer: options.mailer, to: options.to, from: options.from, log: options.log });
+  const site = startRuntime(store, { listen: false, extensions, shared, mailer: options.mailer, to: options.to, from: options.from, log: options.log, adminMail: people !== null });
   /**
    * The extensions as the admin shows them. The owner sees each one, with what
    * it asked for and its screens; an editor sees what the ones turned on offer
@@ -1640,7 +1659,7 @@ export async function startEditor(
    * that makes it, and nowhere after. The sites whose pages may call the API
    * from a browser are the owner's to set (d4).
    */
-  async function keysApi(request: Request, url: URL, me: User): Promise<Response> {
+  async function keysApi(request: Request, url: URL, me: User, address = ''): Promise<Response> {
     if (!people) return json({ error: 'keys are for a served admin, with accounts' }, 404);
     const owner = me.role === 'owner';
     if (url.pathname === '/api/keys/origins') {
@@ -1653,9 +1672,38 @@ export async function startEditor(
     }
     const listed = async () => {
       const keys = await store.apiKeys(owner ? undefined : me.id);
-      const users = owner ? new Map((await store.users()).map((u) => [u.id, u.name || u.email])) : null;
-      return { keys: keys.map((key) => ({ ...key, mine: key.userId === me.id, ...(users ? { person: users.get(key.userId) ?? '' } : {}) })) };
+      const users = new Map((await store.users()).map((u) => [u.id, u]));
+      // As whom each acts (ADR 0108 d3): its person's role, or a contributor's when it sends for review (ADR 0101 d3).
+      return {
+        keys: keys.map((key) => {
+          const person = users.get(key.userId);
+          return { ...key, mine: key.userId === me.id, role: key.review ? 'contributor' : (person?.role ?? ''), ...(owner ? { person: person ? person.name || person.email : '' } : {}) };
+        }),
+      };
     };
+    // A key of the person's own, or any, for the owner.
+    const reachable = async (id: string) => {
+      const key = await store.apiKey(id);
+      return key && (owner || key.userId === me.id) ? key : null;
+    };
+    if (url.pathname === '/api/keys/pause' && request.method === 'POST') {
+      // Paused or resumed (ADR 0108 d3): refused at once while paused; nothing else of it changes.
+      const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+      const key = await reachable(String(body.id ?? ''));
+      if (!key) return json({ error: 'no such key' }, 404);
+      const paused = body.paused === true;
+      await store.pauseApiKey(key.id, paused);
+      await store.addActivity({ userId: me.id, who: me.name || me.email, action: paused ? 'key.paused' : 'key.resumed', target: key.name, via: '', address: address.slice(0, 64) }).catch(() => {});
+      return json(await listed());
+    }
+    if (url.pathname === '/api/keys/activity' && request.method === 'GET') {
+      // What a key did lately (ADR 0108 d3): its lines in the log, for its person or the owner. The address stays with People → Activity.
+      const key = await reachable(url.searchParams.get('id') ?? '');
+      if (!key) return json({ error: 'no such key' }, 404);
+      const lines = await store.activity({ userId: key.userId, via: key.name, limit: Number(url.searchParams.get('limit') ?? 10) || 10 });
+      return json({ activity: lines.map(({ address: _a, ...line }) => line) });
+    }
+    if (url.pathname !== '/api/keys') return json({ error: 'not found' }, 404);
     if (request.method === 'GET') return json(await listed());
     if (request.method === 'POST') {
       const made = await store.makeApiKey(me.id, await request.json().catch(() => ({})));
@@ -1780,6 +1828,7 @@ export async function startEditor(
     const token = /^Bearer\s+(\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1] ?? '';
     const found = token ? await store.apiKeyUser(token) : null;
     if (!found) return new Response(JSON.stringify({ error: token ? 'this key is not one of the site\'s, or it was removed' : 'send a key: Authorization: Bearer uhk_… (made under Me → API keys)' }), { status: 401, headers: { 'www-authenticate': 'Bearer realm="uhlaka"', 'content-type': 'application/json; charset=utf-8' } });
+    if (found.key.pausedAt) return json({ error: PAUSED }, 403);
     let message: unknown;
     try {
       message = await request.json();
@@ -1852,7 +1901,7 @@ export async function startEditor(
         // Every other change is written in the activity log once it succeeded (ADR 0106 d2).
         const run = (): Promise<Response> => {
           if (url.pathname.startsWith('/api/users')) return (served as NonNullable<typeof served>).people(request, url, me, ip);
-          if (url.pathname === '/api/keys' || url.pathname === '/api/keys/origins') return keysApi(request, url, me);
+          if (url.pathname === '/api/keys' || url.pathname.startsWith('/api/keys/')) return keysApi(request, url, me, ip);
           if (url.pathname === '/api/webhooks' || url.pathname.startsWith('/api/webhooks/')) return webhooksApi(request, url);
           return api(request, url, me);
         };

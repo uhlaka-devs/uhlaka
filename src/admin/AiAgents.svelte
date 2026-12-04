@@ -6,17 +6,33 @@
  * writes for review unless told otherwise, and what to paste in the agent's
  * app with the key already in it. On one's own computer, the command that
  * starts the agent's server for this site's file.
+ *
+ * Below the form, what each key can do, paused, resumed or removed there
+ * (ADR 0108 d3). Each agent's key is named for it, as the activity log tells
+ * keys apart by their name; the owner may let it read the log (d2).
  */
-import { api } from './api.ts';
+import AgentKeys from './AgentKeys.svelte';
+import { api, type ApiKeyInfo } from './api.ts';
 import { say, t } from './messages.ts';
 
-let { accounts, siteFile = '', onmade }: { accounts: boolean; siteFile?: string; onmade?: () => void } = $props();
+let { accounts, owner = false, siteFile = '', onmade }: { accounts: boolean; owner?: boolean; siteFile?: string; onmade?: () => void } = $props();
 
 const address = `${location.origin}/api/mcp`;
 let write = $state(true);
 let publish = $state(false);
 let media = $state(true);
 let review = $state(true);
+let activity = $state(false);
+let keys = $state<ApiKeyInfo[]>([]);
+let name = $state('');
+/** A name of its own: "AI agent", or "AI agent 2" when that is taken. */
+const freeName = $derived.by(() => {
+  const taken = new Set(keys.filter((k) => k.mine).map((k) => k.name));
+  if (!taken.has(t.agents.keyName)) return t.agents.keyName;
+  let n = 2;
+  while (taken.has(`${t.agents.keyName} ${n}`)) n += 1;
+  return `${t.agents.keyName} ${n}`;
+});
 let secret = $state('');
 let problem = $state('');
 let copied = $state('');
@@ -41,8 +57,11 @@ const make = async (event: SubmitEvent): Promise<void> => {
   event.preventDefault();
   problem = '';
   try {
-    const scopes = ['read', ...(write ? ['write'] : []), ...(publish && !review ? ['publish'] : []), ...(media ? ['media'] : [])];
-    secret = (await api.makeApiKey(t.agents.keyName, scopes, review)).secret;
+    const scopes = ['read', ...(write ? ['write'] : []), ...(publish && !review ? ['publish'] : []), ...(media ? ['media'] : []), ...(owner && activity ? ['activity'] : [])];
+    const made = await api.makeApiKey(name.trim() || freeName, scopes, review);
+    secret = made.secret;
+    keys = made.keys;
+    name = '';
     copied = '';
     onmade?.();
   } catch (error) {
@@ -67,12 +86,20 @@ const copy = async (id: string, text: string): Promise<void> => {
     <p class="hint">{say(t.agents.address, { address })}</p>
     {#if !secret}
       <form onsubmit={make} data-ai-agent-form>
+        <label class="field">
+          <span>{t.agents.name}</span>
+          <input type="text" maxlength="80" bind:value={name} placeholder={freeName} data-ai-agent-name />
+          <small>{t.agents.nameHint}</small>
+        </label>
         <fieldset>
           <legend>{t.agents.may}</legend>
           <label class="check"><input type="checkbox" checked disabled /><span>{t.agents.read}</span></label>
           <label class="check"><input type="checkbox" bind:checked={write} data-ai-agent-scope="write" /><span>{t.agents.write}</span></label>
           <label class="check"><input type="checkbox" bind:checked={media} data-ai-agent-scope="media" /><span>{t.agents.media}</span></label>
           <label class="check"><input type="checkbox" bind:checked={publish} disabled={review} data-ai-agent-scope="publish" /><span>{t.agents.publish}</span></label>
+          {#if owner}
+            <label class="check"><input type="checkbox" bind:checked={activity} data-ai-agent-scope="activity" /><span>{t.agents.activity}<small>{t.agents.activityHint}</small></span></label>
+          {/if}
         </fieldset>
         <label class="check">
           <input type="checkbox" bind:checked={review} data-ai-agent-review />
@@ -102,6 +129,7 @@ const copy = async (id: string, text: string): Promise<void> => {
   {/if}
   <p class="hint">{t.agents.after}</p>
   {#if problem}<p class="bad" role="alert">{problem}</p>{/if}
+  {#if accounts}<AgentKeys {owner} bind:keys />{/if}
 </section>
 
 <style>
@@ -109,6 +137,7 @@ const copy = async (id: string, text: string): Promise<void> => {
   h2 { margin: 0; font-size: var(--size-xl); }
   p { margin: 0; }
   form { display: grid; gap: var(--sp-3); justify-items: start; }
+  form .field { width: 100%; }
   fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: var(--sp-1); }
   legend { padding: 0; margin-bottom: var(--sp-1); }
   .check { display: flex; gap: var(--sp-2); align-items: flex-start; }

@@ -235,6 +235,8 @@ export const en = {
   mailInviteText: 'Hello,\n\nYou are invited to make an account on {site}. To choose your name and password, open this link within a day:\n\n{link}',
   mailDeletedSubject: 'Your account on {site} is deleted',
   mailDeletedText: 'Hello {name},\n\nYour account on {site} and what it kept are deleted. Thank you for having been with us.',
+  mailNewBrowserSubject: 'A new sign-in to {site}',
+  mailNewBrowserText: 'Hello {name},\n\nSomeone signed in to the admin of {site} as you, from a browser you had not used there before:\n\n{browser}, from the address {address}, on {when} (UTC).\n\nIf it was you, there is nothing to do.\n\nIf it was not you, open Me in the admin, choose "Sign out everywhere else" under Where you are signed in, then choose a new password:\n\n{link}',
   mailOrderReceivedSubject: 'Your order {number} on {site}',
   mailOrderReceivedText: 'Hello {name},\n\nThank you for your order. Here it is:\n\n{order}\n\nYou can see it at any time here:\n\n{link}',
   mailOrderPaidSubject: 'Order {number} is paid',

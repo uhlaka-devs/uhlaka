@@ -145,6 +145,36 @@ const PASSWORD = 'a long enough password';
     await agents.locator('[data-ai-agent-ready] > button', { hasText: 'Done' }).click();
     await agents.locator('[data-ai-agent-form]').waitFor();
 
+    // What each key can do (ADR 0108 d3): said in sentences, paused and resumed, with what it did lately.
+    const card = agents.locator('[data-agent-key="AI agent"]');
+    await card.waitFor();
+    const said = await card.textContent();
+    assert(said.includes('Writes drafts') && said.includes('Acts as a contributor'), 'each key says what it may do and as whom it acts');
+    await card.locator('[data-agent-key-pause]').click();
+    await card.locator('[data-agent-key-paused]').waitFor();
+    const pausedAnswer = await fetch(`${PUBLIC}/api/mcp`, { method: 'POST', headers: { authorization: `Bearer ${agentKey}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 5, method: 'ping' }) });
+    assert(pausedAnswer.status === 403 && (await pausedAnswer.json()).error.includes('paused'), 'a paused key is refused at once, MCP included');
+    await card.locator('[data-agent-key-resume]').click();
+    await card.locator('[data-agent-key-pause]').waitFor();
+    assert((await mcp('ping', {}, 6)).result !== undefined, 'resumed, it works as it did');
+    await card.locator('[data-agent-key-show]').click();
+    await card.locator('[data-agent-key-lately]').waitFor();
+    // A second agent is offered a name of its own, and the owner may let it read the activity log (d2).
+    assert((await agents.locator('[data-ai-agent-name]').getAttribute('placeholder')) === 'AI agent 2', 'a second agent is offered a name of its own');
+    await agents.locator('[data-ai-agent-name]').fill('Log reader');
+    await agents.locator('[data-ai-agent-scope="activity"]').check();
+    await agents.locator('[data-ai-agent-form] button[type="submit"]').click();
+    const readerKey = /Bearer (uhk_[A-Za-z0-9_-]+)/.exec(await agents.locator('[data-ai-agent-snippet="claude-code"] pre').textContent())?.[1] ?? '';
+    const log = await (await fetch(`${PUBLIC}/api/v1/activity?key=${encodeURIComponent('AI agent')}`, { headers: { authorization: `Bearer ${readerKey}` } })).json();
+    assert(Array.isArray(log.activity) && log.activity.every((line) => line.via === 'AI agent' && !('address' in line)), 'an agent with the scope reads the log, without addresses');
+    await agents.locator('[data-agent-key="Log reader"]').waitFor();
+    assert((await agents.locator('[data-agent-key="Log reader"]').textContent()).includes('Reads the activity log'), 'and the list says it may');
+    if (shots) await agents.locator('[data-agent-keys]').screenshot({ path: join(shots, 'agent-keys.png') });
+    await agents.locator('[data-agent-key="Log reader"] [data-agent-key-remove]').click();
+    await agents.locator('[data-agent-key="Log reader"]').waitFor({ state: 'detached' });
+    await agents.locator('[data-ai-agent-ready] > button', { hasText: 'Done' }).click();
+    await agents.locator('[data-ai-agent-form]').waitFor();
+
     // Webhooks, the owner's: one that cannot be reached waits, says why, and can be sent again.
     const hooks = page.locator('[data-webhooks]');
     await hooks.locator('[data-webhook-url]').fill('https://hooks.invalid/in');

@@ -8,7 +8,8 @@
  *
  * Signing in and out, and the account changes the server makes itself
  * (two-factor, passkeys, sessions), are written by `accounts.ts` with their
- * own actions, listed in `ACCOUNT_ACTIONS`.
+ * own actions, listed in `ACCOUNT_ACTIONS`; so is a key paused or resumed
+ * (ADR 0108 d3), by the server's keys calls.
  */
 
 /** What the account side writes, beside `area.verb`. */
@@ -24,12 +25,14 @@ export const ACCOUNT_ACTIONS = [
   'sessions.ended',
   'second-factor.required',
   'second-factor.optional',
+  'key.paused',
+  'key.resumed',
 ] as const;
 
 /** Calls that change nothing worth a line: a heartbeat, a preview, a test, a plan. */
 const QUIET = new Set(['/api/editing', '/api/render', '/api/check', '/api/import/plan', '/api/upload/test', '/api/upload/storage-test', '/api/preview', '/api/mail/test', '/api/locks', '/api/columns', '/api/lists', '/api/state']);
 /** Calls written by `accounts.ts` itself, with more to say than the call does. */
-const WRITTEN_ELSEWHERE = ['/api/me/two-factor', '/api/me/passkeys', '/api/me/sessions', '/api/users/two-factor', '/api/users/sign-out', '/api/users/second-factor'];
+const WRITTEN_ELSEWHERE = ['/api/me/two-factor', '/api/me/passkeys', '/api/me/sessions', '/api/users/two-factor', '/api/users/sign-out', '/api/users/second-factor', '/api/keys/pause'];
 
 /** The areas the admin has words for; anything else is shown by its address. */
 export const AREAS = ['page', 'entry', 'section', 'template', 'media', 'settings', 'theme', 'fonts', 'forms', 'redirects', 'seo', 'search-console', 'messages', 'comments', 'schedule', 'translation', 'review', 'shop', 'visitors', 'audiences', 'mail', 'performance', 'upload', 'backups', 'import', 'export', 'extensions', 'keys', 'webhooks', 'people', 'profile'] as const;

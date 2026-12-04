@@ -28,6 +28,10 @@
     {
       "name": "Keys",
       "description": "The key that calls."
+    },
+    {
+      "name": "Activity",
+      "description": "The activity log, for the owner's keys."
     }
   ],
   "components": {
@@ -708,6 +712,94 @@
                 },
                 "example": {
                   "published": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or not one of the site's."
+          },
+          "403": {
+            "description": "The key, or its person, may not do this."
+          },
+          "404": {
+            "description": "Nothing at that address."
+          }
+        }
+      }
+    },
+    "/api/v1/activity": {
+      "get": {
+        "operationId": "getActivity",
+        "tags": [
+          "Activity"
+        ],
+        "summary": "The activity log: who did what, newest first",
+        "description": "Every change made in the admin or through this API, and every sign-in, a page at a time (ADR 0108 d2). Only a key of the site's owner may read it; a key that sends for review may too, as it only reads. The address each person came from is not given.\n\nNeeds a key that may `activity`.",
+        "security": [
+          {
+            "key": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "How many, at most 200; 50 unless said.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "description": "A line's `id`: the lines before it, for the next page (`next` in the answer).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "user",
+            "in": "query",
+            "required": false,
+            "description": "One person's lines, by their id (`userId` in a line).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "key",
+            "in": "query",
+            "required": false,
+            "description": "The lines written with one key, by its name (`via` in a line).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The lines, and the `before` of the next page when there may be more.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "activity": [
+                    {
+                      "id": "2026-12-04T10:00:00.000Z-000000001-a1b2c3",
+                      "at": "2026-12-04T10:00:00.000Z",
+                      "userId": "u1",
+                      "who": "Ana",
+                      "action": "page.published",
+                      "target": "about",
+                      "via": "Claude Code"
+                    }
+                  ],
+                  "next": "2026-12-04T10:00:00.000Z-000000001-a1b2c3"
                 }
               }
             }

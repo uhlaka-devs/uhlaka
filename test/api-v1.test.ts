@@ -47,8 +47,10 @@ describe('the public API, on a served site', () => {
     );
     return { status: response.status, data: (await response.json()) as Record<string, unknown> };
   };
+  let keys = 0;
   const keyFor = async (who: string, scopes: string[], review = false): Promise<string> => {
-    const made = await admin(who, 'POST', '/api/keys', { name: `${who}'s key`, scopes, review });
+    // Each of a person's keys has a name of its own (ADR 0108 d3).
+    const made = await admin(who, 'POST', '/api/keys', { name: `${who}'s key ${++keys}`, scopes, review });
     expect(made.status).toBe(200);
     return String(made.data.secret);
   };
@@ -275,7 +277,7 @@ describe('the public API, on a served site', () => {
     const own = (who: string) => ({ headers: { 'x-uhlaka-request': '1', cookie: cookies[who] ?? '' }, origin: PUBLIC });
     const me = await v1('GET', '/me', own('ana'));
     expect(me.status).toBe(200);
-    expect(me.data).toMatchObject({ name: 'ana', role: 'editor', key: { id: 'session', scopes: ['read', 'write', 'publish', 'media'] } });
+    expect(me.data).toMatchObject({ name: 'ana', role: 'editor', key: { id: 'session', scopes: ['read', 'write', 'publish', 'media', 'activity'] } });
     // A draft, its revision, a save and a publish: what the builder does.
     const draft = await v1('GET', '/page?slug=draft-only&draft=1', own('ana'));
     expect(draft.status).toBe(200);

@@ -511,6 +511,10 @@ export interface ApiKeyInfo {
   mine: boolean;
   /** Whose it is: told to the owner, who sees everyone's. */
   person?: string;
+  /** As whom it acts: its person's role, or a contributor's when it sends for review (ADR 0108 d3). */
+  role?: Role | '';
+  /** When it was paused; '' while it works (ADR 0108 d3). */
+  pausedAt?: string;
 }
 /** A webhook as the owner sees it (ADR 0102); its secret is shown once, when it is made. */
 export interface WebhookInfo {
@@ -826,6 +830,10 @@ export const api = {
   apiKeys: () => call<ApiKeys>('GET', '/api/keys'),
   makeApiKey: (name: string, scopes: string[], review: boolean) => call<ApiKeys & { secret: string }>('POST', '/api/keys', { name, scopes, review }),
   removeApiKey: (id: string) => call<ApiKeys>('DELETE', `/api/keys?id=${encodeURIComponent(id)}`),
+  /** A key paused or let work again (ADR 0108 d3). */
+  pauseApiKey: (id: string, paused: boolean) => call<ApiKeys>('POST', '/api/keys/pause', { id, paused }),
+  /** What a key did lately: its lines in the activity log (ADR 0108 d3). */
+  keyActivity: (id: string) => call<{ activity: Omit<ActivityLine, 'address'>[] }>('GET', `/api/keys/activity?id=${encodeURIComponent(id)}`),
   /** The owner's webhooks (ADR 0102), each with what was sent to it lately. */
   webhooks: () => call<Webhooks>('GET', '/api/webhooks'),
   makeWebhook: (url: string, events: string[]) => call<Webhooks & { secret: string }>('POST', '/api/webhooks', { url, events }),

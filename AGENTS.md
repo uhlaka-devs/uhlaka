@@ -60,6 +60,17 @@ owner's activity log under the key's name (People → Activity). Give each
 agent its own key, named for it, so the owner can tell what each did and
 remove one without stopping the others.
 
+- **Read what was done** (ADR 0108 d2): with a key of the owner's that may
+  `activity`, `GET /api/v1/activity` (or the MCP tool `read_activity`) gives
+  the activity log, newest first; `key=<its name>` gives what one key did.
+  Check what you, or another agent, already did before you go on. The
+  addresses people came from are not given.
+- **A paused key** is answered 403, `"this key is paused"`, on every call,
+  MCP included (ADR 0108 d3). Stop and tell the person: they resume it under
+  Me → AI agents, where they also see what each key may do and did lately.
+- **Each of a person's keys has its own name**; a name already used is
+  refused. Name an agent's key for the agent ("Claude Code", "Cursor").
+
 What Uhlaka is and what it does: [README.md](README.md),
 [docs/status.md](docs/status.md).
 

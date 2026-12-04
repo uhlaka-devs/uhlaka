@@ -281,6 +281,8 @@ const SQLITE: Dialect = {
     'CREATE TABLE IF NOT EXISTS passkeys (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, name TEXT NOT NULL, public_key TEXT NOT NULL, alg INTEGER NOT NULL, sign_count INTEGER NOT NULL, transports TEXT NOT NULL, created_at TEXT NOT NULL, used_at TEXT)',
     'CREATE TABLE IF NOT EXISTS session_info (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, how TEXT NOT NULL, agent TEXT NOT NULL, address TEXT NOT NULL, created_at TEXT NOT NULL, seen_at TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS activity (id TEXT PRIMARY KEY, at TEXT NOT NULL, user_id TEXT NOT NULL, who TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL, via TEXT NOT NULL, address TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS known_browsers (user_id TEXT NOT NULL, hash TEXT NOT NULL, seen_at TEXT NOT NULL, PRIMARY KEY (user_id, hash))',
+    'CREATE TABLE IF NOT EXISTS api_key_paused (id TEXT PRIMARY KEY, paused_at TEXT NOT NULL)',
   ],
   params: (query) => query,
   upsert: (table, columns, key, update) =>
@@ -337,6 +339,8 @@ const POSTGRES: Dialect = {
     'CREATE TABLE IF NOT EXISTS passkeys (id VARCHAR(255) PRIMARY KEY, user_id VARCHAR(40) NOT NULL, name VARCHAR(255) NOT NULL, public_key TEXT NOT NULL, alg INTEGER NOT NULL, sign_count BIGINT NOT NULL, transports VARCHAR(255) NOT NULL, created_at VARCHAR(40) NOT NULL, used_at VARCHAR(40))',
     'CREATE TABLE IF NOT EXISTS session_info (id VARCHAR(64) PRIMARY KEY, user_id VARCHAR(40) NOT NULL, how VARCHAR(40) NOT NULL, agent VARCHAR(255) NOT NULL, address VARCHAR(64) NOT NULL, created_at VARCHAR(40) NOT NULL, seen_at VARCHAR(40) NOT NULL)',
     'CREATE TABLE IF NOT EXISTS activity (id VARCHAR(64) PRIMARY KEY, at VARCHAR(40) NOT NULL, user_id VARCHAR(40) NOT NULL, who VARCHAR(255) NOT NULL, action VARCHAR(64) NOT NULL, target VARCHAR(255) NOT NULL, via VARCHAR(255) NOT NULL, address VARCHAR(64) NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS known_browsers (user_id VARCHAR(40) NOT NULL, hash VARCHAR(64) NOT NULL, seen_at VARCHAR(40) NOT NULL, PRIMARY KEY (user_id, hash))',
+    'CREATE TABLE IF NOT EXISTS api_key_paused (id VARCHAR(40) PRIMARY KEY, paused_at VARCHAR(40) NOT NULL)',
   ],
   params: (query) => {
     let n = 0;
@@ -392,6 +396,8 @@ const MYSQL: Dialect = {
     `CREATE TABLE IF NOT EXISTS passkeys (id VARCHAR(255) PRIMARY KEY, user_id VARCHAR(40) NOT NULL, name VARCHAR(255) NOT NULL, public_key TEXT NOT NULL, alg INTEGER NOT NULL, sign_count BIGINT NOT NULL, transports VARCHAR(255) NOT NULL, created_at VARCHAR(40) NOT NULL, used_at VARCHAR(40)) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS session_info (id VARCHAR(64) PRIMARY KEY, user_id VARCHAR(40) NOT NULL, how VARCHAR(40) NOT NULL, agent VARCHAR(255) NOT NULL, address VARCHAR(64) NOT NULL, created_at VARCHAR(40) NOT NULL, seen_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS activity (id VARCHAR(64) PRIMARY KEY, at VARCHAR(40) NOT NULL, user_id VARCHAR(40) NOT NULL, who VARCHAR(255) NOT NULL, action VARCHAR(64) NOT NULL, target VARCHAR(255) NOT NULL, via VARCHAR(255) NOT NULL, address VARCHAR(64) NOT NULL) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS known_browsers (user_id VARCHAR(40) NOT NULL, hash VARCHAR(64) NOT NULL, seen_at VARCHAR(40) NOT NULL, PRIMARY KEY (user_id, hash)) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS api_key_paused (id VARCHAR(40) PRIMARY KEY, paused_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
   ],
   params: (query) => query,
   upsert: (table, columns, _key, update) =>
@@ -558,6 +564,18 @@ export const PASSKEYS_MAX = 20;
 export const ACTIVITY_DAYS = 180;
 const REQUIRE_SECOND_FACTOR = 'accounts:second-factor-required';
 let activitySeq = 0;
+const apiKeyOf = (row: Row): ApiKey => ({
+  id: String(row.id),
+  userId: String(row.user_id),
+  name: String(row.name),
+  scopes: cleanScopes(String(row.scopes).split(' ')),
+  review: Number(row.review) === 1,
+  createdAt: String(row.created_at),
+  usedAt: row.used_at ? String(row.used_at) : '',
+  pausedAt: row.paused_at ? String(row.paused_at) : '',
+});
+/** How many browsers are remembered for a person (ADR 0108 d1); the one seen longest ago goes first. */
+const KNOWN_BROWSERS_MAX = 20;
 const passkeyOf = (r: Row): Passkey => ({
   id: String(r.id),
   userId: String(r.user_id),
@@ -2900,7 +2918,9 @@ export class Store {
     await this.run('DELETE FROM user_bar WHERE id = ?', [id]);
     await this.run('DELETE FROM sessions WHERE user_id = ?', [id]);
     await this.run('DELETE FROM links WHERE user_id = ?', [id]);
+    await this.run('DELETE FROM api_key_paused WHERE id IN (SELECT id FROM api_keys WHERE user_id = ?)', [id]);
     await this.run('DELETE FROM api_keys WHERE user_id = ?', [id]);
+    await this.run('DELETE FROM known_browsers WHERE user_id = ?', [id]);
     await this.deleteTwoFactor(id);
     await this.run('DELETE FROM passkeys WHERE user_id = ?', [id]);
     await this.run('DELETE FROM session_info WHERE user_id = ?', [id]);
@@ -3015,6 +3035,23 @@ export class Store {
     await this.setMeta(REQUIRE_SECOND_FACTOR, on);
   }
 
+  // Browsers that signed someone in (ADR 0108 d1): only the hash of each one's secret, by person.
+
+  /**
+   * Whether a browser signed this person in before, remembering it now if not.
+   * `first` is true when the person had no browser remembered at all: the
+   * first is learned without telling them.
+   */
+  async knownBrowser(userId: string, secret: string, now = new Date()): Promise<{ known: boolean; first: boolean }> {
+    const hash = hashOf(secret);
+    const at = now.toISOString();
+    if ((await this.changed('UPDATE known_browsers SET seen_at = ? WHERE user_id = ? AND hash = ?', [at, userId, hash])) === 1) return { known: true, first: false };
+    const kept = await this.rows<Row>('SELECT hash FROM known_browsers WHERE user_id = ? ORDER BY seen_at', [userId]);
+    for (const old of kept.slice(0, Math.max(0, kept.length - KNOWN_BROWSERS_MAX + 1))) await this.run('DELETE FROM known_browsers WHERE user_id = ? AND hash = ?', [userId, String(old.hash)]);
+    await this.run('INSERT INTO known_browsers (user_id, hash, seen_at) VALUES (?, ?, ?)', [userId, hash, at]);
+    return { known: false, first: kept.length === 0 };
+  }
+
   // The activity log (ADR 0106 d2): who did what, when. Kept ACTIVITY_DAYS days.
 
   async addActivity(entry: Omit<ActivityEntry, 'id' | 'at'>, now = new Date()): Promise<void> {
@@ -3034,11 +3071,13 @@ export class Store {
     if (Math.random() < 0.02) await this.run('DELETE FROM activity WHERE id < ?', [new Date(now.getTime() - ACTIVITY_DAYS * 86_400_000).toISOString()]);
   }
 
-  /** The newest entries first, a page at a time: before an entry's id, for one person or for everyone. */
-  async activity(options: { userId?: string; before?: string; limit?: number } = {}): Promise<ActivityEntry[]> {
+  /** The newest entries first, a page at a time: before an entry's id, for one person or for everyone, or written with one key. */
+  async activity(options: { userId?: string; before?: string; limit?: number; via?: string } = {}): Promise<ActivityEntry[]> {
     const where: string[] = [];
     const params: unknown[] = [];
     if (options.userId) (where.push('user_id = ?'), params.push(options.userId));
+    // The lines one key wrote (ADR 0108 d2, d3): by its name, which each of a person's keys has of its own.
+    if (options.via) (where.push('via = ?'), params.push(options.via));
     if (options.before) (where.push('id < ?'), params.push(options.before));
     const limit = Math.max(1, Math.min(200, Math.floor(options.limit ?? 50)));
     const rows = await this.rows<Row>(`SELECT * FROM activity${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY id DESC LIMIT ${limit}`, params);
@@ -3098,6 +3137,10 @@ export class Store {
     if (!name) throw new Error('a key has a name, to know it by later');
     const scopes = cleanScopes(raw.scopes);
     if (!scopes.length) throw new Error('a key may do at least one thing');
+    // The activity log is the owner's (ADR 0108 d2): only the owner's keys may read it.
+    if (scopes.includes('activity') && user.role !== 'owner') throw new Error('only the owner\'s keys may read the activity log');
+    // The log tells keys apart by their name (ADR 0108 d3): each of a person's keys has its own.
+    if (await this.row('SELECT id FROM api_keys WHERE user_id = ? AND name = ?', [userId, name])) throw new Error('you have a key by that name already: give each its own, so the activity log tells them apart');
     if ((await this.rows('SELECT id FROM api_keys WHERE user_id = ?', [userId])).length >= API_KEYS_MAX) throw new Error(`a person has at most ${API_KEYS_MAX} keys; remove one first`);
     const id = Buffer.from(crypto.getRandomValues(new Uint8Array(9))).toString('base64url');
     const secret = newSecret();
@@ -3108,13 +3151,30 @@ export class Store {
 
   /** Someone's keys, or everyone's when no one is named; newest first. */
   async apiKeys(userId?: string): Promise<ApiKey[]> {
-    const rows = await this.rows<Row>(`SELECT id, user_id, name, scopes, review, created_at, used_at FROM api_keys${userId === undefined ? '' : ' WHERE user_id = ?'} ORDER BY created_at DESC, id`, userId === undefined ? [] : [userId]);
-    return rows.map((row) => ({ id: String(row.id), userId: String(row.user_id), name: String(row.name), scopes: cleanScopes(String(row.scopes).split(' ')), review: Number(row.review) === 1, createdAt: String(row.created_at), usedAt: row.used_at ? String(row.used_at) : '' }));
+    const rows = await this.rows<Row>(
+      `SELECT k.id, k.user_id, k.name, k.scopes, k.review, k.created_at, k.used_at, p.paused_at FROM api_keys k LEFT JOIN api_key_paused p ON p.id = k.id${userId === undefined ? '' : ' WHERE k.user_id = ?'} ORDER BY k.created_at DESC, k.id`,
+      userId === undefined ? [] : [userId],
+    );
+    return rows.map(apiKeyOf);
+  }
+
+  /** One key, whoever's it is; null when there is none. */
+  async apiKey(id: string): Promise<ApiKey | null> {
+    const row = await this.row<Row>('SELECT k.id, k.user_id, k.name, k.scopes, k.review, k.created_at, k.used_at, p.paused_at FROM api_keys k LEFT JOIN api_key_paused p ON p.id = k.id WHERE k.id = ?', [id]);
+    return row ? apiKeyOf(row) : null;
+  }
+
+  /** Pauses a key, or lets it work again (ADR 0108 d3). Nothing else of it changes. */
+  async pauseApiKey(id: string, paused: boolean, now = new Date()): Promise<void> {
+    await this.run('DELETE FROM api_key_paused WHERE id = ?', [id]);
+    if (paused) await this.run('INSERT INTO api_key_paused (id, paused_at) VALUES (?, ?)', [id, now.toISOString()]);
   }
 
   /** Removes a key; only its person's when one is named. Whether there was one. */
   async deleteApiKey(id: string, userId?: string): Promise<boolean> {
-    return (await this.changed(`DELETE FROM api_keys WHERE id = ?${userId === undefined ? '' : ' AND user_id = ?'}`, userId === undefined ? [id] : [id, userId])) === 1;
+    const gone = (await this.changed(`DELETE FROM api_keys WHERE id = ?${userId === undefined ? '' : ' AND user_id = ?'}`, userId === undefined ? [id] : [id, userId])) === 1;
+    if (gone) await this.run('DELETE FROM api_key_paused WHERE id = ?', [id]);
+    return gone;
   }
 
   /** Who a key's secret acts as, with the key, while that person is still here. Its last use is kept to the minute. */
@@ -3122,16 +3182,18 @@ export class Store {
     const found = /^uhk_([A-Za-z0-9_-]{12})_([A-Za-z0-9_-]{43})$/.exec(token);
     if (!found) return null;
     const [, id = '', secret = ''] = found;
-    const row = await this.row<Row>('SELECT id, hash, user_id, name, scopes, review, created_at, used_at FROM api_keys WHERE id = ?', [id]);
+    const row = await this.row<Row>('SELECT k.id, k.hash, k.user_id, k.name, k.scopes, k.review, k.created_at, k.used_at, p.paused_at FROM api_keys k LEFT JOIN api_key_paused p ON p.id = k.id WHERE k.id = ?', [id]);
     if (!row) return null;
     const given = Buffer.from(hashOf(secret));
     const kept = Buffer.from(String(row.hash));
     if (given.length !== kept.length || !timingSafeEqual(given, kept)) return null;
     const user = await this.user(String(row.user_id));
     if (!user?.active) return null;
+    // A paused key (ADR 0108 d3) is given back as it is, for the caller to refuse; its last use stays as it was.
+    if (row.paused_at) return { user, key: apiKeyOf(row) };
     const usedAt = row.used_at ? String(row.used_at) : '';
     if (!usedAt || now.getTime() - Date.parse(usedAt) > 60_000) await this.run('UPDATE api_keys SET used_at = ? WHERE id = ?', [now.toISOString(), id]);
-    return { user, key: { id, userId: user.id, name: String(row.name), scopes: cleanScopes(String(row.scopes).split(' ')), review: Number(row.review) === 1, createdAt: String(row.created_at), usedAt: now.toISOString() } };
+    return { user, key: { ...apiKeyOf(row), usedAt: now.toISOString() } };
   }
 
   /** The sites whose pages may call the API from a browser (ADR 0101 d4). */
