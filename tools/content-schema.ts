@@ -58,6 +58,13 @@ function fieldSchema(field: Field): Schema {
       return { type: 'boolean' };
     case 'choice':
       return { enum: ['', ...field.options] };
+    case 'moment':
+      return nullable({
+        type: 'object',
+        required: ['at'],
+        additionalProperties: false,
+        properties: { at: { type: 'string', format: 'date-time', description: 'The instant, in UTC.' }, zone: { type: 'string', description: 'The time zone it is said in on the site (`Europe/Bucharest`); UTC when left out.' } },
+      });
   }
 }
 
@@ -79,7 +86,15 @@ function blockSchema(type: string, def: BlockDef): Schema {
       content: fieldsObject(def.fields),
       variant: { type: 'string', description: "One of the theme's variants for this type." },
       style: { type: 'object', description: "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point." },
-      ...(def.container ? { children: { type: 'array', items: ref('block') } } : {}),
+      ...(def.container
+        ? {
+            children: {
+              type: 'array',
+              items: ref('block'),
+              ...(type === 'tabs' ? { maxItems: 8, description: 'One child for each of `content.items`, at the same place: a `group` holding the tab\'s blocks.' } : {}),
+            },
+          }
+        : {}),
     },
   };
 }

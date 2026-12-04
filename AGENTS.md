@@ -46,6 +46,12 @@ Rules that keep the site editable and good-looking:
   hero, services, a picture beside text in a two-column group, testimonials,
   questions, a band with one button. Start from those shapes, with the site's
   own words.
+- **Tabs** (`tabs`) hold one `group` child for each of `content.items`, at
+  the same place: the item is the tab's title, the group its blocks. A
+  **countdown**'s `until` is `{ "at": "<UTC instant>", "zone": "Europe/…" }`.
+  **Features** take an `icon` from the schema's closed list. To show a
+  gallery, testimonials or entries as a carousel, set `slide: true`; there is
+  no carousel block (ADR 0107 d2).
 - **Forms** are defined in `forms` and placed by a `form` block that names
   them. Every form asks for consent; the site has `contact` already.
 - **More than one language:** `settings.languages`, and each page's

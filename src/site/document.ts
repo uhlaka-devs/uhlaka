@@ -12,6 +12,7 @@ import Layout from '../blocks/Layout.svelte';
 import PostLayout from '../blocks/PostLayout.svelte';
 import { ALTERNATES, wordsFor } from '../blocks/words.ts';
 import { SCHEME_SCRIPT_PATH } from './scheme.ts';
+import { needsSiteScript, SITE_SCRIPT_PATH } from './site-script.ts';
 import {
   type Alternate,
   type Byline,
@@ -207,6 +208,8 @@ function documentHtml(site: Site, head: Head, body: string, css: string): string
     site.schemeSwitch ? `<script src="${SCHEME_SCRIPT_PATH}"></script>` : '',
     `<link rel="stylesheet" href="${STYLESHEET}">`,
     css ? `<style>${css}</style>` : '',
+    // The site's small script, only on a page that holds what needs it (ADR 0107 d2).
+    needsSiteScript(body) ? `<script src="${SITE_SCRIPT_PATH}" defer></script>` : '',
     structured(site, head.data),
   ].filter(Boolean);
   return `<!doctype html>\n<html lang="${esc(site.language)}">\n<head>\n${lines.join('\n')}\n</head>\n<body>\n${body}\n</body>\n</html>\n`;

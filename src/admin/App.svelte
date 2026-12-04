@@ -114,6 +114,7 @@ import SearchConsole from './SearchConsole.svelte';
 import SitePanel from './SitePanel.svelte';
 import StylePanel from './StylePanel.svelte';
 import GroupPanel from './GroupPanel.svelte';
+import TabsPanel from './TabsPanel.svelte';
 import DesignPanel from './DesignPanel.svelte';
 // Light, dark or like the device, as this person chose on this device (ADR 0084 d4).
 applyScheme(storedScheme());
@@ -552,11 +553,11 @@ function insert(type: BlockType, parent: string | null, index: number, content: 
   tab = 'content';
 }
 
-/** A new block goes into the selected group, else right after the selected block, else at the end. */
+/** A new block goes into the selected group, else right after the selected block (tabs too: their tabs hold groups), else at the end. */
 function add(type: BlockType, content: Record<string, unknown> = {}): void {
   if (!page) return;
   const current = selected ? findById(page.blocks, selected) : null;
-  if (current && isContainerType(current.type)) {
+  if (current && isContainerType(current.type) && current.type !== 'tabs') {
     insert(type, current.id, current.children?.length ?? 0, content);
   } else if (current) {
     const parent = parentIdOf(page.blocks, current.id) ?? null;
@@ -1457,6 +1458,10 @@ onMount(() => {
         {#if tab === 'content' && block.type === 'group'}
           {#key block.id}
             <GroupPanel {block} theme={site.theme} onpatch={(change) => patch(block.id, change)} />
+          {/key}
+        {:else if tab === 'content' && block.type === 'tabs'}
+          {#key block.id}
+            <TabsPanel {block} onpatch={(change) => patch(block.id, change)} />
           {/key}
         {:else if tab === 'content'}
           {#key block.id}

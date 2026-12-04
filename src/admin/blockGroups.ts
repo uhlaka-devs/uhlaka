@@ -8,12 +8,12 @@ import type { BlockGroupId, BlockType } from '../core/index.ts';
 
 /** The groups, by the ids an extension's block names (`BLOCK_GROUP_IDS`, ADR 0089 d4). */
 export const BLOCK_GROUPS: { id: BlockGroupId; types: BlockType[] }[] = [
-  { id: 'text', types: ['text', 'buttons', 'table', 'code'] },
+  { id: 'text', types: ['text', 'buttons', 'features', 'numbers', 'countdown', 'table', 'code'] },
   { id: 'media', types: ['image', 'gallery', 'video', 'audio', 'files', 'embed'] },
   { id: 'ready', types: ['hero', 'services', 'pricing', 'testimonials', 'faq', 'contact'] },
   { id: 'forms', types: ['form', 'search'] },
   { id: 'lists', types: ['entries', 'archive', 'entry'] },
-  { id: 'layout', types: ['group', 'section', 'own'] },
+  { id: 'layout', types: ['group', 'tabs', 'divider', 'section', 'own'] },
   // Only extensions' blocks (a Test, Mark as done): shown while one that is on has one (ADR 0089 d4).
   { id: 'learning', types: [] },
 ];
@@ -43,6 +43,11 @@ export const BLOCK_WORDS: Partial<Record<BlockType, string>> = {
   entry: 'part field camp',
   group: 'columns container box row coloane cutie rand',
   section: 'reusable shared refolosit',
+  tabs: 'tabs accordion toggle collapse file acordeon',
+  features: 'icon box icon list benefits why us iconite avantaje lista',
+  numbers: 'counter stats statistics figures contor cifre statistici',
+  countdown: 'timer deadline offer launch numaratoare inversa oferta lansare',
+  divider: 'separator spacer line space hr linie spatiu separator',
 };
 
 /** Lower case, without the marks over letters: "Hartă" is found by "harta". */

@@ -1,11 +1,11 @@
 <script lang="ts">
 /** A form for one block's content, generated from the fields its type declares. */
-import type { Field, FileValue, ImageValue, TableValue } from '../core/index.ts';
+import { type Field, type FileValue, type ImageValue, type MomentValue, SITE_ICONS, type TableValue } from '../core/index.ts';
 import FileField from './FileField.svelte';
 import Self from './Fields.svelte';
 import ImageField from './ImageField.svelte';
 import TableField from './TableField.svelte';
-import { t } from './messages.ts';
+import { say, t } from './messages.ts';
 import { getPath } from './paths.ts';
 
 let {
@@ -41,6 +41,16 @@ const linkAt = (name: string): { label: string; href: string; nofollow?: true | 
   return { label: value?.label ?? '', href: value?.href ?? '', ...(value?.nofollow ? { nofollow: true as const } : {}) };
 };
 const list = (name: string): Record<string, unknown>[] => (getPath(content, name) as Record<string, unknown>[] | undefined) ?? [];
+/** A moment as the browser's date-and-time box shows it: in the author's own hours (ADR 0107 d2). */
+const local = (value: MomentValue | null | undefined): string => {
+  if (!value?.at) return '';
+  const at = new Date(value.at);
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`;
+};
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+/** What the author typed, as the instant it means, with the zone it was meant in. */
+const moment = (typed: string): MomentValue | null => (typed && Number.isFinite(new Date(typed).getTime()) ? { at: new Date(typed).toISOString(), zone } : null);
 const input = (e: Event): string => (e.currentTarget as HTMLInputElement | HTMLTextAreaElement).value;
 </script>
 
@@ -110,6 +120,29 @@ const input = (e: Event): string => (e.currentTarget as HTMLInputElement | HTMLT
         <input type="checkbox" checked={getPath(content, name) === true} onchange={(e) => onchange(at(name), e.currentTarget.checked)} data-field-check={name} />
         <span>{t.fields[name] ?? name}</span>
       </label>
+    {:else if field.kind === 'choice' && name === 'icon'}
+      <fieldset class="icons" data-field-icons>
+        <legend>{t.fields[name] ?? name}</legend>
+        {#each Object.entries(SITE_ICONS) as [icon, drawing] (icon)}
+          <label class="icon" class:on={text(name) === icon} title={t.icons[icon] ?? icon}>
+            <input type="radio" name={at(name)} value={icon} checked={text(name) === icon} onchange={() => onchange(at(name), icon)} aria-label={t.icons[icon] ?? icon} data-icon={icon} />
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{@html drawing}</svg>
+          </label>
+        {/each}
+      </fieldset>
+    {:else if field.kind === 'choice'}
+      <label>
+        <span>{t.fields[name] ?? name}</span>
+        <select value={text(name)} onchange={(e) => onchange(at(name), e.currentTarget.value)} data-field-choice={name}>
+          {#each field.options as option (option)}<option value={option}>{t.choices[name]?.[option] ?? option}</option>{/each}
+        </select>
+      </label>
+    {:else if field.kind === 'moment'}
+      <label>
+        <span>{t.fields[name] ?? name}</span>
+        <input type="datetime-local" value={local(getPath(content, name) as MomentValue | null)} onchange={(e) => onchange(at(name), moment(e.currentTarget.value))} data-field-moment={name} />
+      </label>
+      <p class="hint">{say(t.moment.zone, { zone })}</p>
     {:else if field.kind === 'richtext'}
       <p class="hint">{t.inspector.onPage}</p>
     {:else if field.kind === 'image'}
@@ -151,5 +184,11 @@ const input = (e: Event): string => (e.currentTarget as HTMLInputElement | HTMLT
 <style>
   .check { display: flex; align-items: center; gap: var(--sp-2); }
   .check span { margin: 0; }
+  .icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.25rem, 1fr)); gap: var(--sp-1); }
+  .icons legend { grid-column: 1 / -1; }
+  .icon { display: grid; place-items: center; height: 2.25rem; border: 1px solid var(--outline-variant); border-radius: var(--shape-s, 6px); cursor: pointer; }
+  .icon.on { border-color: var(--primary); background: var(--secondary-container); color: var(--on-secondary-container); }
+  .icon input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .icon:has(input:focus-visible) { outline: 2px solid var(--primary); outline-offset: 1px; }
   .code-input { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: var(--size-m); white-space: pre; overflow-x: auto; tab-size: 2; }
 </style>

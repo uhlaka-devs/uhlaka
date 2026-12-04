@@ -30,6 +30,11 @@ import Table from './Table.svelte';
 import Testimonials from './Testimonials.svelte';
 import Text from './Text.svelte';
 import Video from './Video.svelte';
+import Tabs from './Tabs.svelte';
+import Features from './Features.svelte';
+import Numbers from './Numbers.svelte';
+import Countdown from './Countdown.svelte';
+import Divider from './Divider.svelte';
 
 export const COMPONENTS: Record<BlockType, Component<{ block: Block }>> = {
   hero: Hero,
@@ -57,4 +62,9 @@ export const COMPONENTS: Record<BlockType, Component<{ block: Block }>> = {
   own: Own,
   section: Section,
   group: Group,
+  tabs: Tabs,
+  features: Features,
+  numbers: Numbers,
+  countdown: Countdown,
+  divider: Divider,
 };
