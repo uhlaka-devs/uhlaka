@@ -6,6 +6,7 @@
  */
 import { onMount } from 'svelte';
 import { api, type People, type Role } from './api.ts';
+import ActivityLog from './ActivityLog.svelte';
 import { say, t } from './messages.ts';
 
 let people = $state.raw<People | null>(null);
@@ -75,6 +76,7 @@ onMount(() => void attempt(api.people));
             {#if user.name}<small>{user.email}</small>{/if}
             {#if user.id === people.me.id}<small>{t.people.you}</small>{:else if !user.active}<small>{t.people.invited}</small>{/if}
             {#if user.twoFactor}<small data-has-two-factor>{t.people.twoFactor}</small>{/if}
+            {#if user.passkeys}<small data-has-passkeys>{t.people.passkeys}</small>{/if}
           </span>
           <select value={user.role} disabled={user.id === people.me.id} onchange={(e) => attempt(() => api.setRole(user.id, e.currentTarget.value as Role))} aria-label={t.people.role} data-role>
             <option value="owner">{t.people.owner}</option>
@@ -85,7 +87,9 @@ onMount(() => void attempt(api.people));
           {#if user.id !== people.me.id}
             <button type="button" class="quiet" onclick={() => attempt(() => api.newLink(user.id), user.email)} data-new-link>{t.people.newLink}</button>
             <!-- For someone who lost their phone and their backup codes (ADR 0105 d4). -->
-            {#if user.twoFactor}<button type="button" class="quiet" onclick={() => attempt(() => api.turnOffTwoFactorFor(user.id))} title={t.people.twoFactorOffHint} data-two-factor-off>{t.people.twoFactorOff}</button>{/if}
+            {#if user.twoFactor || user.passkeys}<button type="button" class="quiet" onclick={() => attempt(() => api.turnOffTwoFactorFor(user.id))} title={t.people.twoFactorOffHint} data-two-factor-off>{t.people.twoFactorOff}</button>{/if}
+            <!-- A lost laptop, someone leaving (ADR 0106 d3). -->
+            {#if user.active}<button type="button" class="quiet" onclick={() => attempt(() => api.signOutEverywhere(user.id))} title={t.people.signOutHint} data-sign-out-everywhere>{t.people.signOut}</button>{/if}
             {#if removing === user.id}
               <label class="inline">
                 <span>{t.people.heir}</span>
@@ -115,6 +119,16 @@ onMount(() => void attempt(api.people));
     <button type="submit" class="primary">{t.people.send}</button>
   </form>
   <p class="hint">{t.people.roles}</p>
+
+  {#if people}
+    <!-- A second factor for everyone (ADR 0106 d4). -->
+    <h2>{t.people.secondFactor}</h2>
+    <label class="check">
+      <input type="checkbox" checked={people.secondFactorRequired === true} onchange={(e) => attempt(() => api.requireSecondFactor(e.currentTarget.checked))} data-require-second-factor />
+      <span>{t.people.secondFactorRequire}<small>{t.people.secondFactorHint}</small></span>
+    </label>
+    <ActivityLog {people} />
+  {/if}
 </section>
 
 <style>
@@ -129,4 +143,8 @@ onMount(() => void attempt(api.people));
   .row select { width: auto; }
   .made { max-width: 46rem; margin: var(--sp-4) 0; padding: var(--sp-3) var(--sp-4); background: var(--secondary-container); border: 1px solid var(--primary); border-radius: var(--shape-sm); }
   .made p { margin: 0 0 var(--sp-2); }
+  .check { display: flex; gap: var(--sp-2); align-items: flex-start; max-width: 46rem; }
+  .check input { margin-top: 0.2rem; width: auto; }
+  .check span { display: grid; gap: 0.2rem; }
+  .check small { color: var(--on-surface-variant); }
 </style>

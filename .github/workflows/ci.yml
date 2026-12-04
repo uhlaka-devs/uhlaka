@@ -107,6 +107,7 @@ jobs:
           node e2e/nothing-lost.cjs
           node e2e/api-keys.cjs
           node e2e/two-factor.cjs
+          node e2e/account-security.cjs
       # The whole source tree, both kinds of test together. Below the floor, or a file no test measures, fails the build.
       - name: Coverage
         shell: bash

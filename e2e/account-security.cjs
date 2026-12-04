@@ -1,0 +1,202 @@
+/**
+ * Account security, in a real browser (ADR 0106), with Chromium's virtual
+ * authenticator standing in for a phone or a laptop's fingerprint reader:
+ * one's sessions listed and the others ended; a passkey added in Me, then
+ * signing in with it alone and as the second step after the password; the
+ * owner requires a second factor, and someone without one is asked to set
+ * it up before anything else; the activity log says who did what; the
+ * owner signs someone out everywhere.
+ *
+ *   node e2e/account-security.cjs [folder for screenshots]
+ */
+const { chromium } = require('playwright');
+const coverage = require('./coverage.cjs');
+const { spawn, execFileSync } = require('node:child_process');
+const { mkdtempSync, rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+
+const root = join(__dirname, '..');
+const cli = (...args) => execFileSync('bun', ['src/site/cli.ts', ...args], { cwd: root, encoding: 'utf8' });
+const assert = (condition, message) => {
+  if (!condition) throw new Error(`FAILED: ${message}`);
+  console.log(`ok  ${message}`);
+};
+const PORT = 4473;
+// A passkey belongs to a domain: localhost is one, 127.0.0.1 is not.
+const PUBLIC = `http://localhost:${PORT}`;
+const PASSWORD = 'a long enough password';
+
+/** A fingerprint reader of Chromium's own, for one page: it says yes at once. */
+async function authenticator(page) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('WebAuthn.enable');
+  await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+  });
+}
+
+(async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'uhlaka-e2e-security-'));
+  const db = join(dir, 'site.db');
+  const shots = process.argv[2];
+  cli('init', db);
+  execFileSync(
+    'bun',
+    [
+      '-e',
+      `const { Store } = await import('./src/site/store.ts');
+       const store = await Store.open(process.argv[1]);
+       await store.addUser({ email: 'olga@example.com', name: 'Olga', role: 'owner', password: '${PASSWORD}' });
+       await store.addUser({ email: 'ion@example.com', name: 'Ion', role: 'editor', password: '${PASSWORD}' });
+       await store.close();`,
+      db,
+    ],
+    { cwd: root },
+  );
+
+  const server = spawn('bun', ['src/site/cli.ts', 'serve', db, `--public=${PUBLIC}`, `--port=${PORT}`], { cwd: root });
+  await new Promise((resolve, reject) => {
+    let out = '';
+    server.stdout.on('data', (chunk) => {
+      out += chunk;
+      if (out.includes('Sign in there')) resolve();
+    });
+    server.stderr.on('data', (chunk) => process.stderr.write(chunk));
+    server.on('exit', () => reject(new Error('the editor stopped')));
+  });
+
+  const browser = await coverage.launch(chromium, 'account-security');
+  try {
+    const errors = [];
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    page.on('pageerror', (e) => errors.push(String(e)));
+    await authenticator(page);
+    const signIn = async (on, email) => {
+      const form = on.locator('[data-sign-in]');
+      await form.locator('[data-email]').fill(email);
+      await form.locator('[data-password]').fill(PASSWORD);
+      await form.locator('button[type="submit"]').click();
+    };
+    const signOut = async () => {
+      await page.locator('[data-sign-out]').click();
+      await page.locator('[data-sign-in]').waitFor();
+    };
+    const me = async () => {
+      await page.locator('[data-nav="me"]').click();
+      await page.locator('[data-sessions] li').first().waitFor();
+    };
+
+    // Two browsers signed in as Olga: Me lists both, and ends the other.
+    await page.goto(`${PUBLIC}/admin/`);
+    await signIn(page, 'olga@example.com');
+    const other = await browser.newPage();
+    await other.goto(`${PUBLIC}/admin/`);
+    await signIn(other, 'olga@example.com');
+    await other.locator('[data-nav="me"]').waitFor();
+    await me();
+    const sessions = page.locator('[data-sessions]');
+    assert((await sessions.locator('li').count()) === 2, 'Me lists both browsers she is signed in from');
+    assert((await sessions.locator('[data-session="current"]').count()) === 1, 'this one is marked');
+    if (shots) await sessions.screenshot({ path: join(shots, 'sessions.png') });
+    await sessions.locator('[data-end-others]').click();
+    await sessions.locator('[data-sessions-ended]').waitFor();
+    assert((await sessions.locator('li').count()) === 1, 'signed out everywhere else');
+    await other.reload();
+    await other.locator('[data-sign-in]').waitFor();
+    assert(true, 'the other browser is asked to sign in again');
+    await other.close();
+
+    // A passkey, added in Me.
+    const keys = page.locator('[data-passkeys]');
+    await keys.locator('[data-no-passkeys]').waitFor();
+    await keys.locator('[data-passkey-name]').fill('Work laptop');
+    await keys.locator('[data-add-passkey-go]').click();
+    await keys.locator('[data-passkey="Work laptop"]').waitFor();
+    assert(true, 'a passkey is added and listed by its name');
+    if (shots) await keys.screenshot({ path: join(shots, 'passkeys.png') });
+
+    // Alone: no address, no password.
+    await signOut();
+    if (shots) await page.locator('[data-sign-in]').screenshot({ path: join(shots, 'sign-in-passkey.png') });
+    await page.locator('[data-sign-in-passkey]').click();
+    await page.locator('[data-nav="me"]').waitFor();
+    assert(true, 'the passkey alone signs her in');
+
+    // After the password, the passkey is the second step.
+    await signOut();
+    await signIn(page, 'olga@example.com');
+    const step = page.locator('[data-sign-in-code]');
+    await step.waitFor();
+    assert((await step.locator('[data-code]').count()) === 0, 'after the password, no code is asked: she has no app');
+    await step.locator('[data-code-passkey]').click();
+    await page.locator('[data-nav="me"]').waitFor();
+    assert(true, 'her passkey is the second step');
+
+    // The owner requires a second factor of everyone.
+    await page.locator('[data-nav="people"]').click();
+    await page.locator('[data-require-second-factor]').check();
+    await page.locator('[data-activity-line]').first().waitFor();
+    assert(await page.locator('[data-require-second-factor]').isChecked(), 'the owner requires a second factor');
+
+    // Ion has none: he may only set one up.
+    await signOut();
+    await signIn(page, 'ion@example.com');
+    const needed = page.locator('[data-second-factor-needed]');
+    await needed.waitFor();
+    assert(true, 'Ion is asked to set up a second factor first');
+    if (shots) await page.screenshot({ path: join(shots, 'second-factor-needed.png'), fullPage: true });
+    await needed.locator('[data-second-factor-go]').click();
+    await needed.locator('[role="alert"]').waitFor();
+    assert(true, 'and cannot go on without one');
+    await needed.locator('[data-passkey-name]').fill('Ion\'s phone');
+    await needed.locator('[data-add-passkey-go]').click();
+    await needed.locator('[data-passkey="Ion\'s phone"]').waitFor();
+    await needed.locator('[data-second-factor-go]').click();
+    await page.locator('[data-nav="me"]').waitFor();
+    assert(true, 'with a passkey, he goes on to the admin');
+
+    // The activity log, for the owner.
+    await signOut();
+    await signIn(page, 'olga@example.com');
+    await step.locator('[data-code-passkey]').click();
+    await page.locator('[data-nav="people"]').click();
+    const log = page.locator('[data-activity]');
+    await log.locator('[data-activity-line]').first().waitFor();
+    for (const action of ['signed-in', 'signed-out', 'sessions.ended', 'passkey.added', 'second-factor.required'])
+      assert((await log.locator(`[data-activity-line="${action}"]`).count()) > 0, `the activity log says ${action}`);
+    if (shots) await log.screenshot({ path: join(shots, 'activity.png') });
+    const ionId = await log.locator('[data-activity-who] option', { hasText: 'Ion' }).getAttribute('value');
+    await log.locator('[data-activity-who]').selectOption(ionId);
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-activity] tbody tr td:nth-child(2)')].every((cell) => cell.textContent.startsWith('Ion')));
+    assert((await log.locator('[data-activity-line="passkey.added"]').count()) === 1, 'one person\'s lines alone');
+
+    // Signed out everywhere, by the owner; Ion's passkey removed with "turn off two-factor".
+    const ion = page.locator('[data-user="ion@example.com"]');
+    await ion.locator('[data-sign-out-everywhere]').click();
+    await ion.locator('[data-two-factor-off]').click();
+    await ion.locator('[data-has-passkeys]').waitFor({ state: 'detached' });
+    assert(true, 'the owner signs Ion out everywhere and turns his second factor off');
+    await page.locator('[data-require-second-factor]').uncheck();
+    await page.waitForFunction(() => !document.querySelector('[data-require-second-factor]').checked);
+
+    // Olga removes her passkey.
+    await me();
+    await keys.locator('[data-remove-passkey]').click();
+    await keys.locator('[data-no-passkeys]').waitFor();
+    assert(true, 'her passkey is removed');
+
+    assert(errors.length === 0, `no errors in the browser ${errors.join(' | ')}`);
+  } catch (error) {
+    if (shots) await browser.contexts()[0]?.pages()[0]?.screenshot({ path: join(shots, 'failure.png') }).catch(() => {});
+    throw error;
+  } finally {
+    await browser.close();
+    server.kill();
+  }
+  rmSync(dir, { recursive: true, force: true });
+  console.log('\nAccount security works.');
+})().catch((error) => {
+  console.error(error.message ?? error);
+  process.exit(1);
+});

@@ -12,6 +12,8 @@ import ImageField from './ImageField.svelte';
 import { t } from './messages.ts';
 import SchemeChoice from './SchemeChoice.svelte';
 import TwoFactor from './TwoFactor.svelte';
+import Passkeys from './Passkeys.svelte';
+import Sessions from './Sessions.svelte';
 
 let { me, accounts = false, siteFile = '', onsaved }: { me: State['me']; accounts?: boolean; siteFile?: string; onsaved: (state: State) => void } = $props();
 
@@ -71,6 +73,8 @@ async function save(event: SubmitEvent): Promise<void> {
   <SchemeChoice />
   <!-- Two-factor sign-in (ADR 0105): only where people sign in. -->
   {#if accounts}<TwoFactor />{/if}
+  <!-- Passkeys and where one is signed in (ADR 0106 d1, d3). -->
+  {#if accounts}<Passkeys /><Sessions />{/if}
   <!-- AI agents through MCP (ADR 0103 d5): a key for one on a served site, the command on one's own computer. -->
   <AiAgents {accounts} {siteFile} onmade={() => keysMade++} />
   <!-- Keys for the public API (ADR 0101 d2): only where people have accounts. -->

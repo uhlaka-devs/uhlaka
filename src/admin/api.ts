@@ -139,11 +139,44 @@ export interface Me {
   bar: boolean;
   /** Whether signing in asks them for a code from an app too (ADR 0105). */
   twoFactor?: boolean;
+  /** How many passkeys they have (ADR 0106 d1). */
+  passkeys?: number;
 }
-/** The password was right and two-factor is on: the code comes next, with this ticket (ADR 0105 d3). */
+/** The password was right and a second factor is set: a code or a passkey comes next, with this ticket (ADR 0105 d3, ADR 0106 d1). */
 export interface CodeNeeded {
   twoFactor: true;
   ticket: string;
+  /** Whether a code from an app is taken; whether one of their passkeys is. */
+  code?: boolean;
+  passkey?: boolean;
+}
+/** A passkey as Me lists it (ADR 0106 d1). */
+export interface PasskeyInfo {
+  id: string;
+  name: string;
+  createdAt: string;
+  usedAt: string;
+}
+/** One of one's sessions (ADR 0106 d3). */
+export interface SessionInfo {
+  id: string;
+  how: string;
+  agent: string;
+  address: string;
+  createdAt: string;
+  seenAt: string;
+  current: boolean;
+}
+/** A line of the activity log (ADR 0106 d2). */
+export interface ActivityLine {
+  id: string;
+  at: string;
+  userId: string;
+  who: string;
+  action: string;
+  target: string;
+  via: string;
+  address: string;
 }
 /** Me → Two-factor (ADR 0105 d2). */
 export interface TwoFactorState {
@@ -168,6 +201,8 @@ export interface ReviewInfo {
 export interface People {
   users: User[];
   me: Me;
+  /** Whether everyone must have a second factor (ADR 0106 d4). */
+  secondFactorRequired?: boolean;
   /** A one-time link just made, for the owner to send. */
   link?: string;
 }
@@ -177,6 +212,8 @@ export const signedIn = { staff: true };
 
 /** A call refused because nobody is signed in: the admin shows the sign-in form. */
 export class SignInNeeded extends Error {}
+/** The site requires a second factor and this person has none yet (ADR 0106 d4): only setting one up is open. */
+export class SecondFactorNeeded extends Error {}
 export interface ImportChoices {
   /** Kinds of entry to bring as content types. */
   types: string[];
@@ -442,6 +479,7 @@ export class SavedByOther extends Error {
 async function answer<T>(response: Response): Promise<T> {
   const data = (await response.json()) as T & { error?: string; signIn?: boolean; conflict?: SaveConflict };
   if (response.status === 401 && data.signIn) throw new SignInNeeded(data.error ?? 'sign in first');
+  if (response.status === 403 && (data as { secondFactor?: boolean }).secondFactor) throw new SecondFactorNeeded(data.error ?? 'set up a second factor first');
   if (response.status === 409 && data.conflict) throw new SavedByOther(data.conflict);
   if (!response.ok) throw new Error(data.error ?? `request failed (${response.status})`);
   return data;
@@ -509,6 +547,25 @@ export interface AccessChoice {
   extension: string;
   title: string;
   types: string[];
+}
+
+/** What the server asks a browser to make a passkey with, its bytes in Base64url (ADR 0106 d1). */
+export interface PasskeyCreation {
+  challenge: string;
+  rp: { id: string; name: string };
+  user: { id: string; name: string; displayName: string };
+  pubKeyCredParams: { type: 'public-key'; alg: number }[];
+  timeout: number;
+  attestation: 'none';
+  authenticatorSelection: { residentKey: 'required'; requireResidentKey: boolean; userVerification: 'required' };
+  excludeCredentials: { type: 'public-key'; id: string; transports?: string[] }[];
+}
+export interface PasskeyRequest {
+  challenge: string;
+  rpId: string;
+  timeout: number;
+  userVerification: 'required' | 'preferred';
+  allowCredentials: { type: 'public-key'; id: string; transports?: string[] }[];
 }
 
 export const api = {
@@ -725,6 +782,19 @@ export const api = {
   newBackupCodes: (code: string) => call<TwoFactorState>('POST', '/api/me/two-factor/codes', { code }),
   turnOffTwoFactor: (code: string) => call<TwoFactorState>('POST', '/api/me/two-factor/off', { code }),
   turnOffTwoFactorFor: (id: string) => call<People>('POST', '/api/users/two-factor/off', { id }),
+  // Passkeys, sessions, the activity log and a second factor for everyone (ADR 0106).
+  passkeys: () => call<{ passkeys: PasskeyInfo[]; me: Me }>('GET', '/api/me/passkeys'),
+  passkeyQuestion: () => call<{ options: PasskeyCreation }>('POST', '/api/me/passkeys', {}),
+  addPasskey: (name: string, response: unknown) => call<{ passkeys: PasskeyInfo[]; me: Me }>('PUT', '/api/me/passkeys', { name, response }),
+  removePasskey: (id: string) => call<{ passkeys: PasskeyInfo[]; me: Me }>('DELETE', `/api/me/passkeys?id=${encodeURIComponent(id)}`),
+  signInQuestion: (ticket = '') => call<{ options: PasskeyRequest }>('POST', '/api/session/passkey/options', ticket ? { ticket } : {}),
+  signInPasskey: (response: unknown, ticket = '') => call<{ me: Me }>('POST', '/api/session/passkey', { response, ...(ticket ? { ticket } : {}) }),
+  sessions: () => call<{ sessions: SessionInfo[] }>('GET', '/api/me/sessions'),
+  endSession: (id: string) => call<{ sessions: SessionInfo[] }>('DELETE', `/api/me/sessions?id=${encodeURIComponent(id)}`),
+  endOtherSessions: () => call<{ sessions: SessionInfo[]; ended: number }>('POST', '/api/me/sessions/others', {}),
+  signOutEverywhere: (id: string) => call<People & { ended: number }>('POST', '/api/users/sign-out', { id }),
+  requireSecondFactor: (on: boolean) => call<People>('PUT', '/api/users/second-factor', { on }),
+  activity: (options: { user?: string; before?: string } = {}) => call<{ activity: ActivityLine[] }>('GET', `/api/users/activity?limit=50${options.user ? `&user=${encodeURIComponent(options.user)}` : ''}${options.before ? `&before=${encodeURIComponent(options.before)}` : ''}`),
   signOut: () => call<{ signedOut: boolean }>('DELETE', '/api/session'),
   link: (secret: string) =>
     call<{ kind: 'setup' | 'invite' | 'reset'; email: string; name: string; site?: { name: string; language: string }; languages?: { language: string; name: string }[] }>('POST', '/api/link', { secret }),
