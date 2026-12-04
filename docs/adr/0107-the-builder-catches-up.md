@@ -1,4 +1,4 @@
-# ADR 0106 — The builder catches up: ready-made parts, more blocks, the phone, pop-ups, and four more
+# ADR 0107 — The builder catches up: ready-made parts, more blocks, the phone, pop-ups, and four more
 
 - **Status:** Proposed. The direction was approved by David on 2026-12-04
   ("aprob tot", on the eight additions below, after a comparison with
