@@ -100,6 +100,11 @@ const PORT = 4481;
     assert((await page.locator('[data-page-layout]').inputValue()) === 'landing', 'its layout is the landing page\'s');
     await stored();
     if (shots) await page.screenshot({ path: join(shots, 'landing-page.png') });
+    // Its example words, left as they are, are not published (ADR 0107 d1).
+    await page.getByRole('button', { name: 'Publish' }).click();
+    await page.getByText('This page still has example words', { exact: false }).waitFor();
+    assert(true, 'a page with example words left as they were is not published, and says which');
+
 
     // Another ready-made page keeps the layout chosen for it.
     await page.locator('[data-back]').click();

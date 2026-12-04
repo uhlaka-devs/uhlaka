@@ -41,6 +41,8 @@ import {
   type Theme,
   parentIdOf,
   patternBlocks,
+  exampleWordsIn,
+  placeholderWords,
   pageStartBlocks,
   PAGE_STARTS,
   patchById,
@@ -874,6 +876,12 @@ async function removePage(): Promise<void> {
 
 async function publish(): Promise<void> {
   if (!site || !page) return;
+  // Example words of a ready-made part, left as they were, are not published (ADR 0107 d1).
+  const left = exampleWordsIn(page.blocks, [...placeholderWords(), ...placeholderWords(t.patterns.words)]);
+  if (kind === 'page' && left.length) {
+    failure = say(t.patterns.examplesLeft, { words: left.slice(0, 3).join('", "') });
+    return;
+  }
   try {
     await save();
     if (saving !== 'saved') return;

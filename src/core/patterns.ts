@@ -10,7 +10,7 @@
  * Pictures are left empty: the editor asks for one, the site leaves it out.
  */
 import { type Block, type BlockType, normalizeBlocks } from './blocks.ts';
-import { paragraphs, type RichText } from './richtext.ts';
+import { paragraphs, type RichText, richTextPlain } from './richtext.ts';
 
 /** The example words of the ready-made parts, in English. */
 export const PATTERN_WORDS = {
@@ -242,4 +242,45 @@ export function patternBlocks(id: string, words?: Partial<Record<string, string>
 export function pageStartBlocks(id: string, words?: Partial<Record<string, string>>): Block[] {
   const start = PAGE_STARTS.find((s) => s.id === id);
   return (start?.patterns ?? []).flatMap((p) => patternBlocks(p, words));
+}
+
+/**
+ * Example words that a real page may well keep as they are (a "Prices" title,
+ * a "Get in touch" button): left out of the check before publishing.
+ */
+const KEEPABLE = new Set(['heroEyebrow', 'plan1', 'plan2', 'plan3', 'planButton', 'price1', 'price2', 'price3', 'period', 'pricesTitle', 'aboutTitle', 'teamTitle', 'workTitle', 'actionTitle', 'contactTitle', 'formTitle', 'mainButton', 'otherButton', 'questionsTitle', 'quotesTitle', 'servicesTitle']);
+
+/** The example words, in the words given (English for what they leave out), that a page should not be published with. */
+export const placeholderWords = (words: Partial<Record<string, string>> = {}): string[] =>
+  Object.entries(wordsOf(words))
+    .filter(([key]) => !KEEPABLE.has(key))
+    .map(([, value]) => value);
+
+/**
+ * The example words of the ready-made parts still on a page as they were
+ * inserted (David, 2026-12-04: the check before publishing stops them, so a
+ * beginner does not publish "A headline that says what you do"). A field
+ * counts when its whole text is one of the examples, in any language given.
+ */
+export function exampleWordsIn(blocks: readonly Block[], examples: Iterable<string>): string[] {
+  const known = new Set([...examples].map((e) => e.trim()).filter((e) => e.length > 3));
+  const found = new Set<string>();
+  const look = (value: unknown): void => {
+    if (typeof value === 'string') {
+      if (known.has(value.trim())) found.add(value.trim());
+    } else if (Array.isArray(value)) {
+      // Rich text: each paragraph or heading on its own.
+      if (value.every((node) => node && typeof node === 'object' && 'type' in node && 'children' in node)) {
+        for (const node of value as RichText) look(richTextPlain([node]));
+      } else value.forEach(look);
+    } else if (value && typeof value === 'object') Object.values(value).forEach(look);
+  };
+  const walk = (list: readonly Block[]): void => {
+    for (const block of list) {
+      look(block.content);
+      if (block.children) walk(block.children);
+    }
+  };
+  walk(blocks);
+  return [...found];
 }

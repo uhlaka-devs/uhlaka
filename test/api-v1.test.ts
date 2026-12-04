@@ -180,6 +180,11 @@ describe('the public API, on a served site', () => {
     expect(late.status).toBe(409);
     expect((late.data.conflict as { name: string }).name).toBe('olga');
     expect((await store.draft('services'))?.title).toBe('Our services');
+    // Example words of a ready-made part, left as they were, are not published (ADR 0107 d1).
+    await v1('PUT', '/page', { key, body: { page: { slug: 'services', title: 'Services', blocks: [{ type: 'hero', content: { title: 'A headline that says what you do' } }] } } });
+    const refused = await v1('POST', '/page/publish', { key, body: { slug: 'services' } });
+    expect(refused.status).toBe(409);
+    expect(refused.data.examples).toEqual(['A headline that says what you do']);
     const updated = await v1('PUT', '/page', { key, body: { page: { slug: 'services', title: 'Services', blocks: [] } } });
     expect(updated.status).toBe(200);
     expect((await v1('POST', '/page/publish', { key, body: { slug: 'services' } })).data).toEqual({ published: true });

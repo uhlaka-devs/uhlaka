@@ -1,6 +1,6 @@
 /** ADR 0107 d1: ready-made parts of a page, and ready-made pages to start from. */
 import { describe, expect, test } from 'bun:test';
-import { type Block, MAX_DEPTH, normalizePage, normalizeSite, PAGE_STARTS, PATTERN_GROUPS, PATTERN_WORDS, PATTERNS, pageStartBlocks, parseTheme, patternBlocks, READY_LAYOUTS, type Theme } from '../src/core/index.ts';
+import { type Block, exampleWordsIn, MAX_DEPTH, placeholderWords, normalizePage, normalizeSite, PAGE_STARTS, PATTERN_GROUPS, PATTERN_WORDS, PATTERNS, pageStartBlocks, parseTheme, patternBlocks, READY_LAYOUTS, type Theme } from '../src/core/index.ts';
 import { en } from '../src/admin/messages.ts';
 import { renderParts } from '../src/site/document.ts';
 import blueprint from '../themes/blueprint.json';
@@ -79,5 +79,23 @@ describe('ready-made pages', () => {
     const home = pageStartBlocks('home');
     expect(home.map((b) => b.type)).toEqual(['hero', 'services', 'group', 'testimonials', 'group']);
     expect(PAGE_STARTS.find((s) => s.id === 'landing')?.layout).toBe('landing');
+  });
+});
+
+describe('example words left on a page', () => {
+  test('are found field by field and paragraph by paragraph, in any language given', () => {
+    const blocks = pageStartBlocks('home');
+    const found = exampleWordsIn(blocks, placeholderWords());
+    expect(found).toContain(PATTERN_WORDS.heroTitle);
+    // Words a real page may keep ("About us", "Get in touch") are not stopped.
+    expect(found).not.toContain(PATTERN_WORDS.mainButton);
+    expect(exampleWordsIn(pageStartBlocks('home', { heroTitle: 'Un titlu de exemplu' }), placeholderWords({ heroTitle: 'Un titlu de exemplu' }))).toContain('Un titlu de exemplu');
+  });
+
+  test('are gone once the person wrote their own', () => {
+    const replaced = (blocks: unknown): unknown =>
+      JSON.parse(JSON.stringify(blocks), (key, value) => (typeof value === 'string' && Object.values(PATTERN_WORDS).includes(value) ? `Our own ${key}` : value));
+    expect(exampleWordsIn(replaced(pageStartBlocks('contact')) as Block[], Object.values(PATTERN_WORDS))).toEqual([]);
+    expect(exampleWordsIn([], Object.values(PATTERN_WORDS))).toEqual([]);
   });
 });
