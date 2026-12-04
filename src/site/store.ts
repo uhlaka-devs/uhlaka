@@ -557,6 +557,7 @@ export const PASSKEYS_MAX = 20;
 /** How long the activity log keeps what happened. */
 export const ACTIVITY_DAYS = 180;
 const REQUIRE_SECOND_FACTOR = 'accounts:second-factor-required';
+let activitySeq = 0;
 const passkeyOf = (r: Row): Passkey => ({
   id: String(r.id),
   userId: String(r.user_id),
@@ -3019,7 +3020,8 @@ export class Store {
   async addActivity(entry: Omit<ActivityEntry, 'id' | 'at'>, now = new Date()): Promise<void> {
     const at = now.toISOString();
     await this.run('INSERT INTO activity (id, at, user_id, who, action, target, via, address) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
-      `${at}-${newSecret().slice(0, 8)}`,
+      // Ordered by the key: the time, then a count that grows within this process, for lines of the same millisecond.
+      `${at}-${String(activitySeq++ % 1e9).padStart(9, '0')}-${newSecret().slice(0, 6)}`,
       at,
       entry.userId.slice(0, 40),
       entry.who.slice(0, 255),
