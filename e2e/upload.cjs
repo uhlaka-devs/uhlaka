@@ -143,7 +143,7 @@ function fakeS3() {
   const db = join(dir, 'site.db');
   const out = join(dir, 'out');
   const shots = process.argv[2];
-  cli('init', db, '--mode=files');
+  cli('init', db, '--mode=files', '--start=demo');
   // A page with a picture from the library, for the storage of the files.
   execFileSync('bun', ['-e', `
     const { Store } = await import('./src/site/store.ts');
@@ -153,7 +153,7 @@ function fakeS3() {
     await store.publish((await store.savePage({ slug: 'gallery', title: 'Gallery', blocks: [{ type: 'image', content: { image: { src: image.path, alt: 'A dot' } } }] })).slug);
     await store.close();`, db], { cwd: root });
   const s3 = await fakeS3();
-  cli('init', join(dir, 'served.db'));
+  cli('init', join(dir, 'served.db'), '--start=demo');
   const netlify = await fakeNetlify();
   // An SFTP and an FTPS server, in a process of their own (test/fixtures/remote-servers.ts).
   const remotes = spawn('bun', ['test/fixtures/remote-servers.ts'], { cwd: root });

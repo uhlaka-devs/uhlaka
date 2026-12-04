@@ -41,7 +41,7 @@ function code(secret, ahead = 0) {
   const dir = mkdtempSync(join(tmpdir(), 'uhlaka-e2e-2fa-'));
   const db = join(dir, 'site.db');
   const shots = process.argv[2];
-  cli('init', db);
+  cli('init', db, '--start=demo');
   execFileSync(
     'bun',
     [

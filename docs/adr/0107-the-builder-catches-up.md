@@ -83,6 +83,35 @@ blocks, and draws in every shipped style.
 (ADR 0087), a ready-made style and its templates. Ready-made pages cover the
 rest of what a kit gives, without a second way to set up a site.
 
+**Added with David, 2026-12-04: a new site starts with sample pages, or
+empty.** Asked by David ("oare nu puteam pune in installer o optiune de
+instalare sample pages?", then "da, hai sa facem asa", in the manner of
+SvelteKit's `sv create`, which offers a demo or a minimal project). *Not in
+this ADR as first accepted; confirmed by David on: (to be confirmed).*
+
+- **The choice.** Where a new site is made, the person chooses how it
+  starts: **with sample pages** (the default) or **empty**. The installer in
+  steps (ADR 0048) asks it for a server and for Docker; on one's own computer
+  `uhlaka` asks it in the terminal when it makes the site. For scripts,
+  `--start=sample|empty` on `uhlaka` and `uhlaka init`, `UHLAKA_START` for
+  Docker and the platforms, and `--start=` on `install.sh`. Nobody there to
+  answer means sample pages.
+- **What the sample pages are.** The ready-made pages of this decision, in
+  the site's style: Home, About, Services and Contact, in the menu, their
+  buttons leading to Contact and About. They replace the fixed furniture
+  workshop every new site had until now (it stays only for the program's own
+  tests, as `--start=demo`). **Empty** is one home page with nothing on it.
+- **Drafts, not published.** The sample pages carry the same example words
+  as the ready-made parts, and a page with example words is not published
+  (David, 2026-12-04). So they are made as drafts: visitors never see "Say in
+  one sentence what you do", and the person publishes each page once it says
+  their own words. *(Recommended; David's answer: to be confirmed.)*
+- **In the site's language.** The pages are written in English when the
+  site is made, before anyone has chosen a language. When the first page
+  (ADR 0048 d4) sets another language, the sample pages are written again in
+  it, from the language pack's words, as long as nobody has changed them
+  (and none was published); a page someone changed is left as it is.
+
 ### d2. Six more blocks
 
 Each is added in `BLOCKS` in one place, drawn in `src/blocks/`, offered in

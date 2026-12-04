@@ -1,6 +1,6 @@
 /** ADR 0107 d1: ready-made parts of a page, and ready-made pages to start from. */
 import { describe, expect, test } from 'bun:test';
-import { type Block, exampleWordsIn, MAX_DEPTH, placeholderWords, normalizePage, normalizeSite, PAGE_STARTS, PATTERN_GROUPS, PATTERN_WORDS, PATTERNS, pageStartBlocks, parseTheme, patternBlocks, READY_LAYOUTS, type Theme } from '../src/core/index.ts';
+import { type Block, exampleWordsIn, MAX_DEPTH, placeholderWords, normalizePage, normalizeSite, PAGE_STARTS, PATTERN_GROUPS, PATTERN_WORDS, PATTERNS, pageStartBlocks, parseTheme, patternBlocks, READY_LAYOUTS, samplePages, type Theme, withoutIds } from '../src/core/index.ts';
 import { en } from '../src/admin/messages.ts';
 import { renderParts } from '../src/site/document.ts';
 import blueprint from '../themes/blueprint.json';
@@ -97,5 +97,25 @@ describe('example words left on a page', () => {
       JSON.parse(JSON.stringify(blocks), (key, value) => (typeof value === 'string' && Object.values(PATTERN_WORDS).includes(value) ? `Our own ${key}` : value));
     expect(exampleWordsIn(replaced(pageStartBlocks('contact')) as Block[], Object.values(PATTERN_WORDS))).toEqual([]);
     expect(exampleWordsIn([], Object.values(PATTERN_WORDS))).toEqual([]);
+  });
+});
+
+describe('the sample pages a new site may start with (ADR 0107, 2026-12-04)', () => {
+  test('are the ready-made pages, their buttons leading to the other sample pages', () => {
+    const pages = samplePages();
+    expect(pages.map((p) => [p.slug, p.title])).toEqual([['', 'Home'], ['about', 'About'], ['services', 'Services'], ['contact', 'Contact']]);
+    for (const page of pages) expect(normalizePage(page).page.blocks.length).toBe(page.blocks.length);
+    const text = JSON.stringify(pages);
+    expect(text).toContain(`{"label":"${PATTERN_WORDS.mainButton}","href":"/contact/"}`);
+    expect(text).toContain(`{"label":"${PATTERN_WORDS.otherButton}","href":"/about/"}`);
+    expect(text).toContain(`"label":"${PATTERN_WORDS.planButton}","href":"/contact/"`);
+    expect(text).not.toContain('"href":""');
+    // Still the examples: the check before publishing stops a page left as it is.
+    expect(exampleWordsIn(pages[0]!.blocks, placeholderWords())).toContain(PATTERN_WORDS.heroTitle);
+    // In a language's words, the same pages; the ids aside, the same as they were made.
+    const told = samplePages({ homePage: 'Acasă', mainButton: 'Scrie-ne' })[0]!;
+    expect(told.title).toBe('Acasă');
+    expect(told.blocks[0]?.content).toMatchObject({ action: { label: 'Scrie-ne', href: '/contact/' } });
+    expect(withoutIds(samplePages()[1]!.blocks)).toEqual(withoutIds(pages[1]!.blocks));
   });
 });

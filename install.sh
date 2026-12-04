@@ -27,6 +27,7 @@
 #   --public=URL     the address people will open (https://, or http://localhost for Docker)
 #   --port=4321      where the site listens on this machine
 #   --no-valkey      no Valkey; each process keeps its own pages and counters
+#   --start=sample|empty  how a new site starts: with sample pages (as drafts) or empty
 #   --version=X      this release; without it, the newest, pre-releases too
 #   --yes            ask nothing; what is not given is the default
 # Run again to update; the site is left as it is.
@@ -43,6 +44,7 @@ public=
 port=4321
 database=
 valkey=yes
+start=
 version=latest
 yes=no
 for arg in "$@"; do
@@ -54,6 +56,7 @@ for arg in "$@"; do
     --database=*) database=${arg#--database=} ;;
     --version=*) version=${arg#--version=} ;;
     --no-valkey) valkey=no ;;
+    --start=*) start=${arg#--start=} ;;
     --yes) yes=yes ;;
     *) echo "$NAME install: unknown option $arg" >&2; exit 2 ;;
   esac
@@ -255,6 +258,22 @@ if [ "$host" != computer ]; then
   done
 fi
 
+# Step 4 (ADR 0107, added 2026-12-04): how a new site starts, as SvelteKit's "sv create" offers a demo or a
+# minimal project. On this computer the program asks it, when it makes the site; a site that is there is kept.
+case "$start" in
+  '' | sample | empty) ;;
+  *) fail "--start is sample or empty, not $start" ;;
+esac
+if [ -z "$start" ] && [ "$host" != computer ] && [ -z "$previous_site" ] && ! { [ "$host" = docker ] && [ -f "${INSTALL_DIR:-$PWD/$NAME}/.env" ]; }; then
+  if [ "$can_ask" = yes ]; then
+    choose "How should the new site start?" \
+      "With sample pages: a home, about, services and contact page to put your own words in" \
+      "Empty: one home page with nothing on it"
+    if [ "$choice" = 2 ]; then start=empty; else start=sample; fi
+  fi
+fi
+[ -n "$start" ] || start=sample
+
 # The newest of the versions read, one per line, as semantic versions are
 # ordered (ADR 0045): alpha.10 after alpha.9, and a release after its
 # pre-releases. The same order as newer() in src/site/update.ts.
@@ -377,6 +396,7 @@ if [ "$host" = docker ]; then
       echo "UHLAKA_SITE=$site"
       echo "UHLAKA_PUBLIC=$public"
       echo "UHLAKA_PORT=$port"
+      echo "UHLAKA_START=$start"
       echo "UHLAKA_VERSION=${tag:-$version}"
       echo "DATABASE_PASSWORD=$password"
       [ "$valkey" = no ] || echo "UHLAKA_VALKEY_URL=redis://valkey:6379"
@@ -547,7 +567,7 @@ umask 022
 as_service() {
   if command -v runuser >/dev/null 2>&1; then runuser -u "$NAME" -- "$@"; else su -s /bin/sh "$NAME" -c "$*"; fi
 }
-(cd "$home" && as_service "$bin_dir/$NAME" init "$site" --if-new)
+(cd "$home" && as_service "$bin_dir/$NAME" init "$site" --if-new --start="$start")
 
 cat >"/etc/systemd/system/$NAME.service" <<EOF
 [Unit]

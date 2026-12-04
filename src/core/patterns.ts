@@ -70,6 +70,11 @@ export const PATTERN_WORDS = {
   contactTitle: 'Get in touch',
   contactText: 'Write to us, call, or come by. We answer within a day.',
   formTitle: 'Write to us',
+  // The titles of the sample pages a new site may start with.
+  homePage: 'Home',
+  aboutPage: 'About',
+  servicesPage: 'Services',
+  contactPage: 'Contact',
 };
 
 export type PatternWords = Record<keyof typeof PATTERN_WORDS, string>;
@@ -248,7 +253,7 @@ export function pageStartBlocks(id: string, words?: Partial<Record<string, strin
  * Example words that a real page may well keep as they are (a "Prices" title,
  * a "Get in touch" button): left out of the check before publishing.
  */
-const KEEPABLE = new Set(['heroEyebrow', 'plan1', 'plan2', 'plan3', 'planButton', 'price1', 'price2', 'price3', 'period', 'pricesTitle', 'aboutTitle', 'teamTitle', 'workTitle', 'actionTitle', 'contactTitle', 'formTitle', 'mainButton', 'otherButton', 'questionsTitle', 'quotesTitle', 'servicesTitle']);
+const KEEPABLE = new Set(['heroEyebrow', 'plan1', 'plan2', 'plan3', 'planButton', 'price1', 'price2', 'price3', 'period', 'pricesTitle', 'aboutTitle', 'teamTitle', 'workTitle', 'actionTitle', 'contactTitle', 'formTitle', 'mainButton', 'otherButton', 'questionsTitle', 'quotesTitle', 'servicesTitle', 'homePage', 'aboutPage', 'servicesPage', 'contactPage']);
 
 /** The example words, in the words given (English for what they leave out), that a page should not be published with. */
 export const placeholderWords = (words: Partial<Record<string, string>> = {}): string[] =>
@@ -284,3 +289,51 @@ export function exampleWordsIn(blocks: readonly Block[], examples: Iterable<stri
   walk(blocks);
   return [...found];
 }
+
+/** The sample pages a new site may start with (ADR 0107, added 2026-12-04): a ready-made page each, its title and its address. */
+export const SAMPLE_PAGES = [
+  { slug: '', start: 'home', title: 'homePage' },
+  { slug: 'about', start: 'about', title: 'aboutPage' },
+  { slug: 'services', start: 'services', title: 'servicesPage' },
+  { slug: 'contact', start: 'contact', title: 'contactPage' },
+] as const;
+
+/** A sample page as it is saved: what a page's draft takes. */
+export interface SamplePage {
+  slug: string;
+  title: string;
+  inMenu: boolean;
+  blocks: Block[];
+}
+
+/**
+ * The sample pages, in the words given: the ready-made pages, with their
+ * buttons leading to the other sample pages (the main one to Contact, the
+ * other to About) instead of nowhere. Their words are the same examples, so
+ * the check before publishing stops any left as they are.
+ */
+export function samplePages(words?: Partial<Record<string, string>>): SamplePage[] {
+  const w = wordsOf(words);
+  const where = new Map([
+    [w.mainButton, '/contact/'],
+    [w.planButton, '/contact/'],
+    [w.otherButton, '/about/'],
+  ]);
+  const lead = (value: unknown): void => {
+    if (Array.isArray(value)) value.forEach(lead);
+    else if (value && typeof value === 'object') {
+      const record = value as Record<string, unknown>;
+      if (typeof record.label === 'string' && record.href === '' && where.has(record.label)) record.href = where.get(record.label);
+      Object.values(record).forEach(lead);
+    }
+  };
+  return SAMPLE_PAGES.map((sample) => {
+    const blocks = pageStartBlocks(sample.start, words);
+    lead(blocks);
+    return { slug: sample.slug, title: w[sample.title], inMenu: true, blocks };
+  });
+}
+
+/** A page's blocks without their ids, to tell whether they are still a sample page as it was made. */
+export const withoutIds = (blocks: readonly Block[]): unknown =>
+  blocks.map(({ id: _id, children, ...rest }) => ({ ...rest, ...(children ? { children: withoutIds(children) } : {}) }));

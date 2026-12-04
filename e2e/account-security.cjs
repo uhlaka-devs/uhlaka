@@ -40,7 +40,7 @@ async function authenticator(page) {
   const dir = mkdtempSync(join(tmpdir(), 'uhlaka-e2e-security-'));
   const db = join(dir, 'site.db');
   const shots = process.argv[2];
-  cli('init', db);
+  cli('init', db, '--start=demo');
   execFileSync(
     'bun',
     [

@@ -27,7 +27,7 @@ const PASSWORD = 'a long enough password';
   const dir = mkdtempSync(join(tmpdir(), 'uhlaka-e2e-admin-bar-'));
   const db = join(dir, 'site.db');
   const shots = process.argv[2];
-  cli('init', db);
+  cli('init', db, '--start=demo');
 
   const server = spawn('bun', ['src/site/cli.ts', 'serve', db, `--public=${PUBLIC}`, `--port=${PORT}`], { cwd: root });
   const setup = await new Promise((resolve, reject) => {

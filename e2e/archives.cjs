@@ -59,7 +59,7 @@ function png(width, height) {
   const dir = mkdtempSync(join(tmpdir(), 'uhlaka-e2e-archives-'));
   const db = join(dir, 'site.db');
   const shots = process.argv[2];
-  cli('init', db);
+  cli('init', db, '--start=demo');
   withBlog(db);
   execFileSync(
     'bun',

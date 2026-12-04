@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto';
 import { agentName, describe } from './activity.ts';
 import { NAME } from '../core/index.ts';
 import { languages } from './languages.ts';
+import { retellStart } from './start.ts';
 import { backupHash, newBackupCodes, newTotpSecret, otpauthUri, totpStep } from './totp.ts';
 import { localShared, type Shared } from './shared.ts';
 import { cleanEmail, cleanRole, type LinkKind, passwordProblem, type Role, type Store, type User } from './store.ts';
@@ -294,6 +295,8 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
         if (siteName || language) {
           const site = await store.site();
           await store.setSite({ ...site, ...(siteName ? { name: siteName } : {}), ...(language ? { language, adminLanguage: language } : {}) });
+          // The sample pages, made before in English, are told again in the language chosen while nobody has changed them.
+          if (language) await retellStart(store, language);
         }
       }
       else {
