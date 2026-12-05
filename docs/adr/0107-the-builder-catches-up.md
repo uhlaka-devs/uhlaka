@@ -105,7 +105,7 @@ this ADR as first accepted; confirmed by David on: (to be confirmed).*
   as the ready-made parts, and a page with example words is not published
   (David, 2026-12-04). So they are made as drafts: visitors never see "Say in
   one sentence what you do", and the person publishes each page once it says
-  their own words. *(Recommended; David's answer: to be confirmed.)*
+  their own words. *(David, 2026-12-05: drafts.)*
 - **In the site's language.** The pages are written in English when the
   site is made, before anyone has chosen a language. When the first page
   (ADR 0048 d4) sets another language, the sample pages are written again in
