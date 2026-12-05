@@ -76,6 +76,16 @@ frame, filled from the page's own part when the page is served:
   engines (ADR 0030, ADR 0061 d2), are marks in the page's own part, filled
   from the frame, written for HTML or for JSON as each place needs. Renaming
   the site draws the frames, not the pages.
+- **The site's address:** every whole address a page names (its canonical
+  address, its languages for search engines, its share link, its data for
+  search engines) is written with a mark for the site's address, filled from
+  the frame the same way. Moving the site to its domain draws the frames,
+  the feeds and the sitemap, not the pages.
+- **How wide a picture is shown:** a picture's `srcset` names the copies
+  made when it was uploaded and does not change; only its `sizes` reads how
+  wide the layout and the theme let it be (ADR 0005 d8). That width is a
+  mark filled from the frame, so a wider layout or theme draws the frames
+  and the stylesheet, not the pages.
 
 Later per-page choices about the frame (a header "over the first block" on
 one page, in the decision log's "later" list) are made the same way: a mark
@@ -107,22 +117,21 @@ This replaces the "every file" input of ADR 0099 d3.
   within a second at any size of site, made live in one step (ADR 0099 d2).
 - **A page's own part** is drawn from what ADR 0099 d3 names for it, without
   the frame, plus the few site-wide things that change what is inside
-  `<main>` (d5).
+  `<main>` (d5). The site's name, its address and the width of its pictures
+  are not among them (d2).
 - **A new article** draws what ADR 0099 d3 says, plus the frames whose
   sections list it, never every page.
 
 ### d5. What still draws every page
 
-Some site-wide settings change what is inside every page, not around it.
-These still draw every page's own part again, in the background, as today
-(ADR 0099 d2): the program's version, the site's address (every link for
-search engines is whole), the language's words and date format, picture
-widths and a layout's width (each picture's sizes), breadcrumbs on or off, a
-theme whose blocks draw differently, and an entry type's own page (its
-entries only). The list is written once, in `buildSite`, beside the frame's,
-and `BUILD_FORMAT` is raised when drawing changes in a way they do not say, as
-now. A theme's colours and fonts change the stylesheet; a page's own styles
-(ADR 0006) are drawn again only when they read what changed.
+Some changes reach inside every page, not around it. These still draw every
+page's own part again, in the background, as today (ADR 0099 d2): a new
+program (it carries the language packs, so the words and the way each
+language writes a date, which are not settings), breadcrumbs turned on or
+off, the site's main language, a theme whose blocks' own styles read what
+changed (ADR 0006), and an entry type's own page (its entries only). The list
+is written once, in `buildSite`, beside the frame's, and `BUILD_FORMAT` is
+raised when drawing changes in a way they do not say, as now.
 
 ### d6. The static export and a host without Uhlaka get whole pages
 
@@ -158,6 +167,6 @@ figures are measured again and published with the release (ADR 0111 d4).
 - A CDN told to keep pages (`UHLAKA_CDN_SECONDS`, ADR 0099 d5) still holds
   each page until it asks again; telling it to forget every page after a
   frame change is the same extension ADR 0099 d5 leaves for later.
-- The settings in d5 still draw every page. The site's address and the
-  language's words change rarely; if one of them becomes common, it can move
-  into the frame the way the site's name does in d2.
+- The changes in d5 still draw every page. They come with a new program,
+  which redraws every page anyway, or are rare; one that becomes common can
+  move into the frame the way the site's name and address do in d2.
