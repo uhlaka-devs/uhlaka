@@ -3,7 +3,7 @@
  * the key from the address the command printed; on a served admin, the
  * session cookie and a header only the admin's own page sends (ADR 0022).
  */
-import type { AccountSection, Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, ExtensionCollection, ExtensionType, Page, Post, ShopSettings, Site, Theme, OrderState, Coupon } from '../core/index.ts';
+import type { AccountSection, Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, ExtensionCollection, ExtensionType, Page, Post, ShopSettings, Site, Theme, OrderState, Coupon, Popup } from '../core/index.ts';
 import { SECTION_KIND, SITE_PAGE_KIND } from '../core/index.ts';
 import type { Order } from '../parts/shop/pages.ts';
 import type { ViewDocument } from '../view/index.ts';
@@ -257,6 +257,8 @@ export interface SectionInfo {
   changed: boolean;
   usedOn: string[];
   languages: string[];
+  /** Shown as a pop-up (ADR 0107 d4), with where, when, how often and how. */
+  popup?: Popup;
 }
 export interface PostInfo extends PageInfo {
   date: string;

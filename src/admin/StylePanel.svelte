@@ -1,6 +1,6 @@
 <script lang="ts">
 /** The style tab of a selected block: its variant, its own style, and how much of that is not the theme's. */
-import { type Block, type BlockStyle, isOwnValue, stylePropsFor, type Theme, variantsOf } from '../core/index.ts';
+import { type Block, type BlockStyle, ownValueCount, stylePropsFor, type Theme, variantsOf, withoutOwnValues } from '../core/index.ts';
 import { say, t } from './messages.ts';
 import StyleEditor from './StyleEditor.svelte';
 
@@ -9,10 +9,11 @@ let {
   theme,
   onstyle,
   onvariant,
-}: { block: Block; theme: Theme; onstyle: (style: BlockStyle) => void; onvariant: (variant: string) => void } = $props();
+  phone = false,
+}: { block: Block; theme: Theme; onstyle: (style: BlockStyle) => void; onvariant: (variant: string) => void; /** The editor shows a phone (ADR 0107 d3). */ phone?: boolean } = $props();
 
 const variants = $derived(variantsOf(theme, block.type));
-const free = $derived(Object.entries(block.style ?? {}).filter(([prop, v]) => isOwnValue(prop, v)).length);
+const free = $derived(ownValueCount(block.style));
 /** Bumped by "reset", so the editor forgets values that were being typed. */
 let round = $state(0);
 </script>
@@ -27,7 +28,8 @@ let round = $state(0);
   </label>
 {/if}
 
-{#key round}<StyleEditor style={block.style} {theme} {onstyle} props={stylePropsFor(block.type, true)} />{/key}
+{#if phone}<p class="hint" data-phone-hint>{t.style.phoneHint}</p>{/if}
+{#key round}<StyleEditor style={block.style} {theme} {onstyle} {phone} props={stylePropsFor(block.type, true)} />{/key}
 
 {#if free > 0}
   <p class="hint">{say(t.style.free, { count: free })}</p>
@@ -35,6 +37,6 @@ let round = $state(0);
     type="button"
     onclick={() => {
       round += 1;
-      onstyle(Object.fromEntries(Object.entries(block.style ?? {}).filter(([prop, v]) => v && !isOwnValue(prop, v))) as BlockStyle);
+      onstyle(withoutOwnValues(block.style));
     }}>{t.style.reset}</button>
 {/if}

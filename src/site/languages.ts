@@ -6,7 +6,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type Catalog, type LanguagePack, packCoverage, parsePack } from '../core/index.ts';
+import { type Catalog, type LanguagePack, packCoverage, placeholderWords, parsePack } from '../core/index.ts';
 import { en as admin } from '../admin/messages.ts';
 import { en as site, useSitePacks } from '../blocks/words.ts';
 import { SHIPPED_LANGUAGES } from './shipped.ts';
@@ -63,4 +63,12 @@ export function packFor(language: string): LanguagePack | null {
 export const languages = (): LanguageInfo[] => [
   { language: 'en', name: 'English', coverage: 1 },
   ...loaded.packs.map((pack) => ({ language: pack.language, name: pack.name, coverage: packCoverage(pack, ENGLISH) })).sort((a, b) => a.name.localeCompare(b.name)),
+];
+
+/** The example words of the ready-made parts in English and in every pack, for the check before publishing (ADR 0107 d1). */
+export const patternExamples = (): string[] => [
+  ...placeholderWords(),
+  ...loaded.packs.flatMap((pack) =>
+    placeholderWords(Object.fromEntries(Object.entries(pack.messages).filter(([key, value]) => key.startsWith('admin.patterns.words.') && typeof value === 'string').map(([key, value]) => [key.slice('admin.patterns.words.'.length), value as string]))),
+  ),
 ];

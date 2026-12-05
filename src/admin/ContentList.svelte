@@ -3,7 +3,7 @@
  * One section of the admin: every page, or every post, as a list. Choosing
  * one opens it in the builder; the list itself changes nothing.
  */
-import { type ContentType, entryPath, type Layout, STANDARD, languageName, pagePath, pagesIn, POSTS_TYPE, prefixOf, type Site, slugIn, slugify } from '../core/index.ts';
+import { type ContentType, entryPath, type Layout, PAGE_STARTS, STANDARD, languageName, pagePath, pagesIn, POSTS_TYPE, prefixOf, type Site, slugIn, slugify } from '../core/index.ts';
 import type { Kind, PageInfo, Person, PostInfo } from './api.ts';
 import { layoutName } from './layouts.ts';
 import { adminLanguage, say, t } from './messages.ts';
@@ -27,7 +27,8 @@ let {
   type?: ContentType;
   items: (PageInfo | PostInfo)[];
   onopen: (slug: string) => void;
-  oncreate: (title: string, layout: string) => void;
+  /** `start`: the ready-made page a new page starts from (ADR 0107 d1), for pages only. */
+  oncreate: (title: string, layout: string, start?: string) => void;
   /** The site, whose other languages each page or entry can be translated into (ADR 0024, ADR 0054). */
   site?: Site;
   ontranslate?: (slug: string, language: string) => void;
@@ -56,6 +57,8 @@ const mark = $derived(kind === POSTS_TYPE ? 'post' : kind);
 
 let title = $state<string | null>(null);
 let layout = $state(STANDARD);
+/** The ready-made page a new page starts from (ADR 0107 d1): empty unless chosen. */
+let start = $state('empty');
 $effect(() => {
   if (!adding) return;
   title = '';
@@ -102,12 +105,18 @@ const nameOf = (item: PageInfo | PostInfo): string => people.find((p) => 'author
       <form
         onsubmit={(e) => {
           e.preventDefault();
-          if (slugify(title)) oncreate((title ?? '').trim(), layout);
+          if (slugify(title)) oncreate((title ?? '').trim(), layout, start);
           title = null;
+          start = 'empty';
         }}
       >
         <!-- svelte-ignore a11y_autofocus -->
         <input type="text" placeholder={t.app.pageTitle} bind:value={title} maxlength="200" autofocus />
+        {#if kind === 'page'}
+          <select bind:value={start} aria-label={t.patterns.startFrom} title={t.patterns.startFrom} data-new-start>
+            {#each PAGE_STARTS as one (one.id)}<option value={one.id}>{t.patterns.pages[one.id] ?? one.id}</option>{/each}
+          </select>
+        {/if}
         {#if layouts.length > 1}
           <select bind:value={layout} aria-label={t.layouts.pick} title={t.layouts.pick} data-new-layout>
             {#each layouts as one (one.id)}<option value={one.id}>{layoutName(one)}</option>{/each}

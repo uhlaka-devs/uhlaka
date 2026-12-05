@@ -595,6 +595,21 @@
         },
         {
           "$ref": "#/$defs/block-group"
+        },
+        {
+          "$ref": "#/$defs/block-tabs"
+        },
+        {
+          "$ref": "#/$defs/block-features"
+        },
+        {
+          "$ref": "#/$defs/block-numbers"
+        },
+        {
+          "$ref": "#/$defs/block-countdown"
+        },
+        {
+          "$ref": "#/$defs/block-divider"
         }
       ]
     },
@@ -668,7 +683,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -702,7 +717,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -747,7 +762,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -806,7 +821,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -859,7 +874,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -905,7 +920,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -974,7 +989,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1017,7 +1032,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1068,7 +1083,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1110,7 +1125,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1158,7 +1173,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1201,7 +1216,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1261,7 +1276,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1311,7 +1326,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1377,7 +1392,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1432,6 +1447,9 @@
                   }
                 }
               }
+            },
+            "slide": {
+              "type": "boolean"
             }
           }
         },
@@ -1441,7 +1459,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1500,7 +1518,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1559,6 +1577,9 @@
                   }
                 }
               }
+            },
+            "slide": {
+              "type": "boolean"
             }
           }
         },
@@ -1568,7 +1589,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1650,7 +1671,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1693,6 +1714,9 @@
             },
             "related": {
               "type": "boolean"
+            },
+            "slide": {
+              "type": "boolean"
             }
           }
         },
@@ -1702,7 +1726,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1745,7 +1769,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1780,7 +1804,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1810,7 +1834,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1846,7 +1870,7 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1900,13 +1924,407 @@
         },
         "style": {
           "type": "object",
-          "description": "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point."
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         },
         "children": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/block"
           }
+        }
+      }
+    },
+    "block-tabs": {
+      "type": "object",
+      "required": [
+        "type",
+        "content"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Optional: made when absent."
+        },
+        "type": {
+          "const": "tabs"
+        },
+        "content": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "look": {
+              "enum": [
+                "",
+                "tabs",
+                "stack"
+              ]
+            },
+            "open": {
+              "type": "boolean"
+            },
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "maxLength": 120
+                  }
+                }
+              }
+            }
+          }
+        },
+        "variant": {
+          "type": "string",
+          "description": "One of the theme's variants for this type."
+        },
+        "style": {
+          "type": "object",
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/block"
+          },
+          "maxItems": 8,
+          "description": "One child for each of `content.items`, at the same place: a `group` holding the tab's blocks."
+        }
+      }
+    },
+    "block-features": {
+      "type": "object",
+      "required": [
+        "type",
+        "content"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Optional: made when absent."
+        },
+        "type": {
+          "const": "features"
+        },
+        "content": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "intro": {
+              "type": "string",
+              "maxLength": 600,
+              "description": "Line breaks are kept."
+            },
+            "look": {
+              "enum": [
+                "",
+                "2",
+                "3",
+                "4",
+                "list"
+              ]
+            },
+            "items": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "icon": {
+                    "enum": [
+                      "",
+                      "check",
+                      "circle-check",
+                      "star",
+                      "heart",
+                      "thumbs-up",
+                      "smile",
+                      "award",
+                      "shield-check",
+                      "lock",
+                      "key",
+                      "phone",
+                      "mail",
+                      "message-circle",
+                      "map-pin",
+                      "globe",
+                      "clock",
+                      "calendar",
+                      "truck",
+                      "package",
+                      "shopping-cart",
+                      "credit-card",
+                      "gift",
+                      "tag",
+                      "percent",
+                      "house",
+                      "building-2",
+                      "user",
+                      "users",
+                      "baby",
+                      "paw-print",
+                      "briefcase",
+                      "graduation-cap",
+                      "book-open",
+                      "lightbulb",
+                      "rocket",
+                      "target",
+                      "trending-up",
+                      "chart-line",
+                      "zap",
+                      "sparkles",
+                      "leaf",
+                      "flower-2",
+                      "sun",
+                      "mountain",
+                      "recycle",
+                      "wrench",
+                      "hammer",
+                      "paintbrush",
+                      "palette",
+                      "scissors",
+                      "camera",
+                      "image",
+                      "video",
+                      "music",
+                      "headphones",
+                      "coffee",
+                      "utensils",
+                      "car",
+                      "plane",
+                      "bike",
+                      "dumbbell",
+                      "stethoscope",
+                      "heart-pulse",
+                      "wifi",
+                      "settings",
+                      "info",
+                      "arrow-right"
+                    ]
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 600,
+                    "description": "Line breaks are kept."
+                  },
+                  "link": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/link"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "variant": {
+          "type": "string",
+          "description": "One of the theme's variants for this type."
+        },
+        "style": {
+          "type": "object",
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
+        }
+      }
+    },
+    "block-numbers": {
+      "type": "object",
+      "required": [
+        "type",
+        "content"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Optional: made when absent."
+        },
+        "type": {
+          "const": "numbers"
+        },
+        "content": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "items": {
+              "type": "array",
+              "maxItems": 6,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "number": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 999999999
+                  },
+                  "before": {
+                    "type": "string",
+                    "maxLength": 8
+                  },
+                  "after": {
+                    "type": "string",
+                    "maxLength": 8
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 120
+                  }
+                }
+              }
+            }
+          }
+        },
+        "variant": {
+          "type": "string",
+          "description": "One of the theme's variants for this type."
+        },
+        "style": {
+          "type": "object",
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
+        }
+      }
+    },
+    "block-countdown": {
+      "type": "object",
+      "required": [
+        "type",
+        "content"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Optional: made when absent."
+        },
+        "type": {
+          "const": "countdown"
+        },
+        "content": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "until": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "at"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "The instant, in UTC."
+                    },
+                    "zone": {
+                      "type": "string",
+                      "description": "The time zone it is said in on the site (`Europe/Bucharest`); UTC when left out."
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "end": {
+              "enum": [
+                "",
+                "hide",
+                "text"
+              ]
+            },
+            "ended": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        },
+        "variant": {
+          "type": "string",
+          "description": "One of the theme's variants for this type."
+        },
+        "style": {
+          "type": "object",
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
+        }
+      }
+    },
+    "block-divider": {
+      "type": "object",
+      "required": [
+        "type",
+        "content"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Optional: made when absent."
+        },
+        "type": {
+          "const": "divider"
+        },
+        "content": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "look": {
+              "enum": [
+                "",
+                "line",
+                "space"
+              ]
+            },
+            "size": {
+              "enum": [
+                "",
+                "xs",
+                "sm",
+                "md",
+                "lg",
+                "xl"
+              ]
+            }
+          }
+        },
+        "variant": {
+          "type": "string",
+          "description": "One of the theme's variants for this type."
+        },
+        "style": {
+          "type": "object",
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
         }
       }
     },
@@ -1967,6 +2385,65 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/block"
+          }
+        },
+        "popup": {
+          "type": "object",
+          "description": "Shown as a pop-up (ADR 0107 d4). A button, a hero or the menu opens it with the address `#popup-<slug>`. Absent: an ordinary section.",
+          "required": [
+            "where",
+            "when",
+            "often",
+            "look"
+          ],
+          "properties": {
+            "where": {
+              "enum": [
+                "all",
+                "layout",
+                "pages"
+              ],
+              "description": "`all` pages; the pages drawn in `layout`; the `pages` named."
+            },
+            "layout": {
+              "type": "string",
+              "description": "With `where: \"layout\"`: the layout's id."
+            },
+            "pages": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "With `where: \"pages\"`: the pages' slugs in the main language (`\"\"` is the home page)."
+            },
+            "when": {
+              "enum": [
+                "now",
+                "5s",
+                "15s",
+                "half",
+                "leave",
+                "button"
+              ],
+              "description": "On arrival (`now`, `5s`, `15s`), after half the page is scrolled (`half`), when the pointer leaves for the browser's bar (`leave`), or only by a button (`button`)."
+            },
+            "often": {
+              "enum": [
+                "visit",
+                "7d",
+                "30d",
+                "always"
+              ],
+              "description": "Once each visit, once then after 7 or 30 days, or every time."
+            },
+            "look": {
+              "enum": [
+                "box",
+                "bar",
+                "side"
+              ],
+              "description": "A box in the middle, a bar at the bottom, a panel at the side."
+            }
           }
         }
       }

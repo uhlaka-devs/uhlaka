@@ -3,7 +3,7 @@
  * value written here has passed `isFreeValue` or names a token.
  */
 import type { Block } from './blocks.ts';
-import { type BlockStyle, freeValueCss, isFree, isFreeValue, isOwnValue, STYLE_PROPS, type StyleProp, TOKEN_GROUPS, type TokenGroup, tokenVar } from './style.ts';
+import { type BlockStyle, freeValueCss, isFree, isFreeValue, ownValueCount, PHONE_WIDTH, STYLE_PROPS, type StyleProp, type StyleValue, TOKEN_GROUPS, type TokenGroup, tokenVar, withoutOwnValues } from './style.ts';
 import { colorsFor, type FooterArrangement, TEXT_PARTS, type TextPart, hasToken, type HeaderArrangement, otherPalette, otherScheme, ownScheme, type Scheme, shownBy, type Theme } from './theme.ts';
 import { isId } from './util.ts';
 
@@ -334,7 +334,12 @@ export function blocksCss(blocks: Block[], theme: Theme): string {
   let css = '';
   const walk = (list: Block[]): void => {
     for (const b of list) {
-      if (isId(b.id)) css += rule(`[data-b="${b.id}"][data-b][data-b]`, declarations(b.style, theme));
+      if (isId(b.id)) {
+        css += rule(`[data-b="${b.id}"][data-b][data-b]`, declarations(b.style, theme));
+        // Its values for a phone, under the site's one phone width (ADR 0107 d3).
+        const phone = declarations(b.style?.phone, theme);
+        if (phone) css += `@media (max-width:${PHONE_WIDTH}){${rule(`[data-b="${b.id}"][data-b][data-b]`, phone).trim()}}\n`;
+      }
       if (b.children) walk(b.children);
     }
   };
@@ -346,7 +351,7 @@ export function blocksCss(blocks: Block[], theme: Theme): string {
 export function countFreeValues(blocks: Block[]): number {
   let n = 0;
   for (const b of blocks) {
-    n += Object.entries(b.style ?? {}).filter(([prop, v]) => isOwnValue(prop, v)).length;
+    n += ownValueCount(b.style);
     if (b.children) n += countFreeValues(b.children);
   }
   return n;
@@ -356,7 +361,7 @@ export function countFreeValues(blocks: Block[]): number {
 export function countFreeColors(blocks: Block[]): number {
   let n = 0;
   for (const b of blocks) {
-    n += Object.entries(b.style ?? {}).filter(([prop, v]) => v && isFree(v) && STYLE_PROPS[prop as StyleProp]?.kind === 'color').length;
+    n += Object.entries(b.style ?? {}).filter(([prop, v]) => prop !== 'phone' && v && isFree(v as StyleValue) && STYLE_PROPS[prop as StyleProp]?.kind === 'color').length;
     if (b.children) n += countFreeColors(b.children);
   }
   return n;
@@ -365,7 +370,7 @@ export function countFreeColors(blocks: Block[]): number {
 /** "Reset to theme": the same blocks with every free value removed. Content is untouched. */
 export function resetToTheme(blocks: Block[]): Block[] {
   return blocks.map((b) => {
-    const kept = Object.fromEntries(Object.entries(b.style ?? {}).filter(([prop, v]) => v && !isOwnValue(prop, v))) as BlockStyle;
+    const kept = withoutOwnValues(b.style);
     const { style: _style, ...rest } = b;
     return {
       ...rest,

@@ -52,7 +52,23 @@ export const STYLE_PROPS = {
 } as const satisfies Record<string, { kind: StyleKind; css: string }>;
 
 export type StyleProp = keyof typeof STYLE_PROPS;
-export type BlockStyle = Partial<Record<StyleProp, StyleValue>>;
+
+/**
+ * The properties a block may give a second value for a phone (ADR 0107 d3):
+ * the room around it and between what it holds, its text's size and its
+ * alignment. Drawn under the site's one phone width (48rem).
+ */
+export const PHONE_PROPS = ['paddingBlock', 'paddingInline', 'marginBlock', 'gap', 'fontSize', 'textAlign'] as const satisfies readonly StyleProp[];
+export type PhoneProp = (typeof PHONE_PROPS)[number];
+export type PhoneStyle = Partial<Record<PhoneProp, StyleValue>>;
+export const isPhoneProp = (v: string): v is PhoneProp => (PHONE_PROPS as readonly string[]).includes(v);
+/** The width up to which the site is drawn for a phone: the menu's, the columns', and a block's phone values. */
+export const PHONE_WIDTH = '48rem';
+
+export type BlockStyle = Partial<Record<StyleProp, StyleValue>> & {
+  /** A block's values for a phone, over its own (ADR 0107 d3); a block's style only, never a theme's. */
+  phone?: PhoneStyle;
+};
 
 export const isStyleProp = (v: string): v is StyleProp => Object.hasOwn(STYLE_PROPS, v);
 
@@ -328,7 +344,7 @@ export const tokenVar = (group: TokenGroup, name: string): string => `--t-${grou
  * out and reported. Whether a referenced token exists is the theme's question,
  * answered when the page is drawn.
  */
-export function normalizeStyle(input: unknown, path = 'style'): { style: BlockStyle; issues: Issue[] } {
+export function normalizeStyle(input: unknown, path = 'style', options: { phone?: boolean } = {}): { style: BlockStyle; issues: Issue[] } {
   const style: BlockStyle = {};
   const issues: Issue[] = [];
   if (input === undefined || input === null) return { style, issues };
@@ -336,6 +352,18 @@ export function normalizeStyle(input: unknown, path = 'style'): { style: BlockSt
 
   for (const [prop, raw] of Object.entries(input)) {
     const at = `${path}.${prop}`;
+    // A block's values for a phone: only the six that may change there (ADR 0107 d3).
+    if (prop === 'phone' && options.phone) {
+      if (!isObject(raw)) {
+        issues.push({ path: at, message: 'a phone style is an object' });
+        continue;
+      }
+      const kept = Object.fromEntries(Object.entries(raw).filter(([name]) => isPhoneProp(name) || (issues.push({ path: `${at}.${name}`, message: 'not a property a phone may change' }), false)));
+      const found = normalizeStyle(kept, at);
+      issues.push(...found.issues);
+      if (Object.keys(found.style).length) style.phone = found.style as PhoneStyle;
+      continue;
+    }
     if (!isStyleProp(prop)) {
       issues.push({ path: at, message: 'not a style property' });
       continue;
@@ -363,4 +391,15 @@ export const isFree = (v: StyleValue): v is { value: string } => 'value' in v;
  * value, but not a choice from a closed list (a height, where it is hidden),
  * which means the same under every theme and is kept by "Reset to theme".
  */
-export const isOwnValue = (prop: string, v: StyleValue | undefined): boolean => !!v && isFree(v) && !(isStyleProp(prop) && STYLE_PROPS[prop].kind === 'choice');
+export const isOwnValue = (prop: string, v: StyleValue | PhoneStyle | undefined): boolean => !!v && 'value' in v && isFree(v as StyleValue) && !(isStyleProp(prop) && STYLE_PROPS[prop].kind === 'choice');
+
+/** How many of a style's values are the author's own, its phone values counted too. */
+export const ownValueCount = (style: BlockStyle | undefined): number =>
+  Object.entries(style ?? {}).filter(([prop, v]) => isOwnValue(prop, v)).length + Object.entries(style?.phone ?? {}).filter(([prop, v]) => isOwnValue(prop, v)).length;
+
+/** A style without the author's own values ("Reset to the style"), on a phone too; what follows the theme stays. */
+export function withoutOwnValues(style: BlockStyle | undefined): BlockStyle {
+  const kept = Object.fromEntries(Object.entries(style ?? {}).filter(([prop, v]) => prop !== 'phone' && v && !isOwnValue(prop, v))) as BlockStyle;
+  const phone = Object.fromEntries(Object.entries(style?.phone ?? {}).filter(([prop, v]) => v && !isOwnValue(prop, v))) as PhoneStyle;
+  return Object.keys(phone).length ? { ...kept, phone } : kept;
+}

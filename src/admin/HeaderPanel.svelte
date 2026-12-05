@@ -112,7 +112,7 @@ onMount(() => {
     <input type="text" maxlength="80" value={site.action?.label ?? ''} oninput={(e) => set({ action: link(site.action, { label: e.currentTarget.value }) })} />
   </label>
   <label><span>{t.inspector.linkHref}</span>
-    <input type="text" value={site.action?.href ?? ''} oninput={(e) => set({ action: link(site.action, { href: e.currentTarget.value }) })} />
+    <input type="text" list="popup-links" value={site.action?.href ?? ''} oninput={(e) => set({ action: link(site.action, { href: e.currentTarget.value }) })} />
   </label>
 </fieldset>
 
@@ -143,7 +143,7 @@ onMount(() => {
       <input type="text" maxlength="80" value={own(language).action?.label ?? ''} oninput={(e) => setOwn(language, { action: link(own(language).action, { label: e.currentTarget.value }) })} />
     </label>
     <label><span>{t.inspector.linkHref}</span>
-      <input type="text" value={own(language).action?.href ?? ''} oninput={(e) => setOwn(language, { action: link(own(language).action, { href: e.currentTarget.value }) })} />
+      <input type="text" list="popup-links" value={own(language).action?.href ?? ''} oninput={(e) => setOwn(language, { action: link(own(language).action, { href: e.currentTarget.value }) })} />
     </label>
     <small>{t.site.inLanguageHint}</small>
   </fieldset>

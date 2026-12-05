@@ -1,6 +1,7 @@
 <script lang="ts">
 /** Buttons in a row (ADR 0047): the first stands out, the others are quieter. One with no address yet shows only in the editor. */
-import { type ButtonsContent, isLink, relOf } from '../core/index.ts';
+import { type ButtonsContent, isLink } from '../core/index.ts';
+import Action from './Action.svelte';
 import type { Block } from '../core/index.ts';
 import { isEditing, marker } from './editing.ts';
 
@@ -14,7 +15,7 @@ const shown = (link: ButtonsContent['items'][number]['action']): link is NonNull
 {#if c.items.some((item) => shown(item.action))}
   <p class="actions">
     {#each c.items as item, i}
-      {#if shown(item.action)}<a class={['button', i > 0 && 'quiet']} href={item.action.href || undefined} rel={relOf(item.action)}><span data-edit={mark(`items.${i}.action.label`)}>{item.action.label}</span></a>{/if}
+      {#if shown(item.action)}<Action link={item.action} class={i > 0 ? 'button quiet' : 'button'} edit={mark(`items.${i}.action.label`)} />{/if}
     {/each}
   </p>
 {:else if editing}

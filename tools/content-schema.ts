@@ -9,7 +9,7 @@
  *
  *   bun tools/content-schema.ts      writes docs/content-schema.json
  */
-import { BLOCKS, type BlockDef, COUPON_CODE_MAX, COUPON_KINDS, ENTRY_PART, MAX_COMBINATIONS, MAX_PRODUCT_OPTIONS, MAX_SHIPPING, MAX_VALUES, ORDER_STATES, type Field, FORM_FIELD_KINDS, LIST_LOOKS, MARKS, TABLE_MAX_COLUMNS, TABLE_MAX_ROWS, TRAIT_PART_PLACES, TRAIT_PART_SHOWS, TYPE_FIELD_KINDS } from '../src/core/index.ts';
+import { BLOCKS, type BlockDef, COUPON_CODE_MAX, COUPON_KINDS, ENTRY_PART, MAX_COMBINATIONS, MAX_PRODUCT_OPTIONS, MAX_SHIPPING, MAX_VALUES, ORDER_STATES, type Field, FORM_FIELD_KINDS, LIST_LOOKS, MARKS, POPUP_LOOK, POPUP_OFTEN, POPUP_WHEN, POPUP_WHERE, TABLE_MAX_COLUMNS, TABLE_MAX_ROWS, TRAIT_PART_PLACES, TRAIT_PART_SHOWS, TYPE_FIELD_KINDS } from '../src/core/index.ts';
 import { CONTENT_FORMAT } from '../src/site/transfer.ts';
 import { openApiText } from '../src/site/api-v1.ts';
 
@@ -58,6 +58,13 @@ function fieldSchema(field: Field): Schema {
       return { type: 'boolean' };
     case 'choice':
       return { enum: ['', ...field.options] };
+    case 'moment':
+      return nullable({
+        type: 'object',
+        required: ['at'],
+        additionalProperties: false,
+        properties: { at: { type: 'string', format: 'date-time', description: 'The instant, in UTC.' }, zone: { type: 'string', description: 'The time zone it is said in on the site (`Europe/Bucharest`); UTC when left out.' } },
+      });
   }
 }
 
@@ -78,8 +85,16 @@ function blockSchema(type: string, def: BlockDef): Schema {
       type: { const: type },
       content: fieldsObject(def.fields),
       variant: { type: 'string', description: "One of the theme's variants for this type." },
-      style: { type: 'object', description: "How the block departs from the theme (theme tokens only). Leave it out: the theme's look is the point." },
-      ...(def.container ? { children: { type: 'array', items: ref('block') } } : {}),
+      style: { type: 'object', description: "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point." },
+      ...(def.container
+        ? {
+            children: {
+              type: 'array',
+              items: ref('block'),
+              ...(type === 'tabs' ? { maxItems: 8, description: 'One child for each of `content.items`, at the same place: a `group` holding the tab\'s blocks.' } : {}),
+            },
+          }
+        : {}),
     },
   };
 }
@@ -194,7 +209,27 @@ export function contentSchema(): Schema {
           ...seo,
         },
       },
-      section: { type: 'object', required: ['blocks'], properties: { title: { type: 'string' }, blocks: { type: 'array', items: ref('block') } } },
+      section: {
+        type: 'object',
+        required: ['blocks'],
+        properties: {
+          title: { type: 'string' },
+          blocks: { type: 'array', items: ref('block') },
+          popup: {
+            type: 'object',
+            description: 'Shown as a pop-up (ADR 0107 d4). A button, a hero or the menu opens it with the address `#popup-<slug>`. Absent: an ordinary section.',
+            required: ['where', 'when', 'often', 'look'],
+            properties: {
+              where: { enum: [...POPUP_WHERE], description: '`all` pages; the pages drawn in `layout`; the `pages` named.' },
+              layout: { type: 'string', description: 'With `where: "layout"`: the layout\'s id.' },
+              pages: { type: 'array', items: { type: 'string' }, description: 'With `where: "pages"`: the pages\' slugs in the main language (`""` is the home page).' },
+              when: { enum: [...POPUP_WHEN], description: 'On arrival (`now`, `5s`, `15s`), after half the page is scrolled (`half`), when the pointer leaves for the browser\'s bar (`leave`), or only by a button (`button`).' },
+              often: { enum: [...POPUP_OFTEN], description: 'Once each visit, once then after 7 or 30 days, or every time.' },
+              look: { enum: [...POPUP_LOOK], description: 'A box in the middle, a bar at the bottom, a panel at the side.' },
+            },
+          },
+        },
+      },
       money: { anyOf: [{ type: 'integer', minimum: 0, description: 'In the smallest unit: 4999 is 49.99.' }, { type: 'string', pattern: '^\\d{1,9}([.,]\\d{1,2})?$', description: 'As typed: "49.99" or "49,99".' }] },
       product: {
         type: 'object',

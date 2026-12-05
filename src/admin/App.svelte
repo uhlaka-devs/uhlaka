@@ -40,6 +40,11 @@ import {
   type Site,
   type Theme,
   parentIdOf,
+  patternBlocks,
+  exampleWordsIn,
+  placeholderWords,
+  pageStartBlocks,
+  PAGE_STARTS,
   patchById,
   removeById,
   resetToTheme,
@@ -49,6 +54,7 @@ import {
   languageName,
   prefixOf,
   SECTION_KIND,
+  popupHref,
   SITE_PAGE_KIND,
   isSitePage,
   type SitePage,
@@ -63,6 +69,7 @@ import {
 } from '../core/index.ts';
 import { api, SavedByOther, type SaveConflict, signedIn, type Doc, type Kind, type PostInfo, type State, type TranslationInfo, type UploadStatus } from './api.ts';
 import EditingNow from './EditingNow.svelte';
+import PopupPanel from './PopupPanel.svelte';
 import PreviewLink from './PreviewLink.svelte';
 import Icon from './Icon.svelte';
 import { applyScheme, storedScheme } from './SchemeChoice.svelte';
@@ -70,6 +77,7 @@ import ContentList from './ContentList.svelte';
 import Layouts from './Layouts.svelte';
 import { layoutName } from './layouts.ts';
 import { BLOCK_GROUPS, BLOCK_WORDS, matches } from './blockGroups.ts';
+import ReadyParts from './ReadyParts.svelte';
 import { blockNeeds as needsOf, giveStaticSite } from './staticSite.ts';
 import Extensions from './Extensions.svelte';
 import ExtensionScreen from './ExtensionScreen.svelte';
@@ -110,6 +118,7 @@ import SearchConsole from './SearchConsole.svelte';
 import SitePanel from './SitePanel.svelte';
 import StylePanel from './StylePanel.svelte';
 import GroupPanel from './GroupPanel.svelte';
+import TabsPanel from './TabsPanel.svelte';
 import DesignPanel from './DesignPanel.svelte';
 // Light, dark or like the device, as this person chose on this device (ADR 0084 d4).
 applyScheme(storedScheme());
@@ -227,7 +236,8 @@ const info = $derived(
     : sitePage
       ? site?.templates[kind]
       : // An entry's translation is published with its entry (ADR 0054).
-      (type ? site?.entries[type.id] : site?.pages)?.find((p) => p.slug === page?.slug || (!!type && !!translation && p.slug === translation.of)),
+      // A section's state is the section's, not a page's of the same name.
+      (type ? site?.entries[type.id] : sectioning ? site?.sections : site?.pages)?.find((p) => p.slug === page?.slug || (!!type && !!translation && p.slug === translation.of)),
 );
 /** What the entry block can show on the page being designed: the parts every entry has, then the type's own fields. */
 const parts = $derived(designed ? [...ENTRY_PARTS.map((part) => ({ id: part, name: t.parts[part] ?? part })), ...designed.fields.map((f) => ({ id: `field:${f.key}`, name: f.label })), ...(designed.parts ?? []).map((p) => ({ id: `trait:${p.id}`, name: p.label }))] : []);
@@ -548,11 +558,11 @@ function insert(type: BlockType, parent: string | null, index: number, content: 
   tab = 'content';
 }
 
-/** A new block goes into the selected group, else right after the selected block, else at the end. */
+/** A new block goes into the selected group, else right after the selected block (tabs too: their tabs hold groups), else at the end. */
 function add(type: BlockType, content: Record<string, unknown> = {}): void {
   if (!page) return;
   const current = selected ? findById(page.blocks, selected) : null;
-  if (current && isContainerType(current.type)) {
+  if (current && isContainerType(current.type) && current.type !== 'tabs') {
     insert(type, current.id, current.children?.length ?? 0, content);
   } else if (current) {
     const parent = parentIdOf(page.blocks, current.id) ?? null;
@@ -561,6 +571,29 @@ function add(type: BlockType, content: Record<string, unknown> = {}): void {
   } else {
     insert(type, null, page.blocks.length, content);
   }
+}
+
+/** Which tab of "Add a block" is open: the blocks, or the ready-made parts (ADR 0107 d1). */
+let leftTab = $state<'blocks' | 'ready'>('blocks');
+
+/**
+ * A ready-made part, copied onto the page (ADR 0107 d1): its blocks go after
+ * the band that holds the selected block, else at the end, as one step to undo.
+ */
+function addPattern(id: string): void {
+  if (layoutFixed()) return;
+  if (!page) return;
+  const fresh = patternBlocks(id, t.patterns.words);
+  if (!fresh.length) return;
+  let top = selected && findById(page.blocks, selected) ? selected : null;
+  for (let up = top ? parentIdOf(page.blocks, top) : null; up; up = parentIdOf(page.blocks, up)) top = up;
+  const at = top ? page.blocks.findIndex((b) => b.id === top) + 1 : page.blocks.length;
+  let blocks = page.blocks;
+  fresh.forEach((block, i) => (blocks = insertAt(blocks, null, at + i, block)));
+  failure = '';
+  setBlocks(blocks);
+  selected = fresh[0]?.id ?? null;
+  tab = 'content';
 }
 
 /** An extension's block that is not a Test asks no questions (ADR 0089 step 6). */
@@ -777,12 +810,16 @@ async function follow(): Promise<void> {
   }
 }
 
-async function createPage(title: string, newKind: Kind, layout = ''): Promise<void> {
+async function createPage(title: string, newKind: Kind, layout = '', start = 'empty'): Promise<void> {
   const slug = slugify(title);
   if (!site || !title || !slug) return;
+  // A page may start from a ready-made page (ADR 0107 d1); a landing page also takes its layout, unless another was chosen.
+  const ready = newKind === 'page' ? PAGE_STARTS.find((one) => one.id === start) : undefined;
+  const blocks = ready ? pageStartBlocks(ready.id, t.patterns.words) : [];
+  if (ready?.layout && (!layout || layout === STANDARD) && (site.site.layouts ?? READY_LAYOUTS).some((one) => one.id === ready.layout)) layout = ready.layout;
   try {
     // An entry without a date is dated today by the server.
-    const fresh = newKind === 'page' || newKind === SECTION_KIND ? { slug, title, description: '', inMenu: newKind === 'page', blocks: [], ...(layout && layout !== STANDARD ? { layout } : {}) } : ({ slug, title, blocks: [] } as unknown as Post);
+    const fresh = newKind === 'page' || newKind === SECTION_KIND ? { slug, title, description: '', inMenu: newKind === 'page', blocks, ...(layout && layout !== STANDARD ? { layout } : {}) } : ({ slug, title, blocks: [] } as unknown as Post);
     const { pages, sections, posts, entries, templates } = await api.save(fresh, true, newKind);
     site = { ...site, pages, sections, posts, entries, templates };
     await edit(slug, newKind);
@@ -842,6 +879,12 @@ async function removePage(): Promise<void> {
 
 async function publish(): Promise<void> {
   if (!site || !page) return;
+  // Example words of a ready-made part, left as they were, are not published (ADR 0107 d1).
+  const left = exampleWordsIn(page.blocks, [...placeholderWords(), ...placeholderWords(t.patterns.words)]);
+  if (kind === 'page' && left.length) {
+    failure = say(t.patterns.examplesLeft, { words: left.slice(0, 3).join('", "') });
+    return;
+  }
   try {
     await save();
     if (saving !== 'saved') return;
@@ -1111,6 +1154,10 @@ onMount(() => {
 {#if !site || !page}
   <p class="notice">{failure || '…'}</p>
 {:else}
+  <!-- Where a link may lead besides an address: the sections shown as pop-ups (ADR 0107 d4), offered by each address field. -->
+  <datalist id="popup-links">
+    {#each site.sections.filter((one) => one.popup) as one (one.slug)}<option value={popupHref(one.slug)} label={say(t.sections.popupLink, { name: one.title })}></option>{/each}
+  </datalist>
   <div class="editor admin" class:building={view === 'edit'}>
     <!-- Like a page builder elsewhere, the builder takes the whole window: the page needs the width. -->
     <nav class="rail" aria-label={t.nav.label} hidden={view === 'edit'}>
@@ -1210,7 +1257,7 @@ onMount(() => {
       <div class="content">
         {#if view === 'pages'}
           <div class="stack">
-            <ContentList kind="page" items={site.pages} site={site.site} adding={adding === 'page'} onadding={() => (adding = '')} onopen={(slug) => edit(slug, 'page')} layouts={site.site.layouts ?? READY_LAYOUTS} oncreate={(title, layout) => createPage(title, 'page', layout)} ontranslate={translatePage} />
+            <ContentList kind="page" items={site.pages} site={site.site} adding={adding === 'page'} onadding={() => (adding = '')} onopen={(slug) => edit(slug, 'page')} layouts={site.site.layouts ?? READY_LAYOUTS} oncreate={(title, layout, start) => createPage(title, 'page', layout, start)} ontranslate={translatePage} />
             <SiteCheck />
           </div>
         {:else if view === 'sections'}
@@ -1293,7 +1340,7 @@ onMount(() => {
     <header class="bar">
       <button type="button" class="quiet" onclick={() => (sitePage && design !== 'templates' ? openTemplates() : ((design = ''), (view = home)))} data-back>← {sitePage ? t.look.parts.templates : designed ? t.ctypes.heading : type ? type.name : t.nav.pages}</button>
       <strong class="doc">{page.title}</strong>
-      <button type="button" onclick={undo} disabled={past.length === 0} title={t.bar.undo} aria-label={t.bar.undo}>↶</button>
+      <button type="button" onclick={undo} disabled={past.length === 0} data-undo title={t.bar.undo} aria-label={t.bar.undo}>↶</button>
       <button type="button" onclick={redo} disabled={future.length === 0} title={t.bar.redo} aria-label={t.bar.redo}>↷</button>
       <span class="devices" role="group" aria-label={t.bar.device}>
         {#each DEVICES as d (d)}<button type="button" aria-pressed={device === d} onclick={() => (device = d)} data-device={d}>{t.bar[d]}</button>{/each}
@@ -1338,6 +1385,13 @@ onMount(() => {
 
     <aside class="left">
       <h2>{t.app.blocks}</h2>
+      <div class="devices left-tabs" role="group" aria-label={t.app.blocks}>
+        <button type="button" aria-pressed={leftTab === 'blocks'} onclick={() => (leftTab = 'blocks')} data-left-tab="blocks">{t.patterns.tabBlocks}</button>
+        <button type="button" aria-pressed={leftTab === 'ready'} onclick={() => (leftTab = 'ready')} data-left-tab="ready">{t.patterns.tabReady}</button>
+      </div>
+      {#if leftTab === 'ready'}
+        <ReadyParts onpick={addPattern} />
+      {:else}
       <input type="search" class="find" placeholder={t.app.blockSearch} aria-label={t.app.blockSearch} bind:value={blockQuery} data-block-search />
       {#each blockGroups as group (group.id)}
         <details class="blocks" open data-block-group={group.id}>
@@ -1378,6 +1432,7 @@ onMount(() => {
         <p class="hint" data-no-block>{t.app.noBlock}</p>
       {/each}
       <p class="hint">{t.app.blocksHint}</p>
+      {/if}
     </aside>
 
     <main class="canvas">
@@ -1419,6 +1474,10 @@ onMount(() => {
           {#key block.id}
             <GroupPanel {block} theme={site.theme} onpatch={(change) => patch(block.id, change)} />
           {/key}
+        {:else if tab === 'content' && block.type === 'tabs'}
+          {#key block.id}
+            <TabsPanel {block} onpatch={(change) => patch(block.id, change)} />
+          {/key}
         {:else if tab === 'content'}
           {#key block.id}
             <Fields
@@ -1439,6 +1498,7 @@ onMount(() => {
             <StylePanel
               {block}
               theme={site.theme}
+              phone={device === 'phone'}
               onstyle={(style: BlockStyle) =>
                 patch(block.id, (b) => {
                   const { style: _old, ...rest } = b;
@@ -1642,6 +1702,17 @@ onMount(() => {
         {:else if sectioning}
           {@const info = site.sections.find((one) => one.slug === page?.slug)}
           <p class="hint" data-section-used>{t.sections.usedOn}: {info?.usedOn.length ? info.usedOn.join(', ') : t.sections.unused}</p>
+          <PopupPanel
+            popup={(page as Page).popup}
+            name={page.title}
+            layouts={site.site.layouts ?? READY_LAYOUTS}
+            pages={site.pages.filter((p) => !p.translated && languageOf(site!.site, p.slug) === site!.site.language)}
+            onchange={(popup) => {
+              if (!page) return;
+              const { popup: _was, ...rest } = page as Page;
+              change(popup ? { ...rest, popup } : rest, { step: false, redraw: false });
+            }}
+          />
         {:else if 'inMenu' in page}
           {#if kind === 'page' && page.slug !== ''}
             <label class="field">
@@ -1772,6 +1843,9 @@ onMount(() => {
   h2:first-child { margin-top: 0; }
   ul { list-style: none; margin: 0 0 var(--sp-3); padding: 0; display: grid; gap: var(--sp-1); }
   .library { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .left-tabs { display: flex; margin-bottom: var(--sp-3); }
+  .left-tabs button { flex: 1; white-space: nowrap; }
+  .left-tabs button:first-child, .left-tabs button:last-child { padding-inline: var(--sp-2); }
   .find { width: 100%; min-height: var(--target); margin-bottom: var(--sp-3); padding: 0 var(--sp-4); border: 0; border-radius: var(--shape-full); background: var(--surface-high); color: inherit; font: var(--body-m); }
   .blocks { margin-bottom: var(--sp-2); }
   .blocks summary { cursor: pointer; padding: var(--sp-1) 0; font: var(--title-s); color: var(--on-surface-variant); }

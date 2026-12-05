@@ -145,7 +145,7 @@ const assert = (condition, message) => {
     await page.locator('[data-new-token-value="color"]').fill('#00aa88');
     await page.locator('[data-add-token="color"]').click();
     await page.locator('[data-theme-more] > summary').click();
-    await page.getByText('Blocks', { exact: true }).click();
+    await page.locator('summary', { hasText: /^Blocks$/ }).click();
     await page.locator('select[data-theme-block]').selectOption('services');
     await page.locator('[data-theme-style="default"] select[data-style="background"]').selectOption('token:brand');
     await page.waitForFunction(() => getComputedStyle(document.querySelector('iframe').contentDocument.querySelector('.b-services')).backgroundColor === 'rgb(0, 170, 136)');

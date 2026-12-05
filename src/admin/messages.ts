@@ -5,6 +5,7 @@
  * A message with {places} is filled with `say`; one that depends on a number
  * gives its plural forms.
  */
+import { PATTERN_WORDS } from '../core/patterns.ts';
 import { applyPack, type Catalog, format, isPlural, type LanguagePack, type Message, type Plural } from '../core/language.ts';
 
 export const en = {
@@ -117,6 +118,22 @@ export const en = {
     pick: 'Choose a section',
     one: 'Section',
     delete: 'Delete this section',
+    popup: 'Pop-up',
+    popupOff: 'No',
+    popupShow: 'Show as a pop-up',
+    popupHint: 'A pop-up opens over the page, with a close button; Escape or a click outside also closes it. At most one opens by itself on a page, and never on the cart, checkout, an order or My account. It shows once you publish this section.',
+    popupWhere: 'Where',
+    popupLayout: 'Layout',
+    popupPages: 'Pages',
+    popupWhen: 'When',
+    popupOften: 'How often',
+    popupLook: 'How it looks',
+    popupButton: 'To open it from a button, a hero or the menu, choose "Pop-up: {name}" as where the link leads.',
+    popupLink: 'Pop-up: {name}',
+    where: { all: 'On every page', layout: 'On pages in a layout', pages: 'On the pages I choose' },
+    when: { now: 'As soon as the page opens', '5s': '5 seconds after the page opens', '15s': '15 seconds after the page opens', half: 'Once half the page is scrolled', leave: 'When the pointer leaves for the browser\'s bar (wide screens only)', button: 'Only when a button opens it' },
+    often: { visit: 'Once each visit', '7d': 'Once, then again after 7 days', '30d': 'Once, then again after 30 days', always: 'Every time' },
+    look: { box: 'A box in the middle', bar: 'A bar at the bottom', side: 'A panel at the side' },
   },
   forms: {
     heading: 'Forms',
@@ -1647,6 +1664,9 @@ export const en = {
     linkNofollow: 'Search engines do not follow this link (nofollow): for paid or untrusted links',
   } as Record<string, string>,
   style: {
+    onPhone: 'On a phone',
+    sameAsWide: 'Same as on a wide screen',
+    phoneHint: 'The page is shown as a phone: the rows marked with a phone change it on a phone only.',
     theme: 'From the style',
     custom: 'My own value',
     invalid: 'Not a valid value',
@@ -1905,11 +1925,25 @@ export const en = {
     appliedOwn: 'Your palette is in use, in the light and in the dark. Change any colour below.',
     applied: 'The {name} palette is in use, in the light and in the dark. The typefaces and everything else stay.',
   },
+  /** Ready-made parts of a page and ready-made pages (ADR 0107 d1). */
+  patterns: {
+    tabBlocks: 'Blocks',
+    tabReady: 'Ready-made',
+    search: 'Search the ready-made parts',
+    none: 'No ready-made part is called that.',
+    hint: 'Click to add it to the page as a copy that is yours to change. Something that must stay the same on many pages is a section.',
+    startFrom: 'Start from',
+    examplesLeft: 'This page still has example words from a ready-made part: "{words}". Replace them with your own, or delete them, then publish.',
+    groups: { top: 'Top of a page', about: 'About', services: 'Services', prices: 'Prices', team: 'Team', testimonials: 'Testimonials', questions: 'Questions', work: 'Our work', action: 'Call to action', contact: 'Contact' } as Record<string, string>,
+    names: { hero: 'Headline with two buttons', 'about-picture': 'A picture beside the text', 'about-text': 'A title and a few paragraphs', 'services-three': 'Three services', 'services-four': 'Four services', 'prices-three': 'Three plans', 'team-three': 'Three people', 'testimonials-three': 'Three clients', questions: 'Four questions', 'work-gallery': 'A gallery', 'action-band': 'A title and a button', 'action-columns': 'Text beside two buttons', 'contact-form': 'Address beside the form' } as Record<string, string>,
+    pages: { empty: 'An empty page', home: 'A home page', about: 'About us', services: 'Services and prices', contact: 'Contact', landing: 'A landing page' } as Record<string, string>,
+    words: { ...PATTERN_WORDS } as Record<string, string>,
+  },
   blockGroups: { text: "Text", media: "Pictures and media", ready: "Ready-made sections", forms: "Forms and search", lists: "Lists", layout: "Layout", learning: "Learning" } as Record<string, string>,
   /** A shorter name for a block in "Add a block", where the full one does not fit on a line; the rest use their name. */
   blockNames: { form: "Form", faq: "FAQ", embed: "YouTube, map…", entries: "Latest entries", archive: "By month", entry: "Entry part", own: "What this page shows", section: "Reusable" } as Record<string, string>,
-  blockHints: { hero: "The big opening of a page: a title, a few words and buttons", text: "Headings and paragraphs", image: "One picture", services: "Cards side by side: what you offer", contact: "Address, phone and e-mail", form: "A form visitors fill in", search: "A box to search the site", gallery: "Several pictures in a grid", faq: "Questions and answers, each opening its answer", testimonials: "What people said about you", pricing: "Plans and their prices", buttons: "One or more buttons", table: "Rows and columns", code: "Code, shown as it is written", embed: "Video, song or map from another site (YouTube, Vimeo, Spotify, Google Maps)", video: "A video file uploaded here", audio: "A sound file uploaded here", files: "Documents to download", entries: "The latest posts or entries of a type", archive: "Posts by month", entry: "A part of the entry: title, picture, fields", own: "The cart, checkout, the order or the account: what the site draws on this page", section: "A section written once and shown on many pages", group: "Blocks kept together, side by side or one under another" } as Record<string, string>,
-  types: { hero: 'Hero', text: 'Text', image: 'Image', services: 'Services', contact: 'Contact', form: 'Contact form', extension: 'From an extension', search: 'Search', gallery: 'Gallery', faq: 'Questions and answers', testimonials: 'Testimonials', pricing: 'Prices', buttons: 'Buttons', table: 'Table', code: 'Code', embed: 'Video, song or map from another site', video: 'Video', audio: 'Sound', files: 'Documents', entries: 'List of entries', archive: 'Archive by month', entry: 'Part of the entry', own: 'The page\'s own part', section: 'Section', group: 'Group' } as Record<string, string>,
+  blockHints: { hero: "The big opening of a page: a title, a few words and buttons", text: "Headings and paragraphs", image: "One picture", services: "Cards side by side: what you offer", contact: "Address, phone and e-mail", form: "A form visitors fill in", search: "A box to search the site", gallery: "Several pictures in a grid", faq: "Questions and answers, each opening its answer", testimonials: "What people said about you", pricing: "Plans and their prices", buttons: "One or more buttons", table: "Rows and columns", code: "Code, shown as it is written", embed: "Video, song or map from another site (YouTube, Vimeo, Spotify, Google Maps)", video: "A video file uploaded here", audio: "A sound file uploaded here", files: "Documents to download", entries: "The latest posts or entries of a type", archive: "Posts by month", entry: "A part of the entry: title, picture, fields", own: "The cart, checkout, the order or the account: what the site draws on this page", section: "A section written once and shown on many pages", group: "Blocks kept together, side by side or one under another", tabs: "Tabs, or titles that open one under another", features: "Icons, each with a title and a line", numbers: "Big numbers that count up: years, clients, %", countdown: "The days, hours and minutes left until a date", divider: "A line, or only space, between blocks" } as Record<string, string>,
+  types: { hero: 'Hero', text: 'Text', image: 'Image', services: 'Services', contact: 'Contact', form: 'Contact form', extension: 'From an extension', search: 'Search', gallery: 'Gallery', faq: 'Questions and answers', testimonials: 'Testimonials', pricing: 'Prices', buttons: 'Buttons', table: 'Table', code: 'Code', embed: 'Video, song or map from another site', video: 'Video', audio: 'Sound', files: 'Documents', entries: 'List of entries', archive: 'Archive by month', entry: 'Part of the entry', own: 'The page\'s own part', section: 'Section', group: 'Group', tabs: 'Tabs', features: 'Features', numbers: 'Numbers', countdown: 'Countdown', divider: 'Divider' } as Record<string, string>,
   fields: {
     code: 'Code, as it is written',
     language: 'Language (sh, ts, json), to name it',
@@ -1961,8 +1995,29 @@ export const en = {
     audio: 'Sound',
     poster: 'Picture shown before it plays',
     file: 'Document',
+    look: 'How it shows',
+    open: 'The first starts open',
+    icon: 'Icon',
+    link: 'Link',
+    number: 'Number',
+    before: 'Before it (€, +)',
+    after: 'After it (+, %, km)',
+    until: 'Ends on',
+    end: 'When it ends',
+    ended: 'Said once it ended',
+    size: 'Room',
+    slide: 'One by one, sliding (a carousel)',
   } as Record<string, string>,
-  empty: { image: 'Choose an image in the panel on the right', gallery: 'Add pictures in the panel on the right', group: 'An empty group. Select it, then add a block.', section: 'Choose a section in the panel on the right.', page: 'An empty page. Add a block from the left.', buttons: 'Write the buttons in the panel on the right', embed: 'Paste the address of a YouTube or Vimeo video, a song on Spotify or SoundCloud, or a map, in the panel on the right', embedUnknown: 'This address cannot be shown here. It can come from YouTube, Vimeo, Spotify, SoundCloud, Google Maps (Share → Embed a map) or OpenStreetMap (Share → HTML).', video: 'Upload a video, or paste a YouTube or Vimeo address, in the panel on the right', audio: 'Upload a sound file, or paste a Spotify or SoundCloud address, in the panel on the right', files: 'Add documents in the panel on the right' } as Record<string, string>,
+  /** The options of a closed list, by the field's name (ADR 0107 d2). */
+  choices: {
+    look: { tabs: 'Tabs: the titles in a row', stack: 'One under another (an accordion)', '2': 'In two columns', '3': 'In three columns', '4': 'In four columns', list: 'As a list', line: 'A line', space: 'Only space' },
+    size: { xs: 'Very little', sm: 'Little', md: 'Medium', lg: 'Large', xl: 'Very large' },
+    end: { hide: 'Hide the block', text: 'Show a line of text' },
+  } as Record<string, Record<string, string>>,
+  icons: {"check": "Tick", "circle-check": "Tick in a circle", "star": "Star", "heart": "Heart", "thumbs-up": "Thumbs up", "smile": "Smile", "award": "Award", "shield-check": "Shield", "lock": "Lock", "key": "Key", "phone": "Phone", "mail": "Envelope", "message-circle": "Speech bubble", "map-pin": "Place", "globe": "Globe", "clock": "Clock", "calendar": "Calendar", "truck": "Delivery truck", "package": "Parcel", "shopping-cart": "Cart", "credit-card": "Card", "gift": "Gift", "tag": "Price tag", "percent": "Percent", "house": "House", "building-2": "Building", "user": "Person", "users": "People", "baby": "Baby", "paw-print": "Paw", "briefcase": "Briefcase", "graduation-cap": "Graduation cap", "book-open": "Book", "lightbulb": "Light bulb", "rocket": "Rocket", "target": "Target", "trending-up": "Growth", "chart-line": "Chart", "zap": "Lightning", "sparkles": "Sparkles", "leaf": "Leaf", "flower-2": "Flower", "sun": "Sun", "mountain": "Mountain", "recycle": "Recycling", "wrench": "Wrench", "hammer": "Hammer", "paintbrush": "Paintbrush", "palette": "Palette", "scissors": "Scissors", "camera": "Camera", "image": "Picture", "video": "Video", "music": "Music", "headphones": "Headphones", "coffee": "Coffee", "utensils": "Fork and knife", "car": "Car", "plane": "Plane", "bike": "Bicycle", "dumbbell": "Dumbbell", "stethoscope": "Stethoscope", "heart-pulse": "Health", "wifi": "Wi-Fi", "settings": "Settings", "info": "Information", "arrow-right": "Arrow"} as Record<string, string>,
+  tabsPanel: { tabs: 'Tabs', title: 'Title of tab {n}', add: 'Add a tab', remove: 'Remove this tab and what it holds', hint: 'Each tab holds a group: drop blocks into it on the page.' },
+  moment: { zone: 'In your time zone ({zone}).' },
+  empty: { image: 'Choose an image in the panel on the right', gallery: 'Add pictures in the panel on the right', group: 'An empty group. Select it, then add a block.', section: 'Choose a section in the panel on the right.', page: 'An empty page. Add a block from the left.', buttons: 'Write the buttons in the panel on the right', embed: 'Paste the address of a YouTube or Vimeo video, a song on Spotify or SoundCloud, or a map, in the panel on the right', embedUnknown: 'This address cannot be shown here. It can come from YouTube, Vimeo, Spotify, SoundCloud, Google Maps (Share → Embed a map) or OpenStreetMap (Share → HTML).', video: 'Upload a video, or paste a YouTube or Vimeo address, in the panel on the right', audio: 'Upload a sound file, or paste a Spotify or SoundCloud address, in the panel on the right', files: 'Add documents in the panel on the right', countdown: 'Choose when it ends in the panel on the right' } as Record<string, string>,
   actions: { drag: 'Drag to move', up: 'Move up', down: 'Move down', duplicate: 'Duplicate', delete: 'Delete' } as Record<string, string>,
 };
 

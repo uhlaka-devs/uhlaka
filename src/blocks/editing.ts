@@ -74,6 +74,14 @@ export const setSite = (site: Site, path: string): void => {
 };
 export const getSite = (): { site: Site; path: string } | undefined => getContext(SITE) as { site: Site; path: string } | undefined;
 
+const POPUPS = 'uhlaka:popups';
+
+/** The pop-ups drawn on this page (ADR 0107 d4), by name: a button may open only one of these. */
+export const setPopups = (names: string[]): void => {
+  setContext(POPUPS, names);
+};
+export const getPopups = (): string[] => (getContext(POPUPS) as string[] | undefined) ?? [];
+
 const LISTS = 'uhlaka:lists';
 
 export const setLists = (lists: EntryLists, language: string): void => {

@@ -11,6 +11,7 @@
  */
 import { normalizeRichText, paragraphs, type RichText, richTextPlain } from './richtext.ts';
 import { embedOf } from './embed.ts';
+import { SITE_ICON_NAMES } from './icons.ts';
 import { mediaKindOf, mediaNameOf } from './media.ts';
 import { type BlockStyle, isTokenName, normalizeStyle } from './style.ts';
 import { POSTS_TYPE } from './types.ts';
@@ -45,7 +46,13 @@ export type Field =
   /** A box to tick: on or off. */
   | { kind: 'check' }
   /** One name from a closed list, or '' for none (ADR 0085 d4). */
-  | { kind: 'choice'; options: readonly string[] };
+  | { kind: 'choice'; options: readonly string[] }
+  /**
+   * A moment (ADR 0107 d2): when a countdown ends. Kept as an instant in UTC
+   * with the time zone it was chosen in, so the site says it in that zone's
+   * hours wherever its server runs.
+   */
+  | { kind: 'moment' };
 
 export interface ImageValue {
   src: string;
@@ -90,7 +97,49 @@ export interface BlockDef {
   fields: Record<string, Field>;
   /** What a block of this type holds when the author adds it. */
   create: () => Record<string, unknown>;
+  /** The blocks a container holds when the author adds it; none when left out. */
+  children?: () => unknown[];
 }
+
+/** A moment a countdown ends at (ADR 0107 d2). */
+export interface MomentValue {
+  /** The instant, in UTC (`2026-12-12T16:00:00.000Z`). */
+  at: string;
+  /** The time zone it was chosen in, as the browser names it (`Europe/Bucharest`). */
+  zone: string;
+}
+
+/** Whether the browser's and the server's clocks know this time zone. */
+export const isTimeZone = (zone: unknown): zone is string => {
+  if (typeof zone !== 'string' || !zone || zone.length > 60) return false;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** A moment, or null: a date the clock can read, and a time zone it knows (UTC when not). */
+export function cleanMoment(raw: unknown): MomentValue | null {
+  if (!isObject(raw) || typeof raw.at !== 'string') return null;
+  const time = Date.parse(raw.at);
+  if (!Number.isFinite(time)) return null;
+  return { at: new Date(Math.floor(time / 60000) * 60000).toISOString(), zone: isTimeZone(raw.zone) ? raw.zone : 'UTC' };
+}
+
+/** How tabs show (ADR 0107 d2): the titles in a row on a wide screen, or one under another (an accordion). */
+export const TABS_LOOKS = ['tabs', 'stack'] as const;
+/** At most this many tabs in one block. */
+export const TABS_MAX = 8;
+/** How features show: in 2, 3 or 4 columns, or as a list. */
+export const FEATURES_LOOKS = ['2', '3', '4', 'list'] as const;
+/** A divider: a line, or only space. */
+export const DIVIDER_LOOKS = ['line', 'space'] as const;
+/** A divider's room, from the theme's space tokens. */
+export const DIVIDER_SIZES = ['xs', 'sm', 'md', 'lg', 'xl'] as const;
+/** What a countdown does once it ends: goes away, or says its line. */
+export const COUNTDOWN_ENDS = ['hide', 'text'] as const;
 
 /** The proportions a group's columns take (ADR 0085 d4): each number is a column's share. */
 export const GROUP_COLUMNS = ['1-1', '1-2', '2-1', '1-1-1', '1-1-1-1'] as const;
@@ -216,6 +265,8 @@ export const BLOCKS = {
       title: text(200),
       intro: multiline(600),
       images: { kind: 'list', max: 48, item: { image: { kind: 'image' }, caption: text(300) } },
+      /** One by one, sliding (ADR 0107 d2): a carousel is a way of showing, not a block. */
+      slide: { kind: 'check' },
     },
     create: () => ({ title: 'Our work', images: [] }),
   },
@@ -237,6 +288,7 @@ export const BLOCKS = {
     fields: {
       title: text(200),
       items: { kind: 'list', max: 24, item: { quote: multiline(1000), name: text(120), role: text(120), photo: { kind: 'image' } } },
+      slide: { kind: 'check' },
     },
     create: () => ({
       title: 'What clients say',
@@ -265,7 +317,7 @@ export const BLOCKS = {
     }),
   },
   entries: {
-    fields: { title: text(200), source: { kind: 'source' }, count: { kind: 'number', min: 1, max: 24 }, more: text(80), related: { kind: 'check' } },
+    fields: { title: text(200), source: { kind: 'source' }, count: { kind: 'number', min: 1, max: 24 }, more: text(80), related: { kind: 'check' }, slide: { kind: 'check' } },
     create: () => ({ title: 'Latest posts', source: POSTS_TYPE, count: 3, more: 'See all', related: false }),
   },
   /** The months of a dated type, newest first, each with how many entries it holds and a link to them (ADR 0056 d4); or its years. */
@@ -300,6 +352,61 @@ export const BLOCKS = {
     container: true,
     fields: { columns: { kind: 'choice', options: GROUP_COLUMNS }, reverse: { kind: 'check' }, image: { kind: 'image' } },
     create: () => ({}),
+  },
+  /**
+   * Tabs, or one under another (ADR 0107 d2): each item a title, and a group
+   * of blocks under it, its child at the same place. On the site, the
+   * browser's `details`, one open at a time; no script.
+   */
+  tabs: {
+    container: true,
+    fields: { look: { kind: 'choice', options: TABS_LOOKS }, open: { kind: 'check' }, items: { kind: 'list', max: TABS_MAX, item: { title: text(120) } } },
+    create: () => ({ look: 'tabs', open: true, items: [{ title: 'First tab' }, { title: 'Second tab' }] }),
+    children: () => [
+      { type: 'group', content: {}, children: [{ type: 'text', content: { body: paragraphs('What the first tab says.') } }] },
+      { type: 'group', content: {}, children: [{ type: 'text', content: { body: paragraphs('What the second tab says.') } }] },
+    ],
+  },
+  /** Features (ADR 0107 d2): an icon from a closed set, a title, a line and a link each; in columns or as a list. */
+  features: {
+    fields: {
+      title: text(200),
+      intro: multiline(600),
+      look: { kind: 'choice', options: FEATURES_LOOKS },
+      items: { kind: 'list', max: 12, item: { icon: { kind: 'choice', options: SITE_ICON_NAMES }, title: text(120), text: multiline(600), link: { kind: 'link' } } },
+    },
+    create: () => ({
+      look: '3',
+      items: [
+        { icon: 'circle-check', title: 'First thing', text: 'Why it matters, in a sentence.' },
+        { icon: 'clock', title: 'Second thing', text: 'Why it matters, in a sentence.' },
+        { icon: 'heart', title: 'Third thing', text: 'Why it matters, in a sentence.' },
+      ],
+    }),
+  },
+  /** Numbers (ADR 0107 d2): a number with what goes before and after it, and a label; counting up where the browser can, by CSS. */
+  numbers: {
+    fields: {
+      title: text(200),
+      items: { kind: 'list', max: 6, item: { number: { kind: 'number', min: 0, max: 999_999_999 }, before: common(8), after: common(8), label: text(120) } },
+    },
+    create: () => ({
+      items: [
+        { number: 12, after: '', label: 'Years of work' },
+        { number: 350, after: '+', label: 'Happy clients' },
+        { number: 98, after: '%', label: 'Would come back' },
+      ],
+    }),
+  },
+  /** A countdown (ADR 0107 d2): to a moment, said in words on the page; the site's small script counts the time left. */
+  countdown: {
+    fields: { title: text(200), until: { kind: 'moment' }, end: { kind: 'choice', options: COUNTDOWN_ENDS }, ended: text(200) },
+    create: () => ({ title: 'The offer ends soon', end: 'hide' }),
+  },
+  /** A divider (ADR 0107 d2): a line, or only space, its room from the theme's space tokens. */
+  divider: {
+    fields: { look: { kind: 'choice', options: DIVIDER_LOOKS }, size: { kind: 'choice', options: DIVIDER_SIZES } },
+    create: () => ({ look: 'line', size: 'md' }),
   },
 } as const satisfies Record<string, BlockDef>;
 
@@ -469,6 +576,8 @@ function cleanField(field: Field, raw: unknown): unknown {
       return raw === true;
     case 'choice':
       return typeof raw === 'string' && field.options.includes(raw) ? raw : '';
+    case 'moment':
+      return cleanMoment(raw);
   }
 }
 
@@ -514,13 +623,22 @@ export function normalizeBlocks(input: unknown): { blocks: Block[]; issues: Issu
         delete block.content.questions;
         delete block.content.pass;
       }
-      const { style, issues: found } = normalizeStyle(raw.style, `${at}.style`);
+      const { style, issues: found } = normalizeStyle(raw.style, `${at}.style`, { phone: true });
       issues.push(...found);
       if (Object.keys(style).length) block.style = style;
       if (isTokenName(raw.variant)) block.variant = raw.variant;
       if (def.container) {
         if (depth >= MAX_DEPTH) issues.push({ path: at, message: `blocks nest at most ${MAX_DEPTH} deep` });
         block.children = depth >= MAX_DEPTH ? [] : walk(raw.children, `${at}.children`, depth + 1);
+      }
+      // Each tab is a title and the child at its place: as many titles as children, at most eight of each.
+      if (raw.type === 'tabs') {
+        const children = (block.children ?? []).slice(0, TABS_MAX);
+        const items = (block.content.items as { title: string }[]).slice(0, depth >= MAX_DEPTH ? 0 : TABS_MAX);
+        while (depth < MAX_DEPTH && children.length < items.length) children.push(normalizeBlocks([{ type: 'group', content: {} }]).blocks[0] as Block);
+        while (items.length < children.length) items.push({ title: '' });
+        block.children = children;
+        block.content.items = items;
       }
       out.push(block);
     });
@@ -533,7 +651,7 @@ export function normalizeBlocks(input: unknown): { blocks: Block[]; issues: Issu
 /** A new block of this type, as the editor adds it. */
 export function createBlock(type: BlockType): Block {
   const def: BlockDef = BLOCKS[type];
-  const { blocks } = normalizeBlocks([{ type, content: def.create(), children: [] }]);
+  const { blocks } = normalizeBlocks([{ type, content: def.create(), children: def.children?.() ?? [] }]);
   return blocks[0] as Block;
 }
 

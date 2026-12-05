@@ -75,6 +75,7 @@ import { wordsFor } from '../blocks/words.ts';
 import { lockedPage, membersPage } from './locks.ts';
 import { menuOf, pageSetting, renderBlogList, renderPage, renderPost, STYLESHEET, withScheme } from './document.ts';
 import { SCHEME_SCRIPT, SCHEME_SCRIPT_PATH } from './scheme.ts';
+import { SITE_SCRIPT, SITE_SCRIPT_PATH } from './site-script.ts';
 import { checkRedirects, checkSeo, checkSite, describeCheck, type SiteCheck, serverOnly } from './check.ts';
 import { BASE_CSS, SHIPPED_FACES, shippedFont } from './shipped.ts';
 import { shopGate } from '../parts/shop/gate.ts';
@@ -545,6 +546,8 @@ export async function buildSite(
 
   // The switch's script, only while the theme follows the visitor (ADR 0074 d4).
   if (site.schemeSwitch) await emit(SCHEME_SCRIPT_PATH.slice(1), () => hashed(SCHEME_SCRIPT), () => SCHEME_SCRIPT);
+  // The site's small script, for the pages that link it (ADR 0107 d2).
+  await emit(SITE_SCRIPT_PATH.slice(1), () => hashed(SITE_SCRIPT), () => SITE_SCRIPT);
   // What each page and entry is as data, written beside it (ADR 0057 d3), and the site's list of them.
   const pageData: { path: string; language: string; title: string; data: string }[] = [];
   const listData: { type: string; name: string; path: string; language: string; data: string }[] = [];
