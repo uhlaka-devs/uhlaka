@@ -1309,7 +1309,7 @@ onMount(() => {
         {:else if view === 'media'}
           <MediaLibrary {owner} />
         {:else if view === 'forms'}
-          {#key formAsked}<Forms site={site.site} open={formAsked} onchange={(forms) => site && (site = { ...site, forms: forms.map((f) => ({ name: f.name, title: f.title })) })} />{/key}
+          {#key formAsked}<Forms site={site.site} open={formAsked} pages={site.pages.filter((p) => !p.translated && languageOf(site!.site, p.slug) === site!.site.language)} onchange={(forms) => site && (site = { ...site, forms: forms.map((f) => ({ name: f.name, title: f.title })) })} />{/key}
         {:else if view === 'messages'}
           <Messages />
         {:else if view === 'orders'}

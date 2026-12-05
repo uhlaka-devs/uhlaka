@@ -704,6 +704,12 @@ export const api = {
     if (!response.ok) await answer(response);
     return response.blob();
   },
+  /** A file a visitor sent with a message (ADR 0107 d5): fetched, because a link could not carry the key. */
+  async messageFile(id: string): Promise<Blob> {
+    const response = await fetch(`/api/messages/file?id=${encodeURIComponent(id)}`, { headers: who() });
+    if (!response.ok) await answer(response);
+    return response.blob();
+  },
   coupons: () => call<{ coupons: Coupon[] }>('GET', '/api/shop/coupons'),
   saveCoupon: (coupon: Record<string, unknown>) => call<{ coupon: Coupon; coupons: Coupon[] }>('PUT', '/api/shop/coupons', coupon),
   deleteCoupon: (code: string) => call<{ coupons: Coupon[] }>('DELETE', `/api/shop/coupons?code=${encodeURIComponent(code)}`),

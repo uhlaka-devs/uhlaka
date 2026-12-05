@@ -34,6 +34,7 @@ const attempt = async (work: () => Promise<{ messages: Message[]; keep: number }
   }
 };
 
+const size = (bytes: number): string => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
 const when = (iso: string): string => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const subject = (m: Message): string => encodeURIComponent(`Re: ${m.body.slice(0, 60)}`);
 
@@ -91,6 +92,9 @@ onMount(() => {
           {:else}
             <p class="body">{m.body}</p>
           {/if}
+          {#if m.files?.length}
+            <p class="files" data-message-files>{t.inbox.files}: {#each m.files as f, i (f.id)}{#if i}, {/if}<button type="button" class="link" onclick={async () => save(await api.messageFile(f.id), f.name)} data-message-file>{f.name}</button> <small>({size(f.size)})</small>{/each}</p>
+          {/if}
           <details><summary>{t.inbox.consent}</summary><p>{m.consent}</p></details>
           <button type="button" class="quiet" onclick={() => attempt(() => api.removeMessage(m.id))} data-message-delete>{t.inbox.remove}</button>
         </li>
@@ -115,6 +119,9 @@ onMount(() => {
   .messages li { padding: var(--sp-4) var(--sp-5); background: var(--surface-lowest); border: 1px solid var(--outline-variant); border-radius: var(--shape-sm); }
   .from { margin: 0 0 var(--sp-2); display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); align-items: baseline; }
   .from small { color: var(--on-surface-variant); }
+  .files { margin: 0 0 var(--sp-2); }
+  .files .link { background: none; border: 0; padding: 0; font: inherit; color: var(--primary); text-decoration: underline; cursor: pointer; }
+  .files small { color: var(--on-surface-variant); }
   .body { margin: 0 0 var(--sp-2); white-space: pre-line; }
   .by-form { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); align-items: center; margin-top: var(--sp-4); }
   .by-form label { display: flex; gap: var(--sp-2); align-items: center; }

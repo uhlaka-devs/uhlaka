@@ -3318,8 +3318,11 @@
                   "date",
                   "select",
                   "radio",
-                  "checkboxes"
-                ]
+                  "checkboxes",
+                  "file",
+                  "step"
+                ],
+                "description": "`step` is not a field: the line where the next step starts, its label the step's title (ADR 0107 d5)."
               },
               "label": {
                 "type": "string"
@@ -3332,9 +3335,54 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "when": {
+                "type": "object",
+                "required": [
+                  "field"
+                ],
+                "description": "Shown only when an earlier field holds a value, or, for a choice, the option in `is` (ADR 0107 d5).",
+                "properties": {
+                  "field": {
+                    "type": "string"
+                  },
+                  "is": {
+                    "type": "string"
+                  }
+                }
+              },
+              "accept": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "pictures",
+                    "pdf",
+                    "documents"
+                  ]
+                },
+                "description": "A `file` field: the kinds of file it takes."
+              },
+              "most": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 3,
+                "description": "A `file` field: how many files, at most 10 MB each."
               }
             }
           }
+        },
+        "to": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "type": "string",
+            "format": "email"
+          },
+          "description": "More addresses each message goes to, beside the owner."
+        },
+        "then": {
+          "type": "string",
+          "description": "After sending, the page the visitor goes to, by its address in the main language ('' is the home page); left out, the form's `sent` words."
         },
         "consent": {
           "type": "string",

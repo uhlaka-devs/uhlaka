@@ -1185,6 +1185,19 @@ export async function startEditor(
     if (url.pathname === '/api/stats' || url.pathname === '/api/stats/install') return statsApi(request, url, me);
     if (url.pathname === '/api/upload' || url.pathname.startsWith('/api/upload/')) return uploaded.api(request, url, me);
     if (url.pathname === '/api/backups' || url.pathname.startsWith('/api/backups/')) return backed ? backed.api(request, url) : json({ error: 'backups are not kept here' }, 404);
+    if (url.pathname === '/api/messages/file' && request.method === 'GET') {
+      // A file a visitor sent with a message (ADR 0107 d5): to the owner only, always as a download, never drawn by the browser.
+      const file = await store.messageFile(url.searchParams.get('id') ?? '');
+      if (!file) return json({ error: 'no such file' }, 404);
+      return new Response(file.bytes as BodyInit, {
+        headers: {
+          'content-type': 'application/octet-stream',
+          'content-disposition': `attachment; filename="${file.name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+          'x-content-type-options': 'nosniff',
+          'cache-control': 'private, no-store',
+        },
+      });
+    }
     if (url.pathname === '/api/messages') {
       const email = url.searchParams.get('email') ?? '';
       if (request.method === 'DELETE') {

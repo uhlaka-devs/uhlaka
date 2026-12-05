@@ -286,6 +286,7 @@ const SQLITE: Dialect = {
     'CREATE TABLE IF NOT EXISTS extension_jobs (extension TEXT NOT NULL, action TEXT NOT NULL, last_at TEXT NOT NULL, PRIMARY KEY (extension, action))',
     'CREATE TABLE IF NOT EXISTS comments (id TEXT PRIMARY KEY, type TEXT NOT NULL, entry TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL, body TEXT NOT NULL, consent TEXT NOT NULL, at TEXT NOT NULL, approved INTEGER NOT NULL)',
     'CREATE TABLE IF NOT EXISTS message_answers (id TEXT PRIMARY KEY, answers TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS message_files (id TEXT PRIMARY KEY, message TEXT NOT NULL, field TEXT NOT NULL, name TEXT NOT NULL, type TEXT NOT NULL, size INTEGER NOT NULL, bytes BLOB NOT NULL)',
     'CREATE TABLE IF NOT EXISTS comment_languages (id TEXT PRIMARY KEY, language TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS entry_authors (type TEXT NOT NULL, slug TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (type, slug))',
     'CREATE TABLE IF NOT EXISTS entry_reviews (type TEXT NOT NULL, slug TEXT NOT NULL, state TEXT NOT NULL, note TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (type, slug))',
@@ -344,6 +345,7 @@ const POSTGRES: Dialect = {
     'CREATE TABLE IF NOT EXISTS extension_jobs (extension VARCHAR(64) NOT NULL, action VARCHAR(64) NOT NULL, last_at VARCHAR(40) NOT NULL, PRIMARY KEY (extension, action))',
     'CREATE TABLE IF NOT EXISTS comments (id VARCHAR(40) PRIMARY KEY, type VARCHAR(255) NOT NULL, entry VARCHAR(255) NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL, body TEXT NOT NULL, consent TEXT NOT NULL, at VARCHAR(40) NOT NULL, approved INTEGER NOT NULL)',
     'CREATE TABLE IF NOT EXISTS message_answers (id VARCHAR(40) PRIMARY KEY, answers TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS message_files (id VARCHAR(40) PRIMARY KEY, message VARCHAR(40) NOT NULL, field VARCHAR(40) NOT NULL, name VARCHAR(255) NOT NULL, type VARCHAR(100) NOT NULL, size INTEGER NOT NULL, bytes BYTEA NOT NULL)',
     'CREATE TABLE IF NOT EXISTS comment_languages (id VARCHAR(40) PRIMARY KEY, language VARCHAR(20) NOT NULL)',
     'CREATE TABLE IF NOT EXISTS entry_authors (type VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, user_id VARCHAR(40) NOT NULL, PRIMARY KEY (type, slug))',
     'CREATE TABLE IF NOT EXISTS entry_reviews (type VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, state VARCHAR(20) NOT NULL, note TEXT NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (type, slug))',
@@ -401,6 +403,7 @@ const MYSQL: Dialect = {
     `CREATE TABLE IF NOT EXISTS extension_jobs (extension VARCHAR(64) NOT NULL, action VARCHAR(64) NOT NULL, last_at VARCHAR(40) NOT NULL, PRIMARY KEY (extension, action)) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS comments (id VARCHAR(40) PRIMARY KEY, type VARCHAR(255) NOT NULL, entry VARCHAR(255) NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL, body TEXT NOT NULL, consent TEXT NOT NULL, at VARCHAR(40) NOT NULL, approved INTEGER NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS message_answers (id VARCHAR(40) PRIMARY KEY, answers LONGTEXT NOT NULL) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS message_files (id VARCHAR(40) PRIMARY KEY, message VARCHAR(40) NOT NULL, field VARCHAR(40) NOT NULL, name VARCHAR(255) NOT NULL, type VARCHAR(100) NOT NULL, size INTEGER NOT NULL, bytes LONGBLOB NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS comment_languages (id VARCHAR(40) PRIMARY KEY, language VARCHAR(20) NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS entry_authors (type VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, user_id VARCHAR(40) NOT NULL, PRIMARY KEY (type, slug)) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS entry_reviews (type VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, state VARCHAR(20) NOT NULL, note TEXT NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (type, slug)) ${MYSQL_TABLE}`,
@@ -465,6 +468,18 @@ export interface Message {
   consent: string;
   /** What was sent, field by field, with each label as the visitor read it (ADR 0049 d5). A message from before has none. */
   answers?: Answer[];
+  /** The files sent with it (ADR 0107 d5), without their bytes: given to the owner only, deleted with it. */
+  files?: MessageFile[];
+}
+
+/** A file a visitor sent with a message (ADR 0107 d5). */
+export interface MessageFile {
+  id: string;
+  /** The file field it was sent under. */
+  field: string;
+  name: string;
+  type: string;
+  size: number;
 }
 
 /**
@@ -2744,7 +2759,10 @@ export class Store {
    * Keeps what a visitor sent through a form (ADR 0019), with the words of the
    * consent they ticked, exactly as the page showed them.
    */
-  async addMessage(input: { form: string; page: string; name: string; email: string; body: string; consent: string; answers?: Answer[] }, at = new Date()): Promise<Message> {
+  async addMessage(
+    input: { form: string; page: string; name: string; email: string; body: string; consent: string; answers?: Answer[]; files?: { field: string; name: string; type: string; bytes: Uint8Array }[] },
+    at = new Date(),
+  ): Promise<Message> {
     const message: Message = {
       id: crypto.randomUUID(),
       receivedAt: at.toISOString(),
@@ -2767,12 +2785,26 @@ export class Store {
       message.consent,
     ]);
     if (message.answers) await this.run('INSERT INTO message_answers (id, answers) VALUES (?, ?)', [message.id, JSON.stringify(message.answers)]);
+    // Its files are kept privately, beside it, never in the media library (ADR 0107 d5).
+    const files: MessageFile[] = [];
+    for (const file of input.files ?? []) {
+      const kept: MessageFile = { id: crypto.randomUUID(), field: str(file.field, 40), name: str(file.name, 255), type: str(file.type, 100) || 'application/octet-stream', size: file.bytes.length };
+      await this.run('INSERT INTO message_files (id, message, field, name, type, size, bytes) VALUES (?, ?, ?, ?, ?, ?, ?)', [kept.id, message.id, kept.field, kept.name, kept.type, kept.size, file.bytes]);
+      files.push(kept);
+    }
+    if (files.length) message.files = files;
     this.emit('message.received', { id: message.id, form: message.form, page: message.page, name: message.name, body: message.body });
     return message;
   }
 
   /** Every message kept, newest first; or those one address sent, for answering a request to see or erase them. */
   async messages(email?: string): Promise<Message[]> {
+    const files = new Map<string, MessageFile[]>();
+    for (const f of await this.rows<Row>('SELECT id, message, field, name, type, size FROM message_files ORDER BY message, id')) {
+      const list = files.get(String(f.message)) ?? [];
+      list.push({ id: String(f.id), field: String(f.field), name: String(f.name), type: String(f.type), size: Number(f.size) });
+      files.set(String(f.message), list);
+    }
     const rows = await this.rows<Row>(
       `SELECT m.id, m.received_at, m.form, m.page, m.name, m.email, m.body, m.consent, a.answers FROM messages m LEFT JOIN message_answers a ON a.id = m.id${email ? ' WHERE LOWER(m.email) = ?' : ''} ORDER BY m.received_at DESC, m.id`,
       email ? [email.trim().toLowerCase()] : [],
@@ -2787,7 +2819,14 @@ export class Store {
       body: String(r.body),
       consent: String(r.consent),
       ...(r.answers ? { answers: JSON.parse(String(r.answers)) as Answer[] } : {}),
+      ...(files.has(String(r.id)) ? { files: files.get(String(r.id)) } : {}),
     }));
+  }
+
+  /** One file a visitor sent, with its bytes, for the owner (ADR 0107 d5). */
+  async messageFile(id: string): Promise<(MessageFile & { message: string; bytes: Uint8Array }) | null> {
+    const r = await this.row<{ id: string; message: string; field: string; name: string; type: string; size: number | string; bytes: Uint8Array }>('SELECT * FROM message_files WHERE id = ?', [id]);
+    return r ? { id: r.id, message: r.message, field: r.field, name: r.name, type: r.type, size: Number(r.size), bytes: new Uint8Array(r.bytes) } : null;
   }
 
   async deleteMessage(id: string): Promise<void> {
@@ -2815,6 +2854,7 @@ export class Store {
   /** A message's answers go with it. */
   private async forgetLooseAnswers(): Promise<void> {
     await this.run('DELETE FROM message_answers WHERE id NOT IN (SELECT id FROM messages)');
+    await this.run('DELETE FROM message_files WHERE message NOT IN (SELECT id FROM messages)');
     await this.run('DELETE FROM comment_languages WHERE id NOT IN (SELECT id FROM comments)');
   }
 
@@ -4210,6 +4250,7 @@ export const BACKUP_TABLES = [
   'media_focus',
   'messages',
   'message_answers',
+  'message_files',
   'comments',
   'comment_languages',
   'users',
