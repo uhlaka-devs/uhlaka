@@ -98,9 +98,18 @@ export function fieldShown(field: TypeField, post: Post, lists: Record<string, L
       return typeof value === 'boolean';
     case 'entries':
       return linkedEntries(post, field, lists).length > 0;
+    case 'group':
+      // A repeating group (ADR 0109 d2): drawn when one of its items holds something.
+      return Array.isArray(value) && value.some((item) => groupItemShown(field, item));
     default:
       return !!value;
   }
+}
+
+/** Whether an item of a repeating group holds anything to draw. */
+export function groupItemShown(group: TypeField, item: unknown): boolean {
+  const values = item && typeof item === 'object' ? (item as Record<string, unknown>) : {};
+  return (group.fields ?? []).some((inner) => fieldShown(inner, { fields: values } as unknown as Post, {}));
 }
 
 /** Whether a type's page puts the entries linked to its entry somewhere; if not, they are drawn after it (ADR 0052 d3). */

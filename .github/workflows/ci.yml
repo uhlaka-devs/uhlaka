@@ -92,6 +92,7 @@ jobs:
           node e2e/backups.cjs
           node e2e/media-storage.cjs
           node e2e/relations.cjs
+          node e2e/fields.cjs
           node e2e/stats.cjs
           node e2e/entry-languages.cjs
           node e2e/authors.cjs

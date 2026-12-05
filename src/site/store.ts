@@ -131,6 +131,15 @@ import {
   withTraits,
   type ExtensionManifest,
   extensionWord,
+  checkEntryFields,
+  FieldRulesError,
+  type ListOrder,
+  type ListWhere,
+  orderFor,
+  whereFor,
+  fieldValueRows,
+  isEmptyValue,
+  type TypeField,
 } from '../core/index.ts';
 import { wordsFor } from '../blocks/words.ts';
 import { DAYS_KEPT, type Kind, KINDS, summed } from '../../extensions/stats/rows.ts';
@@ -649,6 +658,31 @@ const PREVIEW_SECRET = 'preview:secret';
 /** What the program noted before it changed the site's shape (ADR 0098 d6), for `uhlaka rollback`. */
 const UPDATE_NOTE = 'update:note';
 
+/**
+ * The table of field values (ADR 0109 d3): one row for each value a
+ * published entry holds in a field a list can keep or order by, kept when the
+ * entry is published and dropped when it goes. Lists and the public API ask
+ * it instead of reading every entry; uniqueness is asked of it too. It is
+ * made again from the entries whenever in doubt, so it is never in a backup.
+ */
+const VALUES_SCHEMA: Record<'sqlite' | 'postgres' | 'mysql', string[]> = {
+  sqlite: [
+    'CREATE TABLE IF NOT EXISTS entry_values (type TEXT NOT NULL, slug TEXT NOT NULL, field TEXT NOT NULL, text TEXT NOT NULL, num REAL)',
+    'CREATE INDEX IF NOT EXISTS entry_values_text ON entry_values (type, field, text)',
+    'CREATE INDEX IF NOT EXISTS entry_values_num ON entry_values (type, field, num)',
+    'CREATE INDEX IF NOT EXISTS entry_values_entry ON entry_values (type, slug)',
+  ],
+  postgres: [
+    'CREATE TABLE IF NOT EXISTS entry_values (type VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, field VARCHAR(64) NOT NULL, text VARCHAR(320) NOT NULL, num DOUBLE PRECISION)',
+    'CREATE INDEX IF NOT EXISTS entry_values_text ON entry_values (type, field, text)',
+    'CREATE INDEX IF NOT EXISTS entry_values_num ON entry_values (type, field, num)',
+    'CREATE INDEX IF NOT EXISTS entry_values_entry ON entry_values (type, slug)',
+  ],
+  mysql: [
+    `CREATE TABLE IF NOT EXISTS entry_values (type VARCHAR(191) NOT NULL, slug VARCHAR(191) NOT NULL, field VARCHAR(64) NOT NULL, text VARCHAR(320) NOT NULL, num DOUBLE, KEY entry_values_text (type, field, text), KEY entry_values_num (type, field, num), KEY entry_values_entry (type, slug)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin`,
+  ],
+};
+
 export class Store {
   readonly kind: DatabaseKind;
   private readonly dialect: Dialect;
@@ -771,7 +805,7 @@ export class Store {
     const tables = [...this.dialect.schema, ...VISITOR_TABLES.map((t) => visitorTable(t) as string), ...SHOP_TABLES.map((t) => shopTable(t) as string)]
       .map((statement) => /^CREATE TABLE IF NOT EXISTS (\w+)/.exec(statement)?.[1] ?? '')
       .filter((table) => table && table !== 'meta');
-    for (const table of new Set(tables)) await this.sql.unsafe(`DROP TABLE IF EXISTS ${table}`);
+    for (const table of new Set([...tables, 'entry_values'])) await this.sql.unsafe(`DROP TABLE IF EXISTS ${table}`);
     await this.setMeta(SCHEMA, schema);
   }
 
@@ -782,6 +816,7 @@ export class Store {
     const found = existed ? await this.schemaVersion() : SCHEMA_VERSION;
     if (found > SCHEMA_VERSION) throw new NewerDatabase(found, SCHEMA_VERSION, await this.lastProgram());
     for (const statement of this.dialect.schema) await this.sql.unsafe(statement);
+    for (const statement of VALUES_SCHEMA[this.kind]) await this.sql.unsafe(statement);
     if (!existed) await this.setMeta(SCHEMA, SCHEMA_VERSION);
     else if (found < SCHEMA_VERSION && !(await this.isEmpty())) await options.beforeMigrating?.(this, found, SCHEMA_VERSION);
     if (found < SCHEMA_VERSION) await this.migrate(found, options.log);
@@ -974,7 +1009,13 @@ export class Store {
     if (page) throw new Error(`"${page.title}" is drawn in the layout "${gone(page.layout)}"; give it another layout before removing this one`);
     const type = site.types.find((t) => gone(t.layout));
     if (type) throw new Error(`"${type.name}" is drawn in the layout "${gone(type.layout)}"; give it another layout before removing this one`);
+    const earlier = new Map((await this.site()).types.map((t) => [t.id, JSON.stringify(t.fields)]));
     await this.setMeta('site', site);
+    // A type whose fields changed has its values kept again, as its fields now read them (ADR 0109 d3).
+    const changed = site.types.filter((t) => earlier.get(t.id) !== JSON.stringify(t.fields)).map((t) => t.id);
+    const removed = [...earlier.keys()].filter((id) => !site.types.some((t) => t.id === id));
+    if (changed.length) await this.refreshEntryValues(changed);
+    for (const id of removed) await this.run('DELETE FROM entry_values WHERE type = ?', [id]);
     return site;
   }
 
@@ -1176,7 +1217,15 @@ export class Store {
     for (const due of await this.rows<Scheduled>('SELECT kind, slug, at FROM schedule WHERE at <= ? ORDER BY at', [now.toISOString()])) {
       if ((await this.changed('DELETE FROM schedule WHERE kind = ? AND slug = ? AND at = ?', [due.kind, due.slug, due.at])) !== 1) continue;
       if (due.kind === 'page') await this.publish(due.slug, now);
-      else await this.publishEntry(due.kind, due.slug, now);
+      else {
+        // An entry whose fields break their rules stays a draft (ADR 0109 d1): the editor says why when it is opened.
+        try {
+          await this.publishEntry(due.kind, due.slug, now);
+        } catch (error) {
+          if (error instanceof FieldRulesError) continue;
+          throw error;
+        }
+      }
       done.push(due);
     }
     return done;
@@ -1827,14 +1876,102 @@ export class Store {
   async publishEntry(typeId: string, where: string, now = new Date()): Promise<void> {
     // A translation is published with its entry (ADR 0054 d4).
     const slug = (await this.locateEntry(typeId, where))?.of ?? where;
-    if (!(await this.row('SELECT 1 AS found FROM entries WHERE type = ? AND slug = ?', [typeId, slug]))) throw new Error(`no entry "${slug}"`);
+    const draft = await this.row<{ draft: string }>('SELECT draft FROM entries WHERE type = ? AND slug = ?', [typeId, slug]);
+    if (!draft) throw new Error(`no entry "${slug}"`);
+    // Its fields keep their rules before it is published (ADR 0109 d1); a draft is never refused.
+    const type = await this.type(typeId);
+    const issues = await this.fieldIssues(type, slug, normalizePost(JSON.parse(draft.draft), undefined, type).post.fields);
+    if (issues.length) throw new FieldRulesError(issues);
     const at = now.toISOString();
     await this.run('UPDATE entries SET published = draft, published_at = ? WHERE type = ? AND slug = ?', [at, typeId, slug]);
+    await this.keepValues(type, slug);
     // Published, its review is over (ADR 0055 d4).
     await this.run('DELETE FROM entry_reviews WHERE type = ? AND slug = ?', [typeId, slug]);
     const row = await this.row<{ published: string }>('SELECT published FROM entries WHERE type = ? AND slug = ?', [typeId, slug]);
     await this.keepVersion(typeId, slug, String(row?.published), at);
     this.emit('entry.published', { type: typeId, slug, title: String((JSON.parse(String(row?.published)) as { title?: unknown }).title ?? '') });
+  }
+
+  /** What an entry's values break of its type's rules (ADR 0109 d1), uniqueness asked of the other published entries. */
+  async fieldIssues(type: ContentType, slug: string, values: Record<string, unknown>) {
+    const unique = type.fields.filter((f) => f.unique && !isEmptyValue(f, values[f.key]));
+    const taken = new Set<string>();
+    for (const field of unique) if (await this.valueTaken(type.id, slug, field, values[field.key])) taken.add(field.key);
+    return checkEntryFields(type, values, (field) => taken.has(field.key));
+  }
+
+  /** Another published entry of the type holds this value in this field. */
+  private async valueTaken(typeId: string, slug: string, field: TypeField, value: unknown): Promise<boolean> {
+    const row = fieldValueRows({ id: typeId, fields: [field] } as ContentType, { [field.key]: value })[0];
+    if (!row) return false;
+    const found = row.num !== null
+      ? await this.row('SELECT 1 AS found FROM entry_values WHERE type = ? AND field = ? AND num = ? AND slug <> ?', [typeId, field.key, row.num, slug])
+      : await this.row('SELECT 1 AS found FROM entry_values WHERE type = ? AND field = ? AND text = ? AND slug <> ?', [typeId, field.key, row.text, slug]);
+    return found !== null;
+  }
+
+  /** An entry's row in the table of field values, made again from what is published (ADR 0109 d3); none when nothing is. */
+  private async keepValues(type: ContentType, slug: string): Promise<void> {
+    await this.run('DELETE FROM entry_values WHERE type = ? AND slug = ?', [type.id, slug]);
+    const row = await this.row<{ published: string | null }>('SELECT published FROM entries WHERE type = ? AND slug = ?', [type.id, slug]);
+    if (!row?.published) return;
+    const fields = normalizePost(JSON.parse(String(row.published)), undefined, type).post.fields;
+    for (const one of fieldValueRows(type, fields)) await this.run('INSERT INTO entry_values (type, slug, field, text, num) VALUES (?, ?, ?, ?, ?)', [type.id, slug, one.field, one.text, one.num]);
+  }
+
+  /**
+   * Which published entries of a type hold what a list asks (ADR 0109 d3),
+   * answered from the table of field values, and the value each holds in the
+   * field it is ordered by. Conditions the type cannot answer are left out,
+   * as `queryEntries` leaves them out.
+   */
+  async entriesWhere(type: ContentType, where: ListWhere[], order?: ListOrder): Promise<{ slugs: Set<string> | null; values: Map<string, string | number> | null }> {
+    let slugs = null as Set<string> | null;
+    for (const one of whereFor(type, where)) {
+      const column = typeof one.value === 'number' ? 'num' : 'text';
+      const compare = one.op === 'from' ? '>=' : one.op === 'to' ? '<=' : '=';
+      const holding = one.op === 'set' || one.op === 'empty'
+        ? await this.rows<{ slug: string }>('SELECT DISTINCT slug FROM entry_values WHERE type = ? AND field = ?', [type.id, one.field.key])
+        : await this.rows<{ slug: string }>(`SELECT DISTINCT slug FROM entry_values WHERE type = ? AND field = ? AND ${column} ${compare} ?`, [type.id, one.field.key, one.value]);
+      const found = new Set(holding.map((row) => String(row.slug)));
+      if (one.op === 'not' || one.op === 'empty') {
+        const all = await this.rows<{ slug: string }>('SELECT slug FROM entries WHERE type = ? AND published IS NOT NULL', [type.id]);
+        const others = new Set(all.map((row) => String(row.slug)).filter((slug) => !found.has(slug)));
+        slugs = slugs ? new Set([...(slugs as Set<string>)].filter((slug) => others.has(slug))) : others;
+      } else slugs = slugs ? new Set([...(slugs as Set<string>)].filter((slug) => found.has(slug))) : found;
+    }
+    const by = orderFor(type, order);
+    let values: Map<string, string | number> | null = null;
+    if (by) {
+      const rows = await this.rows<{ slug: string; text: string; num: number | null }>('SELECT slug, text, num FROM entry_values WHERE type = ? AND field = ?', [type.id, by.field.key]);
+      values = new Map(rows.map((row) => [String(row.slug), row.num === null || row.num === undefined ? String(row.text) : Number(row.num)]));
+    }
+    return { slugs, values };
+  }
+
+  /**
+   * The table of field values made again (ADR 0109 d3): for the types named,
+   * or for every type. After a backup is put back, a type's fields change, or
+   * the schema step that brought the table.
+   */
+  async refreshEntryValues(typeIds?: string[]): Promise<void> {
+    const types = contentTypes(await this.site()).filter((t) => !typeIds || typeIds.includes(t.id));
+    for (const type of types) {
+      const rows = await this.rows<{ slug: string; published: string }>('SELECT slug, published FROM entries WHERE type = ? AND published IS NOT NULL', [type.id]);
+      await this.sql.begin(async (tx) => {
+        const run = (query: string, params: unknown[] = []) => tx.unsafe(this.dialect.params(query), params);
+        await run('DELETE FROM entry_values WHERE type = ?', [type.id]);
+        for (const row of rows) {
+          const fields = normalizePost(JSON.parse(String(row.published)), undefined, type).post.fields;
+          for (const one of fieldValueRows(type, fields)) await run('INSERT INTO entry_values (type, slug, field, text, num) VALUES (?, ?, ?, ?, ?)', [type.id, String(row.slug), one.field, one.text, one.num]);
+        }
+      });
+    }
+    if (!typeIds) {
+      const kept = types.map((t) => t.id);
+      if (kept.length) await this.run(`DELETE FROM entry_values WHERE type NOT IN (${marks(kept)})`, kept);
+      else await this.run('DELETE FROM entry_values');
+    }
   }
 
   /**
@@ -2074,6 +2211,7 @@ export class Store {
 
   async deleteEntry(typeId: string, slug: string): Promise<void> {
     await this.run('DELETE FROM entries WHERE type = ? AND slug = ?', [typeId, slug]);
+    await this.run('DELETE FROM entry_values WHERE type = ? AND slug = ?', [typeId, slug]);
     await this.run('DELETE FROM entry_authors WHERE type = ? AND slug = ?', [typeId, slug]);
     await this.run('DELETE FROM entry_reviews WHERE type = ? AND slug = ?', [typeId, slug]);
     await this.unlink(typeId, slug);
@@ -2099,6 +2237,7 @@ export class Store {
         if (draft === null && published === null) continue;
         // A draft that was what is published stays so: both are written the same.
         await this.run('UPDATE entries SET draft = ?, published = ? WHERE type = ? AND slug = ?', [draft ?? row.draft, published ?? row.published, type.id, row.slug]);
+        if (published !== null) await this.keepValues(type, String(row.slug));
       }
     }
   }
@@ -3830,6 +3969,8 @@ export class Store {
     // Its rows are in the shape of the version it was made at: the same steps bring them forward.
     await this.setMeta(SCHEMA, schema);
     await this.migrate(schema);
+    // The table of field values is not in a backup: it is made again from the entries (ADR 0109 d3).
+    await this.refreshEntryValues();
     // The files of the library the site had before, which the backup does not name, go (ADR 0100 d6).
     await this.forgetMediaFiles();
     await this.touch();

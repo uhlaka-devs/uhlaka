@@ -148,16 +148,16 @@ export const TOOLS: readonly Tool[] = [
   {
     name: 'list_entries',
     title: 'List entries',
-    description: 'A content type\'s published entries, in the order its list shows them, with how many there are in all. With `draft`, every entry.',
+    description: 'A content type\'s published entries, in the order its list shows them, with how many there are in all. With `draft`, every entry. `where` keeps only some (`price:from:10;kind:is:Talk`: a field, then is, not, from, to, set or empty, then a value) and `order` orders them by a field (`-price` for the other way); see `content_schema` for the type\'s fields.',
     needs: 'open',
     route: 'GET /types/{type}/entries',
-    properties: { type: TYPE, limit: { type: 'integer', minimum: 1, maximum: 200, description: 'How many, 50 unless said.' }, offset: { type: 'integer', minimum: 0, description: 'How many to skip.' }, draft: DRAFT },
+    properties: { type: TYPE, limit: { type: 'integer', minimum: 1, maximum: 200, description: 'How many, 50 unless said.' }, offset: { type: 'integer', minimum: 0, description: 'How many to skip.' }, where: { type: 'string', description: 'Conditions, `field:op:value`, separated by `;` (published entries only).' }, order: { type: 'string', description: 'The field to order by; `-` before it for the other way.' }, draft: DRAFT },
     required: ['type'],
     readOnly: true,
     call: (args) => ({
       method: 'GET',
       path: typed(args, '/entries'),
-      query: { ...(args.limit !== undefined ? { limit: s(args.limit) } : {}), ...(args.offset !== undefined ? { offset: s(args.offset) } : {}), ...draft(args) },
+      query: { ...(args.limit !== undefined ? { limit: s(args.limit) } : {}), ...(args.offset !== undefined ? { offset: s(args.offset) } : {}), ...(args.where !== undefined ? { where: s(args.where) } : {}), ...(args.order !== undefined ? { order: s(args.order) } : {}), ...draft(args) },
     }),
   },
   {

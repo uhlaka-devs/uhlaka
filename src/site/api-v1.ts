@@ -14,7 +14,7 @@
  * cleaned and checked exactly as the builder's is (d5). A session cookie is
  * never read here: a page of another site cannot act as someone signed in.
  */
-import { type ContentType, POSTS_TYPE, type Post } from '../core/index.ts';
+import { cleanListWhere, type ContentType, POSTS_TYPE, type Post } from '../core/index.ts';
 import { API_KEY_PREFIX, type ApiKey, type Scope } from './api-keys.ts';
 import type { Store, User } from './store.ts';
 
@@ -77,7 +77,7 @@ export const ROUTES: readonly Route[] = [
     answer: { description: 'The draft as kept, what was cleaned away, and its new revision.', example: { page: PAGE_EXAMPLE, issues: [], revision: '2026-12-02T10:01:00.000Z' } },
   },
   { method: 'POST', path: '/page/publish', tag: 'Pages', needs: 'publish', summary: 'Publish a page\'s draft', body: { description: 'The page\'s address.', example: { slug: 'about' } }, answer: { description: 'Done.', example: { published: true } } },
-  { method: 'GET', path: '/types/{type}/entries', tag: 'Entries', needs: 'open', summary: 'A type\'s published entries, in the order its list shows them', params: [TYPE, { name: 'limit', in: 'query', type: 'integer', description: `How many, at most ${LIST_MAX}; ${LIST_DEFAULT} unless said.` }, { name: 'offset', in: 'query', type: 'integer', description: 'How many to skip.' }, DRAFT], answer: { description: 'The entries, with how many there are in all.', example: { entries: [ENTRY_EXAMPLE], total: 1 } } },
+  { method: 'GET', path: '/types/{type}/entries', tag: 'Entries', needs: 'open', summary: 'A type\'s published entries, in the order its list shows them', description: 'Kept by `where` and ordered by `order` (ADR 0109 d3), answered from the table of field values: `where=price:from:10;kind:is:Talk` (a field, then `is`, `not`, `from`, `to`, `set` or `empty`, then a value; at most three, all must hold), `order=start` or `order=-price` (largest, latest or last first). Text and choices are compared without minding case or accents; a day is written `YYYY-MM-DD`, yes or no as `yes` and `no`, a linked entry by its address.', params: [TYPE, { name: 'where', in: 'query', type: 'string', description: 'Conditions, `field:op:value`, separated by `;`.' }, { name: 'order', in: 'query', type: 'string', description: 'The field to order by; `-` before it for the other way.' }, { name: 'limit', in: 'query', type: 'integer', description: `How many, at most ${LIST_MAX}; ${LIST_DEFAULT} unless said.` }, { name: 'offset', in: 'query', type: 'integer', description: 'How many to skip.' }, DRAFT], answer: { description: 'The entries, with how many there are in all.', example: { entries: [ENTRY_EXAMPLE], total: 1 } } },
   { method: 'GET', path: '/types/{type}/entry', tag: 'Entries', needs: 'open', summary: 'One entry, as published', params: [TYPE, SLUG('entry'), DRAFT, PREVIEW], answer: { description: 'The entry.', example: { entry: ENTRY_EXAMPLE } } },
   {
     method: 'PUT',
@@ -310,7 +310,27 @@ export function apiV1(options: V1Options) {
           return answer({ entries: all.slice(offset, offset + limit), total: all.length });
         }
         const hide = await hidden();
-        const all = (await store.publishedEntries(t.id)).filter((post) => !hide.entry(t.id, post.slug));
+        let all = (await store.publishedEntries(t.id)).filter((post) => !hide.entry(t.id, post.slug));
+        // Kept and ordered by a field (ADR 0109 d3), from the table of field values.
+        const where = cleanListWhere(url.searchParams.getAll('where').flatMap((w) => w.split(';')).map((w) => {
+          const [field = '', op = '', ...rest] = w.split(':');
+          return { field, op, value: rest.join(':') };
+        }));
+        const asked = url.searchParams.get('order') ?? '';
+        const order = asked ? { field: asked.replace(/^-/, ''), ...(asked.startsWith('-') ? { desc: true as const } : {}) } : undefined;
+        if (where.length || order) {
+          const { slugs, values } = await store.entriesWhere(t, where, order);
+          if (slugs) all = all.filter((post) => slugs.has(post.slug));
+          if (values) {
+            const keyed = all.map((post, at) => ({ post, at, value: values.get(post.slug) }));
+            keyed.sort((a, b) => {
+              if (a.value === undefined || b.value === undefined) return a.value === b.value ? a.at - b.at : a.value === undefined ? 1 : -1;
+              const diff = typeof a.value === 'number' && typeof b.value === 'number' ? a.value - b.value : String(a.value).localeCompare(String(b.value));
+              return (order?.desc ? -diff : diff) || a.at - b.at;
+            });
+            all = keyed.map((one) => one.post);
+          }
+        }
         return open(request, { entries: all.slice(offset, offset + limit).map(entryOut), total: all.length });
       }
       case 'GET /types/{type}/entry': {

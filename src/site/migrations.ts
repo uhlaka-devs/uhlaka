@@ -77,6 +77,14 @@ export const MIGRATIONS: readonly Migration[] = [
     // Two new tables, `known_browsers` and `api_key_paused`, which the schema makes; nothing that was there changes.
     up: async () => {},
   },
+  {
+    to: 9,
+    what: 'the table of field values that lists are filtered and ordered by (ADR 0109 d3)',
+    // A new table, `entry_values`, which the schema makes; it is filled from what is published.
+    up: async (_db, store) => {
+      await store.refreshEntryValues();
+    },
+  },
 ];
 
 /** The newest version this program knows: what a new database is stamped with. */

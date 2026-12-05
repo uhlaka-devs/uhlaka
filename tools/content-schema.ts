@@ -9,7 +9,17 @@
  *
  *   bun tools/content-schema.ts      writes docs/content-schema.json
  */
-import { BLOCKS, type BlockDef, COUPON_CODE_MAX, COUPON_KINDS, ENTRY_PART, MAX_COMBINATIONS, MAX_PRODUCT_OPTIONS, MAX_SHIPPING, MAX_VALUES, ORDER_STATES, type Field, FORM_FIELD_KINDS, LIST_LOOKS, MARKS, POPUP_LOOK, POPUP_OFTEN, POPUP_WHEN, POPUP_WHERE, TABLE_MAX_COLUMNS, TABLE_MAX_ROWS, TRAIT_PART_PLACES, TRAIT_PART_SHOWS, TYPE_FIELD_KINDS } from '../src/core/index.ts';
+import { BLOCKS, type BlockDef, COUPON_CODE_MAX, COUPON_KINDS, ENTRY_PART, MAX_COMBINATIONS, MAX_PRODUCT_OPTIONS, MAX_SHIPPING, MAX_VALUES, ORDER_STATES, type Field, FORM_FIELD_KINDS, LIST_LOOKS, MARKS, POPUP_LOOK, POPUP_OFTEN, POPUP_WHEN, POPUP_WHERE, TABLE_MAX_COLUMNS, TABLE_MAX_ROWS, TRAIT_PART_PLACES, TRAIT_PART_SHOWS, TYPE_FIELD_KINDS, FIELD_FORMATS, GROUP_FIELD_KINDS, LIST_WHERE_OPS, MAX_GROUP_FIELDS, MAX_LIST_WHERE } from '../src/core/index.ts';
+
+/** A type's field's rules (ADR 0109 d1), checked when an entry is published, never when its draft is saved. */
+const FIELD_RULES = {
+  required: { const: true, description: 'Must be filled in to publish.' },
+  min: { type: 'number', description: 'A short or long text: the fewest characters; a number: the smallest; a group: the fewest items.' },
+  max: { type: 'number', description: 'A short or long text: the most characters; a number: the largest; a group: the most items.' },
+  format: { enum: [...FIELD_FORMATS], description: 'A short text: what it must be.' },
+};
+/** A condition of a list (ADR 0109 d3): a field, how it compares, a value. */
+const LIST_WHERE = { type: 'object', required: ['field', 'op'], properties: { field: { type: 'string' }, op: { enum: [...LIST_WHERE_OPS] }, value: { type: 'string', description: 'A text or a choice, a number, a day `YYYY-MM-DD`, `yes` or `no`, a linked entry\'s address. Not for `set` and `empty`.' } } };
 import { CONTENT_FORMAT } from '../src/site/transfer.ts';
 import { openApiText } from '../src/site/api-v1.ts';
 
@@ -329,7 +339,14 @@ export function contentSchema(): Schema {
           list: {
             type: 'object',
             description: 'Its template, the list (ADR 0088; looks magazine and titles, ADR 0090); left out: one under another, every part of a card shown.',
-            properties: { look: { enum: [...LIST_LOOKS] }, hide: { type: 'array', items: { enum: ['picture', 'meta', 'excerpt'] } }, excerpt: { enum: ['long', 'short'] }, more: { type: 'boolean' } },
+            properties: {
+              look: { enum: [...LIST_LOOKS] },
+              hide: { type: 'array', items: { enum: ['picture', 'meta', 'excerpt'] } },
+              excerpt: { enum: ['long', 'short'] },
+              more: { type: 'boolean' },
+              where: { type: 'array', maxItems: MAX_LIST_WHERE, description: 'Only the entries where all of these hold are on its list, categories and tags (ADR 0109 d3); each keeps its own page.', items: LIST_WHERE },
+              order: { type: 'object', required: ['field'], description: 'Ordered by one of its fields (a short text, a number, a date, a choice) instead of by date or the order given (ADR 0109 d3).', properties: { field: { type: 'string' }, desc: { const: true, description: 'Largest, latest or last in the alphabet first.' } } },
+            },
           },
           entry: {
             type: 'object',
@@ -350,7 +367,24 @@ export function contentSchema(): Schema {
             items: {
               type: 'object',
               required: ['key', 'label', 'kind'],
-              properties: { key: { type: 'string', pattern: '^[a-z0-9_]{1,40}$' }, label: { type: 'string' }, kind: { enum: [...TYPE_FIELD_KINDS] }, options: { type: 'array', items: { type: 'string' } }, to: { type: 'string' }, many: { const: true }, trait: { type: 'string', description: 'Added by that extension\'s trait (ADR 0089 step 4): `<extension>/<trait>`.' } },
+              properties: {
+                key: { type: 'string', pattern: '^[a-z0-9_]{1,40}$' },
+                label: { type: 'string' },
+                kind: { enum: [...TYPE_FIELD_KINDS] },
+                options: { type: 'array', items: { type: 'string' } },
+                to: { type: 'string' },
+                many: { const: true },
+                trait: { type: 'string', description: 'Added by that extension\'s trait (ADR 0089 step 4): `<extension>/<trait>`.' },
+                ...FIELD_RULES,
+                unique: { const: true, description: 'A short text or a number: no two published entries of the type hold the same (ADR 0109 d1).' },
+                when: { type: 'object', required: ['field', 'is'], description: 'Shown, drawn and checked only when another field of the type, a yes-or-no or a choice that is itself always shown, holds this value: `yes`, `no` or one of its choices (ADR 0109 d1).', properties: { field: { type: 'string' }, is: { type: 'string' } } },
+                fields: {
+                  type: 'array',
+                  maxItems: MAX_GROUP_FIELDS,
+                  description: 'A repeating group\'s fields (kind `group`, ADR 0109 d2): each item of the entry\'s list holds one of each. One level only: no link to entries and no group inside.',
+                  items: { type: 'object', required: ['key', 'label', 'kind'], properties: { key: { type: 'string', pattern: '^[a-z0-9_]{1,40}$' }, label: { type: 'string' }, kind: { enum: [...GROUP_FIELD_KINDS] }, options: { type: 'array', items: { type: 'string' } }, ...FIELD_RULES } },
+                },
+              },
             },
           },
           parts: {

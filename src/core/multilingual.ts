@@ -13,7 +13,7 @@ import { localizeBlocks, missingWords, takeWords, type Words, wordsFrom } from '
 import type { Page, Site } from './page.ts';
 import { type EntryTranslation, entryPath, listPath, type Post } from './post.ts';
 import { type Alternate, prefixOf } from './translation.ts';
-import type { ContentType, TypeTranslation } from './types.ts';
+import type { ContentType, TypeField, TypeTranslation } from './types.ts';
 import { isObject } from './util.ts';
 
 /** Where the cover's description is kept among a translation's values. */
@@ -49,33 +49,49 @@ export const entrySlugIn = (post: Post, language: string): string => post.transl
 function valueSpots(type: ContentType, post: Post): { key: string; value: string }[] {
   const out: { key: string; value: string }[] = [];
   if (post.cover?.alt) out.push({ key: COVER_ALT, value: post.cover.alt });
-  for (const field of type.fields) {
-    const value = post.fields[field.key];
-    if ((field.kind === 'text' || field.kind === 'longtext') && typeof value === 'string' && value) out.push({ key: field.key, value });
-    else if (field.kind === 'image' && isObject(value) && typeof value.alt === 'string' && value.alt) out.push({ key: `${field.key}.alt`, value: value.alt });
-    else if ((field.kind === 'link' || field.kind === 'file') && isObject(value) && typeof value.label === 'string' && value.label) out.push({ key: `${field.key}.label`, value: value.label });
-  }
+  const spots = (fields: TypeField[], values: Record<string, unknown>, prefix: string): void => {
+    for (const field of fields) {
+      const value = values[field.key];
+      const key = `${prefix}${field.key}`;
+      if ((field.kind === 'text' || field.kind === 'longtext') && typeof value === 'string' && value) out.push({ key, value });
+      else if (field.kind === 'image' && isObject(value) && typeof value.alt === 'string' && value.alt) out.push({ key: `${key}.alt`, value: value.alt });
+      else if ((field.kind === 'link' || field.kind === 'file') && isObject(value) && typeof value.label === 'string' && value.label) out.push({ key: `${key}.label`, value: value.label });
+      // A repeating group's words, item by item (ADR 0109 d2): `dates.0.place`.
+      else if (field.kind === 'group' && Array.isArray(value)) value.forEach((item, i) => isObject(item) && spots(field.fields ?? [], item, `${key}.${i}.`));
+    }
+  };
+  spots(type.fields, post.fields, '');
   return out;
 }
 
-/** Puts a value at a value's key in an entry's fields (or its cover). */
+/** Puts a value at a value's key in an entry's fields (or its cover); a group's item is copied, never changed in place. */
 function setValue(post: Post, key: string, value: string): void {
   if (key === COVER_ALT) {
     if (post.cover) post.cover = { ...post.cover, alt: value };
     return;
   }
-  const [name, part] = key.split('.') as [string, string | undefined];
-  if (!part) post.fields[name] = value;
-  else if (isObject(post.fields[name])) post.fields[name] = { ...post.fields[name], [part]: value };
+  const put = (into: Record<string, unknown>, path: string[]): Record<string, unknown> => {
+    const [name, ...rest] = path as [string, ...string[]];
+    if (!rest.length) return { ...into, [name]: value };
+    const inside = into[name];
+    if (Array.isArray(inside)) {
+      const at = Number(rest[0]);
+      if (!isObject(inside[at])) return into;
+      const items = [...inside];
+      items[at] = put(inside[at] as Record<string, unknown>, rest.slice(1));
+      return { ...into, [name]: items };
+    }
+    return isObject(inside) ? { ...into, [name]: put(inside, rest) } : into;
+  };
+  post.fields = put(post.fields, key.split('.'));
 }
 
 /** Reads a value at a value's key from an entry. */
 function getValue(post: Post, key: string): string {
   if (key === COVER_ALT) return post.cover?.alt ?? '';
-  const [name, part] = key.split('.') as [string, string | undefined];
-  const value = post.fields[name];
-  if (!part) return typeof value === 'string' ? value : '';
-  return isObject(value) && typeof value[part] === 'string' ? (value[part] as string) : '';
+  let at: unknown = post.fields;
+  for (const part of key.split('.')) at = Array.isArray(at) ? at[Number(part)] : isObject(at) ? at[part] : undefined;
+  return typeof at === 'string' ? at : '';
 }
 
 /** Entries of each type in a language, by type and main address: their address there. Only the entries translated. */
@@ -109,6 +125,8 @@ export function entryIn(site: Site, type: ContentType, post: Post, language: str
     translations: {},
     of: post.slug,
     language,
+    // Lists keep and order entries by what the main entry holds, the same in every language (ADR 0109 d3).
+    mainFields: post.fields,
   };
   // Its own title for search engines; the main entry's only while it shows the main title (ADR 0050 d1).
   if (own.seoTitle) out.seoTitle = own.seoTitle;

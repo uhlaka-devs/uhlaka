@@ -66,8 +66,10 @@ import {
   type LinkTarget,
   linkSuggestions,
   type Field,
+  checkEntryFields,
+  type FieldIssue,
 } from '../core/index.ts';
-import { api, SavedByOther, type SaveConflict, signedIn, type Doc, type Kind, type PostInfo, type State, type TranslationInfo, type UploadStatus } from './api.ts';
+import { api, FieldsRefused, SavedByOther, type SaveConflict, signedIn, type Doc, type Kind, type PostInfo, type State, type TranslationInfo, type UploadStatus } from './api.ts';
 import EditingNow from './EditingNow.svelte';
 import PopupPanel from './PopupPanel.svelte';
 import PreviewLink from './PreviewLink.svelte';
@@ -228,6 +230,16 @@ const designed = $derived<ContentType | undefined>(designing ? types.find((ty) =
 /** A section is being written (ADR 0033). */
 const sectioning = $derived(kind === SECTION_KIND);
 const type = $derived<ContentType | undefined>(kind === 'page' || designing || sectioning ? undefined : types.find((ty) => ty.id === kind));
+/**
+ * What the entry's fields break of their rules (ADR 0109 d1), shown under
+ * each once a publish was refused, and checked again as the author fixes
+ * them; what only the site knows (another entry holds the same) stays until
+ * the next try.
+ */
+let ruleCheck = $state<{ slug: string; taken: FieldIssue[] } | null>(null);
+const fieldIssues = $derived(
+  ruleCheck && type && page && 'date' in page && ruleCheck.slug === page.slug ? [...checkEntryFields(type, page.fields), ...ruleCheck.taken.filter((i) => i.rule === 'unique')] : [],
+);
 // The entries that link to the one open (ADR 0052 d4), said beside its delete button.
 const usedBy = $derived<string[]>(type && !designed ? ((site?.entries[type.id]?.find((p) => p.slug === page?.slug)?.usedBy) ?? []) : []);
 const info = $derived(
@@ -885,13 +897,28 @@ async function publish(): Promise<void> {
     failure = say(t.patterns.examplesLeft, { words: left.slice(0, 3).join('", "') });
     return;
   }
+  // An entry is checked against its fields' rules before it goes (ADR 0109 d1): the site checks again, and alone knows what another entry holds.
+  if (type && 'date' in page) {
+    const broken = checkEntryFields(type, page.fields);
+    if (broken.length) {
+      ruleCheck = { slug: page.slug, taken: [] };
+      failure = say(t.ctypes.cannotPublish, { count: broken.length });
+      return;
+    }
+  }
   try {
     await save();
     if (saving !== 'saved') return;
     const { pages, sections, posts, entries, templates } = await api.publish(page.slug, kind);
     site = { ...site, pages, sections, posts, entries, templates };
+    ruleCheck = null;
     saidPublished();
   } catch (error) {
+    if (error instanceof FieldsRefused && page) {
+      ruleCheck = { slug: page.slug, taken: error.issues };
+      failure = say(t.ctypes.cannotPublish, { count: error.issues.length });
+      return;
+    }
     fail(error);
   }
 }
@@ -1585,6 +1612,18 @@ onMount(() => {
               {/if}
             </label>
           {/each}
+          <!-- A repeating group's words, item by item (ADR 0109 d2): the rest of each item is the main entry's. -->
+          {#each type.fields.filter((f) => f.kind === 'group') as group (group.key)}
+            {@const items = Array.isArray(post.fields[group.key]) ? (post.fields[group.key] as Record<string, unknown>[]) : []}
+            {#each items as item, i (i)}
+              {#each (group.fields ?? []).filter((f) => f.kind === 'text' || f.kind === 'longtext') as inner (inner.key)}
+                <label class="field">
+                  <span>{group.label} {i + 1}: {inner.label}</span>
+                  <input type="text" maxlength={inner.kind === 'longtext' ? 2000 : 300} value={String(item[inner.key] ?? '')} onchange={(e) => change({ ...post, fields: { ...post.fields, [group.key]: items.map((one, j) => (j === i ? { ...one, [inner.key]: e.currentTarget.value } : one)) } }, { step: false })} data-entry-group-word={`${group.key}.${i}.${inner.key}`} />
+                </label>
+              {/each}
+            {/each}
+          {/each}
           {#if within.split}
             <p class="hint" data-split-note>{say(t.ctypes.splitEntryNote, { language: languageLabel })}</p>
           {:else}
@@ -1649,7 +1688,7 @@ onMount(() => {
           <div class="field">
             <ImageField label={t.posts.cover} value={post.cover} onchange={(cover) => change({ ...post, cover: cover.src ? cover : null }, { step: false })} />
           </div>
-          <EntryFieldsForm {type} {types} entries={site.entries} own={post.slug} values={post.fields} onchange={(fields) => change({ ...post, fields }, { step: false })} />
+          <EntryFieldsForm {type} {types} entries={site.entries} own={post.slug} values={post.fields} issues={fieldIssues} onchange={(fields) => change({ ...post, fields }, { step: false })} />
           {#if type.sells && site.shop.on}
             <ProductForm product={post.product} shop={site.shop} kind={type.id} slug={post.slug} onchange={(product) => change({ ...post, product }, { step: false })} />
           {/if}
