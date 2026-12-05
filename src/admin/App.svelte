@@ -120,6 +120,7 @@ import SearchConsole from './SearchConsole.svelte';
 import SitePanel from './SitePanel.svelte';
 import StylePanel from './StylePanel.svelte';
 import WhoPanel from './WhoPanel.svelte';
+import FromPanel from './FromPanel.svelte';
 import GroupPanel from './GroupPanel.svelte';
 import TabsPanel from './TabsPanel.svelte';
 import DesignPanel from './DesignPanel.svelte';
@@ -1522,6 +1523,15 @@ onMount(() => {
           {/key}
           <ExtensionTools extensions={site.extensions} on="block" languages={siteLanguages} onrun={runOnBlock} />
           {#key block.id}
+            <FromPanel
+              {block}
+              types={designed ? [designed] : type ? [type] : sectioning ? types : []}
+              onfrom={(from) =>
+                patch(block.id, (b) => {
+                  const { from: _old, ...rest } = b;
+                  return from ? { ...rest, from } : rest;
+                })}
+            />
             <WhoPanel
               {block}
               language={site.site.language}

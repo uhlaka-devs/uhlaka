@@ -15,6 +15,7 @@ import { SITE_ICON_NAMES } from './icons.ts';
 import { mediaKindOf, mediaNameOf } from './media.ts';
 import { type BlockStyle, isTokenName, normalizeStyle } from './style.ts';
 import { normalizeWho, type Who } from './who.ts';
+import { type From, normalizeFrom } from './from.ts';
 import { LIST_WHERE_OPS } from './fields.ts';
 import { POSTS_TYPE } from './types.ts';
 import { type Issue, isId, isObject, newId, safeHref, safeSrc, slugify, str } from './util.ts';
@@ -498,6 +499,8 @@ export interface Block {
   children?: Block[];
   /** Who sees it, and when (ADR 0107 d6). Left out: everyone, always. */
   who?: Who;
+  /** Its fields filled from the entry or the site (ADR 0107 d7), by the field's name. Left out: as written. */
+  from?: From;
 }
 
 const MAX_BLOCKS = 500;
@@ -644,6 +647,8 @@ export function normalizeBlocks(input: unknown): { blocks: Block[]; issues: Issu
       if (isTokenName(raw.variant)) block.variant = raw.variant;
       const who = normalizeWho(raw.who);
       if (who) block.who = who;
+      const from = normalizeFrom(raw.from, def.fields);
+      if (from) block.from = from;
       if (def.container) {
         if (depth >= MAX_DEPTH) issues.push({ path: at, message: `blocks nest at most ${MAX_DEPTH} deep` });
         block.children = depth >= MAX_DEPTH ? [] : walk(raw.children, `${at}.children`, depth + 1);

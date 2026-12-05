@@ -95,6 +95,11 @@ function blockSchema(type: string, def: BlockDef): Schema {
       type: { const: type },
       content: fieldsObject(def.fields),
       variant: { type: 'string', description: "One of the theme's variants for this type." },
+      from: {
+        type: 'object',
+        description: "Its fields filled from elsewhere, by the field's name (ADR 0107 d7): `field:<key>` from the entry the page is drawn for (`title`, `excerpt`, `date`, `cover`, or one of its type's fields), or `site:name`, `site:phone`, `site:email`, `site:address`. Only text, rich text, picture and link fields.",
+        additionalProperties: { type: 'string', pattern: '^(field:[a-z][a-z0-9_-]{0,59}|site:(name|phone|email|address))$' },
+      },
       who: {
         type: 'object',
         additionalProperties: false,
