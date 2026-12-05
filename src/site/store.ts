@@ -2787,8 +2787,9 @@ export class Store {
     if (message.answers) await this.run('INSERT INTO message_answers (id, answers) VALUES (?, ?)', [message.id, JSON.stringify(message.answers)]);
     // Its files are kept privately, beside it, never in the media library (ADR 0107 d5).
     const files: MessageFile[] = [];
-    for (const file of input.files ?? []) {
-      const kept: MessageFile = { id: crypto.randomUUID(), field: str(file.field, 40), name: str(file.name, 255), type: str(file.type, 100) || 'application/octet-stream', size: file.bytes.length };
+    for (const [i, file] of (input.files ?? []).entries()) {
+      // The id starts with the file's place, so that they are listed in the order they were sent.
+      const kept: MessageFile = { id: `${String(i).padStart(2, '0')}-${crypto.randomUUID()}`, field: str(file.field, 40), name: str(file.name, 255), type: str(file.type, 100) || 'application/octet-stream', size: file.bytes.length };
       await this.run('INSERT INTO message_files (id, message, field, name, type, size, bytes) VALUES (?, ?, ?, ?, ?, ?, ?)', [kept.id, message.id, kept.field, kept.name, kept.type, kept.size, file.bytes]);
       files.push(kept);
     }
