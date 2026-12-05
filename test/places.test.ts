@@ -99,13 +99,16 @@ describe('the admin', () => {
   const app = read('src/admin/App.svelte');
   const nav = app.slice(app.indexOf('<nav class="rail"'), app.indexOf('</nav>'));
 
-  test('the side menu has no group an extension added', () => {
+  test('the side menu has no group an extension added, only screens inside the Shop', () => {
     // Content types come first (ADR 0094): a button for the owner, a name for the others.
     const groups = [...nav.matchAll(/<(?:span|button)[^\n]*?class="group"[^\n]*?>\{([^}]+)\}<\/(?:span|button)>/g)].map((m) => m[1]);
     expect(groups).toEqual(['t.nav.groups.types', 't.nav.groups.types', 't.nav.groups.content', 't.nav.groups.design', 't.nav.groups.people', 't.nav.groups.shop', 't.nav.groups.tools']);
     expect(nav.match(/class="group"/g)?.length).toBe(groups.length);
-    // Nothing in the menu is drawn from what an extension declares.
-    expect(nav).not.toMatch(/extensions\b[^'"]*\.(views|blocks|map|flatMap)|\{#each [^}]*extension/);
+    // Nothing in the menu is drawn from what an extension declares, but its screens of the Shop, inside that group (ADR 0114 d6).
+    const shop = nav.slice(nav.indexOf('{t.nav.groups.shop}'), nav.indexOf('{t.nav.groups.tools}'));
+    expect(nav.replace(shop, '')).not.toMatch(/extensions\b[^'"]*\.(views|blocks|map|flatMap)|\{#each [^}]*extension/);
+    expect([...shop.matchAll(/\{#each ([^ ]+)/g)].map((m) => m[1])).toEqual(['shopScreens']);
+    expect(app).toMatch(/const shopScreens = \$derived\([^\n]*doc\.place === 'shop'/);
   });
 
   test('Extensions opens no screen: it says where each one shows', () => {
