@@ -6,7 +6,7 @@
  * (ADR 0092): the entries of the content types in `replace` take the file's
  * version, for a site whose entries are written somewhere else.
  */
-import { type Audience, cleanFocus, type Coupon, type Focus, fromOldName, isObject, normalizeShopSettings, OLD_NAME, normalizeAudience, normalizeLevels, normalizePost, normalizeTypes, POSTS_TYPE, READY_LAYOUTS, reservedSlugs, type ContentType, type Layout, type Site, SITE_PAGES } from '../core/index.ts';
+import { type Audience, cleanFocus, FieldRulesError, type Coupon, type Focus, fromOldName, isObject, normalizeShopSettings, OLD_NAME, normalizeAudience, normalizeLevels, normalizePost, normalizeTypes, POSTS_TYPE, READY_LAYOUTS, reservedSlugs, type ContentType, type Layout, type Site, SITE_PAGES } from '../core/index.ts';
 import { CONTENT_FORMAT, type ContentDoc, type ContentFile } from '../site/transfer.ts';
 import { cleanEmail, type Store } from '../site/store.ts';
 import { normalizeVisitorSettings } from '../parts/visitors/gate.ts';
@@ -369,7 +369,13 @@ export async function runContentImport(store: Store, file: ContentFile, options:
       }
       try {
         const author = people.get(doc.author ?? '') ?? '';
-        if (!(await bring(type.id, doc, (d) => store.saveEntry(type.id, d, author), (slug) => store.publishEntry(type.id, slug), !held))) drafts++;
+        if (!(await bring(type.id, doc, (d) => store.saveEntry(type.id, d, author), async (slug) => {
+          // An entry whose fields break their type's rules comes as a draft, and the report says why (ADR 0109 d1).
+          await store.publishEntry(type.id, slug).catch((error: unknown) => {
+            if (!(error instanceof FieldRulesError)) throw error;
+            failed.push(`"${title}" (${type.name}: kept as a draft, ${error.message})`);
+          });
+        }, !held))) drafts++;
         // A comment is brought with its entry only once, when the entry arrives.
         if (here) updated++;
         else {

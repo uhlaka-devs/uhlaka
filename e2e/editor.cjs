@@ -688,7 +688,7 @@ const assert = (condition, message) => {
     await page.locator('[data-type-name]').fill('Projects');
     await page.locator('[data-type-singular]').fill('Project');
     await page.locator('[data-type-add-field]').click();
-    await page.locator('[data-type-field] input').fill('Client');
+    await page.locator('[data-type-field] > input').fill('Client');
     await page.locator('[data-type-save]').click();
     await page.locator('[data-type="projects"]').waitFor();
     assert((await page.locator('[data-type="projects"]').innerText()).includes('/projects/'), 'a content type is made from a name and gets an address');

@@ -14,7 +14,7 @@
  * cleaned and checked exactly as the builder's is (d5). A session cookie is
  * never read here: a page of another site cannot act as someone signed in.
  */
-import { type ContentType, POSTS_TYPE, type Post } from '../core/index.ts';
+import { cleanListWhere, type ContentType, POSTS_TYPE, type Post } from '../core/index.ts';
 import { API_KEY_PREFIX, type ApiKey, type Scope } from './api-keys.ts';
 import type { Store, User } from './store.ts';
 
@@ -22,6 +22,8 @@ export const API_V1 = '/api/v1';
 
 /** How many entries a list gives at once, unless asked for fewer; and the most it gives. */
 const LIST_DEFAULT = 50;
+/** The most lines of the activity log one call gives (ADR 0108 d2). */
+const ACTIVITY_MAX = 200;
 const LIST_MAX = 200;
 
 interface Param {
@@ -39,7 +41,7 @@ interface Route {
   path: string;
   summary: string;
   description?: string;
-  tag: 'Site' | 'Pages' | 'Entries' | 'Media' | 'Keys';
+  tag: 'Site' | 'Pages' | 'Entries' | 'Media' | 'Keys' | 'Activity';
   /** What the key must be allowed; `open` for what anyone reads, `key` for any key at all. */
   needs: 'open' | 'key' | Scope;
   params?: Param[];
@@ -75,7 +77,7 @@ export const ROUTES: readonly Route[] = [
     answer: { description: 'The draft as kept, what was cleaned away, and its new revision.', example: { page: PAGE_EXAMPLE, issues: [], revision: '2026-12-02T10:01:00.000Z' } },
   },
   { method: 'POST', path: '/page/publish', tag: 'Pages', needs: 'publish', summary: 'Publish a page\'s draft', body: { description: 'The page\'s address.', example: { slug: 'about' } }, answer: { description: 'Done.', example: { published: true } } },
-  { method: 'GET', path: '/types/{type}/entries', tag: 'Entries', needs: 'open', summary: 'A type\'s published entries, in the order its list shows them', params: [TYPE, { name: 'limit', in: 'query', type: 'integer', description: `How many, at most ${LIST_MAX}; ${LIST_DEFAULT} unless said.` }, { name: 'offset', in: 'query', type: 'integer', description: 'How many to skip.' }, DRAFT], answer: { description: 'The entries, with how many there are in all.', example: { entries: [ENTRY_EXAMPLE], total: 1 } } },
+  { method: 'GET', path: '/types/{type}/entries', tag: 'Entries', needs: 'open', summary: 'A type\'s published entries, in the order its list shows them', description: 'Kept by `where` and ordered by `order` (ADR 0109 d3), answered from the table of field values: `where=price:from:10;kind:is:Talk` (a field, then `is`, `not`, `from`, `to`, `set` or `empty`, then a value; at most three, all must hold), `order=start` or `order=-price` (largest, latest or last first). Text and choices are compared without minding case or accents; a day is written `YYYY-MM-DD`, yes or no as `yes` and `no`, a linked entry by its address.', params: [TYPE, { name: 'where', in: 'query', type: 'string', description: 'Conditions, `field:op:value`, separated by `;`.' }, { name: 'order', in: 'query', type: 'string', description: 'The field to order by; `-` before it for the other way.' }, { name: 'limit', in: 'query', type: 'integer', description: `How many, at most ${LIST_MAX}; ${LIST_DEFAULT} unless said.` }, { name: 'offset', in: 'query', type: 'integer', description: 'How many to skip.' }, DRAFT], answer: { description: 'The entries, with how many there are in all.', example: { entries: [ENTRY_EXAMPLE], total: 1 } } },
   { method: 'GET', path: '/types/{type}/entry', tag: 'Entries', needs: 'open', summary: 'One entry, as published', params: [TYPE, SLUG('entry'), DRAFT, PREVIEW], answer: { description: 'The entry.', example: { entry: ENTRY_EXAMPLE } } },
   {
     method: 'PUT',
@@ -90,6 +92,25 @@ export const ROUTES: readonly Route[] = [
     answer: { description: 'The draft as kept, what was cleaned away, its new revision, and whether it waits for review.', example: { entry: ENTRY_EXAMPLE, issues: [], revision: '2026-12-02T10:01:00.000Z', review: false } },
   },
   { method: 'POST', path: '/types/{type}/entry/publish', tag: 'Entries', needs: 'publish', summary: 'Publish an entry\'s draft', params: [TYPE], body: { description: 'The entry\'s address.', example: { slug: 'first-post' } }, answer: { description: 'Done.', example: { published: true } } },
+  {
+    method: 'GET',
+    path: '/activity',
+    tag: 'Activity',
+    needs: 'activity',
+    summary: 'The activity log: who did what, newest first',
+    description:
+      'Every change made in the admin or through this API, and every sign-in, a page at a time (ADR 0108 d2). Only a key of the site\'s owner may read it; a key that sends for review may too, as it only reads. The address each person came from is not given.',
+    params: [
+      { name: 'limit', in: 'query', type: 'integer', description: `How many, at most ${ACTIVITY_MAX}; ${LIST_DEFAULT} unless said.` },
+      { name: 'before', in: 'query', description: 'A line\'s `id`: the lines before it, for the next page (`next` in the answer).' },
+      { name: 'user', in: 'query', description: 'One person\'s lines, by their id (`userId` in a line).' },
+      { name: 'key', in: 'query', description: 'The lines written with one key, by its name (`via` in a line).' },
+    ],
+    answer: {
+      description: 'The lines, and the `before` of the next page when there may be more.',
+      example: { activity: [{ id: '2026-12-04T10:00:00.000Z-000000001-a1b2c3', at: '2026-12-04T10:00:00.000Z', userId: 'u1', who: 'Ana', action: 'page.published', target: 'about', via: 'Claude Code' }], next: '2026-12-04T10:00:00.000Z-000000001-a1b2c3' },
+    },
+  },
   { method: 'GET', path: '/media', tag: 'Media', needs: 'read', summary: 'The media library', answer: { description: 'Every file, newest first.', example: { media: [{ name: '3f2e….webp', label: 'Team', src: '/media/3f2e….webp', size: 48211 }] } } },
   {
     method: 'POST',
@@ -119,6 +140,9 @@ export interface V1Options {
 }
 
 const HEADERS = { 'content-type': 'application/json; charset=utf-8', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
+/** What a paused key is told (ADR 0108 d3), by the API and by MCP. */
+export const PAUSED = 'this key is paused: a person of the site resumes it under Me → AI agents';
+
 const answer = (data: unknown, status = 200, more: Record<string, string> = {}): Response => new Response(JSON.stringify(data), { status, headers: { ...HEADERS, 'cache-control': 'no-store', ...more } });
 const refused = (error: string, status: number): Response => answer({ error }, status);
 
@@ -133,6 +157,7 @@ export function apiV1(options: V1Options) {
     const token = /^Bearer\s+(\S+)$/i.exec(given)?.[1] ?? '';
     if (!options.accounts) return refused('keys are for a site served with accounts (uhlaka serve --public)', 404);
     const found = token.startsWith(API_KEY_PREFIX) ? await store.apiKeyUser(token) : null;
+    if (found?.key.pausedAt) return refused(PAUSED, 403);
     return found ?? refused('this key is not one of the site\'s, or it was removed', 401);
   }
 
@@ -196,7 +221,7 @@ export function apiV1(options: V1Options) {
     const needs: 'open' | 'key' | Scope = route.needs === 'open' && draft ? 'read' : route.needs;
     if (needs !== 'open') {
       if (!found) return refused('this call needs a key: Authorization: Bearer uhk_…', 401);
-      if (needs !== 'key' && !found.key.scopes.includes(needs)) return refused(`this key may not ${needs === 'read' ? 'read drafts' : needs === 'write' ? 'write' : needs === 'publish' ? 'publish' : 'add files'}`, 403);
+      if (needs !== 'key' && !found.key.scopes.includes(needs)) return refused(`this key may not ${needs === 'read' ? 'read drafts' : needs === 'write' ? 'write' : needs === 'publish' ? 'publish' : needs === 'media' ? 'add files' : 'read the activity log'}`, 403);
     }
     const typeId = typed ? decodeURIComponent(typed[1] as string) : '';
     const type = typed ? await typeOf(typeId) : null;
@@ -225,6 +250,17 @@ export function apiV1(options: V1Options) {
       case 'GET /me': {
         const me = found as { user: User; key: ApiKey };
         return answer({ name: me.user.name || me.user.email, role: actingAs(me).role, key: { id: me.key.id, name: me.key.name, scopes: me.key.scopes, review: me.key.review } });
+      }
+      case 'GET /activity': {
+        // The owner's log (ADR 0108 d2): their key's real role is asked, not the contributor's a review key writes as.
+        const me = found as { user: User; key: ApiKey };
+        if (me.user.role !== 'owner') return refused('only the owner\'s keys read the activity log', 403);
+        const q = url.searchParams;
+        const limit = Math.max(1, Math.min(ACTIVITY_MAX, Math.floor(Number(q.get('limit') ?? LIST_DEFAULT) || LIST_DEFAULT)));
+        const lines = await store.activity({ userId: q.get('user') ?? '', before: q.get('before') ?? '', via: q.get('key') ?? '', limit });
+        // Where each person came from stays in the admin, for the owner's eyes: it is not sent on to an agent's model.
+        const activity = lines.map(({ address: _a, ...line }) => line);
+        return answer({ activity, ...(lines.length === limit ? { next: lines.at(-1)?.id } : {}) });
       }
       case 'GET /pages': {
         if (draft) {
@@ -274,7 +310,27 @@ export function apiV1(options: V1Options) {
           return answer({ entries: all.slice(offset, offset + limit), total: all.length });
         }
         const hide = await hidden();
-        const all = (await store.publishedEntries(t.id)).filter((post) => !hide.entry(t.id, post.slug));
+        let all = (await store.publishedEntries(t.id)).filter((post) => !hide.entry(t.id, post.slug));
+        // Kept and ordered by a field (ADR 0109 d3), from the table of field values.
+        const where = cleanListWhere(url.searchParams.getAll('where').flatMap((w) => w.split(';')).map((w) => {
+          const [field = '', op = '', ...rest] = w.split(':');
+          return { field, op, value: rest.join(':') };
+        }));
+        const asked = url.searchParams.get('order') ?? '';
+        const order = asked ? { field: asked.replace(/^-/, ''), ...(asked.startsWith('-') ? { desc: true as const } : {}) } : undefined;
+        if (where.length || order) {
+          const { slugs, values } = await store.entriesWhere(t, where, order);
+          if (slugs) all = all.filter((post) => slugs.has(post.slug));
+          if (values) {
+            const keyed = all.map((post, at) => ({ post, at, value: values.get(post.slug) }));
+            keyed.sort((a, b) => {
+              if (a.value === undefined || b.value === undefined) return a.value === b.value ? a.at - b.at : a.value === undefined ? 1 : -1;
+              const diff = typeof a.value === 'number' && typeof b.value === 'number' ? a.value - b.value : String(a.value).localeCompare(String(b.value));
+              return (order?.desc ? -diff : diff) || a.at - b.at;
+            });
+            all = keyed.map((one) => one.post);
+          }
+        }
         return open(request, { entries: all.slice(offset, offset + limit).map(entryOut), total: all.length });
       }
       case 'GET /types/{type}/entry': {
@@ -386,6 +442,7 @@ export function openApi(version: string, server = ''): Record<string, unknown> {
       { name: 'Entries', description: 'Entries of the content types.' },
       { name: 'Media', description: 'The media library.' },
       { name: 'Keys', description: 'The key that calls.' },
+      { name: 'Activity', description: 'The activity log, for the owner\'s keys.' },
     ],
     components: { securitySchemes: { key: { type: 'http', scheme: 'bearer', description: 'A key made under Me → API keys: `uhk_…`.' } } },
     paths,

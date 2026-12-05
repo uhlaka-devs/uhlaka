@@ -3,7 +3,7 @@
  * the key from the address the command printed; on a served admin, the
  * session cookie and a header only the admin's own page sends (ADR 0022).
  */
-import type { AccountSection, Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, ExtensionCollection, ExtensionType, Page, Post, ShopSettings, Site, Theme, OrderState, Coupon, Popup } from '../core/index.ts';
+import type { AccountSection, Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, ExtensionCollection, ExtensionType, Page, Post, ShopSettings, Site, Theme, OrderState, Coupon, Popup, FieldIssue } from '../core/index.ts';
 import { SECTION_KIND, SITE_PAGE_KIND } from '../core/index.ts';
 import type { Order } from '../parts/shop/pages.ts';
 import type { ViewDocument } from '../view/index.ts';
@@ -478,8 +478,16 @@ export class SavedByOther extends Error {
   }
 }
 
+/** An entry not published because its fields break their rules (ADR 0109 d1): what each breaks, for the form to show. */
+export class FieldsRefused extends Error {
+  constructor(readonly issues: FieldIssue[], message: string) {
+    super(message);
+  }
+}
+
 async function answer<T>(response: Response): Promise<T> {
-  const data = (await response.json()) as T & { error?: string; signIn?: boolean; conflict?: SaveConflict };
+  const data = (await response.json()) as T & { error?: string; signIn?: boolean; conflict?: SaveConflict; fields?: FieldIssue[] };
+  if (response.status === 422 && Array.isArray(data.fields)) throw new FieldsRefused(data.fields, data.error ?? 'the entry cannot be published yet');
   if (response.status === 401 && data.signIn) throw new SignInNeeded(data.error ?? 'sign in first');
   if (response.status === 403 && (data as { secondFactor?: boolean }).secondFactor) throw new SecondFactorNeeded(data.error ?? 'set up a second factor first');
   if (response.status === 409 && data.conflict) throw new SavedByOther(data.conflict);
@@ -513,6 +521,10 @@ export interface ApiKeyInfo {
   mine: boolean;
   /** Whose it is: told to the owner, who sees everyone's. */
   person?: string;
+  /** As whom it acts: its person's role, or a contributor's when it sends for review (ADR 0108 d3). */
+  role?: Role | '';
+  /** When it was paused; '' while it works (ADR 0108 d3). */
+  pausedAt?: string;
 }
 /** A webhook as the owner sees it (ADR 0102); its secret is shown once, when it is made. */
 export interface WebhookInfo {
@@ -828,6 +840,10 @@ export const api = {
   apiKeys: () => call<ApiKeys>('GET', '/api/keys'),
   makeApiKey: (name: string, scopes: string[], review: boolean) => call<ApiKeys & { secret: string }>('POST', '/api/keys', { name, scopes, review }),
   removeApiKey: (id: string) => call<ApiKeys>('DELETE', `/api/keys?id=${encodeURIComponent(id)}`),
+  /** A key paused or let work again (ADR 0108 d3). */
+  pauseApiKey: (id: string, paused: boolean) => call<ApiKeys>('POST', '/api/keys/pause', { id, paused }),
+  /** What a key did lately: its lines in the activity log (ADR 0108 d3). */
+  keyActivity: (id: string) => call<{ activity: Omit<ActivityLine, 'address'>[] }>('GET', `/api/keys/activity?id=${encodeURIComponent(id)}`),
   /** The owner's webhooks (ADR 0102), each with what was sent to it lately. */
   webhooks: () => call<Webhooks>('GET', '/api/webhooks'),
   makeWebhook: (url: string, events: string[]) => call<Webhooks & { secret: string }>('POST', '/api/webhooks', { url, events }),

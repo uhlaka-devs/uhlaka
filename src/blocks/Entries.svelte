@@ -6,7 +6,7 @@
  * page is never out of date after a new post is published and exported.
  */
 import type { Block, EntriesContent } from '../core/index.ts';
-import { entryPath, listPath, postExcerpt, relatedIn } from '../core/index.ts';
+import { cleanListWhere, entryPath, listPath, postExcerpt, queryEntries, relatedIn } from '../core/index.ts';
 import { getEntry, getLists, isEditing, marker, picture } from './editing.ts';
 import { dateText, slideNames, wordsFor } from './words.ts';
 
@@ -20,7 +20,9 @@ const slideLanguage = language;
 const entry = getEntry();
 const list = $derived(lists[c.source]);
 // "Only those linked to the entry shown" (ADR 0052 d3): on an entry's page, either way; anywhere else, none.
-const pool = $derived(!list ? [] : !c.related ? list.entries : entry ? relatedIn(list, entry.type, entry.post) : []);
+const related = $derived(!list ? [] : !c.related ? list.entries : entry ? relatedIn(list, entry.type, entry.post) : []);
+// Kept and ordered by a field (ADR 0109 d3): a condition the type cannot answer is left out.
+const pool = $derived(list ? queryEntries(list.type, related, cleanListWhere(c.where), c.order ? { field: c.order, ...(c.desc ? { desc: true as const } : {}) } : undefined) : []);
 const shown = $derived(pool.slice(0, c.count));
 </script>
 

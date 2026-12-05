@@ -70,6 +70,7 @@ import {
   withoutRightAnswers,
   linkFields,
   stockKey,
+  queryEntries,
 } from '../core/index.ts';
 import { wordsFor } from '../blocks/words.ts';
 import { lockedPage, membersPage } from './locks.ts';
@@ -241,7 +242,8 @@ function listReads(blocks: Block[], into: Reads): void {
   for (const block of blocks) {
     if (block.type === 'entries') {
       const source = String(block.content.source ?? '');
-      if (block.content.related === true) into.whole.add(source);
+      // A list kept or ordered by a field reads every entry of its type: any of them may come first (ADR 0109 d3).
+      if (block.content.related === true || (Array.isArray(block.content.where) && block.content.where.length) || block.content.order) into.whole.add(source);
       else into.top.set(source, Math.max(into.top.get(source) ?? 0, Number(block.content.count) || 0));
     } else if (block.type === 'archive') into.dates.add(String(block.content.source ?? ''));
     if (block.children) listReads(block.children, into);
@@ -688,11 +690,13 @@ export async function buildSite(
         );
       }
       const listed = site.languages.length ? listAlternates(site, original, has(type.id), here, language) : [];
+      // Only the entries its template keeps (ADR 0109 d3) are on its list, its categories and its tags; each keeps its own page and its place in the feed.
+      const kept = type.list?.where?.length ? queryEntries(type, list, type.list.where) : list;
       type List = { heading: string; path: (n: number) => string; posts: Post[]; alternates: typeof here; person?: Byline; noindex?: boolean };
       const pagesOf: List[] = [
-        { heading: type.name, path: (n: number) => listPath(type, n), posts: list, alternates: listed },
-        ...categoriesOf(list).map((c) => ({ heading: c.name, path: (n: number) => typeCategoryPath(type, c.name, n), posts: c.posts, alternates: here })),
-        ...categoriesOf(list, 'tags').map((c) => ({ heading: `#${c.name}`, path: (n: number) => typeTagPath(type, c.name, n), posts: c.posts, alternates: here })),
+        { heading: type.name, path: (n: number) => listPath(type, n), posts: kept, alternates: listed },
+        ...categoriesOf(kept).map((c) => ({ heading: c.name, path: (n: number) => typeCategoryPath(type, c.name, n), posts: c.posts, alternates: here })),
+        ...categoriesOf(kept, 'tags').map((c) => ({ heading: `#${c.name}`, path: (n: number) => typeTagPath(type, c.name, n), posts: c.posts, alternates: here })),
         // A dated type's entries by who wrote them, and by year, month and day (ADR 0056); a period's list only repeats, so search engines keep none.
         ...(type.dated
           ? [

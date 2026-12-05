@@ -9,6 +9,7 @@
  * a named set of the tab's choices into the type; the choices stay below,
  * under "Or set it yourself".
  */
+import ListFilter from './ListFilter.svelte';
 import {
   applyReadyEntry,
   applyReadyList,
@@ -231,6 +232,25 @@ const ownPages = $derived(SITE_PAGES.filter((id) => (id === 'account' ? accounts
         <span>{t.templates.more}</span>
       </label>
     </fieldset>
+    {#if kind}
+      <!-- Only some entries on the list, ordered by a field (ADR 0109 d3); each keeps its own page. -->
+      <div class="field" data-type-list-filter>
+        <ListFilter
+          fields={kind.fields}
+          where={list.where ?? []}
+          order={list.order?.field ?? ''}
+          desc={list.order?.desc === true}
+          onchange={(next) =>
+            change((d) => {
+              if (!d.list) return;
+              if (next.where.length) d.list.where = next.where;
+              else delete d.list.where;
+              if (next.order) d.list.order = { field: next.order, ...(next.desc ? { desc: true as const } : {}) };
+              else delete d.list.order;
+            })}
+        />
+      </div>
+    {/if}
     {#if sells}
       <h3>{t.templates.shop}</h3>
       <label class="check">

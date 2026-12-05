@@ -1,6 +1,7 @@
 <script lang="ts">
 /** A form for one block's content, generated from the fields its type declares. */
-import { type Field, type FileValue, type ImageValue, type MomentValue, SITE_ICONS, type TableValue } from '../core/index.ts';
+import { cleanListWhere, type Field, type FileValue, type ImageValue, type MomentValue, SITE_ICONS, type TableValue, type TypeField } from '../core/index.ts';
+import ListFilter from './ListFilter.svelte';
 import FileField from './FileField.svelte';
 import Self from './Fields.svelte';
 import ImageField from './ImageField.svelte';
@@ -23,7 +24,7 @@ let {
   fields: Record<string, Field>;
   content: unknown;
   prefix?: string;
-  /** The content types a block can list. */ sources?: { id: string; name: string }[];
+  /** The content types a block can list, with their fields: what a list keeps and orders by (ADR 0109 d3). */ sources?: { id: string; name: string; fields?: TypeField[] }[];
   /** The parts of an entry a type's page can show. */ parts?: { id: string; name: string }[];
   /** The sections a block can show (ADR 0033). */ sections?: { slug: string; title: string }[];
   /** The forms a block can show (ADR 0049), and how to open one on its screen. */ forms?: { name: string; title: string }[];
@@ -54,8 +55,22 @@ const moment = (typed: string): MomentValue | null => (typed && Number.isFinite(
 const input = (e: Event): string => (e.currentTarget as HTMLInputElement | HTMLTextAreaElement).value;
 </script>
 
-{#each Object.entries(fields) as [name, field] (name)}
+{#each Object.entries(fields).filter(([name]) => !(('where' in fields) && (name === 'order' || name === 'desc'))) as [name, field] (name)}
   <div class="field">
+    {#if name === 'where' && field.kind === 'list' && 'order' in fields}
+      <!-- Kept and ordered by a field of the listed type (ADR 0109 d3), in one place. -->
+      <ListFilter
+        fields={sources.find((one) => one.id === text('source'))?.fields ?? []}
+        where={cleanListWhere(getPath(content, 'where'))}
+        order={text('order')}
+        desc={getPath(content, 'desc') === true}
+        onchange={(next) => {
+          onchange(at('where'), next.where);
+          onchange(at('order'), next.order);
+          onchange(at('desc'), next.desc);
+        }}
+      />
+    {:else}
     {#if field.kind === 'text'}
       <label>
         <span>{t.fields[name] ?? name}</span>
@@ -177,6 +192,7 @@ const input = (e: Event): string => (e.currentTarget as HTMLInputElement | HTMLT
           <button type="button" onclick={() => onchange(at(name), [...list(name), {}])}>{t.inspector.add}</button>
         {/if}
       </fieldset>
+    {/if}
     {/if}
   </div>
 {/each}

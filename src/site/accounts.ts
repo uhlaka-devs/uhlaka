@@ -20,6 +20,13 @@ import { type AssertionAnswer, creationOptions, newChallenge, type RegistrationA
 const OPEN_ROUTES = ['POST /api/session', 'DELETE /api/session', 'POST /api/session/passkey/options', 'POST /api/session/passkey', 'POST /api/link', 'POST /api/link/use'];
 
 export const SESSION_COOKIE = `${NAME}_session`;
+/**
+ * A browser that signed someone in (ADR 0108 d1): a random secret of its own,
+ * only its hash kept, by person. Sent only to the admin's calls.
+ */
+export const BROWSER_COOKIE = `${NAME}_browser`;
+/** 400 days: the most a browser keeps a cookie. */
+const BROWSER_SECONDS = 400 * 86_400;
 const SESSION_SECONDS = 30 * 86_400;
 const SETUP_HOURS = 1;
 const INVITE_HOURS = 72;
@@ -93,10 +100,17 @@ export const allowedBeforeSecondFactor = (method: string, path: string): boolean
 export interface Caller {
   address: string;
   agent: string;
+  /** The browser's own secret, when it has one (ADR 0108 d1). */
+  browser?: string;
 }
-export const callerOf = (request: Request, address = ''): Caller => ({ address: address.slice(0, 64), agent: agentName(request.headers.get('user-agent') ?? '') });
+export const callerOf = (request: Request, address = ''): Caller => ({ address: address.slice(0, 64), agent: agentName(request.headers.get('user-agent') ?? ''), browser: cookieOf(request, BROWSER_COOKIE) });
 
-export function accounts(store: Store, publicAddress: string, shared: Shared = localShared()) {
+/** What the server does for the accounts beyond them: telling someone of a sign-in from a new browser (ADR 0108 d1). */
+export interface AccountsOptions {
+  newBrowser?: (user: User, caller: Caller, at: Date) => Promise<void>;
+}
+
+export function accounts(store: Store, publicAddress: string, shared: Shared = localShared(), options: AccountsOptions = {}) {
   const secure = publicAddress.startsWith('https:');
   const json = (data: unknown, status = 200, headers: Record<string, string> = {}): Response =>
     new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
@@ -107,9 +121,21 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
     await store.addActivity({ userId: user?.id ?? '', who: user ? user.name || user.email : '', action, target, via, address: caller.address }).catch(() => {});
   };
   const startSession = async (user: User, how: string, caller: Caller): Promise<Response> => {
-    const secret = await store.startSession(user.id, new Date(), { how, agent: caller.agent, address: caller.address });
+    const at = new Date();
+    const secret = await store.startSession(user.id, at, { how, agent: caller.agent, address: caller.address });
     await log(user, 'signed-in', how, caller);
-    return json({ me: shown(user) }, 200, { 'set-cookie': cookie(secret, SESSION_SECONDS) });
+    const response = json({ me: shown(user) });
+    response.headers.append('set-cookie', cookie(secret, SESSION_SECONDS));
+    // The browser is remembered for this person (ADR 0108 d1). One they had not used, when they had used another, is told to them by email.
+    const browser = /^[A-Za-z0-9_-]{43}$/.test(caller.browser ?? '') ? (caller.browser as string) : Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
+    try {
+      const seen = await store.knownBrowser(user.id, browser, at);
+      if (!seen.known && !seen.first) await options.newBrowser?.(user, caller, at);
+    } catch {
+      // Never in the way of signing in.
+    }
+    response.headers.append('set-cookie', `${BROWSER_COOKIE}=${browser}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=${BROWSER_SECONDS}${secure ? '; Secure' : ''}`);
+    return response;
   };
   /**
    * The password was right. With a second factor, no session yet (ADR 0105

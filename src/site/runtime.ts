@@ -116,6 +116,8 @@ export function startRuntime(
     shared?: Shared;
     /** How long a CDN may keep a page, in seconds (ADR 0099 d5); UHLAKA_CDN_SECONDS when not given, none by default. */
     cdnSeconds?: number;
+    /** The admin has accounts, and tells its people of a sign-in from a new browser through the mail queue (ADR 0108 d1). */
+    adminMail?: boolean;
   } = {},
 ): Runtime {
   const now = options.now ?? Date.now;
@@ -253,7 +255,7 @@ export function startRuntime(
     const shopOn = (await shop.settings()).on;
     await visitors.chores(at).catch(said('Visitor accounts'));
     await shop.chores(at).catch(said('The shop'));
-    if (accountsOn || shopOn) await (await openMailQueue(store, mail, log)).send(at).catch(said('Mail'));
+    if (accountsOn || shopOn || options.adminMail) await (await openMailQueue(store, mail, log)).send(at).catch(said('Mail'));
   };
   // What they lend extensions (ADR 0064 d7): refused while they are off, and nothing loaded for it.
   extensions.lend(visitors.lent);

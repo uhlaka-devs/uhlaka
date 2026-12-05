@@ -84,7 +84,7 @@ async function refresh(): Promise<void> {
   <!-- Passkeys and where one is signed in (ADR 0106 d1, d3); the admin learns of a new second factor at once (d6). -->
   {#if accounts}<Passkeys onchanged={refresh} /><Sessions />{/if}
   <!-- AI agents through MCP (ADR 0103 d5): a key for one on a served site, the command on one's own computer. -->
-  <AiAgents {accounts} {siteFile} onmade={() => keysMade++} />
+  <AiAgents {accounts} owner={me.role === 'owner'} {siteFile} onmade={() => keysMade++} />
   <!-- Keys for the public API (ADR 0101 d2): only where people have accounts. -->
   {#if accounts}{#key keysMade}<ApiKeys owner={me.role === 'owner'} />{/key}{/if}
   <!-- Webhooks (ADR 0102): the owner's. -->

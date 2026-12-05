@@ -14,6 +14,7 @@ import { embedOf } from './embed.ts';
 import { SITE_ICON_NAMES } from './icons.ts';
 import { mediaKindOf, mediaNameOf } from './media.ts';
 import { type BlockStyle, isTokenName, normalizeStyle } from './style.ts';
+import { LIST_WHERE_OPS } from './fields.ts';
 import { POSTS_TYPE } from './types.ts';
 import { type Issue, isId, isObject, newId, safeHref, safeSrc, slugify, str } from './util.ts';
 
@@ -317,7 +318,18 @@ export const BLOCKS = {
     }),
   },
   entries: {
-    fields: { title: text(200), source: { kind: 'source' }, count: { kind: 'number', min: 1, max: 24 }, more: text(80), related: { kind: 'check' }, slide: { kind: 'check' } },
+    fields: {
+      title: text(200),
+      source: { kind: 'source' },
+      count: { kind: 'number', min: 1, max: 24 },
+      more: text(80),
+      related: { kind: 'check' },
+      slide: { kind: 'check' },
+      // Kept and ordered by a field of the type (ADR 0109 d3); the editor offers the fields its type has.
+      where: { kind: 'list', max: 3, item: { field: common(40), op: { kind: 'choice', options: LIST_WHERE_OPS }, value: common(120) } },
+      order: common(40),
+      desc: { kind: 'check' },
+    },
     create: () => ({ title: 'Latest posts', source: POSTS_TYPE, count: 3, more: 'See all', related: false }),
   },
   /** The months of a dated type, newest first, each with how many entries it holds and a link to them (ADR 0056 d4); or its years. */

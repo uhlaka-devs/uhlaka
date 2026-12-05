@@ -275,6 +275,11 @@ summary.faq-question{cursor:pointer}
 .entry-links{list-style:none;margin:0;padding:0;display:grid;gap:var(--t-space-xs)}
 .entry-links a{display:flex;align-items:center;gap:var(--t-space-sm)}
 .entry-links img{width:3rem;height:3rem;object-fit:cover;flex:none}
+.entry-group{margin:0;padding:0 0 0 1.25em;display:grid;gap:var(--t-space-sm)}
+.entry-group dl{margin:0;display:grid;gap:0 var(--t-space-sm);grid-template-columns:auto 1fr}
+.entry-group dl>div{display:contents}
+.entry-group dt{color:var(--t-color-muted)}
+.entry-group dd{margin:0}
 .entry-related h2{font-size:var(--t-size-xl)}
 .b[data-entry-part]{--b-width:var(--t-width-narrow)}
 .visitor-part:empty,.visitor-part:has(> .b-in:empty),.b:has(> .b-in > .visitor-part:empty){display:none}

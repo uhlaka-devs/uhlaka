@@ -66,11 +66,23 @@ Rules that keep the site editable and good-looking:
   them. Every form asks for consent; the site has `contact` already.
 - **More than one language:** `settings.languages`, and each page's
   `translations` (ADR 0032). Write the main language first.
+- **A type's fields may have rules** (ADR 0109): `required`, `min` and `max`
+  (characters, a number's value, a group's items), `format` (`email`,
+  `phone`, `url`, `code`), `unique`, and `when: { field, is }` (shown only
+  when a yes-or-no or a choice holds a value). An entry that breaks them is
+  kept as a draft and not published: fill every required field. A field of
+  kind `group` holds a list of items, each with the group's `fields` (one
+  level, no links to entries). A type's `list` and an `entries` block may
+  keep entries by `where` (`[{ field, op, value }]`, ops `is`, `not`,
+  `from`, `to`, `set`, `empty`) and order them by a field (`order`).
 
 **Working on a running site** rather than a file: its public API (ADR 0101)
 is at `/api/v1/`, described at `/api/v1/openapi.json` and in
 [`docs/openapi.json`](docs/openapi.json). Ask its owner for a key (Me → API
-keys); a key that sends for review is the right one for an agent. An agent
+keys); a key that sends for review is the right one for an agent. Publishing
+an entry that breaks its type's rules is answered `422` with `fields` (each
+problem's `path` and `rule`); `GET /api/v1/types/{type}/entries` takes
+`where=price:from:10;kind:is:Talk` and `order=-price` (ADR 0109). An agent
 that speaks MCP (ADR 0103) is given the same calls as tools at `/api/mcp`
 with that key, or by `uhlaka mcp <site.db>` on the computer that holds the
 site; Me → AI agents in the admin gives what to paste.
@@ -80,6 +92,17 @@ owner requires one of people (ADR 0106 d4); everything it writes is in the
 owner's activity log under the key's name (People → Activity). Give each
 agent its own key, named for it, so the owner can tell what each did and
 remove one without stopping the others.
+
+- **Read what was done** (ADR 0108 d2): with a key of the owner's that may
+  `activity`, `GET /api/v1/activity` (or the MCP tool `read_activity`) gives
+  the activity log, newest first; `key=<its name>` gives what one key did.
+  Check what you, or another agent, already did before you go on. The
+  addresses people came from are not given.
+- **A paused key** is answered 403, `"this key is paused"`, on every call,
+  MCP included (ADR 0108 d3). Stop and tell the person: they resume it under
+  Me → AI agents, where they also see what each key may do and did lately.
+- **Each of a person's keys has its own name**; a name already used is
+  refused. Name an agent's key for the agent ("Claude Code", "Cursor").
 
 What Uhlaka is and what it does: [README.md](README.md),
 [docs/status.md](docs/status.md).
