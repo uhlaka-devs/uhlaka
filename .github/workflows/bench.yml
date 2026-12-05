@@ -1,6 +1,6 @@
 name: Bench
 
-# How publishing scales on a large site (ADR 0099 d7): every night, on 100,000 articles.
+# How publishing scales (ADR 0099 d7) and the figures published on uhlaka.org (ADR 0111): every night, on 1,000, 20,000 and 100,000 articles.
 on:
   schedule:
     - cron: '17 2 * * *'
@@ -19,9 +19,9 @@ jobs:
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
-      - run: bun bench/publish.ts 100000 --gate
+      - run: bun run bench --gate
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: bench-100000
-          path: bench/results/latest.json
+          name: bench
+          path: bench/results/*.json

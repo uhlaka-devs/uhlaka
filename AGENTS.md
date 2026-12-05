@@ -110,6 +110,11 @@ remove one without stopping the others.
   `GET /_/metrics` gives the server's numbers in Prometheus's format to an
   owner's key with the `metrics` scope. Read health before you blame your own
   calls for a slow or failing site.
+- **How fast it is** (ADR 0111): the measured figures for 1,000, 20,000 and
+  100,000 articles are in [`bench/figures.json`](bench/figures.json) (with
+  the machine, the version and the date) and in the guide "How fast Uhlaka
+  is" on uhlaka.org. Quote those, never a guess; `bun run bench` measures
+  them again on the machine at hand.
 
 What Uhlaka is and what it does: [README.md](README.md),
 [docs/status.md](docs/status.md).
@@ -147,6 +152,10 @@ What Uhlaka is and what it does: [README.md](README.md),
 - **Words** the admin or the site shows are in the language packs
   (`languages/`), English first, checked by the tests; Romanian ships
   complete.
+- **Speed is gated** (ADR 0099 d7, ADR 0111): CI runs `bun bench/publish.ts
+  20000 --gate` on every pull request; a change past the limits in
+  `bench/publish.ts` fails. A release measures `bun run bench` again and
+  updates `bench/figures.json` with the guide.
 - **Before you push:** `bun run check` (types, then every test). Development
   setup: [docs/development.md](docs/development.md). Contributions fall under
   [CLA.md](CLA.md).
