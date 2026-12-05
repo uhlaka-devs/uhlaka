@@ -125,14 +125,19 @@ for (const [name, address] of databases) {
         await store.publishPost('post-1');
         expect((await again.build())?.gen).toBe(restarted.gen + 2);
         expect(await read(again, 'blog/post-1/index.html')).toContain('Changed again.');
-        // A new name with it: only the frames show the name (ADR 0113 d4), so they are live first, every page with them; then the post.
+        // A new name with it: the frames and the post are made live in one step, never half before the rest.
         const before = (await new BuiltStore(store.database()).live()).gen;
         await store.setSite({ ...(await store.site()), name: 'Atelier Oak' });
         await store.savePost({ slug: 'post-1', title: 'Post 1', date: '2026-01-01', blocks: [text('With the new name.')] });
         await store.publishPost('post-1');
-        expect((await again.build())?.gen).toBe(before + 2);
+        expect((await again.build())?.gen).toBe(before + 1);
         expect(await read(again, 'blog/post-1/index.html')).toContain('Atelier Oak');
         expect(await read(again, 'blog/post-1/index.html')).toContain('With the new name.');
+        // A new name alone: only the frames show it (ADR 0113 d7), so they are live first; the build then finds nothing else.
+        const named = (await new BuiltStore(store.database()).live()).gen;
+        await store.setSite({ ...(await store.site()), name: 'Atelier Elm' });
+        expect((await again.build())?.gen).toBe(named + 2);
+        expect(await read(again, 'blog/post-1/index.html')).toContain('Atelier Elm');
         // With a change every page holds (a width of the theme), it is never half before the rest: one generation.
         const then = (await new BuiltStore(store.database()).live()).gen;
         await store.setSite({ ...(await store.site()), name: 'Atelier Pine' });

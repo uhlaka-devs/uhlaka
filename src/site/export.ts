@@ -715,16 +715,19 @@ export async function buildSite(
   /**
    * A change only the frames show (the menu, the header, the footer, the
    * site's name) is live once the frames are drawn (ADR 0113 d4): every frame
-   * is drawn first, and made live at once, while the build goes on to see
-   * that no page's own part changed with it.
+   * is drawn first and, with the site's pages (a new page is in the menu),
+   * made live at once, while the build goes on to see that no other page's
+   * own part changed with it. Not with an entry just published: that is
+   * drawn first in its own way (ADR 0099 d9).
    */
+  let framesFirst = false;
   if (out) {
     const sameBodies = out.drawn('.frames/body') === bodyKey;
     for (const language of [site.language, ...site.languages]) {
       for (const layout of site.layouts ?? READY_LAYOUTS) for (const lists of [true, false]) await frameFor({ language, layout: layout.id, lists });
     }
     await emit('.frames/body', () => bodyKey, () => `${bodyKey}\n`);
-    if (sameBodies && out.shown && out.drawn('404.html') !== hashed(frame, '404', site.language, sections)) await out.shown(true);
+    framesFirst = sameBodies && !out.first?.size && out.drawn('404.html') !== hashed(frame, '404', site.language, sections);
   }
   // The switch's script, only while the theme follows the visitor (ADR 0074 d4).
   if (site.schemeSwitch) await emit(SCHEME_SCRIPT_PATH.slice(1), () => hashed(SCHEME_SCRIPT), () => SCHEME_SCRIPT);
@@ -758,6 +761,7 @@ export async function buildSite(
       },
     );
   }
+  if (framesFirst) await out?.shown?.(true);
   // What a layout shows around the main language's entries and lists (ADR 0035).
   const framed = withAreas(site, sections, site.language);
 

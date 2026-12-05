@@ -1,6 +1,6 @@
 # ADR 0113 — The page's frame kept apart from each page, and joined when the page is served
 
-- **Status:** Proposed
+- **Status:** Accepted (Elena, 2026-12-05: "il accepta")
 - **Date:** 2026-12-05
 - **Asked by:** Elena, 2026-12-05 ("referitor la reconstruirea la o
   schimbare globala, crezi ca aveam sau avem alte optiuni mai bune?", then
