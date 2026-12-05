@@ -31,10 +31,11 @@ export type ReportRange = (typeof REPORT_RANGES)[number];
  * Settings; `settings.payments`, `settings.delivery` and `settings.invoices`
  * are sections of the shop's settings; `orders` is a section on an order's
  * page; `stats` is a tab of Statistics; `shop` is a screen of its own in the
- * Shop group of the menu (ADR 0114 d6). A place is added within
+ * Shop group of the menu (ADR 0114 d6); `people` is a screen of its own in
+ * the People group, for the owner (ADR 0115 d4). A place is added within
  * `uhlaka.view/1` only with a front end that draws it.
  */
-export const VIEW_PLACES = ['settings', 'settings.payments', 'settings.delivery', 'settings.invoices', 'orders', 'stats', 'shop'] as const;
+export const VIEW_PLACES = ['settings', 'settings.payments', 'settings.delivery', 'settings.invoices', 'orders', 'stats', 'shop', 'people'] as const;
 export type ViewPlace = (typeof VIEW_PLACES)[number];
 
 /** The kinds of field a calendar places its rows by. */

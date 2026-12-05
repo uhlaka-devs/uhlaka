@@ -99,16 +99,19 @@ describe('the admin', () => {
   const app = read('src/admin/App.svelte');
   const nav = app.slice(app.indexOf('<nav class="rail"'), app.indexOf('</nav>'));
 
-  test('the side menu has no group an extension added, only screens inside the Shop', () => {
+  test('the side menu has no group an extension added, only screens inside the Shop and People', () => {
     // Content types come first (ADR 0094): a button for the owner, a name for the others.
     const groups = [...nav.matchAll(/<(?:span|button)[^\n]*?class="group"[^\n]*?>\{([^}]+)\}<\/(?:span|button)>/g)].map((m) => m[1]);
     expect(groups).toEqual(['t.nav.groups.types', 't.nav.groups.types', 't.nav.groups.content', 't.nav.groups.design', 't.nav.groups.people', 't.nav.groups.shop', 't.nav.groups.tools']);
     expect(nav.match(/class="group"/g)?.length).toBe(groups.length);
-    // Nothing in the menu is drawn from what an extension declares, but its screens of the Shop, inside that group (ADR 0114 d6).
-    const shop = nav.slice(nav.indexOf('{t.nav.groups.shop}'), nav.indexOf('{t.nav.groups.tools}'));
-    expect(nav.replace(shop, '')).not.toMatch(/extensions\b[^'"]*\.(views|blocks|map|flatMap)|\{#each [^}]*extension/);
-    expect([...shop.matchAll(/\{#each ([^ ]+)/g)].map((m) => m[1])).toEqual(['shopScreens']);
+    // Nothing in the menu is drawn from what an extension declares, but its screens of the Shop and of People, inside those groups (ADR 0114 d6, ADR 0115 d4).
+    const people = nav.slice(nav.indexOf('{t.nav.groups.people}'), nav.indexOf('{t.nav.groups.tools}'));
+    expect(nav.replace(people, '')).not.toMatch(/extensions\b[^'"]*\.(views|blocks|map|flatMap)|\{#each [^}]*extension/);
+    expect([...people.matchAll(/\{#each ([^ ]+)/g)].map((m) => m[1])).toEqual(['peopleScreens', 'shopScreens']);
+    expect(people.indexOf('peopleScreens')).toBeLessThan(people.indexOf('{t.nav.groups.shop}'));
+    expect(people.lastIndexOf('shopScreens')).toBeGreaterThan(people.indexOf('{t.nav.groups.shop}'));
     expect(app).toMatch(/const shopScreens = \$derived\([^\n]*doc\.place === 'shop'/);
+    expect(app).toMatch(/const peopleScreens = \$derived\([^\n]*doc\.place === 'people'/);
   });
 
   test('Extensions opens no screen: it says where each one shows', () => {
