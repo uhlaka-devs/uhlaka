@@ -5,7 +5,7 @@
  * ordinary page, or inside the entry's own blocks) it draws nothing.
  */
 import type { Block, EntryContent, ImageValue, LinkValue } from '../core/index.ts';
-import { fieldShown, isLink } from '../core/index.ts';
+import { fieldApplies, fieldShown, isLink } from '../core/index.ts';
 import BlockView from './BlockView.svelte';
 import Buy from './Buy.svelte';
 import { getEntry, getLists, getSite, picture, setEditing, setEntry } from './editing.ts';
@@ -63,7 +63,7 @@ const traitPart = $derived(shown && c.part.startsWith('trait:') ? shown.type.par
     </div>
   {:else if traitPart}
     <TraitPart part={traitPart} {type} {post} {language} wrapped={false} />
-  {:else if field}
+  {:else if field && fieldApplies(type, field, post.mainFields ?? post.fields)}
     {#if field.kind === 'link'}
       {#if isLink(value as LinkValue | null)}<p><a href={(value as LinkValue).href}>{(value as LinkValue).label}</a></p>{/if}
     {:else if field.kind === 'image'}
@@ -74,6 +74,8 @@ const traitPart = $derived(shown && c.part.startsWith('trait:') ? shown.type.par
       {#if fieldShown(field, post, lists)}<FieldValue {field} {post} {language} />{/if}
     {:else if field.kind === 'number' || field.kind === 'yesno' || field.kind === 'file'}
       {#if fieldShown(field, post, lists)}<p><FieldValue {field} {post} {language} /></p>{/if}
+    {:else if field.kind === 'group'}
+      {#if fieldShown(field, post, lists)}<FieldValue {field} {post} {language} />{/if}
     {:else if value}
       <p class={field.kind === 'longtext' ? 'lines' : undefined}>{value}</p>
     {/if}

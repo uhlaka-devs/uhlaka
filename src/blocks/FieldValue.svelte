@@ -5,7 +5,8 @@
  * it links to. Whoever draws it has already asked `fieldShown`.
  */
 import type { ContentType, FileValue, ImageValue, LinkValue, Post, TypeField } from '../core/index.ts';
-import { entryPath, linkedEntries, relOf } from '../core/index.ts';
+import { entryPath, fieldShown, groupItemShown, linkedEntries, relOf } from '../core/index.ts';
+import Self from './FieldValue.svelte';
 import { getLists, picture } from './editing.ts';
 import { dateText, wordsFor } from './words.ts';
 
@@ -47,6 +48,20 @@ const number = (n: number): string => {
       </li>
     {/each}
   </ul>
+{:else if field.kind === 'group'}
+  <!-- A repeating group (ADR 0109 d2): one item under another, each its fields as name and value; empty ones are left out. -->
+  <ol class="entry-group">
+    {#each (value as Record<string, unknown>[]).filter((item) => groupItemShown(field, item)) as item, i (i)}
+      {@const one = { ...post, fields: item }}
+      <li>
+        <dl>
+          {#each (field.fields ?? []).filter((inner) => fieldShown(inner, one, lists)) as inner (inner.key)}
+            <div><dt>{inner.label}</dt><dd><Self field={inner} post={one} {language} /></dd></div>
+          {/each}
+        </dl>
+      </li>
+    {/each}
+  </ol>
 {:else if field.kind === 'longtext'}
   <span class="lines">{value}</span>
 {:else}

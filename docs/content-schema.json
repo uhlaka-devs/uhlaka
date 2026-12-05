@@ -1717,6 +1717,42 @@
             },
             "slide": {
               "type": "boolean"
+            },
+            "where": {
+              "type": "array",
+              "maxItems": 3,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "field": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "op": {
+                    "enum": [
+                      "",
+                      "is",
+                      "not",
+                      "from",
+                      "to",
+                      "set",
+                      "empty"
+                    ]
+                  },
+                  "value": {
+                    "type": "string",
+                    "maxLength": 120
+                  }
+                }
+              }
+            },
+            "order": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "desc": {
+              "type": "boolean"
             }
           }
         },
@@ -2857,6 +2893,53 @@
             },
             "more": {
               "type": "boolean"
+            },
+            "where": {
+              "type": "array",
+              "maxItems": 3,
+              "description": "Only the entries where all of these hold are on its list, categories and tags (ADR 0109 d3); each keeps its own page.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "field",
+                  "op"
+                ],
+                "properties": {
+                  "field": {
+                    "type": "string"
+                  },
+                  "op": {
+                    "enum": [
+                      "is",
+                      "not",
+                      "from",
+                      "to",
+                      "set",
+                      "empty"
+                    ]
+                  },
+                  "value": {
+                    "type": "string",
+                    "description": "A text or a choice, a number, a day `YYYY-MM-DD`, `yes` or `no`, a linked entry's address. Not for `set` and `empty`."
+                  }
+                }
+              }
+            },
+            "order": {
+              "type": "object",
+              "required": [
+                "field"
+              ],
+              "description": "Ordered by one of its fields (a short text, a number, a date, a choice) instead of by date or the order given (ADR 0109 d3).",
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "desc": {
+                  "const": true,
+                  "description": "Largest, latest or last in the alphabet first."
+                }
+              }
             }
           }
         },
@@ -2925,7 +3008,8 @@
                   "image",
                   "file",
                   "link",
-                  "entries"
+                  "entries",
+                  "group"
                 ]
               },
               "options": {
@@ -2943,6 +3027,109 @@
               "trait": {
                 "type": "string",
                 "description": "Added by that extension's trait (ADR 0089 step 4): `<extension>/<trait>`."
+              },
+              "required": {
+                "const": true,
+                "description": "Must be filled in to publish."
+              },
+              "min": {
+                "type": "number",
+                "description": "A short or long text: the fewest characters; a number: the smallest; a group: the fewest items."
+              },
+              "max": {
+                "type": "number",
+                "description": "A short or long text: the most characters; a number: the largest; a group: the most items."
+              },
+              "format": {
+                "enum": [
+                  "email",
+                  "phone",
+                  "url",
+                  "code"
+                ],
+                "description": "A short text: what it must be."
+              },
+              "unique": {
+                "const": true,
+                "description": "A short text or a number: no two published entries of the type hold the same (ADR 0109 d1)."
+              },
+              "when": {
+                "type": "object",
+                "required": [
+                  "field",
+                  "is"
+                ],
+                "description": "Shown, drawn and checked only when another field of the type, a yes-or-no or a choice that is itself always shown, holds this value: `yes`, `no` or one of its choices (ADR 0109 d1).",
+                "properties": {
+                  "field": {
+                    "type": "string"
+                  },
+                  "is": {
+                    "type": "string"
+                  }
+                }
+              },
+              "fields": {
+                "type": "array",
+                "maxItems": 8,
+                "description": "A repeating group's fields (kind `group`, ADR 0109 d2): each item of the entry's list holds one of each. One level only: no link to entries and no group inside.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "key",
+                    "label",
+                    "kind"
+                  ],
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9_]{1,40}$"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "text",
+                        "longtext",
+                        "number",
+                        "date",
+                        "yesno",
+                        "choice",
+                        "image",
+                        "file",
+                        "link"
+                      ]
+                    },
+                    "options": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "required": {
+                      "const": true,
+                      "description": "Must be filled in to publish."
+                    },
+                    "min": {
+                      "type": "number",
+                      "description": "A short or long text: the fewest characters; a number: the smallest; a group: the fewest items."
+                    },
+                    "max": {
+                      "type": "number",
+                      "description": "A short or long text: the most characters; a number: the largest; a group: the most items."
+                    },
+                    "format": {
+                      "enum": [
+                        "email",
+                        "phone",
+                        "url",
+                        "code"
+                      ],
+                      "description": "A short text: what it must be."
+                    }
+                  }
+                }
               }
             }
           }

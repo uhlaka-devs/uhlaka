@@ -109,3 +109,4 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0105 — Two-factor sign-in for the admin: a code from an app, and backup codes](0105-two-factor-sign-in.md)
 - [ADR 0106 — Account security: passkeys, one's sessions, the activity log, and a second factor the owner can require](0106-passkeys-sessions-activity-and-a-required-second-factor.md) (Proposed)
 - [ADR 0107 — The builder catches up: ready-made parts, more blocks, the phone, pop-ups, and four more](0107-the-builder-catches-up.md)
+- [ADR 0109 — Fields with rules, a repeating group, and lists kept and ordered by a field](0109-fields-with-rules-a-repeating-group-and-lists-by-a-field.md) (Proposed)

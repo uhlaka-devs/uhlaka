@@ -3,7 +3,7 @@
  * the key from the address the command printed; on a served admin, the
  * session cookie and a header only the admin's own page sends (ADR 0022).
  */
-import type { AccountSection, Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, ExtensionCollection, ExtensionType, Page, Post, ShopSettings, Site, Theme, OrderState, Coupon, Popup } from '../core/index.ts';
+import type { AccountSection, Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, ExtensionCollection, ExtensionType, Page, Post, ShopSettings, Site, Theme, OrderState, Coupon, Popup, FieldIssue } from '../core/index.ts';
 import { SECTION_KIND, SITE_PAGE_KIND } from '../core/index.ts';
 import type { Order } from '../parts/shop/pages.ts';
 import type { ViewDocument } from '../view/index.ts';
@@ -478,8 +478,16 @@ export class SavedByOther extends Error {
   }
 }
 
+/** An entry not published because its fields break their rules (ADR 0109 d1): what each breaks, for the form to show. */
+export class FieldsRefused extends Error {
+  constructor(readonly issues: FieldIssue[], message: string) {
+    super(message);
+  }
+}
+
 async function answer<T>(response: Response): Promise<T> {
-  const data = (await response.json()) as T & { error?: string; signIn?: boolean; conflict?: SaveConflict };
+  const data = (await response.json()) as T & { error?: string; signIn?: boolean; conflict?: SaveConflict; fields?: FieldIssue[] };
+  if (response.status === 422 && Array.isArray(data.fields)) throw new FieldsRefused(data.fields, data.error ?? 'the entry cannot be published yet');
   if (response.status === 401 && data.signIn) throw new SignInNeeded(data.error ?? 'sign in first');
   if (response.status === 403 && (data as { secondFactor?: boolean }).secondFactor) throw new SecondFactorNeeded(data.error ?? 'set up a second factor first');
   if (response.status === 409 && data.conflict) throw new SavedByOther(data.conflict);

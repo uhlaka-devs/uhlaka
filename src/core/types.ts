@@ -12,11 +12,22 @@
  * alike, and a type is data, not code.
  */
 import { cleanFile, cleanImage, cleanLink } from './blocks.ts';
+import { cleanListOrder, cleanListWhere, type ListOrder, type ListWhere } from './fields.ts';
 import { isObject, slugify, str } from './util.ts';
 
 /** What a type's field may hold (ADR 0010 d4, ADR 0052 d1 and d5). */
-export const TYPE_FIELD_KINDS = ['text', 'longtext', 'number', 'date', 'yesno', 'choice', 'image', 'file', 'link', 'entries'] as const;
+export const TYPE_FIELD_KINDS = ['text', 'longtext', 'number', 'date', 'yesno', 'choice', 'image', 'file', 'link', 'entries', 'group'] as const;
 export type TypeFieldKind = (typeof TYPE_FIELD_KINDS)[number];
+/** What a field inside a repeating group may hold (ADR 0109 d2): no links to entries and no group in a group, so a beginner still follows it. */
+export const GROUP_FIELD_KINDS = ['text', 'longtext', 'number', 'date', 'yesno', 'choice', 'image', 'file', 'link'] as const;
+/** The most fields a repeating group's items have, and the most items it holds (ADR 0109 d2). */
+export const MAX_GROUP_FIELDS = 8;
+export const MAX_GROUP_ITEMS = 50;
+/** What a short text must look like (ADR 0109 d1): an e-mail address, a phone number, a web address, a code (letters, digits, dashes). */
+export const FIELD_FORMATS = ['email', 'phone', 'url', 'code'] as const;
+export type FieldFormat = (typeof FIELD_FORMATS)[number];
+/** How long text of each kind may be at most: what the entry keeps, and the highest "longest" a rule may set. */
+export const TEXT_LIMITS = { text: 300, longtext: 2000 } as const;
 
 /** The most entries one link field holds (ADR 0052 d1). */
 export const MAX_LINKED = 20;
@@ -38,6 +49,19 @@ export interface TypeField {
   means?: FieldMeaning;
   /** Added by an extension's trait (ADR 0089 step 4): `<extension>/<trait>`. Shown in a section of its own, and kept while the extension is there. */
   trait?: string;
+  /** Rules (ADR 0109 d1), checked when the entry is published, never when its draft is saved. Must be filled in. */
+  required?: true;
+  /** Text: the fewest and most characters; a number: the smallest and largest; a group: the fewest and most items. */
+  min?: number;
+  max?: number;
+  /** A short text: what it must look like. */
+  format?: FieldFormat;
+  /** A short text or a number: no two published entries of the type hold the same. */
+  unique?: true;
+  /** Shown, drawn and checked only when another field of the type, a yes-or-no or a choice, holds this value: `yes`, `no` or one of its choices (ADR 0109 d1). */
+  when?: { field: string; is: string };
+  /** A repeating group's fields (ADR 0109 d2): each item of the list holds one of each. */
+  fields?: TypeField[];
 }
 /**
  * What a part of the entry a trait adds shows, from a closed set: the
@@ -147,6 +171,10 @@ export interface ListTemplate {
   hide?: CardPart[];
   excerpt?: 'short';
   more?: true;
+  /** Only the entries where these hold, on the list and its categories and tags (ADR 0109 d3); every entry keeps its own page. */
+  where?: ListWhere[];
+  /** Ordered by a field instead of by date or the order given (ADR 0109 d3). */
+  order?: ListOrder;
 }
 
 /** A type's list, cleaned: only what differs from one under another with every part shown is kept. */
@@ -158,6 +186,10 @@ export function cleanListTemplate(raw: unknown): { list?: ListTemplate } {
   if (hide.length) list.hide = hide;
   if (raw.excerpt === 'short') list.excerpt = 'short';
   if (raw.more === true) list.more = true;
+  const where = cleanListWhere(raw.where);
+  if (where.length) list.where = where;
+  const order = cleanListOrder(raw.order);
+  if (order) list.order = order;
   return Object.keys(list).length ? { list } : {};
 }
 
@@ -247,27 +279,70 @@ const isKind = (v: unknown): v is TypeFieldKind => TYPE_FIELD_KINDS.includes(v a
 /** `Client name` → `client_name`. */
 const keyOf = (value: unknown): string => slugify(value).replace(/-/g, '_').slice(0, 40);
 
-function cleanFields(input: unknown): TypeField[] {
+function cleanFields(input: unknown, inGroup = false): TypeField[] {
   const out: TypeField[] = [];
   const seen = new Set<string>();
+  const kinds: readonly string[] = inGroup ? GROUP_FIELD_KINDS : TYPE_FIELD_KINDS;
+  /** What each kept field asked for as "shown only when", at the same place. */
+  const whens: unknown[] = [];
   for (const raw of Array.isArray(input) ? input : []) {
-    if (!isObject(raw) || out.length >= MAX_TYPE_FIELDS) continue;
+    if (!isObject(raw) || out.length >= (inGroup ? MAX_GROUP_FIELDS : MAX_TYPE_FIELDS)) continue;
     const label = str(raw.label, 60).replace(/\s+/g, ' ').trim();
     const key = keyOf(raw.key) || keyOf(label);
     if (!label || !key || seen.has(key)) continue;
     seen.add(key);
-    const kind = isKind(raw.kind) ? raw.kind : 'text';
+    const kind = isKind(raw.kind) && kinds.includes(raw.kind) ? raw.kind : 'text';
     const field: TypeField = { key, label, kind };
-    if (typeof raw.means === 'string' && raw.means) field.means = raw.means as FieldMeaning;
-    if (typeof raw.trait === 'string' && TRAIT.test(raw.trait)) field.trait = raw.trait;
+    if (!inGroup && typeof raw.means === 'string' && raw.means) field.means = raw.means as FieldMeaning;
+    if (!inGroup && typeof raw.trait === 'string' && TRAIT.test(raw.trait)) field.trait = raw.trait;
     if (kind === 'choice') field.options = choicesOf(raw.options);
     if (kind === 'entries') {
       field.to = slugify(raw.to);
       if (raw.many === true) field.many = true;
     }
+    if (kind === 'group') field.fields = cleanFields(raw.fields, true);
+    Object.assign(field, rulesOf(raw, kind, inGroup));
+    // A group without fields holds nothing: it is not kept.
+    if (kind === 'group' && !field.fields?.length) continue;
     out.push(field);
+    whens.push(raw.when);
+  }
+  // "Shown only when" names another field of the same list: a yes-or-no or a choice that is itself always shown, and a value it can hold.
+  if (!inGroup) {
+    const asked = new Map<string, Record<string, unknown>>();
+    for (const [i, field] of out.entries()) if (isObject(whens[i])) asked.set(field.key, whens[i] as Record<string, unknown>);
+    for (const field of out) {
+      const when = asked.get(field.key);
+      if (!when) continue;
+      const on = out.find((f) => f.key === when.field && f.key !== field.key && !asked.has(f.key));
+      const is = str(when.is, 60).trim();
+      const holds = on?.kind === 'yesno' ? is === 'yes' || is === 'no' : on?.kind === 'choice' ? (on.options ?? []).includes(is) : false;
+      if (on && holds) field.when = { field: on.key, is };
+    }
   }
   return out;
+}
+
+/** A finite number, or undefined. */
+const finite = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
+
+/** A field's rules, as its kind allows them (ADR 0109 d1); anything else is dropped. */
+function rulesOf(raw: Record<string, unknown>, kind: TypeFieldKind, inGroup: boolean): Partial<TypeField> {
+  const rules: Partial<TypeField> = {};
+  if (raw.required === true) rules.required = true;
+  let min = finite(raw.min);
+  let max = finite(raw.max);
+  if (kind === 'text' || kind === 'longtext' || kind === 'group') {
+    const top = kind === 'group' ? MAX_GROUP_ITEMS : TEXT_LIMITS[kind];
+    min = min === undefined ? undefined : Math.min(top, Math.max(0, Math.round(min)));
+    max = max === undefined ? undefined : Math.min(top, Math.max(1, Math.round(max)));
+  } else if (kind !== 'number') min = max = undefined;
+  if (min !== undefined && max !== undefined && min > max) max = undefined;
+  if (min !== undefined && (min > 0 || kind === 'number')) rules.min = min;
+  if (max !== undefined) rules.max = max;
+  if (kind === 'text' && FIELD_FORMATS.includes(raw.format as FieldFormat)) rules.format = raw.format as FieldFormat;
+  if (!inGroup && (kind === 'text' || kind === 'number') && raw.unique === true) rules.unique = true;
+  return rules;
 }
 
 /** A choice field's choices: one per line or one per item, each once, none empty. */
@@ -365,22 +440,42 @@ function cleanTypeParts(input: unknown, rawFields: unknown): { parts?: TypePart[
 
 /** What an entry holds for its type's extra fields: each value checked as its kind, nothing the type does not ask for. */
 export function cleanTypeFields(type: ContentType, input: unknown, isDate: (v: unknown) => boolean): Record<string, unknown> {
+  return cleanValues(type.fields, input, isDate);
+}
+
+function cleanValues(fields: TypeField[], input: unknown, isDate: (v: unknown) => boolean): Record<string, unknown> {
   const raw = isObject(input) ? input : {};
   const out: Record<string, unknown> = {};
-  for (const field of type.fields) {
-    const value = raw[field.key];
-    if (field.kind === 'text') out[field.key] = str(value, 300).replace(/\s*\n\s*/g, ' ').trim();
-    else if (field.kind === 'longtext') out[field.key] = str(value, 2000).trim();
-    else if (field.kind === 'date') out[field.key] = isDate(value) ? value : '';
-    else if (field.kind === 'number') out[field.key] = numberOf(value);
-    else if (field.kind === 'yesno') out[field.key] = typeof value === 'boolean' ? value : null;
-    else if (field.kind === 'choice') out[field.key] = typeof value === 'string' && field.options?.includes(value) ? value : '';
-    else if (field.kind === 'image') out[field.key] = cleanImage(value);
-    else if (field.kind === 'file') out[field.key] = cleanFile('document', value);
-    else if (field.kind === 'entries') out[field.key] = linkedOf(value, field.many ? MAX_LINKED : 1);
-    else out[field.key] = cleanLink(value);
-  }
+  for (const field of fields) out[field.key] = cleanValue(field, raw[field.key], isDate);
   return out;
+}
+
+function cleanValue(field: TypeField, value: unknown, isDate: (v: unknown) => boolean): unknown {
+  switch (field.kind) {
+    case 'text':
+      return str(value, TEXT_LIMITS.text).replace(/\s*\n\s*/g, ' ').trim();
+    case 'longtext':
+      return str(value, TEXT_LIMITS.longtext).trim();
+    case 'date':
+      return isDate(value) ? value : '';
+    case 'number':
+      return numberOf(value);
+    case 'yesno':
+      return typeof value === 'boolean' ? value : null;
+    case 'choice':
+      return typeof value === 'string' && field.options?.includes(value) ? value : '';
+    case 'image':
+      return cleanImage(value);
+    case 'file':
+      return cleanFile('document', value);
+    case 'entries':
+      return linkedOf(value, field.many ? MAX_LINKED : 1);
+    case 'group':
+      // A repeating group (ADR 0109 d2): its items in the order given, each with one of each of its fields.
+      return (Array.isArray(value) ? value : []).slice(0, MAX_GROUP_ITEMS).map((item) => cleanValues(field.fields ?? [], item, isDate));
+    default:
+      return cleanLink(value);
+  }
 }
 
 /** A number as typed or stored, or null: `12,5` is read as `12.5`, as many languages write it. */

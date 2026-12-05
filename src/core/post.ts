@@ -7,6 +7,7 @@
 import type { Byline } from './archive.ts';
 import { type Block, blocksText, cleanImage, describeBlocks, type ImageValue, mediaSources, normalizeBlocks } from './blocks.ts';
 import type { Words } from './localize.ts';
+import { queryEntries } from './fields.ts';
 import { normalizeRichText, type RichText, richTextPlain } from './richtext.ts';
 import { cleanSeo, type Seo } from './seo.ts';
 import { normalizeProduct, type Product } from './shop.ts';
@@ -44,6 +45,8 @@ export interface Post extends Seo {
   /** Drawn in another language: the main entry's address, and the language (ADR 0054). Never kept. */
   of?: string;
   language?: string;
+  /** Drawn in another language: the main entry's fields, which lists are filtered and ordered by (ADR 0109 d3). Never kept. */
+  mainFields?: Record<string, unknown>;
 }
 
 /** A comment as the site shows it: never the address it was sent from. */
@@ -77,7 +80,7 @@ export interface EntryTranslation {
 
 const ENTRY_LANGUAGE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
 const FIELD_KEY = /^[A-Za-z0-9_-]{1,40}(\.[A-Za-z0-9_]{1,40}){1,6}$/;
-const VALUE_KEY = /^(@cover\.alt|[a-z0-9_]{1,40}(\.(alt|label))?)$/;
+const VALUE_KEY = /^(@cover\.alt|[a-z0-9_]{1,40}(\.\d{1,2}\.[a-z0-9_]{1,40})?(\.(alt|label))?)$/;
 
 function normalizeOne(raw: Record<string, unknown>): EntryTranslation {
   const fields: Record<string, Words> = {};
@@ -200,10 +203,13 @@ export const newestFirst = (posts: Post[]): Post[] =>
   [...posts].sort((a, b) => (a.date === b.date ? a.slug.localeCompare(b.slug) : a.date < b.date ? 1 : -1));
 
 /** Entries in the order their type lists them: by date, newest first; or by the order the owner gave them, then by title (ADR 0097 d1). */
-export const listed = (type: ContentType, entries: Post[]): Post[] =>
-  type.dated
+export const listed = (type: ContentType, entries: Post[]): Post[] => {
+  const own = type.dated
     ? newestFirst(entries)
     : [...entries].sort((a, b) => (a.order ?? MAX_ORDER + 1) - (b.order ?? MAX_ORDER + 1) || a.title.localeCompare(b.title) || a.slug.localeCompare(b.slug));
+  // Ordered by a field when its template says so (ADR 0109 d3), the order above among those that hold the same.
+  return type.list?.order ? queryEntries(type, own, [], type.list.order) : own;
+};
 
 /**
  * A type's entries as the sections of a manual (ADR 0097 d2): each category

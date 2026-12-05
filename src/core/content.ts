@@ -44,6 +44,12 @@ export interface EntriesContent {
   /** Only the entries linked to the entry the page is drawn for, either way (ADR 0052 d3). */
   related: boolean;
   slide: boolean;
+  /** Only the entries where every one of these holds (ADR 0109 d3): a field, how it compares, a value. */
+  where: { field: string; op: string; value: string }[];
+  /** The field they are ordered by; empty: the type's own order. */
+  order: string;
+  /** Largest, latest or last in the alphabet first. */
+  desc: boolean;
 }
 export interface FormContent {
   title: string;

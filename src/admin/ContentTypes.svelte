@@ -6,8 +6,9 @@
  * template, in Design (ADR 0088).
  */
 import { onMount } from 'svelte';
-import { type ContentType, contentTypes, ENTRY_SCHEMAS, type EntrySchema, type FieldMeaning, meaningsFor, languageName, READY_ENTRIES, READY_LISTS, prefixOf, type TypeTranslation, type Site, slugify, TYPE_FIELD_KINDS, type TypeField, type TypeFieldKind } from '../core/index.ts';
+import { type ContentType, contentTypes, ENTRY_SCHEMAS, type EntrySchema, type FieldMeaning, meaningsFor, languageName, READY_ENTRIES, READY_LISTS, prefixOf, type TypeTranslation, type Site, slugify, TYPE_FIELD_KINDS, type TypeField, type TypeFieldKind, GROUP_FIELD_KINDS, MAX_GROUP_FIELDS } from '../core/index.ts';
 import Audience from './Audience.svelte';
+import FieldRules from './FieldRules.svelte';
 import { say, t } from './messages.ts';
 import NeedsServer from './NeedsServer.svelte';
 
@@ -75,7 +76,10 @@ const patch = (change: Partial<ContentType>): void => {
 const targets = $derived(contentTypes(site).map((type) => (type.id === editing && draft ? { ...type, name: draft.name || type.name } : type)));
 /** A field of another kind: a choice starts with two choices to change, a link with the first type to link to. */
 const kindChange = (kind: TypeFieldKind): Partial<TypeField> =>
-  kind === 'choice' ? { kind, options: ['1', '2'] } : kind === 'entries' ? { kind, to: targets[0]?.id ?? '' } : { kind };
+  kind === 'choice' ? { kind, options: ['1', '2'] } : kind === 'entries' ? { kind, to: targets[0]?.id ?? '' } : kind === 'group' ? { kind, fields: [{ key: '', label: '', kind: 'text' }] } : { kind };
+/** A field of a group's items changed, added or taken out (ADR 0109 d2). */
+const patchInner = (i: number, j: number, change: Partial<TypeField>): void =>
+  patchField(i, { fields: (draft?.fields[i]?.fields ?? []).map((f, k) => (k === j ? { ...f, ...change } : f)) });
 const patchField = (i: number, change: Partial<TypeField>): void => patch({ fields: (draft?.fields ?? []).map((f, j) => (j === i ? { ...f, ...change } : f)) });
 
 /** A type's name, address and words in a language, as typed (ADR 0054 d3). */
@@ -225,7 +229,32 @@ async function remove(): Promise<void> {
               </label>
               <label class="check"><input type="checkbox" checked={field.many === true} disabled={!!field.trait} onchange={(e) => patchField(i, { many: e.currentTarget.checked ? true : undefined })} data-type-field-many /><span>{t.ctypes.many}</span></label>
             </div>
+          {:else if field.kind === 'group'}
+            <!-- A repeating group (ADR 0109 d2): the fields each item has, one level deep. -->
+            <div class="more" data-type-group>
+              <span>{t.ctypes.groupFields}</span>
+              <small>{t.ctypes.groupHint}</small>
+              {#each field.fields ?? [] as inner, j (j)}
+                <div class="row inner" data-type-group-field>
+                  <input type="text" maxlength="60" value={inner.label} placeholder={t.ctypes.fieldLabel} aria-label={t.ctypes.fieldLabel} oninput={(e) => patchInner(i, j, { label: e.currentTarget.value })} />
+                  <select value={inner.kind} aria-label={t.inspector.content} onchange={(e) => patchInner(i, j, { kind: e.currentTarget.value as TypeFieldKind, ...(e.currentTarget.value === 'choice' ? { options: ['1', '2'] } : {}) })} data-type-group-kind>
+                    {#each GROUP_FIELD_KINDS as kind}<option value={kind}>{t.ctypes.kinds[kind]}</option>{/each}
+                  </select>
+                  <button type="button" class="quiet" onclick={() => patchField(i, { fields: (field.fields ?? []).filter((_, k) => k !== j) })} aria-label={t.inspector.remove} title={t.inspector.remove}>✕</button>
+                  {#if inner.kind === 'choice'}
+                    <label class="more"><span>{t.ctypes.choices}</span>
+                      <textarea rows="2" value={(inner.options ?? []).join('\n')} onchange={(e) => patchInner(i, j, { options: e.currentTarget.value.split('\n') })}></textarea>
+                    </label>
+                  {/if}
+                  <div class="more"><FieldRules field={inner} inGroup onchange={(change) => patchInner(i, j, change)} /></div>
+                </div>
+              {/each}
+              {#if (field.fields ?? []).length < MAX_GROUP_FIELDS}
+                <button type="button" onclick={() => patchField(i, { fields: [...(field.fields ?? []), { key: '', label: '', kind: 'text' }] })} data-type-group-add>+ {t.ctypes.addGroupField}</button>
+              {/if}
+            </div>
           {/if}
+          <div class="more"><FieldRules {field} siblings={draft.fields} disabled={!!field.trait} onchange={(change) => patchField(i, change)} /></div>
         </div>
       {/each}
       <button type="button" onclick={() => patch({ fields: [...(draft?.fields ?? []), { key: '', label: '', kind: 'text' }] })} data-type-add-field>+ {t.ctypes.addField}</button>
@@ -295,6 +324,7 @@ async function remove(): Promise<void> {
   .row .more span { display: block; font-size: var(--size-m); color: var(--on-surface-variant); margin-bottom: 0.2rem; }
   .row .more .check span { display: inline; margin: 0; }
   .row textarea, .row select { width: 100%; }
+  .row.inner { margin-top: var(--sp-2); }
   .language { padding-left: var(--sp-4); border-left: 2px solid var(--outline-variant); }
   .word { display: grid; grid-template-columns: 10rem 1fr; gap: var(--sp-2); align-items: center; margin-bottom: var(--sp-1); }
   .word span { color: var(--on-surface-variant); font-size: var(--size-m); overflow: hidden; text-overflow: ellipsis; }
