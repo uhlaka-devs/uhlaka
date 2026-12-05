@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { isIP } from 'node:net';
 import { isObject, markTest, testPass, testQuestions, type Block, newId, ACCESS_KEPT_SECONDS, ACCESS_SECONDS, ACCOUNT_DATA_BYTES, ACCOUNT_DATA_SECONDS, type AccountSection, ACCOUNT_SECONDS, cleanAccountRows, cleanColumnValues, COLUMN_SECONDS, type ContentType, traitOf, type TypeColumn, type ShippingMethod, ANSWER_SECONDS, extensionWord, cleanBlockPost, cleanFind, cleanRow, findRows, LATER_TRIES, uniqueFields, contentTypes, egressAllows, entryIn, entryPath, type ExtensionAction, type ExtensionEventName, pagePath, type Question, QUESTIONS, typeIn, type ExtensionManifest, extensionAsks, EXTENSION_MAX_BYTES, mediaKindOf, mediaNameOf, parseExtension, variantOf, typesToMake, type TypeNames } from '../core/index.ts';
 import { type FromRunner, lines, type ToRunner } from './extension-runner.ts';
-import type { Invoicer, PaymentChoice, ShopProviders } from '../parts/shop/pages.ts';
+import type { Invoicer, PayAsk, PaymentChoice, ShopProviders } from '../parts/shop/pages.ts';
 import type { InstalledExtension, SiteEvent, Store } from './store.ts';
 import type { AccountsLent } from '../parts/visitors/gate.ts';
 import { extensionMailKey, normalizeTemplates, withoutExtension } from './site-mail.ts';
@@ -574,6 +574,12 @@ export function extensionHost(
         if (what === 'get' || what === 'find') return lent()[what](String(args[0] ?? ''));
         return lent()[what](String(args[0] ?? ''), String(args[1] ?? ''));
       }
+      case 'orders.again': {
+        // A renewal (ADR 0112 d2), declared as using the orders: taken by itself by the way that paid the earlier order, when it can.
+        if (!action.uses.includes('orders')) throw new Error(`the action "${action.name}" did not declare that it uses "orders"`);
+        const { shopGate } = await import('../parts/shop/gate.ts');
+        return shopGate(store).lent.again(String(args[0] ?? ''), String(args[1] ?? ''), chargeAgain);
+      }
       case 'orders.get':
       case 'orders.paid':
       case 'orders.refunded':
@@ -1111,6 +1117,26 @@ export function extensionHost(
     let timer: ReturnType<typeof setTimeout> | null = null;
     const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`no answer within ${seconds} seconds`)), seconds * 1000)));
     return Promise.race([work, late]).finally(() => timer && clearTimeout(timer));
+  };
+
+  /**
+   * A renewal's payment taken by itself (ADR 0112 d3): the extension whose
+   * way paid the earlier order is asked `checkout.again`, and only
+   * `{ paid: true }` in time is taken as paid. What it says otherwise is in
+   * the log, and the buyer is sent the order to pay.
+   */
+  const chargeAgain = async (way: string, asked: { order: PayAsk['order']; earlier: string }): Promise<boolean> => {
+    const [name = '', method = ''] = way.split(':');
+    const extension = await store.extension(name);
+    const answering = extension?.enabled ? extension.manifest.answers.find((a) => a.question === 'checkout.again') : undefined;
+    if (!extension || !answering) return false;
+    try {
+      const answer = await within(run(name, answering.action, { question: 'checkout.again', method, ...asked }), PAY_SECONDS);
+      return isObject(answer) && answer.paid === true;
+    } catch (error) {
+      log(`${extension.manifest.displayName} could not take the renewal ${asked.order.number} by itself: ${error instanceof Error ? error.message : String(error)}`);
+      return false;
+    }
   };
 
   /**

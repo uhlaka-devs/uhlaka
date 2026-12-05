@@ -70,9 +70,9 @@ export async function siteMailer(store: Store, environment: MailEnvironment = {}
 }
 
 /** The messages the site sends a visitor (ADR 0064 d5), then those of the shop's orders (ADR 0065 d7). */
-export const TEMPLATES = ['confirm', 'reset', 'welcome', 'invite', 'deleted', 'orderReceived', 'orderPaid', 'orderSent', 'orderCancelled', 'orderNew'] as const;
+export const TEMPLATES = ['confirm', 'reset', 'welcome', 'invite', 'deleted', 'orderReceived', 'orderPaid', 'orderSent', 'orderCancelled', 'orderNew', 'orderRenew'] as const;
 /** The shop's: offered in Settings → E-mail only while the shop is on (ADR 0065 d10). */
-export const ORDER_TEMPLATES: readonly TemplateName[] = ['orderReceived', 'orderPaid', 'orderSent', 'orderCancelled', 'orderNew'];
+export const ORDER_TEMPLATES: readonly TemplateName[] = ['orderReceived', 'orderPaid', 'orderSent', 'orderCancelled', 'orderNew', 'orderRenew'];
 export type TemplateName = (typeof TEMPLATES)[number];
 export interface Template {
   subject: string;
@@ -101,6 +101,7 @@ const KEYS: Record<TemplateName, [WordKey, WordKey]> = {
   orderSent: ['mailOrderSentSubject', 'mailOrderSentText'],
   orderCancelled: ['mailOrderCancelledSubject', 'mailOrderCancelledText'],
   orderNew: ['mailOrderNewSubject', 'mailOrderNewText'],
+  orderRenew: ['mailOrderRenewSubject', 'mailOrderRenewText'],
 };
 
 /** The program's words for a message, in a language (English where the language has no pack). */

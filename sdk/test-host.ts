@@ -28,6 +28,8 @@ export interface TestHostOptions {
   reply?: Reply;
   /** The shop's orders the extension may read and move. */
   orders?: Row[];
+  /** A renewal made by `orders.again` is paid at once, as by a card kept by the provider. */
+  renewPaid?: boolean;
   /** The site's members, for `host.members`, and the levels the owner named. */
   members?: Member[];
   levels?: { id: string; name: string }[];
@@ -169,6 +171,15 @@ export function testHost(options: TestHostOptions = {}) {
     mail: { send: async (id, message, values) => void mail.push(values ? { id, message, values } : { id, message }) },
     orders: {
       get: async (id) => order(id),
+      // A renewal: a new order waiting for payment, or paid at once when the test says its way takes it by itself.
+      again: async (id, product) => {
+        const earlier = order(id);
+        if (!earlier) throw new Error('there is no such order');
+        const made: Row = { id: `${id}+${orders.length}`, number: orders.length + 1, state: options.renewPaid ? 'paid' : 'waiting', renews: id, email: earlier.email, lines: ((earlier.lines as Row[] | undefined) ?? []).filter((l) => l.product === product) };
+        orders.push(made);
+        moved.push(`again ${id} ${product}`);
+        return made;
+      },
       paid: async (id) => move(id, `paid ${id}`, { state: 'paid' }),
       refunded: async (id) => move(id, `refunded ${id}`, { state: 'refunded' }),
       tracking: async (id, tracking) => move(id, `tracking ${id} ${tracking}`, { tracking }),
