@@ -282,7 +282,7 @@ describe('the public API, on a served site', () => {
     const own = (who: string) => ({ headers: { 'x-uhlaka-request': '1', cookie: cookies[who] ?? '' }, origin: PUBLIC });
     const me = await v1('GET', '/me', own('ana'));
     expect(me.status).toBe(200);
-    expect(me.data).toMatchObject({ name: 'ana', role: 'editor', key: { id: 'session', scopes: ['read', 'write', 'publish', 'media', 'activity'] } });
+    expect(me.data).toMatchObject({ name: 'ana', role: 'editor', key: { id: 'session', scopes: ['read', 'write', 'publish', 'media', 'activity', 'metrics'] } });
     // A draft, its revision, a save and a publish: what the builder does.
     const draft = await v1('GET', '/page?slug=draft-only&draft=1', own('ana'));
     expect(draft.status).toBe(200);

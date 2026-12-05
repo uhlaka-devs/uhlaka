@@ -14,7 +14,9 @@
  * a header no other site's page can send, and calls only the owner may make.
  */
 import { mediaResponse } from './serve-media.ts';
-import { startClock } from './clock.ts';
+import { type ClockState, startClock } from './clock.ts';
+import { counted, METRICS } from './metrics.ts';
+import { HEALTH_PATH, METRICS_PATH } from './operator.ts';
 import { cleanMoveFrom, type Fetch as MoveFetch, type MoveFrom } from './move.ts';
 import { backups, keptElsewhere, type Remote, type S3Settings } from './backup.ts';
 import { isEmail, type Mailer, smtpMailer } from './mail.ts';
@@ -428,7 +430,20 @@ export async function startEditor(
   const backed = options.backups ? backups(store, { dir: options.backups, remote: options.backupRemote, moveFetch: options.moveFetch, claim: (key, ms) => shared.claim(key, ms), log: options.log }) : null;
   // The site itself, at the same address as its admin, as WordPress serves both (ADR 0044).
   const shop = shopGate(store);
-  const site = startRuntime(store, { listen: false, extensions, shared, mailer: options.mailer, to: options.to, from: options.from, log: options.log, adminMail: people !== null });
+  // The editor's clock, made once the server listens; /_/health reads it (ADR 0110 d5).
+  let clockState: (() => ClockState) | null = null;
+  const site = startRuntime(store, {
+    listen: false,
+    extensions,
+    shared,
+    mailer: options.mailer,
+    to: options.to,
+    from: options.from,
+    log: options.log,
+    adminMail: people !== null,
+    clock: () => clockState?.() ?? null,
+    backups: () => backed !== null,
+  });
   /**
    * The extensions as the admin shows them. The owner sees each one, with what
    * it asked for and its screens; an editor sees what the ones turned on offer
@@ -436,8 +451,10 @@ export async function startEditor(
    */
   const extensionsFor = async (me: User) => {
     const siteTypes = me.role === 'owner' ? (await store.site()).types : [];
-    return (await store.extensions())
-      .filter((e) => me.role === 'owner' || e.enabled)
+    const listed = (await store.extensions()).filter((e) => me.role === 'owner' || e.enabled);
+    // Turned off by the program after it crashed too often, and why (ADR 0110 d2): the owner's to see.
+    const stoppedOf = new Map(me.role === 'owner' ? await Promise.all(listed.filter((e) => !e.enabled).map(async (e) => [e.manifest.name, await store.extensionStopped(e.manifest.name)] as const)) : []);
+    return listed
       .map(({ manifest, sha256, enabled, installedAt, outside, signature }) => {
         // An editor opens an extension's reports, and runs the actions they name (ADR 0062 d8).
         const reports = me.role === 'editor' ? reportsOf(manifest) : [];
@@ -458,6 +475,7 @@ export async function startEditor(
                 installedAt,
                 // Off for this version of the program, and why (ADR 0096 d4).
                 outside,
+                stopped: stoppedOf.get(manifest.name) ?? null,
                 // The key it was signed by (ADR 0096 d2), by its fingerprint.
                 signedBy: signature ? { key: signature.key, fingerprint: fingerprint(signature.publicKey) } : null,
                 asks: extensionAsks(manifest),
@@ -1260,7 +1278,8 @@ export async function startEditor(
         await shared.count('performance:asked');
         return json({ ...described(), address: shownAddress(address) });
       }
-      return json(described());
+      // The same numbers as /_/health and /_/metrics (ADR 0110 d4, d5), for the owner to read without a monitor.
+      return json({ ...described(), health: await site.health(), numbers: METRICS.snapshot(), waiting: await store.waitingWork().catch(() => ({ later: 0, mail: 0, webhooks: 0 })) });
     }
     if (url.pathname === '/api/locks') {
       // Pages behind a password (ADR 0043): set, changed or taken away; the password itself is never given back.
@@ -1868,6 +1887,8 @@ export async function startEditor(
 
   async function answer(request: Request, ip: string): Promise<Response> {
     const url = new URL(request.url);
+    // A monitor asks at whatever address reaches the server, 127.0.0.1 included (ADR 0110 d5): health tells nothing private, and the numbers need a key.
+    if (url.pathname === HEALTH_PATH || url.pathname === METRICS_PATH) return site.fetch(request, ip);
     // A page that points its own domain at 127.0.0.1 arrives with its own host name.
     const host = request.headers.get('host') ?? url.host;
     if (people ? host !== new URL(publicAddress).host : host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return json({ error: 'wrong host' }, 403);
@@ -1979,7 +2000,8 @@ export async function startEditor(
       : Bun.serve({
           hostname: options.hostname ?? '127.0.0.1',
           port,
-          fetch: (request, srv) => handle(request, request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || srv.requestIP(request)?.address || ''),
+          // Each request counted for /_/metrics (ADR 0110 d4).
+          fetch: (request, srv) => counted(request, () => handle(request, request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || srv.requestIP(request)?.address || '')),
           maxRequestBodySize: Math.max(IMPORT_MAX_BYTES, UPLOAD_MAX_BYTES) + 1024 * 1024,
         });
   if (server?.port) port = server.port;
@@ -1996,6 +2018,7 @@ export async function startEditor(
     await site.chores(now);
   };
   const clock = startClock(store, { run: server !== null, jobs, claim: (key, ms) => shared.claim(key, ms) });
+  clockState = clock.state;
   // Search engines told of what is published, when the owner asks for it (ADR 0063 d2).
   // A large site's sitemap names its parts: what they list is read as one (ADR 0099 d10).
   const sitemap = async (): Promise<string> => {

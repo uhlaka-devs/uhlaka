@@ -184,7 +184,8 @@ describe('work queued once', () => {
       } else expect(waiting).toBeUndefined();
     }
     expect(log.at(-1)).toBe(`Payer could not do "check" after ${LATER_TRIES} tries, and gave it up: not yet`);
-    expect((await store.extensionRows('payer', 'log')).length).toBe(LATER_TRIES);
+    // Each try failed, so what each wrote went with it (ADR 0110 d3).
+    expect((await store.extensionRows('payer', 'log')).length).toBe(0);
     host.close();
   });
 

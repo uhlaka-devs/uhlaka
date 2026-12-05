@@ -9,6 +9,7 @@
  * (`isolation`). What the code asks for is answered here, and only within
  * what the extension declared.
  */
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isIP } from 'node:net';
 import { isObject, markTest, testPass, testQuestions, type Block, newId, ACCESS_KEPT_SECONDS, ACCESS_SECONDS, ACCOUNT_DATA_BYTES, ACCOUNT_DATA_SECONDS, type AccountSection, ACCOUNT_SECONDS, cleanAccountRows, cleanColumnValues, COLUMN_SECONDS, type ContentType, traitOf, type TypeColumn, type ShippingMethod, ANSWER_SECONDS, extensionWord, cleanBlockPost, cleanFind, cleanRow, findRows, LATER_TRIES, uniqueFields, contentTypes, egressAllows, entryIn, entryPath, type ExtensionAction, type ExtensionEventName, pagePath, type Question, QUESTIONS, typeIn, type ExtensionManifest, extensionAsks, EXTENSION_MAX_BYTES, mediaKindOf, mediaNameOf, parseExtension, variantOf, typesToMake, type TypeNames } from '../core/index.ts';
@@ -23,6 +24,8 @@ import { isCompiled, outsideRange } from './update.ts';
 import { cleanTrustedKeys, signatureOf, type Signer, signerOf } from './signature.ts';
 import { SHIPPED_STATS } from './shipped.ts';
 import { VERSION } from './version.ts';
+import { ExtensionWork } from './extension-work.ts';
+import { METRICS, type Metrics } from './metrics.ts';
 
 const sha256 = (text: string): string => new Bun.CryptoHasher('sha256').update(text).digest('hex');
 /** The largest picture an extension is given (ADR 0059 d3). */
@@ -38,6 +41,17 @@ const ROW_ID = /^[A-Za-z0-9._:-]{1,40}$/;
 const LATER_MAX_MINUTES = 30 * 24 * 60;
 const LATER_INPUT_BYTES = 64 * 1024;
 const LATER_WAITING_MAX = 1000;
+/** At most this many of one extension's calls run at once (ADR 0110 d1); the others wait their turn. */
+export const EXTENSION_CALLS_AT_ONCE = 4;
+/** At most this many wait for one extension; one more is refused at once, as the extension being busy. */
+export const EXTENSION_WAITING_MAX = 100;
+/** The memory one extension's process may hold (ADR 0110 d2): above it, it is stopped. systemd's MemoryMax says the same on a server. */
+export const EXTENSION_MEMORY_MB = 256;
+/** How often the program looks at what an extension's process holds, while it runs. */
+export const MEMORY_EVERY_MS = 1000;
+/** An extension that crashes this many times within CRASH_WINDOW_MS is turned off, with the reason (ADR 0110 d2). */
+export const CRASHES_MAX = 5;
+export const CRASH_WINDOW_MS = 10 * 60_000;
 /** Files an extension keeps for an order (ADR 0076 d4.4): of these kinds, each at most 10 MB. */
 export const FILE_TYPES: readonly string[] = ['application/pdf', 'image/png', 'image/jpeg', 'application/xml', 'text/xml', 'text/plain', 'text/csv', 'application/zip'];
 const FILE_MAX_BYTES = 10 * 1024 * 1024;
@@ -145,7 +159,26 @@ export function isolation(
 }
 
 /** How a process for an extension is started: the program again, as the runner. */
-export type Spawn = (name?: string) => { send(message: ToRunner): void; onMessage(handler: (message: FromRunner) => void): void; onExit(handler: () => void): void; kill(): void };
+export type Spawn = (name?: string) => {
+  send(message: ToRunner): void;
+  onMessage(handler: (message: FromRunner) => void): void;
+  onExit(handler: () => void): void;
+  kill(): void;
+  /** The memory the process holds now, in bytes, where the program can see it; systemd limits a server's runners itself (ADR 0110 d2). */
+  memory?(): number | null;
+};
+
+/** What a process holds in memory, as Linux says it in /proc (its resident set); null elsewhere or once it is gone. */
+export function residentBytes(pid: number): number | null {
+  if (process.platform !== 'linux') return null;
+  try {
+    const status = readFileSync(`/proc/${pid}/status`, 'utf8');
+    const kb = /^VmRSS:\s+(\d+)\s+kB/m.exec(status)?.[1];
+    return kb ? Number(kb) * 1024 : null;
+  } catch {
+    return null;
+  }
+}
 
 /** The setpriv that starts it as `uid`: no group, no capability, nothing it could gain. */
 export const asUser = (uid: number, command: string[]): string[] => ['setpriv', `--reuid=${uid}`, `--regid=${uid}`, '--clear-groups', '--inh-caps=-all', '--ambient-caps=-all', '--no-new-privs', '--', ...command];
@@ -170,6 +203,8 @@ export const spawnRunner = (how: Isolation['how'] = 'development'): Spawn => (na
     onMessage: (next) => (handler = next),
     onExit: (exit) => void exits.push(exit),
     kill: () => child.kill(),
+    // setpriv becomes the runner, so the pid is the runner's own.
+    memory: () => residentBytes(child.pid),
   };
 };
 
@@ -224,8 +259,10 @@ export const socketRunner = (path: string): Spawn => () => {
 interface Running {
   process: ReturnType<Spawn>;
   loaded: Promise<void>;
-  runs: Map<number, { action: ExtensionAction; resolve: (value: unknown) => void; reject: (error: Error) => void }>;
+  runs: Map<number, { action: ExtensionAction; work: ExtensionWork; resolve: (value: unknown) => void; reject: (error: Error) => void }>;
   idle: ReturnType<typeof setTimeout> | null;
+  /** The look at its memory, while it runs. */
+  watch: ReturnType<typeof setInterval> | null;
 }
 
 export function extensionHost(
@@ -240,8 +277,19 @@ export function extensionHost(
     keys?: Readonly<Record<string, string>>;
     /** Whether an unsigned package is accepted: only by the program run from its sources (ADR 0096 d2). */
     unsigned?: boolean;
+    /** Where what the extensions did is counted (ADR 0110 d4); this process's numbers unless a test gives its own. */
+    metrics?: Metrics;
+    /** The memory one extension may hold, in MB; EXTENSION_MEMORY_MB unless a test gives another. */
+    memoryMb?: number;
+    /** How many calls may wait for one extension; EXTENSION_WAITING_MAX unless a test gives another. */
+    waitingMax?: number;
+    now?: () => number;
   } = {},
 ) {
+  const metrics = options.metrics ?? METRICS;
+  const memoryLimit = (options.memoryMb ?? EXTENSION_MEMORY_MB) * 1024 * 1024;
+  const clock = options.now ?? Date.now;
+  const waitingMax = options.waitingMax ?? EXTENSION_WAITING_MAX;
   const log = options.log ?? ((line: string) => console.error(line));
   const kept = options.isolation ?? isolation();
   const unsigned = options.unsigned ?? !isCompiled();
@@ -252,6 +300,10 @@ export function extensionHost(
   const outbound = options.fetch ?? publicFetch({ resolve: options.resolve });
   const running = new Map<string, Running>();
   let runs = 0;
+  /** Each extension's calls running and waiting (ADR 0110 d1). */
+  const places = new Map<string, { busy: number; queue: (() => void)[] }>();
+  /** When each extension last crashed, within the window (ADR 0110 d2); counted by this process. */
+  const crashes = new Map<string, number[]>();
   /** What visitor accounts lend (ADR 0064 d7), given by the runtime that serves them. */
   let accounts: AccountsLent | null = null;
   const lent = (): AccountsLent => {
@@ -306,17 +358,72 @@ export function extensionHost(
     return store.installExtension(raw, offered.sha256);
   }
 
-  function stop(name: string): void {
+  function stop(name: string, why = 'the extension was stopped'): void {
     const one = running.get(name);
     if (!one) return;
     running.delete(name);
     if (one.idle) clearTimeout(one.idle);
-    for (const run of one.runs.values()) run.reject(new Error('the extension was stopped'));
+    if (one.watch) clearInterval(one.watch);
+    for (const run of one.runs.values()) run.reject(new Error(why));
     one.process.kill();
   }
 
+  /**
+   * An extension's process ended on its own, held too much memory or did not
+   * answer (ADR 0110 d2). The fifth time within ten minutes, it is turned
+   * off, and the Extensions screen says why until the owner turns it on.
+   */
+  async function crashed(extension: InstalledExtension, reason: string): Promise<void> {
+    const name = extension.manifest.name;
+    metrics.extension(name).crashes++;
+    const now = clock();
+    const recent = (crashes.get(name) ?? []).filter((at) => now - at < CRASH_WINDOW_MS);
+    recent.push(now);
+    crashes.set(name, recent);
+    log(`${extension.manifest.displayName}: ${reason}`);
+    if (recent.length < CRASHES_MAX) return;
+    crashes.delete(name);
+    try {
+      await store.enableExtension(name, false);
+      await store.setExtensionStopped(name, { reason, at: new Date(now).toISOString(), crashes: recent.length });
+      listening = null;
+      log(`${extension.manifest.displayName} was turned off: it crashed ${recent.length} times in ${CRASH_WINDOW_MS / 60_000} minutes (last: ${reason})`);
+    } catch (error) {
+      log(`${extension.manifest.displayName} could not be turned off: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  /** Waits for one of the extension's places (ADR 0110 d1), or is refused when too many wait. Returns how to give it back. */
+  async function place(extension: InstalledExtension): Promise<() => void> {
+    const name = extension.manifest.name;
+    const counts = metrics.extension(name);
+    let at = places.get(name);
+    if (!at) places.set(name, (at = { busy: 0, queue: [] }));
+    const mine = at;
+    if (mine.busy >= EXTENSION_CALLS_AT_ONCE) {
+      if (mine.queue.length >= waitingMax) {
+        counts.refused++;
+        throw new Error(`${extension.manifest.displayName} is busy: ${EXTENSION_CALLS_AT_ONCE} of its calls run and ${waitingMax} wait; try again shortly`);
+      }
+      counts.waiting++;
+      await new Promise<void>((resolve) => mine.queue.push(resolve));
+      counts.waiting--;
+    } else mine.busy++;
+    counts.running = mine.busy;
+    let given = false;
+    return () => {
+      if (given) return;
+      given = true;
+      const next = mine.queue.shift();
+      // The place goes straight to the next one waiting; it stays counted as busy.
+      if (next) next();
+      else mine.busy--;
+      counts.running = mine.busy;
+    };
+  }
+
   /** Answers what the code asked for, if its action declared it. */
-  async function answer(extension: InstalledExtension, action: ExtensionAction, method: string, args: unknown[]): Promise<unknown> {
+  async function answer(extension: InstalledExtension, action: ExtensionAction, work: ExtensionWork, method: string, args: unknown[]): Promise<unknown> {
     const name = extension.manifest.name;
     const collectionOf = (value: unknown, write: boolean) => {
       const wanted = String(value);
@@ -324,19 +431,20 @@ export function extensionHost(
       return extension.manifest.collections.find((c) => c.name === wanted) as ExtensionManifest['collections'][number];
     };
     switch (method) {
+      // What the action writes is held until it answers, and read back as written (ADR 0110 d3).
       case 'list':
-        return store.extensionRows(name, collectionOf(args[0], false).name);
+        return work.rows(collectionOf(args[0], false).name);
       case 'read':
-        return store.extensionRow(name, collectionOf(args[0], false).name, String(args[1]));
+        return work.row(collectionOf(args[0], false).name, String(args[1]));
       case 'insert':
       case 'update': {
         const of = collectionOf(args[0], true);
         const id = method === 'update' ? String(args[1]) : null;
-        const before = id === null ? null : await store.extensionRow(name, of.name, id);
+        const before = id === null ? null : await work.row(of.name, id);
         if (id !== null && !before) throw new Error('no such row');
         const { row, problems } = cleanRow(of, args[method === 'update' ? 2 : 1], before);
         if (problems.length) throw new Error(problems.join('; '));
-        return store.saveExtensionRow(name, of.name, row, id, new Date(), uniqueFields(of));
+        return work.save(of.name, row, id, uniqueFields(of));
       }
       case 'add': {
         // Numbers added to, not written over (ADR 0062 d5): two processes counting at once lose nothing.
@@ -354,7 +462,7 @@ export function extensionHost(
         if (problems.length) throw new Error(problems.join('; '));
         // A unique value is kept only by insert and update, where it is checked.
         if (uniqueFields(of).some((key) => row[key] !== null && row[key] !== '')) throw new Error(`a row of ${of.name}, which has a unique field, is made with insert`);
-        return store.addToExtensionRow(name, of.name, id, row, numbers);
+        return work.add(of.name, id, row, numbers);
       }
       case 'take': {
         // Taken only while enough is left (ADR 0076 d4.6), in one step.
@@ -367,7 +475,7 @@ export function extensionHost(
           numbers[key] = value;
         }
         if (!Object.keys(numbers).length) throw new Error('take names at least one number to take');
-        return store.takeFromExtensionRow(name, of.name, String(args[1]), numbers);
+        return work.take(of.name, String(args[1]), numbers);
       }
       case 'find': {
         // A search the program writes (ADR 0076 d4.5): a value of a unique field is looked up, the rest read and filtered.
@@ -375,7 +483,7 @@ export function extensionHost(
         const { query, problems } = cleanFind(of, args[1]);
         if (problems.length) throw new Error(problems.join('; '));
         const unique = Object.entries(query.where).find(([key, test]) => of.fields.find((f) => f.key === key)?.unique && (typeof test === 'string' || typeof test === 'number'));
-        const rows = unique ? [await store.extensionRowBy(name, of.name, unique[0], unique[1])].filter((r) => r !== null) : await store.extensionRows(name, of.name);
+        const rows = unique ? [await work.rowBy(of.name, unique[0], unique[1])].filter((r) => r !== null) : await work.rows(of.name);
         return findRows(rows, query);
       }
       case 'later': {
@@ -385,15 +493,15 @@ export function extensionHost(
         const minutes = Number(args[2] ?? 0);
         if (!Number.isFinite(minutes) || minutes < 0 || minutes > LATER_MAX_MINUTES) throw new Error(`a job is queued 0 to ${LATER_MAX_MINUTES} minutes from now`);
         if (JSON.stringify(args[1] ?? null).length > LATER_INPUT_BYTES) throw new Error('what a job queued once is given is at most 64 KB');
-        if ((await store.laterCount(name)) >= LATER_WAITING_MAX) throw new Error(`${extension.manifest.displayName} has ${LATER_WAITING_MAX} jobs waiting already`);
-        return store.queueLater(name, wanted, args[1] ?? null, new Date(Date.now() + minutes * 60_000));
+        if ((await store.laterCount(name)) + work.queued >= LATER_WAITING_MAX) throw new Error(`${extension.manifest.displayName} has ${LATER_WAITING_MAX} jobs waiting already`);
+        return work.later(wanted, args[1] ?? null, new Date(Date.now() + minutes * 60_000));
       }
       case 'files.put':
       case 'files.remove': {
         // Files for an order (ADR 0076 d4.4), declared: the order must be one of the shop's.
         if (!action.files) throw new Error(`the action "${action.name}" did not declare that it keeps files`);
         if (method === 'files.remove') {
-          if (!(await store.deleteExtensionFile(name, String(args[0] ?? '')))) throw new Error('it has no such file');
+          if (!(await work.fileRemove(String(args[0] ?? '')))) throw new Error('it has no such file');
           return null;
         }
         if (!action.uses.includes('orders')) throw new Error(`the action "${action.name}" did not declare that it uses "orders"`);
@@ -408,10 +516,10 @@ export function extensionHost(
         if (typeof file.data !== 'string' || file.data.length > (FILE_MAX_BYTES * 4) / 3 + 4) throw new Error('a file is its bytes in base64, at most 10 MB');
         const bytes = new Uint8Array(Buffer.from(file.data, 'base64'));
         if (!bytes.length || bytes.length > FILE_MAX_BYTES) throw new Error('a file is its bytes in base64, at most 10 MB');
-        return store.saveExtensionFile({ extension: name, order: order.id, name: fileName, type, buyer: file.buyer === true, bytes });
+        return work.filePut({ order: order.id, name: fileName, type, buyer: file.buyer === true, bytes });
       }
       case 'delete':
-        return store.deleteExtensionRow(name, collectionOf(args[0], true).name, String(args[1]));
+        return work.remove(collectionOf(args[0], true).name, String(args[1]));
       case 'site': {
         const site = await store.site();
         return { name: site.name, language: site.language, languages: site.languages };
@@ -556,7 +664,7 @@ export function extensionHost(
     const process = spawn(extension.manifest.name);
     let ready: () => void = () => {};
     let failed: (error: Error) => void = () => {};
-    const one: Running = { process, runs: new Map(), idle: null, loaded: new Promise((resolve, reject) => ((ready = resolve), (failed = reject))) };
+    const one: Running = { process, runs: new Map(), idle: null, watch: null, loaded: new Promise((resolve, reject) => ((ready = resolve), (failed = reject))) };
     process.onMessage((message) => {
       if (message.t === 'loaded') return message.error ? failed(new Error(`${extension.manifest.displayName} did not start: ${message.error}`)) : ready();
       const run = one.runs.get(message.t === 'ask' ? message.run : message.id);
@@ -565,7 +673,7 @@ export function extensionHost(
         return message.ok ? run?.resolve(message.value) : run?.reject(new Error(message.error));
       }
       if (!run) return process.send({ t: 'answer', id: message.id, ok: false, error: 'that action has ended' });
-      answer(extension, run.action, message.method, message.args).then(
+      answer(extension, run.action, run.work, message.method, message.args).then(
         (value) => process.send({ t: 'answer', id: message.id, ok: true, value: value ?? null }),
         (error: unknown) => process.send({ t: 'answer', id: message.id, ok: false, error: error instanceof Error ? error.message : String(error) }),
       );
@@ -573,9 +681,24 @@ export function extensionHost(
     process.onExit(() => {
       if (running.get(extension.manifest.name) !== one) return;
       running.delete(extension.manifest.name);
+      if (one.idle) clearTimeout(one.idle);
+      if (one.watch) clearInterval(one.watch);
       failed(new Error(`${extension.manifest.displayName} stopped`));
       for (const run of one.runs.values()) run.reject(new Error(`${extension.manifest.displayName} stopped while it worked`));
+      // Nobody asked it to stop: a crash (ADR 0110 d2). On a server, systemd ends one that holds more than its MemoryMax this way.
+      void crashed(extension, 'its process stopped by itself');
     });
+    // Its memory, looked at while it runs (ADR 0110 d2): above the limit, it is stopped, and whatever it was doing is dropped.
+    if (process.memory) {
+      one.watch = setInterval(() => {
+        const held = process.memory?.() ?? null;
+        if (held === null || held <= memoryLimit) return;
+        const why = `it held ${Math.round(held / 1024 / 1024)} MB of memory, more than its ${Math.round(memoryLimit / 1024 / 1024)} MB`;
+        stop(extension.manifest.name, `${extension.manifest.displayName} was stopped: ${why}`);
+        void crashed(extension, why);
+      }, MEMORY_EVERY_MS);
+      one.watch.unref?.();
+    }
     process.send({ t: 'load', code: extension.code });
     running.set(extension.manifest.name, one);
     return one;
@@ -590,27 +713,49 @@ export function extensionHost(
     if (!action) throw new Error(`${extension.manifest.displayName} has no action "${actionName}"`);
     const why = refused(extension.manifest);
     if (why) throw new Error(`${extension.manifest.displayName} did not start: ${why}`);
-    const one = running.get(name) ?? start(extension);
-    if (one.idle) clearTimeout(one.idle);
-    await one.loaded;
-    const id = ++runs;
-    const answered = new Promise<unknown>((resolve, reject) => {
-      one.runs.set(id, { action, resolve, reject });
-      one.process.send({ t: 'run', id, action: action.name, input });
-    });
+    // At most four of its calls at once; the others wait their turn (ADR 0110 d1).
+    const giveBack = await place(extension);
+    const counts = metrics.extension(name);
+    const work = new ExtensionWork(store, name);
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const late = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        // Code that does not answer may never: its process goes, and with it whatever else it was doing.
-        reject(new Error(`${extension.manifest.displayName} did not answer within ${action.timeoutSeconds} seconds`));
-        stop(name);
-      }, action.timeoutSeconds * 1000);
-    });
+    let one: Running | undefined;
     try {
-      return await Promise.race([answered, late]);
+      one = running.get(name) ?? start(extension);
+      const mine = one;
+      if (mine.idle) clearTimeout(mine.idle);
+      mine.idle = null;
+      await mine.loaded;
+      const id = ++runs;
+      const answered = new Promise<unknown>((resolve, reject) => {
+        mine.runs.set(id, { action, work, resolve, reject });
+        mine.process.send({ t: 'run', id, action: action.name, input });
+      });
+      const late = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          // Code that does not answer may never: its process goes, and with it whatever else it was doing.
+          const said = `did not answer within ${action.timeoutSeconds} seconds`;
+          reject(new Error(`${extension.manifest.displayName} ${said}`));
+          stop(name);
+          void crashed(extension, `it ${said}`);
+        }, action.timeoutSeconds * 1000);
+      });
+      const value = await Promise.race([answered, late]);
+      // Everything it wrote, in one transaction, or none of it (ADR 0110 d3).
+      await work.commit();
+      counts.kept++;
+      return value;
+    } catch (error) {
+      work.drop();
+      counts.dropped++;
+      throw error;
     } finally {
+      counts.runs++;
       if (timer) clearTimeout(timer);
-      if (running.get(name) === one && one.runs.size === 0) one.idle = setTimeout(() => stop(name), IDLE_MS);
+      giveBack();
+      if (one && running.get(name) === one && one.runs.size === 0 && !one.idle) {
+        const idle = one;
+        idle.idle = setTimeout(() => stop(name), IDLE_MS);
+      }
     }
   }
 
@@ -1141,11 +1286,18 @@ export function extensionHost(
       await store.enableExtension(name, enabled);
       listening = null;
       if (!enabled) stop(name);
+      // Turned on again by the owner: what stopped it is forgotten, and its crashes are counted afresh (ADR 0110 d2).
+      if (enabled) {
+        crashes.delete(name);
+        await store.setExtensionStopped(name, null);
+      }
     },
     async uninstall(name: string): Promise<void> {
       stop(name);
       listening = null;
       await store.uninstallExtension(name);
+      crashes.delete(name);
+      await store.setExtensionStopped(name, null);
       // The owner's words for its messages go with it, as what it kept does.
       const templates = normalizeTemplates(await store.mailTemplates());
       const left = withoutExtension(templates, name);

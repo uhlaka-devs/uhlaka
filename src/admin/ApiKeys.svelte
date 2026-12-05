@@ -12,12 +12,12 @@ import { say, t } from './messages.ts';
 
 let { owner }: { owner: boolean } = $props();
 
-const SCOPES = ['read', 'write', 'publish', 'media', 'activity'] as const;
-/** Reading the activity log is for the owner's keys only (ADR 0108 d2). */
-const offered = $derived(SCOPES.filter((scope) => scope !== 'activity' || owner));
+const SCOPES = ['read', 'write', 'publish', 'media', 'activity', 'metrics'] as const;
+/** Reading the activity log and the server's numbers is for the owner's keys only (ADR 0108 d2, ADR 0110 d4). */
+const offered = $derived(SCOPES.filter((scope) => (scope !== 'activity' && scope !== 'metrics') || owner));
 let keys = $state<ApiKeyInfo[]>([]);
 let name = $state('');
-let scopes = $state<Record<string, boolean>>({ read: true, write: false, publish: false, media: false, activity: false });
+let scopes = $state<Record<string, boolean>>({ read: true, write: false, publish: false, media: false, activity: false, metrics: false });
 let review = $state(false);
 let secret = $state('');
 let copied = $state(false);

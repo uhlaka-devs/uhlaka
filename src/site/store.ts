@@ -176,6 +176,23 @@ export interface InstalledExtension extends ExtensionPackage {
 /** A row an extension keeps: its fields and an id. */
 export type ExtensionRow = Record<string, unknown> & { id: string };
 
+/** One write of an extension's action, held until the action answers (ADR 0110 d3). */
+export type ExtensionWorkOp =
+  | { k: 'save'; collection: string; id: string; data: Record<string, unknown>; unique: string[]; fresh: boolean }
+  | { k: 'delete'; collection: string; id: string }
+  | { k: 'add'; collection: string; id: string; fresh: Record<string, unknown>; by: Record<string, number> }
+  | { k: 'take'; collection: string; id: string; by: Record<string, number> }
+  | { k: 'later'; id: string; action: string; input: unknown; due: string }
+  | { k: 'file.put'; id: string; order: string; name: string; type: string; buyer: boolean; bytes: Uint8Array }
+  | { k: 'file.remove'; id: string };
+
+/** Why the program turned an extension off by itself (ADR 0110 d2), shown on the Extensions screen until the owner turns it on. */
+export interface ExtensionStopped {
+  reason: string;
+  at: string;
+  crashes: number;
+}
+
 /** A file an extension kept for an order (ADR 0076 d4.4), as it is listed. */
 export interface ExtensionFile {
   id: string;
@@ -3279,6 +3296,8 @@ export class Store {
     if (!scopes.length) throw new Error('a key may do at least one thing');
     // The activity log is the owner's (ADR 0108 d2): only the owner's keys may read it.
     if (scopes.includes('activity') && user.role !== 'owner') throw new Error('only the owner\'s keys may read the activity log');
+    // The server's numbers (ADR 0110 d4) are the owner's too.
+    if (scopes.includes('metrics') && user.role !== 'owner') throw new Error('only the owner\'s keys may read the server\'s numbers');
     // The log tells keys apart by their name (ADR 0108 d3): each of a person's keys has its own.
     if (await this.row('SELECT id FROM api_keys WHERE user_id = ? AND name = ?', [userId, name])) throw new Error('you have a key by that name already: give each its own, so the activity log tells them apart');
     if ((await this.rows('SELECT id FROM api_keys WHERE user_id = ?', [userId])).length >= API_KEYS_MAX) throw new Error(`a person has at most ${API_KEYS_MAX} keys; remove one first`);
@@ -3640,6 +3659,150 @@ export class Store {
   async deleteExtensionRow(extension: string, collection: string, id: string): Promise<void> {
     await this.run('DELETE FROM extension_rows WHERE extension = ? AND collection = ? AND id = ?', [extension, collection, id]);
     await this.run('DELETE FROM extension_unique WHERE extension = ? AND collection = ? AND id = ?', [extension, collection, id]);
+  }
+
+  /** An id for a new row of an extension: it sorts after the ones made before it. */
+  newExtensionRowId(at = new Date()): string {
+    return `${at.getTime().toString(36).padStart(9, '0')}${crypto.randomUUID().replace(/-/g, '').slice(0, 8)}`;
+  }
+
+  newLaterId(at = new Date()): string {
+    return `${at.getTime().toString(36).padStart(9, '0')}${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+  }
+
+  newExtensionFileId(at = new Date()): string {
+    lastFileTime = Math.max(at.getTime(), lastFileTime + 1);
+    return `${lastFileTime.toString(36).padStart(9, '0')}${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+  }
+
+  /** Whether one of an extension's files is kept, without reading its bytes. */
+  async extensionFileOf(extension: string, id: string): Promise<boolean> {
+    return (await this.row('SELECT id FROM extension_files WHERE extension = ? AND id = ?', [extension, id])) !== null;
+  }
+
+  /**
+   * Writes what one action of an extension did (ADR 0110 d3), in one
+   * transaction: all of it, or, when one write cannot be made (a number taken
+   * below zero, a unique value another took meanwhile), none. The numbers are
+   * added to and taken from the row as the database holds it now, read under
+   * a lock where the database has one.
+   */
+  async commitExtensionWork(extension: string, ops: readonly ExtensionWorkOp[], at = new Date()): Promise<void> {
+    const when = at.toISOString();
+    const lock = this.kind === 'sqlite' ? '' : ' FOR UPDATE';
+    await this.sql.begin(async (tx) => {
+      const run = (query: string, params: unknown[] = []) => tx.unsafe(this.dialect.params(query), params);
+      const count = (result: unknown): number => Number((result as { count?: number }).count ?? 0);
+      const read = async (collection: string, id: string): Promise<Record<string, unknown> | null> => {
+        const found = [...((await run(`SELECT data FROM extension_rows WHERE extension = ? AND collection = ? AND id = ?${lock}`, [extension, collection, id])) as { data: string }[])][0];
+        return found ? (JSON.parse(found.data) as Record<string, unknown>) : null;
+      };
+      const write = (collection: string, id: string, data: Record<string, unknown>) =>
+        run(this.dialect.upsert('extension_rows', ['extension', 'collection', 'id', 'data', 'updated_at'], ['extension', 'collection', 'id'], ['data', 'updated_at']), [extension, collection, id, JSON.stringify(data), when]);
+      for (const op of ops) {
+        switch (op.k) {
+          case 'save': {
+            if (!op.fresh && !(await read(op.collection, op.id))) throw new Error('no such row: another took it away meanwhile');
+            await write(op.collection, op.id, op.data);
+            if (!op.unique.length) break;
+            await run('DELETE FROM extension_unique WHERE extension = ? AND collection = ? AND id = ?', [extension, op.collection, op.id]);
+            for (const field of op.unique) {
+              const value = uniqueValue(op.data[field]);
+              if (value === null) continue;
+              if (count(await run(this.dialect.insertNew('extension_unique', ['extension', 'collection', 'field', 'value', 'id']), [extension, op.collection, field, value, op.id])) !== 1)
+                throw new Error(`another row already has ${field} "${value.slice(0, 80)}"`);
+            }
+            break;
+          }
+          case 'delete':
+            await run('DELETE FROM extension_rows WHERE extension = ? AND collection = ? AND id = ?', [extension, op.collection, op.id]);
+            await run('DELETE FROM extension_unique WHERE extension = ? AND collection = ? AND id = ?', [extension, op.collection, op.id]);
+            break;
+          case 'add': {
+            const sum = (base: Record<string, unknown>): Record<string, unknown> => {
+              const next = { ...base };
+              delete next.id;
+              for (const [field, value] of Object.entries(op.by)) next[field] = (Number(next[field]) || 0) + value;
+              return next;
+            };
+            let done = false;
+            for (let tries = 0; tries < 5 && !done; tries++) {
+              const before = await read(op.collection, op.id);
+              if (before) {
+                await write(op.collection, op.id, sum(before));
+                done = true;
+              } else {
+                // Made by another at the same moment: read again, under the lock, and add to theirs.
+                done = count(await run(this.dialect.insertNew('extension_rows', ['extension', 'collection', 'id', 'data', 'updated_at']), [extension, op.collection, op.id, JSON.stringify(sum(op.fresh)), when])) === 1;
+              }
+            }
+            if (!done) throw new Error('the row is changed by too many at once; try again');
+            break;
+          }
+          case 'take': {
+            const before = await read(op.collection, op.id);
+            if (!before) throw new Error('no such row');
+            const next = { ...before };
+            for (const [field, value] of Object.entries(op.by)) {
+              const left = (Number(next[field]) || 0) - value;
+              if (left < 0) throw new Error(`not enough ${field} left`);
+              next[field] = left;
+            }
+            await write(op.collection, op.id, next);
+            break;
+          }
+          case 'later':
+            await run('INSERT INTO extension_later (id, extension, action, input, due_at, tries, made_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [op.id, extension, op.action, JSON.stringify(op.input ?? null), op.due, 0, when]);
+            break;
+          case 'file.put':
+            await run('INSERT INTO extension_files (id, extension, order_id, name, type, buyer, size, bytes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [
+              op.id,
+              extension,
+              op.order,
+              op.name,
+              op.type,
+              op.buyer ? 1 : 0,
+              op.bytes.length,
+              op.bytes,
+              when,
+            ]);
+            break;
+          case 'file.remove':
+            await run('DELETE FROM extension_files WHERE extension = ? AND id = ?', [extension, op.id]);
+            break;
+        }
+      }
+    });
+  }
+
+  /** Why the program turned an extension off by itself (ADR 0110 d2), or null. */
+  async extensionStopped(name: string): Promise<ExtensionStopped | null> {
+    const found = await this.getMeta(`extension-stopped:${name}`);
+    if (!isObject(found) || typeof found.reason !== 'string') return null;
+    return { reason: found.reason, at: String(found.at ?? ''), crashes: Number(found.crashes) || 0 };
+  }
+
+  async setExtensionStopped(name: string, stopped: ExtensionStopped | null): Promise<void> {
+    if (stopped) await this.setMeta(`extension-stopped:${name}`, stopped);
+    else await this.run(`DELETE FROM meta WHERE ${this.dialect.key} = ?`, [`extension-stopped:${name}`]);
+  }
+
+  /** The work waiting in the database (ADR 0110 d4): jobs queued once, mail not yet sent, webhooks to send again. */
+  async waitingWork(): Promise<{ later: number; mail: number; webhooks: number }> {
+    const n = async (query: string): Promise<number> => Number((await this.row<{ n: number | string }>(query))?.n ?? 0);
+    return {
+      later: await n('SELECT COUNT(*) AS n FROM extension_later'),
+      // The mail queue's table is made the first time a part of the site needs it.
+      mail: (await this.hasTable('mail_queue')) ? await n('SELECT COUNT(*) AS n FROM mail_queue WHERE failed_at IS NULL') : 0,
+      webhooks: await n("SELECT COUNT(*) AS n FROM webhook_deliveries WHERE state = 'waiting'"),
+    };
+  }
+
+  /** Whether the database answers, and how fast (ADR 0110 d5). */
+  async ping(): Promise<number> {
+    const began = performance.now();
+    await this.rows('SELECT 1 AS one');
+    return Math.round((performance.now() - began) * 10) / 10;
   }
 
   async rawForTests(query: string, params: unknown[] = []): Promise<void> {

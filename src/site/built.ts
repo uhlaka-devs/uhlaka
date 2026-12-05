@@ -7,6 +7,7 @@
  * before it, whole; a build that ends within {@link WAIT_MS} is waited for, so
  * whoever just published sees the change at once.
  */
+import { METRICS } from './metrics.ts';
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type BuildOut, publishedSite } from './export.ts';
@@ -167,10 +168,14 @@ export class SiteBuilder {
       let report: BuildReport | null = null;
       do {
         this.again = false;
-        report = (await this.build().catch((error: unknown) => {
+        const made = await this.build().catch((error: unknown) => {
           this.options.log?.(`The site was not built: ${error instanceof Error ? error.message : String(error)}`);
+          METRICS.build(null);
           return null;
-        })) ?? report;
+        });
+        // Counted for /_/metrics (ADR 0110 d4): a build this process made, not one it found made.
+        if (made) METRICS.build(made);
+        report = made ?? report;
       } while (this.again && !this.stopped);
       return report;
     })();
@@ -187,6 +192,7 @@ export class SiteBuilder {
     const live = await this.ready();
     if (live.gen === 0) return null;
     const key = `${live.gen}\n${path}`;
+    METRICS.cached(this.cache.has(key));
     if (this.cache.has(key)) {
       const found = this.cache.get(key) as BuiltFile | null;
       // The newest at the end: what is asked for often stays.

@@ -28,6 +28,24 @@ const { host, rows, calls } = testHost({
 await actions.sync({}, host);
 ```
 
+## What the program holds an extension to
+
+([ADR 0110](../docs/adr/0110-extension-limits-one-transaction-health-and-metrics.md))
+
+- **Each action is one transaction.** What it writes to its collections, the
+  work it queues (`host.later`) and the files it keeps (`host.files`) are kept
+  together when it answers, and dropped together when it throws, stops or
+  does not answer in time. It reads its own writes as it goes. Mail, members,
+  orders and `host.fetch` happen when asked and are not undone: call them
+  last. `testHost` writes at once; it does not drop anything when an action
+  throws.
+- **Four calls at once**, 100 waiting; one more is refused as busy.
+- **256 MB of memory**; above it the process is stopped.
+- **Five crashes in ten minutes** (the process ends by itself, holds too much
+  memory, or an action passes its `timeoutSeconds`) and the extension is
+  turned off, with the reason on its card. An action that throws an error is
+  not a crash.
+
 The SDK imports only itself (`test/gates.test.ts`), and its own tests are the
 program's `test/sdk.test.ts`. The extensions in `extensions/` import it by
 path; when they move to a repository of their own, it is published as a
