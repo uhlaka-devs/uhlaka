@@ -62,6 +62,12 @@ export interface TypeField {
   when?: { field: string; is: string };
   /** A repeating group's fields (ADR 0109 d2): each item of the list holds one of each. */
   fields?: TypeField[];
+  /**
+   * A trait's number field (ADR 0112 d1): an entry of this type, sold by the
+   * shop, renews every so many months as this field holds (1 to 36). Only an
+   * extension's trait marks a field so; the owner fills it in like any field.
+   */
+  renews?: true;
 }
 /**
  * What a part of the entry a trait adds shows, from a closed set: the
@@ -295,6 +301,7 @@ function cleanFields(input: unknown, inGroup = false): TypeField[] {
     const field: TypeField = { key, label, kind };
     if (!inGroup && typeof raw.means === 'string' && raw.means) field.means = raw.means as FieldMeaning;
     if (!inGroup && typeof raw.trait === 'string' && TRAIT.test(raw.trait)) field.trait = raw.trait;
+    if (field.trait && kind === 'number' && raw.renews === true) field.renews = true;
     if (kind === 'choice') field.options = choicesOf(raw.options);
     if (kind === 'entries') {
       field.to = slugify(raw.to);

@@ -137,9 +137,12 @@ export const ANSWER_SECONDS = 10;
  * The questions a shop asks at checkout (ADR 0076 d4.1), in the fourth
  * format. `checkout.payment`: where the buyer is sent to pay with one of the
  * methods the extension declares. `checkout.delivery`: the ways a cart can be
- * delivered, and their prices.
+ * delivered, and their prices. `checkout.again` (ADR 0112 d3): whether the
+ * extension can take a renewal's payment by itself, the way the earlier order
+ * was paid (a card kept by the provider), answered `{ paid: true }`; any
+ * other answer, or none in time, and the buyer is sent the order to pay.
  */
-export const CHECKOUT_QUESTIONS = ['checkout.payment', 'checkout.delivery'] as const;
+export const CHECKOUT_QUESTIONS = ['checkout.payment', 'checkout.delivery', 'checkout.again'] as const;
 export type CheckoutQuestion = (typeof CHECKOUT_QUESTIONS)[number];
 
 /**
@@ -451,6 +454,11 @@ export interface ExtensionType {
    */
   guarded: boolean;
   /**
+   * Made by it, the type's entries are products the shop sells (ADR 0112
+   * d1): a plan is bought through the one cart and checkout (ADR 0089 d3).
+   */
+  sells: boolean;
+  /**
    * The type's own page when the extension makes it (its ready-made
    * template, ADR 0090 d5, ADR 0089 step 6), in order: parts of the entry
    * (`header`, `body`, `trait:<one of its parts>`…) and its own blocks
@@ -469,6 +477,8 @@ export interface TraitField {
   /** A link field: the trait of the extension's type it leads to (`lesson`). */
   to?: string;
   many?: true;
+  /** A number field: the months after which an entry, sold, renews (ADR 0112 d1). One field of a type at most. */
+  renews?: true;
 }
 
 /** A column of the admin's list of a type: its words, and the action that answers its values (`{ values: { <entry>: "12" } }`). */
@@ -500,7 +510,7 @@ function extensionTypes(m: Record<string, unknown>, problems: string[], actions:
       problems.push(`types.${trait}: a type needs the name it proposes`);
       continue;
     }
-    out.push({ trait, name, singular: text(raw.singular, 60) || name, dated: raw.dated === true, categories: raw.categories === true, ...traitParts(raw, `types.${trait}`, problems, actions), guarded: raw.guarded === true, page: list(raw.page).slice(0, 12).map((p) => text(p, 60)) });
+    out.push({ trait, name, singular: text(raw.singular, 60) || name, dated: raw.dated === true, categories: raw.categories === true, ...traitParts(raw, `types.${trait}`, problems, actions), guarded: raw.guarded === true, sells: raw.sells === true, page: list(raw.page).slice(0, 12).map((p) => text(p, 60)) });
   }
   if (out.length > MAX_EXTENSION_TYPES) problems.push(`types: at most ${MAX_EXTENSION_TYPES}`);
   // A link leads to another of its types, by its trait.
@@ -532,6 +542,11 @@ function traitParts(raw: Record<string, unknown>, where: string, problems: strin
     if (kind === 'entries') {
       field.to = text(f.to, 40);
       if (f.many === true) field.many = true;
+    }
+    if (f.renews === true) {
+      if (kind !== 'number') problems.push(`${where}.fields.${key}: the months after which an entry renews are a number`);
+      else if (fields.some((x) => x.renews)) problems.push(`${where}.fields.${key}: one field of a type says when its entries renew`);
+      else field.renews = true;
     }
     fields.push(field);
   }
@@ -609,7 +624,7 @@ export function typesToMake(
     let path = base;
     for (let n = 2; used.has(path) || taken(path); n++) path = `${base}-${n}`;
     used.add(path);
-    out.push({ id: path, name, singular, path, dated: type.dated, categories: type.categories, feed: false, fields: [], trait: traitOf(manifest.name, type.trait) });
+    out.push({ id: path, name, singular, path, dated: type.dated, categories: type.categories, feed: false, fields: [], trait: traitOf(manifest.name, type.trait), ...(type.sells ? { sells: true as const, schema: 'product' as const } : {}) });
   }
   return out;
 }
@@ -634,6 +649,7 @@ export function withTraits(manifest: Pick<ExtensionManifest, 'name' | 'types'>, 
       if (fields.some((x) => x.key === f.key)) continue;
       const field: TypeField = { key: f.key, label: word(f.label), kind: f.kind, trait: mark };
       if (f.options) field.options = f.options.map(word);
+      if (f.renews) field.renews = true;
       if (f.kind === 'entries') {
         const to = byTrait.get(traitOf(manifest.name, f.to ?? ''));
         if (!to) continue;
@@ -927,6 +943,8 @@ function thirdParts(m: Record<string, unknown>, actions: ExtensionAction[], prob
       problems.push(question === 'account.section' ? 'answering account.section, it names the section in "title" ("My courses")' : 'answering access.check, it names the choice of "Who sees it" in "title" ("Those enrolled in this course")');
     else answers.push({ question, action: action.name, methods, ...(isAccountQuestion(question) && question !== 'account.data' ? { title: text(q.title, 60) } : {}) });
   }
+  // A renewal is paid again the way the earlier order was (ADR 0112 d3): only by the extension that took that payment.
+  if (answers.some((x) => x.question === 'checkout.again') && !answers.some((x) => x.question === 'checkout.payment')) problems.push('answering checkout.again, it takes a payment again the way it took the first: it answers checkout.payment too');
   const mails: ExtensionMail[] = [];
   for (const raw of list(m.mails).slice(0, 12)) {
     if (!isObject(raw)) continue;

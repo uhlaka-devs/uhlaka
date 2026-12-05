@@ -165,6 +165,12 @@ What Uhlaka is and what it does: [README.md](README.md),
   own writes are held and kept together when it answers, or dropped
   (`src/site/extension-work.ts`); at most four calls of one extension at once,
   256 MB, off after five crashes in ten minutes (ADR 0110).
+- **A product that renews** (ADR 0112): only an extension's trait marks a
+  type's number field `renews` (the months); the shop then sells the line one
+  at a time and puts `renews` on the order's line. A renewal is always a new
+  order, made by `host.orders.again`, taken by the way that paid when it
+  answers `checkout.again`, otherwise sent to the buyer; never a charge
+  outside an order.
 - **The core** (`src/core/`) is pure TypeScript: no database, no framework, no
   runtime. `test/gates.test.ts` holds it to that.
 - **Nothing from a third party in a page**: no CDN, no font service, no

@@ -676,6 +676,7 @@ export const en = {
     orderSent: 'Order sent',
     orderCancelled: 'Order cancelled',
     orderNew: 'New order (to you)',
+    orderRenew: 'A renewal to pay (to the buyer)',
     orderHint: 'An order\'s messages also fill in {number}, {total}, {order} (the order itself) and {tracking}.',
     siteMails: 'The site\'s',
     extensionMails: 'From extensions',

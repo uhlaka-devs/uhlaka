@@ -7,6 +7,7 @@
  * Money is kept in the currency's smallest unit (bani, cents) as a whole
  * number, so that no sum is ever a fraction a computer rounds.
  */
+import type { ContentType } from './types.ts';
 import { isObject, str } from './util.ts';
 
 /** An option a product is sold in (ADR 0065 d2): `Size`, with `S`, `M`, `L`. */
@@ -439,4 +440,19 @@ export function shownPrice(shop: ShopShown, product: Product, type: string, slug
   if (!offered.length) return null;
   const cheapest = offered.reduce((a, b) => ((paid(b) as number) < (paid(a) as number) ? b : a));
   return { price: cheapest.price, sale: cheapest.sale, from: new Set(offered.map((c) => paid(c))).size > 1, left: offered.some((c) => c.left) };
+}
+
+/** The most months between two payments of a product that renews (ADR 0112 d1): three years. */
+export const MAX_RENEW_MONTHS = 36;
+
+/**
+ * Every how many months an entry, sold, is bought again (ADR 0112 d1): the
+ * whole number of its type's field a trait marks as renewing, from 1 to
+ * {@link MAX_RENEW_MONTHS}; null for a product bought once.
+ */
+export function renewsOf(type: Pick<ContentType, 'fields'>, fields: Record<string, unknown> | undefined): number | null {
+  const field = type.fields.find((f) => f.renews && f.kind === 'number');
+  const raw = field ? fields?.[field.key] : undefined;
+  const months = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() ? Number(raw.trim()) : Number.NaN;
+  return Number.isInteger(months) && months >= 1 && months <= MAX_RENEW_MONTHS ? months : null;
 }
