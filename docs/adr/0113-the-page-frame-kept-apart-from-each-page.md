@@ -81,11 +81,10 @@ frame, filled from the page's own part when the page is served:
   search engines) is written with a mark for the site's address, filled from
   the frame the same way. Moving the site to its domain draws the frames,
   the feeds and the sitemap, not the pages.
-- **How wide a picture is shown:** a picture's `srcset` names the copies
-  made when it was uploaded and does not change; only its `sizes` reads how
-  wide the layout and the theme let it be (ADR 0005 d8). That width is a
-  mark filled from the frame, so a wider layout or theme draws the frames
-  and the stylesheet, not the pages.
+- **Breadcrumbs:** a page's breadcrumbs are drawn with it, marked; the
+  frame says whether the site shows them (ADR 0050 d4). Turning them on or
+  off draws the frames, not the pages. Their data for search engines is in
+  every page either way, as now.
 
 Later per-page choices about the frame (a header "over the first block" on
 one page, in the decision log's "later" list) are made the same way: a mark
@@ -117,21 +116,35 @@ This replaces the "every file" input of ADR 0099 d3.
   within a second at any size of site, made live in one step (ADR 0099 d2).
 - **A page's own part** is drawn from what ADR 0099 d3 names for it, without
   the frame, plus the few site-wide things that change what is inside
-  `<main>` (d5). The site's name, its address and the width of its pictures
-  are not among them (d2).
+  `<main>` (d5). The site's name, its address and its breadcrumbs are not
+  among them (d2), nor the theme's values.
 - **A new article** draws what ADR 0099 d3 says, plus the frames whose
   sections list it, never every page.
 
 ### d5. What still draws every page
 
+The theme is drawn into the stylesheet, not into the pages: a block's own
+styles name the theme's values (`var(--…)`), so changing a colour, a font,
+a space or a corner changes only the stylesheet and the frames. A page's own
+part reads only which values and variants the theme has, whether it follows
+the visitor's light or dark, and its widths (a picture's `sizes`, ADR 0005
+d8).
+
 Some changes reach inside every page, not around it. These still draw every
-page's own part again, in the background, as today (ADR 0099 d2): a new
-program (it carries the language packs, so the words and the way each
-language writes a date, which are not settings), breadcrumbs turned on or
-off, the site's main language, a theme whose blocks' own styles read what
-changed (ADR 0006), and an entry type's own page (its entries only). The list
-is written once, in `buildSite`, beside the frame's, and `BUILD_FORMAT` is
-raised when drawing changes in a way they do not say, as now.
+page's own part again, in the background, as today (ADR 0099 d2):
+
+- a new program (it carries the language packs, so the words and the way
+  each language writes a date, which are not settings);
+- the site's main language: the main language has no prefix in its
+  addresses and the others do (ADR 0054), so every address and every link
+  between pages changes;
+- a width of the theme (the pictures' `sizes`), a value or a variant added to
+  or taken from the theme, and the light-or-dark switch turned on or off;
+- an entry type's own page (its entries only).
+
+The list is written once, in `buildSite`, beside the frame's, and
+`BUILD_FORMAT` is raised when drawing changes in a way they do not say, as
+now.
 
 ### d6. The static export and a host without Uhlaka get whole pages
 
