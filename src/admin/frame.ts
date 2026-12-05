@@ -74,6 +74,9 @@ style.textContent = `
 /* A block hidden on this screen (ADR 0085 d4) is only faded here, so it can still be chosen. */
 @media (max-width:48rem){.cms-hide-phone{opacity:.35}}
 @media (min-width:48.01rem){.cms-hide-wide{opacity:.35}}
+/* A block shown only to some visitors, or only for a while (ADR 0107 d6): drawn, with who and when in words. */
+[data-who]{box-shadow:inset 3px 0 0 #c98a00}
+[data-who]::before{content:"\\25D4  " attr(data-who);position:absolute;top:0;inset-inline-start:0;z-index:9;padding:3px 8px;background:#fff4d6;color:#3d2e00;border-radius:0 0 6px 0;font:600 11.5px/1.3 system-ui,sans-serif;pointer-events:none}
 .cms-bar{position:absolute;top:0;inset-inline-end:0;z-index:10;display:flex;background:#6d5dfc;color:#fff;border-radius:0 0 0 6px;font:600 12px/1 system-ui,sans-serif;text-align:start}
 .cms-bar span{display:flex;align-items:center;padding:0 10px}
 .cms-bar button{width:28px;height:28px;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer}

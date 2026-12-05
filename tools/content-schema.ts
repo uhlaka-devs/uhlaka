@@ -95,6 +95,19 @@ function blockSchema(type: string, def: BlockDef): Schema {
       type: { const: type },
       content: fieldsObject(def.fields),
       variant: { type: 'string', description: "One of the theme's variants for this type." },
+      who: {
+        type: 'object',
+        additionalProperties: false,
+        description: 'Who sees the block, and when (ADR 0107 d6). Left out: everyone, always.',
+        properties: {
+          people: { enum: ['signed', 'guests', 'members'], description: 'Visitors signed in, not signed in, or members of `levels`.' },
+          levels: { type: 'array', items: { type: 'string' }, description: 'With `people: members`: the level ids.' },
+          language: { type: 'string', description: 'Only in this language.' },
+          from: { type: 'string', format: 'date-time', description: 'Shown from this instant (UTC).' },
+          until: { type: 'string', format: 'date-time', description: 'Shown until this instant (UTC).' },
+          zone: { type: 'string', description: 'The time zone the dates are said in (`Europe/Bucharest`).' },
+        },
+      },
       style: { type: 'object', description: "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point." },
       ...(def.container
         ? {

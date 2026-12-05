@@ -9,7 +9,7 @@ import type { Mailer } from './mail.ts';
 import { lockOf, membersOf } from './export.ts';
 import { contentsOf, SiteBuilder } from './built.ts';
 import { mediaResponse } from './serve-media.ts';
-import { EMBED_ORIGINS, fillSections, LANGUAGE_COOKIE, mediaKindOf, preferredLanguage, prefixOf, type SitePage, VISITOR_MARKS } from '../core/index.ts';
+import { EMBED_ORIGINS, fillSections, hasWho, LANGUAGE_COOKIE, mediaKindOf, nextWhoChange, preferredLanguage, prefixOf, showWho, type SitePage, VISITOR_MARKS, whoAsksVisitor } from '../core/index.ts';
 import { fillVisitorParts, hasVisitorParts } from './visitor-parts.ts';
 import { wordsFor } from '../blocks/words.ts';
 import { lockCookie, lockedPage } from './locks.ts';
@@ -446,13 +446,22 @@ export function startRuntime(
     }
     if (body !== undefined) {
       if (own.endsWith('.html')) void visits.seen(request, ip, url.pathname).catch(() => {});
-      // What is for the visitor signed in (ADR 0089 d5): filled in the answer to them alone, which no cache keeps.
-      if (typeof body === 'string' && own.endsWith('.html') && hasVisitorParts(body)) {
-        const me = await visitors.lent.visitor(request);
-        const language = /<html lang="([^"]+)"/.exec(body)?.[1] ?? 'en';
-        const filled = me ? await fillVisitorParts(body, (extension, what, entry) => extensions.visitorPart(extension, what, me.id, entry, language), wordsFor(language).accountSectionEmpty) : body.replace(VISITOR_MARKS, '');
+      // What is for the visitor signed in (ADR 0089 d5), and blocks shown to some visitors or for a while (ADR 0107 d6): decided in the answer to this visitor.
+      if (typeof body === 'string' && own.endsWith('.html') && (hasVisitorParts(body) || hasWho(body))) {
+        const personal = hasVisitorParts(body) || whoAsksVisitor(body);
+        const signed = personal ? await visitors.lent.visitor(request).catch(() => null) : null;
+        const now = new Date();
+        const seen = hasWho(body) ? showWho(body, { levels: signed ? signed.levels : null, now }) : body;
+        const language = /<html lang="([^"]+)"/.exec(seen)?.[1] ?? 'en';
+        const filled = !hasVisitorParts(seen) ? seen : signed ? await fillVisitorParts(seen, (extension, what, entry) => extensions.visitorPart(extension, what, signed.id, entry, language), wordsFor(language).accountSectionEmpty) : seen.replace(VISITOR_MARKS, '');
         const shown = file(own, filled);
-        if (me || members !== null) shown.headers.set('cache-control', 'private, no-store');
+        if (personal || members !== null) shown.headers.set('cache-control', 'private, no-store');
+        else {
+          // Only dates: the same for everyone, until the next of them, when a cache in between must ask again.
+          const next = nextWhoChange(body, now);
+          const left = next ? Math.max(0, Math.floor((next.getTime() - now.getTime()) / 1000)) : null;
+          if (shared_ && left !== null) shown.headers.set('cache-control', `public, max-age=0, must-revalidate, s-maxage=${Math.min(shared_, left)}`);
+        }
         if (greeting) shown.headers.set('vary', 'Accept-Language, Cookie');
         return shown;
       }

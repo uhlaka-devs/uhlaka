@@ -62,6 +62,12 @@ Rules that keep the site editable and good-looking:
   `leave`, `button`), `often` (`visit`, `7d`, `30d`, `always`) and `look`
   (`box`, `bar`, `side`). A button, a hero or the menu opens one with the
   address `#popup-<slug>`. Keep it short and always worth closing (ADR 0107 d4).
+- **Who sees a block** (ADR 0107 d6): a block's `who` may hold `people`
+  (`signed`, `guests`, or `members` with `levels`), `language` (one of the
+  site's), and `from` / `until` (UTC instants, with the `zone` they are said
+  in). Left out, everyone sees it, always. Such a block's words are never in
+  a description, an excerpt, search or the site's public data; write the
+  page's own `description` so it does not depend on them.
 - **Forms** are defined in `forms` and placed by a `form` block that names
   them. Every form asks for consent; the site has `contact` already. A field
   of kind `step` starts the next step (its label is the step's title); a

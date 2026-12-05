@@ -92,6 +92,8 @@ export interface Site {
   popups?: ShownPopup[];
   /** The site's forms, by name (ADR 0049): filled in to draw a page, never kept. */
   formDefs?: Record<string, Form>;
+  /** The member levels' names, by id, for the editor's mark on a block for members (ADR 0107 d6): filled in to draw, never kept. */
+  levelNames?: Record<string, string>;
   /** The blocks the extensions that are on add (ADR 0062 d6), by `<extension>/<block>`: filled in to draw a page, never kept. */
   extensionBlocks?: Record<string, ExtensionBlockDef>;
   /** The picture of a link preview for every page that has none of its own (ADR 0050 d2). */

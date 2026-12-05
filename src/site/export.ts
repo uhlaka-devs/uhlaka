@@ -71,6 +71,10 @@ import {
   linkFields,
   stockKey,
   queryEntries,
+  blocksForEveryone,
+  dropWho,
+  hasWho,
+  showWho,
 } from '../core/index.ts';
 import { wordsFor } from '../blocks/words.ts';
 import { lockedPage, membersPage } from './locks.ts';
@@ -571,7 +575,7 @@ export async function buildSite(
         images: imageSources(p.blocks),
         target,
         audience: audiences.pages[of],
-        data: (html) => json({ format: DATA_FORMAT, kind: 'page', path, language, title: p.title, description: p.description, blocks: withoutRightAnswers(p.blocks), html: mainOf(html) }),
+        data: (html) => json({ format: DATA_FORMAT, kind: 'page', path, language, title: p.title, description: p.description, blocks: blocksForEveryone(withoutRightAnswers(p.blocks)), html: dropWho(mainOf(html)) }),
       },
     );
   }
@@ -859,7 +863,7 @@ function entryData(post: Post, type: ContentType, path: string, language: string
     tags: post.tags,
     fields: post.fields,
     ...(post.author ? { author: { name: post.author.name, slug: post.author.slug ?? '' } } : {}),
-    ...(html === undefined ? {} : { blocks: withoutRightAnswers(post.blocks), html }),
+    ...(html === undefined ? {} : { blocks: blocksForEveryone(withoutRightAnswers(post.blocks)), html: dropWho(html) }),
   };
 }
 
@@ -975,6 +979,9 @@ export async function exportedFiles(store: Store, warn: (line: string) => void =
   for (const [path, contents] of files) if (typeof contents === 'string' && lockOf(contents) !== null) files.set(path, lockedPage(frame, null));
   // Nor one for members: a static host knows nobody (ADR 0064 d4).
   for (const [path, contents] of files) if (typeof contents === 'string' && membersOf(contents) !== null) files.set(path, membersPage(frame));
+  // A block shown to some visitors or for a while (ADR 0107 d6): a static host knows nobody, so what is for visitors signed in or members is left out, and the dates are decided now.
+  const now = new Date();
+  for (const [path, contents] of files) if (typeof contents === 'string' && hasWho(contents)) files.set(path, showWho(contents, { levels: null, now }));
   return files;
 }
 

@@ -119,6 +119,7 @@ import SeoTable from './SeoTable.svelte';
 import SearchConsole from './SearchConsole.svelte';
 import SitePanel from './SitePanel.svelte';
 import StylePanel from './StylePanel.svelte';
+import WhoPanel from './WhoPanel.svelte';
 import GroupPanel from './GroupPanel.svelte';
 import TabsPanel from './TabsPanel.svelte';
 import DesignPanel from './DesignPanel.svelte';
@@ -1520,6 +1521,18 @@ onMount(() => {
             />
           {/key}
           <ExtensionTools extensions={site.extensions} on="block" languages={siteLanguages} onrun={runOnBlock} />
+          {#key block.id}
+            <WhoPanel
+              {block}
+              language={site.site.language}
+              languages={[site.site.language, ...site.site.languages]}
+              onwho={(who) =>
+                patch(block.id, (b) => {
+                  const { who: _old, ...rest } = b;
+                  return who ? { ...rest, who } : rest;
+                })}
+            />
+          {/key}
         {:else}
           {#key block.id}
             <StylePanel
