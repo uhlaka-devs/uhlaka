@@ -185,6 +185,14 @@ What Uhlaka is and what it does: [README.md](README.md),
 - **Words** the admin or the site shows are in the language packs
   (`languages/`), English first, checked by the tests; Romanian ships
   complete.
+- **A page is kept apart from its frame** (ADR 0113): a served site keeps
+  each page's own part and, per layout and language, the frame (header,
+  menu, layout sections, footer, pop-ups) in `.frames/`; `SiteBuilder.file`
+  joins them (`src/site/frame.ts`), byte for byte the page drawn whole
+  (`test/frame.test.ts`). What the frame shows goes in `FRAME_ONLY` and the
+  frame's key in `buildSite`; what reaches inside `<main>` stays in the
+  page's own inputs. A change to `Shell.svelte` keeps its marks
+  (`src/blocks/split.ts`); the export still draws whole pages.
 - **Speed is gated** (ADR 0099 d7, ADR 0111): CI runs `bun bench/publish.ts
   20000 --gate` on every pull request; a change past the limits in
   `bench/publish.ts` fails. A release measures `bun run bench` again and

@@ -101,9 +101,9 @@ figures (ADR 0111) are the gate that joining stays free.
 
 The page's `ETag` (ADR 0099 d5) is the hash of the frame's hash and the
 page's hash, so a browser or CDN that kept a page asks again after the frame
-changed and gets the new one. A page behind a password, for members, or one
-the runtime draws (accounts, the shop, search) is put in the same frame rows,
-instead of cutting the main part out of `404.html` as `framed.ts` does today.
+changed and gets the new one. The pages the runtime draws itself (accounts,
+the shop, search, a page behind a password) still take their frame from
+`404.html`, as before; it is drawn with the frames.
 
 ### d4. What draws what
 
@@ -155,13 +155,50 @@ the parts as Uhlaka's own server does and joins them in the Worker; a frame
 is small enough to stay in each Worker's memory, so it fits a Worker's
 limits without drawing anything there.
 
-### d7. The bench measures a frame change
+### d7. The bench measures a frame change, and a frame change is live at once
 
-`bench/publish.ts` measures, beside `siteRenamedMs`, a link added to the menu
-(`menuChangedMs`) and a new article on a site whose sidebar lists the latest
-ones. The limit for the first two is the one for a publication: seen within a
-second, at 20,000 on every pull request and at 100,000 every night. The
-figures are measured again and published with the release (ADR 0111 d4).
+A build draws every frame first. When the pages' own inputs (d4, d5) are the
+same as before and the frames are not, the frames are made live at once, as
+ADR 0099 d9 does for a new article, while the build goes on to make sure no
+page's own part changed. A change that also reaches inside the pages is made
+live in one step, as before.
+
+`bench/publish.ts` measures the site renamed (`siteRenamedMs`) and a link
+added to the menu (`menuChangedMs`) until visitors see them, and the whole
+site drawn again after a width of the theme (`wholeAgainMs`), which replaces
+what `siteRenamedMs` measured before. The first two are gated like a
+publication: seen within a second, at 20,000 on every pull request and at
+100,000 every night. The figures are measured again and published with the
+release (ADR 0111 d4).
+
+Measured on 2026-12-05 on the build machine (4 cores, SQLite), 20,000
+articles, `main` before this ADR and after it:
+
+| | Before | After |
+|---|---:|---:|
+| The site renamed, until visitors see it | 23.4 s | 0.09 s |
+| A link added to the menu, the same | 23.4 s | 0.12 s |
+| The whole site drawn the first time | 21.6 s | 26.6 s |
+| The whole site drawn again (a width of the theme) | 23.4 s | 29.5 s |
+| A page served, p95 | 0.16 ms | 0.28–0.43 ms |
+| Pages over HTTP, 32 at once, per second | 5,600–8,900 | 3,900–5,200 |
+
+A page that is not in the server's memory costs about 25 µs more to serve:
+its frame is joined to it. On the bench's small pages that is a third fewer
+pages a second over HTTP on 20,000 articles; it stays far inside the limits
+(a page in 20 ms, 99 in 100 over HTTP within 100 ms).
+
+### d8. A page's data no longer carries its breadcrumbs
+
+Each page's data (ADR 0057 d3) holds the HTML of its `<main>` without the
+breadcrumbs: where the page is, is said by its path, and the site turns them
+on or off without drawing its pages again (d2).
+
+### d9. Visits are told in the order they came
+
+Whether a visit is a visitor's first of the day (ADR 0053) depends on the
+visits before it. They were worked out side by side, so a faster answer could
+count a second page as the first; they are now worked out one after another.
 
 ## What we do not do
 
