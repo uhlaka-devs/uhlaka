@@ -37,7 +37,7 @@ export interface SeoProblem {
   title?: string;
 }
 
-export type ServerOnly = 'forms' | 'comments' | 'search' | 'locked' | 'members' | 'extensions' | 'stats' | 'language';
+export type ServerOnly = 'forms' | 'comments' | 'search' | 'locked' | 'members' | 'who' | 'extensions' | 'stats' | 'language';
 
 /**
  * What the built site uses that only its own server answers. A Uhlaka form
@@ -53,6 +53,8 @@ export function serverOnly(files: Map<string, string | Uint8Array>, options: { f
   if (uses('action="/_/search"')) found.push('search');
   if (uses('<meta name="uhlaka-locked"')) found.push('locked');
   if (uses('<meta name="uhlaka-members"')) found.push('members');
+  // A block for some visitors (ADR 0107 d6): a static host knows nobody, so it is left out there.
+  if (pages.some((page) => /<!--uhlaka:who \S+ (?!-)/.test(page))) found.push('who');
   if (options.routes) found.push('extensions');
   // Statistics are counted by the server (ADR 0053 d5): said once the site has some.
   if (options.stats) found.push('stats');
@@ -199,6 +201,7 @@ const STATIC: Record<ServerOnly, string> = {
   search: 'the search field finds nothing',
   locked: 'the pages behind a password cannot be opened',
   members: 'the pages for members cannot be opened',
+  who: 'the blocks for visitors signed in, or for members, are left out, and dates are decided when the site is exported',
   extensions: 'the addresses extensions answer at, under /_/x/, do not exist',
   stats: 'visits are no longer counted in Statistics',
   language: 'the home page opens in the main language for everyone, whatever the browser asks for',

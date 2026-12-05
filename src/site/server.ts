@@ -388,7 +388,9 @@ export async function startEditor(
   const framed = async (site?: Site): Promise<Site> => {
     // A product's Buy part is drawn on the canvas as the site will show it, while the shop is on (ADR 0065 d3).
     const selling = await shop.shown();
-    const drawn = { ...(site ?? (await store.site())), formDefs: await store.formsByName(), extensionBlocks: await store.extensionBlocks(), ...(selling ? { shop: selling } : {}) };
+    const levels = ((await store.visitorSettings()) as { levels?: { id?: unknown; name?: unknown }[] } | null)?.levels ?? [];
+    const levelNames = Object.fromEntries(levels.filter((l) => typeof l.id === 'string' && typeof l.name === 'string').map((l) => [l.id as string, l.name as string]));
+    const drawn = { ...(site ?? (await store.site())), formDefs: await store.formsByName(), extensionBlocks: await store.extensionBlocks(), levelNames, ...(selling ? { shop: selling } : {}) };
     return withAreas(drawn, await store.draftSections(), drawn.language);
   };
   const filled = async (blocks: Block[], language?: string): Promise<Block[]> => fillSections(blocks, await store.draftSections(), language ?? (await store.site()).language);

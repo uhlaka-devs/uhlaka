@@ -14,6 +14,7 @@ import { embedOf } from './embed.ts';
 import { SITE_ICON_NAMES } from './icons.ts';
 import { mediaKindOf, mediaNameOf } from './media.ts';
 import { type BlockStyle, isTokenName, normalizeStyle } from './style.ts';
+import { normalizeWho, type Who } from './who.ts';
 import { LIST_WHERE_OPS } from './fields.ts';
 import { POSTS_TYPE } from './types.ts';
 import { type Issue, isId, isObject, newId, safeHref, safeSrc, slugify, str } from './util.ts';
@@ -495,6 +496,8 @@ export interface Block {
   variant?: string;
   /** Only on a container. */
   children?: Block[];
+  /** Who sees it, and when (ADR 0107 d6). Left out: everyone, always. */
+  who?: Who;
 }
 
 const MAX_BLOCKS = 500;
@@ -639,6 +642,8 @@ export function normalizeBlocks(input: unknown): { blocks: Block[]; issues: Issu
       issues.push(...found);
       if (Object.keys(style).length) block.style = style;
       if (isTokenName(raw.variant)) block.variant = raw.variant;
+      const who = normalizeWho(raw.who);
+      if (who) block.who = who;
       if (def.container) {
         if (depth >= MAX_DEPTH) issues.push({ path: at, message: `blocks nest at most ${MAX_DEPTH} deep` });
         block.children = depth >= MAX_DEPTH ? [] : walk(raw.children, `${at}.children`, depth + 1);
@@ -692,6 +697,8 @@ export function blocksText(blocks: Block[], max = 160): string {
   const parts: string[] = [];
   const walk = (list: Block[]): void => {
     for (const b of list) {
+      // A block not everyone sees, or not always (ADR 0107 d6), is never in a description, an excerpt or search.
+      if (b.who) continue;
       const def: BlockDef = BLOCKS[b.type];
       for (const [name, field] of Object.entries(def.fields)) parts.push(fieldText(field, b.content[name]));
       if (b.children) walk(b.children);
@@ -718,6 +725,8 @@ export function describeBlocks(blocks: Block[], max = 160): string {
   const pieces: string[] = [];
   const walk = (list: Block[]): void => {
     for (const b of list) {
+      // A block not everyone sees, or not always (ADR 0107 d6), is never in a description, an excerpt or search.
+      if (b.who) continue;
       const def: BlockDef = BLOCKS[b.type];
       for (const [name, field] of Object.entries(def.fields)) pieces.push(...fieldPieces(field, b.content[name]));
       if (b.children) walk(b.children);
