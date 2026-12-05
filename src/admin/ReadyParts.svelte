@@ -6,12 +6,14 @@
  * inserts a copy; nothing follows it afterwards.
  */
 import { untrack } from 'svelte';
-import { PATTERN_GROUPS, PATTERNS, patternBlocks } from '../core/index.ts';
+import { type KeptPart, PATTERN_GROUPS, PATTERNS, patternBlocks } from '../core/index.ts';
 import { matches } from './blockGroups.ts';
 import { api } from './api.ts';
 import { t } from './messages.ts';
 
-let { onpick }: { onpick: (id: string) => void } = $props();
+let { onpick, mine = [], onmine, onforget }: { onpick: (id: string) => void; mine?: KeptPart[]; onmine?: (part: KeptPart) => void; onforget?: (id: string) => void } = $props();
+/** The owner's own, kept from the page (ADR 0107 d8), as the search leaves them. */
+const own = $derived(mine.filter((p) => matches(query, p.name, t.patterns.mine)));
 
 let query = $state('');
 /** Each part's picture, drawn by the server once the tab is open: the page's body and its own CSS. */
@@ -50,6 +52,19 @@ $effect(() => {
 </script>
 
 <input type="search" class="find" placeholder={t.patterns.search} aria-label={t.patterns.search} bind:value={query} data-ready-search />
+{#if own.length}
+  <details class="blocks" open data-ready-group="mine">
+    <summary>{t.patterns.mine}</summary>
+    <ul class="mine">
+      {#each own as part (part.id)}
+        <li>
+          <button type="button" onclick={() => onmine?.(part)} data-ready-mine={part.id}>{part.name}</button>
+          <button type="button" class="forget" aria-label={t.patterns.forget} title={t.patterns.forget} onclick={() => onforget?.(part.id)} data-ready-forget={part.id}>✕</button>
+        </li>
+      {/each}
+    </ul>
+  </details>
+{/if}
 {#each groups as group (group.id)}
   <details class="blocks" open data-ready-group={group.id}>
     <summary>{t.patterns.groups[group.id] ?? group.id}</summary>
@@ -82,5 +97,9 @@ $effect(() => {
   .picture { display: block; position: relative; overflow: hidden; height: 8rem; border-radius: var(--shape-xs); background: var(--surface-lowest); }
   .picture iframe { position: absolute; top: 0; left: 0; width: 400%; height: 400%; border: 0; transform: scale(0.25); transform-origin: 0 0; pointer-events: none; }
   .name { font: var(--label-l); }
+  .mine { list-style: none; margin: var(--sp-1) 0 var(--sp-3); padding: 0; display: grid; gap: var(--sp-1); }
+  .mine li { display: flex; gap: var(--sp-1); }
+  .mine button { flex: 1; padding: var(--sp-2); border: 1px solid var(--outline-variant); border-radius: var(--shape-sm); background: transparent; color: var(--on-surface); font: var(--label-l); text-align: start; cursor: pointer; }
+  .mine .forget { flex: none; width: var(--target); text-align: center; color: var(--on-surface-variant); }
   .hint { color: var(--on-surface-variant); font: var(--body-s); }
 </style>

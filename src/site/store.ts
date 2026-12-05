@@ -140,6 +140,8 @@ import {
   fieldValueRows,
   isEmptyValue,
   type TypeField,
+  type KeptPart,
+  normalizeKept,
 } from '../core/index.ts';
 import { wordsFor } from '../blocks/words.ts';
 import { DAYS_KEPT, type Kind, KINDS, summed } from '../../extensions/stats/rows.ts';
@@ -1052,6 +1054,17 @@ export class Store {
   }
 
   /** Old addresses that lead to new ones (ADR 0009). The export writes a small page for each. */
+  /** The blocks the owner kept as ready-made (ADR 0107 d8), for every page. */
+  async keptParts(): Promise<KeptPart[]> {
+    return normalizeKept(await this.getMeta('kept_parts'));
+  }
+
+  async setKeptParts(input: unknown): Promise<KeptPart[]> {
+    const kept = normalizeKept(input);
+    await this.setMeta('kept_parts', kept);
+    return kept;
+  }
+
   async redirects(): Promise<Redirect[]> {
     return normalizeRedirects(await this.getMeta('redirects'));
   }

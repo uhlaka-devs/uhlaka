@@ -189,6 +189,13 @@ function prepare(): void {
 
 window.addEventListener('message', (event) => {
   if (event.origin !== location.origin || event.source !== parent) return;
+  // A block chosen in the page's tree (ADR 0107 d8): selected here too, and brought into view.
+  if ((event.data as { type?: string })?.type === 'select') {
+    selected = (event.data as { selected: string | null }).selected;
+    showSelection();
+    if (selected) root.querySelector<HTMLElement>(`[data-b="${CSS.escape(selected)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    return;
+  }
   const message = event.data as Render;
   if (message?.type !== 'render') return;
   labels = message.labels;

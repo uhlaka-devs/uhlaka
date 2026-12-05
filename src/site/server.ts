@@ -875,7 +875,7 @@ export async function startEditor(
     const path = url.pathname;
     const method = request.method;
     const reading = method === 'GET';
-    if (path === '/api/me' || path === '/api/state' || path === '/api/lists' || path === '/api/check' || path === '/api/render' || path === '/api/versions' || path === '/api/version' || path === '/api/forms') return reading || path === '/api/me' || path === '/api/render' ? null : no();
+    if (path === '/api/me' || path === '/api/state' || path === '/api/lists' || path === '/api/check' || path === '/api/render' || path === '/api/versions' || path === '/api/version' || path === '/api/forms' || path === '/api/parts') return reading || path === '/api/me' || path === '/api/render' ? null : no();
     if (path === '/api/media/used') return null;
     if (path.startsWith('/api/fonts')) return reading ? null : no('only the owner chooses the typefaces');
     if (path === '/api/media') return method === 'DELETE' ? no('only the owner and the editors delete from the library') : method === 'PUT' ? no('only the owner and the editors rename files and describe pictures') : null;
@@ -1582,6 +1582,11 @@ export async function startEditor(
           return json({ error: error instanceof Error ? error.message : String(error) }, 409);
         }
         return json(await formsState());
+      // Blocks kept as ready-made (ADR 0107 d8): everyone who edits pages may use them and keep more.
+      case 'GET /api/parts':
+        return json({ parts: await store.keptParts() });
+      case 'PUT /api/parts':
+        return json({ parts: await store.setKeptParts(body.parts) });
       case 'GET /api/redirects':
         return json({ redirects: await store.redirects() });
       case 'PUT /api/redirects':

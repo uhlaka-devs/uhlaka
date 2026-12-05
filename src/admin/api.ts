@@ -3,7 +3,7 @@
  * the key from the address the command printed; on a served admin, the
  * session cookie and a header only the admin's own page sends (ADR 0022).
  */
-import type { AccountSection, Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, ExtensionCollection, ExtensionType, Page, Post, ShopSettings, Site, Theme, OrderState, Coupon, Popup, FieldIssue } from '../core/index.ts';
+import type { AccountSection, Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, ExtensionCollection, ExtensionType, Page, Post, ShopSettings, Site, Theme, OrderState, Coupon, Popup, FieldIssue, KeptPart } from '../core/index.ts';
 import { SECTION_KIND, SITE_PAGE_KIND } from '../core/index.ts';
 import type { Order } from '../parts/shop/pages.ts';
 import type { ViewDocument } from '../view/index.ts';
@@ -612,6 +612,9 @@ export const api = {
   state: () => call<State>('GET', '/api/state'),
   move: (from: string, to: string) => call<{ page: Page } & Lists>('POST', '/api/move', { from, to }),
   forms: () => call<FormsState>('GET', '/api/forms'),
+  /** The blocks kept as ready-made (ADR 0107 d8). */
+  parts: () => call<{ parts: KeptPart[] }>('GET', '/api/parts'),
+  setParts: (parts: KeptPart[]) => call<{ parts: KeptPart[] }>('PUT', '/api/parts', { parts }),
   setForms: (forms: Form[]) => call<FormsState>('PUT', '/api/forms', { forms }),
   redirects: () => call<{ redirects: Redirect[] }>('GET', '/api/redirects'),
   setRedirects: (redirects: Redirect[]) => call<{ redirects: Redirect[] }>('PUT', '/api/redirects', { redirects }),

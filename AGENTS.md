@@ -75,6 +75,13 @@ Rules that keep the site editable and good-looking:
   `site:email`, `site:address` (the settings' business details). Use it on a
   type's page instead of writing one entry's words, and in a footer or
   contact band instead of copying the phone number.
+- **Kept blocks** (ADR 0107 d8): the owner's own ready-made parts, kept
+  with `GET`/`PUT /api/parts` (`{ parts: [{ id, name, blocks }] }`, at most
+  60, ids made unique), shown under "Ready-made" as "Mine". Authors may read
+  them; only the owner changes them. They are not page content and are not
+  in `content-schema.json`. A block added from one, or pasted, gets new ids
+  all the way down (`freshCopy`); a pasted style keeps only what the other
+  block takes (`styleFor`).
 - **Forms** are defined in `forms` and placed by a `form` block that names
   them. Every form asks for consent; the site has `contact` already. A field
   of kind `step` starts the next step (its label is the step's title); a
