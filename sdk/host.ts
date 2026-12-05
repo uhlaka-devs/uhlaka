@@ -104,6 +104,15 @@ export interface ExtensionHost {
    */
   orders: {
     get(id: string): Promise<Record<string, unknown> | null>;
+    /**
+     * A renewal (ADR 0112 d2): a new order for the line of `product`
+     * (`<type>/<slug>`) of an earlier paid order, which renews, at its price
+     * now, to the same buyer and paid the same way. The way's extension takes
+     * it by itself when it can (`checkout.again`); otherwise the buyer is sent
+     * the order to pay. Its `renews` is the earlier order's id. `order.made`
+     * is told, then `order.paid` when it is paid.
+     */
+    again(id: string, product: string): Promise<Record<string, unknown>>;
     paid(id: string): Promise<Record<string, unknown>>;
     refunded(id: string): Promise<Record<string, unknown>>;
     tracking(id: string, tracking: string): Promise<Record<string, unknown>>;

@@ -24,6 +24,8 @@ export interface CartLine {
   rate: number;
   /** What is left when its stock is counted; null when it is not. */
   left: number | null;
+  /** Bought again every so many months (ADR 0112 d1): one at a time. */
+  renews?: number;
 }
 
 /** What an order costs, worked out the same way for the cart, checkout and the order kept. */
@@ -42,8 +44,11 @@ export interface Totals {
 export interface OrderData {
   buyer: { name: string; email: string; phone: string; street: string; town: string; county: string; postcode: string; company: { name: string; taxCode: string; registration: string } | null };
   /** `weight` is in grams, for one (ADR 0079 d6); orders placed before it have none. */
-  lines: { product: string; variant: string; name: string; sku: string; weight?: number; price: number; quantity: number; rate: number }[];
+  /** `renews`: the months after which the line is bought again (ADR 0112 d1), for a product a trait marks so. */
+  lines: { product: string; variant: string; name: string; sku: string; weight?: number; price: number; quantity: number; rate: number; renews?: number }[];
   shipping: { id: string; name: string; price: number; pickup: string };
+  /** A renewal (ADR 0112 d2): the order it renews. */
+  renews?: string;
   /**
    * `transfer`, `cod`, or a way to pay an extension offers (ADR 0076 d4.1):
    * `<extension>:<method>`, whose words as the buyer read them are `paymentName`.
@@ -95,6 +100,13 @@ export interface ShopProviders {
   /** The ways to deliver a cart the extensions offer, each with its id `<extension>:<option>`. */
   deliveries: (ask: DeliveryAsk, language: string) => Promise<ShippingMethod[]>;
 }
+
+/**
+ * What a payment extension is asked for a renewal (ADR 0112 d3): to take the
+ * new order's payment the way it took the earlier one's, by itself. True when
+ * it did; false, and the buyer is sent the order to pay.
+ */
+export type ChargeAgain = (way: string, ask: { order: PayAsk['order']; earlier: string }) => Promise<boolean>;
 
 /** An invoice as the owner's invoicing app made it (ADR 0081 d3), through an extension. */
 export interface MadeInvoice {
@@ -167,13 +179,16 @@ export function totalsPart(said: Words, totals: Totals, money: (n: number) => st
 }
 
 /** The lines of an order, or of a cart that is only read. */
-export function linesPart(said: Words, lines: { name: string; variant: string; price: number; quantity: number; href?: string }[], money: (n: number) => string): string {
+/** Under a line that renews (ADR 0112 d1): every how many months it is bought again. */
+export const renewsText = (said: Words, months: number | undefined): string => (months ? (months === 1 ? said.shopRenewsMonth : said.shopRenewsMonths.replace('{months}', String(months))) : '');
+
+export function linesPart(said: Words, lines: { name: string; variant: string; price: number; quantity: number; href?: string; renews?: number }[], money: (n: number) => string): string {
   return (
     `<table class="cart-lines"><thead><tr><th scope="col">${escape(said.cartProduct)}</th><th scope="col">${escape(said.cartPrice)}</th><th scope="col">${escape(said.shopQuantity)}</th><th scope="col">${escape(said.cartLineTotal)}</th></tr></thead><tbody>` +
     lines
       .map(
         (l) =>
-          `<tr><td>${l.href ? `<a href="${escape(l.href)}">${escape(l.name)}</a>` : escape(l.name)}${l.variant ? `<br><small>${escape(l.variant)}</small>` : ''}</td>` +
+          `<tr><td>${l.href ? `<a href="${escape(l.href)}">${escape(l.name)}</a>` : escape(l.name)}${l.variant ? `<br><small>${escape(l.variant)}</small>` : ''}${l.renews ? `<br><small data-renews="${l.renews}">${escape(renewsText(said, l.renews))}</small>` : ''}</td>` +
           `<td>${escape(money(l.price))}</td><td>${l.quantity}</td><td>${escape(money(l.price * l.quantity))}</td></tr>`,
       )
       .join('') +
@@ -219,7 +234,7 @@ export function orderPart(said: Words, order: Order, money: (n: number) => strin
       : '') +
     files +
     linesPart(said, data.lines, money) +
-    totalsPart(said, data.totals, money, data.shipping.name, data.vat) +
+    totalsPart(said, data.totals, money, data.shipping.id || data.shipping.name ? data.shipping.name : null, data.vat) +
     `<h2>${escape(said.orderBuyer)}</h2><p>${escape(data.buyer.name)}<br>${escape(data.shipping.pickup ? said.checkoutPickup.replace('{address}', data.shipping.pickup) : addressOf(data.buyer))}<br>${escape(data.buyer.email)} · ${escape(data.buyer.phone)}</p>` +
     (company ? `<h2>${escape(said.orderCompany)}</h2><p>${escape(company.name)}<br>${escape(company.taxCode)}${company.registration ? ` · ${escape(company.registration)}` : ''}</p>` : '') +
     (data.note ? `<h2>${escape(said.orderNote)}</h2><p>${escape(data.note)}</p>` : '')
@@ -232,10 +247,11 @@ export function orderText(order: Order): string {
   const { data } = order;
   const money = (n: number): string => moneyText(n, data.currency, order.language);
   const out = [said.order.replace('{number}', String(order.number)), ''];
-  for (const l of data.lines) out.push(`${l.quantity} × ${l.name}${l.variant ? ` (${l.variant})` : ''}: ${money(l.price * l.quantity)}`);
+  for (const l of data.lines) out.push(`${l.quantity} × ${l.name}${l.variant ? ` (${l.variant})` : ''}${l.renews ? ` (${renewsText(said, l.renews).toLowerCase()})` : ''}: ${money(l.price * l.quantity)}`);
   out.push('', `${said.cartSubtotal}: ${money(data.totals.subtotal)}`);
   if (data.totals.discount) out.push(`${said.cartCouponOff.replace('{code}', data.totals.coupon ?? '')}: −${money(data.totals.discount)}`);
-  out.push(`${said.cartShipping} (${data.shipping.name}): ${data.totals.shipping ? money(data.totals.shipping) : said.cartShippingFree}`);
+  // A renewal is not delivered (ADR 0112 d2): it has no way to deliver.
+  if (data.shipping.id || data.shipping.name) out.push(`${said.cartShipping} (${data.shipping.name}): ${data.totals.shipping ? money(data.totals.shipping) : said.cartShippingFree}`);
   out.push(`${said.cartTotal}: ${money(data.totals.total)}`);
   for (const [rate, amount] of data.totals.vat) out.push(`${said.cartVatOf.replace('{rate}', String(rate))}: ${money(amount)}`);
   out.push('', `${said.orderPay}: ${payText(said, order, money)}`);

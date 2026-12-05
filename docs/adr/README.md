@@ -113,4 +113,5 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0109 — Fields with rules, a repeating group, and lists kept and ordered by a field](0109-fields-with-rules-a-repeating-group-and-lists-by-a-field.md)
 - [ADR 0110 — Extensions kept in bounds, one transaction for each action, and what an operator sees](0110-extension-limits-one-transaction-health-and-metrics.md)
 - [ADR 0111 — The speed figures, measured the same way every time and published on uhlaka.org](0111-published-speed-figures.md)
+- [ADR 0112 — Subscriptions: plans that renew, sold by the shop, renewed by the card kept or by an order sent to pay](0112-subscriptions-plans-that-renew.md)
 - [ADR 0113 — The page's frame kept apart from each page, and joined when the page is served](0113-the-page-frame-kept-apart-from-each-page.md)

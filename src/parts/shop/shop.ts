@@ -20,6 +20,7 @@ import {
   couponOff,
   couponProblem,
   entryPath,
+  renewsOf,
   isFinal,
   isObject,
   MAX_COUPONS,
@@ -46,7 +47,7 @@ import {
 import { wordsFor } from '../../blocks/words.ts';
 import { openMailQueue } from '../../site/mail-queue.ts';
 import { normalizeTemplates, type OrderValues, renderTemplate, type TemplateName } from '../../site/site-mail.ts';
-import { byExtension, type CartLine, type Invoicer, checkoutForm, dayOf, linesPart, type Order, type OrderData, orderPart, orderText, type PaymentChoice, type ShopProviders, stateName, type Totals, totalsPart, type Typed } from './pages.ts';
+import { byExtension, type CartLine, type ChargeAgain, type Invoicer, checkoutForm, dayOf, linesPart, type Order, type OrderData, orderPart, orderText, type PayAsk, type PaymentChoice, renewsText, type ShopProviders, stateName, type Totals, totalsPart, type Typed } from './pages.ts';
 import { asCoupon, shopSchema, stockId } from './schema.ts';
 import { escape, framed, type Notice } from '../../site/framed.ts';
 import { cleanEmail, type Database, type OrderEvent, type Store, type User } from '../../site/store.ts';
@@ -64,6 +65,8 @@ export const CART_DAYS = 30;
 const CART_LINES = 50;
 const QUANTITY_MAX = 999;
 const DAY = 86_400_000;
+/** The states of an order that was paid, which a renewal may follow (ADR 0112 d2). */
+const PAID_STATES: readonly OrderState[] = ['paid', 'preparing', 'sent', 'completed'];
 
 /** An invoice asked for an order (ADR 0081 d2), and the one that cancels it. */
 export type InvoiceKind = 'invoice' | 'storno';
@@ -151,6 +154,8 @@ export interface LentOrder {
   tracking: string;
   /** VAT was charged when it was placed: an invoicing app is told (ADR 0081 d4). */
   vat: boolean;
+  /** A renewal (ADR 0112 d2): the id of the order it renews. */
+  renews?: string;
 }
 
 /**
@@ -162,6 +167,13 @@ export interface LentOrder {
  */
 export interface OrdersLent {
   get: (id: string) => Promise<LentOrder | null>;
+  /**
+   * A renewal (ADR 0112 d2): a new order for one line of an earlier paid
+   * order that renews, at its price now, to the same buyer, paid the same
+   * way. `charge` asks the way's extension to take it by itself; otherwise,
+   * or when it cannot, the buyer is sent the order to pay.
+   */
+  again: (id: string, product: string, charge?: ChargeAgain) => Promise<LentOrder>;
   paid: (id: string) => Promise<LentOrder>;
   refunded: (id: string) => Promise<LentOrder>;
   tracking: (id: string, tracking: string) => Promise<LentOrder>;
@@ -193,6 +205,7 @@ const lentOrder = (o: Order): LentOrder => ({
   currency: o.data.currency,
   tracking: o.data.tracking,
   vat: o.data.vat,
+  ...(o.data.renews ? { renews: o.data.renews } : {}),
 });
 
 const json = (data: unknown, status = 200): Response =>
@@ -297,7 +310,19 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     const sold = product.options.length ? combinations(product.options).includes(line.variant) : line.variant === '';
     const price = sold ? paid(priceOf(product, line.variant)) : null;
     const counted = product.counted ? ((await one('SELECT quantity FROM shop_stock WHERE id = ?', [stockId(line.product, line.variant)]))?.quantity ?? 0) : null;
-    return { ...line, name: entry.title, href: entryPath(type, slug), sku: priceOf(product, line.variant).sku, weight: weightFor(product, line.variant), price, rate: rateFor(product, settings.rates), left: counted === null ? null : Number(counted) };
+    const renews = renewsOf(type, entry.fields);
+    return {
+      ...line,
+      // A product that renews is bought one at a time (ADR 0112 d1).
+      ...(renews ? { quantity: 1, renews } : {}),
+      name: entry.title,
+      href: entryPath(type, slug),
+      sku: priceOf(product, line.variant).sku,
+      weight: weightFor(product, line.variant),
+      price,
+      rate: rateFor(product, settings.rates),
+      left: counted === null ? null : Number(counted),
+    };
   };
 
   // Carts.
@@ -627,7 +652,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         const rows = lines
           .map(
             (l, i) =>
-              `<tr${l.price === null ? ' class="cart-gone"' : ''}><td>${l.href ? `<a href="${escape(l.href)}">${escape(l.name)}</a>` : escape(l.name)}${l.variant ? `<br><small>${escape(l.variant)}</small>` : ''}${l.price === null ? `<br><small>${escape(said.cartGone)}</small>` : ''}</td>` +
+              `<tr${l.price === null ? ' class="cart-gone"' : ''}><td>${l.href ? `<a href="${escape(l.href)}">${escape(l.name)}</a>` : escape(l.name)}${l.variant ? `<br><small>${escape(l.variant)}</small>` : ''}${l.renews ? `<br><small data-renews="${l.renews}">${escape(renewsText(said, l.renews))}</small>` : ''}${l.price === null ? `<br><small>${escape(said.cartGone)}</small>` : ''}</td>` +
               `<td>${l.price === null ? '' : escape(money(l.price))}</td>` +
               `<td><input type="number" name="q${i}" value="${l.quantity}" min="0" max="${Math.min(QUANTITY_MAX, l.left ?? QUANTITY_MAX)}" inputmode="numeric" aria-label="${escape(`${said.shopQuantity}: ${l.name}`)}"></td>` +
               `<td>${l.price === null ? '' : escape(money(l.price * l.quantity))}</td>` +
@@ -721,7 +746,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
             postcode: chosen.pickup ? '' : (typed.postcode ?? ''),
             company: company ? { name: typed.companyName ?? '', taxCode: typed.taxCode ?? '', registration: typed.registration ?? '' } : null,
           },
-          lines: buying.map((l) => ({ product: l.product, variant: l.variant, name: l.name, sku: l.sku, weight: l.weight, price: l.price, quantity: l.quantity, rate: settings.vat ? l.rate : 0 })),
+          lines: buying.map((l) => ({ product: l.product, variant: l.variant, name: l.name, sku: l.sku, weight: l.weight, price: l.price, quantity: l.quantity, rate: settings.vat ? l.rate : 0, ...(l.renews ? { renews: l.renews } : {}) })),
           shipping: { id: chosen.id, name: chosen.name, price: totals.shipping, pickup: chosen.pickup },
           payment: (paying as PaymentChoice).id,
           ...(byExtension((paying as PaymentChoice).id) ? { paymentName: (paying as PaymentChoice).label } : {}),
@@ -797,9 +822,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     const using = providers;
     if (!using) return back('payfailed');
     try {
-      const { data } = order;
-      const at = await using.pay(data.payment, {
-        order: { id: order.id, number: order.number, total: order.total, currency: data.currency, language: order.language, email: order.email, buyer: data.buyer, lines: data.lines, shipping: data.shipping, totals: data.totals },
+      const at = await using.pay(order.data.payment, {
+        order: askOf(order),
         back: (() => {
           const u = new URL(link);
           u.searchParams.set('said', 'paying');
@@ -812,7 +836,12 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     }
   }
 
-  /** The orders of a visitor signed in, for "My account": each by its link, with its day, total and state. */
+  /** An order as a payment extension is told it (ADR 0076 d4.1): with each line that renews, and every how many months (ADR 0112 d3). */
+  function askOf(order: Order): PayAsk['order'] {
+    const { data } = order;
+    return { id: order.id, number: order.number, total: order.total, currency: data.currency, language: order.language, email: order.email, buyer: data.buyer, lines: data.lines, shipping: data.shipping, totals: data.totals };
+  }
+
   /** A visitor's orders, as the section of My account the shop shows (ADR 0089 d6): newest first, each with its day, sum and state. */
   async function ordersOf(visitorId: string, language: string): Promise<AccountSection> {
     const said = wordsFor(language);
@@ -1153,6 +1182,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         const order = await orderBy('id', String(id));
         return order ? lentOrder(order) : null;
       },
+      again,
       paid: (id) => changeFor(id, (o) => (o.state === 'waiting' ? { state: 'paid' } : null)),
       refunded: (id) => changeFor(id, (o) => (o.state === 'refunded' ? null : { state: 'refunded' })),
       tracking: (id, tracking) => changeFor(id, () => ({ tracking: String(tracking) })),
@@ -1166,6 +1196,45 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       completed: (id) => changeFor(id, (o) => (onward(o, 'completed') ? { state: 'completed' } : null)),
     },
   };
+
+  /** A renewal (ADR 0112 d2), as {@link OrdersLent.again} says. */
+  async function again(id: string, product: string, charge?: ChargeAgain): Promise<LentOrder> {
+    const earlier = await orderBy('id', String(id));
+    if (!earlier) throw new Error('there is no such order');
+    if (!PAID_STATES.includes(earlier.state)) throw new Error(`order ${earlier.number} was not paid: there is nothing to renew`);
+    const line = earlier.data.lines.find((l) => l.product === product && l.renews);
+    if (!line) throw new Error(`order ${earlier.number} has no line of "${String(product).slice(0, 80)}" that renews`);
+    const site = await store.site();
+    const settings = await settingsOf();
+    const now = await resolve(site, settings, { product: line.product, variant: line.variant, quantity: 1 });
+    if (now.price === null || !now.renews) throw new Error(`${line.name} is no longer sold as a product that renews`);
+    const rate = settings.vat ? now.rate : 0;
+    const data: OrderData = {
+      buyer: earlier.data.buyer,
+      lines: [{ product: now.product, variant: now.variant, name: now.name, sku: now.sku, weight: now.weight, price: now.price, quantity: 1, rate, renews: now.renews }],
+      shipping: { id: '', name: '', price: 0, pickup: '' },
+      payment: earlier.data.payment,
+      ...(earlier.data.paymentName ? { paymentName: earlier.data.paymentName } : {}),
+      transfer: earlier.data.payment === 'transfer' && settings.transfer.on ? { holder: settings.transfer.holder, iban: settings.transfer.iban, bank: settings.transfer.bank } : null,
+      totals: totalsOf([{ price: now.price, quantity: 1, rate }], null, settings),
+      vat: settings.vat,
+      currency: site.business?.currency || earlier.data.currency,
+      note: '',
+      tracking: '',
+      history: [{ state: 'waiting', at: new Date().toISOString() }],
+      renews: earlier.id,
+    };
+    const order = await place(data, earlier.email, earlier.visitorId, earlier.language, 'waiting');
+    told('order.made', order);
+    let taken = false;
+    if (charge && byExtension(data.payment)) taken = await charge(data.payment, { order: askOf(order), earlier: earlier.id }).catch(() => false);
+    if (taken) {
+      const changed = await change(order, { state: 'paid' }, null);
+      if (!('error' in changed)) return lentOrder(changed.order);
+    }
+    await tell(order.email, 'orderRenew', order, orderLink(site, null, order));
+    return lentOrder((await orderBy('id', order.id)) ?? order);
+  }
 
   /** A change an extension asks for: none when the order is already so. */
   async function changeFor(id: string, asked: (order: Order) => { state?: OrderState; tracking?: string } | null): Promise<LentOrder> {

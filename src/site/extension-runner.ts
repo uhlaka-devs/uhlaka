@@ -83,6 +83,7 @@ export function runner(send: (message: FromRunner) => void, receive: (handler: (
       },
       orders: {
         get: (id) => ask('orders.get', id),
+        again: (id, product) => ask('orders.again', id, product),
         paid: (id) => ask('orders.paid', id),
         refunded: (id) => ask('orders.refunded', id),
         tracking: (id, tracking) => ask('orders.tracking', id, tracking),
