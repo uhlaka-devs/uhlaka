@@ -68,6 +68,8 @@ const back = entry ? entryPath(entry.type, entry.post.slug) : (where?.path ?? '/
             <input id={id(field.key)} name={field.key} type="number" step="any" required={field.required} disabled={editing} />
           {:else if field.kind === 'date'}
             <input id={id(field.key)} name={field.key} type="date" required={field.required} disabled={editing} />
+          {:else if field.kind === 'time'}
+            <input id={id(field.key)} name={field.key} type="time" step="60" required={field.required} disabled={editing} />
           {:else}
             <input id={id(field.key)} name={field.key} type="text" maxlength="200" required={field.required} disabled={editing} />
           {/if}

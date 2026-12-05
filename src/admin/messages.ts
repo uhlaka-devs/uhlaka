@@ -799,7 +799,7 @@ export const en = {
     partSettings: "Its settings, in Settings",
     where: "Where it shows",
     whereNothing: "Nothing to set: it works on its own.",
-    places: { settings: 'Settings', 'settings.payments': 'Settings → Shop → How buyers pay', 'settings.delivery': 'Settings → Shop → Delivery', 'settings.invoices': 'Settings → Shop → Invoices', orders: 'Orders → each order’s page', stats: 'Statistics' } as Record<string, string>,
+    places: { settings: 'Settings', 'settings.payments': 'Settings → Shop → How buyers pay', 'settings.delivery': 'Settings → Shop → Delivery', 'settings.invoices': 'Settings → Shop → Invoices', orders: 'Orders → each order’s page', stats: 'Statistics', shop: 'Shop, in the menu' } as Record<string, string>,
     placed: '{place}: {title}',
     inAccount: 'My account, on the site: the section "{title}"',
     inEditorBlock: 'The editor, on a block: {action}',

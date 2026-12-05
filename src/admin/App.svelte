@@ -72,7 +72,7 @@ import {
   checkEntryFields,
   type FieldIssue,
 } from '../core/index.ts';
-import { api, FieldsRefused, SavedByOther, type SaveConflict, signedIn, type Doc, type Kind, type PostInfo, type State, type TranslationInfo, type UploadStatus } from './api.ts';
+import { api, type ExtensionInfo, FieldsRefused, SavedByOther, type SaveConflict, signedIn, type Doc, type Kind, type PostInfo, type State, type TranslationInfo, type UploadStatus } from './api.ts';
 import EditingNow from './EditingNow.svelte';
 import PopupPanel from './PopupPanel.svelte';
 import PreviewLink from './PreviewLink.svelte';
@@ -1212,8 +1212,16 @@ function openExtensionView(name: string, id: string): void {
   view = `ext:${name}/${id}`;
 }
 
-/** From Extensions to where one of its screens is drawn (ADR 0089 d2): Settings, Orders or Statistics, at that screen. */
+/** The extensions' screens of the Shop group (ADR 0114 d6), in the order they are on. */
+const shopScreens = $derived((site?.extensions ?? []).filter((e) => e.enabled).flatMap((extension) => (extension.views ?? []).filter((doc) => doc.place === 'shop').map((doc) => ({ extension, doc }))));
+const screenTitle = (extension: ExtensionInfo, text: string): string => extension.messages[adminLanguage()]?.[text] || extension.messages[adminLanguage().split('-')[0] ?? '']?.[text] || text;
+
+/** From Extensions to where one of its screens is drawn (ADR 0089 d2): Settings, Orders, Statistics or its own screen in the Shop, at that screen. */
 function onplace(place: ViewPlace, name: string, id: string): void {
+  if (place === 'shop') {
+    view = `ext:${name}/${id}`;
+    return;
+  }
   if (place === 'orders') view = 'orders';
   else if (place === 'stats') view = 'stats';
   else {
@@ -1381,10 +1389,17 @@ onMount(() => {
       {#if owner && site.accounts}
         <button type="button" aria-current={view === 'people' ? 'page' : undefined} onclick={() => (view = 'people')} data-nav="people"><Icon name="users" />{t.nav.people}</button>
       {/if}
-      {#if site.shop.on && (owner || (staff && site.shop.editors))}
+      <!-- With the shop off, the group still holds an extension's screens of it: free bookings need no shop (ADR 0114 d6). -->
+      {#if (site.shop.on || shopScreens.length) && (owner || (staff && site.shop.editors))}
         <span class="group">{t.nav.groups.shop}</span>
-        <button type="button" aria-current={view === 'orders' ? 'page' : undefined} onclick={() => (view = 'orders')} data-nav="orders"><Icon name="shopping-cart" />{t.nav.orders}</button>
-        <button type="button" aria-current={view === 'coupons' ? 'page' : undefined} onclick={() => (view = 'coupons')} data-nav="coupons"><Icon name="ticket-percent" />{t.nav.coupons}</button>
+        {#if site.shop.on}
+          <button type="button" aria-current={view === 'orders' ? 'page' : undefined} onclick={() => (view = 'orders')} data-nav="orders"><Icon name="shopping-cart" />{t.nav.orders}</button>
+          <button type="button" aria-current={view === 'coupons' ? 'page' : undefined} onclick={() => (view = 'coupons')} data-nav="coupons"><Icon name="ticket-percent" />{t.nav.coupons}</button>
+        {/if}
+        {#each shopScreens as { extension, doc } (`${extension.name}/${doc.id}`)}
+          <!-- An extension's screen of the Shop (ADR 0114 d6): the bookings' calendar. -->
+          <button type="button" aria-current={view === `ext:${extension.name}/${doc.id}` ? 'page' : undefined} onclick={() => (view = `ext:${extension.name}/${doc.id}`)} data-nav={`shop-${extension.name}-${doc.id}`}><Icon name={doc.type === 'calendar' ? 'calendar' : 'clipboard-list'} />{screenTitle(extension, doc.title)}</button>
+        {/each}
       {/if}
       {#if staff}
       <span class="group">{t.nav.groups.tools}</span>

@@ -92,7 +92,15 @@ export interface ExtensionHost {
    * extension declared.
    */
   mail: {
-    send(id: string, message: string, values?: { link?: string }): Promise<void>;
+    /**
+     * `to` is a member's id, or (ADR 0114 d3) an e-mail address a visitor
+     * typed into one of the extension's blocks, which the program keeps for
+     * it; any other address is refused. At most 10 messages an hour to one.
+     * `name` is who the message greets at an address (`{name}`).
+     */
+    send(to: string, message: string, values?: { link?: string; name?: string }): Promise<void>;
+    /** An address a visitor gave it, no longer kept: called when the extension forgets that person (ADR 0114 d3). */
+    forget(address: string): Promise<void>;
   };
   /**
    * The shop's orders, for an action that declared `orders` (ADR 0065 d9): one
@@ -113,6 +121,14 @@ export interface ExtensionHost {
      * is told, then `order.paid` when it is paid.
      */
     again(id: string, product: string): Promise<Record<string, unknown>>;
+    /**
+     * An order for one product (`<type>/<slug>`, no options, not renewing) at
+     * its price now (ADR 0114 d2): quantity 1, `detail` under its name ("Sat
+     * 12 December, 10:00"), no delivery, waiting for the buyer to choose how
+     * to pay on its page, which `link` is. `order.made` is told, then
+     * `order.paid`; the buyer and the owner are sent its messages.
+     */
+    make(asked: { product: string; detail?: string; name: string; email: string; phone?: string; visitor?: string; language?: string }): Promise<Record<string, unknown> & { link: string }>;
     paid(id: string): Promise<Record<string, unknown>>;
     refunded(id: string): Promise<Record<string, unknown>>;
     tracking(id: string, tracking: string): Promise<Record<string, unknown>>;
@@ -131,6 +147,10 @@ export interface TraitEntry {
   title: string;
   /** The trait's fields, by key. */
   fields: Record<string, unknown>;
+  /** For a type that sells (ADR 0114 d7): what one costs now, with VAT, in the smallest unit; null while it has no price. */
+  price?: number | null;
+  /** For a type that sells: the site's currency (`RON`). */
+  currency?: string;
 }
 
 /** A visitor as an extension that uses `members` reads them (ADR 0064 d7). */
