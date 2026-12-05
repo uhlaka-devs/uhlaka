@@ -68,6 +68,13 @@ Rules that keep the site editable and good-looking:
   in). Left out, everyone sees it, always. Such a block's words are never in
   a description, an excerpt, search or the site's public data; write the
   page's own `description` so it does not depend on them.
+- **A block filled from elsewhere** (ADR 0107 d7): a block's `from` maps a
+  text, rich-text, picture or link field to `field:<key>` (on a type's page
+  or in a section shown in an entry: the entry's `title`, `excerpt`, `date`,
+  `cover` or one of its type's fields) or to `site:name`, `site:phone`,
+  `site:email`, `site:address` (the settings' business details). Use it on a
+  type's page instead of writing one entry's words, and in a footer or
+  contact band instead of copying the phone number.
 - **Forms** are defined in `forms` and placed by a `form` block that names
   them. Every form asks for consent; the site has `contact` already. A field
   of kind `step` starts the next step (its label is the step's title); a

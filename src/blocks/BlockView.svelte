@@ -1,11 +1,14 @@
 <script lang="ts">
 /** One block: the wrapper every type shares, then the type's own component. */
-import { type Block, choiceCss, languageName, measureFor, shownIn, whoInWords, whoMarks } from '../core/index.ts';
+import { type Block, BLOCKS, choiceCss, filledBlock, languageName, measureFor, shownIn, whoInWords, whoMarks } from '../core/index.ts';
 import { COMPONENTS } from './components.ts';
-import { getMeasure, getSite, isEditing, marker, setMeasure } from './editing.ts';
+import { getEntry, getMeasure, getSite, isEditing, marker, setMeasure } from './editing.ts';
 import { wordsFor } from './words.ts';
 
-let { block }: { block: Block } = $props();
+let { block: given }: { block: Block } = $props();
+/** Its fields filled from the entry it is drawn for and the site's own values (ADR 0107 d7). */
+const entry = getEntry();
+const block = $derived(given.from ? filledBlock(given, { entry: entry ? { post: entry.post, type: entry.type } : null, site: getSite()?.site ?? { name: '' } }, BLOCKS[given.type].fields) : given);
 // The width this block runs at, for the pictures inside it (ADR 0005 d8).
 const outer = getMeasure();
 // svelte-ignore state_referenced_locally
