@@ -4,12 +4,17 @@ Needs [Bun](https://bun.sh) 1.4 or newer.
 
 ```sh
 bun install
-bun run cms init site.db              # a sample site, in one file
+bun run cms init site.db              # a new site with sample pages as drafts, in one file
 bun run cms edit site.db              # the site and its editor; open the address it prints
 bun run cms run site.db               # the site alone, for visitors
 bun run cms export site.db dist       # or the published site as static files (site.zip: as a ZIP)
 bun run cms export site.db site.uhlaka.json   # the content in one file; `import` takes it back
 ```
+
+A new site starts with the sample pages (the ready-made pages of ADR 0107
+d1, as drafts) or, with `--start=empty`, with an empty home page. The tests
+and the browser tests use `--start=demo` instead: a published furniture
+workshop ("Atelier Nord", `src/site/demo.ts`) they are written against.
 
 The site's forms, comments and search are answered by its own server. To be
 told of a message by email, set `UHLAKA_SMTP` and `UHLAKA_MAIL_TO`. A site

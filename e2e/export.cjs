@@ -42,9 +42,9 @@ function edit(db, port) {
 (async () => {
   const dir = mkdtempSync(join(tmpdir(), 'uhlaka-e2e-export-'));
   const shots = process.argv[2];
-  cli('init', join(dir, 'a.db'));
+  cli('init', join(dir, 'a.db'), '--start=demo');
   withBlog(join(dir, 'a.db'));
-  cli('init', join(dir, 'b.db'));
+  cli('init', join(dir, 'b.db'), '--start=demo');
   const first = edit(join(dir, 'a.db'), 4431);
   const second = edit(join(dir, 'b.db'), 4433);
   const browser = await coverage.launch(chromium, 'export');

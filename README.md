@@ -154,7 +154,8 @@ Part by part, with what is still missing: [docs/status.md](docs/status.md).
 
 The installer asks, one step at a time, where the site will live: only this
 computer, a server of yours, Docker, or a ready platform (Railway, Render,
-Fly.io) ([ADR 0048](docs/adr/0048-the-installer-in-steps.md)).
+Fly.io) ([ADR 0048](docs/adr/0048-the-installer-in-steps.md)), and how a new
+site starts: with sample pages to put your own words in, or empty.
 
 On Linux or macOS:
 
@@ -168,8 +169,9 @@ On Windows, in PowerShell, for this computer:
 irm https://github.com/uhlaka-devs/uhlaka/releases/download/v0.1.0-alpha.14/install.ps1 | iex
 ```
 
-- **This computer:** in a folder for your site, run `uhlaka`. It makes a sample
-  site and opens it, with its editor at `/admin/`.
+- **This computer:** in a folder for your site, run `uhlaka`. It asks how the
+  new site starts, with sample pages or empty, makes it and opens it, with its
+  editor at `/admin/`.
 - **A server** (Linux with systemd, as root): it installs the database you
   choose (SQLite, PostgreSQL, MySQL or MariaDB), or connects to one of yours
   after testing it, installs Valkey, and runs the site as a service behind the
@@ -214,7 +216,7 @@ and the program ships as a single file for each platform.
 
 ```sh
 bun install
-bun run cms init site.db      # a sample site, in one file
+bun run cms init site.db      # a new site with sample pages, in one file (--start=empty: no samples)
 bun run cms edit site.db      # the site and its editor; open the address it prints
 bun run check                 # types, then tests
 ```

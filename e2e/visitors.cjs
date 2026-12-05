@@ -62,7 +62,7 @@ function mailServer(mails) {
   const shots = process.argv[2];
   const mails = [];
   const smtp = mailServer(mails);
-  cli('init', db);
+  cli('init', db, '--start=demo');
   withBlog(db);
 
   const server = spawn('bun', ['src/site/cli.ts', 'edit', db, String(PORT)], { cwd: root, env: { ...process.env, UHLAKA_SMTP: '', UHLAKA_MAIL_FROM: '' } });

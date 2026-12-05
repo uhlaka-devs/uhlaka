@@ -29,7 +29,7 @@ const PASSWORD = 'a long enough password';
   const dir = mkdtempSync(join(tmpdir(), 'uhlaka-e2e-authors-'));
   const db = join(dir, 'site.db');
   const shots = process.argv[2];
-  cli('init', db);
+  cli('init', db, '--start=demo');
   withBlog(db);
   // Three people with an account, as the owner would have invited them.
   execFileSync(

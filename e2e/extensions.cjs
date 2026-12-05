@@ -25,7 +25,7 @@ const PORT = 4397;
   const dir = mkdtempSync(join(tmpdir(), 'uhlaka-e2e-extensions-'));
   const db = join(dir, 'site.db');
   const shots = process.argv[2];
-  cli('init', db);
+  cli('init', db, '--start=demo');
   const packed = execFileSync('bun', ['tools/pack-extension.ts', 'test/fixtures/extension', dir], { cwd: root, encoding: 'utf8' }).trim().split('  ')[1];
 
   // The list of extensions (ADR 0096 d3), served here as a mirror would: version 1.1.0 of the same extension, signed by an author's key.

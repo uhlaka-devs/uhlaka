@@ -64,7 +64,7 @@ function fakeS3() {
   const dir = mkdtempSync(join(tmpdir(), 'uhlaka-e2e-media-storage-'));
   const db = join(dir, 'site.db');
   const shots = process.argv[2];
-  cli('init', db);
+  cli('init', db, '--start=demo');
   const s3 = await fakeS3();
   const editor = spawn('bun', ['src/site/cli.ts', 'edit', db, String(PORT)], { cwd: root });
   editor.stderr.on('data', (chunk) => process.stderr.write(chunk));

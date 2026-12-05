@@ -17,7 +17,9 @@ a site they can edit on the page from the first day.
    (from the sources: `bun run cms import …`). A new site takes the file's
    settings and theme too; a site that already has pages keeps its own and only
    gains what it lacks. Read what the command prints: anything it could not
-   take is listed there.
+   take is listed there. Import into a file that does not exist yet, not into
+   one `uhlaka init` made: `init` (and `uhlaka` in a new folder) starts a site
+   with four sample pages as drafts, unless given `--start=empty`.
 3. **Look at it:** `uhlaka edit site.db` prints an address with the editor and
    the site. `uhlaka export site.db dist` writes the published site as files
    and warns of what is wrong (a link to nowhere, two pages with one title).

@@ -29,7 +29,7 @@ const FOREST_DARK = 'rgb(13, 21, 16)';
   const dir = mkdtempSync(join(tmpdir(), 'uhlaka-e2e-'));
   const db = join(dir, 'site.db');
   const shots = process.argv[2];
-  cli('init', db);
+  cli('init', db, '--start=demo');
 
   const server = spawn('bun', ['src/site/cli.ts', 'edit', db, '4398'], { cwd: root });
   const url = await new Promise((resolve, reject) => {

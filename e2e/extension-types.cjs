@@ -25,7 +25,7 @@ const PORT = 4461;
   const dir = mkdtempSync(join(tmpdir(), 'uhlaka-e2e-extension-types-'));
   const db = join(dir, 'site.db');
   const shots = process.argv[2];
-  cli('init', db);
+  cli('init', db, '--start=demo');
   const packed = join(dir, 'courses.uhlaka-extension');
   writeFileSync(
     packed,

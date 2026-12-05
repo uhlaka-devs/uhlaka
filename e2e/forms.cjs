@@ -43,7 +43,7 @@ const started = (child, pattern) =>
   const db = join(dir, 'site.db');
   const out = join(dir, 'out');
   const shots = process.argv[2];
-  cli('init', db);
+  cli('init', db, '--start=demo');
   // The owner's settings, and a contact form on the contact page, published.
   execFileSync(
     'bun',

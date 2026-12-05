@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { main } from '../src/site/cli.ts';
 import { Store } from '../src/site/store.ts';
+import { PATTERN_WORDS } from '../src/core/index.ts';
 
 let dir: string;
 let said: string[];
@@ -36,19 +37,38 @@ describe('the command line', () => {
     await expect(run('check-database', 'postgres://ana:secret@127.0.0.1:1/shop')).rejects.toThrow(/^postgres:\/\/ana:\*\*\*@127\.0\.0\.1:1\/shop does not answer: /);
   });
 
-  test('init makes a sample site once, and export writes it as files', async () => {
+  test('init makes a site with the sample pages as drafts, or empty, once (ADR 0107, 2026-12-04)', async () => {
     const db = join(dir, 'site.db');
     await run('init', db);
-    expect(said.join('\n')).toMatch(/^Created .*site\.db with \d+ pages\.$/);
+    expect(said.join('\n')).toMatch(/^Created .*site\.db with 4 sample pages, as drafts; /);
     // Pages only: no content type, and so no blog, until the owner makes one (ADR 0093).
     const made = await Store.open(db);
     try {
       expect((await made.site()).types).toEqual([]);
       expect(await made.entries('posts').catch(() => [])).toEqual([]);
+      // The ready-made pages, none published: their example words are for the owner to replace.
+      expect((await made.pages()).map((p) => [p.slug, p.title, p.published])).toEqual([['', 'Home', false], ['about', 'About', false], ['services', 'Services', false], ['contact', 'Contact', false]]);
+      expect((await made.draft(''))?.blocks[0]?.content).toMatchObject({ title: PATTERN_WORDS.heroTitle, action: { label: PATTERN_WORDS.mainButton, href: '/contact/' } });
     } finally {
       await made.close();
     }
     await expect(run('init', db)).rejects.toThrow('already exists');
+    const empty = join(dir, 'empty.db');
+    await run('init', empty, '--start=empty');
+    expect(said.join('\n')).toMatch(/^Created .*empty\.db with an empty home page; /);
+    const bare = await Store.open(empty);
+    try {
+      expect((await bare.pages()).map((p) => [p.slug, p.title, p.published])).toEqual([['', 'Home', false]]);
+      expect((await bare.draft(''))?.blocks).toEqual([]);
+    } finally {
+      await bare.close();
+    }
+    await expect(run('init', join(dir, 'other.db'), '--start=blank')).rejects.toThrow('--start is sample or empty');
+  });
+
+  test('export writes the published site as files', async () => {
+    const db = join(dir, 'site.db');
+    await run('init', db, '--start=demo');
     await run('export', db, join(dir, 'out'));
     expect(said.join('\n')).toMatch(/^Wrote \d+ files to /);
     expect(await readFile(join(dir, 'out', 'index.html'), 'utf8')).toContain('<h1>Solid wood furniture, made to measure</h1>');
@@ -74,7 +94,7 @@ describe('the command line', () => {
 
   test('theme sets and publishes a theme from a file', async () => {
     const db = join(dir, 'site.db');
-    await run('init', db);
+    await run('init', db, '--start=demo');
     await run('theme', db, join(import.meta.dir, '..', 'themes', 'studio.json'));
     expect(said.join('\n')).toMatch(/^Theme is now ".+"\.$/);
   });
@@ -102,7 +122,7 @@ describe('the command line', () => {
 
   test('export writes the content in one file, or the site as a ZIP; import brings the content back (ADR 0057)', async () => {
     const db = join(dir, 'site.db');
-    await run('init', db);
+    await run('init', db, '--start=demo');
     await run('export', db, join(dir, 'site.uhlaka.json'));
     expect(said.join('\n')).toMatch(/^Wrote the content of .*site\.db to .*site\.uhlaka\.json: 3 pages, 0 entries, 0 files\.$/);
     await run('export', db, join(dir, 'pages.uhlaka.json'), '--parts=pages');
@@ -156,7 +176,7 @@ describe('the command line', () => {
 
   test('run serves the published site and says how forms reach it', async () => {
     const db = join(dir, 'site.db');
-    await run('init', db);
+    await run('init', db, '--start=demo');
     await expect(run('run', join(dir, 'none.db'))).rejects.toThrow('does not exist');
     const runtime = await run('run', db, '--port=0');
     try {
@@ -198,7 +218,7 @@ describe('the command line', () => {
     try {
       const editor = await run('--port=0');
       editor?.stop();
-      expect(said.join('\n')).toContain('with 3 sample pages');
+      expect(said.join('\n')).toContain('with 4 sample pages, as drafts');
       expect(said.join('\n')).toMatch(/#token=\w+/);
       const again = await run('--port=0');
       again?.stop();

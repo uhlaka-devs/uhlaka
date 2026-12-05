@@ -69,7 +69,7 @@ function fakeS3() {
   const dir = mkdtempSync(join(tmpdir(), 'uhlaka-e2e-backups-'));
   const db = join(dir, 'site.db');
   const shots = process.argv[2];
-  cli('init', db);
+  cli('init', db, '--start=demo');
   const s3 = await fakeS3();
   let editor = edit(db);
   const url = await editor.url;

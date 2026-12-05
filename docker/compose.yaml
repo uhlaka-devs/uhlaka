@@ -21,6 +21,7 @@ services:
     environment:
       UHLAKA_SITE: ${UHLAKA_SITE:-/site/site.db}
       UHLAKA_PUBLIC: ${UHLAKA_PUBLIC:-http://localhost:4321}
+      UHLAKA_START: ${UHLAKA_START:-sample}
       UHLAKA_VALKEY_URL: ${UHLAKA_VALKEY_URL:-}
     volumes:
       - site:/site

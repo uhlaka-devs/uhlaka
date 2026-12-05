@@ -11,8 +11,9 @@ import { cleanPublicAddress, cookieOf, ownerOnly } from '../src/site/accounts.ts
 import { main } from '../src/site/cli.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
 import { cleanEmail, passwordProblem, Store } from '../src/site/store.ts';
+import { writeStart } from '../src/site/start.ts';
 import plain from '../themes/plain.json';
-import { postsType } from '../src/core/index.ts';
+import { PATTERN_WORDS, postsType } from '../src/core/index.ts';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-accounts-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -162,8 +163,16 @@ describe('the served editor', () => {
     expect((await call('POST', '/api/link/use', { secret, name: 'Ana', email: 'ana@example.com', password: 'short' })).data.error).toContain('at least 10');
     expect((await call('POST', '/api/link/use', { secret, name: 'Ana', email: 'ana', password: PASSWORD })).data.error).toBe('that is not an email address');
     expect((await call('POST', '/api/link/use', { secret, name: 'Ana', email: 'ana@example.com', password: PASSWORD, language: 'xx' })).data.error).toBe('that language is not one this program has');
+    // The sample pages, written in English when the site was made (ADR 0107, 2026-12-04); one of them changed since.
+    await writeStart(store, 'sample');
+    const about = (await store.draft('about'))!;
+    await store.savePage({ ...about, title: 'Our story' });
     const used = await call('POST', '/api/link/use', { secret, name: 'Ana', email: 'ana@example.com', password: PASSWORD, siteName: '  Atelierul Anei  ', language: 'ro' });
     expect(await store.site()).toMatchObject({ name: 'Atelierul Anei', language: 'ro', adminLanguage: 'ro' });
+    // Told again in the language chosen, all but the one someone changed.
+    expect((await store.pages()).map((p) => p.title)).toEqual(['Acasă', 'Our story', 'Servicii', 'Contact']);
+    expect((await store.draft(''))?.blocks[0]?.content).toMatchObject({ title: 'Un titlu care spune ce faceți', action: { href: '/contact/' } });
+    expect(JSON.stringify((await store.draft('about'))?.blocks)).toContain(PATTERN_WORDS.aboutText);
     expect(used.status).toBe(200);
     expect(used.data.me).toMatchObject({ email: 'ana@example.com', name: 'Ana', role: 'owner' });
     expect(used.cookie).toMatch(/^uhlaka_session=[\w-]+; Path=\/; HttpOnly; SameSite=Strict; Max-Age=2592000; Secure$/);

@@ -55,6 +55,7 @@ Each release publishes an image: `ghcr.io/uhlaka-devs/uhlaka:<version>` (and
 | `UHLAKA_PUBLIC` | the site's address, `https://...` |
 | `UHLAKA_SITE` (optional) | a database's address, `postgres://...` or `mysql://...`, instead of the file |
 | `UHLAKA_VALKEY_URL` (optional) | a Valkey or Redis address, when the site runs in more than one copy |
+| `UHLAKA_START` (optional) | how a new site starts: `sample` (sample pages as drafts, the default) or `empty` |
 
 The link for the first page is in the service's logs.
 

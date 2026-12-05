@@ -2,10 +2,11 @@
 /**
  * uhlaka: the command line. Installed, it is one executable (tools/build.ts).
  *
- *   uhlaka                                the site here (site.db, made if new) in the editor; with
- *                                         --public=URL or UHLAKA_PUBLIC, served with accounts
- *   uhlaka init <site.db> [--if-new] [--mode=served|files] [--from=<file.uhlaka-backup>]
- *                                         a new site with sample pages; dynamic unless --mode=files (ADR 0087);
+ *   uhlaka [--start=sample|empty]         the site here (site.db, made if new, asking how it starts) in the editor;
+ *                                         with --public=URL or UHLAKA_PUBLIC, served with accounts
+ *   uhlaka init <site.db> [--if-new] [--start=sample|empty] [--mode=served|files] [--from=<file.uhlaka-backup>]
+ *                                         a new site with sample pages as drafts, or --start=empty with an empty
+ *                                         home page (ADR 0107); dynamic unless --mode=files (ADR 0087);
  *                                         with --from, the site of an existing installation instead (ADR 0086 d10)
  *   uhlaka edit <site.db> [port]          open the visual editor in a browser
  *   uhlaka theme <site.db> <theme.json>   set and publish the site's theme
@@ -40,7 +41,7 @@ import './old-env.ts';
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { backupHeader, backupName, backups, backupsFolder, isBackupName, readBackup } from './backup.ts';
-import { DEMO_PAGES, DEMO_SITE } from './demo.ts';
+import { type Start, startOf, writeStart } from './start.ts';
 import { fetchImage, runImport } from '../import/run.ts';
 import { planImport } from '../import/wxr.ts';
 import { exportedFiles, exportSite } from './export.ts';
@@ -70,10 +71,11 @@ import { NAME } from '../core/index.ts';
 const USAGE = `A site is a SQLite file (site.db) or a database address (postgres://... or mysql://...).
 
 Usage:
-  ${NAME}                      the site in this folder (site.db, made if new) in the editor
+  ${NAME} [--start=sample|empty]
+                              the site in this folder (site.db, made if new) in the editor
   ${NAME} --public=https://cms.example.com [--port=4321] [--host=127.0.0.1]
                               the same, served for others, with accounts
-  ${NAME} init <site.db> [--if-new] [--mode=served|files] [--from=<file.uhlaka-backup>]
+  ${NAME} init <site.db> [--if-new] [--start=sample|empty] [--mode=served|files] [--from=<file.uhlaka-backup>]
   ${NAME} edit <site.db> [port]
   ${NAME} serve <site.db> --public=https://cms.example.com [--port=4321] [--host=127.0.0.1]
   ${NAME} setup-link <site.db> --public=https://cms.example.com
@@ -98,24 +100,44 @@ Usage:
   ${NAME} rollback [<site.db>] [--yes]
   ${NAME} version
 
-UHLAKA_SITE and UHLAKA_PUBLIC stand for the site and the public address when they are not given.
+UHLAKA_SITE and UHLAKA_PUBLIC stand for the site and the public address when they are not given,
+and UHLAKA_START for how a new site starts: sample (its sample pages, as drafts, the default) or empty.
 Backups are kept in UHLAKA_BACKUPS, or in "backups" beside the site's file.
 The media library's files are kept in UHLAKA_MEDIA, or in "<site>-media" beside the site's file
 (for PostgreSQL or MySQL, "media/<kind>-<database>" in the folder the program runs in), unless
 the owner moved them to an S3 storage.`;
 
 /**
- * Fills a new site with the sample pages, and no content type (ADR 0093). False when it already holds one: then nothing is written.
+ * Fills a new site as its start says (ADR 0107, 2026-12-04): the sample pages
+ * or an empty home page, as drafts, and no content type (ADR 0093). Null when
+ * it already holds one: then nothing is written; else the number of pages.
  * Its kind (ADR 0087 d5): static when made on one's own computer, dynamic when served; a script may say which.
  */
-async function fill(store: Store, mode: 'served' | 'files' = 'served'): Promise<boolean> {
-  if (!(await store.isEmpty())) return false;
+async function fill(store: Store, mode: 'served' | 'files' = 'served', start: Start = 'sample'): Promise<number | null> {
+  if (!(await store.isEmpty())) return null;
   await store.setUploadSettings({ ...DEFAULT_UPLOAD_SETTINGS, reach: mode });
-  await store.setSite(DEMO_SITE);
   await store.setTheme(DEFAULT_THEME);
   await store.publishTheme();
-  for (const page of DEMO_PAGES) await store.publish((await store.savePage(page)).slug);
-  return true;
+  return writeStart(store, start);
+}
+
+/** What is said once a new site is made, for each start. */
+const madeLine = (shown: string, start: Start, pages: number): string =>
+  start === 'empty'
+    ? `Created ${shown} with an empty home page; add pages, and ready-made parts, in the editor.`
+    : `Created ${shown} with ${pages} sample pages, as drafts; put your own words in them, then publish, or remove them, in the editor.`;
+
+/**
+ * The start of a new site, asked in a terminal as SvelteKit's `sv create`
+ * asks (the sample pages, the first, by default); given with --start or
+ * UHLAKA_START, or the default, when nobody is there to answer.
+ */
+async function askStart(given: string): Promise<Start> {
+  if (given || !process.stdin.isTTY || !process.stdout.isTTY) return startOf(given);
+  console.log('How should the new site start?\n  1) With sample pages: a home, about, services and contact page to put your own words in\n  2) Empty: one home page with nothing on it');
+  process.stdout.write('Choose 1-2 [1]: ');
+  for await (const line of console) return startOf(line.trim() === '2' ? 'empty' : 'sample');
+  return 'sample';
 }
 
 
@@ -199,8 +221,11 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
     const site = process.env.UHLAKA_SITE || 'site.db';
     const served = option('public') || process.env.UHLAKA_PUBLIC;
     const store = await openSite(site);
+    // Asked only of a site that is not there yet.
+    const start = (await store.isEmpty()) ? await askStart(option('start') || process.env.UHLAKA_START || '') : 'sample';
     // On one's own computer a new site is static; served for others, dynamic (ADR 0087 d5).
-    if (await fill(store, served ? 'served' : 'files')) console.log(`Created ${shownAddress(site)} with ${DEMO_PAGES.length} sample pages; change them, or remove them, in the editor.`);
+    const pages = await fill(store, served ? 'served' : 'files', start);
+    if (pages !== null) console.log(madeLine(shownAddress(site), start, pages));
     await store.close();
     return main(served ? ['serve', site, `--public=${served}`, ...flags.filter((f) => !f.startsWith('--public='))] : ['edit', site, ...(option('port') ? [option('port')] : [])]);
   }
@@ -227,11 +252,14 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
     // --from: the site of an existing installation, from its backup (ADR 0086 d10); the kind is still this one's.
     const from = option('from');
     if (from) await backupHeader(from);
+    // --start: the sample pages (the default) or an empty site (ADR 0107, 2026-12-04).
+    const start = startOf(option('start') || process.env.UHLAKA_START || '');
     const store = await openSite(dbPath);
-    const made = from ? await bring(store, mode, from) : await fill(store, mode);
+    const pages = from ? ((await bring(store, mode, from)) ? 0 : null) : await fill(store, mode, start);
+    const made = pages !== null;
     await store.close();
     if (made && from) console.log(`Created ${shown} from ${basename(from)}.`);
-    else if (made) console.log(`Created ${shown} with ${DEMO_PAGES.length} pages.`);
+    else if (made) console.log(madeLine(shown, start, pages ?? 0));
     else if (ifNew) console.log(`${shown} already holds a site; it was left as it is.`);
     else throw new Error(`${shown} already holds a site`);
     return;

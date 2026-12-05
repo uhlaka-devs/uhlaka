@@ -26,7 +26,7 @@ const assert = (condition, message) => {
   const dir = mkdtempSync(join(tmpdir(), 'uhlaka-e2e-'));
   const db = join(dir, 'site.db');
   const shots = process.argv[2];
-  cli('init', db);
+  cli('init', db, '--start=demo');
   const pdf = join(dir, 'Summer menu.pdf');
   writeFileSync(pdf, '%PDF-1.7\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF\n');
   const mp3 = join(dir, 'episode.mp3');

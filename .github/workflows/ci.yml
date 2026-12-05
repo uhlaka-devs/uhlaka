@@ -45,7 +45,7 @@ jobs:
       # The command people run, on a real file, checked by what it wrote.
       - name: Export the sample site
         run: |
-          bun run cms init "$RUNNER_TEMP/site.db"
+          bun run cms init "$RUNNER_TEMP/site.db" --start=demo
           bun run cms export "$RUNNER_TEMP/site.db" "$RUNNER_TEMP/out"
           grep -q '<h1>Solid wood furniture, made to measure</h1>' "$RUNNER_TEMP/out/index.html"
           grep -q -- '--t-color-primary:#2563eb' "$RUNNER_TEMP/out/assets/site.css"
