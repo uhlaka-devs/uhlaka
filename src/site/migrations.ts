@@ -73,6 +73,12 @@ export const MIGRATIONS: readonly Migration[] = [
   },
   {
     to: 8,
+    what: 'browsers that signed someone in, and paused API keys (ADR 0108)',
+    // Two new tables, `known_browsers` and `api_key_paused`, which the schema makes; nothing that was there changes.
+    up: async () => {},
+  },
+  {
+    to: 9,
     what: 'the table of field values that lists are filtered and ordered by (ADR 0109 d3)',
     // A new table, `entry_values`, which the schema makes; it is filled from what is published.
     up: async (_db, store) => {

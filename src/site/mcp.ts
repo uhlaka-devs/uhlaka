@@ -198,6 +198,26 @@ export const TOOLS: readonly Tool[] = [
     call: (args) => ({ method: 'POST', path: typed(args, '/entry/publish'), json: { slug: s(args.slug) } }),
   },
   {
+    name: 'read_activity',
+    title: 'Read the activity log',
+    description:
+      'Who did what on the site, newest first: sign-ins and every change, with the key\'s name when a program or an agent made it (`via`). With `key`, only what one key did, by its name: check what you did, or what another agent did, before you go on. For the next page, send the answer\'s `next` as `before`.',
+    needs: 'activity',
+    route: 'GET /activity',
+    properties: {
+      limit: { type: 'integer', minimum: 1, maximum: 200, description: 'How many lines, 50 unless said.' },
+      before: { type: 'string', description: 'The `next` of the page before.' },
+      user: { type: 'string', description: 'One person\'s lines, by their `userId`.' },
+      key: { type: 'string', description: 'The lines written with one key, by its name, as `who_am_i` gives this one\'s.' },
+    },
+    readOnly: true,
+    call: (args) => ({
+      method: 'GET',
+      path: '/activity',
+      query: Object.fromEntries((['limit', 'before', 'user', 'key'] as const).filter((name) => args[name] !== undefined && args[name] !== null).map((name) => [name, s(args[name])])),
+    }),
+  },
+  {
     name: 'list_media',
     title: 'List media',
     description: 'Every file of the media library, newest first. A picture\'s `src` is what an image field takes.',
@@ -280,6 +300,7 @@ function toolResult(data: unknown, error = false): Schema {
 function refusal(status: number, data: Record<string, unknown>): Record<string, unknown> {
   const said = { status, ...data };
   if (status === 409) return { ...said, hint: 'Someone saved this after the revision you sent. Read it again with draft: true, redo your change on it, and send the new revision.' };
+  if (status === 403 && /paused/.test(String(data.error ?? ''))) return { ...said, hint: 'Stop, and tell the person you work for: they paused this key, and resume it under Me → AI agents.' };
   if (status === 403) return { ...said, hint: 'The key, or the person it acts as, may not do this. A person of the site can change what the key may do under Me → API keys.' };
   return said;
 }

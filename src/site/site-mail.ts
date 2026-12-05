@@ -137,6 +137,16 @@ export function renderTemplate(templates: Templates, name: TemplateName, languag
   return { subject: fill(chosen.subject).replace(/[\r\n]+/g, ' '), text: fill(chosen.text) };
 }
 
+/**
+ * The email someone is sent when they sign in from a browser they had not
+ * used here (ADR 0108 d1): the program's words, in the admin's language.
+ */
+export function newBrowserMail(language: string, values: { name: string; site: string; browser: string; address: string; when: string; link: string }): Template {
+  const said = wordsFor(language);
+  const fill = (words: string): string => words.replace(/\{(name|site|browser|address|when|link)\}/g, (_whole, key: keyof typeof values) => values[key]);
+  return { subject: fill(said.mailNewBrowserSubject).replace(/[\r\n]+/g, ' '), text: fill(said.mailNewBrowserText) };
+}
+
 /** The owner's words for an extension's messages, forgotten with the extension (ADR 0064). */
 export function withoutExtension(templates: Templates, extension: string): Templates {
   const out: Templates = {};

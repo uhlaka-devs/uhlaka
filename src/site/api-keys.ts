@@ -4,8 +4,12 @@
  * so the API, the admin and the tests read the same lists.
  */
 
-/** What a key may do, each a word: read drafts, write drafts, publish, add to the media library. */
-export const SCOPES = ['read', 'write', 'publish', 'media'] as const;
+/**
+ * What a key may do, each a word: read drafts, write drafts, publish, add to
+ * the media library, and read the activity log (ADR 0108 d2, the owner's keys
+ * only).
+ */
+export const SCOPES = ['read', 'write', 'publish', 'media', 'activity'] as const;
 export type Scope = (typeof SCOPES)[number];
 
 /** A key as the admin lists it: never its secret, which is shown once when it is made. */
@@ -19,6 +23,8 @@ export interface ApiKey {
   createdAt: string;
   /** When it was last used, to the minute; '' for never. */
   usedAt: string;
+  /** When its person or the owner paused it (ADR 0108 d3); '' while it works. A paused key is refused. */
+  pausedAt?: string;
 }
 
 /** How a key begins: a person who finds one in a file knows what it is. */

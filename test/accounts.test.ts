@@ -131,7 +131,7 @@ describe('the served editor', () => {
         body: body === undefined ? undefined : JSON.stringify(body),
       }),
     );
-    return { status: response.status, data: (await response.json()) as Record<string, unknown>, cookie: response.headers.get('set-cookie') ?? '' };
+    return { status: response.status, data: (await response.json()) as Record<string, unknown>, cookie: response.headers.getSetCookie()[0] ?? '' };
   };
   const secretOf = (link: unknown): string => String(link).split('#link=')[1] ?? '';
   const session = (setCookie: string): string => setCookie.split(';')[0] ?? '';

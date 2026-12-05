@@ -110,7 +110,7 @@ one row for each value a published entry holds in a field a list can use
 type and field on SQLite, PostgreSQL and MySQL alike. It is written when an
 entry is published, cleared when it is deleted, and made again for a type
 whose fields change, after a backup is put back, and by the schema step that
-brings it (version 8). It is derived, so it is never in a backup. The API
+brings it (version 9). It is derived, so it is never in a backup. The API
 takes `where=price:from:10;kind:is:Talk` and `order=-price` on
 `GET /api/v1/types/{type}/entries`; MCP's `list_entries` takes the same. The
 public API's answer and the site's lists are held to the same result by the
