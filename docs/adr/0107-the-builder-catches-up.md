@@ -87,7 +87,7 @@ rest of what a kit gives, without a second way to set up a site.
 empty.** Asked by David ("oare nu puteam pune in installer o optiune de
 instalare sample pages?", then "da, hai sa facem asa", in the manner of
 SvelteKit's `sv create`, which offers a demo or a minimal project). *Not in
-this ADR as first accepted; confirmed by David on: (to be confirmed).*
+this ADR as first accepted; confirmed by David on 2026-12-05 ("confirm").*
 
 - **The choice.** Where a new site is made, the person chooses how it
   starts: **with sample pages** (the default) or **empty**. The installer in
