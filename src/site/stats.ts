@@ -141,8 +141,16 @@ export function visits(store: Store, shared: Shared, options: { now?: () => numb
     return (await shared.get(`visits:key:${day}`)) ?? made;
   };
 
+  /** Visits are told in the order they came: whether one is a visitor's first of the day depends on the ones before it. */
+  let lastSeen: Promise<void> = Promise.resolve();
+  const inTurn = (request: Request, ip: string, path: string): Promise<void> => {
+    const next = lastSeen.then(() => see(request, ip, path));
+    lastSeen = next.catch(() => {});
+    return next;
+  };
+
   return {
-    seen: (request, ip, path) => (counted(request) ? track(see(request, ip, path)) : Promise.resolve()),
+    seen: (request, ip, path) => (counted(request) ? track(inTurn(request, ip, path)) : Promise.resolve()),
     searched: (request, query) => track(search(request, query)),
     async flush() {
       await Promise.allSettled([...reading]);

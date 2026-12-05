@@ -8,8 +8,10 @@ import './languages.ts';
 import { render } from 'svelte/server';
 import BlogLayout from '../blocks/BlogLayout.svelte';
 import { type EntryLists, OWN } from '../blocks/editing.ts';
+import FrameLayout from '../blocks/FrameLayout.svelte';
 import Layout from '../blocks/Layout.svelte';
 import PostLayout from '../blocks/PostLayout.svelte';
+import { SPLIT } from '../blocks/split.ts';
 import { ALTERNATES, wordsFor } from '../blocks/words.ts';
 import { SCHEME_SCRIPT_PATH } from './scheme.ts';
 import { needsSiteScript, SITE_SCRIPT_PATH } from './site-script.ts';
@@ -132,7 +134,8 @@ export function renderPostParts(
 }
 
 /** The breadcrumbs a page shows: none when the owner turned them off (ADR 0050 d4). */
-const crumbsOf = (site: Site, trail: Crumb[]): Crumb[] => (site.breadcrumbs === false ? [] : trail);
+// A page's own part draws them always, marked: the frame says whether they are shown (ADR 0113 d2).
+const crumbsOf = (site: Site, trail: Crumb[]): Crumb[] => (site.breadcrumbs === false && SPLIT.now?.mode !== 'page' ? [] : trail);
 
 interface Head {
   /** What the browser's tab says. */
@@ -175,14 +178,30 @@ function iconType(src: string): string {
   return type ? ` type="${type}"` : '';
 }
 
+/**
+ * A page's frame alone, drawn while `SPLIT.now` asks for a frame (ADR 0113):
+ * the header, the layout's sections, the footer and every pop-up a page of
+ * this layout may show, with the places each page fills marked. `lists` is
+ * what a section that lists entries may list; a list of entries draws its
+ * frame without them, as it always has.
+ */
+export function renderFrame(site: Site, theme: Theme, menu: MenuItem[], lists: EntryLists, layout: string, alternates: Alternate[]): string {
+  site = withScheme(site, theme);
+  const body = clean(render(FrameLayout, { props: { site, menu, lists, layout }, context: withAlternates(alternates) }).body);
+  return documentHtml(site, { title: '', shareTitle: '', description: '', path: '/', type: 'website' }, body, '');
+}
+
+/** The line that links the site's small script. */
+export const SITE_SCRIPT_LINE = `<script src="${SITE_SCRIPT_PATH}" defer></script>`;
+
 function documentHtml(site: Site, head: Head, body: string, css: string): string {
   const canonical = site.url ? `${site.url}${head.path}` : '';
   // A page without a picture of its own has the site's (ADR 0050 d2).
   const picture = head.image || site.shareImage?.src || '';
   const image = picture ? (picture.startsWith('/') ? (site.url ? `${site.url}${picture}` : '') : picture) : '';
-  const lines = [
-    '<meta charset="utf-8">',
-    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+  // The lines in groups (ADR 0113 d1): those of the frame (`f`) and those of the page itself, in the order they are written.
+  const f0 = ['<meta charset="utf-8">', '<meta name="viewport" content="width=device-width, initial-scale=1">'];
+  const p0 = [
     `<title>${esc(head.title)}</title>`,
     head.noindex ? '<meta name="robots" content="noindex">' : '',
     // The codes that prove the site is the owner's are read on the home page only (ADR 0058 d4).
@@ -190,9 +209,13 @@ function documentHtml(site: Site, head: Head, body: string, css: string): string
     head.path === '/' && site.verify?.bing ? `<meta name="msvalidate.01" content="${esc(site.verify.bing)}">` : '',
     head.description ? `<meta name="description" content="${esc(head.description)}">` : '',
     canonical ? `<link rel="canonical" href="${esc(canonical)}">` : '',
+  ].filter(Boolean);
+  const f1 = [
     // The site's icon, in the tab and on a phone's home screen (ADR 0091): one picture, said for both.
     site.icon?.src ? `<link rel="icon" href="${esc(site.icon.src)}"${iconType(site.icon.src)}>` : '',
     site.icon?.src ? `<link rel="apple-touch-icon" href="${esc(site.icon.src)}">` : '',
+  ].filter(Boolean);
+  const p1 = [
     `<meta property="og:title" content="${esc(head.shareTitle)}">`,
     head.description ? `<meta property="og:description" content="${esc(head.description)}">` : '',
     canonical ? `<meta property="og:url" content="${esc(canonical)}">` : '',
@@ -204,14 +227,27 @@ function documentHtml(site: Site, head: Head, body: string, css: string): string
     ...(site.url ? (head.alternates ?? []).map((a) => `<link rel="alternate" hreflang="${esc(a.language)}" href="${esc(`${site.url}${a.href}`)}">`) : []),
     // The main home page is also where a visitor with none of these languages lands (ADR 0071 d3).
     site.url && head.path === '/' && (head.alternates ?? []).length ? `<link rel="alternate" hreflang="x-default" href="${esc(`${site.url}/`)}">` : '',
+  ].filter(Boolean);
+  const f2 = [
     // The one script a page may carry, before the stylesheet so the visitor's choice is there at the first paint (ADR 0074 d4).
     site.schemeSwitch ? `<script src="${SCHEME_SCRIPT_PATH}"></script>` : '',
     `<link rel="stylesheet" href="${STYLESHEET}">`,
-    css ? `<style>${css}</style>` : '',
-    // The site's small script, only on a page that holds what needs it (ADR 0107 d2).
-    needsSiteScript(body) ? `<script src="${SITE_SCRIPT_PATH}" defer></script>` : '',
-    structured(site, head.data),
   ].filter(Boolean);
+  const own = css ? [`<style>${css}</style>`] : [];
+  const data = [structured(site, head.data)].filter(Boolean);
+  const split = SPLIT.now;
+  if (split) split.head = { language: site.language, f0, p0, f1, p1, f2, css: own, data };
+  const lines = [
+    ...f0,
+    ...p0,
+    ...f1,
+    ...p1,
+    ...f2,
+    ...own,
+    // The site's small script, only on a page that holds what needs it (ADR 0107 d2).
+    ...(needsSiteScript(body) ? [SITE_SCRIPT_LINE] : []),
+    ...data,
+  ];
   return `<!doctype html>\n<html lang="${esc(site.language)}">\n<head>\n${lines.join('\n')}\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
 }
 
