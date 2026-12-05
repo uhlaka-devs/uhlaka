@@ -56,7 +56,8 @@ jobs:
         run: |
           RELEASE_URL="file://$PWD/dist-bin" INSTALL_DIR="$RUNNER_TEMP/bin" sh install.sh
           cd "$RUNNER_TEMP"
-          bin/uhlaka init site.db
+          # A new site's sample pages are drafts (#181); the demo site is published, so the export has pages to write.
+          bin/uhlaka init site.db --start=demo
           bin/uhlaka export site.db out
           grep -q '<h1>Solid wood furniture, made to measure</h1>' out/index.html
       - name: Publish
