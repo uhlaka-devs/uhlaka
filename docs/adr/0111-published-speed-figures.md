@@ -1,6 +1,6 @@
 # ADR 0111 — The speed figures, measured the same way every time and published on uhlaka.org
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-05: "da")
 - **Date:** 2026-12-05
 - **Asked by:** David, 2026-12-04 ("lanseaza cate un fir pe rand ca sa
   implementam tot ce a mai ramas": start one thread after another to build
