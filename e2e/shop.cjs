@@ -422,6 +422,8 @@ const PORT = 4431;
     await page.locator('[data-shop-on]').uncheck();
     await page.locator('[data-shop-vat]').waitFor({ state: 'detached' });
     assert(true, 'the shop is turned off again');
+    await page.locator('[data-nav="shop-booker-calendar"]').waitFor();
+    assert((await page.locator('[data-nav="orders"]').count()) === 0, 'off, the Shop group keeps only an extension\'s screens of it, such as free bookings\' calendar');
     assert(errors.length === 0, `no errors in the browser ${errors.join(' | ')}`);
   } catch (error) {
     if (shots) await browser.contexts()[0]?.pages()[0]?.screenshot({ path: join(shots, 'failure.png') }).catch(() => {});

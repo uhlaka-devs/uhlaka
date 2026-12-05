@@ -151,8 +151,9 @@ form refuses a bad field.
 A view may name the place **`shop`**: it is a screen of its own, listed in
 the **Shop** group of the admin's menu after Orders and Coupons, under its
 title, shown to whoever sees the Shop (ADR 0089 d2 allowed a screen inside
-the group it belongs to; ADR 0112 d5 left this for bookings). Bookings'
-calendar is the first.
+the group it belongs to; ADR 0112 d5 left this for bookings). While such a
+screen exists the group is shown even with the shop off, holding only those
+screens: free bookings need no shop. Bookings' calendar is the first.
 
 ### d7. A selling entry's price, for the extension's own types
 
