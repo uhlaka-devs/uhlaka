@@ -217,6 +217,33 @@ let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let renderTimer: ReturnType<typeof setTimeout> | undefined;
 let themeTimer: ReturnType<typeof setTimeout> | undefined;
 let siteTimer: ReturnType<typeof setTimeout> | undefined;
+/** A theme or site settings edited here and not sent yet: their timers send them, and so does Publish. */
+let themeToSend: Theme | null = null;
+let siteToSend: Site | null = null;
+/** Edits counted, and the last of each the server has answered for. */
+let themeEdits = 0;
+let themeDone = 0;
+let siteEdits = 0;
+let siteDone = 0;
+/** The site as the server answered, with the theme and settings edited here since kept: an answer is not newer than they are. */
+const taken = (answer: State): State =>
+  site ? { ...answer, ...(themeEdits !== themeDone ? { theme: site.theme, themeChanged: true } : {}), ...(siteMode || siteEdits !== siteDone ? { site: site.site } : {}) } : answer;
+/**
+ * The writes of the theme and of the site's settings, one after another. Each
+ * answer is the whole site, so one that came back late would put an older
+ * state over a newer one: the "Publish the style" button back after it was
+ * published, a choice undone on the screen.
+ */
+let writing: Promise<unknown> = Promise.resolve();
+const inTurn = <T,>(work: () => Promise<T>): Promise<T> => {
+  const run = writing.then(work);
+  writing = run.catch(() => {});
+  return run;
+};
+/** The canvas asked for most lately: an earlier drawing that comes back after it is not shown. */
+let drawing = 0;
+/** The save on its way: the next one waits for it (see `save`). */
+let saveRun: Promise<void> = Promise.resolve();
 /** The last text typed on the canvas, so one stretch of typing is one undo step. */
 let typing = { key: '', at: 0 };
 
@@ -431,8 +458,11 @@ function openFormService(): void {
 
 async function draw(): Promise<void> {
   if (!page || !frameReady || !frame?.contentWindow) return;
+  const asked = ++drawing;
   try {
     const { body, css } = await api.render(page, kind);
+    // A later drawing is on its way, of a newer page: this one would undo it on the canvas.
+    if (asked !== drawing || !frame?.contentWindow) return;
     frame.contentWindow.postMessage(
       {
         type: 'render',
@@ -459,7 +489,20 @@ function scheduleSave(): void {
   saveTimer = setTimeout(save, 700);
 }
 
-async function save(keepTheirs = false): Promise<void> {
+/**
+ * Saves the page, after the save already on its way if there is one. Sent
+ * together, both would carry the revision the page was opened at; the first
+ * replaces it, and the second is refused as someone else's (ADR 0098 d1):
+ * Publish pressed while the page was being saved stopped there, silently.
+ */
+function save(keepTheirs = false): Promise<void> {
+  clearTimeout(saveTimer);
+  const run = saveRun.then(() => saveNow(keepTheirs));
+  saveRun = run.catch(() => {});
+  return run;
+}
+
+async function saveNow(keepTheirs: boolean): Promise<void> {
   clearTimeout(saveTimer);
   if (!page || !site || conflict) return;
   const sent = page;
@@ -981,16 +1024,28 @@ async function chooseTheme(theme: Theme): Promise<void> {
 function editTheme(theme: Theme): void {
   if (!site) return;
   site = { ...site, theme, themeChanged: true };
+  themeToSend = theme;
+  themeEdits += 1;
   clearTimeout(themeTimer);
-  themeTimer = setTimeout(async () => {
-    try {
-      site = await api.setTheme(theme);
-      themeVersion += 1;
-      await draw();
-    } catch (error) {
-      fail(error);
-    }
-  }, 250);
+  themeTimer = setTimeout(() => void sendTheme(), 250);
+}
+
+/** The theme being edited, sent now: by its timer, or before it is published, so the publishing takes it. */
+async function sendTheme(): Promise<void> {
+  clearTimeout(themeTimer);
+  const theme = themeToSend;
+  const edit = themeEdits;
+  themeToSend = null;
+  if (!theme) return void (await writing);
+  try {
+    const answer = await inTurn(() => api.setTheme(theme));
+    themeDone = edit;
+    site = taken(answer);
+    themeVersion += 1;
+    await draw();
+  } catch (error) {
+    fail(error);
+  }
 }
 
 /**
@@ -1002,26 +1057,39 @@ function editTheme(theme: Theme): void {
 function editSite(next: Site): void {
   if (!site) return;
   site = { ...site, site: next };
+  siteToSend = next;
+  siteEdits += 1;
   clearTimeout(siteTimer);
-  siteTimer = setTimeout(async () => {
-    try {
-      const answer = await api.setSite(next);
-      if (site) site = { ...answer, site: siteMode ? site.site : answer.site };
-      await draw();
-    } catch (error) {
-      fail(error);
-      // What was refused is not kept on the screen either: the panel shows what is saved.
-      if (site) site = { ...site, site: (await api.state()).site };
-    }
-  }, 250);
+  siteTimer = setTimeout(() => void sendSite(), 250);
+}
+
+async function sendSite(): Promise<void> {
+  clearTimeout(siteTimer);
+  const next = siteToSend;
+  const edit = siteEdits;
+  siteToSend = null;
+  if (!next) return;
+  try {
+    const answer = await inTurn(() => api.setSite(next));
+    siteDone = edit;
+    // While the panel is open the screen keeps what is typed there.
+    site = taken(answer);
+    await draw();
+  } catch (error) {
+    fail(error);
+    // What was refused is not kept on the screen either: the panel shows what is saved.
+    if (site) site = { ...site, site: (await api.state()).site };
+  }
 }
 
 /** The admin in another language: saved at once, then opened again, since its words are read when it starts. */
 async function setAdminLanguage(adminLanguage: string): Promise<void> {
   if (!site) return;
   clearTimeout(siteTimer);
+  siteToSend = null;
   try {
-    await api.setSite({ ...site.site, adminLanguage });
+    const next = { ...site.site, adminLanguage };
+    await inTurn(() => api.setSite(next));
     location.reload();
   } catch (error) {
     fail(error);
@@ -1122,7 +1190,12 @@ async function settleSite(): Promise<void> {
   if (!site) return;
   try {
     clearTimeout(siteTimer);
-    site = await api.setSite(site.site);
+    siteToSend = null;
+    const next = site.site;
+    const edit = siteEdits;
+    const answer = await inTurn(() => api.setSite(next));
+    siteDone = edit;
+    site = taken(answer);
     await draw();
   } catch (error) {
     fail(error);
@@ -1136,7 +1209,9 @@ async function toggleDesign(): Promise<void> {
 
 async function publishTheme(): Promise<void> {
   try {
-    site = await api.publishTheme();
+    // A change made a moment ago is still on its timer: it goes first, or it would come after and mark the style changed again.
+    await sendTheme();
+    site = taken(await inTurn(() => api.publishTheme()));
     saidPublished();
   } catch (error) {
     fail(error);
@@ -1158,14 +1233,19 @@ onMount(() => {
   (async () => {
     try {
       site = await api.state();
+      // The menu is there from now on. A screen chosen in it while the rest loads stays chosen:
+      // the address the admin was opened at does not take the person back from it.
+      const shown = view;
       await open('');
       await followUpload();
-      // An author and a contributor start at their own entries: the pages are not theirs (ADR 0055 d1).
       signedIn.staff = staff;
-      if (!staff) view = `list:${types.find((ty) => ty.id === POSTS_TYPE)?.id ?? types[0]?.id ?? ''}`;
-      await follow();
-      // A static site with no host yet opens where the host is set (ADR 0087 d2).
-      if (owner && view === 'pages' && upload?.reach === 'files' && !upload.host) view = 'deploy';
+      if (view === shown) {
+        // An author and a contributor start at their own entries: the pages are not theirs (ADR 0055 d1).
+        if (!staff) view = `list:${types.find((ty) => ty.id === POSTS_TYPE)?.id ?? types[0]?.id ?? ''}`;
+        await follow();
+        // A static site with no host yet opens where the host is set (ADR 0087 d2).
+        if (owner && view === 'pages' && upload?.reach === 'files' && !upload.host) view = 'deploy';
+      }
       routed = true;
     } catch (error) {
       fail(error);
