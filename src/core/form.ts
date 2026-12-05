@@ -10,10 +10,36 @@
 import type { Block } from './blocks.ts';
 import { isObject, slugify, str } from './util.ts';
 
-export type FormFieldKind = 'text' | 'textarea' | 'email' | 'phone' | 'number' | 'date' | 'select' | 'radio' | 'checkboxes';
-export const FORM_FIELD_KINDS: readonly FormFieldKind[] = ['text', 'textarea', 'email', 'phone', 'number', 'date', 'select', 'radio', 'checkboxes'];
+export type FormFieldKind = 'text' | 'textarea' | 'email' | 'phone' | 'number' | 'date' | 'select' | 'radio' | 'checkboxes' | 'file' | 'step';
+export const FORM_FIELD_KINDS: readonly FormFieldKind[] = ['text', 'textarea', 'email', 'phone', 'number', 'date', 'select', 'radio', 'checkboxes', 'file', 'step'];
 /** The kinds a visitor answers by choosing among the owner's options. */
 export const CHOICE_KINDS: readonly FormFieldKind[] = ['select', 'radio', 'checkboxes'];
+
+/**
+ * A "New step" row (ADR 0107 d5): not a field, the line between two steps.
+ * Its label is the next step's title, which may be left empty.
+ */
+export const isStep = (field: Pick<FormField, 'kind'>): boolean => field.kind === 'step';
+
+/** The kinds of file a file field takes (ADR 0107 d5), a closed list. */
+export type FileKind = 'pictures' | 'pdf' | 'documents';
+export const FILE_KINDS: readonly FileKind[] = ['pictures', 'pdf', 'documents'];
+/** The endings each kind of file may have. */
+export const FILE_ENDINGS: Record<FileKind, readonly string[]> = {
+  pictures: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'heic', 'avif'],
+  pdf: ['pdf'],
+  documents: ['doc', 'docx', 'odt', 'rtf', 'txt', 'xls', 'xlsx', 'ods', 'csv', 'ppt', 'pptx', 'odp'],
+};
+/** At most this much a file (10 MB), and this many files a field. */
+export const FORM_FILE_MAX_BYTES = 10 * 1024 * 1024;
+export const FORM_FILES_MAX = 3;
+
+/** A field shown only when one earlier field holds a value (ADR 0107 d5): any value, or, for a choice, the option named. */
+export interface FormCondition {
+  field: string;
+  /** The option chosen or ticked, in the main language; absent: any value at all. */
+  is?: string;
+}
 
 export interface FormField {
   /** The name it is sent under: kept when the label changes, so what was sent stays readable. */
@@ -23,6 +49,12 @@ export interface FormField {
   required: boolean;
   /** The options of a choice, in the main language; empty for the other kinds. */
   options: string[];
+  /** Shown only when this holds (ADR 0107 d5); absent: always shown. */
+  when?: FormCondition;
+  /** A file field's kinds of file; absent for the other kinds. */
+  accept?: FileKind[];
+  /** A file field's number of files, 1 to 3; absent for the other kinds. */
+  most?: number;
 }
 
 /** A form's words in another language: each a value over the main language's, which shows where one is missing. */
@@ -50,13 +82,19 @@ export interface Form {
   sent: string;
   failed: string;
   translations: Record<string, FormTranslation>;
+  /** Up to three more addresses each message goes to, beside the owner's (ADR 0107 d5). */
+  to: string[];
+  /** After sending, the page the visitor is taken to, by its address in the main language (`''` is the home page); absent: the thank-you words. */
+  then?: string;
 }
 
 export const MAX_FORMS = 50;
 export const MAX_FORM_FIELDS = 30;
 export const MAX_OPTIONS = 30;
 /** How long each kind's answer may be. */
-export const ANSWER_MAX: Record<FormFieldKind, number> = { text: 200, textarea: 5000, email: 254, phone: 40, number: 30, date: 10, select: 120, radio: 120, checkboxes: 2000 };
+export const ANSWER_MAX: Record<FormFieldKind, number> = { text: 200, textarea: 5000, email: 254, phone: 40, number: 30, date: 10, select: 120, radio: 120, checkboxes: 2000, file: 400, step: 0 };
+/** How many more addresses a form's messages may go to. */
+export const MAX_FORM_TO = 3;
 /** The names the form itself sends, which no field may take. */
 const RESERVED = new Set(['back', 'form', 'website', 'consent']);
 const FIELD_ID = /^[a-z][a-z0-9-]{0,39}$/;
@@ -88,6 +126,7 @@ export function contactForm(words: FormWords): Form {
     sent: words.formSent,
     failed: words.formFailed,
     translations: {},
+    to: [],
   };
 }
 
@@ -108,17 +147,36 @@ const words = (value: unknown, max: number): string => str(value, max).trim();
 const optionsOf = (value: unknown): string[] =>
   Array.isArray(value) ? [...new Set(value.map((o) => words(o, 120)).filter(Boolean))].slice(0, MAX_OPTIONS) : [];
 
-function cleanField(raw: unknown, taken: Set<string>): FormField | null {
+function cleanField(raw: unknown, taken: Set<string>, before: FormField[]): FormField | null {
   if (!isObject(raw)) return null;
   const kind = FORM_FIELD_KINDS.includes(raw.kind as FormFieldKind) ? (raw.kind as FormFieldKind) : 'text';
   const label = words(raw.label, 200);
   let id = str(raw.id, 40).toLowerCase();
   if (!FIELD_ID.test(id) || RESERVED.has(id) || taken.has(id)) id = nextFieldId({ fields: [...taken].map((one) => ({ id: one }) as FormField) });
   const options = CHOICE_KINDS.includes(kind) ? optionsOf(raw.options) : [];
-  // A choice with nothing to choose cannot be answered; it is left out, not kept broken.
-  if (!label || (CHOICE_KINDS.includes(kind) && options.length === 0)) return null;
+  // A choice with nothing to choose cannot be answered; it is left out, not kept broken. A step may have no title.
+  if ((!label && kind !== 'step') || (CHOICE_KINDS.includes(kind) && options.length === 0)) return null;
   taken.add(id);
-  return { id, kind, label, required: raw.required === true, options };
+  if (kind === 'step') return { id, kind, label, required: false, options: [] };
+  const when = cleanCondition(raw.when, before);
+  const field: FormField = { id, kind, label, required: raw.required === true, options, ...(when ? { when } : {}) };
+  if (kind === 'file') {
+    const accept = Array.isArray(raw.accept) ? FILE_KINDS.filter((k) => (raw.accept as unknown[]).includes(k)) : [];
+    const most = Math.round(Number(raw.most));
+    field.accept = accept.length ? accept : [...FILE_KINDS];
+    field.most = Number.isFinite(most) ? Math.min(FORM_FILES_MAX, Math.max(1, most)) : 1;
+  }
+  return field;
+}
+
+/** A condition names an earlier field that holds an answer, and, for a choice, one of its options; anything else is dropped. */
+function cleanCondition(raw: unknown, before: FormField[]): FormCondition | undefined {
+  if (!isObject(raw)) return undefined;
+  const on = before.find((f) => f.id === raw.field && f.kind !== 'step' && f.kind !== 'file');
+  if (!on) return undefined;
+  const is = words(raw.is, 120);
+  if (is && CHOICE_KINDS.includes(on.kind)) return on.options.includes(is) ? { field: on.id, is } : undefined;
+  return { field: on.id };
 }
 
 function cleanTranslation(raw: unknown, fields: FormField[]): FormTranslation {
@@ -149,10 +207,17 @@ export function normalizeForm(raw: unknown, fallback: FormWords): Form | null {
   const name = slugify(raw.name).slice(0, 60);
   if (!name) return null;
   const taken = new Set<string>();
-  const fields = (Array.isArray(raw.fields) ? raw.fields : [])
-    .map((f) => cleanField(f, taken))
-    .filter((f): f is FormField => f !== null)
-    .slice(0, MAX_FORM_FIELDS);
+  const fields: FormField[] = [];
+  for (const one of Array.isArray(raw.fields) ? raw.fields : []) {
+    const field = cleanField(one, taken, fields);
+    if (field) fields.push(field);
+    if (fields.length === MAX_FORM_FIELDS) break;
+  }
+  // A step with nothing after it, or two in a row, divides nothing. One at the very start titles the first step, when there is another.
+  for (let i = fields.length - 1; i >= 0; i--) if (isStep(fields[i] as FormField) && (i === fields.length - 1 || isStep(fields[i + 1] as FormField))) fields.splice(i, 1);
+  if (fields.filter(isStep).length === 1 && fields[0] && isStep(fields[0])) fields.shift();
+  const to = Array.isArray(raw.to) ? [...new Set(raw.to.map((a) => words(a, 254).toLowerCase()).filter(isEmail))].slice(0, MAX_FORM_TO) : [];
+  const then = typeof raw.then === 'string' ? raw.then.split('/').map(slugify).filter(Boolean).join('/') : undefined;
   const translations: Record<string, FormTranslation> = {};
   if (isObject(raw.translations)) {
     for (const [language, value] of Object.entries(raw.translations).slice(0, 10)) {
@@ -168,6 +233,8 @@ export function normalizeForm(raw: unknown, fallback: FormWords): Form | null {
     sent: words(raw.sent, 300) || fallback.formSent,
     failed: words(raw.failed, 300) || fallback.formFailed,
     translations,
+    to,
+    ...(then !== undefined ? { then } : {}),
   };
 }
 
@@ -190,7 +257,7 @@ export interface ShownField extends FormField {
   /** The options' words in this language, one for each of `options`. */
   shown: string[];
 }
-export interface ShownForm extends Omit<Form, 'fields' | 'translations'> {
+export interface ShownForm extends Omit<Form, 'fields' | 'translations' | 'to' | 'then'> {
   fields: ShownField[];
 }
 
@@ -246,14 +313,119 @@ function validDate(value: string): boolean {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
+/** A file a visitor sent, as the form's check sees it: never its bytes. */
+export interface SentFile {
+  name: string;
+  size: number;
+}
+
+/** A file's name as it is kept: no folder, no control character, at most 120 characters with its ending. */
+export function fileName(name: string): string {
+  const base = (name.split(/[\\/]/).pop() ?? '').replace(/[\u0000-\u001f\u007f"<>|:*?]/g, '').trim();
+  const dot = base.lastIndexOf('.');
+  const ending = dot > 0 ? base.slice(dot).slice(0, 10) : '';
+  const stem = (dot > 0 ? base.slice(0, dot) : base).slice(0, 120 - ending.length);
+  return stem ? `${stem}${ending}` : '';
+}
+
+/** The kind of file a name says it is, by its ending; null for one no file field takes. */
+export function fileKindOf(name: string): FileKind | null {
+  const ending = name.toLowerCase().split('.').pop() ?? '';
+  return FILE_KINDS.find((kind) => FILE_ENDINGS[kind].includes(ending)) ?? null;
+}
+
+/**
+ * Whether a file's first bytes are what its name says (ADR 0107 d5): a
+ * picture or a PDF is told by its first bytes, an Office document by being a
+ * zip or the old compound file; a text file by having no zero byte.
+ */
+export function looksLike(name: string, head: Uint8Array): boolean {
+  const ending = name.toLowerCase().split('.').pop() ?? '';
+  const starts = (...bytes: number[]): boolean => bytes.every((b, i) => head[i] === b);
+  const ascii = (at: number, text: string): boolean => [...text].every((c, i) => head[at + i] === c.charCodeAt(0));
+  switch (ending) {
+    case 'jpg':
+    case 'jpeg':
+      return starts(0xff, 0xd8, 0xff);
+    case 'png':
+      return starts(0x89, 0x50, 0x4e, 0x47);
+    case 'gif':
+      return ascii(0, 'GIF8');
+    case 'webp':
+      return ascii(0, 'RIFF') && ascii(8, 'WEBP');
+    case 'heic':
+    case 'avif':
+      return ascii(4, 'ftyp');
+    case 'pdf':
+      return ascii(0, '%PDF-');
+    case 'docx':
+    case 'xlsx':
+    case 'pptx':
+    case 'odt':
+    case 'ods':
+    case 'odp':
+      return starts(0x50, 0x4b, 0x03, 0x04);
+    case 'doc':
+    case 'xls':
+    case 'ppt':
+      return starts(0xd0, 0xcf, 0x11, 0xe0);
+    case 'rtf':
+      return ascii(0, '{\\rtf');
+    case 'txt':
+    case 'csv':
+      return !head.includes(0);
+    default:
+      return false;
+  }
+}
+
+/** What the browser's file picker is told a field takes: its endings. */
+export const acceptOf = (field: Pick<FormField, 'accept'>): string => (field.accept ?? FILE_KINDS).flatMap((kind) => FILE_ENDINGS[kind].map((e) => `.${e}`)).join(',');
+
+/** Whether a field's condition holds for what was given to the field it names. */
+export function conditionHolds(when: FormCondition | undefined, given: (id: string) => string[]): boolean {
+  if (!when) return true;
+  const values = given(when.field).map((v) => v.trim()).filter(Boolean);
+  return when.is ? values.includes(when.is) : values.length > 0;
+}
+
 /**
  * What a visitor sent, checked field by field (ADR 0049 d4): the answers to
  * keep, or the field that is wrong. `values` gives every value sent under a
- * name, as a form sends several for the boxes of one field.
+ * name, as a form sends several for the boxes of one field; `files` the files
+ * sent under a file field's name.
+ *
+ * A field whose condition does not hold was hidden from the visitor (ADR
+ * 0107 d5): it is not required, and what came under its name is dropped. A
+ * step is not a field and has no answer.
  */
-export function checkAnswers(form: Pick<Form, 'fields'>, values: (name: string) => string[]): { answers: Answer[] } | { wrong: string } {
+export function checkAnswers(form: Pick<Form, 'fields'>, values: (name: string) => string[], files: (name: string) => SentFile[] = () => []): { answers: Answer[] } | { wrong: string } {
   const answers: Answer[] = [];
+  /** What each field shown was given, for the conditions after it. */
+  const shown = new Map<string, string[]>();
   for (const field of form.fields) {
+    if (isStep(field)) continue;
+    if (!conditionHolds(field.when, (id) => shown.get(id) ?? [])) continue;
+    if (field.kind === 'file') {
+      const sent = files(field.id).filter((f) => f.size > 0 && f.name);
+      if (!sent.length) {
+        if (field.required) return { wrong: field.id };
+        answers.push({ id: field.id, label: field.label, value: '' });
+        continue;
+      }
+      const accept = field.accept ?? FILE_KINDS;
+      const ok =
+        sent.length <= (field.most ?? 1) &&
+        sent.every((f) => {
+          const kind = fileKindOf(f.name);
+          return f.size <= FORM_FILE_MAX_BYTES && kind !== null && accept.includes(kind) && fileName(f.name) !== '';
+        });
+      if (!ok) return { wrong: field.id };
+      const names = sent.map((f) => fileName(f.name));
+      shown.set(field.id, names);
+      answers.push({ id: field.id, label: field.label, value: names.join(', ') });
+      continue;
+    }
     const given = values(field.id).map((v) => v.trim()).filter(Boolean);
     const value = field.kind === 'checkboxes' ? [...new Set(given)].join(', ') : (given[0] ?? '');
     if (!value) {
@@ -272,9 +444,22 @@ export function checkAnswers(form: Pick<Form, 'fields'>, values: (name: string) 
       : field.kind === 'text' ? !/[\r\n]/.test(value)
       : true;
     if (!ok) return { wrong: field.id };
+    shown.set(field.id, field.kind === 'checkboxes' ? given : [value]);
     answers.push({ id: field.id, label: field.label, value });
   }
   return { answers };
+}
+
+/** A form's fields in steps (ADR 0107 d5): each step's title (empty for an untitled one) and its fields. A form without steps is one. */
+export function formSteps<F extends Pick<FormField, 'kind' | 'label'>>(fields: F[]): { title: string; fields: F[] }[] {
+  const steps: { title: string; fields: F[] }[] = [{ title: '', fields: [] }];
+  for (const field of fields) {
+    if (isStep(field)) {
+      if ((steps.at(-1) as { fields: F[] }).fields.length) steps.push({ title: field.label, fields: [] });
+      else (steps.at(-1) as { title: string }).title = field.label;
+    } else (steps.at(-1) as { fields: F[] }).fields.push(field);
+  }
+  return steps.filter((s) => s.fields.length);
 }
 
 /** What a message kept says, as the e-mail and an older message have it: each field on its line. */
@@ -308,7 +493,7 @@ function cell(value: string): string {
  * message from before forms had fields gives its name, address and words.
  */
 export function messagesCsv(form: Pick<Form, 'fields'> | null, messages: MessageRow[], headings: { receivedAt: string; page: string; consent: string }): string {
-  const columns = new Map<string, string>((form?.fields ?? []).map((f) => [f.id, f.label]));
+  const columns = new Map<string, string>((form?.fields ?? []).filter((f) => !isStep(f)).map((f) => [f.id, f.label]));
   for (const m of messages) for (const a of m.answers ?? []) if (!columns.has(a.id)) columns.set(a.id, a.label);
   const old: Record<string, (m: MessageRow) => string> = { name: (m) => m.name, email: (m) => m.email, message: (m) => m.body };
   if (!columns.size) for (const [id, label] of [['name', 'Name'], ['email', 'Email'], ['message', 'Message']] as const) columns.set(id, label);

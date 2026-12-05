@@ -85,6 +85,12 @@ export const MIGRATIONS: readonly Migration[] = [
       await store.refreshEntryValues();
     },
   },
+  {
+    to: 10,
+    what: 'files sent with a form (ADR 0107 d5)',
+    // A new table, `message_files`, which the schema makes; nothing that was there changes.
+    up: async () => {},
+  },
 ];
 
 /** The newest version this program knows: what a new database is stamped with. */

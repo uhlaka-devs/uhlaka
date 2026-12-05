@@ -15,7 +15,28 @@
  * It takes comments the same way (ADR 0040): one on a published entry of a
  * type that takes them is kept until the owner approves it.
  */
-import { answersText, type Block, checkAnswers, contentTypes, entryIn, entryPath, typeIn, formBlocks, formIn, prefixOf, type Site, SITE_PAGES } from '../core/index.ts';
+import {
+  answersText,
+  type Block,
+  checkAnswers,
+  contentTypes,
+  entryIn,
+  entryPath,
+  fileName,
+  FORM_FILE_MAX_BYTES,
+  FORM_FILES_MAX,
+  type Form,
+  formBlocks,
+  formIn,
+  looksLike,
+  pagePath,
+  prefixOf,
+  type SentFile,
+  type Site,
+  SITE_PAGES,
+  translatedSlug,
+  typeIn,
+} from '../core/index.ts';
 import { wordsFor } from '../blocks/words.ts';
 import { isEmail, type Mailer } from './mail.ts';
 import { localShared, type Shared } from './shared.ts';
@@ -29,7 +50,19 @@ export interface FormsServer {
   stop: () => void;
 }
 
+/** What a form's words may weigh, all together. */
 const MAX_BYTES = 16 * 1024;
+/** A form with file fields (ADR 0107 d5): the words, and at most three files of 10 MB for each of a few fields. */
+export const MAX_SENT_BYTES = MAX_BYTES + 3 * FORM_FILES_MAX * FORM_FILE_MAX_BYTES + 64 * 1024;
+/** The type a kept file is given back with, by its ending; anything else is plain bytes. */
+const FILE_TYPES: Record<string, string> = {
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', heic: 'image/heic', avif: 'image/avif',
+  pdf: 'application/pdf', txt: 'text/plain', csv: 'text/csv', rtf: 'application/rtf',
+  doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  odt: 'application/vnd.oasis.opendocument.text', ods: 'application/vnd.oasis.opendocument.spreadsheet', odp: 'application/vnd.oasis.opendocument.presentation',
+};
 /** Messages one visitor may send in a window: enough for a person, too few for a flood. */
 const PER_VISITOR = 5;
 const WINDOW_MS = 10 * 60 * 1000;
@@ -89,7 +122,10 @@ export function startForms(
     if (request.method === 'GET' && url.pathname === '/') return new Response('uhlaka forms\n', { headers: { 'content-type': 'text/plain' } });
     if (url.pathname !== '/send' && url.pathname !== '/comment') return new Response('not found\n', { status: 404 });
     if (request.method !== 'POST') return new Response('a form is sent with POST\n', { status: 405, headers: { allow: 'POST' } });
-    if (Number(request.headers.get('content-length') ?? 0) > MAX_BYTES) return new Response('too large\n', { status: 413 });
+    const multipart = (request.headers.get('content-type') ?? '').toLowerCase().startsWith('multipart/form-data');
+    // Files come only to /send, in a form that has a file field (ADR 0107 d5); everything else is a few words.
+    const most = multipart && url.pathname === '/send' ? MAX_SENT_BYTES : MAX_BYTES;
+    if (Number(request.headers.get('content-length') ?? 0) > most) return new Response('too large\n', { status: 413 });
 
     const site = await store.site();
     const home = site.url ? new URL(site.url).origin : '';
@@ -97,23 +133,59 @@ export function startForms(
     const origin = request.headers.get('origin');
     if (home && origin && origin !== 'null' && origin !== home) return new Response('not a form of this site\n', { status: 403 });
 
-    const text = await request.text();
-    if (text.length > MAX_BYTES) return new Response('too large\n', { status: 413 });
-    const fields = new URLSearchParams(text);
+    const fields = new URLSearchParams();
+    const sent = new Map<string, File[]>();
+    if (multipart) {
+      const bytes = await request.arrayBuffer();
+      if (bytes.byteLength > most) return new Response('too large\n', { status: 413 });
+      let data: FormData;
+      try {
+        data = await new Response(bytes, { headers: { 'content-type': request.headers.get('content-type') ?? '' } }).formData();
+      } catch {
+        return new Response('not a form\n', { status: 400 });
+      }
+      let words = 0;
+      for (const [name, value] of data.entries()) {
+        if (typeof value === 'string') {
+          words += name.length + value.length;
+          fields.append(name, value);
+        } else {
+          const file = value as File;
+          if (file.size > 0 || file.name) sent.set(name, [...(sent.get(name) ?? []), file]);
+        }
+      }
+      if (words > MAX_BYTES) return new Response('too large\n', { status: 413 });
+    } else {
+      const text = await request.text();
+      if (text.length > MAX_BYTES) return new Response('too large\n', { status: 413 });
+      for (const [name, value] of new URLSearchParams(text)) fields.append(name, value);
+    }
     const field = (name: string): string => (fields.get(name) ?? '').trim();
     const back = /^\/(?!\/)[^\s\\#?]*$/.test(field('back')) ? field('back') : '/';
     if (url.pathname === '/comment') return comment(fields, site, home, back, ip);
     const form = FORM_ID.test(field('form')) ? field('form') : '';
-    const answer = (ok: boolean): Response => sentBack(home, back, `f-${form}`, ok);
+    let then = '';
+    const answer = (ok: boolean): Response => (ok && then && home ? new Response(null, { status: 303, headers: { location: `${home}${then}` } }) : sentBack(home, back, `f-${form}`, ok));
 
     // The hidden field: a person never fills it. The robot is told it worked, and nothing is kept.
     if (field('website')) return answer(true);
     const name = form ? (await publishedForms(store)).get(form) : undefined;
     const kept = name ? (await store.forms()).find((f) => f.name === name) : undefined;
     if (!kept || field('consent') !== 'yes') return answer(false);
-    // Each field as the form says (ADR 0049 d4): one that fails is not kept.
-    const checked = checkAnswers(kept, (n) => fields.getAll(n));
+    // Each field as the form says (ADR 0049 d4): one that fails is not kept. A hidden field's answer is dropped (ADR 0107 d5).
+    const checked = checkAnswers(kept, (n) => fields.getAll(n), (n): SentFile[] => (sent.get(n) ?? []).map((f) => ({ name: f.name, size: f.size })));
     if (!('answers' in checked)) return answer(false);
+    // A file is what its name says, by its first bytes, or the message is not kept.
+    const files: { field: string; name: string; type: string; bytes: Uint8Array }[] = [];
+    for (const f of kept.fields) {
+      if (f.kind !== 'file' || !checked.answers.find((a) => a.id === f.id && a.value)) continue;
+      for (const file of (sent.get(f.id) ?? []).filter((one) => one.size > 0)) {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const name = fileName(file.name);
+        if (!looksLike(name, bytes.subarray(0, 16))) return answer(false);
+        files.push({ field: f.id, name, type: FILE_TYPES[name.toLowerCase().split('.').pop() ?? ''] ?? 'application/octet-stream', bytes });
+      }
+    }
     if (await tooMany(ip || 'unknown')) return answer(false);
 
     const answers = checked.answers;
@@ -125,9 +197,15 @@ export function startForms(
     const body = answersText(answers);
     const consent = formIn(kept, languageAt(site, back)).consent;
     await store.forgetOldMessages();
-    const message = await store.addMessage({ form: kept.name, page: back, name: from, email, body, consent, answers });
+    const message = await store.addMessage({ form: kept.name, page: back, name: from, email, body, consent, answers, files });
     const who = from ? (email ? `${from} <${email}>` : from) : email || 'A visitor';
-    tell(message.id, { ...(email ? { replyTo: email } : {}), subject: `${site.name}: ${kept.title}${from ? `, from ${from}` : ''}`, text: `${who} wrote, through the form "${kept.title}" on ${site.url}${back}:\n\n${body}\n` });
+    const attached = files.length ? `\n\n${files.length === 1 ? 'One file was sent with it' : `${files.length} files were sent with it`}, kept with the message under Messages in the admin: ${files.map((f) => f.name).join(', ')}.` : '';
+    tell(
+      message.id,
+      { ...(email ? { replyTo: email } : {}), subject: `${site.name}: ${kept.title}${from ? `, from ${from}` : ''}`, text: `${who} wrote, through the form "${kept.title}" on ${site.url}${back}:\n\n${body}${attached}\n` },
+      kept.to,
+    );
+    then = await thenPath(site, kept, languageAt(site, back));
     return answer(true);
   }
 
@@ -137,12 +215,26 @@ export function startForms(
     return new Response(null, { status: 303, headers: { location: `${home}${back}#${note}-${ok ? 'sent' : 'failed'}` } });
   }
 
-  /** Tells the owner by email, when the site has a way to send one. What was sent is kept either way. */
-  function tell(id: string, mail: { replyTo?: string; subject: string; text: string }): void {
-    if (!options.mailer || !options.to) return;
-    options
-      .mailer({ from: options.from || options.to, to: options.to, ...mail })
-      .catch((error: unknown) => log(`What was sent (${id}) was kept, but the email about it was not sent: ${error instanceof Error ? error.message : String(error)}`));
+  /** Tells the owner by email, and the form's other addresses (ADR 0107 d5), when the site has a way to send one. What was sent is kept either way. */
+  function tell(id: string, mail: { replyTo?: string; subject: string; text: string }, more: string[] = []): void {
+    if (!options.mailer) return;
+    const from = options.from || options.to;
+    if (!from) return;
+    for (const to of [...new Set([...(options.to ? [options.to] : []), ...more])]) {
+      options
+        .mailer({ from, to, ...mail })
+        .catch((error: unknown) => log(`What was sent (${id}) was kept, but the email about it was not sent: ${error instanceof Error ? error.message : String(error)} (to ${to})`));
+    }
+  }
+
+  /** The page a form sends the visitor to once sent (ADR 0107 d5), in the language they wrote in; empty when it shows its thank-you words. */
+  async function thenPath(site: Site, form: Form, language: string): Promise<string> {
+    if (form.then === undefined) return '';
+    const page = (await store.published()).find((p) => p.slug === form.then);
+    if (!page) return '';
+    if (language === site.language) return pagePath(page.slug);
+    const slug = translatedSlug(site, page, language);
+    return pagePath(slug);
   }
 
   /** A comment on an entry (ADR 0040): kept only for a published entry of a type that takes comments, and shown once approved. */
@@ -183,7 +275,7 @@ export function startForms(
       : Bun.serve({
           hostname: options.hostname ?? '127.0.0.1',
           port,
-          maxRequestBodySize: MAX_BYTES,
+          maxRequestBodySize: MAX_SENT_BYTES,
           fetch: (request, srv) => handle(request, request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || srv.requestIP(request)?.address || ''),
         });
   if (server?.port) port = server.port;
