@@ -26,7 +26,7 @@ const PORT = 4398;
   const dir = mkdtempSync(join(tmpdir(), 'uhlaka-e2e-translations-'));
   const db = join(dir, 'site.db');
   const shots = process.argv[2];
-  cli('init', db);
+  cli('init', db, '--start=demo');
 
   const server = spawn('bun', ['src/site/cli.ts', 'edit', db, String(PORT)], { cwd: root });
   const url = await new Promise((resolve, reject) => {

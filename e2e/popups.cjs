@@ -25,7 +25,7 @@ const PORT = 4483;
   const dir = mkdtempSync(join(tmpdir(), 'uhlaka-e2e-popups-'));
   const db = join(dir, 'site.db');
   const shots = process.argv[2];
-  cli('init', db);
+  cli('init', db, '--start=demo');
 
   const server = spawn('bun', ['src/site/cli.ts', 'edit', db, String(PORT)], { cwd: root });
   const url = await new Promise((resolve, reject) => {

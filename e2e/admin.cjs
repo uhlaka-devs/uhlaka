@@ -58,7 +58,7 @@ function png(width, height) {
   const dir = mkdtempSync(join(tmpdir(), 'uhlaka-e2e-admin-'));
   const db = join(dir, 'site.db');
   const shots = process.argv[2];
-  cli('init', db);
+  cli('init', db, '--start=demo');
   cli('theme', db, join(root, 'themes', 'studio.json'));
   // A type with every kind of field, an entry of it, and two messages from one visitor.
   execFileSync(

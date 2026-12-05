@@ -51,8 +51,8 @@ const call = async (address, path, body) => {
 (async () => {
   const dir = mkdtempSync(join(tmpdir(), 'uhlaka-e2e-move-'));
   const shots = process.argv[2];
-  cli('init', join(dir, 'old.db'));
-  cli('init', join(dir, 'new.db'));
+  cli('init', join(dir, 'old.db'), '--start=demo');
+  cli('init', join(dir, 'new.db'), '--start=demo');
   const old = serve(join(dir, 'old.db'), OLD, OLD_PORT);
   const fresh = serve(join(dir, 'new.db'), NEW, NEW_PORT);
   const browser = await coverage.launch(chromium, 'move');

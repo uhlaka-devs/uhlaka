@@ -27,7 +27,7 @@ const PASSWORD = 'a long enough password';
   const dir = mkdtempSync(join(tmpdir(), 'uhlaka-e2e-api-'));
   const db = join(dir, 'site.db');
   const shots = process.argv[2];
-  cli('init', db);
+  cli('init', db, '--start=demo');
   execFileSync(
     'bun',
     [

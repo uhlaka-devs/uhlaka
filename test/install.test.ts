@@ -58,6 +58,7 @@ describe('the install script', () => {
     expect(sh(['install.sh', '--host=moon']).err).toContain('--host is computer, server, docker or platform, not moon');
     expect(sh(['install.sh', '--host=cpanel']).err).toContain('Shared hosting with cPanel runs PHP');
     expect(sh(['install.sh', '--host=cloudflare']).err).toContain('Cloudflare comes with the site running on Workers');
+    expect(sh(['install.sh', '--host=docker', '--start=blank', '--yes']).err).toContain('--start is sample or empty, not blank');
     // A server is set up as root, on Linux with systemd, at an https address; what is missing is said before anything is downloaded.
     const server = sh(['install.sh', '--server', '--yes']).err;
     expect(server).toMatch(/a server is Linux with systemd|set up as root|needs systemd|--public is the address people will open/);
@@ -112,6 +113,8 @@ describe('the install script', () => {
     expect(kept.UHLAKA_PUBLIC).toBe('http://localhost:4321');
     expect(kept.UHLAKA_VERSION).toBe('1.2.3');
     expect(kept.UHLAKA_VALKEY_URL).toBe('redis://valkey:6379');
+    // Nobody asked: the new site starts with the sample pages (ADR 0107, 2026-12-04).
+    expect(kept.UHLAKA_START).toBe('sample');
     // Run again, the settings are kept: the database's password among them.
     expect(sh(['install.sh', '--host=docker', '--database=mysql', '--yes'], env, optioned).out).toContain('they are left as they are');
     expect((await settings(optioned)).UHLAKA_SITE).toBe(kept.UHLAKA_SITE);
@@ -120,28 +123,31 @@ describe('the install script', () => {
     const asked = join(dir, 'docker-asked');
     await mkdir(asked);
     const answers = join(dir, 'docker-answers');
-    await writeFile(answers, ['3', '5', '1', 'db.example.com', '', 'shop', 'ana', 'p@ss:w/rd é', 'https://shop.example.com/', ''].join('\n'));
+    await writeFile(answers, ['3', '5', '1', 'db.example.com', '', 'shop', 'ana', 'p@ss:w/rd é', 'https://shop.example.com/', '2', ''].join('\n'));
     const mine = sh(['install.sh', '--no-valkey'], { ...env, INSTALL_TTY: answers }, asked);
     expect(mine.err).toBe('');
     expect(mine.out).toContain('Which database is it?');
     expect(mine.out).toContain('The site connects to your database when it starts');
+    expect(mine.out).toContain('How should the new site start?');
     const own = await settings(asked);
     expect(own.UHLAKA_SITE).toBe('postgres://ana:p%40ss%3Aw%2Frd%20%C3%A9@db.example.com:5432/shop');
     expect(own.UHLAKA_PUBLIC).toBe('https://shop.example.com');
     expect(own.COMPOSE_PROFILES).toBe('');
     expect(own.UHLAKA_VALKEY_URL).toBeUndefined();
+    expect(own.UHLAKA_START).toBe('empty');
 
     // SQLite: a file in the site's volume, and no database to start.
     const plain = join(dir, 'docker-sqlite');
     await mkdir(plain);
-    sh(['install.sh', '--host=docker', '--yes', '--port=8080'], env, plain);
-    expect(await settings(plain)).toMatchObject({ UHLAKA_SITE: '/site/site.db', COMPOSE_PROFILES: 'valkey', UHLAKA_PUBLIC: 'http://localhost:8080', UHLAKA_PORT: '8080' });
+    sh(['install.sh', '--host=docker', '--yes', '--port=8080', '--start=empty'], env, plain);
+    expect(await settings(plain)).toMatchObject({ UHLAKA_SITE: '/site/site.db', COMPOSE_PROFILES: 'valkey', UHLAKA_PUBLIC: 'http://localhost:8080', UHLAKA_PORT: '8080', UHLAKA_START: 'empty' });
   });
 
   test('the compose file starts only the database the settings name', async () => {
     const compose = await readFile(join(root, 'docker', 'compose.yaml'), 'utf8');
     for (const service of ['postgres', 'mysql', 'mariadb', 'valkey']) expect(compose).toContain(`profiles: [${service}]`);
     expect(compose).toContain('127.0.0.1:${UHLAKA_PORT:-4321}:4321');
+    expect(compose).toContain('UHLAKA_START: ${UHLAKA_START:-sample}');
     const dockerfile = await readFile(join(root, 'docker', 'Dockerfile'), 'utf8');
     expect(dockerfile).toContain('install.sh --host=computer --yes');
     expect(dockerfile).toContain('setpriv --reuid=uhlaka');
@@ -320,7 +326,7 @@ test('the program builds as one file that runs on its own, away from the sources
   await mkdir(away);
   const run = (...args: string[]) => Bun.spawnSync([file, ...args], { cwd: away, env: { PATH: process.env.PATH ?? '' } });
   expect(run('version').stdout.toString().trim()).toBe(`${NAME} ${VERSION}`);
-  expect(run('init', 'site.db').exitCode).toBe(0);
+  expect(run('init', 'site.db', '--start=demo').exitCode).toBe(0);
   expect(run('export', 'site.db', 'out').exitCode).toBe(0);
   expect(await Bun.file(join(away, 'out', 'index.html')).text()).toContain('<h1>Solid wood furniture, made to measure</h1>');
   expect(await Bun.file(join(away, 'out', 'assets', 'site.css')).text()).toContain('--t-color-primary');

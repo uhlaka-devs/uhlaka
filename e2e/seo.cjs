@@ -28,7 +28,7 @@ const LONG = 'Handmade oak tables, benches and shelves from a small family works
   const dir = mkdtempSync(join(tmpdir(), 'uhlaka-e2e-seo-'));
   const db = join(dir, 'site.db');
   const shots = process.argv[2];
-  cli('init', db);
+  cli('init', db, '--start=demo');
   withBlog(db);
 
   const server = spawn('bun', ['src/site/cli.ts', 'edit', db, String(PORT)], { cwd: root });
