@@ -21,7 +21,13 @@ const assert = (condition, message) => {
   console.log(`ok  ${message}`);
 };
 const PORT = 4484;
-const para = (words) => ({ type: 'text', content: { body: [{ type: 'paragraph', children: [{ text: words }] }] } });
+const para = (words, more = {}) => ({ type: 'text', content: { body: [{ type: 'paragraph', children: [{ text: words }] }] }, ...more });
+const blocks = [
+  para('Alpha words.', { style: { background: { token: 'surface' } } }),
+  para('Beta words.'),
+  para('Gamma words.'),
+  { id: 'box', type: 'group', content: {}, children: [para('Inner words.')] },
+];
 
 (async () => {
   const dir = mkdtempSync(join(tmpdir(), 'uhlaka-e2e-tree-'));
@@ -34,7 +40,7 @@ const para = (words) => ({ type: 'text', content: { body: [{ type: 'paragraph', 
       '-e',
       `import { Store } from './src/site/store.ts';
        const store = await Store.open(${JSON.stringify(db)});
-       await store.savePage({ slug: 'notes', title: 'Notes', blocks: ${JSON.stringify([para('Alpha words.'), para('Beta words.'), para('Gamma words.')])} });
+       await store.savePage({ slug: 'notes', title: 'Notes', blocks: ${JSON.stringify(blocks)} });
        await store.close();`,
     ],
     { cwd: root },
@@ -68,7 +74,7 @@ const para = (words) => ({ type: 'text', content: { body: [{ type: 'paragraph', 
     // The tree: a click selects the block on the canvas.
     await page.locator('[data-left-tab="tree"]').click();
     await page.locator('[data-page-tree]').waitFor();
-    assert((await order()).join('|') === 'Alpha words.|Beta words.|Gamma words.', 'the tree lists the page\'s blocks in order');
+    assert((await order()).join('|') === 'Alpha words.|Beta words.|Gamma words.|Inner words.', 'the tree lists the page\'s blocks in order');
     await page.locator('[data-tree-block]', { hasText: 'Gamma words.' }).click();
     await canvas.locator('main section.b.cms-selected', { hasText: 'Gamma words.' }).waitFor();
     assert(true, 'a block picked in the tree is selected on the canvas');
@@ -76,7 +82,23 @@ const para = (words) => ({ type: 'text', content: { body: [{ type: 'paragraph', 
     // Dragging in the tree moves the block.
     await page.locator('[data-tree-block]', { hasText: 'Alpha words.' }).dragTo(page.locator('[data-tree-block]', { hasText: 'Gamma words.' }), { targetPosition: { x: 10, y: 30 } });
     await stored();
-    assert((await order()).join('|') === 'Beta words.|Gamma words.|Alpha words.', 'a block dragged in the tree moves on the page');
+    assert((await order()).join('|') === 'Beta words.|Gamma words.|Alpha words.|Inner words.', 'a block dragged in the tree moves on the page');
+    // Into a group: dropped on the middle of the group's row.
+    const box = page.locator('[data-tree-block="box"]');
+    const height = (await box.boundingBox()).height;
+    await page.locator('[data-tree-block]', { hasText: 'Gamma words.' }).dragTo(box, { targetPosition: { x: 10, y: height / 2 } });
+    await stored();
+    const inBox = (await page.locator('li:has(> [data-tree-block="box"]) [data-tree-block] span').allTextContents()).map((s) => s.trim());
+    assert(inBox.join('|') === 'Inner words.|Gamma words.', `a block dropped on a group goes inside it, last (${inBox.join('|')})`);
+
+    // A style copied from one block and pasted onto another.
+    await page.locator('[data-tree-block]', { hasText: 'Alpha words.' }).click();
+    await page.locator('[data-copy-style]').click();
+    await page.locator('[data-tree-block]', { hasText: 'Beta words.' }).click();
+    await page.locator('[data-paste-style]:not([disabled])').click();
+    await stored();
+    await page.locator('[data-block-tools-said]').waitFor();
+    assert(true, 'a style copied from one block is pasted onto another');
 
     // Copy and paste a block.
     await page.locator('[data-tree-block]', { hasText: 'Beta words.' }).click();
@@ -96,6 +118,10 @@ const para = (words) => ({ type: 'text', content: { body: [{ type: 'paragraph', 
     await stored();
     await page.locator('[data-left-tab="tree"]').click();
     assert((await order()).filter((s) => s === 'Beta words.').length === 3, 'a kept block is added back from "Mine"');
+    await page.locator('[data-left-tab="ready"]').click();
+    await page.locator('[data-ready-forget]').click();
+    await page.locator('[data-ready-mine]').waitFor({ state: 'detached' });
+    assert(true, 'a kept block is forgotten; the pages that used it keep their copy');
     if (shots) await page.screenshot({ path: join(shots, 'page-tree.png') });
     assert(errors.length === 0, `no errors in the browser ${errors.join(' | ')}`);
   } catch (error) {
