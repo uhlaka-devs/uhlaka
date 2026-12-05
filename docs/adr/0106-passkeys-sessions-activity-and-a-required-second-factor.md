@@ -1,6 +1,6 @@
 # ADR 0106 — Account security: passkeys, one's sessions, the activity log, and a second factor the owner can require
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-05: "da, da")
 - **Date:** 2026-12-04
 - **Asked by:** David, 2026-12-04 (the rest of wave 2, workstream E, of the recommendations in `uhlaka-private`, `decisions/architecture-recommendations-2026-12-02.md`: "2FA/passkeys/jurnal"; ADR 0105 left these as next steps)
 - **Builds on:** ADR 0022 (the served admin, its accounts and sessions), ADR 0044 d4 (what the site's processes share), ADR 0098 d5 (numbered schema steps), ADR 0101 (keys for the public API), ADR 0103 (MCP), ADR 0104 (the admin on the public API), ADR 0105 (two-factor sign-in)
