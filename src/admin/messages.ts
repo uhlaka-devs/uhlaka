@@ -1278,6 +1278,7 @@ export const en = {
     hintEntry: 'A field may show a value of the entry the page is drawn for, or one of the site\'s own, instead of what is written here. An empty value leaves that part out.',
     hintSite: 'A field may show one of the site\'s own values, set once in Settings (Your business), instead of what is written here: change it there, and every block that shows it changes.',
     written: 'As written here',
+    fieldFrom: '{field}: where it comes from',
     fromEntry: 'From the entry',
     fromSite: 'From the site',
     entry: { title: 'Its title', excerpt: 'Its excerpt', date: 'Its date', cover: 'Its cover picture' } as Record<string, string>,

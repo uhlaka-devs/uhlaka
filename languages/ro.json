@@ -1050,6 +1050,7 @@
   "admin.from.hintEntry": "Un câmp poate arăta o valoare a intrării pentru care e desenată pagina, sau una a site-ului, în locul a ce e scris aici. O valoare goală lasă partea aceea deoparte.",
   "admin.from.hintSite": "Un câmp poate arăta o valoare a site-ului, scrisă o dată în Setări (Afacerea ta), în locul a ce e scris aici: o schimbi acolo și se schimbă în fiecare bloc care o arată.",
   "admin.from.written": "Cum e scris aici",
+  "admin.from.fieldFrom": "{field}: de unde vine",
   "admin.from.fromEntry": "Din intrare",
   "admin.from.fromSite": "Din site",
   "admin.from.entry.title": "Titlul ei",
