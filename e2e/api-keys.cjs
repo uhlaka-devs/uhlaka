@@ -35,6 +35,10 @@ const PASSWORD = 'a long enough password';
       `const { Store } = await import('./src/site/store.ts');
        const store = await Store.open(process.argv[1]);
        await store.addUser({ email: 'olga@example.com', name: 'Olga', role: 'owner', password: '${PASSWORD}' });
+       const ion = await store.addUser({ email: 'ion@example.com', name: 'Ion', role: 'editor', password: '${PASSWORD}' });
+       await store.makeApiKey(ion.id, { name: 'Translation script', scopes: ['read', 'write'] });
+       const { postsType } = await import('./src/core/index.ts');
+       await store.setSite({ ...(await store.site()), types: [postsType()] });
        await store.close();`,
       db,
     ],
@@ -66,7 +70,7 @@ const PASSWORD = 'a long enough password';
     await page.locator('[data-nav="me"]').click();
     const keys = page.locator('[data-api-keys]');
     await keys.waitFor();
-    assert((await keys.textContent()).includes('You have no keys.'), 'Me shows the API keys, none yet');
+    assert((await keys.locator('[data-api-key-list] li').count()) === 1, 'Me shows the API keys: the owner sees another person\'s');
 
     // A key that writes and publishes.
     await keys.locator('[data-api-key-name]').fill('Front end');
@@ -80,7 +84,7 @@ const PASSWORD = 'a long enough password';
     if (shots) await page.screenshot({ path: join(shots, 'api-key-made.png'), fullPage: true });
     await keys.locator('[data-api-key-made] button', { hasText: 'Done' }).click();
     await keys.locator('[data-api-key-secret]').waitFor({ state: 'detached' });
-    assert((await keys.locator('[data-api-key-list] li').count()) === 1, 'the key is listed, without its secret');
+    assert((await keys.locator('[data-api-key-list] li').count()) === 2, 'the key is listed, without its secret');
 
     // A program uses it.
     const call = (method, path, body) =>
@@ -117,9 +121,10 @@ const PASSWORD = 'a long enough password';
     // Removed, the program is shut out.
     await page.reload();
     await page.locator('[data-nav="me"]').click();
-    await keys.locator('[data-api-key-list] small', { hasText: 'last used' }).waitFor();
-    await keys.locator('[data-api-key-remove]').click();
-    await keys.locator('[data-api-key-list]').waitFor({ state: 'detached' });
+    const frontEnd = keys.locator('[data-api-key-list] li', { hasText: 'Front end' });
+    await frontEnd.locator('small', { hasText: 'last used' }).waitFor();
+    await frontEnd.locator('[data-api-key-remove]').click();
+    await frontEnd.waitFor({ state: 'detached' });
     assert((await call('GET', '/me')).status === 401, 'a removed key is nothing');
 
     // AI agents (ADR 0103): a key made for an agent, sending for review; what to paste carries it; the agent meets the site over MCP.
@@ -150,6 +155,7 @@ const PASSWORD = 'a long enough password';
     await card.waitFor();
     const said = await card.textContent();
     assert(said.includes('Writes drafts') && said.includes('Acts as a contributor'), 'each key says what it may do and as whom it acts');
+    assert((await agents.locator('[data-agent-key="Translation script"]').textContent()).includes('Acts as Ion (Editor)'), 'the owner sees someone else\'s key, and as whom it acts');
     await card.locator('[data-agent-key-pause]').click();
     await card.locator('[data-agent-key-paused]').waitFor();
     const pausedAnswer = await fetch(`${PUBLIC}/api/mcp`, { method: 'POST', headers: { authorization: `Bearer ${agentKey}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 5, method: 'ping' }) });
@@ -157,6 +163,15 @@ const PASSWORD = 'a long enough password';
     await card.locator('[data-agent-key-resume]').click();
     await card.locator('[data-agent-key-pause]').waitFor();
     assert((await mcp('ping', {}, 6)).result !== undefined, 'resumed, it works as it did');
+    // It writes an entry through MCP: what it did lately says so, and is hidden again.
+    const types = JSON.parse((await mcp('tools/call', { name: 'site', arguments: {} }, 8)).result.content[0].text).types;
+    const wrote = await mcp('tools/call', { name: 'write_entry', arguments: { type: types[0]?.id ?? 'post', entry: { slug: 'from-an-agent', title: 'From an agent' } } }, 7);
+    assert(!wrote.result.isError, `the agent writes an entry (${JSON.stringify(wrote.result)})`);
+    await card.locator('[data-agent-key-show]').click();
+    await card.locator('[data-agent-key-lately] li', { hasText: 'from-an-agent' }).first().waitFor();
+    assert((await card.locator('[data-agent-key-lately]').textContent()).includes('Entry: saved'), 'what it did lately is said in words');
+    await card.locator('[data-agent-key-show]').click();
+    await card.locator('[data-agent-key-lately]').waitFor({ state: 'detached' });
     await card.locator('[data-agent-key-show]').click();
     await card.locator('[data-agent-key-lately]').waitFor();
     // A second agent is offered a name of its own, and the owner may let it read the activity log (d2).
