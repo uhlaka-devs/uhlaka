@@ -104,6 +104,8 @@ bun tools/build.ts dist-bin --targets=linux-x64   # the program as one file (all
 
 A release: set the version in `package.json` (alpha and beta versions carry a dash, ADR 0045), then push the tag `v<version>`, or run the Release workflow by hand.
 
+The speed figures (ADR 0111) are measured again for each release: `bun run bench` (1,000, 20,000 and 100,000 articles; about 15 minutes), then copy `bench/results/all.json` to `bench/figures.json` and the table it prints to the guide "How fast Uhlaka is" in `uhlaka-website`, in one pair of pull requests. A figure worse by more than a fifth is explained in the release notes. `bun bench/publish.ts <entries>` measures one size; `--db=<address>` runs it on Postgres or MySQL.
+
 ```
 src/core/     documents and their rules; pure TypeScript, no database, no framework
 src/blocks/   one Svelte 5 component per block type, and the shared layout CSS

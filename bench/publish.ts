@@ -1,26 +1,31 @@
 /**
  * How publishing scales (ADR 0099): a site of N entries, built once whole,
  * then one entry changed, one added and the site's name changed, each built
- * again; then pages and searches served as a visitor asks for them.
+ * again; then pages and searches served as a visitor asks for them, many
+ * visitors at once over HTTP, and the server started again (ADR 0111).
  *
- *   bun bench/publish.ts [entries] [--gate] [--db=<address>]
+ *   bun bench/publish.ts [entries] [--gate] [--db=<address>] [--out=<file>]
  *
- * Prints what it measured as JSON and writes it to bench/results/latest.json.
- * With `--gate`, fails when a number is past what docs/adr/0099 promises for
- * that size: every pull request runs it on 20,000 entries.
+ * Prints what it measured as JSON and writes it to bench/results/latest.json
+ * (or `--out`). With `--gate`, fails when a number is past what docs/adr/0099
+ * promises for that size: every pull request runs it on 20,000 entries.
+ * `bun run bench` runs it for 1,000, 20,000 and 100,000 (bench/all.ts).
  */
 import { readFileSync } from 'node:fs';
+import { cpus, platform, release, totalmem } from 'node:os';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { benchPost, makeBenchSite } from './site.ts';
 import { SiteBuilder } from '../src/site/built.ts';
+import { Store } from '../src/site/store.ts';
 import { startRuntime } from '../src/site/runtime.ts';
 
 const args = process.argv.slice(2);
 const count = Number(args.find((a) => /^\d+$/.test(a)) ?? 20_000);
 const gate = args.includes('--gate');
 const given = args.find((a) => a.startsWith('--db='))?.slice(5);
+const out = args.find((a) => a.startsWith('--out='))?.slice(6);
 
 /** What a publication may take: the gate (ADR 0099 d7), on 20,000 entries for every pull request. */
 export const LIMITS = {
@@ -38,6 +43,12 @@ export const LIMITS = {
   searchP95Ms: 50,
   /** What the process held at most, in MB. */
   rssMb: 1024,
+  /** Pages asked over HTTP by 32 visitors at once that failed (ADR 0111 d2). */
+  httpFailed: 0,
+  /** The same pages, p99. */
+  httpP99Ms: 100,
+  /** The server started again, until its first page. */
+  startMs: 2000,
 };
 
 /** The same on 100,000 entries, every night: seen within a second, on a server of 2 GB (ADR 0099 d9). */
@@ -64,7 +75,9 @@ const timed = async (what: () => Promise<unknown>): Promise<number> => {
   await what();
   return Math.round((performance.now() - start) * 100) / 100;
 };
-const p95 = (all: number[]): number => Math.round([...all].sort((a, b) => a - b)[Math.ceil(all.length * 0.95) - 1] as number * 100) / 100;
+/** The time under which `share` of the requests were answered, in ms, to a hundredth. */
+const percentile = (all: number[], share: number): number => Math.round(([...all].sort((a, b) => a - b)[Math.ceil(all.length * share) - 1] as number) * 100) / 100;
+const p95 = (all: number[]): number => percentile(all, 0.95);
 
 const first = await builder.build();
 await store.database().run('UPDATE entries SET published = ?, published_at = ? WHERE type = ? AND slug = ?', [benchPost(7, 1), at(), 'posts', 'entry-7']);
@@ -77,15 +90,30 @@ const add = await builder.build();
 await store.setSite({ ...(await store.site()), name: 'Bench, renamed' });
 const whole = await builder.build();
 
-// Served as visitors ask: pages already built, then searches.
-const runtime = startRuntime(store, { listen: false, log: () => {} });
+// Served as visitors ask: pages already built, then searches, one at a time, in the server's own process.
+const runtime = startRuntime(store, { port: 0, log: () => {} });
 const get = (path: string) => runtime.fetch(new Request(`http://bench.local${path}`)).then((r) => r.arrayBuffer());
 await get('/');
 const pages: number[] = [];
 for (let i = 0; i < 500; i++) pages.push(await timed(() => get(`/blog/entry-${(i * 37) % count}/`)));
 const searches: number[] = [];
 for (let i = 0; i < 100; i++) searches.push(await timed(() => get(`/_/search?q=${['harbour', 'oak kitchen', 'number 12', 'winter letter'][i % 4]}`)));
+
+// Many visitors at once, over HTTP, from another process (ADR 0111 d2).
+const loader = Bun.spawn(['bun', join(import.meta.dir, 'load.ts'), `http://127.0.0.1:${runtime.port}`, String(count), '5000', '32'], { stdout: 'pipe', stderr: 'inherit' });
+const load = JSON.parse(await new Response(loader.stdout).text()) as { requests: number; atOnce: number; failed: number; seconds: number; times: number[] };
+await loader.exited;
 runtime.stop();
+await store.close();
+
+// The server started again on the same site, as after an update: until it answers its first page (ADR 0111 d2).
+const startedAt = performance.now();
+const again = await Store.open(address);
+const restarted = startRuntime(again, { listen: false, log: () => {} });
+await restarted.fetch(new Request('http://bench.local/')).then((r) => r.arrayBuffer());
+const startMs = Math.round(performance.now() - startedAt);
+restarted.stop();
+await again.close();
 
 const result = {
   entries: count,
@@ -99,16 +127,29 @@ const result = {
   addAllMs: add?.ms ?? 0,
   addDrawn: add?.drawn ?? 0,
   siteRenamedMs: whole?.ms ?? 0,
+  pageP50Ms: percentile(pages, 0.5),
   pageP95Ms: p95(pages),
+  pageP99Ms: percentile(pages, 0.99),
+  searchP50Ms: percentile(searches, 0.5),
   searchP95Ms: p95(searches),
+  searchP99Ms: percentile(searches, 0.99),
+  httpRequests: load.requests,
+  httpAtOnce: load.atOnce,
+  httpFailed: load.failed,
+  httpPerSecond: Math.round(load.requests / load.seconds),
+  httpP50Ms: percentile(load.times, 0.5),
+  httpP95Ms: percentile(load.times, 0.95),
+  httpP99Ms: percentile(load.times, 0.99),
+  startMs,
   rssMb: peakMb(),
+  uhlaka: (JSON.parse(readFileSync(join(import.meta.dir, '..', 'package.json'), 'utf8')) as { version: string }).version,
   bun: Bun.version,
+  machine: { cpu: cpus()[0]?.model.trim() ?? 'unknown', cores: cpus().length, memoryGb: Math.round(totalmem() / 2 ** 30), system: `${platform()} ${release()}` },
   at: at(),
 };
 console.log(JSON.stringify(result, null, 1));
 await mkdir(join(import.meta.dir, 'results'), { recursive: true });
-await Bun.write(join(import.meta.dir, 'results', 'latest.json'), `${JSON.stringify(result, null, 1)}\n`);
-await store.close();
+await Bun.write(out ?? join(import.meta.dir, 'results', 'latest.json'), `${JSON.stringify(result, null, 1)}\n`);
 await rm(dir, { recursive: true, force: true });
 
 if (gate) {
