@@ -252,7 +252,12 @@ describe('the site', () => {
       return { status: response.status, data: (await response.json()) as Record<string, any> };
     };
     try {
-      expect((await call('GET')).data).toEqual({ status: { kind: 'local', address: '', up: true, error: '' }, address: '', fromEnvironment: false });
+      const shown = (await call('GET')).data;
+      expect(shown).toMatchObject({ status: { kind: 'local', address: '', up: true, error: '' }, address: '', fromEnvironment: false });
+      // With what /_/health says and this process's numbers (ADR 0110 d4, d5).
+      expect(shown.health.status).toBe('ok');
+      expect(shown.numbers.uptimeSeconds).toBeGreaterThanOrEqual(0);
+      expect(shown.waiting).toEqual({ later: 0, mail: 0, webhooks: 0 });
       expect((await call('POST', { address: '' })).data.test.ok).toBe(false);
       expect((await call('POST', { address: 'redis://127.0.0.1:1' })).data.test.ok).toBe(false);
       expect((await call('PUT', { address: 'http://nope' })).status).toBe(400);

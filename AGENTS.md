@@ -104,6 +104,13 @@ remove one without stopping the others.
 - **Each of a person's keys has its own name**; a name already used is
   refused. Name an agent's key for the agent ("Claude Code", "Cursor").
 
+- **Watching a site** (ADR 0110): `GET /_/health` tells any monitor, without
+  a key, whether the database, Valkey, the clock, the extensions and the last
+  backup are well (`status` `ok`, `degraded`, or `down` with `503`).
+  `GET /_/metrics` gives the server's numbers in Prometheus's format to an
+  owner's key with the `metrics` scope. Read health before you blame your own
+  calls for a slow or failing site.
+
 What Uhlaka is and what it does: [README.md](README.md),
 [docs/status.md](docs/status.md).
 
@@ -122,7 +129,10 @@ What Uhlaka is and what it does: [README.md](README.md),
   own folder, the SDK ([`sdk/`](sdk/), MIT, `@uhlaka/sdk`) and packages
   (ADR 0095); `test/gates.test.ts` holds the statistics to that. A change to
   the extension format or the host here is followed by moving the submodule
-  in `uhlaka-extensions`.
+  in `uhlaka-extensions`. Each action of an extension is one transaction: its
+  own writes are held and kept together when it answers, or dropped
+  (`src/site/extension-work.ts`); at most four calls of one extension at once,
+  256 MB, off after five crashes in ten minutes (ADR 0110).
 - **The core** (`src/core/`) is pure TypeScript: no database, no framework, no
   runtime. `test/gates.test.ts` holds it to that.
 - **Nothing from a third party in a page**: no CDN, no font service, no

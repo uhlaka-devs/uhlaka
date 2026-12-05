@@ -630,7 +630,8 @@ ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictAddressFamilies=AF_UNIX
 SystemCallArchitectures=native
-MemoryMax=512M
+# The memory one extension may hold (ADR 0110 d2): the same as the program's EXTENSION_MEMORY_MB.
+MemoryMax=256M
 TasksMax=64
 EOF
 systemctl daemon-reload

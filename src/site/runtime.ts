@@ -13,7 +13,9 @@ import { EMBED_ORIGINS, fillSections, LANGUAGE_COOKIE, mediaKindOf, preferredLan
 import { fillVisitorParts, hasVisitorParts } from './visitor-parts.ts';
 import { wordsFor } from '../blocks/words.ts';
 import { lockCookie, lockedPage } from './locks.ts';
-import { startClock } from './clock.ts';
+import { type ClockState, startClock } from './clock.ts';
+import { counted } from './metrics.ts';
+import { type Health, operator } from './operator.ts';
 import { type Batches, batches, type DrawPage, type ExtensionHostApi, extensionHost, type Spawn } from './extensions.ts';
 import { routePage, sitePageFrame } from './route-page.ts';
 import { PREVIEW_PATH, previewPage, readPreviewToken } from './preview.ts';
@@ -48,6 +50,8 @@ export interface Runtime {
   editTarget: (pathname: string) => Promise<EditTarget | null>;
   /** What the site's clock does for the parts the owner turned on: their chores, and the mail they wait to send. */
   chores: (now: Date) => Promise<void>;
+  /** What /_/health says (ADR 0110 d5), for Settings → Performance. */
+  health: () => Promise<Health>;
   stop: () => void;
 }
 
@@ -118,6 +122,10 @@ export function startRuntime(
     cdnSeconds?: number;
     /** The admin has accounts, and tells its people of a sign-in from a new browser through the mail queue (ADR 0108 d1). */
     adminMail?: boolean;
+    /** The clock of the editor this runtime is part of, for /_/health (ADR 0110 d5); its own otherwise. */
+    clock?: () => ClockState | null;
+    /** Whether the process this runtime is part of keeps the site's backups, for /_/health. */
+    backups?: () => boolean;
   } = {},
 ): Runtime {
   const now = options.now ?? Date.now;
@@ -302,8 +310,14 @@ export function startRuntime(
       },
     });
 
+  /** /_/health and /_/metrics (ADR 0110 d4, d5). The clock is this runtime's own, made below, unless it is part of an editor. */
+  let ownClock: (() => ClockState) | null = null;
+  const operated = operator(store, { shared: () => shared.status(), clock: () => (options.clock ? options.clock() : (ownClock?.() ?? null)), backups: options.backups ?? (() => false) });
+
   async function handle(request: Request, ip = ''): Promise<Response> {
     const url = new URL(request.url);
+    const operating = await operated.handle(request, url);
+    if (operating) return operating;
     // What cannot be static has its own addresses, under /_/.
     if (url.pathname === '/_/send' || url.pathname === '/_/comment') {
       const inner = new URL(request.url);
@@ -474,7 +488,8 @@ export function startRuntime(
       : Bun.serve({
           hostname: options.hostname ?? '127.0.0.1',
           port,
-          fetch: (request, srv) => handle(request, request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || srv.requestIP(request)?.address || ''),
+          // Each request counted for /_/metrics (ADR 0110 d4).
+          fetch: (request, srv) => counted(request, () => handle(request, request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || srv.requestIP(request)?.address || '')),
         });
   if (server?.port) port = server.port;
   // The site's clock runs here too: on a server with no editor running, what was set for later is still published (ADR 0039).
@@ -484,6 +499,7 @@ export function startRuntime(
     await chores(at);
   };
   const clock = startClock(store, { run: server !== null, log: options.log, jobs, claim: (key, ms) => shared.claim(key, ms) });
+  ownClock = clock.state;
   const unlisten = own ? extensions.listen() : () => {};
   return {
     url: `http://${options.hostname ?? '127.0.0.1'}:${port}`,
@@ -497,6 +513,7 @@ export function startRuntime(
     build: () => builder.ready(),
     editTarget,
     chores,
+    health: () => operated.health(),
     stop: () => {
       builder.stop();
       void visits.flush().then(() => told.stop());

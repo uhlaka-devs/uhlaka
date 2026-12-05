@@ -14,6 +14,17 @@ export interface Clock {
   /** One look, now: what it published. */
   tick: () => Promise<string[]>;
   stop: () => void;
+  /** How the clock is (ADR 0110 d5): whether it runs, when it last looked, and whether that look went well. */
+  state: () => ClockState;
+}
+
+export interface ClockState {
+  running: boolean;
+  every: number;
+  /** When this process last looked, in milliseconds since 1970; null before the first look. */
+  lastAt: number | null;
+  ok: boolean;
+  startedAt: number;
 }
 
 export function startClock(
@@ -30,20 +41,27 @@ export function startClock(
 ): Clock {
   const log = options.log ?? ((line: string) => console.log(line));
   let busy = false;
+  const startedAt = Date.now();
+  let lastAt: number | null = null;
+  let ok = true;
   const tick = async (): Promise<string[]> => {
     if (busy) return [];
     busy = true;
     try {
       const now = options.now?.() ?? new Date();
       const every = options.every ?? TICK_MS;
+      // Looked, even when another process takes this tick: the clock is alive.
+      lastAt = Date.now();
       if (options.claim && !(await options.claim(`clock:${Math.floor(now.getTime() / every)}`, every))) return [];
       const done = await store.publishDue(now);
       const said = done.map((d) => (d.kind === 'page' ? `/${d.slug}${d.slug ? '/' : ''}` : `${d.kind}/${d.slug}`));
       if (said.length) log(`Published as set: ${said.join(', ')}`);
       await store.forgetOldMessages();
       await options.jobs?.(now);
+      ok = true;
       return said;
     } catch (error) {
+      ok = false;
       log(`The clock could not publish: ${error instanceof Error ? error.message : String(error)}`);
       return [];
     } finally {
@@ -51,5 +69,9 @@ export function startClock(
     }
   };
   const timer = options.run === false ? null : setInterval(() => void tick(), options.every ?? TICK_MS);
-  return { tick, stop: () => timer && clearInterval(timer) };
+  return {
+    tick,
+    stop: () => timer && clearInterval(timer),
+    state: () => ({ running: timer !== null, every: options.every ?? TICK_MS, lastAt, ok, startedAt }),
+  };
 }

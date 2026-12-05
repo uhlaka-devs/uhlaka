@@ -9,7 +9,7 @@
  * the media library, and read the activity log (ADR 0108 d2, the owner's keys
  * only).
  */
-export const SCOPES = ['read', 'write', 'publish', 'media', 'activity'] as const;
+export const SCOPES = ['read', 'write', 'publish', 'media', 'activity', 'metrics'] as const;
 export type Scope = (typeof SCOPES)[number];
 
 /** A key as the admin lists it: never its secret, which is shown once when it is made. */

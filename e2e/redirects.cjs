@@ -115,6 +115,11 @@ const PORT = 4395;
 
     // Settings → Performance: each process keeps its own until Valkey is set; one that does not answer is said so.
     await page.locator('[data-valkey-state="local"]').waitFor();
+    // With the site's health and this process's numbers (ADR 0110 d4, d5).
+    await page.locator('[data-health="ok"]').waitFor();
+    await page.locator('[data-health-check="database"]').waitFor();
+    await page.locator('[data-metrics-requests]').waitFor();
+    assert(true, 'Settings → Performance shows the site\'s health and the requests it answered');
     await page.locator('[data-valkey-address]').fill('redis://127.0.0.1:1');
     await page.locator('[data-valkey-test]').click();
     await page.locator('[data-valkey-tested]', { hasText: 'No answer' }).waitFor();

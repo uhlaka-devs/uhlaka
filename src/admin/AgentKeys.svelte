@@ -12,7 +12,7 @@ import { say, t } from './messages.ts';
 
 let { owner, keys = $bindable([]) }: { owner: boolean; keys?: ApiKeyInfo[] } = $props();
 
-const CAN = ['read', 'write', 'publish', 'media', 'activity'] as const;
+const CAN = ['read', 'write', 'publish', 'media', 'activity', 'metrics'] as const;
 let lately = $state<Record<string, Omit<ActivityLine, 'address'>[]>>({});
 let problem = $state('');
 

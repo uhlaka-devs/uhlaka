@@ -230,6 +230,7 @@ async function confirmNames(types: Naming[]): Promise<void> {
             <span>{extension.enabled ? t.ext.on : t.ext.off}</span>
           </label>
           {#if extension.outside}<p class="outside" data-extension-outside>{say(t.ext.outside, { why: extension.outside })}</p>{/if}
+          {#if extension.stopped && !extension.enabled}<p class="outside" role="status" data-extension-stopped>{say(t.ext.stopped, { count: extension.stopped.crashes, reason: extension.stopped.reason, date: new Date(extension.stopped.at).toLocaleString() })}</p>{/if}
           {#if naming?.extension === extension.name}
             <TypeNaming
               heading={say(t.ext.nameTypes, { extension: extension.displayName })}

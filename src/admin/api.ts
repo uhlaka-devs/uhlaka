@@ -21,7 +21,9 @@ import type { HostSite } from '../site/hosts.ts';
 export type { HostSite, UploadProblem, UploadSettings, UploadShown, UploadStatus };
 
 export type { ImportPreview, ImportProgress };
-import type { Comment, Message, NotFound, Role, User } from '../site/store.ts';
+import type { Comment, ExtensionStopped, Message, NotFound, Role, User } from '../site/store.ts';
+import type { MetricsSnapshot, Waiting } from '../site/metrics.ts';
+import type { Health } from '../site/operator.ts';
 export type { Comment, Message, NotFound, Role, User };
 
 /** The person signed in, as the admin is told. */
@@ -38,6 +40,10 @@ export interface Performance {
   address: string;
   /** Set by UHLAKA_VALKEY_URL on the server, which the admin cannot change. */
   fromEnvironment: boolean;
+  /** What /_/health says, and this process's numbers, as /_/metrics gives them (ADR 0110 d4, d5). Not after a change of address. */
+  health?: Health;
+  numbers?: MetricsSnapshot;
+  waiting?: Waiting;
 }
 
 /** An action an extension offers on an order (ADR 0076 d4.2), in the admin's language. */
@@ -355,6 +361,8 @@ export interface ExtensionInfo {
   account?: string;
   /** Why it is off for this version of the program (ADR 0096 d4), or null. */
   outside?: string | null;
+  /** Why the program turned it off after it crashed too often (ADR 0110 d2), or null. */
+  stopped?: ExtensionStopped | null;
   /** The key it was signed by (ADR 0096 d2), or null. */
   signedBy?: { key: string; fingerprint: string } | null;
 }

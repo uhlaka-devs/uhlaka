@@ -1,6 +1,6 @@
 # ADR 0109 — Fields with rules, a repeating group, and lists kept and ordered by a field
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-05: "da")
 - **Date:** 2026-12-05
 - **Asked by:** David, 2026-12-05 ("continuăm?", continuing the plan); wave 3,
   workstream F, of the recommendations decided by Liviu on 2026-12-02

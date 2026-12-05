@@ -1,6 +1,6 @@
 # ADR 0108 — A sign-in from a new browser told by email, the activity log for AI agents, and one screen of what each key may do
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-05: "da")
 - **Date:** 2026-12-04
 - **Asked by:** David, 2026-12-04 ("da. facem așa. mergem pe toate propunerile tale": yes, we do it so, we go with all your proposals). The three extras ADR 0106 left to an ADR of their own ("What this does not do"); its fourth, a second factor required role by role, stays out.
 - **Builds on:** ADR 0064 d5 (the site's mail queue), ADR 0098 d5 (numbered schema steps), ADR 0101 (keys for the public API), ADR 0103 (MCP), ADR 0106 (sessions and the activity log)
