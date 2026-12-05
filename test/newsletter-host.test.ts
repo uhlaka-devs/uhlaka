@@ -129,14 +129,15 @@ describe('an issue sent to an address given', () => {
     const type = (await store.site()).types.find((t) => t.trait === 'letters/issue')!;
     await store.saveEntry(type.id, { title: 'December news', date: '2026-12-05', blocks: [{ id: id(), type: 'text', content: { body: [para([{ text: 'The kiln is fixed.' }])] } }] });
     await store.publishEntry(type.id, 'december-news');
-    const runtime = startRuntime(store, { listen: false, log: () => {}, from: 'site@example.com' });
+    const sent: Mail[] = [];
+    const runtime = startRuntime(store, { listen: false, log: () => {}, mailer: async (m: Mail) => void sent.push(m), from: 'site@example.com' });
     const send = (method: string, path: string, fields?: Record<string, string>) =>
       runtime.fetch(new Request(`https://example.com${path}`, { method, headers: fields ? { 'content-type': 'application/x-www-form-urlencoded' } : {}, body: fields ? new URLSearchParams(fields).toString() : undefined, redirect: 'manual' }));
     try {
       expect((await send('POST', '/_/x/letters/join', { block: 'join', back: '/', email: 'ana@example.com' })).status).toBe(200);
       expect(await (await send('GET', '/_/x/letters/send?to=ana@example.com')).text()).toBe('sent');
-      const sent: Mail[] = [];
-      await (await openMailQueue(store, { mailer: async (m) => void sent.push(m), from: 'site@example.com' }, () => {})).send(new Date(Date.now() + 1000));
+      // Sent by the site's clock, with neither visitor accounts nor the shop on.
+      await runtime.chores(new Date(Date.now() + 1000));
       expect(sent).toHaveLength(1);
       expect(sent[0]).toMatchObject({ to: 'ana@example.com', subject: 'December news', unsubscribe: 'https://example.com/_/x/letters/leave?s=1&k=abc' });
       expect(sent[0]!.text).toBe(`Hello Ana,\n\nThe kiln is fixed.\n\nOn the site: https://example.com/${type.path}/december-news/\nLeave: https://example.com/_/x/letters/leave?s=1&k=abc`);

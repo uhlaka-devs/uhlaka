@@ -17,8 +17,9 @@
 The newsletter is an extension, as Courses, Subscriptions and Bookings are.
 This record says what it does (d1), and the three small things the program
 gains so that it can: an issue's words in its message (d2), where a reader
-leaves, said in the message and in its headers (d3), and a place for a
-screen in the People group of the menu (d4).
+leaves, said in the message and in its headers (d3), a place for a screen
+in the People group of the menu (d4), and its mail sent with the shop and
+accounts off (d5).
 
 ## Decisions
 
@@ -110,7 +111,14 @@ and messages** group of the admin's menu, after People, shown to the owner.
 The newsletter's subscribers are people, not the shop's. ADR 0114 d6 did the
 same for the Shop.
 
-### d5. Left out, for now
+### d5. The mail queue is sent with the shop and accounts off
+
+The site's clock sent its mail queue only while visitor accounts or the shop
+were on (ADR 0064 d5, ADR 0065 d7). A newsletter, like free bookings
+(ADR 0114), needs neither, and their messages waited for ever. The queue is
+now sent whenever it is made: it is made by the first message queued.
+
+### d6. Left out, for now
 
 - Opening and click tracking: never (ADR 0001 d3).
 - Mail in HTML, with pictures and a layout: later, if asked, as a decision
@@ -126,7 +134,7 @@ same for the Shop.
 
 ## Versions
 
-The program gains d2–d4 in **0.1.0-alpha.16** (the SDK's `entry` and
+The program gains d2–d5 in **0.1.0-alpha.16** (the SDK's `entry` and
 `unsubscribe` in `mail.send`, the view place `people`, schema step 11).
 Newsletter 1.0.0 says `uhlakaMinVersion` 0.1.0-alpha.16.
 
