@@ -30,6 +30,9 @@ import {
   duplicate,
   findById,
   fits,
+  freshCopy,
+  type KeptPart,
+  normalizeBlocks,
   insertAt,
   isBlockType,
   isContainerType,
@@ -121,6 +124,8 @@ import SitePanel from './SitePanel.svelte';
 import StylePanel from './StylePanel.svelte';
 import WhoPanel from './WhoPanel.svelte';
 import FromPanel from './FromPanel.svelte';
+import PageTree from './PageTree.svelte';
+import BlockTools from './BlockTools.svelte';
 import GroupPanel from './GroupPanel.svelte';
 import TabsPanel from './TabsPanel.svelte';
 import DesignPanel from './DesignPanel.svelte';
@@ -631,7 +636,65 @@ function add(type: BlockType, content: Record<string, unknown> = {}): void {
 }
 
 /** Which tab of "Add a block" is open: the blocks, or the ready-made parts (ADR 0107 d1). */
-let leftTab = $state<'blocks' | 'ready'>('blocks');
+let leftTab = $state<'blocks' | 'ready' | 'tree'>('blocks');
+
+/** The blocks kept as ready-made (ADR 0107 d8), fetched when the Ready-made tab first opens. */
+let mine = $state.raw<KeptPart[]>([]);
+let mineAsked = false;
+$effect(() => {
+  if (leftTab !== 'ready' || mineAsked) return;
+  mineAsked = true;
+  api.parts().then((answer) => (mine = answer.parts), () => {});
+});
+
+/** Blocks put on the page as a copy (a part of Mine, a pasted block): after the band that holds the selected block, else at the end. */
+function addCopies(blocks: Block[]): void {
+  if (layoutFixed() || !page || !blocks.length) return;
+  const fresh = freshCopy(normalizeBlocks(blocks).blocks);
+  let top = selected && findById(page.blocks, selected) ? selected : null;
+  for (let up = top ? parentIdOf(page.blocks, top) : null; up; up = parentIdOf(page.blocks, up)) top = up;
+  const at = top ? page.blocks.findIndex((b) => b.id === top) + 1 : page.blocks.length;
+  let next = page.blocks;
+  fresh.forEach((block, i) => (next = insertAt(next, null, at + i, block)));
+  failure = '';
+  setBlocks(next);
+  selected = fresh[0]?.id ?? null;
+  tab = 'content';
+}
+
+/** A pasted block goes right after the one selected, in the same group, when it fits there. */
+function pasteBlock(copied: Block): void {
+  if (layoutFixed() || !page) return;
+  const [fresh] = freshCopy(normalizeBlocks([copied]).blocks);
+  if (!fresh) return;
+  const current = selected ? findById(page.blocks, selected) : null;
+  const parent = current ? (parentIdOf(page.blocks, current.id) ?? null) : null;
+  const siblings = parent ? (findById(page.blocks, parent)?.children ?? []) : page.blocks;
+  if (!fits(page.blocks, parent, fresh)) {
+    failure = t.app.tooDeep;
+    return;
+  }
+  failure = '';
+  setBlocks(insertAt(page.blocks, parent, current ? siblings.findIndex((b) => b.id === current.id) + 1 : siblings.length, fresh));
+  selected = fresh.id;
+}
+
+async function keepPart(block: Block, name: string): Promise<void> {
+  const current = (await api.parts()).parts;
+  mine = (await api.setParts([...current, { id: '', name, blocks: [block] }])).parts;
+  mineAsked = true;
+}
+
+async function forgetPart(id: string): Promise<void> {
+  mine = (await api.setParts(mine.filter((p) => p.id !== id))).parts;
+}
+
+/** A block chosen in the page's tree: selected, and shown on the canvas. */
+function selectFromTree(id: string): void {
+  selected = id;
+  tab = 'content';
+  frame?.contentWindow?.postMessage({ type: 'select', selected: id }, location.origin);
+}
 
 /**
  * A ready-made part, copied onto the page (ADR 0107 d1): its blocks go after
@@ -1497,9 +1560,12 @@ onMount(() => {
       <div class="devices left-tabs" role="group" aria-label={t.app.blocks}>
         <button type="button" aria-pressed={leftTab === 'blocks'} onclick={() => (leftTab = 'blocks')} data-left-tab="blocks">{t.patterns.tabBlocks}</button>
         <button type="button" aria-pressed={leftTab === 'ready'} onclick={() => (leftTab = 'ready')} data-left-tab="ready">{t.patterns.tabReady}</button>
+        <button type="button" aria-pressed={leftTab === 'tree'} onclick={() => (leftTab = 'tree')} data-left-tab="tree">{t.patterns.tabTree}</button>
       </div>
-      {#if leftTab === 'ready'}
-        <ReadyParts onpick={addPattern} />
+      {#if leftTab === 'tree'}
+        <PageTree blocks={page?.blocks ?? []} {selected} onselect={selectFromTree} onmove={move} />
+      {:else if leftTab === 'ready'}
+        <ReadyParts onpick={addPattern} {mine} onmine={(part) => addCopies(part.blocks)} onforget={forgetPart} />
       {:else}
       <input type="search" class="find" placeholder={t.app.blockSearch} aria-label={t.app.blockSearch} bind:value={blockQuery} data-block-search />
       {#each blockGroups as group (group.id)}
@@ -1575,6 +1641,18 @@ onMount(() => {
         />
       {:else if block && def}
         <h2>{t.types[block.type] ?? block.type}</h2>
+        {#key block.id}
+          <BlockTools
+            {block}
+            onpaste={pasteBlock}
+            onstyle={(style) =>
+              patch(block.id, (b) => {
+                const { style: _old, ...rest } = b;
+                return Object.keys(style).length ? { ...rest, style } : rest;
+              })}
+            onkeep={(name) => keepPart(block, name)}
+          />
+        {/key}
         <div class="tabs" role="tablist">
           <button type="button" role="tab" aria-selected={tab === 'content'} onclick={() => (tab = 'content')}>{t.inspector.content}</button>
           <button type="button" role="tab" aria-selected={tab === 'style'} onclick={() => (tab = 'style')}>{t.inspector.style}</button>
