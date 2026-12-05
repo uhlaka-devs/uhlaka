@@ -6,7 +6,8 @@
  * the browser writes it there. Without it, this changes nothing.
  *
  * The counts are taken from V8 every quarter of a second, before the test
- * reloads, leaves or closes a page, and when the browser closes. Each take
+ * reloads, leaves or closes a page, and when the browser closes; a page that
+ * leaves by itself keeps its counts until the next take (see `launch`). Each take
  * starts them again: what a page ran is kept even when it is left, reloaded
  * or opened again, which a single take at the end would lose.
  */
@@ -73,8 +74,13 @@ async function track(page) {
 }
 
 exports.launch = async (chromium, name) => {
-  const browser = await chromium.launch();
-  if (!dir) return browser;
+  if (!dir) return chromium.launch();
+  // Chromium gives each new document of a tab a new frame of its own (RenderDocument), and with it new
+  // counts: what the page ran since the last take was lost when it went to another document by itself,
+  // as the admin does after signing in or out. Whether a step's lines counted then hung on whether a take
+  // fell between the step and the reload (passkey.ts at 63.8%, now and then). Without it, the counts of
+  // the document that left are still there at the next take.
+  const browser = await chromium.launch({ args: ['--disable-features=RenderDocument'] });
   mkdirSync(dir, { recursive: true });
   const stops = [];
   const newPage = browser.newPage.bind(browser);
