@@ -10,6 +10,7 @@ export const en = {
   mainMenu: 'Main',
   menu: 'Menu',
   menuClose: 'Close the menu',
+  popupClose: 'Close',
   footerMenu: 'Footer',
   notFound: 'Page not found',
   newer: 'Newer posts',
@@ -244,6 +245,12 @@ export const en = {
   mailOrderCancelledSubject: 'Order {number} is cancelled',
   mailOrderCancelledText: 'Hello {name},\n\nYour order {number} on {site} is cancelled. If you paid for it, the money is sent back to you.\n\n{link}',
   mailOrderNewSubject: 'A new order: {number}, {total}',
+  slidePrevious: 'Previous',
+  slideNext: 'Next',
+  countdownUntil: 'Until {date}',
+  countdownDays: 'days',
+  countdownHours: 'hours',
+  countdownMinutes: 'minutes',
   mailOrderNewText: 'A new order was placed on {site}, from {name}:\n\n{order}\n\nIt is in the admin, under Orders.',
 };
 
@@ -264,6 +271,21 @@ export const wordsFor = (language: string): Words => WORDS.get(language) ?? WORD
 
 /** Each language's way of writing a day: made once, since making one costs more than writing a thousand dates (ADR 0099 d6). */
 const DATE_FORMATS = new Map<string, Intl.DateTimeFormat | null>();
+
+/** The names of a carousel's arrows, as CSS strings its stylesheet reads (ADR 0107 d2). */
+export const slideNames = (language: string): string => {
+  const words = wordsFor(language);
+  return `--slide-previous:${JSON.stringify(words.slidePrevious)};--slide-next:${JSON.stringify(words.slideNext)}`;
+};
+
+/** A moment, written the way the site's language writes a day and an hour, in the zone it was chosen in (ADR 0107 d2). */
+export function momentText(at: string, zone: string, language: string): string {
+  try {
+    return new Intl.DateTimeFormat(language, { dateStyle: 'long', timeStyle: 'short', timeZone: zone }).format(new Date(at));
+  } catch {
+    return at;
+  }
+}
 
 /** A post's day, written the way the site's language writes dates. */
 export function dateText(date: string, language: string): string {

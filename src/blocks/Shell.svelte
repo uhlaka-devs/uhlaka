@@ -14,9 +14,9 @@
  */
 import { getContext, type Snippet } from 'svelte';
 import type { Alternate, MenuLink, Site } from '../core/index.ts';
-import { areaBlock, choicePath, holdsCurrent, isLink, isMega, layoutOf, measureFor, menuLeadsAway, pictureIn } from '../core/index.ts';
+import { areaBlock, choicePath, popupHere, popupId, popupOfHref, holdsCurrent, isLink, isMega, layoutOf, measureFor, menuLeadsAway, pictureIn } from '../core/index.ts';
 import BlockView from './BlockView.svelte';
-import { type EntryLists, marker, setEditing, setLists, setMeasure, setSite } from './editing.ts';
+import { type EntryLists, marker, setEditing, setLists, setMeasure, setPopups, setSite } from './editing.ts';
 import { ALTERNATES, wordsFor } from './words.ts';
 
 let {
@@ -26,6 +26,7 @@ let {
   editing = false,
   lists = {},
   layout = '',
+  here,
   children,
 }: {
   site: Site;
@@ -37,6 +38,8 @@ let {
   editing?: boolean;
   /** The layout this page is drawn in (ADR 0035): what is around its blocks. */
   layout?: string;
+  /** This page's own address, when it is one of the site's pages: what a pop-up chosen for pages goes by (ADR 0107 d4). */
+  here?: string;
   children: Snippet;
 } = $props();
 // svelte-ignore state_referenced_locally
@@ -48,12 +51,25 @@ setSite(site, current);
 // svelte-ignore state_referenced_locally
 setMeasure(layoutOf(site.layouts, layout).width, measureFor(site.pictures?.widths ?? {}, layoutOf(site.layouts, layout).width));
 const mark = marker();
+/** A link of the header to a pop-up (ADR 0107 d4): its name when the pop-up is on this page, '' when it is not (nothing is drawn), null for any other link. */
+const popupOf = (href: string): string | null => {
+  const name = editing ? null : popupOfHref(href);
+  return name === null ? null : popups.some((p) => p.slug === name) ? name : '';
+};
 const words = $derived(wordsFor(site.language));
 const footerLinks = $derived(site.footerLinks.filter(isLink));
 /** The same page in the site's other languages; none when it has one. */
 const others: Alternate[] = getContext(ALTERNATES) ?? [];
 const home = others.find((a) => a.current)?.home ?? '/';
 const frame = $derived(layoutOf(site.layouts, layout));
+/**
+ * The pop-ups this page draws (ADR 0107 d4): never in the editor, never on the
+ * page for an address that does not exist (the frame the cart, checkout, an
+ * order and the account are drawn in, ADR 0065). A translation answers for its page.
+ */
+// svelte-ignore state_referenced_locally
+const popups = editing || here === '/404/' || here === '/_/' ? [] : (site.popups ?? []).filter((p) => popupHere(p.popup, { paths: here ? [here, ...others.filter((a) => a.translated).map((a) => a.href)] : [], layout: layoutOf(site.layouts, layout).id }));
+setPopups(popups.map((p) => p.slug));
 const hasMenu = $derived(menuLeadsAway(menu, home));
 /** A place of the layout, with what its section holds in this language; nothing when it shows none. */
 const area = (section: string) => (section ? { ...areaBlock(section), children: site.areas?.[section] ?? [] } : null);
@@ -118,7 +134,7 @@ const footerArea = $derived(frame.footer ? area(site.footerSection ?? '') : null
             </ul>
           </nav>
         {/if}
-        {#if isLink(site.action)}<a class="button" href={site.action.href}>{site.action.label}</a>{/if}
+        {#if isLink(site.action)}{@const opens = popupOf(site.action.href)}{#if opens === null}<a class="button" href={site.action.href}>{site.action.label}</a>{:else if opens}<button type="button" class="button" popovertarget={popupId(opens)} data-opens={opens}>{site.action.label}</button>{/if}{/if}
       </div>
     {/if}
     <div class="site-tools">
@@ -183,7 +199,14 @@ const footerArea = $derived(frame.footer ? area(site.footerSection ?? '') : null
 </footer>
 {/if}
 
-{#snippet link(item: MenuLink)}<a href={item.href} aria-current={item.href === current ? 'page' : undefined}>{item.title}</a>{/snippet}
+{#each popups as p (p.slug)}
+<div popover="auto" id={popupId(p.slug)} class="popup popup-{p.popup.look}" role="dialog" aria-label={p.title} tabindex="-1" data-popup={p.popup.when} data-often={p.popup.often}>
+  <button type="button" class="popup-close" popovertarget={popupId(p.slug)} popovertargetaction="hide"><span aria-hidden="true">×</span><span class="site-hide">{words.popupClose}</span></button>
+  <BlockView block={{ id: `p_${p.slug.replace(/-/g, '_')}`.slice(0, 40), type: 'section', content: { section: p.slug }, children: p.blocks }} />
+</div>
+{/each}
+
+{#snippet link(item: MenuLink)}{@const opens = popupOf(item.href)}{#if opens === null}<a href={item.href} aria-current={item.href === current ? 'page' : undefined}>{item.title}</a>{:else if opens}<button type="button" class="menu-popup" popovertarget={popupId(opens)} data-opens={opens}>{item.title}</button>{/if}{/snippet}
 
 {#snippet list(items: MenuLink[])}
   <ul>

@@ -41,6 +41,25 @@ Rules that keep the site editable and good-looking:
   engines) and `inMenu` when it belongs in the menu; `settings.menu: null` lets
   the site make the menu from those pages. `published` the same as `draft`
   publishes it; left out, it stays a draft for the owner.
+- **A page that works** puts blocks together the way the admin's ready-made
+  parts do ([`src/core/patterns.ts`](src/core/patterns.ts), ADR 0107 d1): a
+  hero, services, a picture beside text in a two-column group, testimonials,
+  questions, a band with one button. Start from those shapes, with the site's
+  own words.
+- **On a phone**, a block may give six values of its own under `style.phone`
+  (`paddingBlock`, `paddingInline`, `marginBlock`, `gap`, `fontSize`,
+  `textAlign`), drawn up to 48rem (ADR 0107 d3).
+- **Tabs** (`tabs`) hold one `group` child for each of `content.items`, at
+  the same place: the item is the tab's title, the group its blocks. A
+  **countdown**'s `until` is `{ "at": "<UTC instant>", "zone": "Europe/…" }`.
+  **Features** take an `icon` from the schema's closed list. To show a
+  gallery, testimonials or entries as a carousel, set `slide: true`; there is
+  no carousel block (ADR 0107 d2).
+- **A pop-up is a section** with `popup`: `where` (`all`, `layout` with
+  `layout`, `pages` with `pages`), `when` (`now`, `5s`, `15s`, `half`,
+  `leave`, `button`), `often` (`visit`, `7d`, `30d`, `always`) and `look`
+  (`box`, `bar`, `side`). A button, a hero or the menu opens one with the
+  address `#popup-<slug>`. Keep it short and always worth closing (ADR 0107 d4).
 - **Forms** are defined in `forms` and placed by a `form` block that names
   them. Every form asks for consent; the site has `contact` already.
 - **More than one language:** `settings.languages`, and each page's

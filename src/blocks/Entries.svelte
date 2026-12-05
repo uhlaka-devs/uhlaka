@@ -8,7 +8,7 @@
 import type { Block, EntriesContent } from '../core/index.ts';
 import { entryPath, listPath, postExcerpt, relatedIn } from '../core/index.ts';
 import { getEntry, getLists, isEditing, marker, picture } from './editing.ts';
-import { dateText, wordsFor } from './words.ts';
+import { dateText, slideNames, wordsFor } from './words.ts';
 
 let { block }: { block: Block } = $props();
 const c = $derived(block.content as unknown as EntriesContent);
@@ -16,6 +16,7 @@ const editing = isEditing();
 const mark = marker();
 const pic = picture();
 const { lists, language } = getLists();
+const slideLanguage = language;
 const entry = getEntry();
 const list = $derived(lists[c.source]);
 // "Only those linked to the entry shown" (ADR 0052 d3): on an entry's page, either way; anywhere else, none.
@@ -25,7 +26,7 @@ const shown = $derived(pool.slice(0, c.count));
 
 {#if c.title || editing}<h2 data-edit={mark('title')}>{c.title}</h2>{/if}
 {#if list && shown.length}
-  <ul class="cards entries">
+  <ul class={['cards entries', c.slide && !editing && 'slides']} style={c.slide && !editing ? slideNames(slideLanguage) : undefined}>
     {#each shown as entry (entry.slug)}
       <li class="card entry-card">
         {#if entry.cover}{@const pa = pic(entry.cover.src, 'card')}<a href={entryPath(list.type, entry.slug)} tabindex="-1" aria-hidden="true"><img src={entry.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} style={pa.style} alt="" loading="lazy" decoding="async" /></a>{/if}

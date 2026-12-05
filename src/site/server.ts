@@ -28,7 +28,7 @@ const ADMIN_PATHS = new Set(['/admin', '/preview']);
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compile } from 'svelte/compiler';
-import { prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, parseTheme, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type Theme, themeCss, FONTS_PATH, fontFacesCss, fontSlug, defaultSitePage, isSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage, withOwnPart } from '../core/index.ts';
+import { exampleWordsIn, prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, parseTheme, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type Theme, themeCss, FONTS_PATH, fontFacesCss, fontSlug, defaultSitePage, isSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage, withOwnPart } from '../core/index.ts';
 import type { EntryLists } from '../blocks/editing.ts';
 import { type FetchImage, fetchImage as fetchOverNetwork, IMPORT_MAX_BYTES, type ImportReport, runImport } from '../import/run.ts';
 import { type ImportPlan, planImport } from '../import/wxr.ts';
@@ -38,7 +38,7 @@ import { zipFiles } from './zip.ts';
 import { type MenuItem, menuOf, pageSetting, renderParts, renderPostParts } from './document.ts';
 import { ownExample, sitePageTitle } from './site-pages.ts';
 import { PREVIEW_PATH, previewToken, readPreviewToken } from './preview.ts';
-import { languages, packFor } from './languages.ts';
+import { languages, packFor, patternExamples } from './languages.ts';
 import { accounts, allowedBeforeSecondFactor, cleanPublicAddress, cookieOf, hasSecondFactor, ownerOnly, shown } from './accounts.ts';
 import { API_V1, apiV1 } from './api-v1.ts';
 import { type ApiKey, fillPreviewUrl, SCOPES, type Scope } from './api-keys.ts';
@@ -1558,9 +1558,14 @@ export async function startEditor(
       case 'DELETE /api/not-found':
         await store.forgetNotFound(url.searchParams.get('path'));
         return json({ notFound: await store.notFound() });
-      case 'POST /api/publish':
+      case 'POST /api/publish': {
+        // Example words of a ready-made part left as they were are not published (ADR 0107 d1).
+        const draft = await store.draft(String(body.slug ?? ''));
+        const examples = draft ? exampleWordsIn(draft.blocks, patternExamples()) : [];
+        if (examples.length) return json({ error: `the page still holds example words: replace or delete "${examples.slice(0, 3).join('", "')}"${examples.length > 3 ? ` and ${examples.length - 3} more` : ''}`, examples }, 409);
         await store.publish(String(body.slug ?? ''));
         return json(await lists());
+      }
       case 'POST /api/render': {
         // Drawn from what the admin holds, cleaned first: the canvas shows what would be saved.
         const { page } = normalizePage(body.page);

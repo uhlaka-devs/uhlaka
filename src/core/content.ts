@@ -1,5 +1,5 @@
 /** What each block type's `content` holds once cleaned: the shapes `BLOCKS` declares. */
-import type { FileValue, ImageValue, LinkValue, TableValue } from './blocks.ts';
+import type { FileValue, ImageValue, LinkValue, MomentValue, TableValue } from './blocks.ts';
 import type { RichText } from './richtext.ts';
 
 export interface HeroContent {
@@ -43,6 +43,7 @@ export interface EntriesContent {
   more: string;
   /** Only the entries linked to the entry the page is drawn for, either way (ADR 0052 d3). */
   related: boolean;
+  slide: boolean;
 }
 export interface FormContent {
   title: string;
@@ -58,6 +59,8 @@ export interface GalleryContent {
   title: string;
   intro: string;
   images: { image: ImageValue | null; caption: string }[];
+  /** One by one, sliding (ADR 0107 d2). */
+  slide: boolean;
 }
 export interface FaqContent {
   title: string;
@@ -67,6 +70,7 @@ export interface FaqContent {
 export interface TestimonialsContent {
   title: string;
   items: { quote: string; name: string; role: string; photo: ImageValue | null }[];
+  slide: boolean;
 }
 export interface PricingContent {
   title: string;
@@ -119,4 +123,34 @@ export interface FilesContent {
   title: string;
   intro: string;
   items: { file: FileValue | null; text: string }[];
+}
+
+/** Tabs (ADR 0107 d2): the title of each, its blocks the child at the same place. */
+export interface TabsContent {
+  look: '' | 'tabs' | 'stack';
+  /** The first starts open. */
+  open: boolean;
+  items: { title: string }[];
+}
+export interface FeaturesContent {
+  title: string;
+  intro: string;
+  look: '' | '2' | '3' | '4' | 'list';
+  items: { icon: string; title: string; text: string; link: LinkValue | null }[];
+}
+export interface NumbersContent {
+  title: string;
+  items: { number: number; before: string; after: string; label: string }[];
+}
+export interface CountdownContent {
+  /** The line above it. */
+  title: string;
+  until: MomentValue | null;
+  end: '' | 'hide' | 'text';
+  /** Said once it ended, when `end` is `text`. */
+  ended: string;
+}
+export interface DividerContent {
+  look: '' | 'line' | 'space';
+  size: '' | 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 }
