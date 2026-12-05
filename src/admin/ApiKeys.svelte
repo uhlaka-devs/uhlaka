@@ -12,10 +12,12 @@ import { say, t } from './messages.ts';
 
 let { owner }: { owner: boolean } = $props();
 
-const SCOPES = ['read', 'write', 'publish', 'media'] as const;
+const SCOPES = ['read', 'write', 'publish', 'media', 'activity'] as const;
+/** Reading the activity log is for the owner's keys only (ADR 0108 d2). */
+const offered = $derived(SCOPES.filter((scope) => scope !== 'activity' || owner));
 let keys = $state<ApiKeyInfo[]>([]);
 let name = $state('');
-let scopes = $state<Record<string, boolean>>({ read: true, write: false, publish: false, media: false });
+let scopes = $state<Record<string, boolean>>({ read: true, write: false, publish: false, media: false, activity: false });
 let review = $state(false);
 let secret = $state('');
 let copied = $state(false);
@@ -49,7 +51,7 @@ onMount(() =>
 const make = (event: SubmitEvent) => {
   event.preventDefault();
   return attempt(async () => {
-    const made = await api.makeApiKey(name, SCOPES.filter((s) => scopes[s]), review);
+    const made = await api.makeApiKey(name, offered.filter((s) => scopes[s]), review);
     keys = made.keys;
     secret = made.secret;
     copied = false;
@@ -103,7 +105,7 @@ const saveOrigins = (event: SubmitEvent) => {
             <strong>{key.name}</strong>
             {#if !key.mine && key.person}<span class="hint">{say(t.keys.of, { name: key.person })}</span>{/if}
             <small>
-              {key.scopes.map((s) => t.keys[s as (typeof SCOPES)[number]]).join(', ')}{#if key.review} · {t.keys.reviewTag}{/if}
+              {key.scopes.map((s) => t.keys[s as (typeof SCOPES)[number]]).join(', ')}{#if key.review} · {t.keys.reviewTag}{/if}{#if key.pausedAt} · <span data-api-key-paused>{t.keys.pausedTag}</span>{/if}
               · {say(t.keys.created, { date: day(key.createdAt) })} · {key.usedAt ? say(t.keys.used, { date: day(key.usedAt) }) : t.keys.unused}
             </small>
           </div>
@@ -123,7 +125,7 @@ const saveOrigins = (event: SubmitEvent) => {
     </label>
     <fieldset>
       <legend>{t.keys.may}</legend>
-      {#each SCOPES as scope (scope)}
+      {#each offered as scope (scope)}
         <label class="check"><input type="checkbox" bind:checked={scopes[scope]} data-api-key-scope={scope} /><span>{t.keys[scope]}</span></label>
       {/each}
       <small class="hint">{t.keys.readHint}</small>
