@@ -80,10 +80,12 @@ export function runner(send: (message: FromRunner) => void, receive: (handler: (
       },
       mail: {
         send: (id, message, values) => ask('mail.send', id, message, values ?? {}),
+        forget: (address) => ask('mail.forget', address),
       },
       orders: {
         get: (id) => ask('orders.get', id),
         again: (id, product) => ask('orders.again', id, product),
+        make: (asked) => ask('orders.make', asked),
         paid: (id) => ask('orders.paid', id),
         refunded: (id) => ask('orders.refunded', id),
         tracking: (id, tracking) => ask('orders.tracking', id, tracking),

@@ -133,7 +133,7 @@ onMount(() => void list());
     <table>
       <tbody>
         {#each o.data.lines as l, i (i)}
-          <tr><td>{l.quantity} ×</td><td>{l.name}{l.variant ? ` (${l.variant})` : ''}{l.sku ? ` · ${l.sku}` : ''}</td><td class="n">{money(l.price * l.quantity, o.data.currency)}</td></tr>
+          <tr><td>{l.quantity} ×</td><td>{l.name}{l.variant ? ` (${l.variant})` : ''}{l.sku ? ` · ${l.sku}` : ''}{#if l.detail}<br /><small data-line-detail>{l.detail}</small>{/if}</td><td class="n">{money(l.price * l.quantity, o.data.currency)}</td></tr>
         {/each}
         {#if o.data.totals.discount}<tr><td></td><td>{say(t.orders.coupon, { code: o.data.totals.coupon ?? '' })}</td><td class="n" data-order-discount>−{money(o.data.totals.discount, o.data.currency)}</td></tr>{/if}
         <tr><td></td><td>{t.orders.delivery}: {o.data.shipping.name}</td><td class="n">{money(o.data.totals.shipping, o.data.currency)}</td></tr>

@@ -158,6 +158,19 @@ export interface LentOrder {
   renews?: string;
 }
 
+/** What an extension asks an order to be made with (ADR 0114 d2). */
+export interface MakeOrder {
+  /** `<type>/<slug>` of a product with no options, that does not renew. */
+  product: unknown;
+  detail?: unknown;
+  name: unknown;
+  email: unknown;
+  phone?: unknown;
+  /** The member it is for, by id; '' for a visitor with no account. */
+  visitor?: unknown;
+  language?: unknown;
+}
+
 /**
  * What the shop lends an extension that declared `orders` (ADR 0065 d9): an
  * order read by its id, marked paid or refunded, given a tracking number,
@@ -174,6 +187,12 @@ export interface OrdersLent {
    * or when it cannot, the buyer is sent the order to pay.
    */
   again: (id: string, product: string, charge?: ChargeAgain) => Promise<LentOrder>;
+  /**
+   * An order an extension makes for one product (ADR 0114 d2): its price
+   * now, quantity 1, `detail` under its name, no delivery, the way to pay
+   * chosen by the buyer on its page. With `link`, that page.
+   */
+  make: (asked: MakeOrder) => Promise<LentOrder & { link: string }>;
   paid: (id: string) => Promise<LentOrder>;
   refunded: (id: string) => Promise<LentOrder>;
   tracking: (id: string, tracking: string) => Promise<LentOrder>;
@@ -679,12 +698,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         const { lines, coupon } = await current();
         const buying = bought(lines);
         if (!buying.length) return to('/_/cart');
-        // The shop's own ways to pay, then those the extensions offer (ADR 0076 d4.1).
-        const payments: PaymentChoice[] = [
-          ...(settings.transfer.on ? [{ id: 'transfer', label: said.checkoutTransfer, hint: said.checkoutTransferHint }] : []),
-          ...(settings.cod ? [{ id: 'cod', label: said.checkoutCod, hint: '' }] : []),
-          ...(deps.providers ? await deps.providers.payments(language).catch(() => []) : []),
-        ];
+        const payments = await choicesFor(settings, language, deps.providers, true);
         const address = post && fields.get('street') ? { street: field('street'), town: field('town'), county: field('county'), postcode: field('postcode') } : null;
         await ask(buying, address);
         if (!payments.length || !methodsAll().length) return draw(said.checkout, `<p class="lead" data-checkout-closed>${escape(said.checkoutClosed)}</p>`, undefined, 503);
@@ -776,6 +790,20 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         const [, asked, rest = ''] = /^\/_\/order\/([A-Za-z0-9_-]{20,100})(\/pay|\/file\/[A-Za-z0-9]{1,40})?$/.exec(route) ?? [];
         const order = asked && (!post || rest === '/pay') ? await orderBy('secret', asked) : null;
         if (!order || (post && rest !== '/pay') || (!post && rest === '/pay')) return draw(said.orderGone, `<p><a href="/">${escape(said.cartBack)}</a></p>`, undefined, 404);
+        // An order an extension made (ADR 0114 d2): the way the buyer chose here, then paid as at checkout.
+        if (rest === '/pay' && order.state === 'waiting' && order.data.payment === '') {
+          const chosen = (await choicesFor(settings, language, deps.providers, false)).find((p) => p.id === field('payment', 120));
+          if (!chosen) return to(`/_/order/${order.secret}`);
+          const data: OrderData = {
+            ...order.data,
+            payment: chosen.id,
+            ...(byExtension(chosen.id) ? { paymentName: chosen.label } : {}),
+            transfer: chosen.id === 'transfer' ? { holder: settings.transfer.holder, iban: settings.transfer.iban, bank: settings.transfer.bank } : null,
+          };
+          await db.run('UPDATE shop_orders SET data = ?, updated_at = ? WHERE id = ?', [JSON.stringify(data), new Date().toISOString(), order.id]);
+          if (!byExtension(chosen.id)) return to(`/_/order/${order.secret}`);
+          return payWith({ ...order, data }, orderLink(site, url, order), deps.providers);
+        }
         // Paying again, for an order that still waits for it.
         if (rest === '/pay') return order.state === 'waiting' && byExtension(order.data.payment) ? payWith(order, orderLink(site, url, order), deps.providers) : to(`/_/order/${order.secret}`);
         const files = (await store.orderFiles(order.id)).filter((f) => f.buyer);
@@ -799,7 +827,12 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         const path = `/_/order/${order.secret}`;
         return draw(
           said.order.replace('{number}', String(order.number)),
-          orderPart(said, order, shown, { action: `${path}/pay${query}`, files: files.map((f) => ({ id: f.id, name: f.name })), path }),
+          orderPart(said, order, shown, {
+            action: `${path}/pay${query}`,
+            files: files.map((f) => ({ id: f.id, name: f.name })),
+            path,
+            ...(order.state === 'waiting' && order.data.payment === '' ? { payments: await choicesFor(settings, language, deps.providers, false) } : {}),
+          }),
           notices[url.searchParams.get('said') ?? ''],
           200,
           { 'referrer-policy': 'no-referrer' },
@@ -1183,6 +1216,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         return order ? lentOrder(order) : null;
       },
       again,
+      make,
       paid: (id) => changeFor(id, (o) => (o.state === 'waiting' ? { state: 'paid' } : null)),
       refunded: (id) => changeFor(id, (o) => (o.state === 'refunded' ? null : { state: 'refunded' })),
       tracking: (id, tracking) => changeFor(id, () => ({ tracking: String(tracking) })),
@@ -1196,6 +1230,58 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       completed: (id) => changeFor(id, (o) => (onward(o, 'completed') ? { state: 'completed' } : null)),
     },
   };
+
+  /**
+   * The ways to pay: the shop's own, then those the extensions offer (ADR
+   * 0076 d4.1). Payment on delivery only for what is delivered: not for an
+   * order an extension made (ADR 0114 d2).
+   */
+  async function choicesFor(settings: ShopSettings, language: string, providers: ShopProviders | undefined, delivered: boolean): Promise<PaymentChoice[]> {
+    const said = wordsFor(language);
+    return [
+      ...(settings.transfer.on ? [{ id: 'transfer', label: said.checkoutTransfer, hint: said.checkoutTransferHint }] : []),
+      ...(settings.cod && delivered ? [{ id: 'cod', label: said.checkoutCod, hint: '' }] : []),
+      ...(providers ? await providers.payments(language).catch(() => []) : []),
+    ];
+  }
+
+  /** An order an extension makes for one product (ADR 0114 d2), as {@link OrdersLent.make} says. */
+  async function make(asked: MakeOrder): Promise<LentOrder & { link: string }> {
+    const product = String(asked.product ?? '').slice(0, 200);
+    const email = cleanEmail(String(asked.email ?? '').slice(0, 300));
+    const name = String(asked.name ?? '').replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 120);
+    const phone = String(asked.phone ?? '').replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 40);
+    const detail = String(asked.detail ?? '').replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 120);
+    if (!email) throw new Error('an order is made for an e-mail address');
+    if (!name) throw new Error('an order is made for a name');
+    const site = await store.site();
+    const settings = await settingsOf();
+    const now = await resolve(site, settings, { product, variant: '', quantity: 1 });
+    if (now.price === null) throw new Error(`"${product.slice(0, 80)}" is not sold: it has no price, or it has options`);
+    if (now.renews) throw new Error(`${now.name} renews: it is bought through the cart`);
+    const rate = settings.vat ? now.rate : 0;
+    const language = languageOf(site, String(asked.language ?? ''));
+    const data: OrderData = {
+      buyer: { name, email, phone, street: '', town: '', county: '', postcode: '', company: null },
+      lines: [{ product: now.product, variant: '', name: now.name, sku: now.sku, weight: now.weight, price: now.price, quantity: 1, rate, ...(detail ? { detail } : {}) }],
+      shipping: { id: '', name: '', price: 0, pickup: '' },
+      payment: '',
+      transfer: null,
+      totals: totalsOf([{ price: now.price, quantity: 1, rate }], null, settings),
+      vat: settings.vat,
+      currency: site.business?.currency || 'RON',
+      note: '',
+      tracking: '',
+      history: [{ state: 'waiting', at: new Date().toISOString() }],
+    };
+    const visitor = typeof asked.visitor === 'string' ? asked.visitor.slice(0, 100) : '';
+    const order = await place(data, email, visitor, language, 'waiting');
+    told('order.made', order);
+    const link = orderLink(site, null, order);
+    await tell(email, 'orderReceived', order, link);
+    await tell(await ownerAddress(settings), 'orderNew', order, link);
+    return { ...lentOrder(order), link };
+  }
 
   /** A renewal (ADR 0112 d2), as {@link OrdersLent.again} says. */
   async function again(id: string, product: string, charge?: ChargeAgain): Promise<LentOrder> {

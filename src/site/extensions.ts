@@ -12,10 +12,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isIP } from 'node:net';
-import { isObject, markTest, testPass, testQuestions, type Block, newId, ACCESS_KEPT_SECONDS, ACCESS_SECONDS, ACCOUNT_DATA_BYTES, ACCOUNT_DATA_SECONDS, type AccountSection, ACCOUNT_SECONDS, cleanAccountRows, cleanColumnValues, COLUMN_SECONDS, type ContentType, traitOf, type TypeColumn, type ShippingMethod, ANSWER_SECONDS, extensionWord, cleanBlockPost, cleanFind, cleanRow, findRows, LATER_TRIES, uniqueFields, contentTypes, egressAllows, entryIn, entryPath, type ExtensionAction, type ExtensionEventName, pagePath, type Question, QUESTIONS, typeIn, type ExtensionManifest, extensionAsks, EXTENSION_MAX_BYTES, mediaKindOf, mediaNameOf, parseExtension, variantOf, typesToMake, type TypeNames } from '../core/index.ts';
+import { isObject, paid, priceOf, markTest, testPass, testQuestions, type Block, newId, ACCESS_KEPT_SECONDS, ACCESS_SECONDS, ACCOUNT_DATA_BYTES, ACCOUNT_DATA_SECONDS, type AccountSection, ACCOUNT_SECONDS, cleanAccountRows, cleanColumnValues, COLUMN_SECONDS, type ContentType, traitOf, type TypeColumn, type ShippingMethod, ANSWER_SECONDS, extensionWord, cleanBlockPost, cleanFind, cleanRow, findRows, LATER_TRIES, uniqueFields, contentTypes, egressAllows, entryIn, entryPath, type ExtensionAction, type ExtensionEventName, pagePath, type Question, QUESTIONS, typeIn, type ExtensionManifest, extensionAsks, EXTENSION_MAX_BYTES, mediaKindOf, mediaNameOf, parseExtension, variantOf, typesToMake, type TypeNames } from '../core/index.ts';
 import { type FromRunner, lines, type ToRunner } from './extension-runner.ts';
 import type { Invoicer, PayAsk, PaymentChoice, ShopProviders } from '../parts/shop/pages.ts';
-import type { InstalledExtension, SiteEvent, Store } from './store.ts';
+import { cleanEmail as cleanAddress, type InstalledExtension, type SiteEvent, type Store } from './store.ts';
 import type { AccountsLent } from '../parts/visitors/gate.ts';
 import { extensionMailKey, normalizeTemplates, withoutExtension } from './site-mail.ts';
 import { extensionUid, maySwitchUser } from './confine.ts';
@@ -25,6 +25,8 @@ import { cleanTrustedKeys, signatureOf, type Signer, signerOf } from './signatur
 import { SHIPPED_STATS } from './shipped.ts';
 import { VERSION } from './version.ts';
 import { ExtensionWork } from './extension-work.ts';
+import { openMailQueue } from './mail-queue.ts';
+import { addressMayBeWritten, ADDRESSES, cleanPosts, postsHtml, rememberAddress } from './extension-addresses.ts';
 import { METRICS, type Metrics } from './metrics.ts';
 
 const sha256 = (text: string): string => new Bun.CryptoHasher('sha256').update(text).digest('hex');
@@ -554,12 +556,15 @@ export function extensionHost(
         const type = contentTypes(await store.site()).find((t) => t.trait === traitOf(name, trait.trait));
         if (!type) return [];
         const keys = trait.fields.map((f) => f.key);
+        // A type that sells: what one costs now, and in what (ADR 0114 d7), as its page says anyway.
+        const currency = type.sells ? (await store.site()).business?.currency || 'RON' : '';
         return (await store.publishedEntries(type.id)).map((entry) => ({
           type: type.id,
           slug: entry.slug,
           address: entryPath(type, entry.slug),
           title: entry.title,
           fields: Object.fromEntries(keys.filter((key) => entry.fields?.[key] !== undefined).map((key) => [key, entry.fields[key]])),
+          ...(type.sells ? { price: entry.product && !entry.product.options.length ? paid(priceOf(entry.product)) : null, currency } : {}),
         }));
       }
       case 'members.get':
@@ -579,6 +584,21 @@ export function extensionHost(
         if (!action.uses.includes('orders')) throw new Error(`the action "${action.name}" did not declare that it uses "orders"`);
         const { shopGate } = await import('../parts/shop/gate.ts');
         return shopGate(store).lent.again(String(args[0] ?? ''), String(args[1] ?? ''), chargeAgain);
+      }
+      case 'orders.make': {
+        // An order of one product the extension makes (ADR 0114 d2): a paid booking.
+        if (!action.uses.includes('orders')) throw new Error(`the action "${action.name}" did not declare that it uses "orders"`);
+        const { shopGate } = await import('../parts/shop/gate.ts');
+        const asked = (isObject(args[0]) ? args[0] : {}) as Record<string, unknown>;
+        return shopGate(store).lent.make({ product: asked.product, detail: asked.detail, name: asked.name, email: asked.email, phone: asked.phone, visitor: asked.visitor, language: asked.language });
+      }
+      case 'mail.forget': {
+        // An address a visitor gave it, forgotten with what the extension kept of them (ADR 0114 d3).
+        if (!action.uses.includes('mail')) throw new Error(`the action "${action.name}" did not declare that it uses "mail"`);
+        const address = cleanAddress(String(args[0] ?? '').slice(0, 300));
+        const row = address ? await store.extensionRowBy(name, ADDRESSES, 'address', address) : null;
+        if (row) await store.deleteExtensionRow(name, ADDRESSES, row.id);
+        return null;
       }
       case 'orders.get':
       case 'orders.paid':
@@ -600,15 +620,30 @@ export function extensionHost(
         const asked = String(args[1] ?? '');
         const own = extension.manifest.mails.find((m) => m.name === asked);
         if (asked !== 'welcome' && !own) throw new Error(`"${asked.slice(0, 40)}" is not one of its messages, nor the site's welcome`);
-        const values = (args[2] && typeof args[2] === 'object' ? args[2] : {}) as { link?: unknown };
+        const values = (args[2] && typeof args[2] === 'object' ? args[2] : {}) as { link?: unknown; name?: unknown };
         const link = await linkFor(extension, typeof values.link === 'string' ? values.link : asked === 'welcome' ? '/_/account' : '');
         const manifest = extension.manifest;
-        if (!own) return lent().send(String(args[0] ?? ''), 'welcome', link);
+        const to = String(args[0] ?? '');
+        if (to.includes('@')) {
+          // An address a visitor typed into one of its blocks (ADR 0114 d3); no other.
+          if (!own) throw new Error("the site's welcome goes to a member, by id");
+          const given = await addressMayBeWritten(store, name, to, Date.now());
+          const key = extensionMailKey(name, own.name);
+          const saved = normalizeTemplates(await store.mailTemplates());
+          const words = saved[given.language]?.[key] ?? { subject: extensionWord(manifest, given.language, own.subject), text: extensionWord(manifest, given.language, own.text) };
+          const greeted = typeof values.name === 'string' && values.name.trim() ? values.name.replace(/[\r\n]+/g, ' ').trim().slice(0, 80) : (given.address.split('@')[0] ?? '');
+          const filled: Record<string, string> = { name: greeted, link, site: (await store.site()).name };
+          const fill = (text: string): string => text.replace(/\{(name|link|site)\}/g, (_whole, k: string) => filled[k] as string);
+          const mails = await openMailQueue(store, {}, () => {});
+          await mails.queue(given.address, key, { subject: fill(words.subject).replace(/[\r\n]+/g, ' ').slice(0, 300), text: fill(words.text) });
+          return;
+        }
+        if (!own) return lent().send(to, 'welcome', link);
         // The owner's words where they changed them in Settings → E-mail, else the extension's, translated.
         const key = extensionMailKey(name, own.name);
         const saved = normalizeTemplates(await store.mailTemplates());
         return lent().send(
-          String(args[0] ?? ''),
+          to,
           { what: key, words: (language) => saved[language]?.[key] ?? { subject: extensionWord(manifest, language, own.subject), text: extensionWord(manifest, language, own.text) } },
           link,
         );
@@ -806,6 +841,8 @@ export function extensionHost(
       if (problems.length) return new Response(null, { status: 303, headers: { location: `${to}${anchor ? `${anchor}-failed` : ''}` } });
       // The page it was sent from, its address on this site: the lesson a "Mark as done" is on (ADR 0089 step 6).
       sent = { block: block.name, fields, page: to };
+      // An address the visitor typed here may be written to by this extension (ADR 0114 d3).
+      for (const f of block.fields) if (f.kind === 'email' && typeof fields[f.key] === 'string' && fields[f.key]) await rememberAddress(store, name, String(fields[f.key]), url.searchParams.get('l') ?? '');
       // A Test is marked here, from the block as published, so the right answers never leave the site.
       if (block.asks === 'questions') {
         const placed = await publishedBlock(store, form.get('form') ?? '');
@@ -844,7 +881,10 @@ export function extensionHost(
     const page = answer && typeof answer === 'object' ? (answer as { page?: unknown }).page : undefined;
     if (page && typeof page === 'object' && draw) {
       const asked = (url.searchParams.get('l') ?? '').toLowerCase();
-      const html = await draw(page as { title: unknown; blocks: unknown }, /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/.test(asked) ? asked : '');
+      const drawn = await draw(page as { title: unknown; blocks: unknown }, /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/.test(asked) ? asked : '');
+      // Buttons that post back here (ADR 0114 d4): the free times of a day, a booking cancelled.
+      const posts = cleanPosts((page as { posts?: unknown }).posts);
+      const html = drawn !== null && posts.length ? drawn.replace(/<\/main>/, () => `${postsHtml(`/_/x/${name}/${found.path}${url.search}`, posts)}</main>`) : drawn;
       if (html !== null) return new Response(method === 'GET' && request.method === 'HEAD' ? null : html, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
     }
     const given = (answer ?? {}) as { status?: unknown; headers?: unknown; body?: unknown };

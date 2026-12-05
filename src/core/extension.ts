@@ -264,7 +264,8 @@ export interface ExtensionAnswer {
 }
 
 /** The kinds of field a public block asks for (ADR 0062 d6): those of the form builder, and a consent to tick. */
-export const BLOCK_FIELD_KINDS = ['text', 'textarea', 'email', 'phone', 'number', 'date', 'select', 'consent'] as const;
+/** `time` (ADR 0114 d5): a time of day, sent as `HH:MM`, 24 hours. */
+export const BLOCK_FIELD_KINDS = ['text', 'textarea', 'email', 'phone', 'number', 'date', 'time', 'select', 'consent'] as const;
 export type BlockFieldKind = (typeof BLOCK_FIELD_KINDS)[number];
 /** The names the block's form itself sends, which no field may take. */
 export const BLOCK_RESERVED: readonly string[] = ['back', 'block', 'form', 'website'];
@@ -1180,7 +1181,7 @@ export const shownRow = (of: ExtensionCollection, row: Record<string, unknown>):
   Object.fromEntries(Object.entries(row).map(([k, v]) => [k, of.fields.find((f) => f.key === k)?.kind === 'secret' ? (v ? '••••••' : '') : v]));
 
 /** How long each kind of a block's answer may be (ADR 0062 d6), as the form builder's (ADR 0049). */
-const BLOCK_ANSWER_MAX: Record<BlockFieldKind, number> = { text: 200, textarea: 5000, email: 254, phone: 40, number: 30, date: 10, select: 120, consent: 3 };
+const BLOCK_ANSWER_MAX: Record<BlockFieldKind, number> = { text: 200, textarea: 5000, email: 254, phone: 40, number: 30, date: 10, time: 5, select: 120, consent: 3 };
 
 /**
  * What a visitor sent with an extension's block (ADR 0062 d6), checked field
@@ -1206,6 +1207,9 @@ export function cleanBlockPost(block: PublicBlock, sent: URLSearchParams): { fie
           break;
         case 'date':
           if (!/^\d{4}-\d{2}-\d{2}$/.test(given) || Number.isNaN(Date.parse(given))) problems.push(`${f.key}: not a date`);
+          break;
+        case 'time':
+          if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(given)) problems.push(`${f.key}: not a time of day`);
           break;
         case 'select':
           if (!f.options.includes(given)) problems.push(`${f.key}: not one of its options`);

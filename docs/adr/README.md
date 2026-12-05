@@ -115,3 +115,4 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0111 — The speed figures, measured the same way every time and published on uhlaka.org](0111-published-speed-figures.md)
 - [ADR 0112 — Subscriptions: plans that renew, sold by the shop, renewed by the card kept or by an order sent to pay](0112-subscriptions-plans-that-renew.md)
 - [ADR 0113 — The page's frame kept apart from each page, and joined when the page is served](0113-the-page-frame-kept-apart-from-each-page.md)
+- [ADR 0114 — Bookings: appointments, free or paid, kept by an extension and paid through the shop](0114-bookings-appointments-free-or-paid.md)

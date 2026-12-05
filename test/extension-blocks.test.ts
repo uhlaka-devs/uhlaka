@@ -124,7 +124,7 @@ describe('a block an extension declares', () => {
       'the block "by-get" is sent to "hook", which does not take POST',
       'the block "nowhere" is sent to "missing", which is not one of its routes',
       'odd: a field\'s key is lower case letters, digits and _, and not back, block, form, website ("back")',
-      'odd.size: a block\'s field is one of text, textarea, email, phone, number, date, select, consent',
+      'odd.size: a block\'s field is one of text, textarea, email, phone, number, date, time, select, consent',
       'odd.pick: a choice needs its options',
       'the block "apart" names its group of "Add a block": one of text, media, ready, forms, lists, layout, learning',
       'the block "own-group" names its group of "Add a block": one of text, media, ready, forms, lists, layout, learning',

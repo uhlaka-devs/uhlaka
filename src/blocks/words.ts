@@ -158,6 +158,7 @@ export const en = {
   orderPay: 'How to pay',
   orderPayTransfer: 'Pay {total} by bank transfer into account {iban} ({bank}), held by {holder}, with “{reference}” as the payment’s details.',
   orderPayCod: 'You pay {total} when the order is delivered.',
+  orderPayChoose: 'Choose how you pay {total}.',
   orderPayWith: 'Pay {total} with {method}.',
   orderPayNow: 'Pay now',
   orderPayFailed: 'The payment could not be started. Try again in a moment, or choose another way to pay by writing to us.',

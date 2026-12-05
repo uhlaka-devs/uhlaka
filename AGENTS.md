@@ -171,6 +171,14 @@ What Uhlaka is and what it does: [README.md](README.md),
   order, made by `host.orders.again`, taken by the way that paid when it
   answers `checkout.again`, otherwise sent to the buyer; never a charge
   outside an order.
+- **A booking paid** (ADR 0114): an extension that uses `orders` makes an
+  order of one product with `host.orders.make` (its price now, a `detail`
+  under the line, no delivery); the buyer chooses how to pay on the order's
+  page. An extension writes to a visitor's address only when they typed it
+  into one of its blocks (`host.mail.send(address, …)`, kept in the
+  extension's `~addresses`, at most 10 an hour); a page a route answers may
+  carry `posts`, buttons that post back to it; a block's field may be a
+  `time`; a view may be placed in `shop`, a screen in the Shop group.
 - **The core** (`src/core/`) is pure TypeScript: no database, no framework, no
   runtime. `test/gates.test.ts` holds it to that.
 - **Nothing from a third party in a page**: no CDN, no font service, no
