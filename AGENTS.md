@@ -63,7 +63,14 @@ Rules that keep the site editable and good-looking:
   (`box`, `bar`, `side`). A button, a hero or the menu opens one with the
   address `#popup-<slug>`. Keep it short and always worth closing (ADR 0107 d4).
 - **Forms** are defined in `forms` and placed by a `form` block that names
-  them. Every form asks for consent; the site has `contact` already.
+  them. Every form asks for consent; the site has `contact` already. A field
+  of kind `step` starts the next step (its label is the step's title); a
+  field's `when: { field, is? }` shows it only once an earlier field is
+  filled, or holds the option `is`; a `file` field takes `accept`
+  (`pictures`, `pdf`, `documents`) and `most` (1–3 files, 10 MB each). A
+  form's `to` adds up to three addresses its messages go to, and `then`
+  names the page (its main-language address) the visitor goes to after
+  sending (ADR 0107 d5).
 - **More than one language:** `settings.languages`, and each page's
   `translations` (ADR 0032). Write the main language first.
 - **A type's fields may have rules** (ADR 0109): `required`, `min` and `max`

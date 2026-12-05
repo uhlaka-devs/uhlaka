@@ -9,7 +9,7 @@
  *
  *   bun tools/content-schema.ts      writes docs/content-schema.json
  */
-import { BLOCKS, type BlockDef, COUPON_CODE_MAX, COUPON_KINDS, ENTRY_PART, MAX_COMBINATIONS, MAX_PRODUCT_OPTIONS, MAX_SHIPPING, MAX_VALUES, ORDER_STATES, type Field, FORM_FIELD_KINDS, LIST_LOOKS, MARKS, POPUP_LOOK, POPUP_OFTEN, POPUP_WHEN, POPUP_WHERE, TABLE_MAX_COLUMNS, TABLE_MAX_ROWS, TRAIT_PART_PLACES, TRAIT_PART_SHOWS, TYPE_FIELD_KINDS, FIELD_FORMATS, GROUP_FIELD_KINDS, LIST_WHERE_OPS, MAX_GROUP_FIELDS, MAX_LIST_WHERE } from '../src/core/index.ts';
+import { BLOCKS, type BlockDef, COUPON_CODE_MAX, COUPON_KINDS, ENTRY_PART, MAX_COMBINATIONS, MAX_PRODUCT_OPTIONS, MAX_SHIPPING, MAX_VALUES, ORDER_STATES, type Field, FORM_FIELD_KINDS, FILE_KINDS, FORM_FILES_MAX, MAX_FORM_TO, LIST_LOOKS, MARKS, POPUP_LOOK, POPUP_OFTEN, POPUP_WHEN, POPUP_WHERE, TABLE_MAX_COLUMNS, TABLE_MAX_ROWS, TRAIT_PART_PLACES, TRAIT_PART_SHOWS, TYPE_FIELD_KINDS, FIELD_FORMATS, GROUP_FIELD_KINDS, LIST_WHERE_OPS, MAX_GROUP_FIELDS, MAX_LIST_WHERE } from '../src/core/index.ts';
 
 /** A type's field's rules (ADR 0109 d1), checked when an entry is published, never when its draft is saved. */
 const FIELD_RULES = {
@@ -419,9 +419,25 @@ export function contentSchema(): Schema {
             items: {
               type: 'object',
               required: ['id', 'kind', 'label', 'required'],
-              properties: { id: { type: 'string', pattern: '^[a-z][a-z0-9-]{0,39}$', not: { enum: ['back', 'form', 'website', 'consent'] } }, kind: { enum: [...FORM_FIELD_KINDS] }, label: { type: 'string' }, required: { type: 'boolean' }, options: { type: 'array', items: { type: 'string' } } },
+              properties: {
+                id: { type: 'string', pattern: '^[a-z][a-z0-9-]{0,39}$', not: { enum: ['back', 'form', 'website', 'consent'] } },
+                kind: { enum: [...FORM_FIELD_KINDS], description: '`step` is not a field: the line where the next step starts, its label the step\'s title (ADR 0107 d5).' },
+                label: { type: 'string' },
+                required: { type: 'boolean' },
+                options: { type: 'array', items: { type: 'string' } },
+                when: {
+                  type: 'object',
+                  required: ['field'],
+                  description: 'Shown only when an earlier field holds a value, or, for a choice, the option in `is` (ADR 0107 d5).',
+                  properties: { field: { type: 'string' }, is: { type: 'string' } },
+                },
+                accept: { type: 'array', items: { enum: [...FILE_KINDS] }, description: 'A `file` field: the kinds of file it takes.' },
+                most: { type: 'integer', minimum: 1, maximum: FORM_FILES_MAX, description: 'A `file` field: how many files, at most 10 MB each.' },
+              },
             },
           },
+          to: { type: 'array', maxItems: MAX_FORM_TO, items: { type: 'string', format: 'email' }, description: 'More addresses each message goes to, beside the owner.' },
+          then: { type: 'string', description: "After sending, the page the visitor goes to, by its address in the main language ('' is the home page); left out, the form's `sent` words." },
           consent: { type: 'string', description: 'What the visitor agrees to, ticked before anything is sent.' },
           button: { type: 'string' },
           sent: { type: 'string' },

@@ -6,11 +6,11 @@
  * the others. It is kept when saved; one a page shows is not deleted.
  */
 import { onMount } from 'svelte';
-import { CHOICE_KINDS, contactForm, emptyForm, type Form, FORM_FIELD_KINDS, type FormFieldKind, type FormTranslation, languageName, nextFieldId, type Site, slugify } from '../core/index.ts';
+import { CHOICE_KINDS, contactForm, emptyForm, FILE_KINDS, type FileKind, type Form, FORM_FIELD_KINDS, FORM_FILES_MAX, type FormField, type FormFieldKind, type FormTranslation, languageName, MAX_FORM_TO, nextFieldId, type Site, slugify } from '../core/index.ts';
 import { api } from './api.ts';
 import { say, t } from './messages.ts';
 
-let { site, open = '', onchange }: { site: Site; open?: string; onchange: (forms: Form[]) => void } = $props();
+let { site, open = '', pages = [], onchange }: { site: Site; open?: string; pages?: { slug: string; title: string }[]; onchange: (forms: Form[]) => void } = $props();
 
 let forms = $state.raw<Form[]>([]);
 let usedOn = $state.raw<Record<string, string[]>>({});
@@ -111,7 +111,28 @@ async function remove(name: string): Promise<void> {
 function addField(): void {
   if (!editing) return;
   const choice = CHOICE_KINDS.includes(addKind);
-  editing.fields.push({ id: nextFieldId(editing), kind: addKind, label: t.forms.newField, required: false, options: choice ? ['1', '2'] : [] });
+  const label = addKind === 'step' ? t.forms.newStep : t.forms.newField;
+  editing.fields.push({ id: nextFieldId(editing), kind: addKind, label, required: false, options: choice ? ['1', '2'] : [], ...(addKind === 'file' ? { accept: [...FILE_KINDS], most: 1 } : {}) });
+}
+
+/** The fields a field may wait for: those before it that hold an answer (ADR 0107 d5). */
+const earlier = (i: number): FormField[] => (editing?.fields.slice(0, i) ?? []).filter((f) => f.kind !== 'step' && f.kind !== 'file');
+/** A condition as one value of a list: `field` for any value, `field\u0000option` for one option. */
+const whenValue = (field: FormField): string => (field.when ? (field.when.is ? `${field.when.field}\u0000${field.when.is}` : field.when.field) : '');
+function setWhen(field: FormField, value: string): void {
+  if (!value) {
+    delete field.when;
+    return;
+  }
+  const [on, is] = value.split('\u0000');
+  field.when = is ? { field: on as string, is } : { field: on as string };
+}
+const sayWith = (text: string, values: Record<string, string>): string => text.replace(/\{(\w+)\}/g, (all, key: string) => values[key] ?? all);
+function toggleAccept(field: FormField, kind: FileKind, on: boolean): void {
+  const now = new Set(field.accept ?? FILE_KINDS);
+  if (on) now.add(kind);
+  else now.delete(kind);
+  field.accept = FILE_KINDS.filter((k) => now.has(k));
 }
 
 function move(i: number, by: number): void {
@@ -161,16 +182,37 @@ const lines = (value: string): string[] => value.split('\n');
       {#if editing.fields.length === 0}<p class="hint">{t.forms.noFields}</p>{/if}
       <ol class="fields">
         {#each editing.fields as field, i (field.id)}
-          <li data-form-field={field.id}>
-            {#if main}
+          <li data-form-field={field.id} data-kind={field.kind}>
+            {#if main && field.kind === 'step'}
+              <label class="wide">
+                <span>{t.forms.stepTitle}</span>
+                <input type="text" maxlength="200" bind:value={field.label} data-field-label />
+                <small class="hint">{t.forms.stepHint}</small>
+              </label>
+              <div class="tools">
+                <button type="button" class="quiet" disabled={i === 0} onclick={() => move(i, -1)} data-field-up>{t.forms.up}</button>
+                <button type="button" class="quiet" disabled={i === editing.fields.length - 1} onclick={() => move(i, 1)} data-field-down>{t.forms.down}</button>
+                <button type="button" class="quiet" onclick={() => editing?.fields.splice(i, 1)} data-field-remove>{t.forms.remove}</button>
+              </div>
+            {:else if main}
               <label>
                 <span>{t.forms.label}</span>
                 <input type="text" maxlength="200" bind:value={field.label} data-field-label />
               </label>
               <label>
                 <span>{t.forms.kind}</span>
-                <select bind:value={field.kind} onchange={() => CHOICE_KINDS.includes(field.kind) && field.options.length === 0 && (field.options = ['1', '2'])} data-field-kind>
-                  {#each FORM_FIELD_KINDS as kind (kind)}<option value={kind}>{t.forms.kinds[kind] ?? kind}</option>{/each}
+                <select
+                  bind:value={field.kind}
+                  onchange={() => {
+                    if (CHOICE_KINDS.includes(field.kind) && field.options.length === 0) field.options = ['1', '2'];
+                    if (field.kind === 'file' && !field.accept) {
+                      field.accept = [...FILE_KINDS];
+                      field.most = 1;
+                    }
+                  }}
+                  data-field-kind
+                >
+                  {#each FORM_FIELD_KINDS.filter((k) => k !== 'step') as kind (kind)}<option value={kind}>{t.forms.kinds[kind] ?? kind}</option>{/each}
                 </select>
               </label>
               <label class="tick"><input type="checkbox" bind:checked={field.required} data-field-required /> {t.forms.required}</label>
@@ -178,6 +220,34 @@ const lines = (value: string): string[] => value.split('\n');
                 <label class="wide">
                   <span>{t.forms.options}</span>
                   <textarea rows="4" value={field.options.join('\n')} oninput={(e) => (field.options = lines(e.currentTarget.value))} data-field-options></textarea>
+                </label>
+              {/if}
+              {#if field.kind === 'file'}
+                <fieldset class="wide choices" data-field-accept>
+                  <legend>{t.forms.accept}</legend>
+                  {#each FILE_KINDS as kind (kind)}
+                    <label class="tick"><input type="checkbox" checked={(field.accept ?? FILE_KINDS).includes(kind)} onchange={(e) => toggleAccept(field, kind, e.currentTarget.checked)} data-accept={kind} /> {t.forms.acceptKinds[kind]}</label>
+                  {/each}
+                </fieldset>
+                <label>
+                  <span>{t.forms.most}</span>
+                  <select value={String(field.most ?? 1)} onchange={(e) => (field.most = Number(e.currentTarget.value))} data-field-most>
+                    {#each Array.from({ length: FORM_FILES_MAX }, (_, n) => n + 1) as n (n)}<option value={String(n)}>{n}</option>{/each}
+                  </select>
+                </label>
+                <p class="hint wide">{t.forms.fileHint}{#if site.formsOutside} {t.forms.outsideFiles}{/if}</p>
+              {/if}
+              {#if earlier(i).length}
+                <label class="wide">
+                  <span>{t.forms.when}</span>
+                  <select value={whenValue(field)} onchange={(e) => setWhen(field, e.currentTarget.value)} data-field-when>
+                    <option value="">{t.forms.always}</option>
+                    {#each earlier(i) as other (other.id)}
+                      <option value={other.id}>{sayWith(t.forms.whenAny, { field: other.label })}</option>
+                      {#each other.options as option (option)}<option value={`${other.id}\u0000${option}`}>{sayWith(t.forms.whenIs, { field: other.label, option })}</option>{/each}
+                    {/each}
+                  </select>
+                  {#if field.when}<small class="hint">{t.forms.whenHint}</small>{/if}
                 </label>
               {/if}
               <div class="tools">
@@ -209,6 +279,29 @@ const lines = (value: string): string[] => value.split('\n');
         </div>
       {/if}
 
+      {#if main}
+        <label class="wide">
+          <span>{t.forms.to}</span>
+          <textarea rows={MAX_FORM_TO} value={(editing.to ?? []).join('\n')} oninput={(e) => editing && (editing.to = lines(e.currentTarget.value))} data-form-to></textarea>
+          <small class="hint">{t.forms.toHint}</small>
+        </label>
+        <label class="wide">
+          <span>{t.forms.then}</span>
+          <select
+            value={editing.then === undefined ? '' : `/${editing.then}`}
+            onchange={(e) => {
+              if (!editing) return;
+              const value = e.currentTarget.value;
+              if (value) editing.then = value.slice(1);
+              else delete editing.then;
+            }}
+            data-form-then
+          >
+            <option value="">{t.forms.thenWords}</option>
+            {#each pages as page (page.slug)}<option value={`/${page.slug}`}>{sayWith(t.forms.thenPage, { page: page.title })}</option>{/each}
+          </select>
+        </label>
+      {/if}
       <label class="wide">
         <span>{t.forms.consent}</span>
         <textarea rows="3" maxlength="600" placeholder={main ? '' : editing.consent} value={words('consent')} oninput={(e) => setWords('consent', e.currentTarget.value)} data-form-consent></textarea>
@@ -277,6 +370,9 @@ const lines = (value: string): string[] => value.split('\n');
   .fields li { display: grid; grid-template-columns: 1fr 14rem; gap: var(--sp-2) var(--sp-4); align-items: end; }
   .fields .wide, .fields .tools { grid-column: 1 / -1; }
   .tick { display: flex !important; gap: var(--sp-2); align-items: center; }
+  .choices { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); }
+  .choices legend { font-weight: 600; font-size: var(--size-m); padding: 0; margin-bottom: var(--sp-1); }
+  .fields li[data-kind='step'] { background: var(--surface-container); }
   .tools, .add { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
   .add input { flex: 1 1 14rem; }
   .add select { width: auto; }

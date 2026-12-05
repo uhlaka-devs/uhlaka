@@ -14,8 +14,16 @@
  * service gave: each field under its label in the main language, the consent
  * with its words, the service's own trap field (`_gotcha`), and, when the
  * site's address is known, the page to come back to (`_next`).
+ *
+ * Stronger forms (ADR 0107 d5): a form split by "New step" rows draws each
+ * step as a fieldset, and a field shown on a condition names the field it
+ * waits for (`data-when`, `data-is`), drawn without `required`. The site's
+ * script then shows one step at a time and hides what does not apply; without
+ * it the form is one long form, and the server checks the same conditions.
+ * A file field sends the form as `multipart/form-data`; it is not drawn for
+ * an outside service, which Uhlaka does not send files to.
  */
-import { type Block, formIn, formOf, formsAddress } from '../core/index.ts';
+import { acceptOf, type Block, FORM_FILE_MAX_BYTES, formIn, formOf, formsAddress, formSteps, pagePath, type ShownField } from '../core/index.ts';
 import { getSite, isEditing, marker } from './editing.ts';
 import { wordsFor } from './words.ts';
 
@@ -38,15 +46,88 @@ const form = $derived(found ? formIn(found, language) : null);
  */
 const firstEmail = $derived(found?.fields.find((f) => f.kind === 'email')?.id);
 const nameOf = (field: { id: string }): string => (!outside ? field.id : field.id === firstEmail ? 'email' : (found?.fields.find((f) => f.id === field.id)?.label ?? field.id));
-const back = (): string => `${where?.site.url ?? ''}${where?.path ?? '/'}#${id('sent')}`;
+const back = (): string => (found?.then !== undefined ? `${where?.site.url ?? ''}${pagePath(found.then)}` : `${where?.site.url ?? ''}${where?.path ?? '/'}#${id('sent')}`);
+/** The fields drawn: an outside service is sent no file. */
+const fields = $derived((form?.fields ?? []).filter((f) => !(outside && f.kind === 'file')));
+const steps = $derived(formSteps(fields));
+const stepped = $derived(steps.length > 1);
+const files = $derived(!outside && fields.some((f) => f.kind === 'file'));
+/** Whether a field waits for another: then the browser is not told it is required, as it may be hidden. */
+const waits = (field: ShownField): boolean => !!field.when && fields.some((f) => f.id === field.when?.field);
+const say = (text: string, values: Record<string, string | number>): string => text.replace(/\{(\w+)\}/g, (all, key: string) => String(values[key] ?? all));
 </script>
+
+{#snippet one(field: ShownField)}
+  {@const when = waits(field) ? field.when : undefined}
+  {@const required = field.required && !when}
+  {#if field.kind === 'radio' || field.kind === 'checkboxes'}
+    <fieldset class="form-field" data-when={when ? nameOf({ id: when.field }) : undefined} data-is={when?.is || undefined} data-required={when && field.required ? '1' : undefined}>
+      <legend>{field.label}{#if field.required}<span class="form-required" aria-hidden="true">*</span>{/if}</legend>
+      {#each field.options as option, i (option)}
+        <label class="form-choice">
+          <input type={field.kind === 'radio' ? 'radio' : 'checkbox'} name={nameOf(field)} value={option} required={field.kind === 'radio' && required} disabled={editing} />
+          {field.shown[i]}
+        </label>
+      {/each}
+    </fieldset>
+  {:else}
+    <p class="form-field" data-when={when ? nameOf({ id: when.field }) : undefined} data-is={when?.is || undefined} data-required={when && field.required ? '1' : undefined}>
+      <label for={id(field.id)}>{field.label}{#if field.required}<span class="form-required" aria-hidden="true">*</span>{/if}</label>
+      {#if field.kind === 'textarea'}
+        <textarea id={id(field.id)} name={nameOf(field)} rows="6" maxlength="5000" required={required} disabled={editing}></textarea>
+      {:else if field.kind === 'select'}
+        <select id={id(field.id)} name={nameOf(field)} required={required} disabled={editing}>
+          <option value="">{words.formChoose}</option>
+          {#each field.options as option, i (option)}<option value={option}>{field.shown[i]}</option>{/each}
+        </select>
+      {:else if field.kind === 'email'}
+        <input id={id(field.id)} name={nameOf(field)} type="email" maxlength="254" autocomplete="email" required={required} disabled={editing} />
+      {:else if field.kind === 'phone'}
+        <input id={id(field.id)} name={nameOf(field)} type="tel" maxlength="40" autocomplete="tel" required={required} disabled={editing} />
+      {:else if field.kind === 'number'}
+        <input id={id(field.id)} name={nameOf(field)} type="number" step="any" required={required} disabled={editing} />
+      {:else if field.kind === 'date'}
+        <input id={id(field.id)} name={nameOf(field)} type="date" required={required} disabled={editing} />
+      {:else if field.kind === 'file'}
+        <input
+          id={id(field.id)}
+          name={nameOf(field)}
+          type="file"
+          accept={acceptOf(field)}
+          multiple={(field.most ?? 1) > 1}
+          required={required}
+          disabled={editing}
+          aria-describedby={id(`${field.id}-hint`)}
+          data-most={field.most ?? 1}
+          data-max={FORM_FILE_MAX_BYTES}
+          data-too-many={say(words.formTooMany, { count: field.most ?? 1 })}
+          data-too-large={words.formTooLarge}
+        />
+        <small class="form-hint" id={id(`${field.id}-hint`)}>{say(words.formFiles, { count: field.most ?? 1 })}</small>
+      {:else}
+        <input id={id(field.id)} name={nameOf(field)} type="text" maxlength="200" autocomplete={field.id === 'name' ? 'name' : undefined} required={required} disabled={editing} />
+      {/if}
+    </p>
+  {/if}
+{/snippet}
 
 {#if c.title || editing}<h2 data-edit={mark('title')}>{c.title}</h2>{/if}
 {#if c.intro || editing}<p class="lead" data-edit={mark('intro')} data-multiline={mark('1')}>{c.intro}</p>{/if}
 {#if form}
   <p class="form-note form-sent" id={id('sent')} role="status">{form.sent}</p>
   <p class="form-note form-failed" id={id('failed')} role="alert">{form.failed}</p>
-  <form class="form" method="post" action={editing ? undefined : action} accept-charset="utf-8" data-form={form.name}>
+  <form
+    class="form"
+    method="post"
+    action={editing ? undefined : action}
+    accept-charset="utf-8"
+    enctype={files ? 'multipart/form-data' : undefined}
+    data-form={form.name}
+    data-steps={stepped ? steps.length : undefined}
+    data-next={stepped ? words.formNext : undefined}
+    data-back={stepped ? words.formBack : undefined}
+    data-step-of={stepped ? words.formStep : undefined}
+  >
     {#if outside}
       <input type="hidden" name="_subject" value={found?.title ?? form.title} />
       {#if where?.site.url}<input type="hidden" name="_next" value={back()} />{/if}
@@ -56,43 +137,18 @@ const back = (): string => `${where?.site.url ?? ''}${where?.path ?? '/'}#${id('
     {/if}
     <!-- Left empty by people; a robot that fills every field gives itself away. -->
     <p class="form-trap" aria-hidden="true"><label>Website <input type="text" name={outside ? '_gotcha' : 'website'} tabindex="-1" autocomplete="off" /></label></p>
-    {#each form.fields as field (field.id)}
-      {#if field.kind === 'radio' || field.kind === 'checkboxes'}
-        <fieldset class="form-field">
-          <legend>{field.label}{#if field.required}<span class="form-required" aria-hidden="true">*</span>{/if}</legend>
-          {#each field.options as option, i (option)}
-            <label class="form-choice">
-              <input type={field.kind === 'radio' ? 'radio' : 'checkbox'} name={nameOf(field)} value={option} required={field.kind === 'radio' && field.required} disabled={editing} />
-              {field.shown[i]}
-            </label>
-          {/each}
+    {#if stepped}
+      {#each steps as step, i (i)}
+        <fieldset class="form-step" data-step={i + 1}>
+          {#if step.title}<legend class="form-step-title">{step.title}</legend>{/if}
+          {#each step.fields as field (field.id)}{@render one(field)}{/each}
         </fieldset>
-      {:else}
-        <p class="form-field">
-          <label for={id(field.id)}>{field.label}{#if field.required}<span class="form-required" aria-hidden="true">*</span>{/if}</label>
-          {#if field.kind === 'textarea'}
-            <textarea id={id(field.id)} name={nameOf(field)} rows="6" maxlength="5000" required={field.required} disabled={editing}></textarea>
-          {:else if field.kind === 'select'}
-            <select id={id(field.id)} name={nameOf(field)} required={field.required} disabled={editing}>
-              <option value="">{words.formChoose}</option>
-              {#each field.options as option, i (option)}<option value={option}>{field.shown[i]}</option>{/each}
-            </select>
-          {:else if field.kind === 'email'}
-            <input id={id(field.id)} name={nameOf(field)} type="email" maxlength="254" autocomplete="email" required={field.required} disabled={editing} />
-          {:else if field.kind === 'phone'}
-            <input id={id(field.id)} name={nameOf(field)} type="tel" maxlength="40" autocomplete="tel" required={field.required} disabled={editing} />
-          {:else if field.kind === 'number'}
-            <input id={id(field.id)} name={nameOf(field)} type="number" step="any" required={field.required} disabled={editing} />
-          {:else if field.kind === 'date'}
-            <input id={id(field.id)} name={nameOf(field)} type="date" required={field.required} disabled={editing} />
-          {:else}
-            <input id={id(field.id)} name={nameOf(field)} type="text" maxlength="200" autocomplete={field.id === 'name' ? 'name' : undefined} required={field.required} disabled={editing} />
-          {/if}
-        </p>
-      {/if}
-    {/each}
+      {/each}
+    {:else}
+      {#each fields as field (field.id)}{@render one(field)}{/each}
+    {/if}
     <p class="form-consent"><input id={id('consent')} name={outside ? 'Consent' : 'consent'} type="checkbox" value={outside ? form.consent : 'yes'} required disabled={editing} /><label for={id('consent')}>{form.consent}</label></p>
-    <p><button class="button" type={editing ? 'button' : 'submit'}>{form.button}</button></p>
+    <p class="form-submit"><button class="button" type={editing ? 'button' : 'submit'}>{form.button}</button></p>
   </form>
 {:else if editing}
   <p class="form-note shown" data-form-missing>{words.formMissing}</p>
