@@ -45,13 +45,16 @@ export interface OrderData {
   buyer: { name: string; email: string; phone: string; street: string; town: string; county: string; postcode: string; company: { name: string; taxCode: string; registration: string } | null };
   /** `weight` is in grams, for one (ADR 0079 d6); orders placed before it have none. */
   /** `renews`: the months after which the line is bought again (ADR 0112 d1), for a product a trait marks so. */
-  lines: { product: string; variant: string; name: string; sku: string; weight?: number; price: number; quantity: number; rate: number; renews?: number }[];
+  /** `detail`: what an extension's order says under the line's name (ADR 0114 d2): a booking's day and time. */
+  lines: { product: string; variant: string; name: string; sku: string; weight?: number; price: number; quantity: number; rate: number; renews?: number; detail?: string }[];
   shipping: { id: string; name: string; price: number; pickup: string };
   /** A renewal (ADR 0112 d2): the order it renews. */
   renews?: string;
   /**
    * `transfer`, `cod`, or a way to pay an extension offers (ADR 0076 d4.1):
    * `<extension>:<method>`, whose words as the buyer read them are `paymentName`.
+   * '' while the buyer has not chosen yet: an order an extension made
+   * (ADR 0114 d2), whose page offers the ways.
    */
   payment: string;
   paymentName?: string;
@@ -182,13 +185,13 @@ export function totalsPart(said: Words, totals: Totals, money: (n: number) => st
 /** Under a line that renews (ADR 0112 d1): every how many months it is bought again. */
 export const renewsText = (said: Words, months: number | undefined): string => (months ? (months === 1 ? said.shopRenewsMonth : said.shopRenewsMonths.replace('{months}', String(months))) : '');
 
-export function linesPart(said: Words, lines: { name: string; variant: string; price: number; quantity: number; href?: string; renews?: number }[], money: (n: number) => string): string {
+export function linesPart(said: Words, lines: { name: string; variant: string; price: number; quantity: number; href?: string; renews?: number; detail?: string }[], money: (n: number) => string): string {
   return (
     `<table class="cart-lines"><thead><tr><th scope="col">${escape(said.cartProduct)}</th><th scope="col">${escape(said.cartPrice)}</th><th scope="col">${escape(said.shopQuantity)}</th><th scope="col">${escape(said.cartLineTotal)}</th></tr></thead><tbody>` +
     lines
       .map(
         (l) =>
-          `<tr><td>${l.href ? `<a href="${escape(l.href)}">${escape(l.name)}</a>` : escape(l.name)}${l.variant ? `<br><small>${escape(l.variant)}</small>` : ''}${l.renews ? `<br><small data-renews="${l.renews}">${escape(renewsText(said, l.renews))}</small>` : ''}</td>` +
+          `<tr><td>${l.href ? `<a href="${escape(l.href)}">${escape(l.name)}</a>` : escape(l.name)}${l.variant ? `<br><small>${escape(l.variant)}</small>` : ''}${l.renews ? `<br><small data-renews="${l.renews}">${escape(renewsText(said, l.renews))}</small>` : ''}${l.detail ? `<br><small data-line-detail>${escape(l.detail)}</small>` : ''}</td>` +
           `<td>${escape(money(l.price))}</td><td>${l.quantity}</td><td>${escape(money(l.price * l.quantity))}</td></tr>`,
       )
       .join('') +
@@ -199,6 +202,7 @@ export function linesPart(said: Words, lines: { name: string; variant: string; p
 /** How to pay for an order: the account and the payment's details, or that it is paid on delivery. */
 export function payText(said: Words, order: Pick<Order, 'number' | 'data'>, money: (n: number) => string): string {
   const { data } = order;
+  if (data.payment === '') return said.orderPayChoose.replace('{total}', money(data.totals.total));
   if (data.payment === 'cod') return said.orderPayCod.replace('{total}', money(data.totals.total));
   if (byExtension(data.payment)) return said.orderPayWith.replace('{total}', money(data.totals.total)).replace('{method}', data.paymentName || data.payment);
   const transfer = data.transfer ?? { holder: '', iban: '', bank: '' };
@@ -217,11 +221,18 @@ const addressOf = (buyer: OrderData['buyer']): string => [buyer.street, buyer.po
  * and still waiting, it offers to pay again (ADR 0076 d4.1); the files an
  * extension put on it for the buyer are listed (ADR 0076 d4.4).
  */
-export function orderPart(said: Words, order: Order, money: (n: number) => string, extra: { action?: string; files?: BuyerFile[]; path?: string } = {}): string {
+export function orderPart(said: Words, order: Order, money: (n: number) => string, extra: { action?: string; files?: BuyerFile[]; path?: string; payments?: PaymentChoice[] } = {}): string {
   const { data } = order;
   const company = data.buyer.company;
   const waiting = order.state === 'waiting';
   const payAgain = waiting && byExtension(data.payment) && extra.action ? `<form method="post" action="${escape(extra.action)}"><button class="button" type="submit" data-order-pay-now>${escape(said.orderPayNow)}</button></form>` : '';
+  // An order an extension made (ADR 0114 d2): the buyer chooses how to pay here, as at checkout.
+  const choose =
+    waiting && data.payment === '' && extra.action && extra.payments?.length
+      ? `<form class="form" method="post" action="${escape(extra.action)}" accept-charset="utf-8" data-order-choose><fieldset><legend>${escape(said.checkoutPayment)}</legend>${extra.payments
+          .map((p, i) => `<label class="form-choice"><input type="radio" name="payment" value="${escape(p.id)}"${i === 0 ? ' checked' : ''} required> <span>${escape(p.label)}${p.hint ? `<br><small>${escape(p.hint)}</small>` : ''}</span></label>`)
+          .join('')}</fieldset><p><button class="button" type="submit">${escape(said.orderPayNow)}</button></p></form>`
+      : '';
   const files = extra.files?.length
     ? `<h2>${escape(said.orderFiles)}</h2><ul data-order-files>${extra.files.map((f) => `<li><a href="${escape(`${extra.path ?? ''}/file/${f.id}`)}" download>${escape(f.name)}</a></li>`).join('')}</ul>`
     : '';
@@ -230,12 +241,15 @@ export function orderPart(said: Words, order: Order, money: (n: number) => strin
     `<p>${escape(said.orderDate)} ${escape(dayOf(order.createdAt, order.language))}</p>` +
     (data.tracking && (order.state === 'sent' || order.state === 'completed') ? `<p data-order-tracking>${escape(said.orderTracking.replace('{tracking}', data.tracking))}</p>` : '') +
     (waiting || (data.payment === 'cod' && !['completed', 'cancelled', 'refunded'].includes(order.state))
-      ? `<h2>${escape(said.orderPay)}</h2><p data-order-pay>${escape(payText(said, order, money))}</p>${payAgain}`
+      ? `<h2>${escape(said.orderPay)}</h2><p data-order-pay>${escape(payText(said, order, money))}</p>${payAgain}${choose}`
       : '') +
     files +
     linesPart(said, data.lines, money) +
     totalsPart(said, data.totals, money, data.shipping.id || data.shipping.name ? data.shipping.name : null, data.vat) +
-    `<h2>${escape(said.orderBuyer)}</h2><p>${escape(data.buyer.name)}<br>${escape(data.shipping.pickup ? said.checkoutPickup.replace('{address}', data.shipping.pickup) : addressOf(data.buyer))}<br>${escape(data.buyer.email)} · ${escape(data.buyer.phone)}</p>` +
+    // Nothing delivered (a renewal, an order an extension made): only who it is for.
+    (data.shipping.id || data.shipping.name
+      ? `<h2>${escape(said.orderBuyer)}</h2><p>${escape(data.buyer.name)}<br>${escape(data.shipping.pickup ? said.checkoutPickup.replace('{address}', data.shipping.pickup) : addressOf(data.buyer))}<br>${escape(data.buyer.email)} · ${escape(data.buyer.phone)}</p>`
+      : `<h2>${escape(said.checkoutContact)}</h2><p>${escape(data.buyer.name)}<br>${escape(data.buyer.email)}${data.buyer.phone ? ` · ${escape(data.buyer.phone)}` : ''}</p>`) +
     (company ? `<h2>${escape(said.orderCompany)}</h2><p>${escape(company.name)}<br>${escape(company.taxCode)}${company.registration ? ` · ${escape(company.registration)}` : ''}</p>` : '') +
     (data.note ? `<h2>${escape(said.orderNote)}</h2><p>${escape(data.note)}</p>` : '')
   );
@@ -247,7 +261,7 @@ export function orderText(order: Order): string {
   const { data } = order;
   const money = (n: number): string => moneyText(n, data.currency, order.language);
   const out = [said.order.replace('{number}', String(order.number)), ''];
-  for (const l of data.lines) out.push(`${l.quantity} × ${l.name}${l.variant ? ` (${l.variant})` : ''}${l.renews ? ` (${renewsText(said, l.renews).toLowerCase()})` : ''}: ${money(l.price * l.quantity)}`);
+  for (const l of data.lines) out.push(`${l.quantity} × ${l.name}${l.variant ? ` (${l.variant})` : ''}${l.renews ? ` (${renewsText(said, l.renews).toLowerCase()})` : ''}${l.detail ? ` (${l.detail})` : ''}: ${money(l.price * l.quantity)}`);
   out.push('', `${said.cartSubtotal}: ${money(data.totals.subtotal)}`);
   if (data.totals.discount) out.push(`${said.cartCouponOff.replace('{code}', data.totals.coupon ?? '')}: −${money(data.totals.discount)}`);
   // A renewal is not delivered (ADR 0112 d2): it has no way to deliver.

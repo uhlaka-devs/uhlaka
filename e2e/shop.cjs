@@ -11,7 +11,7 @@
 const { chromium } = require('playwright');
 const coverage = require('./coverage.cjs');
 const { spawn, execFileSync } = require('node:child_process');
-const { mkdtempSync, rmSync } = require('node:fs');
+const { mkdtempSync, rmSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 
@@ -387,6 +387,31 @@ const PORT = 4431;
     await page.locator('[data-type-save]').click();
     await page.locator('[data-nav="courses"]').waitFor();
     assert(true, 'another type sells');
+
+    // An extension's screen of the Shop (ADR 0114 d6): listed in the Shop group of the menu, opened there.
+    const booker = join(dir, 'booker.uhlaka-extension');
+    writeFileSync(
+      booker,
+      JSON.stringify({
+        format: 'uhlaka.extension/5',
+        manifest: {
+          name: 'booker',
+          displayName: 'Booker',
+          version: '1.0.0',
+          collections: [{ name: 'bookings', label: 'Bookings', fields: [{ key: 'name', label: 'Name', kind: 'text' }, { key: 'start', label: 'Start', kind: 'datetime' }] }],
+          views: [{ spec: 'uhlaka.view/1', id: 'calendar', title: 'Bookings', place: 'shop', type: 'calendar', collection: 'bookings', date: 'start', name: 'name' }],
+        },
+        code: 'export const actions = {};',
+      }),
+    );
+    await page.locator('[data-nav="extensions"]').click();
+    await page.locator('[data-extension-file]').setInputFiles(booker);
+    await page.locator('[data-accept]').click();
+    await page.locator('[data-extension="booker"]').waitFor();
+    await page.locator('[data-nav="shop-booker-calendar"]').click();
+    await page.locator('[data-calendar-later]').waitFor();
+    assert((await page.locator('[data-nav="shop-booker-calendar"]').innerText()).includes('Bookings') && (await page.locator('[data-nav="shop-booker-calendar"][aria-current="page"]').count()) === 1, 'a calendar of the Shop is listed in its group of the menu, and opens there');
+    if (shots) await page.screenshot({ path: join(shots, 'shop-screen.png') });
 
     // Off again: the switch alone.
     await page.evaluate(() => history.replaceState(null, "", location.href.replace(/[#&]at=[^&#]*/, ""))); // opened again at its first screen, not the one it was on

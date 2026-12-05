@@ -69,7 +69,7 @@ export function testHost(options: TestHostOptions = {}) {
   const files: { order: string; name: string; type: string; data: string; buyer?: boolean }[] = [];
   const filed = new Map<string, (typeof files)[number]>();
   const moved: string[] = [];
-  const mail: { id: string; message: string; values?: { link?: string } }[] = [];
+  const mail: { id: string; message: string; values?: { link?: string; name?: string } }[] = [];
   const orders = options.orders ?? [];
   const members = options.members ?? [];
   let n = 0;
@@ -168,7 +168,10 @@ export function testHost(options: TestHostOptions = {}) {
         return m.levels;
       },
     },
-    mail: { send: async (id, message, values) => void mail.push(values ? { id, message, values } : { id, message }) },
+    mail: {
+      send: async (id, message, values) => void mail.push(values ? { id, message, values } : { id, message }),
+      forget: async (address) => void moved.push(`forget ${address}`),
+    },
     orders: {
       get: async (id) => order(id),
       // A renewal: a new order waiting for payment, or paid at once when the test says its way takes it by itself.
@@ -178,6 +181,13 @@ export function testHost(options: TestHostOptions = {}) {
         const made: Row = { id: `${id}+${orders.length}`, number: orders.length + 1, state: options.renewPaid ? 'paid' : 'waiting', renews: id, email: earlier.email, lines: ((earlier.lines as Row[] | undefined) ?? []).filter((l) => l.product === product) };
         orders.push(made);
         moved.push(`again ${id} ${product}`);
+        return made;
+      },
+      // An order the extension makes (ADR 0114 d2): waiting, with its link.
+      make: async (asked) => {
+        const made: Row & { link: string } = { id: `made-${orders.length + 1}`, number: orders.length + 1, state: 'waiting', email: asked.email, lines: [{ product: asked.product, quantity: 1, ...(asked.detail ? { detail: asked.detail } : {}) }], link: `/_/order/made-${orders.length + 1}` };
+        orders.push(made);
+        moved.push(`make ${asked.product}${asked.detail ? ` ${asked.detail}` : ''}`);
         return made;
       },
       paid: async (id) => move(id, `paid ${id}`, { state: 'paid' }),
