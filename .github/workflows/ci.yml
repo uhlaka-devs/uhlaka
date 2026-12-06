@@ -42,6 +42,12 @@ jobs:
         run: |
           sudo chmod o+x "$HOME"
           sudo env "PATH=$PATH" UHLAKA_TEST_ISOLATION=required "$(command -v bun)" test test/extension-isolation.test.ts
+      # The whole site as one Cloudflare Worker (ADR 0116), run by Cloudflare's own runtime with a local D1 and R2:
+      # the first owner made, the home page published and served with its stylesheet and a font.
+      - name: The site as a Cloudflare Worker
+        run: bun tools/worker-try.ts
+        env:
+          WRANGLER_SEND_METRICS: 'false'
       # The command people run, on a real file, checked by what it wrote.
       - name: Export the sample site
         run: |

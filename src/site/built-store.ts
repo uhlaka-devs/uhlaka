@@ -64,6 +64,11 @@ export class BuiltStore {
 
   constructor(private readonly db: Database) {}
 
+  /** How many rows of `columns` values go in one statement: fewer where the database takes few values (D1, ADR 0116 d2). */
+  private per(columns: number): number {
+    return this.db.paramsAtMost ? Math.max(1, Math.floor((this.db.paramsAtMost - 1) / columns)) : BATCH;
+  }
+
   /** Makes the tables the first time they are needed. */
   private ready(): Promise<void> {
     this.made ??= this.db.make(schemaOf(this.db.kind));
@@ -127,8 +132,9 @@ export class BuiltStore {
   /** Writes files of a generation that is not live yet: nobody reads them until `flip`. */
   async write(gen: number, rows: BuiltRow[]): Promise<void> {
     await this.ready();
-    for (let i = 0; i < rows.length; i += BATCH) {
-      const some = rows.slice(i, i + BATCH);
+    const per = this.per(6);
+    for (let i = 0; i < rows.length; i += per) {
+      const some = rows.slice(i, i + per);
       const values = some.map(() => '(?, ?, ?, ?, ?, ?)').join(', ');
       const params = some.flatMap((row) => [row.path, gen, row.inputs, row.body ? hashOf(row.body) : '', row.body, row.info]);
       // A generation written again (a build that stopped half way, taken over) replaces its own rows.
@@ -163,8 +169,9 @@ export class BuiltStore {
     await this.ready();
     for (let at = from + 1; at <= gen; at++) {
       const written = (await this.db.rows<{ path: string }>('SELECT path FROM built_files WHERE gen = ?', [at])).map((row) => row.path);
-      for (let i = 0; i < written.length; i += BATCH) {
-        const some = written.slice(i, i + BATCH);
+      const per = this.per(1);
+      for (let i = 0; i < written.length; i += per) {
+        const some = written.slice(i, i + per);
         await this.db.run(`DELETE FROM built_files WHERE gen < ? AND path IN (${some.map(() => '?').join(', ')})`, [at, ...some]);
       }
       await this.db.run('DELETE FROM built_files WHERE gen = ? AND body IS NULL', [at]);
@@ -185,12 +192,14 @@ export class BuiltStore {
   async index(rows: SearchRow[], gone: string[]): Promise<void> {
     await this.ready();
     const paths = [...new Set([...rows.map((r) => r.path), ...gone])];
-    for (let i = 0; i < paths.length; i += BATCH) {
-      const some = paths.slice(i, i + BATCH);
+    const each = this.per(1);
+    for (let i = 0; i < paths.length; i += each) {
+      const some = paths.slice(i, i + each);
       await this.db.run(`DELETE FROM search_docs WHERE path IN (${some.map(() => '?').join(', ')})`, some);
     }
-    for (let i = 0; i < rows.length; i += BATCH) {
-      const some = rows.slice(i, i + BATCH);
+    const per = this.per(6);
+    for (let i = 0; i < rows.length; i += per) {
+      const some = rows.slice(i, i + per);
       const values = some.map(() => '(?, ?, ?, ?, ?, ?)').join(', ');
       const params = some.flatMap((r) => [r.path, r.language, r.title, r.text, searchWords(r.title).join(' '), searchWords(r.text).join(' ')]);
       await this.db.run(`INSERT INTO search_docs (path, language, title, body, ftitle, fbody) VALUES ${values}`, params);

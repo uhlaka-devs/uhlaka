@@ -442,7 +442,7 @@ export interface MediaStorageSettings {
 
 /** Where the library's files are kept, and a move under way (ADR 0100 d2). */
 export interface MediaStorageState {
-  place: { kind: 'disk' | 's3' | 'memory'; where: string; folder: string };
+  place: { kind: 'disk' | 's3' | 'memory' | 'r2'; where: string; folder: string };
   storage: MediaStorageSettings | null;
   moving: { to: 'disk' | 's3'; done: number; of: number; ended: string } | null;
   trial: boolean;
