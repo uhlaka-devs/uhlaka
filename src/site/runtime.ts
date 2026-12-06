@@ -263,7 +263,8 @@ export function startRuntime(
     const shopOn = (await shop.settings()).on;
     await visitors.chores(at).catch(said('Visitor accounts'));
     await shop.chores(at).catch(said('The shop'));
-    if (accountsOn || shopOn || options.adminMail) await (await openMailQueue(store, mail, log)).send(at).catch(said('Mail'));
+    // An extension's messages to the addresses visitors gave it (ADR 0114 d3, ADR 0115) go with both parts off: the queue is made once one is queued.
+    if (accountsOn || shopOn || options.adminMail || (await store.hasTable('mail_queue'))) await (await openMailQueue(store, mail, log)).send(at).catch(said('Mail'));
   };
   // What they lend extensions (ADR 0064 d7): refused while they are off, and nothing loaded for it.
   extensions.lend(visitors.lent);

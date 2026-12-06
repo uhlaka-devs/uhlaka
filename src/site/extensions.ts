@@ -12,7 +12,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isIP } from 'node:net';
-import { isObject, paid, priceOf, markTest, testPass, testQuestions, type Block, newId, ACCESS_KEPT_SECONDS, ACCESS_SECONDS, ACCOUNT_DATA_BYTES, ACCOUNT_DATA_SECONDS, type AccountSection, ACCOUNT_SECONDS, cleanAccountRows, cleanColumnValues, COLUMN_SECONDS, type ContentType, traitOf, type TypeColumn, type ShippingMethod, ANSWER_SECONDS, extensionWord, cleanBlockPost, cleanFind, cleanRow, findRows, LATER_TRIES, uniqueFields, contentTypes, egressAllows, entryIn, entryPath, type ExtensionAction, type ExtensionEventName, pagePath, type Question, QUESTIONS, typeIn, type ExtensionManifest, extensionAsks, EXTENSION_MAX_BYTES, mediaKindOf, mediaNameOf, parseExtension, variantOf, typesToMake, type TypeNames } from '../core/index.ts';
+import { isObject, paid, priceOf, markTest, testPass, testQuestions, type Block, newId, ACCESS_KEPT_SECONDS, ACCESS_SECONDS, ACCOUNT_DATA_BYTES, ACCOUNT_DATA_SECONDS, type AccountSection, ACCOUNT_SECONDS, cleanAccountRows, cleanColumnValues, COLUMN_SECONDS, type ContentType, traitOf, type TypeColumn, type ShippingMethod, ANSWER_SECONDS, extensionWord, cleanBlockPost, cleanFind, cleanRow, findRows, LATER_TRIES, uniqueFields, contentTypes, egressAllows, entryIn, entryPath, type ExtensionAction, type ExtensionEventName, pagePath, type Question, QUESTIONS, typeIn, type ExtensionManifest, extensionAsks, EXTENSION_MAX_BYTES, mediaKindOf, mediaNameOf, parseExtension, variantOf, typesToMake, type TypeNames, blocksMailText, localizeBlocks } from '../core/index.ts';
 import { type FromRunner, lines, type ToRunner } from './extension-runner.ts';
 import type { Invoicer, PayAsk, PaymentChoice, ShopProviders } from '../parts/shop/pages.ts';
 import { cleanEmail as cleanAddress, type InstalledExtension, type SiteEvent, type Store } from './store.ts';
@@ -620,7 +620,7 @@ export function extensionHost(
         const asked = String(args[1] ?? '');
         const own = extension.manifest.mails.find((m) => m.name === asked);
         if (asked !== 'welcome' && !own) throw new Error(`"${asked.slice(0, 40)}" is not one of its messages, nor the site's welcome`);
-        const values = (args[2] && typeof args[2] === 'object' ? args[2] : {}) as { link?: unknown; name?: unknown };
+        const values = (args[2] && typeof args[2] === 'object' ? args[2] : {}) as { link?: unknown; name?: unknown; entry?: unknown; unsubscribe?: unknown };
         const link = await linkFor(extension, typeof values.link === 'string' ? values.link : asked === 'welcome' ? '/_/account' : '');
         const manifest = extension.manifest;
         const to = String(args[0] ?? '');
@@ -632,10 +632,14 @@ export function extensionHost(
           const saved = normalizeTemplates(await store.mailTemplates());
           const words = saved[given.language]?.[key] ?? { subject: extensionWord(manifest, given.language, own.subject), text: extensionWord(manifest, given.language, own.text) };
           const greeted = typeof values.name === 'string' && values.name.trim() ? values.name.replace(/[\r\n]+/g, ' ').trim().slice(0, 80) : (given.address.split('@')[0] ?? '');
-          const filled: Record<string, string> = { name: greeted, link, site: (await store.site()).name };
-          const fill = (text: string): string => text.replace(/\{(name|link|site)\}/g, (_whole, k: string) => filled[k] as string);
+          // An entry of its own types, its title and words in the address's language (ADR 0115 d2); the page where the reader leaves (d3).
+          const entry = typeof values.entry === 'string' && values.entry ? await entryWords(extension, values.entry, given.language) : { title: '', text: '' };
+          const leave = typeof values.unsubscribe === 'string' && values.unsubscribe ? await linkFor(extension, values.unsubscribe) : '';
+          if (leave && !values.unsubscribe?.toString().startsWith('/')) throw new Error('where a reader leaves is a page of the site (/…)');
+          const filled: Record<string, string> = { name: greeted, link, site: (await store.site()).name, title: entry.title, text: entry.text, unsubscribe: leave };
+          const fill = (text: string): string => text.replace(/\{(name|link|site|title|text|unsubscribe)\}/g, (_whole, k: string) => filled[k] as string);
           const mails = await openMailQueue(store, {}, () => {});
-          await mails.queue(given.address, key, { subject: fill(words.subject).replace(/[\r\n]+/g, ' ').slice(0, 300), text: fill(words.text) });
+          await mails.queue(given.address, key, { subject: fill(words.subject).replace(/[\r\n]+/g, ' ').slice(0, 300), text: fill(words.text), ...(leave ? { unsubscribe: leave } : {}) });
           return;
         }
         if (!own) return lent().send(to, 'welcome', link);
@@ -663,6 +667,32 @@ export function extensionHost(
       default:
         throw new Error(`there is no "${method}"`);
     }
+  }
+
+  /**
+   * An entry's title and words for a message (ADR 0115 d2): only an entry of
+   * a type that carries one of the extension's traits, as published, in the
+   * language asked when it is translated. An entry or a type not for everyone
+   * (ADR 0064 d4) gives its title and no words: the message carries its link.
+   */
+  async function entryWords(extension: InstalledExtension, asked: string, language: string): Promise<{ title: string; text: string }> {
+    const [typeId = '', slug = ''] = asked.split('/');
+    const site = await store.site();
+    const type = contentTypes(site).find((t) => t.id === typeId && extension.manifest.types.some((x) => traitOf(extension.manifest.name, x.trait) === t.trait));
+    if (!type) throw new Error(`"${asked.slice(0, 80)}" is not an entry of one of its types`);
+    const entry = slug ? await store.publishedEntry(type.id, slug) : null;
+    if (!entry) throw new Error(`"${asked.slice(0, 80)}" is not published`);
+    const translation = language !== site.language ? entry.translations?.[language] : undefined;
+    const title = (translation?.title || entry.title).replace(/[\r\n]+/g, ' ').trim();
+    const audiences = await store.audiences();
+    if (audiences.types[type.id] || audiences.entries[`${type.id}/${entry.slug}`]) return { title, text: '' };
+    let origin = '';
+    try {
+      origin = new URL(site.url).origin;
+    } catch {
+      // No address set: links of the site stay as they are written.
+    }
+    return { title, text: blocksMailText(translation ? localizeBlocks(entry.blocks, translation.fields) : entry.blocks, origin) };
   }
 
   /**

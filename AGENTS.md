@@ -179,6 +179,14 @@ What Uhlaka is and what it does: [README.md](README.md),
   extension's `~addresses`, at most 10 an hour); a page a route answers may
   carry `posts`, buttons that post back to it; a block's field may be a
   `time`; a view may be placed in `shop`, a screen in the Shop group.
+- **A newsletter** (ADR 0115): a message to an address a visitor gave may
+  name `entry` (`<type>/<slug>` of one of the extension's own types,
+  published): the program fills `{title}` and `{text}` with its words as
+  plain text, never the extension. `unsubscribe` (a page of the site) fills
+  `{unsubscribe}` and adds `List-Unsubscribe` and `List-Unsubscribe-Post`
+  (RFC 8058); that route must leave on a plain POST with no other values. A
+  view may be placed in `people`, a screen in the People group. No tracker
+  in a message, ever.
 - **The core** (`src/core/`) is pure TypeScript: no database, no framework, no
   runtime. `test/gates.test.ts` holds it to that.
 - **Nothing from a third party in a page**: no CDN, no font service, no

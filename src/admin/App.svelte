@@ -1214,11 +1214,13 @@ function openExtensionView(name: string, id: string): void {
 
 /** The extensions' screens of the Shop group (ADR 0114 d6), in the order they are on. */
 const shopScreens = $derived((site?.extensions ?? []).filter((e) => e.enabled).flatMap((extension) => (extension.views ?? []).filter((doc) => doc.place === 'shop').map((doc) => ({ extension, doc }))));
+/** The extensions' screens of the People group (ADR 0115 d4): the newsletter's subscribers. */
+const peopleScreens = $derived((site?.extensions ?? []).filter((e) => e.enabled).flatMap((extension) => (extension.views ?? []).filter((doc) => doc.place === 'people').map((doc) => ({ extension, doc }))));
 const screenTitle = (extension: ExtensionInfo, text: string): string => extension.messages[adminLanguage()]?.[text] || extension.messages[adminLanguage().split('-')[0] ?? '']?.[text] || text;
 
 /** From Extensions to where one of its screens is drawn (ADR 0089 d2): Settings, Orders, Statistics or its own screen in the Shop, at that screen. */
 function onplace(place: ViewPlace, name: string, id: string): void {
-  if (place === 'shop') {
+  if (place === 'shop' || place === 'people') {
     view = `ext:${name}/${id}`;
     return;
   }
@@ -1388,6 +1390,12 @@ onMount(() => {
       {/if}
       {#if owner && site.accounts}
         <button type="button" aria-current={view === 'people' ? 'page' : undefined} onclick={() => (view = 'people')} data-nav="people"><Icon name="users" />{t.nav.people}</button>
+      {/if}
+      {#if owner}
+        {#each peopleScreens as { extension, doc } (`${extension.name}/${doc.id}`)}
+          <!-- An extension's screen of the People group (ADR 0115 d4): the newsletter's subscribers. -->
+          <button type="button" aria-current={view === `ext:${extension.name}/${doc.id}` ? 'page' : undefined} onclick={() => (view = `ext:${extension.name}/${doc.id}`)} data-nav={`people-${extension.name}-${doc.id}`}><Icon name="mail" />{screenTitle(extension, doc.title)}</button>
+        {/each}
       {/if}
       <!-- With the shop off, the group still holds an extension's screens of it: free bookings need no shop (ADR 0114 d6). -->
       {#if (site.shop.on || shopScreens.length) && (owner || (staff && site.shop.editors))}

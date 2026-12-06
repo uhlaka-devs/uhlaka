@@ -9,7 +9,7 @@
  * later, the editor's forms both come from that one declaration, so they cannot
  * drift apart.
  */
-import { normalizeRichText, paragraphs, type RichText, richTextPlain } from './richtext.ts';
+import { normalizeRichText, paragraphs, type RichText, richTextPlain, type Span } from './richtext.ts';
 import { embedOf } from './embed.ts';
 import { SITE_ICON_NAMES } from './icons.ts';
 import { mediaKindOf, mediaNameOf } from './media.ts';
@@ -743,6 +743,64 @@ export function describeBlocks(blocks: Block[], max = 160): string {
     .filter(Boolean)
     .map((piece) => (/[.!?…:;]$/.test(piece) ? piece : `${piece}.`));
   return cutAt(sentences.join(' '), max);
+}
+
+/**
+ * The words of blocks as the text of an e-mail (ADR 0115 d2): each paragraph,
+ * heading, quote and list item on its own, a blank line between them, a list
+ * item after "- ", a link's address in brackets after its words, made whole
+ * with `origin` when it is an address of the site. A block not everyone sees
+ * (ADR 0107 d6), code and a Test's right answers are left out, as from a
+ * description; pictures say what they show only by their `alt`, in brackets.
+ */
+export function blocksMailText(blocks: Block[], origin = '', max = 100_000): string {
+  const whole = (href: string): string => (/^\/(?!\/)/.test(href) && origin ? `${origin}${href}` : href);
+  const said = (children: Span[]): string =>
+    children
+      .map((s) => (s.href && !s.href.startsWith('#') && whole(s.href) !== s.text ? `${s.text} (${whole(s.href)})` : s.text))
+      .join('')
+      .replace(/[ \t]+/g, ' ')
+      .trim();
+  const pieces: string[] = [];
+  const field = (kind: Field, value: unknown): void => {
+    switch (kind.kind) {
+      case 'text':
+        if (typeof value === 'string' && !kind.code) pieces.push(value.trim());
+        return;
+      case 'richtext':
+        for (const node of (value as RichText) ?? []) {
+          if (node.type === 'list') pieces.push(node.items.map((item, i) => `${node.ordered ? `${i + 1}.` : '-'} ${said(item)}`).join('\n'));
+          else if (node.type === 'quote') pieces.push(`> ${said(node.children)}`);
+          else pieces.push(said(node.children));
+        }
+        return;
+      case 'link':
+        if (isObject(value) && typeof value.href === 'string' && value.href && !value.href.startsWith('#')) pieces.push(`${typeof value.label === 'string' && value.label ? `${value.label}: ` : ''}${whole(value.href)}`);
+        return;
+      case 'image':
+        if (isObject(value) && typeof value.alt === 'string' && value.alt.trim()) pieces.push(`[${value.alt.trim()}]`);
+        return;
+      case 'list':
+        if (Array.isArray(value)) for (const item of value) if (isObject(item)) for (const [k, f] of Object.entries(kind.item)) field(f, item[k]);
+        return;
+      case 'table':
+        if (isObject(value) && Array.isArray(value.rows)) pieces.push((value.rows as string[][]).map((row) => row.join(' | ')).join('\n'));
+        return;
+      default:
+        return;
+    }
+  };
+  const walk = (list: Block[]): void => {
+    for (const b of list) {
+      if (b.who) continue;
+      const def: BlockDef = BLOCKS[b.type];
+      for (const [name, f] of Object.entries(def.fields)) field(f, b.content[name]);
+      if (b.children) walk(b.children);
+    }
+  };
+  walk(withoutRightAnswers(blocks));
+  const text = pieces.filter(Boolean).join('\n\n');
+  return text.length <= max ? text : `${text.slice(0, max).replace(/\s+\S*$/, '')}…`;
 }
 
 /**

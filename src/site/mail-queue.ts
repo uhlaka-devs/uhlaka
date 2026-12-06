@@ -11,7 +11,7 @@ const MYSQL = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin';
 
 // What waits to be sent, and what could not be, at its last try.
 const SQLITE =
-  'CREATE TABLE IF NOT EXISTS mail_queue (id TEXT PRIMARY KEY, to_address TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL, what TEXT NOT NULL, tries INTEGER NOT NULL, next_at TEXT NOT NULL, failed_at TEXT, error TEXT NOT NULL, created_at TEXT NOT NULL)';
+  'CREATE TABLE IF NOT EXISTS mail_queue (id TEXT PRIMARY KEY, to_address TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL, what TEXT NOT NULL, unsubscribe TEXT NOT NULL DEFAULT \'\', tries INTEGER NOT NULL, next_at TEXT NOT NULL, failed_at TEXT, error TEXT NOT NULL, created_at TEXT NOT NULL)';
 
 /** The statement that makes the queue, for one database. Nothing of it is in a backup: it is sent, or given up. */
 export function mailSchema(kind: DatabaseKind): string[] {
@@ -19,6 +19,7 @@ export function mailSchema(kind: DatabaseKind): string[] {
   const out = SQLITE.replace(/\bid TEXT\b/, 'id VARCHAR(64)')
     .replace(/\b(\w+_at) TEXT\b/g, '$1 VARCHAR(40)')
     .replace(/\bwhat TEXT\b/, 'what VARCHAR(100)')
+    .replace(/\bunsubscribe TEXT\b/, 'unsubscribe VARCHAR(2000)')
     .replace(/\bto_address TEXT\b/, 'to_address VARCHAR(255)');
   return [kind === 'mysql' ? `${out.replace(/\bbody TEXT\b/, 'body LONGTEXT')} ${MYSQL}` : out];
 }
@@ -39,7 +40,7 @@ export interface FailedMail {
 
 export interface MailQueue {
   /** Puts a message in the queue; `what` names it for the owner (`confirm`, `order-paid`). */
-  queue: (to: string, what: string, message: { subject: string; text: string }) => Promise<void>;
+  queue: (to: string, what: string, message: { subject: string; text: string; unsubscribe?: string }) => Promise<void>;
   /** Sends what is due; without a mail server, it waits and nothing is counted as failed. */
   send: (now: Date) => Promise<void>;
   waiting: () => Promise<number>;
@@ -59,7 +60,7 @@ export async function openMailQueue(store: Store, mail: MailEnvironment, log: (l
       const now = new Date().toISOString();
       // The queue is sent in the order of `next_at, id`. Messages queued in the same millisecond share `next_at`,
       // so the id keeps their order: a time-ordered UUID (v7) grows with each message, a random one would shuffle them.
-      await db.run('INSERT INTO mail_queue (id, to_address, subject, body, what, tries, next_at, failed_at, error, created_at) VALUES (?, ?, ?, ?, ?, 0, ?, NULL, ?, ?)', [Bun.randomUUIDv7(), to, message.subject, message.text, what.slice(0, 100), now, '', now]);
+      await db.run('INSERT INTO mail_queue (id, to_address, subject, body, what, unsubscribe, tries, next_at, failed_at, error, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?, NULL, ?, ?)', [Bun.randomUUIDv7(), to, message.subject, message.text, what.slice(0, 100), (message.unsubscribe ?? '').slice(0, 2000), now, '', now]);
     },
     async send(now) {
       const due = await db.rows<Row>(`SELECT * FROM mail_queue WHERE failed_at IS NULL AND next_at <= ? ORDER BY next_at, id LIMIT ${SENT_AT_ONCE}`, [now.toISOString()]);
@@ -73,7 +74,7 @@ export async function openMailQueue(store: Store, mail: MailEnvironment, log: (l
         const later = new Date(now.getTime() + 15 * 60_000).toISOString();
         if ((await db.changed('UPDATE mail_queue SET next_at = ? WHERE id = ? AND next_at = ? AND failed_at IS NULL', [later, id, String(row.next_at)])) !== 1) continue;
         try {
-          await sending.mailer({ from: sending.from, to: String(row.to_address), subject: String(row.subject), text: String(row.body) });
+          await sending.mailer({ from: sending.from, to: String(row.to_address), subject: String(row.subject), text: String(row.body), ...(row.unsubscribe ? { unsubscribe: String(row.unsubscribe) } : {}) });
           // Sent: nothing of it is kept (ADR 0064 d6).
           await db.run('DELETE FROM mail_queue WHERE id = ?', [id]);
         } catch (error) {
