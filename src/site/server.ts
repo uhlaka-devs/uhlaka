@@ -70,7 +70,6 @@ import { cleanSearchConsole, type SearchReport, searchReport } from './search-co
 const SEARCH_REPORT = 'searchconsole:report';
 const SEARCH_REPORT_MS = 60 * 60_000;
 
-const ADMIN = new URL('../admin/', import.meta.url);
 
 /**
  * The admin and the canvas script, built for a browser from their sources.
@@ -81,6 +80,8 @@ const ADMIN = new URL('../admin/', import.meta.url);
  */
 export async function buildAdmin(coverage = process.env.UHLAKA_COVERAGE): Promise<Map<string, string>> {
   const svelteMaps: Record<string, unknown> = {};
+  // Found when it is built, not when this is loaded: a Worker has no file to point to (ADR 0116).
+  const ADMIN = new URL('../admin/', import.meta.url);
   const result = await Bun.build({
     entrypoints: [new URL('main.ts', ADMIN).pathname, new URL('frame.ts', ADMIN).pathname],
     target: 'browser',
@@ -178,8 +179,8 @@ export interface EditorServer {
   setupUrl: string;
   token: string;
   port: number;
-  /** One request, answered without a network: what the tests call. */
-  fetch: (request: Request) => Promise<Response>;
+  /** One request, answered without a network: what the tests call, and a Worker with the visitor's address (ADR 0116). */
+  fetch: (request: Request, ip?: string) => Promise<Response>;
   /** One call of the public API as the site's owner, allowed only `scopes`: `uhlaka mcp` on the computer that holds the site (ADR 0103 d3). */
   asOwner: (request: Request, scopes: readonly Scope[]) => Promise<Response>;
   stop: () => void;

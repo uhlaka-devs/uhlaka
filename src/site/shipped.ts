@@ -34,12 +34,18 @@ export const ADMIN_TOKENS: string = adminTokens;
  */
 export const SHIPPED_FACES: readonly FontFace[] = (faces.faces as unknown[]).map(cleanFontFace).filter((f): f is FontFace => f !== null);
 const read = new Map<string, Promise<Uint8Array>>();
+let readFile = (path: string): Promise<Uint8Array> => Bun.file(path).bytes();
+/** Where those files are read from when there is no file system: a Worker's static assets (ADR 0116 d1). */
+export const readFontsWith = (reader: (path: string) => Promise<Uint8Array>): void => {
+  readFile = reader;
+  read.clear();
+};
 /** The bytes of one of those files, read when first asked for (a site in Romanian never reads the Japanese ones); null for a name not among them. */
 export const shippedFont = (name: string): Promise<Uint8Array> | null => {
   const path = Object.hasOwn(FONT_FILES, name) ? FONT_FILES[name] : undefined;
   if (!path) return null;
   let bytes = read.get(name);
-  if (!bytes) read.set(name, (bytes = Bun.file(path).bytes()));
+  if (!bytes) read.set(name, (bytes = readFile(path)));
   return bytes;
 };
 /** The theme a new site starts with. */

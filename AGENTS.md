@@ -209,6 +209,15 @@ What Uhlaka is and what it does: [README.md](README.md),
   frame's key in `buildSite`; what reaches inside `<main>` stays in the
   page's own inputs. A change to `Shell.svelte` keeps its marks
   (`src/blocks/split.ts`); the export still draws whole pages.
+- **The site also runs as a Cloudflare Worker** (ADR 0116): `bun tools/worker.ts`
+  builds `src/worker/index.ts` with the same program; `UHLAKA_TEST_WORKER=1 bun test
+  test/worker-runtime.test.ts` runs it under `wrangler dev` and uses it (CI does). The store runs on D1
+  through `src/site/d1.ts`: a transaction's writes go as one batch (a read
+  inside it does not see them), and at most 100 values go in one statement
+  (`Database.paramsAtMost`). Code a served site reaches uses no Bun API that
+  `src/worker/bun.ts` does not give, no file system and no `import.meta.url`
+  at load time; a server-only path stays behind the places that already tell
+  a server from a static site.
 - **Speed is gated** (ADR 0099 d7, ADR 0111): CI runs `bun bench/publish.ts
   20000 --gate` on every pull request; a change past the limits in
   `bench/publish.ts` fails. A release measures `bun run bench` again and
