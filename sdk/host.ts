@@ -97,8 +97,15 @@ export interface ExtensionHost {
      * typed into one of the extension's blocks, which the program keeps for
      * it; any other address is refused. At most 10 messages an hour to one.
      * `name` is who the message greets at an address (`{name}`).
+     *
+     * To an address (ADR 0115): `entry` (`<type>/<slug>`), a published entry
+     * of one of its own types, fills `{title}` and `{text}` with its title and
+     * words, in the address's language (no words for an entry not for
+     * everyone); `unsubscribe`, a page of the site (`/…`), fills
+     * `{unsubscribe}` and is said in the headers `List-Unsubscribe` and
+     * `List-Unsubscribe-Post` (RFC 8058), which post to it.
      */
-    send(to: string, message: string, values?: { link?: string; name?: string }): Promise<void>;
+    send(to: string, message: string, values?: { link?: string; name?: string; entry?: string; unsubscribe?: string }): Promise<void>;
     /** An address a visitor gave it, no longer kept: called when the extension forgets that person (ADR 0114 d3). */
     forget(address: string): Promise<void>;
   };

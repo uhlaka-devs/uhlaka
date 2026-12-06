@@ -91,6 +91,15 @@ export const MIGRATIONS: readonly Migration[] = [
     // A new table, `message_files`, which the schema makes; nothing that was there changes.
     up: async () => {},
   },
+  {
+    to: 11,
+    what: 'the mail queue keeps where a reader leaves a list (ADR 0115 d3)',
+    // The queue is made only once a part that sends is on: a site whose queue is made gains the column, empty.
+    up: async (db, store) => {
+      if (!(await store.hasTable('mail_queue')) || (await store.hasColumn('mail_queue', 'unsubscribe'))) return;
+      await db.run(`ALTER TABLE mail_queue ADD COLUMN unsubscribe ${db.kind === 'sqlite' ? 'TEXT' : 'VARCHAR(2000)'} NOT NULL DEFAULT ''`);
+    },
+  },
 ];
 
 /** The newest version this program knows: what a new database is stamped with. */

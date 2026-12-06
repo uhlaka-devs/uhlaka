@@ -2759,7 +2759,7 @@ export class Store {
   }
 
   /** Whether a table has a column: what a step of the schema asks before it changes one. */
-  private async hasColumn(table: string, column: string): Promise<boolean> {
+  async hasColumn(table: string, column: string): Promise<boolean> {
     if (this.kind === 'sqlite') return (await this.rows<{ name: string }>(`PRAGMA table_info(${table})`)).some((c) => c.name === column);
     const query =
       this.kind === 'postgres'

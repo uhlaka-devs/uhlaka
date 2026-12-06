@@ -19,6 +19,13 @@ export interface Mail {
   replyTo?: string;
   subject: string;
   text: string;
+  /**
+   * Where the reader leaves a list (ADR 0115 d3): the address of a page of the
+   * site that takes them off with one post. Said in the headers
+   * `List-Unsubscribe` and `List-Unsubscribe-Post` (RFC 8058), so that a mail
+   * program offers its own "Unsubscribe".
+   */
+  unsubscribe?: string;
 }
 
 export type Mailer = (mail: Mail) => Promise<void>;
@@ -42,6 +49,7 @@ export function mailText(mail: Mail, now = new Date(), id: string = crypto.rando
     `Subject: ${encodeHeader(oneLine(mail.subject))}`,
     `Date: ${now.toUTCString()}`,
     `Message-ID: <${id}@${domain}>`,
+    ...(mail.unsubscribe && /^https:\/\/[^\s<>]+$/.test(mail.unsubscribe) ? [`List-Unsubscribe: <${mail.unsubscribe}>`, 'List-Unsubscribe-Post: List-Unsubscribe=One-Click'] : []),
     'MIME-Version: 1.0',
     'Content-Type: text/plain; charset=utf-8',
     'Content-Transfer-Encoding: base64',

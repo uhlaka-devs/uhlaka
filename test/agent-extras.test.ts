@@ -244,14 +244,23 @@ describe('the words and the queue', () => {
     try {
       const queue = await openMailQueue(store, { mailer, from: 'site@example.com' }, () => {});
       await queue.queue('ana@example.com', 'new-browser', { subject: 'A new sign-in', text: 'Hello' });
-      const quiet = startRuntime(store, { listen: false, log: () => {}, mailer, from: 'site@example.com' });
-      await quiet.chores(new Date());
-      expect(sent).toEqual([]);
-      quiet.stop();
       const served = startRuntime(store, { listen: false, log: () => {}, mailer, from: 'site@example.com', adminMail: true });
       await served.chores(new Date());
       expect(sent.map((m) => m.to)).toEqual(['ana@example.com']);
       served.stop();
+      // A queue once made is sent by any clock, so an extension's messages go with every part off (ADR 0115 d5).
+      await queue.queue('ion@example.com', 'ext:newsletter:confirm', { subject: 'Confirm', text: 'Hello' });
+      const quiet = startRuntime(store, { listen: false, log: () => {}, mailer, from: 'site@example.com' });
+      await quiet.chores(new Date(Date.now() + 1000));
+      expect(sent.map((m) => m.to)).toEqual(['ana@example.com', 'ion@example.com']);
+      quiet.stop();
+      // A site whose queue was never made sends nothing and makes none.
+      const empty = await Store.open(join(dir, 'no-queue.db'));
+      const none = startRuntime(empty, { listen: false, log: () => {}, mailer, from: 'site@example.com' });
+      await none.chores(new Date());
+      expect(await empty.hasTable('mail_queue')).toBe(false);
+      none.stop();
+      await empty.close();
     } finally {
       await store.close();
     }
