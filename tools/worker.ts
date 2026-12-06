@@ -49,10 +49,14 @@ export const wranglerSettings = (name: string, database: { name: string; id: str
   images: { binding: 'IMAGES' },
   // What a build left to draw (d3): one message at a time, each drawing the next part.
   queues: { producers: [{ binding: 'QUEUE', queue }], consumers: [{ queue, max_batch_size: 1, max_retries: 10 }] },
+  // Each extension's code in a Dynamic Worker of its own (d7).
+  worker_loaders: [{ binding: 'LOADER' }],
   // The site's clock (d5): one look each minute.
   triggers: { crons: ['* * * * *'] },
   assets: { directory: 'assets', binding: 'ASSETS', run_worker_first: true },
   observability: { enabled: true },
+  // Up to five minutes of CPU for one invocation (Workers Paid): a backup of a large site, an import.
+  limits: { cpu_ms: 300_000 },
 });
 
 /**

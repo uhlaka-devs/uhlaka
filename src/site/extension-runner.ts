@@ -17,6 +17,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ExtensionHost } from '../../sdk/index.ts';
 import { confine } from './confine.ts';
+import { hostWith } from './extension-host.ts';
+
+export { hostWith };
 
 /** What goes between the program and this process. */
 export type ToRunner =
@@ -43,57 +46,15 @@ export function runner(send: (message: FromRunner) => void, receive: (handler: (
   let folder = '';
   process.on('exit', () => folder && rmSync(folder, { recursive: true, force: true }));
 
-  const hostFor = (run: number): ExtensionHost => {
-    const ask = (method: string, ...args: unknown[]): Promise<never> =>
-      new Promise((resolve, reject) => {
-        const id = ++asked;
-        waiting.set(id, { resolve: resolve as (value: unknown) => void, reject });
-        send({ t: 'ask', id, run, method, args });
-      });
-    return {
-      collections: {
-        list: (collection) => ask('list', collection),
-        read: (collection, id) => ask('read', collection, id),
-        insert: (collection, row) => ask('insert', collection, row),
-        update: (collection, id, row) => ask('update', collection, id, row),
-        delete: (collection, id) => ask('delete', collection, id),
-        add: (collection, id, numbers, row) => ask('add', collection, id, numbers, row ?? {}),
-        take: (collection, id, numbers) => ask('take', collection, id, numbers),
-        find: (collection, query) => ask('find', collection, query ?? {}),
-      },
-      later: (action, input, minutes) => ask('later', action, input ?? null, minutes ?? 0),
-      files: {
-        put: (file) => ask('files.put', file),
-        remove: (id) => ask('files.remove', id),
-      },
-      fetch: (url, init) => ask('fetch', url, init ?? {}),
-      site: () => ask('site'),
-      picture: (src) => ask('picture', src),
-      published: () => ask('published'),
-      entries: (trait) => ask('entries', trait),
-      members: {
-        get: (id) => ask('members.get', id),
-        find: (email) => ask('members.find', email),
-        levels: () => ask('members.levels'),
-        give: (id, level) => ask('members.give', id, level),
-        take: (id, level) => ask('members.take', id, level),
-      },
-      mail: {
-        send: (id, message, values) => ask('mail.send', id, message, values ?? {}),
-        forget: (address) => ask('mail.forget', address),
-      },
-      orders: {
-        get: (id) => ask('orders.get', id),
-        again: (id, product) => ask('orders.again', id, product),
-        make: (asked) => ask('orders.make', asked),
-        paid: (id) => ask('orders.paid', id),
-        refunded: (id) => ask('orders.refunded', id),
-        tracking: (id, tracking) => ask('orders.tracking', id, tracking),
-        sent: (id, tracking) => ask('orders.sent', id, tracking),
-        completed: (id) => ask('orders.completed', id),
-      },
-    };
-  };
+  const hostFor = (run: number): ExtensionHost =>
+    hostWith(
+      (method, args) =>
+        new Promise((resolve, reject) => {
+          const id = ++asked;
+          waiting.set(id, { resolve: resolve as (value: unknown) => void, reject });
+          send({ t: 'ask', id, run, method, args });
+        }),
+    );
   // The network is the program's to reach, for the hosts declared: say so instead of failing somewhere else.
   globalThis.fetch = (() => Promise.reject(new Error('an extension calls out with host.fetch, to the hosts it declared'))) as unknown as typeof fetch;
 

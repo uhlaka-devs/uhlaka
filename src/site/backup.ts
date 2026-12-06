@@ -318,6 +318,288 @@ export function pruneBackups(dir: string, keep: number, spare = ''): string[] {
   return gone.map((f) => f.name);
 }
 
+/**
+ * Where a site's backups are kept (ADR 0051 d3): a folder on the server, or,
+ * on Cloudflare, the site's R2 bucket under `backups/` (ADR 0116 d8). The
+ * same file, so a backup made on one opens on the other.
+ */
+export interface BackupShelf {
+  /** Said to the owner: the folder, or `R2`. */
+  readonly where: string;
+  /** The backups kept, newest first. */
+  list(): Promise<BackupFile[]>;
+  has(name: string): Promise<boolean>;
+  /** Writes the whole site as a new backup called `name`; it is there only once it is whole. */
+  write(name: string, lines: AsyncIterable<string>): Promise<BackupFile>;
+  /** Keeps bytes brought from elsewhere under `name`. */
+  keep(name: string, bytes: Uint8Array | Response): Promise<void>;
+  /** The file's bytes, gzip, or null. */
+  read(name: string): Promise<ReadableStream<Uint8Array> | null>;
+  remove(name: string): Promise<void>;
+  /** Where the file is on this computer, for copies sent elsewhere; null where there is no file system. */
+  path(name: string): string | null;
+}
+
+/** A folder on this computer: what a server keeps its backups in. */
+export function diskShelf(dir: string): BackupShelf {
+  return {
+    where: dir,
+    list: async () => listBackups(dir),
+    has: async (name) => isBackupName(name) && existsSync(join(dir, name)),
+    write: async (name, lines) => {
+      mkdirSync(dir, { recursive: true });
+      const path = join(dir, name);
+      const part = `${path}.part`;
+      const out = createWriteStream(part);
+      await once(out, 'open');
+      const gzip = createGzip();
+      gzip.pipe(out);
+      try {
+        for await (const line of lines) if (!gzip.write(line)) await once(gzip, 'drain');
+        gzip.end();
+        await once(out, 'close');
+      } catch (error) {
+        gzip.unpipe(out);
+        gzip.destroy();
+        await new Promise((done) => out.close(done));
+        rmSync(part, { force: true });
+        throw error;
+      }
+      renameSync(part, path);
+      return { name, size: statSync(path).size, at: new Date().toISOString() };
+    },
+    keep: async (name, bytes) => {
+      mkdirSync(dir, { recursive: true });
+      const path = join(dir, name);
+      if (bytes instanceof Response) await Bun.write(`${path}.part`, bytes);
+      else await Bun.write(`${path}.part`, new Uint8Array(bytes));
+      renameSync(`${path}.part`, path);
+    },
+    read: async (name) => (isBackupName(name) && existsSync(join(dir, name)) ? Bun.file(join(dir, name)).stream() : null),
+    remove: async (name) => {
+      if (isBackupName(name)) rmSync(join(dir, name), { force: true });
+    },
+    path: (name) => join(dir, name),
+  };
+}
+
+/** What the backups use of an R2 binding, said here so nothing is installed for it. */
+export interface R2Backups {
+  get(key: string): Promise<{ body: ReadableStream<Uint8Array> } | null>;
+  head(key: string): Promise<unknown | null>;
+  put(key: string, value: Uint8Array | ReadableStream<Uint8Array>, options?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
+  delete(key: string): Promise<void>;
+  list(options?: { prefix?: string; cursor?: string; limit?: number }): Promise<{ objects: { key: string; size: number; uploaded: Date }[]; truncated: boolean; cursor?: string }>;
+  createMultipartUpload(key: string, options?: { httpMetadata?: { contentType?: string } }): Promise<{
+    uploadPart(part: number, value: Uint8Array): Promise<{ partNumber: number; etag: string }>;
+    complete(parts: { partNumber: number; etag: string }[]): Promise<unknown>;
+    abort(): Promise<void>;
+  }>;
+}
+
+/** The size of each part sent to R2: over its 5 MB least, so any site's backup goes in parts, never whole in memory. */
+const PART_BYTES = 8 * 1024 * 1024;
+
+/**
+ * The site's R2 bucket on Cloudflare (ADR 0116 d8): each backup at
+ * `backups/<name>`, written as gzip in parts as it is made, so a large site
+ * is never held whole in the Worker's memory.
+ */
+export function r2Shelf(bucket: R2Backups): BackupShelf {
+  const key = (name: string): string => `backups/${name}`;
+  const list = async (): Promise<BackupFile[]> => {
+    const found: BackupFile[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await bucket.list({ prefix: 'backups/', cursor, limit: 1000 });
+      for (const object of page.objects) {
+        const name = object.key.slice('backups/'.length);
+        if (isBackupName(name)) found.push({ name, size: object.size, at: new Date(object.uploaded).toISOString() });
+      }
+      cursor = page.truncated ? page.cursor : undefined;
+    } while (cursor);
+    return found.sort((a, b) => b.at.localeCompare(a.at) || b.name.localeCompare(a.name));
+  };
+  return {
+    where: 'R2',
+    list,
+    has: async (name) => isBackupName(name) && (await bucket.head(key(name))) !== null,
+    write: async (name, lines) => {
+      const encoder = new TextEncoder();
+      const source = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          try {
+            for await (const line of lines) controller.enqueue(encoder.encode(line));
+            controller.close();
+          } catch (error) {
+            controller.error(error);
+          }
+        },
+      });
+      const reader = source.pipeThrough(new CompressionStream('gzip') as unknown as ReadableWritablePair<Uint8Array, Uint8Array>).getReader();
+      const upload = await bucket.createMultipartUpload(key(name), { httpMetadata: { contentType: 'application/gzip' } });
+      const parts: { partNumber: number; etag: string }[] = [];
+      let held: Uint8Array[] = [];
+      let heldBytes = 0;
+      let size = 0;
+      const send = async (): Promise<void> => {
+        const bytes = new Uint8Array(heldBytes);
+        let at = 0;
+        for (const chunk of held) {
+          bytes.set(chunk, at);
+          at += chunk.length;
+        }
+        held = [];
+        heldBytes = 0;
+        parts.push(await upload.uploadPart(parts.length + 1, bytes));
+      };
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          held.push(value);
+          heldBytes += value.length;
+          size += value.length;
+          if (heldBytes >= PART_BYTES) await send();
+        }
+        if (heldBytes > 0 || parts.length === 0) await send();
+        await upload.complete(parts);
+      } catch (error) {
+        await upload.abort().catch(() => {});
+        throw error;
+      }
+      return { name, size, at: new Date().toISOString() };
+    },
+    keep: async (name, bytes) => {
+      await bucket.put(key(name), bytes instanceof Response ? new Uint8Array(await bytes.arrayBuffer()) : bytes, { httpMetadata: { contentType: 'application/gzip' } });
+    },
+    read: async (name) => (isBackupName(name) ? ((await bucket.get(key(name)))?.body ?? null) : null),
+    remove: async (name) => {
+      if (isBackupName(name)) await bucket.delete(key(name));
+    },
+    path: () => null,
+  };
+}
+
+/** The lines of a backup of the whole site: what it is, then each row. */
+async function* backupLines(store: Store, now: Date): AsyncGenerator<string> {
+  // The schema version its rows are in (ADR 0098 d5): put back into a newer program, they are brought forward.
+  yield `${JSON.stringify({ format: BACKUP_FORMAT, version: VERSION, at: now.toISOString(), database: store.kind, schema: await store.schemaVersion() })}\n`;
+  for await (const { table, row } of store.backupRows()) yield asLine(table, row);
+}
+
+/** A new backup's name on a shelf: two made within the same second are both kept. */
+async function freeName(shelf: BackupShelf, kind: string, now: Date): Promise<string> {
+  let name = backupName(kind, now);
+  for (let n = 2; await shelf.has(name); n++) name = backupName(kind, now).replace(BACKUP_SUFFIX, `-${n}${BACKUP_SUFFIX}`);
+  return name;
+}
+
+/** Writes the whole site as a new backup on a shelf. */
+export async function writeBackupTo(store: Store, shelf: BackupShelf, kind: string, now: Date): Promise<BackupFile> {
+  const file = await shelf.write(await freeName(shelf, kind, now), backupLines(store, now));
+  return { ...file, at: now.toISOString() };
+}
+
+/** Deletes what is past the number kept on a shelf, as {@link pruneBackups} does in a folder. */
+async function pruneShelf(shelf: BackupShelf, keep: number, spare = ''): Promise<string[]> {
+  const gone = (await shelf.list()).filter((f) => f.name !== spare && !keptByHand(f.name)).slice(Math.max(0, keep - (spare ? 1 : 0)));
+  for (const f of gone) await shelf.remove(f.name);
+  return gone.map((f) => f.name);
+}
+
+/** The rows of a backup read from a stream (R2), as {@link readBackup} reads a file. */
+export async function* readBackupStream(stream: ReadableStream<Uint8Array>, onHeader?: (header: BackupHeader) => void): AsyncGenerator<{ table: string; row: Record<string, unknown> }> {
+  const reader = stream.pipeThrough(new DecompressionStream('gzip') as unknown as ReadableWritablePair<Uint8Array, Uint8Array>).getReader();
+  const decoder = new TextDecoder();
+  let started = false;
+  let rest = '';
+  const said = (error: unknown): Error => (error instanceof Error && /backup/.test(error.message) ? error : new Error(started ? 'the backup is damaged' : 'this file is not a Uhlaka backup'));
+  async function* lines(): AsyncGenerator<string> {
+    for (;;) {
+      let chunk: { done: boolean; value?: Uint8Array };
+      try {
+        chunk = await reader.read();
+      } catch (error) {
+        throw said(error);
+      }
+      if (chunk.done) break;
+      rest += decoder.decode(chunk.value as Uint8Array, { stream: true });
+      let at = rest.indexOf('\n');
+      while (at >= 0) {
+        yield rest.slice(0, at);
+        rest = rest.slice(at + 1);
+        at = rest.indexOf('\n');
+      }
+    }
+    if (rest) yield rest;
+  }
+  try {
+    for await (const line of lines()) {
+      if (!started) {
+        let head: Record<string, unknown> = {};
+        try {
+          head = JSON.parse(line) as Record<string, unknown>;
+        } catch {
+          // Said below.
+        }
+        if (fromOldName(head.format) !== BACKUP_FORMAT) throw new Error('this file is not a Uhlaka backup');
+        started = true;
+        const schema = Number(head.schema);
+        onHeader?.({ format: String(head.format), version: String(head.version ?? ''), at: String(head.at ?? ''), database: String(head.database ?? ''), schema: Number.isInteger(schema) && schema >= 1 ? schema : 1 });
+        continue;
+      }
+      if (!line) continue;
+      yield parsedLine(line);
+    }
+    if (!started) throw new Error('this file is not a Uhlaka backup');
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+/** One row of a backup, as the store takes it back. */
+function parsedLine(line: string): { table: string; row: Record<string, unknown> } {
+  let parsed: { t?: unknown; r?: unknown } = {};
+  try {
+    parsed = JSON.parse(line) as { t?: unknown; r?: unknown };
+  } catch {
+    // Said below.
+  }
+  if (typeof parsed.t !== 'string' || !parsed.r || typeof parsed.r !== 'object') throw new Error('the backup is damaged');
+  const row = Object.fromEntries(
+    Object.entries(parsed.r as Record<string, unknown>).map(([k, v]) => [
+      k,
+      v && typeof v === 'object' && typeof (v as { $b64?: unknown }).$b64 === 'string' ? new Uint8Array(Buffer.from((v as { $b64: string }).$b64, 'base64')) : v,
+    ]),
+  );
+  return { table: parsed.t, row };
+}
+
+/** What a backup on a shelf says of itself in its first line. */
+async function shelfHeader(shelf: BackupShelf, name: string): Promise<BackupHeader> {
+  const path = shelf.path(name);
+  if (path) return backupHeader(path);
+  const stream = await shelf.read(name);
+  if (!stream) throw new Error('there is no such backup');
+  let head: BackupHeader | null = null;
+  for await (const _ of readBackupStream(stream, (h) => (head = h))) break;
+  if (!head) throw new Error('this file is not a Uhlaka backup');
+  return head;
+}
+
+/** The rows of a backup on a shelf. */
+async function* shelfRows(shelf: BackupShelf, name: string): AsyncGenerator<{ table: string; row: Record<string, unknown> }> {
+  const path = shelf.path(name);
+  if (path) {
+    yield* readBackup(path);
+    return;
+  }
+  const stream = await shelf.read(name);
+  if (!stream) throw new Error('there is no such backup');
+  yield* readBackupStream(stream);
+}
+
 /** Where copies are sent: S3, or what a test gives in its place. */
 export interface Remote {
   put(name: string, path: string): Promise<void>;
@@ -374,7 +656,8 @@ export interface BackupsShown {
 export function backups(
   store: Store,
   options: {
-    dir: string;
+    /** The folder backups are kept in, or another shelf: the site's R2 bucket on Cloudflare (ADR 0116 d8). */
+    dir: string | BackupShelf;
     /** Where copies go; S3 unless a test gives its own. */
     remote?: (s3: S3Settings) => Remote;
     /** Takes a backup for this process, where several share one site (ADR 0044 d4). */
@@ -384,7 +667,8 @@ export function backups(
     moveFetch?: MoveFetch;
   },
 ) {
-  const dir = options.dir;
+  const shelf = typeof options.dir === 'string' ? diskShelf(options.dir) : options.dir;
+  const dir = shelf.where;
   const remoteFor = options.remote ?? s3Remote;
   const log = options.log ?? ((line: string) => console.log(line));
   let running: Promise<LastBackup> | null = null;
@@ -399,19 +683,21 @@ export function backups(
       const set = await settings();
       const done: LastBackup = { at: now.toISOString(), ok: false, name: '', size: 0, error: '', sent: 'none', sendError: '', copied: 'none', copyError: '' };
       try {
-        const file = await writeBackup(store, dir, kind, now);
+        const file = await writeBackupTo(store, shelf, kind, now);
         done.ok = true;
         done.name = file.name;
         done.size = file.size;
-        pruneBackups(dir, set.keep, spare);
+        await pruneShelf(shelf, set.keep, spare);
       } catch (error) {
         done.error = message(error);
         log(`The backup could not be made: ${done.error}`);
       }
-      if (done.ok && set.s3) {
+      // A copy elsewhere is sent from a file on this computer: on Cloudflare the backups are in R2 already, with D1's own Time Travel beside them.
+      const local = done.ok ? shelf.path(done.name) : null;
+      if (local && set.s3) {
         try {
           const remote = remoteFor(set.s3);
-          await remote.put(done.name, join(dir, done.name));
+          await remote.put(done.name, local);
           // The newest the site made are kept, whatever kind each is (a name says when it was made); those made by hand stay.
           const there = (await remote.names()).sort((a, b) => stamp(b).localeCompare(stamp(a)));
           for (const name of there.filter((n) => !keptByHand(n)).slice(set.keep)) await remote.remove(name);
@@ -422,10 +708,10 @@ export function backups(
           log(`The backup was made but not sent to S3: ${done.sendError}`);
         }
       }
-      if (done.ok && set.folder) {
+      if (local && set.folder) {
         try {
           const there = folderRemote(set.folder);
-          await there.put(done.name, join(dir, done.name));
+          await there.put(done.name, local);
           // The folder keeps as many as the server does, those made by hand aside.
           for (const name of (await there.names()).filter((n) => !keptByHand(n)).slice(set.keep)) await there.remove(name);
           done.copied = 'yes';
@@ -454,38 +740,48 @@ export function backups(
 
   /** Puts a backup in the folder back (ADR 0051 d5), after a backup of what is there now. */
   async function restore(name: string, now = new Date()): Promise<number> {
-    const path = join(dir, name);
-    if (!isBackupName(name) || !existsSync(path)) throw new Error('there is no such backup');
-    const { schema } = await backupHeader(path);
+    if (!isBackupName(name) || !(await shelf.has(name))) throw new Error('there is no such backup');
+    const { schema } = await shelfHeader(shelf, name);
     if (schema > SCHEMA_VERSION) throw new NewerDatabase(schema, SCHEMA_VERSION, '');
     const before = await make('before-restore', now, name);
     if (!before.ok) throw new Error(`nothing was put back: the backup of what is there now failed (${before.error})`);
-    const count = await store.restoreRows(readBackup(path), schema);
+    const count = await store.restoreRows(shelfRows(shelf, name), schema);
     log(`Put back ${name} (${count} rows); what was there before is in ${before.name}.`);
     return count;
   }
 
   /** A backup file's bytes, brought from elsewhere: kept as `uploaded-…` once it reads as a backup. Gives its name. */
   async function keep(bytes: Uint8Array | Response, now = new Date()): Promise<string> {
-    mkdirSync(dir, { recursive: true });
     const uploaded = backupName('uploaded', now);
-    const path = join(dir, uploaded);
-    if (bytes instanceof Response) await Bun.write(`${path}.part`, bytes);
-    else await Bun.write(`${path}.part`, new Uint8Array(bytes));
+    const path = shelf.path(uploaded);
+    if (path) {
+      // In a folder: written under another name, kept only once it reads as a backup.
+      mkdirSync(dirname(path), { recursive: true });
+      if (bytes instanceof Response) await Bun.write(`${path}.part`, bytes);
+      else await Bun.write(`${path}.part`, new Uint8Array(bytes));
+      try {
+        await backupHeader(`${path}.part`);
+      } catch (error) {
+        rmSync(`${path}.part`, { force: true });
+        throw error;
+      }
+      renameSync(`${path}.part`, path);
+      return uploaded;
+    }
+    await shelf.keep(uploaded, bytes);
     try {
-      await backupHeader(`${path}.part`);
+      await shelfHeader(shelf, uploaded);
     } catch (error) {
-      rmSync(`${path}.part`, { force: true });
+      await shelf.remove(uploaded);
       throw error;
     }
-    renameSync(`${path}.part`, path);
     return uploaded;
   }
 
   /** A backup of another Uhlaka installation, fetched with its owner's sign-in (ADR 0086 d10). Gives its name. */
   const fetchFrom = (from: MoveFrom, now = new Date()): Promise<string> => fetchBackup(from, (file) => keep(file, now), options.moveFetch);
 
-  const shown = async (): Promise<BackupsShown> => ({ settings: shownSettings(await settings()), last: await last(), files: listBackups(dir), folder: dir, limit: IMPORT_MAX_BYTES });
+  const shown = async (): Promise<BackupsShown> => ({ settings: shownSettings(await settings()), last: await last(), files: await shelf.list(), folder: dir, limit: IMPORT_MAX_BYTES });
   const json = (data: unknown, status = 200): Response =>
     new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 
@@ -527,14 +823,14 @@ export function backups(
         }
       }
       case 'GET /api/backups/file': {
-        const path = join(dir, name);
-        if (!isBackupName(name) || !existsSync(path)) return json({ error: 'there is no such backup' }, 404);
-        return new Response(Bun.file(path), {
+        const body = isBackupName(name) ? await shelf.read(name) : null;
+        if (!body) return json({ error: 'there is no such backup' }, 404);
+        return new Response(body, {
           headers: { 'content-type': 'application/gzip', 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'no-store' },
         });
       }
       case 'DELETE /api/backups/file':
-        if (isBackupName(name)) rmSync(join(dir, name), { force: true });
+        if (isBackupName(name)) await shelf.remove(name);
         return json(await shown());
       case 'POST /api/backups/restore':
         return json({ restored: await restore(name), ...(await shown()) });
@@ -553,7 +849,7 @@ export function backups(
     }
   }
 
-  return { make, tick, restore, keep, fetchFrom, api, settings, last, dir };
+  return { make, tick, restore, keep, fetchFrom, api, settings, last, dir, shelf };
 }
 
 export type Backups = ReturnType<typeof backups>;

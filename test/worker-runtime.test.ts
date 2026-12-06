@@ -113,10 +113,67 @@ test.skipIf(!process.env.UHLAKA_TEST_WORKER)('the Worker, in Cloudflare\'s runti
   await Bun.sleep(500);
   await check(!/The clock could not publish|scheduled.*Error/i.test(log), 'the clock failed on its cron trigger');
 
+  // Step 4 (d8): a backup made by hand goes to R2, is listed, read back and put back.
+  const backedUp = await call('POST', '/api/backups', {}, cookie);
+  await check(backedUp.ok, `the backup was not made: ${backedUp.status} ${await backedUp.clone().text()}`);
+  const shown = (await backedUp.json()) as { last: { ok: boolean; error: string }; files: { name: string; size: number }[]; folder: string };
+  await check(shown.last.ok && shown.folder === 'R2' && shown.files[0]?.name.startsWith('manual-') === true, `the backup is not in R2: ${JSON.stringify(shown)}`);
+  const file = new Uint8Array(await (await fetch(`${base}/api/backups/file?name=${shown.files[0]?.name}`, { headers: { cookie, 'x-uhlaka-request': '1' } })).arrayBuffer());
+  await check(file[0] === 0x1f && file[1] === 0x8b && file.length === shown.files[0]?.size, 'the backup file is not the gzip that was listed');
+  const restored = await call('POST', `/api/backups/restore?name=${shown.files[0]?.name}`, {}, cookie);
+  await check(restored.ok && ((await restored.clone().json()) as { restored: number }).restored > 10, `the backup was not put back: ${await restored.text()}`);
+  await check((await fetch(`${base}/`).then((r) => r.text())).includes('Served by a Worker, kept in D1.'), 'the site was not there after the backup was put back');
+
   dev.kill();
   await rm(folder, { recursive: true, force: true });
   await rm(state, { recursive: true, force: true });
   expect(page).toContain('Served by a Worker, kept in D1.');
+}, 240_000);
+
+test.skipIf(!process.env.UHLAKA_TEST_WORKER)("an extension's code runs in a Dynamic Worker of its own, with no network, asking the site for the rest (ADR 0116 d7)", async () => {
+  const PORT = 8798;
+  const folder = await mkdtemp(join(tmpdir(), 'uhlaka-dynamic-'));
+  const built = await Bun.build({
+    entrypoints: [new URL('./fixtures/dynamic-extension-worker.ts', import.meta.url).pathname],
+    outdir: folder,
+    naming: 'worker.js',
+    target: 'browser',
+    format: 'esm',
+    external: ['cloudflare:*'],
+  });
+  expect(built.success).toBe(true);
+  await Bun.write(join(folder, 'wrangler.json'), JSON.stringify({ name: 'uhlaka-dynamic', main: 'worker.js', compatibility_date: '2026-11-01', no_bundle: true, worker_loaders: [{ binding: 'LOADER' }] }));
+  const wrangler = new URL('../node_modules/.bin/wrangler', import.meta.url).pathname;
+  const dev = Bun.spawn([wrangler, 'dev', '--port', String(PORT), '--ip', '127.0.0.1'], { cwd: folder, stdout: 'pipe', stderr: 'pipe', env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CI: 'true' } });
+  let log = '';
+  void (async () => {
+    for await (const chunk of dev.stdout) log += new TextDecoder().decode(chunk);
+  })();
+  void (async () => {
+    for await (const chunk of dev.stderr) log += new TextDecoder().decode(chunk);
+  })();
+  try {
+    const ask = async (action: string) => {
+      for (let i = 0; i < 240; i++) {
+        const answer = await fetch(`http://127.0.0.1:${PORT}/?action=${action}`).catch(() => null);
+        if (answer) return (await answer.json().catch(async () => ({ text: await answer.text() }))) as { done: { ok: boolean; value?: unknown; error?: string }; asked: string[]; loaded: { actions?: string[]; error?: string } };
+        await Bun.sleep(500);
+      }
+      throw new Error(`wrangler dev did not start: ${log.slice(-2000)}`);
+    };
+    const counted = await ask('count');
+    expect(counted.loaded.actions).toEqual(['count', 'online', 'broken']);
+    expect(counted.asked).toEqual(['list', 'site']);
+    expect(counted.done).toEqual({ t: 'done', id: 1, ok: true, value: { rows: 2, site: 'On Workers', input: { asked: 'count' } } } as never);
+    const online = await ask('online');
+    expect(String(online.done.value)).toStartWith('refused:');
+    const broken = await ask('broken');
+    expect(broken.done.ok).toBe(false);
+    expect(broken.done.error).toContain('it broke');
+  } finally {
+    dev.kill();
+    await rm(folder, { recursive: true, force: true });
+  }
 }, 240_000);
 
 /** A PNG of one colour, `width` by `height`: what an upload sends. */

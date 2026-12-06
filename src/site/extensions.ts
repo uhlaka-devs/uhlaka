@@ -138,7 +138,8 @@ export interface ExtensionOffer {
  *   user): extensions that bring code are refused, with `why`.
  * On Linux the process also bans itself every socket (`confine.ts`).
  */
-export type Isolation = { how: 'server' | 'user' | 'development' } | { how: 'none'; why: string };
+/** How an extension's code is kept apart: a server's runner, a user of its own, the developer's, a Dynamic Worker on Cloudflare (ADR 0116 d7), or not at all. */
+export type Isolation = { how: 'server' | 'user' | 'development' | 'worker' } | { how: 'none'; why: string };
 
 export function isolation(
   options: { env?: Record<string, string | undefined>; platform?: string; compiled?: boolean; maySwitch?: () => boolean; setpriv?: () => string | null } = {},

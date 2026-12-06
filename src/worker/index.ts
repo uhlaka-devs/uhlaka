@@ -17,6 +17,7 @@
  *   next part.
  */
 import './bun.ts';
+import { type R2Backups, r2Shelf } from '../site/backup.ts';
 import { type D1Database, d1Shared } from '../site/d1.ts';
 import { connectMailWith } from '../site/mail.ts';
 import { type ImagesBinding, imagesPictures, makePicturesWith, type R2Bucket, r2Files } from '../site/media-files.ts';
@@ -24,6 +25,7 @@ import { type EditorServer, startEditor } from '../site/server.ts';
 import { readFontsWith } from '../site/shipped.ts';
 import { fill } from '../site/start.ts';
 import { Store } from '../site/store.ts';
+import { dynamicRunner, type WorkerLoader } from './extensions.ts';
 import { cloudflareSmtp } from './sockets.ts';
 
 export interface Env {
@@ -33,6 +35,8 @@ export interface Env {
   IMAGES?: ImagesBinding;
   /** The site's queue: what a build left to draw (ADR 0116 d3). */
   QUEUE?: { send(body: unknown): Promise<void> };
+  /** The Worker Loader binding: each extension in a Dynamic Worker of its own (ADR 0116 d7). */
+  LOADER?: WorkerLoader;
   /** The fonts the program carries, as static assets that only the Worker reads. */
   ASSETS: { fetch(request: Request | string): Promise<Response> };
   /** The site's address, `https://example.com`; the address it is first asked at when not set. */
@@ -61,6 +65,8 @@ function site(env: Env, asked: string): Promise<EditorServer> {
     if (env.IMAGES) makePicturesWith(imagesPictures(env.IMAGES));
     connectMailWith(cloudflareSmtp);
     const store = await Store.openD1(env.DB, r2Files(env.MEDIA));
+    // Cloudflare's own module, asked for here so the program's tests load this file without it.
+    const { RpcTarget } = env.LOADER ? await import('cloudflare:workers') : { RpcTarget: null };
     // A new site starts as on a server: the theme published, the sample pages as drafts (ADR 0107).
     await fill(store, 'served', 'sample');
     const server = await startEditor(store, {
@@ -70,6 +76,12 @@ function site(env: Env, asked: string): Promise<EditorServer> {
       // Every isolate of the site sees the same sessions, tries and locks: they are kept in D1.
       shared: d1Shared(env.DB),
       buildBudgetMs: DRAW_MS,
+      // The site's backups, the same files as on a server, in its R2 bucket under backups/ (d8).
+      backups: r2Shelf(env.MEDIA as unknown as R2Backups),
+      // Each extension's code in a Dynamic Worker (d7); with no loader, an extension that runs code is refused, as on a computer that cannot keep it apart.
+      ...(env.LOADER && RpcTarget
+        ? { spawnExtension: dynamicRunner(env.LOADER, RpcTarget as new () => object), extensionIsolation: { how: 'worker' as const } }
+        : { extensionIsolation: { how: 'none' as const, why: 'this extension runs code, and this Worker has no Worker Loader binding to keep it apart' } }),
       onBuildPaused: () => void env.QUEUE?.send({ draw: true }).catch((error: unknown) => console.error(error)),
     });
     // Until the installer hands it over (ADR 0116 d9), the first owner's link is in the Worker's log (`wrangler tail`).

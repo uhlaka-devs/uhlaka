@@ -18,7 +18,7 @@ import { type ClockState, startClock } from './clock.ts';
 import { counted, METRICS } from './metrics.ts';
 import { HEALTH_PATH, METRICS_PATH } from './operator.ts';
 import { cleanMoveFrom, type Fetch as MoveFetch, type MoveFrom } from './move.ts';
-import { backups, keptElsewhere, type Remote, type S3Settings } from './backup.ts';
+import { type BackupShelf, backups, keptElsewhere, type Remote, type S3Settings } from './backup.ts';
 import { isEmail, type Mailer, smtpMailer } from './mail.ts';
 import { defaultTemplate as defaultMail, extensionMailKey, mailAddress, newBrowserMail, normalizeMailSettings, normalizeTemplates, ORDER_TEMPLATES, siteMailer, type Template, TEMPLATES } from './site-mail.ts';
 import { openMailQueue } from './mail-queue.ts';
@@ -50,7 +50,7 @@ import { WEBHOOK_EVENTS, webhooks } from './webhooks.ts';
 import { VERSION } from './version.ts';
 import { backTo, barHtml, barLinks, barWords, SIGN_OUT_PATH, withBar } from './admin-bar.ts';
 import { shopGate } from '../parts/shop/gate.ts';
-import { extensionHost, type Spawn } from './extensions.ts';
+import { extensionHost, type Isolation, type Spawn } from './extensions.ts';
 import { BUILT_ADMIN } from './built-admin.ts';
 import { downloadGoogle, FONT_FILE_MAX_BYTES, GOOGLE_FAMILIES, googleFamily, isWoff2 } from './google-fonts.ts';
 import { ADMIN_ICON, ADMIN_TOKENS, BASE_CSS, SHIPPED_FACES, SHIPPED_STATS, SHIPPED_THEMES, shippedFont } from './shipped.ts';
@@ -253,6 +253,8 @@ export async function startEditor(
     siteFile?: string;
     /** How an extension's process is started; the tests give their own. */
     spawnExtension?: Spawn;
+    /** How it is kept apart, when the program says it itself: in a Dynamic Worker on Cloudflare (ADR 0116 d7). */
+    extensionIsolation?: Isolation;
     /** How the list of extensions and their files are fetched (ADR 0096 d3); the network unless a test gives its own. */
     catalogFetch?: CatalogFetch;
     /** Uhlaka's keys and whether an unsigned extension is accepted (ADR 0096 d2); the program's own unless a test gives others. */
@@ -269,8 +271,8 @@ export async function startEditor(
     cacheDir?: string;
     /** What the site's processes share, given whole; the tests give their own. */
     shared?: Shared;
-    /** The folder backups are kept in (ADR 0051); without it, the site makes none. */
-    backups?: string;
+    /** The folder backups are kept in (ADR 0051), or the site's R2 bucket on Cloudflare (ADR 0116 d8); without it, the site makes none. */
+    backups?: string | BackupShelf;
     /** Where a copy of each backup is sent; S3 unless a test gives its own. */
     backupRemote?: (s3: S3Settings) => Remote;
     /** How another Uhlaka installation is reached, to import its site (ADR 0086 d10); the network unless a test gives its own. */
@@ -446,7 +448,7 @@ export async function startEditor(
       new Date().toISOString().slice(0, 10),
       type,
     ).post;
-  const extensions = extensionHost(store, { spawn: options.spawnExtension, log: options.log, keys: options.extensionKeys, unsigned: options.unsignedExtensions });
+  const extensions = extensionHost(store, { spawn: options.spawnExtension, isolation: options.extensionIsolation, log: options.log, keys: options.extensionKeys, unsigned: options.unsignedExtensions });
   const listed = catalog({ fetch: options.catalogFetch });
   // Deploy as static site (ADR 0086): the site sent to its host, by the button or after each publish.
   const uploaded = uploads(store, { fetch: options.uploadFetch, delayMs: options.uploadDelayMs, claim: (key, ms) => shared.claim(key, ms), log: options.log });
