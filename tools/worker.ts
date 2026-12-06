@@ -57,17 +57,25 @@ export const wranglerSettings = (name: string, database: { name: string; id: str
  * `src/worker/bun.ts` uses to hand `hash-wasm` the module already compiled.
  */
 async function wasmFiles(folder: string): Promise<Record<number, string>> {
-  const source = await Bun.file(new URL('../node_modules/hash-wasm/dist/index.esm.js', import.meta.url).pathname).text();
   const lengths: Record<number, string> = {};
+  for (const [name, bytes] of Object.entries(await wasmModules())) {
+    await Bun.write(join(folder, name), bytes);
+    lengths[bytes.length] = name;
+  }
+  return lengths;
+}
+
+/** The WebAssembly the Worker needs, by the file name it is kept under, taken out of `hash-wasm`. */
+export async function wasmModules(): Promise<Record<string, Uint8Array>> {
+  const source = await Bun.file(new URL('../node_modules/hash-wasm/dist/index.esm.js', import.meta.url).pathname).text();
+  const out: Record<string, Uint8Array> = {};
   for (const name of ['argon2', 'blake2b']) {
     const variable = source.match(new RegExp(`var (name\\$?[a-z]*) = "${name}";`))?.[1];
     const data = variable && source.match(new RegExp(`var ${variable.replace('name', 'data').replace('$', '\\$')} = "([A-Za-z0-9+/=]+)"`))?.[1];
     if (!data) throw new Error(`hash-wasm has no ${name} here: its version changed?`);
-    const bytes = Buffer.from(data, 'base64');
-    await Bun.write(join(folder, `${name}.wasm`), bytes);
-    lengths[bytes.length] = `${name}.wasm`;
+    out[`${name}.wasm`] = new Uint8Array(Buffer.from(data, 'base64'));
   }
-  return lengths;
+  return out;
 }
 
 export async function buildWorker(folder: string): Promise<string> {

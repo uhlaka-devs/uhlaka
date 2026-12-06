@@ -102,7 +102,7 @@ bun run coverage           # the table, coverage/all.lcov, and the gate
 bun tools/build.ts dist-bin --targets=linux-x64   # the program as one file (all platforms without --targets)
 ```
 
-The site as a Cloudflare Worker (ADR 0116): `bun tools/worker.ts dist-worker` builds it, with `wrangler.json` beside it; `cd dist-worker && bunx wrangler dev` runs it on this machine with a local D1 and R2 (the first owner's link is in its log); `bun tools/worker-try.ts` builds, starts and uses it, as CI does.
+The site as a Cloudflare Worker (ADR 0116): `bun tools/worker.ts dist-worker` builds it, with `wrangler.json` beside it; `cd dist-worker && bunx wrangler dev` runs it on this machine with a local D1 and R2 (the first owner's link is in its log); `UHLAKA_TEST_WORKER=1 bun test test/worker-runtime.test.ts` builds, starts and uses it, as CI does.
 
 A release: set the version in `package.json` (alpha and beta versions carry a dash, ADR 0045), then push the tag `v<version>`, or run the Release workflow by hand.
 

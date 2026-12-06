@@ -85,7 +85,8 @@ const serverOnly = (name: string) => () => {
   throw new Error(`${name} is not available on Cloudflare Workers`);
 };
 
-const shim = {
+/** What the Worker is given as `Bun`; exported so the tests can hold it against Bun's own. */
+export const shim = {
   version: 'worker',
   /** As a compiled program's: the Worker carries its sources inside, and its version says what draws the site (ADR 0099 d3). */
   main: '/$bunfs/worker',

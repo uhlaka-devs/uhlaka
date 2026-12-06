@@ -233,7 +233,7 @@ d7's isolate of its own, with its only binding the host.
 - A new site starts as on a server (`fill`, moved to `start.ts`): the theme
   published, the sample pages as drafts. The first owner's link is written to
   the Worker's log until the installer hands it over (d9).
-- `bun tools/worker-try.ts`, run by CI, builds the Worker, starts it under
+- `test/worker-runtime.test.ts`, run by CI with `UHLAKA_TEST_WORKER=1`, builds the Worker, starts it under
   `wrangler dev` (Cloudflare's runtime with a local D1 and R2), makes the
   owner, refuses a wrong password, publishes the home page and reads it back
   with its stylesheet and a font. `test/d1.test.ts` runs the store against a
