@@ -238,6 +238,10 @@ const preview = (plan: ImportPlan): ImportPreview => ({
   notes: plan.notes,
 });
 
+/** How often Cloudflare's cron trigger runs the clock, and where the last look is kept for every isolate (ADR 0116 d5). */
+const CRON_MS = 60_000;
+const CRON_LAST = 'clock:last-cron';
+
 export async function startEditor(
   store: Store,
   options: {
@@ -253,6 +257,8 @@ export async function startEditor(
     siteFile?: string;
     /** How an extension's process is started; the tests give their own. */
     spawnExtension?: Spawn;
+    /** The site runs as a Cloudflare Worker (ADR 0116): what differs there is said in the admin. */
+    cloudflare?: boolean;
     /** The secret of the first owner's link, chosen by the Cloudflare installer (ADR 0116 d9); a new one is made when not given. */
     setupSecret?: string;
     /** How it is kept apart, when the program says it itself: in a Dynamic Worker on Cloudflare (ADR 0116 d7). */
@@ -461,7 +467,7 @@ export async function startEditor(
   // The site itself, at the same address as its admin, as WordPress serves both (ADR 0044).
   const shop = shopGate(store);
   // The editor's clock, made once the server listens; /_/health reads it (ADR 0110 d5).
-  let clockState: (() => ClockState) | null = null;
+  let clockState: (() => ClockState | Promise<ClockState>) | null = null;
   const site = startRuntime(store, {
     listen: false,
     extensions,
@@ -970,7 +976,7 @@ export async function startEditor(
     const environment = { mailer: options.mailer ?? null, from: options.from };
     const described = async () => {
       const { password, ...saved } = normalizeMailSettings(await store.mailSettings());
-      return { settings: { ...saved, passwordSet: password !== '' }, fromEnvironment: { server: Boolean(options.mailer), from: Boolean(options.from) }, ready: (await siteMailer(store, environment)) !== null };
+      return { settings: { ...saved, passwordSet: password !== '' }, fromEnvironment: { server: Boolean(options.mailer), from: Boolean(options.from) }, ready: (await siteMailer(store, environment)) !== null, ...(options.cloudflare ? { cloudflare: true } : {}) };
     };
     const route = `${request.method} ${url.pathname}`;
     if (route === 'GET /api/mail') return json(await described());
@@ -980,6 +986,8 @@ export async function startEditor(
       const asked = normalizeMailSettings({ ...body, password: typeof body.password === 'string' && body.password ? body.password : before.password });
       if (!asked.host) asked.password = '';
       if (typeof body.from === 'string' && body.from.trim() && !isEmail(body.from.trim())) return json({ error: 'the sender is not an email address' }, 400);
+      // Cloudflare closes port 25 (ADR 0116 d6): said before it is saved, not when the first message fails.
+      if (options.cloudflare && asked.host && asked.port === 25) return json({ error: 'Cloudflare closes port 25: use 465 (TLS) or 587 (STARTTLS)' }, 400);
       try {
         smtpMailer(mailAddress(asked) || undefined);
       } catch (error) {
@@ -2068,7 +2076,19 @@ export async function startEditor(
     await site.chores(now);
   };
   const clock = startClock(store, { run: server !== null, jobs, claim: (key, ms) => shared.claim(key, ms) });
-  clockState = clock.state;
+  // On Cloudflare the cron trigger reaches one isolate or another: /_/health reads when it last looked from what they share (ADR 0116 d5).
+  const startedAt = Date.now();
+  clockState = options.cloudflare
+    ? async () => {
+        let last: { at?: number; ok?: boolean } = {};
+        try {
+          last = JSON.parse((await shared.get(CRON_LAST)) ?? '{}') as { at?: number; ok?: boolean };
+        } catch {
+          last = {};
+        }
+        return { running: true, every: CRON_MS, lastAt: typeof last.at === 'number' ? last.at : null, ok: last.ok !== false, startedAt };
+      }
+    : clock.state;
   // Search engines told of what is published, when the owner asks for it (ADR 0063 d2).
   // A large site's sitemap names its parts: what they list is read as one (ADR 0099 d10).
   const sitemap = async (): Promise<string> => {
@@ -2089,6 +2109,7 @@ export async function startEditor(
     fetch: handle,
     tick: async () => {
       await clock.tick();
+      if (options.cloudflare) await shared.set(CRON_LAST, JSON.stringify({ at: Date.now(), ok: clock.state().ok }), 24 * 60 * 60 * 1000).catch(() => {});
       // What was published by the clock, or left by a request, is drawn now.
       await site.draw().catch((error: unknown) => (options.log ?? console.log)(`The site was not built: ${error instanceof Error ? error.message : String(error)}`));
     },

@@ -98,7 +98,7 @@ Usage:
   ${NAME} mcp --site=https://cms.example.com      (the key in UHLAKA_API_KEY)
   ${NAME} check-database <postgres://... | mysql://...>
   ${NAME} update [--check]
-  ${NAME} cloudflare [name] [--account=<id>]      (the site on Cloudflare: made, or sent this version)
+  ${NAME} cloudflare [name] [--account=<id>] [--skip-plan-check]   (the site on Cloudflare: made, or sent this version)
   ${NAME} cloudflare domain <host> [name]
   ${NAME} rollback [<site.db>] [--yes]
   ${NAME} version
@@ -389,10 +389,10 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
     // The installer's Cloudflare step (ADR 0116 d9): signed in in the browser, then everything made on the owner's account.
     if (dbPath === 'domain') {
       if (!extra) throw new Error(`give the domain: ${NAME} cloudflare domain www.example.com [name]`);
-      await cloudflare(words[3] || 'uhlaka', { domain: extra.replace(/^https?:\/\//, '').replace(/\/.*$/, ''), account: option('account') });
+      await cloudflare(words[3] || 'uhlaka', { domain: extra.replace(/^https?:\/\//, '').replace(/\/.*$/, ''), account: option('account'), skipPlanCheck: flags.includes('--skip-plan-check') });
       return;
     }
-    await cloudflare(dbPath || 'uhlaka', { account: option('account') });
+    await cloudflare(dbPath || 'uhlaka', { account: option('account'), skipPlanCheck: flags.includes('--skip-plan-check') });
     return;
   }
   if (command === 'rollback') {

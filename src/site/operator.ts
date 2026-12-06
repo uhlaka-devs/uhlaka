@@ -42,7 +42,8 @@ export function operator(
   store: Store,
   deps: {
     shared: () => SharedStatus;
-    clock: () => ClockState | null;
+    /** The clock's state; on Cloudflare read from what every isolate shares, so it may be awaited (ADR 0116 d5). */
+    clock: () => ClockState | null | Promise<ClockState | null>;
     /** Whether this process keeps the site's backups. */
     backups: () => boolean;
     metrics?: Metrics;
@@ -63,7 +64,7 @@ export function operator(
     const database = { ok: ms !== null, ms };
     const status = deps.shared();
     const shared = { ok: status.kind === 'local' || status.up, kind: status.kind };
-    const ticking = deps.clock();
+    const ticking = await deps.clock();
     const clock =
       ticking && ticking.running
         ? {

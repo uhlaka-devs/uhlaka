@@ -77,6 +77,10 @@ describe('uhlaka cloudflare (ADR 0116 d9)', () => {
     const free = (async () => Response.json({ result: [{ rate_plan: { id: 'free', public_name: 'Free' } }] })) as unknown as typeof fetch;
     await expect(cloudflare('free-site', { run: wrangler.run, fetch: free, files, root, say: () => {} })).rejects.toThrow('Workers Paid');
     expect(wrangler.asked.some((a) => a.includes('create'))).toBe(false);
+    // Should the plan's name mislead, the owner may leave it to Cloudflare.
+    const anyway = fakeWrangler({ signedIn: true });
+    await cloudflare('shop', { run: anyway.run, fetch: free, files, root, skipPlanCheck: true, say: () => {} });
+    expect(anyway.asked.some((a) => a.startsWith('deploy'))).toBe(true);
   });
 
   test('a plan that cannot be read is left to Cloudflare, whose refusal is said plainly', async () => {

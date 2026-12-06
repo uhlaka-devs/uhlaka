@@ -183,7 +183,7 @@ const PLAN_NEEDED =
  */
 export async function cloudflare(
   name: string,
-  options: { run?: Run; say?: (line: string) => void; fetch?: typeof fetch; files?: () => Promise<Map<string, Uint8Array>>; account?: string; domain?: string; root?: string; yes?: boolean } = {},
+  options: { run?: Run; say?: (line: string) => void; fetch?: typeof fetch; files?: () => Promise<Map<string, Uint8Array>>; account?: string; domain?: string; root?: string; skipPlanCheck?: boolean } = {},
 ): Promise<CloudflareSite> {
   const run = options.run ?? wranglerRun;
   const say = options.say ?? console.log;
@@ -208,7 +208,8 @@ export async function cloudflare(
 
   // 2. The plan (d1), asked with the sign-in's own token; when it cannot be read, the upload says it.
   const plan = await planOf(run, accountId, options.fetch ?? fetch);
-  if (plan === 'free') throw new Error(PLAN_NEEDED);
+  // Read from the account's subscriptions by their names; should those names ever mislead, --skip-plan-check leaves it to Cloudflare.
+  if (plan === 'free' && !options.skipPlanCheck) throw new Error(`${PLAN_NEEDED}\n(If the plan is chosen already, run it with --skip-plan-check: Cloudflare will still refuse the site if it is not.)`);
   if (plan === 'unknown') say('The plan could not be read; Uhlaka needs Workers Paid, and Cloudflare will say so if it is not chosen.');
 
   // 3. The database, the bucket and the queue, made once.

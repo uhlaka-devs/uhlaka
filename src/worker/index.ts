@@ -76,6 +76,7 @@ function site(env: Env, asked: string): Promise<EditorServer> {
       public: env.UHLAKA_PUBLIC || asked,
       log: (line) => console.log(line),
       setupSecret: env.UHLAKA_SETUP || undefined,
+      cloudflare: true,
       // Every isolate of the site sees the same sessions, tries and locks: they are kept in D1.
       shared: d1Shared(env.DB),
       buildBudgetMs: DRAW_MS,

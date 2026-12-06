@@ -118,6 +118,8 @@ export interface MailShown {
   settings: { host: string; port: number; security: 'tls' | 'plain'; user: string; from: string; passwordSet: boolean };
   fromEnvironment: { server: boolean; from: boolean };
   ready: boolean;
+  /** The site runs on Cloudflare, which closes port 25 (ADR 0116 d6). */
+  cloudflare?: boolean;
 }
 export interface MailTemplate {
   subject: string;

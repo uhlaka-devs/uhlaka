@@ -651,6 +651,7 @@ export const en = {
     security: 'Connection',
     tls: 'Encrypted (TLS)',
     plain: 'Plain, only for a server on this machine',
+    port25: 'Cloudflare closes port 25: use 465 (TLS from the start) or 587 (STARTTLS), which your mail server also offers.',
     user: 'User name',
     password: 'Password',
     passwordSet: 'A password is saved; leave this empty to keep it.',

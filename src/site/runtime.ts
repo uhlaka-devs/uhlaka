@@ -130,7 +130,7 @@ export function startRuntime(
     /** The admin has accounts, and tells its people of a sign-in from a new browser through the mail queue (ADR 0108 d1). */
     adminMail?: boolean;
     /** The clock of the editor this runtime is part of, for /_/health (ADR 0110 d5); its own otherwise. */
-    clock?: () => ClockState | null;
+    clock?: () => ClockState | null | Promise<ClockState | null>;
     /** Whether the process this runtime is part of keeps the site's backups, for /_/health. */
     backups?: () => boolean;
     /** How long one build may draw, on Cloudflare (ADR 0116 d3), and who is told when it stopped with more to draw. */

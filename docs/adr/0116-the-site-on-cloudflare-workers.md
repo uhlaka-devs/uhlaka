@@ -258,11 +258,13 @@ The visitor's address is Cloudflare's `cf-connecting-ip`.
   their ETag, as on a server.
 - **Step 3, d5.** The cron trigger, each minute, runs `EditorServer.tick`
   (one look of the clock, then what is left to draw); background work is
-  waited for with `ctx.waitUntil(server.settle())`. `/_/health` shows no
-  clock on the Worker, since the trigger runs in whichever isolate it reaches.
+  waited for with `ctx.waitUntil(server.settle())`. Since the trigger reaches
+  one isolate or another, when it last looked is kept in what they share,
+  and `/_/health` reads it from there.
 - **Step 3, d6.** Mail goes through `SmtpConnect`: Bun's sockets on a server
   as before, `cloudflare:sockets` in the Worker, TLS on port 465 and STARTTLS
-  on any other TLS port; port 25 is refused with the reason.
+  on any other TLS port. Port 25 is refused when it is saved in
+  Settings → E-mail, which says why as soon as it is typed.
 - **What isolates share** (sessions, tries, locks): `d1Shared`, a table in D1,
   each call one statement.
 - **Step 4, d7.** `src/worker/extensions.ts` (`dynamicRunner`) loads each
@@ -293,7 +295,6 @@ The visitor's address is Cloudflare's `cf-connecting-ip`.
   `$env:UHLAKA_HOST = 'cloudflare'`.
 
 Not built yet: Cloudflare's cache by ETag (d3), a Cloudflare column in the
-speed figures (measured once a real site runs there), the settings screen's
-warning about port 25 before saving. The installer's plan check and
+speed figures (measured once a real site runs there). The installer's plan check and
 `wrangler`'s output are tried against Cloudflare's tool as the tests answer
 it; the first run on a real account is still to be made.

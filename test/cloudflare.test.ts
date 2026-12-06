@@ -218,3 +218,43 @@ describe("the first owner's link the installer chose (ADR 0116 d9)", () => {
     await store.close();
   });
 });
+
+describe('mail settings on Cloudflare (ADR 0116 d6)', () => {
+  test('port 25 is refused before it is saved, and the screen is told the site is on Cloudflare', async () => {
+    const { startEditor } = await import('../src/site/server.ts');
+    const store = await Store.open(':memory:');
+    const editor = await startEditor(store, { listen: false, cloudflare: true, log: () => {} });
+    const call = async (method: string, path: string, body?: unknown) =>
+      editor.fetch(new Request(`http://127.0.0.1:4321${path}`, { method, headers: { host: '127.0.0.1:4321', 'x-uhlaka-token': editor.token, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }));
+    try {
+      expect(((await (await call('GET', '/api/mail')).json()) as { cloudflare?: boolean }).cloudflare).toBe(true);
+      const refused = await call('PUT', '/api/mail', { host: 'mail.example.com', security: 'tls', port: 25, from: 'site@example.com' });
+      expect(refused.status).toBe(400);
+      expect(((await refused.json()) as { error: string }).error).toContain('port 25');
+      expect((await call('PUT', '/api/mail', { host: 'mail.example.com', security: 'tls', port: 587, from: 'site@example.com' })).status).toBe(200);
+    } finally {
+      editor.stop();
+      await store.close();
+    }
+  });
+});
+
+describe('the clock on Cloudflare in /_/health (ADR 0116 d5)', () => {
+  test('when the cron trigger last looked is read from what every isolate shares', async () => {
+    const { startEditor } = await import('../src/site/server.ts');
+    const store = await Store.open(':memory:');
+    const shared = d1Shared(fakeD1());
+    const ticked = await startEditor(store, { listen: false, cloudflare: true, shared, log: () => {} });
+    const other = await startEditor(store, { listen: false, cloudflare: true, shared, log: () => {} });
+    const health = async () => ((await (await other.fetch(new Request('http://127.0.0.1:4321/_/health'))).json()) as { checks: { clock: { ok: boolean; secondsAgo: number | null } | null } }).checks.clock;
+    try {
+      expect(await health()).toEqual({ ok: true, secondsAgo: null });
+      await ticked.tick();
+      expect(await health()).toEqual({ ok: true, secondsAgo: 0 });
+    } finally {
+      ticked.stop();
+      other.stop();
+      await store.close();
+    }
+  });
+});
