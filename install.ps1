@@ -3,7 +3,7 @@
 # release's Ed25519 signature without a library (ADR 0098 d4); the program
 # checks it on every "uhlaka update".
 #
-#   irm https://github.com/uhlaka-devs/uhlaka/releases/download/v0.1.0-alpha.15/install.ps1 | iex
+#   irm https://github.com/uhlaka-devs/uhlaka/releases/download/v0.1.0-alpha.16/install.ps1 | iex
 #
 # The program goes in %LOCALAPPDATA%\uhlaka\bin, which is added to your PATH.
 # Run again to update. $env:INSTALL_VERSION picks a version; $env:RELEASE_URL
