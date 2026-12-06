@@ -41,6 +41,8 @@ export interface Env {
   ASSETS: { fetch(request: Request | string): Promise<Response> };
   /** The site's address, `https://example.com`; the address it is first asked at when not set. */
   UHLAKA_PUBLIC?: string;
+  /** The first owner's link, chosen by `uhlaka cloudflare` and kept as a secret of the Worker (ADR 0116 d9). */
+  UHLAKA_SETUP?: string;
 }
 
 /** What Cloudflare gives each call besides the request: work it waits for before the call ends. */
@@ -73,6 +75,7 @@ function site(env: Env, asked: string): Promise<EditorServer> {
       listen: false,
       public: env.UHLAKA_PUBLIC || asked,
       log: (line) => console.log(line),
+      setupSecret: env.UHLAKA_SETUP || undefined,
       // Every isolate of the site sees the same sessions, tries and locks: they are kept in D1.
       shared: d1Shared(env.DB),
       buildBudgetMs: DRAW_MS,
@@ -84,8 +87,8 @@ function site(env: Env, asked: string): Promise<EditorServer> {
         : { extensionIsolation: { how: 'none' as const, why: 'this extension runs code, and this Worker has no Worker Loader binding to keep it apart' } }),
       onBuildPaused: () => void env.QUEUE?.send({ draw: true }).catch((error: unknown) => console.error(error)),
     });
-    // Until the installer hands it over (ADR 0116 d9), the first owner's link is in the Worker's log (`wrangler tail`).
-    if (server.setupUrl) console.log(`Nobody has an account yet. Open this link within the hour to make the owner's account: ${server.setupUrl}`);
+    // Without the installer's link (ADR 0116 d9), as under `wrangler dev`, the first owner's link is in the Worker's log.
+    if (server.setupUrl && !env.UHLAKA_SETUP) console.log(`Nobody has an account yet. Open this link within the hour to make the owner's account: ${server.setupUrl}`);
     return server;
   })().catch((error: unknown) => {
     ready = null;

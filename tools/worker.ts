@@ -13,6 +13,7 @@
 import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { buildAdmin } from '../src/site/server.ts';
+import { packWorker, readFolder, wranglerSettings } from '../src/site/cloudflare.ts';
 import { svelteServer } from './svelte-plugin.ts';
 
 /** What `import … from 'bun'` gives in the Worker: none of it is reached by a served site. */
@@ -32,32 +33,8 @@ export default module;
 export const dlopen = no, FFIType = {}, ptr = no, read = {}, Client = no, utils = {};
 `;
 
-/** The settings `wrangler` reads; the installer writes the account's own ids into a copy (ADR 0116 d9). */
-export const wranglerSettings = (name: string, database: { name: string; id: string }, bucket: string, queue = `${name}-draw`) => ({
-  name,
-  main: 'worker.js',
-  compatibility_date: '2026-11-01',
-  compatibility_flags: ['nodejs_compat'],
-  no_bundle: true,
-  rules: [
-    { type: 'ESModule', globs: ['**/*.js'] },
-    { type: 'CompiledWasm', globs: ['**/*.wasm'] },
-  ],
-  d1_databases: [{ binding: 'DB', database_name: database.name, database_id: database.id }],
-  r2_buckets: [{ binding: 'MEDIA', bucket_name: bucket }],
-  // The smaller copies of a picture, made once at upload (ADR 0116 d4).
-  images: { binding: 'IMAGES' },
-  // What a build left to draw (d3): one message at a time, each drawing the next part.
-  queues: { producers: [{ binding: 'QUEUE', queue }], consumers: [{ queue, max_batch_size: 1, max_retries: 10 }] },
-  // Each extension's code in a Dynamic Worker of its own (d7).
-  worker_loaders: [{ binding: 'LOADER' }],
-  // The site's clock (d5): one look each minute.
-  triggers: { crons: ['* * * * *'] },
-  assets: { directory: 'assets', binding: 'ASSETS', run_worker_first: true },
-  observability: { enabled: true },
-  // Up to five minutes of CPU for one invocation (Workers Paid): a backup of a large site, an import.
-  limits: { cpu_ms: 300_000 },
-});
+/** The settings `wrangler` reads: the installer's (ADR 0116 d9), so both write the same. */
+export { wranglerSettings };
 
 /**
  * A Worker may not compile WebAssembly from bytes it holds (Cloudflare forbids
@@ -131,7 +108,15 @@ export async function buildWorker(folder: string): Promise<string> {
   return file;
 }
 
-if (import.meta.main) {
+if (import.meta.main && process.argv[2] === '--pack') {
+  // What a release carries beside the program (ADR 0116 d9): every file of the Worker in one JSON, listed in its signed checksums.
+  const to = process.argv[3] ?? 'dist-bin/uhlaka-worker.json';
+  const folder = join(process.env.RUNNER_TEMP ?? '/tmp', `uhlaka-worker-${process.pid}`);
+  await buildWorker(folder);
+  await Bun.write(to, packWorker(await readFolder(folder)));
+  await rm(folder, { recursive: true, force: true });
+  console.log(`${to} written`);
+} else if (import.meta.main) {
   const folder = process.argv[2] ?? 'dist-worker';
   await buildWorker(folder);
   await Bun.write(join(folder, 'wrangler.json'), `${JSON.stringify(wranglerSettings('uhlaka', { name: 'uhlaka', id: 'local' }, 'uhlaka-media'), null, 2)}\n`);

@@ -7,7 +7,8 @@
 #
 # The program goes in %LOCALAPPDATA%\uhlaka\bin, which is added to your PATH.
 # Run again to update. $env:INSTALL_VERSION picks a version; $env:RELEASE_URL
-# a folder of release files, to try a build.
+# a folder of release files, to try a build. $env:UHLAKA_HOST = 'cloudflare' goes on
+# to the Cloudflare step (ADR 0116 d9): "uhlaka cloudflare", named by $env:UHLAKA_NAME.
 $ErrorActionPreference = 'Stop'
 
 # The product's name, as in src/core/name.ts (a test keeps them the same).
@@ -62,7 +63,15 @@ try {
     Write-Host "Added $Bin to your PATH; open a new terminal to use it."
   }
   Write-Host "Installed $(& $Target version) in $Bin."
-  Write-Host "In a folder for your site, run: $Name"
+  if ($env:UHLAKA_HOST -eq 'cloudflare') {
+    # Signed in to Cloudflare in the browser, then the Worker, D1, R2 and the queue made on your account.
+    $Site = if ($env:UHLAKA_NAME) { $env:UHLAKA_NAME } else { $Name }
+    & $Target cloudflare $Site
+  }
+  else {
+    Write-Host "In a folder for your site, run: $Name"
+    Write-Host "For a site on Cloudflare (Workers Paid), run: $Name cloudflare"
+  }
 }
 finally {
   Remove-Item -Recurse -Force $Work -ErrorAction SilentlyContinue

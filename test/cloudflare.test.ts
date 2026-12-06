@@ -202,3 +202,19 @@ describe('pictures by the Images binding (ADR 0116 d4)', () => {
     expect(exifTurned(new Uint8Array([0x89, 0x50]))).toBe(false);
   });
 });
+
+describe("the first owner's link the installer chose (ADR 0116 d9)", () => {
+  test('every isolate gives the same link, and it makes the owner once', async () => {
+    const { startEditor } = await import('../src/site/server.ts');
+    const store = await Store.open(':memory:');
+    const secret = 'chosen-by-the-installer-0123456789abcdef';
+    const one = await startEditor(store, { listen: false, public: 'https://site.example', setupSecret: secret, log: () => {} });
+    const two = await startEditor(store, { listen: false, public: 'https://site.example', setupSecret: secret, log: () => {} });
+    expect(one.setupUrl).toBe(`https://site.example/admin/#link=${secret}`);
+    expect(two.setupUrl).toBe(one.setupUrl);
+    expect((await store.link(secret))?.kind).toBe('setup');
+    one.stop();
+    two.stop();
+    await store.close();
+  });
+});

@@ -3465,6 +3465,16 @@ export class Store {
     return secret;
   }
 
+  /**
+   * A link whose secret was chosen elsewhere (the Cloudflare installer, ADR
+   * 0116 d9), made only if it is not there yet: the others are left as they are.
+   */
+  async keepLink(kind: LinkKind, userId: string, secret: string, hours: number, now = new Date()): Promise<string> {
+    const found = await this.row<Row>('SELECT expires_at FROM links WHERE id = ?', [hashOf(secret)]);
+    if (!found) await this.run(this.dialect.insertNew('links', ['id', 'kind', 'user_id', 'expires_at']), [hashOf(secret), kind, userId, new Date(now.getTime() + hours * 3_600_000).toISOString()]);
+    return secret;
+  }
+
   /** What a link is for, while it works. `use` spends it. */
   async link(secret: string, use = false, now = new Date()): Promise<{ kind: LinkKind; user: User | null } | null> {
     if (!secret) return null;

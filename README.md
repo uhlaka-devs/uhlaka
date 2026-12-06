@@ -204,8 +204,9 @@ Four stages, each ending with something you can use
    more than one language (*done*), authors and contributors (*done*), archives by author and date (*done*), a complete export (*done*). *Done.*
 3. **Commerce and members:** visitor accounts (*done*), a shop with products,
    cart, orders and VAT (*done*), payments (*done*),
-   couriers (*done*), e-invoicing (*done*), member levels (*done*), and still to come:
-   paid memberships and subscriptions, bookings, newsletters, and running on Cloudflare.
+   couriers (*done*), e-invoicing (*done*), member levels (*done*), subscriptions
+   (*done*), bookings (*done*), newsletters (*done*), and the whole site on
+   Cloudflare Workers (*built, not yet released*).
 4. **Further:** courses, a forum, and several sites from one installation.
 
 ## For developers

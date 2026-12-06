@@ -35,11 +35,13 @@ jobs:
           echo "name=$tag" >> "$GITHUB_OUTPUT"
       - run: bun run check
       - run: bun tools/build.ts dist-bin
+      # The site as a Cloudflare Worker (ADR 0116 d9), every file in one JSON, which `uhlaka cloudflare` sends to the owner's account.
+      - run: bun tools/worker.ts --pack dist-bin/uhlaka-worker.json
       # What install.sh fetches beside the program for Docker (ADR 0048) is checked the same way.
       - name: List every file
         run: |
           cp install.sh install.ps1 docker/Dockerfile docker/compose.yaml dist-bin/
-          (cd dist-bin && sha256sum Dockerfile compose.yaml install.sh >>checksums.sha256)
+          (cd dist-bin && sha256sum Dockerfile compose.yaml install.sh uhlaka-worker.json >>checksums.sha256)
       # Signed with Uhlaka's release key (ADR 0098 d4); without it nothing is published.
       # The secret is kept in the "release" environment, which a maintainer approves before each run.
       - name: Sign

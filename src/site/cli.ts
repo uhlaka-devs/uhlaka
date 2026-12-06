@@ -40,6 +40,7 @@
 import './old-env.ts';
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
+import { cloudflare, cloudflareSites } from './cloudflare.ts';
 import { backupHeader, backupName, backups, backupsFolder, isBackupName, readBackup } from './backup.ts';
 import { fill, type Start, startOf } from './start.ts';
 import { fetchImage, runImport } from '../import/run.ts';
@@ -97,6 +98,8 @@ Usage:
   ${NAME} mcp --site=https://cms.example.com      (the key in UHLAKA_API_KEY)
   ${NAME} check-database <postgres://... | mysql://...>
   ${NAME} update [--check]
+  ${NAME} cloudflare [name] [--account=<id>]      (the site on Cloudflare: made, or sent this version)
+  ${NAME} cloudflare domain <host> [name]
   ${NAME} rollback [<site.db>] [--yes]
   ${NAME} version
 
@@ -375,7 +378,21 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
     return;
   }
   if (command === 'update') {
-    await update({ check: flags.includes('--check') });
+    const done = await update({ check: flags.includes('--check') });
+    // The sites this computer made on Cloudflare get the new version too (ADR 0116 d9), sent by the program just installed.
+    if (done === 'updated') {
+      for (const name of await cloudflareSites()) Bun.spawnSync([process.execPath, 'cloudflare', name], { stdio: ['inherit', 'inherit', 'inherit'] });
+    }
+    return;
+  }
+  if (command === 'cloudflare') {
+    // The installer's Cloudflare step (ADR 0116 d9): signed in in the browser, then everything made on the owner's account.
+    if (dbPath === 'domain') {
+      if (!extra) throw new Error(`give the domain: ${NAME} cloudflare domain www.example.com [name]`);
+      await cloudflare(words[3] || 'uhlaka', { domain: extra.replace(/^https?:\/\//, '').replace(/\/.*$/, ''), account: option('account') });
+      return;
+    }
+    await cloudflare(dbPath || 'uhlaka', { account: option('account') });
     return;
   }
   if (command === 'rollback') {

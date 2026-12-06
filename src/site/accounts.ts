@@ -196,8 +196,14 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
 
   return {
     /** A link for the first owner, while the site has none; printed when the server starts. */
-    async setupLink(): Promise<string> {
+    /**
+     * The link that makes the first owner. `given` is a secret the installer
+     * chose and kept (ADR 0116 d9): every isolate of a Worker gives the same
+     * link, rather than each making one that undoes the others'.
+     */
+    async setupLink(given = ''): Promise<string> {
       if (await hasOwner()) return '';
+      if (given) return linkUrl(await store.keepLink('setup', '', given, SETUP_HOURS));
       return linkUrl(await store.makeLink('setup', '', SETUP_HOURS));
     },
 

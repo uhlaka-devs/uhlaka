@@ -253,6 +253,8 @@ export async function startEditor(
     siteFile?: string;
     /** How an extension's process is started; the tests give their own. */
     spawnExtension?: Spawn;
+    /** The secret of the first owner's link, chosen by the Cloudflare installer (ADR 0116 d9); a new one is made when not given. */
+    setupSecret?: string;
     /** How it is kept apart, when the program says it itself: in a Dynamic Worker on Cloudflare (ADR 0116 d7). */
     extensionIsolation?: Isolation;
     /** How the list of extensions and their files are fetched (ADR 0096 d3); the network unless a test gives its own. */
@@ -2081,7 +2083,7 @@ export async function startEditor(
   const unlistenUpload = uploaded.listen();
   return {
     url: people ? `${publicAddress}/admin/` : `http://127.0.0.1:${port}/admin/#token=${token}`,
-    setupUrl: people ? await people.setupLink() : '',
+    setupUrl: people ? await people.setupLink(options.setupSecret) : '',
     token,
     port,
     fetch: handle,
