@@ -9,7 +9,9 @@
 import { PATTERN_WORDS, samplePages, withoutIds } from '../core/index.ts';
 import { DEMO_PAGES, DEMO_SITE } from './demo.ts';
 import { packFor } from './languages.ts';
+import { DEFAULT_THEME } from './shipped.ts';
 import type { Store } from './store.ts';
+import { DEFAULT_UPLOAD_SETTINGS } from './upload.ts';
 
 export const STARTS = ['sample', 'empty'] as const;
 export type Start = (typeof STARTS)[number] | 'demo';
@@ -71,4 +73,18 @@ export async function retellStart(store: Store, language: string): Promise<void>
     if (empty) await store.savePage({ ...page, title: emptyHome(words).title });
     else if (page.title === sample.title && same(withoutIds(page.blocks), withoutIds(sample.blocks))) await store.savePage({ ...page, title: told[index]!.title, blocks: told[index]!.blocks });
   }
+}
+
+/**
+ * Fills a new site as its start says (ADR 0107, 2026-12-04): the sample pages
+ * or an empty home page, as drafts, and no content type (ADR 0093). Null when
+ * it already holds one: then nothing is written; else the number of pages.
+ * Its kind (ADR 0087 d5): static when made on one's own computer, dynamic when served; a script may say which.
+ */
+export async function fill(store: Store, mode: 'served' | 'files' = 'served', start: Start = 'sample'): Promise<number | null> {
+  if (!(await store.isEmpty())) return null;
+  await store.setUploadSettings({ ...DEFAULT_UPLOAD_SETTINGS, reach: mode });
+  await store.setTheme(DEFAULT_THEME);
+  await store.publishTheme();
+  return writeStart(store, start);
 }

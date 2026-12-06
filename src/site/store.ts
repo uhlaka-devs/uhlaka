@@ -18,6 +18,7 @@
  * the application, in one place, in front of this store.
  */
 import { SQL } from 'bun';
+import { D1_PARAMS, type D1Database, d1Sql } from './d1.ts';
 import {
   authorPath,
   cleanFontFace,
@@ -729,9 +730,13 @@ export class Store {
   /** The folder on this computer they are kept in when no S3 storage is chosen (memory, for a site in memory). */
   private local: MediaFiles = this.files;
 
-  private constructor(private readonly sql: SQL, kind: DatabaseKind) {
+  /** On D1 (ADR 0116 d2) a transaction's writes are sent as one batch when it ends, so a write's count is not known inside it. */
+  readonly batched: boolean;
+
+  private constructor(private readonly sql: SQL, kind: DatabaseKind, batched = false) {
     this.kind = kind;
     this.dialect = DIALECTS[kind];
+    this.batched = batched;
   }
 
   /** Hears what happens in the site from now on (ADR 0041). Returns how to stop hearing it. */
@@ -788,6 +793,24 @@ export class Store {
       throw error;
     }
     return store;
+  }
+
+  /**
+   * Opens a site kept in Cloudflare D1 (ADR 0116 d2), its files in `media`
+   * (R2): the SQLite store, its schema made or brought along as on a server.
+   */
+  static async openD1(db: D1Database, media: MediaFiles, options: OpenOptions = {}): Promise<Store> {
+    const store = new Store(d1Sql(db) as unknown as SQL, 'sqlite', true);
+    store.local = media;
+    store.files = media;
+    await store.prepare(options);
+    return store;
+  }
+
+  /** Whether another row of an extension's collection already keeps this unique value: asked first on D1, where the insert's count comes too late. */
+  private async uniqueTaken(extension: string, collection: string, field: string, value: string, id: string): Promise<boolean> {
+    if (!this.batched) return false;
+    return (await this.row('SELECT id FROM extension_unique WHERE extension = ? AND collection = ? AND field = ? AND value = ? AND id <> ?', [extension, collection, field, value, id])) !== null;
   }
 
   /** The schema version this database is at (ADR 0098 d5); one made before there were versions is at 1. */
@@ -3576,6 +3599,7 @@ export class Store {
       for (const field of unique) {
         const value = uniqueValue(rest[field]);
         if (value === null) continue;
+        if (await this.uniqueTaken(extension, collection, field, value, key)) throw new Error(`another row already has ${field} "${value.slice(0, 80)}"`);
         const kept = Number(((await run(this.dialect.insertNew('extension_unique', ['extension', 'collection', 'field', 'value', 'id']), [extension, collection, field, value, key])) as { count?: number }).count ?? 0);
         if (kept !== 1) throw new Error(`another row already has ${field} "${value.slice(0, 80)}"`);
       }
@@ -3763,6 +3787,7 @@ export class Store {
             for (const field of op.unique) {
               const value = uniqueValue(op.data[field]);
               if (value === null) continue;
+              if (await this.uniqueTaken(extension, op.collection, field, value, op.id)) throw new Error(`another row already has ${field} "${value.slice(0, 80)}"`);
               if (count(await run(this.dialect.insertNew('extension_unique', ['extension', 'collection', 'field', 'value', 'id']), [extension, op.collection, field, value, op.id])) !== 1)
                 throw new Error(`another row already has ${field} "${value.slice(0, 80)}"`);
             }
@@ -3932,6 +3957,7 @@ export class Store {
   database(): Database {
     return {
       kind: this.kind,
+      ...(this.batched ? { paramsAtMost: D1_PARAMS } : {}),
       rows: <T = Row>(query: string, params: unknown[] = []) => this.rows<T>(query, params),
       run: (query: string, params: unknown[] = []) => this.run(query, params),
       changed: (query: string, params: unknown[] = []) => this.changed(query, params),
@@ -4230,6 +4256,8 @@ export interface Database {
   upsert: (table: string, columns: string[], key: string[], update: string[]) => string;
   /** Makes tables, as statements for this database. */
   make: (statements: string[]) => Promise<void>;
+  /** The most values one statement may carry, when the database takes fewer than usual: 100 on D1 (ADR 0116 d2). */
+  paramsAtMost?: number;
 }
 
 /** Where the IndexNow key is kept (ADR 0063 d2). */

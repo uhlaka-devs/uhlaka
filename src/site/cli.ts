@@ -41,7 +41,7 @@ import './old-env.ts';
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { backupHeader, backupName, backups, backupsFolder, isBackupName, readBackup } from './backup.ts';
-import { type Start, startOf, writeStart } from './start.ts';
+import { fill, type Start, startOf } from './start.ts';
 import { fetchImage, runImport } from '../import/run.ts';
 import { planImport } from '../import/wxr.ts';
 import { exportedFiles, exportSite } from './export.ts';
@@ -107,19 +107,6 @@ The media library's files are kept in UHLAKA_MEDIA, or in "<site>-media" beside 
 (for PostgreSQL or MySQL, "media/<kind>-<database>" in the folder the program runs in), unless
 the owner moved them to an S3 storage.`;
 
-/**
- * Fills a new site as its start says (ADR 0107, 2026-12-04): the sample pages
- * or an empty home page, as drafts, and no content type (ADR 0093). Null when
- * it already holds one: then nothing is written; else the number of pages.
- * Its kind (ADR 0087 d5): static when made on one's own computer, dynamic when served; a script may say which.
- */
-async function fill(store: Store, mode: 'served' | 'files' = 'served', start: Start = 'sample'): Promise<number | null> {
-  if (!(await store.isEmpty())) return null;
-  await store.setUploadSettings({ ...DEFAULT_UPLOAD_SETTINGS, reach: mode });
-  await store.setTheme(DEFAULT_THEME);
-  await store.publishTheme();
-  return writeStart(store, start);
-}
 
 /** What is said once a new site is made, for each start. */
 const madeLine = (shown: string, start: Start, pages: number): string =>

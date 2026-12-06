@@ -66,8 +66,8 @@ export function normalizeStorage(input: unknown): StorageSettings | null {
 
 /** Where the library's files are kept: a folder, an S3 storage, or memory for a site that lives in memory. */
 export interface MediaFiles {
-  /** `disk`, `s3` or `memory`: what the admin names. */
-  readonly kind: 'disk' | 's3' | 'memory';
+  /** `disk`, `s3`, `memory`, or `r2` on Cloudflare (ADR 0116 d4): what the admin names. */
+  readonly kind: 'disk' | 's3' | 'memory' | 'r2';
   /** The folder, or the bucket and its folder: said to the owner, never a secret. */
   readonly where: string;
   /** The file, read only when it is sent; null when there is none. */
@@ -159,6 +159,51 @@ export function memoryFiles(): MediaFiles {
       kept.delete(name);
     },
     names: async () => new Set(kept.keys()),
+  };
+}
+
+/** What the library uses of an R2 binding: Cloudflare's `R2Bucket`, said here so nothing is installed for it. */
+export interface R2Bucket {
+  get(key: string): Promise<{ arrayBuffer(): Promise<ArrayBuffer> } | null>;
+  put(key: string, value: Uint8Array, options?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
+  delete(key: string): Promise<void>;
+  list(options?: { prefix?: string; cursor?: string; limit?: number }): Promise<{ objects: { key: string }[]; truncated: boolean; cursor?: string }>;
+}
+
+/**
+ * The library in a site's R2 bucket on Cloudflare (ADR 0116 d4): each file at
+ * `media/<name>`, the same names as on disk.
+ */
+export function r2Files(bucket: R2Bucket): MediaFiles {
+  const key = (name: string): string => `media/${name}`;
+  return {
+    kind: 'r2',
+    where: 'R2',
+    read: async (name) => {
+      if (!named(name)) return null;
+      const found = await bucket.get(key(name));
+      return found ? new Blob([await found.arrayBuffer()], { type: typeOf(name) }) : null;
+    },
+    write: async (name, bytes) => {
+      if (!named(name)) throw new Error(`not a name of the library: ${name}`);
+      await bucket.put(key(name), bytes, { httpMetadata: { contentType: typeOf(name) } });
+    },
+    remove: async (name) => {
+      if (named(name)) await bucket.delete(key(name));
+    },
+    names: async () => {
+      const found = new Set<string>();
+      let cursor: string | undefined;
+      do {
+        const page = await bucket.list({ prefix: 'media/', cursor, limit: 1000 });
+        for (const object of page.objects) {
+          const name = object.key.slice(6);
+          if (named(name)) found.add(name);
+        }
+        cursor = page.truncated ? page.cursor : undefined;
+      } while (cursor);
+      return found;
+    },
   };
 }
 
