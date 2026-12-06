@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { type BuildOut, publishedSite } from './export.ts';
 import { type BuiltLive, type BuiltRow, BuiltStore, type SearchRow } from './built-store.ts';
 import { searchIndex } from './search.ts';
+import { type Frame, joinedBytes, PART_START, partOf } from './frame.ts';
 import type { Store } from './store.ts';
 import { type ContentType, listed, normalizePost, type Post } from '../core/index.ts';
 import type { EditTarget } from './admin-bar.ts';
@@ -63,6 +64,8 @@ export interface BuildReport {
 }
 
 const TEXT = /\.(html|css|xml|txt|json|js)$/;
+const PART_BYTES = new TextEncoder().encode(PART_START);
+const startsWith = (body: Uint8Array, start: Uint8Array): boolean => body.length >= start.length && start.every((byte, i) => body[i] === byte);
 const decoder = new TextDecoder();
 /** A text file of the site as a string; anything else as its bytes. */
 export const contentsOf = (path: string, body: Uint8Array): string | Uint8Array => (TEXT.test(path) ? decoder.decode(body) : body);
@@ -207,7 +210,9 @@ export class SiteBuilder {
     } catch {
       info = {};
     }
-    const found = row ? { body: row.body, hash: row.hash, target: info.target ?? null } : null;
+    let found = row ? { body: row.body, hash: row.hash, target: info.target ?? null } : null;
+    // A page kept apart from its frame is joined with it here (ADR 0113 d3): its ETag is both their hashes.
+    if (found && startsWith(found.body, PART_BYTES)) found = await this.joined(found, live.gen);
     this.cache.set(key, found);
     this.cached += found?.body.length ?? 0;
     for (const [old, kept] of this.cache) {
@@ -216,6 +221,26 @@ export class SiteBuilder {
       this.cached -= kept?.body.length ?? 0;
     }
     return found;
+  }
+
+  /** The frames of the live generation, read once: a few dozen at most (ADR 0113 d3). */
+  private frames = new Map<string, { gen: number; hash: string; frame: Frame } | null>();
+
+  private async frameOf(path: string, gen: number): Promise<{ hash: string; frame: Frame } | null> {
+    const key = `${gen}\n${path}`;
+    if (this.frames.has(key)) return this.frames.get(key) ?? null;
+    const row = await this.kept.file(path, gen);
+    const found = row ? { gen, hash: row.hash, frame: JSON.parse(decoder.decode(row.body)) as Frame } : null;
+    // Only the live generation's are kept.
+    for (const [old, kept] of this.frames) if (kept === null || kept.gen !== gen) this.frames.delete(old);
+    this.frames.set(key, found);
+    return found;
+  }
+
+  private async joined(file: BuiltFile, gen: number): Promise<BuiltFile | null> {
+    const part = partOf(file.body);
+    const frame = part ? await this.frameOf(part.head.frame, gen) : null;
+    return part && frame ? { body: joinedBytes(frame.frame, part), hash: Bun.hash(`${frame.hash} ${file.hash}`).toString(36), target: file.target } : null;
   }
 
   /** The pages search finds, best first (ADR 0099 d4). */
@@ -282,14 +307,14 @@ export class SiteBuilder {
       for (const size of Object.values(await this.store.mediaSizes())) for (const variant of size.variants) media.add(variant);
       const out: BuildOut = {
         drawn: (path) => (whole ? undefined : before.get(path)),
-        put: async (path, body, inputs, target) => {
+        put: async (path, body, inputs, target, whole) => {
           drawn++;
           after.set(path, inputs);
           const bytes = typeof body === 'string' ? new TextEncoder().encode(body) : body;
           rows.push({ path, inputs, body: bytes, info: JSON.stringify(target ? { target } : {}) });
           // What search finds is read from each page as it is drawn; a page search keeps none of says so itself.
           if (typeof body === 'string' && path.endsWith('index.html')) {
-            const doc = searchIndex(new Map([[path, body]]))[0];
+            const doc = searchIndex(new Map([[path, whole ?? body]]))[0];
             if (doc) found.push({ path: doc.path, language: doc.language ?? '', title: doc.title, text: doc.text });
             else unfound.push(`/${path.slice(0, -'index.html'.length)}`);
           }
@@ -303,9 +328,10 @@ export class SiteBuilder {
         times,
         first,
         // What was just published, live now, before the lists it moves: the rest of the build is a generation of its own.
-        shown: async () => {
+        shown: async (frames = false) => {
           // Not on a site that had no files yet: half of it would be shown.
-          if (whole || !known || first.size === 0 || first.size > FIRST_MAX || !hadFiles) return;
+          if (whole || !known || !hadFiles) return;
+          if (!frames && (first.size === 0 || first.size > FIRST_MAX)) return;
           await flush();
           await this.kept.flip({ ...live, gen, chars: [...out.chars], fonts: [...out.fonts], at: Date.now() });
           this.live = null;

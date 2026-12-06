@@ -33,6 +33,10 @@ export const LIMITS = {
   editMs: 1000,
   /** One entry added, until visitors see it: its page, before the lists it moves. */
   addMs: 1000,
+  /** The site renamed, until visitors see it: only the frames are drawn (ADR 0113). */
+  siteRenamedMs: 1000,
+  /** A link added to the menu, the same. */
+  menuChangedMs: 1000,
   /** One entry changed, until the rest of the site is drawn again, in the background. */
   editAllMs: 3000,
   /** One entry added, until every list it moved is drawn again. */
@@ -87,7 +91,17 @@ const added = benchPost(count);
 await store.database().run('INSERT INTO entries (type, slug, draft, published, published_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)', ['posts', `entry-${count}`, added, added, at(), at()]);
 await store.touch();
 const add = await builder.build();
+// What only the frame around every page shows (ADR 0113): the frames are drawn, not the pages.
 await store.setSite({ ...(await store.site()), name: 'Bench, renamed' });
+const renamed = await builder.build();
+const menuBefore = await store.site();
+await store.setSite({ ...menuBefore, menu: [...(menuBefore.menu ?? []), { id: 'm_bench', label: 'Elsewhere', target: { kind: 'url', href: 'https://example.com/' }, children: [] }] });
+const menued = await builder.build();
+// What every page holds: a width of the theme (each picture's sizes) draws every page again, in the background.
+const theme = (await store.theme()) as NonNullable<Awaited<ReturnType<typeof store.theme>>>;
+const [widthName] = Object.keys(theme.tokens.width);
+await store.setTheme({ ...theme, tokens: { ...theme.tokens, width: { ...theme.tokens.width, [widthName as string]: '61rem' } } });
+await store.publishTheme();
 const whole = await builder.build();
 
 // Served as visitors ask: pages already built, then searches, one at a time, in the server's own process.
@@ -126,7 +140,9 @@ const result = {
   addMs: add?.shownMs ?? 0,
   addAllMs: add?.ms ?? 0,
   addDrawn: add?.drawn ?? 0,
-  siteRenamedMs: whole?.ms ?? 0,
+  siteRenamedMs: renamed?.shownMs ?? 0,
+  menuChangedMs: menued?.shownMs ?? 0,
+  wholeAgainMs: whole?.ms ?? 0,
   pageP50Ms: percentile(pages, 0.5),
   pageP95Ms: p95(pages),
   pageP99Ms: percentile(pages, 0.99),

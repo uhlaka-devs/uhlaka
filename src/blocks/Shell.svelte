@@ -18,6 +18,7 @@ import { areaBlock, choicePath, popupHere, popupId, popupOfHref, holdsCurrent, i
 import BlockView from './BlockView.svelte';
 import { type EntryLists, marker, setEditing, setLists, setMeasure, setPopups, setSite } from './editing.ts';
 import { ALTERNATES, wordsFor } from './words.ts';
+import { HOME_MARK, holdsMark, LANGUAGES_END, LANGUAGES_MARK, linkMark, MAIN_END, MAIN_MARK, POPUP_END, popupMark, SPLIT } from './split.ts';
 
 let {
   site,
@@ -51,6 +52,19 @@ setSite(site, current);
 // svelte-ignore state_referenced_locally
 setMeasure(layoutOf(site.layouts, layout).width, measureFor(site.pictures?.widths ?? {}, layoutOf(site.layouts, layout).width));
 const mark = marker();
+/**
+ * A page drawn in two parts for a site the server keeps (ADR 0113): a frame
+ * marks what each page fills when it is served; a page's own part says what
+ * it fills them with.
+ */
+// svelte-ignore state_referenced_locally
+const split = editing ? null : SPLIT.now;
+const framing = split?.mode === 'frame';
+/** Where the visitor is, as the menu compares it: in a frame, nowhere; each page marks its own when it is served. */
+// svelte-ignore state_referenced_locally
+const at = framing ? '\uE003' : current;
+/** Every address an item of the menu holds, itself included: the page that is one of them marks the item as current. */
+const hrefsIn = (item: MenuLink): string[] => [...(item.href ? [item.href] : []), ...item.children.flatMap(hrefsIn)];
 /** A link of the header to a pop-up (ADR 0107 d4): its name when the pop-up is on this page, '' when it is not (nothing is drawn), null for any other link. */
 const popupOf = (href: string): string | null => {
   const name = editing ? null : popupOfHref(href);
@@ -68,8 +82,20 @@ const frame = $derived(layoutOf(site.layouts, layout));
  * order and the account are drawn in, ADR 0065). A translation answers for its page.
  */
 // svelte-ignore state_referenced_locally
-const popups = editing || here === '/404/' || here === '/_/' ? [] : (site.popups ?? []).filter((p) => popupHere(p.popup, { paths: here ? [here, ...others.filter((a) => a.translated).map((a) => a.href)] : [], layout: layoutOf(site.layouts, layout).id }));
+const paths = here ? [here, ...others.filter((a) => a.translated).map((a) => a.href)] : [];
+// svelte-ignore state_referenced_locally
+const popups =
+  editing || here === '/404/' || here === '/_/'
+    ? []
+    : // A frame holds every pop-up a page of its layout may show, each marked; the page's addresses say which it shows.
+      (site.popups ?? []).filter((p) => (framing ? p.popup.where !== 'layout' || popupHere(p.popup, { paths: [], layout: layoutOf(site.layouts, layout).id }) : popupHere(p.popup, { paths, layout: layoutOf(site.layouts, layout).id })));
 setPopups(popups.map((p) => p.slug));
+if (split && !framing) {
+  // svelte-ignore state_referenced_locally
+  split.current = current;
+  split.home = home;
+  split.paths = paths;
+}
 const hasMenu = $derived(menuLeadsAway(menu, home));
 /** A place of the layout, with what its section holds in this language; nothing when it shows none. */
 const area = (section: string) => (section ? { ...areaBlock(section), children: site.areas?.[section] ?? [] } : null);
@@ -94,7 +120,7 @@ const footerArea = $derived(frame.footer ? area(site.footerSection ?? '') : null
 {#if frame.header}
 <header class="site-header" data-site={mark('header')}>
   <div class="site-in">
-    <a class="site-name" href={home}>
+    <a class="site-name" href={framing ? HOME_MARK : home}>
       {#if site.logo}<img class="site-logo" class:logo-light={!!site.logoDark} src={site.logo.src} alt={site.logo.alt || site.name} />{#if site.logoDark}<img class="site-logo logo-dark" src={site.logoDark.src} alt={site.logoDark.alt || site.logo.alt || site.name} />{/if}{:else}{site.name}{/if}
     </a>
     {#if hasMenu || isLink(site.action)}
@@ -111,7 +137,7 @@ const footerArea = $derived(frame.footer ? area(site.footerSection ?? '') : null
                 {:else}
                   <li class={isMega(item) ? 'mega' : undefined}>
                     <details name="site-menu">
-                      <summary class={holdsCurrent(item, current) ? 'current' : undefined}>{item.title}</summary>
+                      {#if framing}{@html holdsMark(hrefsIn(item))}{/if}<summary class={holdsCurrent(item, at) ? 'current' : undefined}>{item.title}</summary>
                       <div class="sub">
                         {#if isMega(item)}
                           {#if item.href}<p class="sub-own">{@render link(item)}</p>{/if}
@@ -134,7 +160,7 @@ const footerArea = $derived(frame.footer ? area(site.footerSection ?? '') : null
             </ul>
           </nav>
         {/if}
-        {#if isLink(site.action)}{@const opens = popupOf(site.action.href)}{#if opens === null}<a class="button" href={site.action.href}>{site.action.label}</a>{:else if opens}<button type="button" class="button" popovertarget={popupId(opens)} data-opens={opens}>{site.action.label}</button>{/if}{/if}
+        {#if isLink(site.action)}{@const opens = popupOf(site.action.href)}{#if opens === null}<a class="button" href={site.action.href}>{site.action.label}</a>{:else if opens}{#if framing}{@html popupMark(opens)}{/if}<button type="button" class="button" popovertarget={popupId(opens)} data-opens={opens}>{site.action.label}</button>{#if framing}{@html POPUP_END}{/if}{/if}{/if}
       </div>
     {/if}
     <div class="site-tools">
@@ -152,11 +178,11 @@ const footerArea = $derived(frame.footer ? area(site.footerSection ?? '') : null
     {#if cart}
       <a class="site-cart" href="/_/cart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2l2.4 11.2a1 1 0 0 0 1 .8h9.2a1 1 0 0 0 1-.8L20 8H6.2" /><circle cx="9.5" cy="20" r="1.3" /><circle cx="17" cy="20" r="1.3" /></svg><span class="site-hide">{words.cart}</span></a>
     {/if}
-    {#if others.length > 1}
+    {#if !!split}{@html LANGUAGES_MARK}{/if}{#if !framing && others.length > 1}
       <nav class="site-languages" aria-label={words.languages}>
         {#each others as other}<a href={site.served && !editing ? choicePath(other.language, other.href) : other.href} hreflang={other.language} lang={other.language} aria-current={other.current ? 'true' : undefined}><span class="lang-long">{other.name}</span><span class="lang-short" aria-hidden="true">{other.language.toUpperCase()}</span></a>{/each}
       </nav>
-    {/if}
+    {/if}{#if !!split && !framing}{@html LANGUAGES_END}{/if}
     {#if site.schemeSwitch}
       <!-- Shown by the site's one script, which turns the colours (ADR 0074 d4); without it, the device decides. -->
       <button class="scheme-switch" type="button" hidden={!editing}>
@@ -172,12 +198,12 @@ const footerArea = $derived(frame.footer ? area(site.footerSection ?? '') : null
   {#if top}<div class="layout-top" data-area="top"><BlockView block={top} /></div>{/if}
   {#if frame.sidebar === 'none'}
     <main>
-      {@render children()}
+      {#if !!split}{@html MAIN_MARK}{/if}{@render children()}{#if !!split && !framing}{@html MAIN_END}{/if}
     </main>
   {:else}
     <div class="layout-body">
       <main>
-        {@render children()}
+        {#if !!split}{@html MAIN_MARK}{/if}{@render children()}{#if !!split && !framing}{@html MAIN_END}{/if}
       </main>
       <aside class="layout-aside" data-area="side">{#if side}<BlockView block={side} />{/if}</aside>
     </div>
@@ -200,13 +226,13 @@ const footerArea = $derived(frame.footer ? area(site.footerSection ?? '') : null
 {/if}
 
 {#each popups as p (p.slug)}
-<div popover="auto" id={popupId(p.slug)} class="popup popup-{p.popup.look}" role="dialog" aria-label={p.title} tabindex="-1" data-popup={p.popup.when} data-often={p.popup.often}>
+{#if framing}{@html popupMark(p.slug)}{/if}<div popover="auto" id={popupId(p.slug)} class="popup popup-{p.popup.look}" role="dialog" aria-label={p.title} tabindex="-1" data-popup={p.popup.when} data-often={p.popup.often}>
   <button type="button" class="popup-close" popovertarget={popupId(p.slug)} popovertargetaction="hide"><span aria-hidden="true">×</span><span class="site-hide">{words.popupClose}</span></button>
   <BlockView block={{ id: `p_${p.slug.replace(/-/g, '_')}`.slice(0, 40), type: 'section', content: { section: p.slug }, children: p.blocks }} />
-</div>
+</div>{#if framing}{@html POPUP_END}{/if}
 {/each}
 
-{#snippet link(item: MenuLink)}{@const opens = popupOf(item.href)}{#if opens === null}<a href={item.href} aria-current={item.href === current ? 'page' : undefined}>{item.title}</a>{:else if opens}<button type="button" class="menu-popup" popovertarget={popupId(opens)} data-opens={opens}>{item.title}</button>{/if}{/snippet}
+{#snippet link(item: MenuLink)}{@const opens = popupOf(item.href)}{#if opens === null}{#if framing}{@html linkMark(item.href)}{/if}<a href={item.href} aria-current={item.href === at ? 'page' : undefined}>{item.title}</a>{:else if opens}{#if framing}{@html popupMark(opens)}{/if}<button type="button" class="menu-popup" popovertarget={popupId(opens)} data-opens={opens}>{item.title}</button>{#if framing}{@html POPUP_END}{/if}{/if}{/snippet}
 
 {#snippet list(items: MenuLink[])}
   <ul>

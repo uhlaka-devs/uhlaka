@@ -49,6 +49,10 @@ import {
   htaccessFile,
   type Site,
   type Theme,
+  type Alternate,
+  READY_LAYOUTS,
+  hasSchemeSwitch,
+  layoutOf,
   themeCss,
   FONTS_PATH,
   facesUsed,
@@ -78,7 +82,9 @@ import {
 } from '../core/index.ts';
 import { wordsFor } from '../blocks/words.ts';
 import { lockedPage, membersPage } from './locks.ts';
-import { menuOf, pageSetting, renderBlogList, renderPage, renderPost, STYLESHEET, withScheme } from './document.ts';
+import { type MenuItem, menuOf, pageSetting, renderBlogList, renderFrame, renderPage, renderPost, STYLESHEET, withScheme } from './document.ts';
+import { ADDRESS_MARK, NAME_MARK, SPLIT } from '../blocks/split.ts';
+import { allMarks, encodePart, type Frame, frameFrom, framePath, joined as joinedPage, marksIn, type PagePart, partFrom } from './frame.ts';
 import { SCHEME_SCRIPT, SCHEME_SCRIPT_PATH } from './scheme.ts';
 import { SITE_SCRIPT, SITE_SCRIPT_PATH } from './site-script.ts';
 import { checkRedirects, checkSeo, checkSite, describeCheck, type SiteCheck, serverOnly } from './check.ts';
@@ -168,8 +174,12 @@ export const lockOf = (html: string): string | null => {
 export interface BuildOut {
   /** The inputs the file at `path` was last drawn from; undefined when it was not. */
   drawn(path: string): string | undefined;
-  /** A file drawn now, with its inputs and, for a page or an entry, what it is in the editor. */
-  put(path: string, body: string | Uint8Array, inputs: string, target?: EditTarget): Promise<void>;
+  /**
+   * A file drawn now, with its inputs and, for a page or an entry, what it is
+   * in the editor. A page kept in two parts (ADR 0113) is given as its own
+   * part, with `whole`: the page as visitors get it now, for search.
+   */
+  put(path: string, body: string | Uint8Array, inputs: string, target?: EditTarget, whole?: string): Promise<void>;
   /** The characters of every page drawn since the last whole build, for the fonts; the build adds those it draws. */
   chars: Set<number>;
   /** The fonts named in what was drawn since then, the same way (ADR 0085 d6). */
@@ -184,8 +194,12 @@ export interface BuildOut {
   times?: Record<string, string>;
   /** The entries published since the last build, by `type/slug`: drawn first, before the lists they move (ADR 0099 d9). */
   first?: Set<string>;
-  /** Called once those are drawn, and the pages with them: the server makes them live, and goes on with the rest. */
-  shown?: () => Promise<void>;
+  /**
+   * Called once those are drawn, and the pages with them: the server makes
+   * them live, and goes on with the rest. With `frames`, what was drawn is
+   * the frames alone, after a change only they show (ADR 0113 d4).
+   */
+  shown?: (frames?: boolean) => Promise<void>;
 }
 
 /** Where a page names a typeface: what the stylesheet's faces are chosen by (ADR 0085 d6). */
@@ -198,10 +212,44 @@ const EXCERPTS = new Map<string, string>();
 const EXCERPTS_KEPT = 250_000;
 
 /** Bumped when the drawing of every file changes in a way its inputs do not say: a site kept by its server is then drawn again whole. */
-const BUILD_FORMAT = 1;
+const BUILD_FORMAT = 2;
 
 /** What the inputs of a file are written as: short, and the same for the same inputs. */
 const hashed = (...parts: unknown[]): string => Bun.hash(JSON.stringify(parts)).toString(36);
+
+/**
+ * What of the site's settings is drawn only in the frame around each page
+ * (ADR 0113 d4): a change to one of them draws the frames, not the pages. The
+ * site's name and address are marks in each page, filled from the frame.
+ */
+const FRAME_ONLY = ['name', 'url', 'logo', 'logoDark', 'background', 'action', 'header', 'footer', 'footerSection', 'backToTop', 'footerLinks', 'menu', 'translations', 'popups', 'icon', 'notFound', 'searchSection', 'breadcrumbs', 'areas'] as const;
+
+/** What a page's own part reads of the site's settings: everything the frame alone does not draw. */
+function bodySite(site: Site): Record<string, unknown> {
+  const rest: Record<string, unknown> = { ...site, pictures: { widths: site.pictures?.widths }, shop: site.shop ? { ...site.shop, stock: {} } : undefined, layouts: (site.layouts ?? []).map((l) => [l.id, l.width]) };
+  for (const key of FRAME_ONLY) delete rest[key];
+  // Only whether the site has an address: what it is, is a mark (ADR 0113 d2).
+  rest.addressed = !!site.url;
+  return rest;
+}
+
+/** What a page's own part reads of the theme (ADR 0113 d5): which values it has, its widths, and whether it follows the visitor's light or dark. Its values themselves are in the stylesheet. */
+const themeShape = (theme: Theme): unknown => [Object.entries(theme.tokens).map(([group, values]) => [group, group === 'width' ? values : Object.keys(values as object)]), hasSchemeSwitch(theme)];
+
+/** Whether blocks link to a pop-up: such a page shows its link only where the pop-up is (ADR 0107 d4). */
+const POPUP_LINKS = new WeakMap<object, boolean>();
+const linksPopup = (blocks: Block[] | null | undefined): boolean => {
+  if (!blocks) return false;
+  let found = POPUP_LINKS.get(blocks);
+  if (found === undefined) {
+    found = JSON.stringify(blocks).includes('#popup-');
+    POPUP_LINKS.set(blocks, found);
+  }
+  return found;
+};
+
+/** Where each pop-up is shown, for a page that links one. */
+const popupPlaces = (site: Site): unknown => (site.popups ?? []).map((one) => [one.slug, one.popup]);
 
 /** A short, stable stand-in for a list of hashes. */
 const joined = (keys: string[]): string => Bun.hash(keys.join(' ')).toString(36);
@@ -218,6 +266,10 @@ const READS = new WeakMap<Block[], Reads>();
 const DRESSED = new WeakMap<Post, { key: string; post: Post }>();
 
 type Reads = { top: Map<string, number>; whole: Set<string>; dates: Set<string> };
+const NO_READS: Reads = { top: new Map(), whole: new Set(), dates: new Set() };
+
+/** The frame a page is drawn in (ADR 0113 d1): its language, its layout, and whether its sections may list entries. */
+type FrameOf = { language: string; layout: string | undefined; lists: boolean };
 
 const MEDIA = new WeakMap<Post, string[]>();
 /** The pictures and files an entry shows, worked out once for each entry. */
@@ -400,6 +452,15 @@ export async function buildSite(
         languages.map((l) => areasIn(l.language)),
       )
     : '';
+  /**
+   * What every page's own part is drawn from (ADR 0113 d4, d5): the program,
+   * the settings the frame alone does not draw, and the shape of the theme. A
+   * site kept by its server keeps each page apart from its frame; an export
+   * draws whole pages.
+   */
+  const bodyKey = out ? hashed(BUILD_FORMAT, stamp, bodySite(site), themeShape(theme)) : '';
+  /** The site as a page's own part is drawn with: its name and address are marks, filled from the frame when the page is served. */
+  const marked = (one: Site): Site => (out ? { ...one, name: NAME_MARK, url: one.url ? ADDRESS_MARK : '' } : one);
   /** What one list of entries is, at three depths: each entry, its first entries, its dates. */
   const listKeys = new Map<string, { keys: string[]; whole: string; dates: string; posts: Post[]; at: Map<string, number>; tops: Map<number, string> }>();
   const postKey = (post: Post): string => {
@@ -448,9 +509,10 @@ export async function buildSite(
   /** What a page reads of the lists of entries, as a key: a new post changes a page that lists the latest three, not one that lists none. */
   /** What a layout's sections read in a language, once. */
   const areaReads = new Map<string, Reads>();
-  const readsOf = (language: string, lists: Block[][], entry?: { type: ContentType; post: Post }): unknown[] => {
+  // A page's own part does not hold the layout's sections: their frame reads those lists (ADR 0113 d4).
+  const readsOf = (language: string, lists: Block[][], entry?: { type: ContentType; post: Post }, area = false): unknown[] => {
     if (!out) return [];
-    let around = areaReads.get(language);
+    let around = area ? areaReads.get(language) : NO_READS;
     if (!around) {
       around = readsIn(Object.values(areasIn(language)).flat());
       areaReads.set(language, around);
@@ -491,6 +553,61 @@ export async function buildSite(
     return said;
   };
 
+  /**
+   * The frames of this build (ADR 0113 d1): one for each layout and language,
+   * drawn at most once, when a page first needs it, and kept as a file
+   * visitors cannot ask for. A list of entries is drawn in a frame without
+   * the lists, as it always was.
+   */
+  const frames = new Map<string, Promise<{ path: string; frame: Frame }>>();
+  const frameSettings = new Map<string, { inFrame: Site; frameMenu: MenuItem[]; around: Alternate[] }>();
+  const frameSetting = (language: string) => {
+    let found = frameSettings.get(language);
+    if (!found) {
+      const local = language === site.language ? site : siteIn(site, language, pages);
+      found = {
+        inFrame: withAreas(local, sections, language),
+        frameMenu: language === site.language ? menu : menuOf(local, pagesIn(site, language, pages), inLanguage(language).lists),
+        around: alternates(site, null, pages, language),
+      };
+      frameSettings.set(language, found);
+    }
+    return found;
+  };
+  const frameFor = ({ language, layout, lists }: FrameOf): Promise<{ path: string; frame: Frame }> => {
+    const id = layoutOf(site.layouts, layout).id;
+    const path = framePath(language, id, lists);
+    let found = frames.get(path);
+    if (!found) {
+      found = (async () => {
+        let made: Frame | null = null;
+        const draw = (): Frame => {
+          if (made) return made;
+          const { inFrame, frameMenu, around } = frameSetting(language);
+          SPLIT.now = { mode: 'frame' };
+          try {
+            const whole = renderFrame(inFrame, theme, frameMenu, lists ? inLanguage(language).listable : {}, id, around);
+            made = frameFrom(whole, SPLIT.now.head as NonNullable<typeof SPLIT.now.head>, id, inFrame.popups ?? [], site.breadcrumbs !== false, site.name, site.url);
+          } finally {
+            SPLIT.now = null;
+          }
+          return made;
+        };
+        // The pop-ups are the sections of the language, drawn in the frame (ADR 0107 d4).
+        await emit(path, () => hashed(frame, 'frame', language, id, lists, frameSetting(language).inFrame.popups ?? [], lists ? readsOf(language, [], undefined, true) : null), () => `${JSON.stringify(draw())}\n`);
+        // A page drawn now is joined with it for search and its data, whether or not the frame itself changed.
+        return {
+          path,
+          get frame() {
+            return draw();
+          },
+        };
+      })();
+      frames.set(path, found);
+    }
+    return found;
+  };
+
   /** The addresses drawn first, while they are (ADR 0099 d9); then those that were. */
   let early: Set<string> | null = null;
   const drawnFirst = new Set<string>();
@@ -499,10 +616,12 @@ export async function buildSite(
     path: string,
     inputs: () => string,
     draw: () => string,
-    options: { hidden?: boolean; at?: string | undefined; images?: string[]; target?: EditTarget; audience?: Audience; data?: (html: string) => string | null } = {},
+    options: { hidden?: boolean; at?: string | undefined; images?: string[]; target?: EditTarget; audience?: Audience; data?: (html: string) => string | null; frame?: FrameOf } = {},
   ): Promise<void> => {
     const slug = locked[path];
     const audience = options.audience;
+    // Its frame is one of the site's files whether or not the page is drawn now (ADR 0113 d1).
+    const framed = out && options.frame ? await frameFor(options.frame) : null;
     // Drawn first, before the lists (ADR 0099 d9): only drawn then; what the sitemap says of it is noted in its place, later.
     if (early) early.add(path);
     if (!early && audience) members.set(path, audience);
@@ -525,6 +644,49 @@ export async function buildSite(
     const key = () => hashed(frame, inputs(), slug ?? null, audience ?? null);
     // What a page and an entry are as data, beside them (ADR 0057 d3): never one behind a password or for members.
     const data = site.data !== false && slug === undefined && !audience ? options.data : undefined;
+    if (out && framed) {
+      // Kept in two parts (ADR 0113): its own part is drawn only when what it is drawn from changed, or the site's name or address it shows.
+      const own = hashed(bodyKey, inputs(), slug ?? null, audience ?? null);
+      const file = fileOf(path);
+      const dataPath = jsonOf(path);
+      const was = out.drawn(file);
+      const valuesOf = (marks: string): string => (marks ? hashed(marks.includes('n') ? site.name : null, marks.includes('u') ? site.url : null) : '');
+      if (was?.startsWith(`${own}|`)) {
+        const marks = was.slice(own.length + 1).split('|')[0] as string;
+        if (was === `${own}|${marks}|${valuesOf(marks)}` && (!data || out.drawn(dataPath) === was)) {
+          all.add(file);
+          if (data) all.add(dataPath);
+          return;
+        }
+      }
+      SPLIT.now = { mode: 'page' };
+      let part: PagePart;
+      try {
+        part = partFrom(draw(), SPLIT.now, framed.path);
+      } finally {
+        SPLIT.now = null;
+      }
+      // A page behind a password or for members says so first in its head, as `marked` does to a whole page.
+      const robots = '<meta name="robots" content="noindex">';
+      const pre: string[] = [];
+      if (audience) pre.push(...(slug !== undefined || part.p0.includes(robots) ? [] : [robots]), `<meta name="${MEMBERS_META}" content="${xml(audienceWord(audience))}">`);
+      if (slug !== undefined) pre.push(robots, `<meta name="${LOCK_META}" content="${xml(slug)}">`);
+      part.pre = pre;
+      part.marks = allMarks(part);
+      const marks = marksIn(part);
+      const inputsNow = `${own}|${marks}|${valuesOf(marks)}`;
+      const whole = joinedPage(framed.frame, part);
+      all.add(file);
+      charsOf([whole], chars);
+      for (const found of whole.matchAll(FONT_NAMES)) fonts.add(found[0]);
+      await out.put(file, encodePart(part), inputsNow, options.target, whole);
+      if (data) {
+        const body = data(whole);
+        all.add(dataPath);
+        if (body !== null) await out.put(dataPath, body, inputsNow);
+      }
+      return;
+    }
     if (!data) {
       await emit(fileOf(path), key, () => marked(draw()), options.target);
       return;
@@ -550,6 +712,23 @@ export async function buildSite(
     if (body !== null) await emit(dataPath, key, () => body);
   };
 
+  /**
+   * A change only the frames show (the menu, the header, the footer, the
+   * site's name) is live once the frames are drawn (ADR 0113 d4): every frame
+   * is drawn first and, with the site's pages (a new page is in the menu),
+   * made live at once, while the build goes on to see that no other page's
+   * own part changed with it. Not with an entry just published: that is
+   * drawn first in its own way (ADR 0099 d9).
+   */
+  let framesFirst = false;
+  if (out) {
+    const sameBodies = out.drawn('.frames/body') === bodyKey;
+    for (const language of [site.language, ...site.languages]) {
+      for (const layout of site.layouts ?? READY_LAYOUTS) for (const lists of [true, false]) await frameFor({ language, layout: layout.id, lists });
+    }
+    await emit('.frames/body', () => bodyKey, () => `${bodyKey}\n`);
+    framesFirst = sameBodies && !out.first?.size && out.drawn('404.html') !== hashed(frame, '404', site.language, sections);
+  }
   // The switch's script, only while the theme follows the visitor (ADR 0074 d4).
   if (site.schemeSwitch) await emit(SCHEME_SCRIPT_PATH.slice(1), () => hashed(SCHEME_SCRIPT), () => SCHEME_SCRIPT);
   // The site's small script, for the pages that link it (ADR 0107 d2).
@@ -567,9 +746,12 @@ export async function buildSite(
     targets?.set(path, target);
     await page(
       path,
-      () => hashed('page', p, setting.menu, setting.alternates, language, sizesOf(imageSources(p.blocks)), readsOf(language, [p.blocks])),
-      () => renderPage(withAreas(setting.site, sections, language), theme, p, setting.menu, inLanguage(language).listable, setting.alternates),
+      // Kept apart from its frame (ADR 0113), a page reads the menu only there; the pop-ups only when it links one; the logo only for the home page's data.
+      () =>
+        hashed('page', p, out ? null : setting.menu, setting.alternates, language, sizesOf(imageSources(p.blocks)), readsOf(language, [p.blocks]), linksPopup(p.blocks) ? popupPlaces(site) : null, p.slug === '' ? (site.logo ?? null) : null),
+      () => renderPage(withAreas(marked(setting.site), sections, language), theme, p, setting.menu, inLanguage(language).listable, setting.alternates),
       {
+        frame: { language, layout: p.layout, lists: true },
         hidden: p.noindex,
         at: times.pages?.[of],
         images: imageSources(p.blocks),
@@ -579,6 +761,7 @@ export async function buildSite(
       },
     );
   }
+  if (framesFirst) await out?.shown?.(true);
   // What a layout shows around the main language's entries and lists (ADR 0035).
   const framed = withAreas(site, sections, site.language);
 
@@ -614,7 +797,8 @@ export async function buildSite(
       list: found.posts,
       template,
       // The type and its page, once: every entry and list of it is drawn from them.
-      kind: out ? hashed(type, template) : '',
+      // What an entry's page holds besides the entry (ADR 0113 d4): the section shown after it, the pop-ups its type's page links, the logo in an event's or product's data.
+      kind: out ? hashed(type, template, type.entry?.section ? (areasIn(language)[type.entry.section] ?? null) : null, linksPopup(template) ? popupPlaces(site) : null, type.schema ? (site.logo ?? null) : null) : '',
       byMain: new Map((published[type.id] ?? []).map((p) => [p.slug, p])),
       stock: site.shop && original.sells ? site.shop.stock : null,
     };
@@ -647,9 +831,11 @@ export async function buildSite(
     }
     await page(
       path,
-      () => hashed('entry', kind, language, postKey(post), shown, sold, sizesOf(pictures), readsOf(language, template ? [post.blocks, template] : [post.blocks], { type: original, post })),
-      () => renderPost(inFrame, theme, post, localMenu, type, listable, template, shown),
+      () =>
+        hashed('entry', kind, language, postKey(post), shown, sold, sizesOf(pictures), readsOf(language, template ? [post.blocks, template] : [post.blocks], { type: original, post }), linksPopup(post.blocks) ? popupPlaces(site) : null),
+      () => renderPost(marked(inFrame), theme, post, localMenu, type, listable, template, shown),
       {
+        frame: { language, layout: type.layout, lists: true },
         hidden: post.noindex,
         at: times.entries?.[`${type.id}/${post.of ?? post.slug}`],
         images: pictures,
@@ -723,9 +909,9 @@ export async function buildSite(
           await page(
             path,
             () => hashed('list', kind, language, shown.heading, shown.newer, shown.older, cut.length, some.map(postKey), sizesOf(some.map((post) => post.cover?.src)), alternatesHere, one.person ?? null, one.noindex ?? false),
-            () => renderBlogList(inFrame, shown, localMenu, type, alternatesHere, { person: one.person ?? null, noindex: one.noindex }),
+            () => renderBlogList(marked(inFrame), shown, localMenu, type, alternatesHere, { person: one.person ?? null, noindex: one.noindex }),
             // A whole type for members is so in each of its lists (ADR 0064 d4).
-            { hidden: one.noindex, audience: whole },
+            { hidden: one.noindex, audience: whole, frame: { language, layout: type.layout, lists: false } },
           );
         }
       }
@@ -753,7 +939,8 @@ export async function buildSite(
         await page(
           path,
           () => hashed('person', language, person, cut.length, some.map((one) => [one.type.id, postKey(one.post)]), sizesOf(some.map((one) => one.post.cover?.src)), here),
-          () => renderBlogList(inFrame, shown, localMenu, some[0]?.type, here, { person, kinds: some.map((one) => one.type), trail, current: '' }),
+          () => renderBlogList(marked(inFrame), shown, localMenu, some[0]?.type, here, { person, kinds: some.map((one) => one.type), trail, current: '' }),
+          { frame: { language, layout: some[0]?.type.layout, lists: false } },
         );
       }
     }
@@ -846,7 +1033,8 @@ const DATA_FORMAT = 'uhlaka.data/1';
 const jsonOf = (path: string): string => `${path.slice(1)}index.json`;
 
 /** The part of a drawn page that is its own, without the header and footer around it. */
-const mainOf = (html: unknown): string => (typeof html === 'string' ? (/<main[^>]*>([\s\S]*?)<\/main>/.exec(html)?.[1] ?? '').trim() : '');
+// Without the breadcrumbs: where the page is, is said by its path, and the site may turn them off without drawing its pages (ADR 0113 d2).
+const mainOf = (html: unknown): string => (typeof html === 'string' ? (/<main[^>]*>([\s\S]*?)<\/main>/.exec(html)?.[1] ?? '').replace(/^\s*<nav class="b crumbs"[\s\S]*?<\/nav>/, '').trim() : '');
 
 /** An entry as data: what its type shows, without what is kept only for the editor. */
 function entryData(post: Post, type: ContentType, path: string, language: string, html?: string, excerpt = postExcerpt(post)): Record<string, unknown> {
