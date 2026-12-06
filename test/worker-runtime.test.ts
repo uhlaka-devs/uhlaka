@@ -15,6 +15,7 @@ import { expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { deflateSync } from 'node:zlib';
 import { buildWorker, wranglerSettings } from '../tools/worker.ts';
 
 test.skipIf(!process.env.UHLAKA_TEST_WORKER)('the Worker, in Cloudflare\'s runtime, makes the owner and serves the published home page', async () => {
@@ -87,8 +88,96 @@ test.skipIf(!process.env.UHLAKA_TEST_WORKER)('the Worker, in Cloudflare\'s runti
   const bytes = new Uint8Array(await (await fetch(`${base}${font}`)).arrayBuffer());
   await check(new TextDecoder().decode(bytes.slice(0, 4)) === 'wOF2', `the font ${font} was not served`);
 
+  // Step 2 (d4): a picture uploaded to R2 gets its smaller copies from the Images binding, as WebP.
+  const uploaded = await fetch(`${base}/api/media?label=wide.png`, { method: 'POST', headers: { 'x-uhlaka-request': '1', cookie }, body: png(1000, 500) });
+  await check(uploaded.ok, `the picture was not uploaded: ${uploaded.status} ${await uploaded.clone().text()}`);
+  const listed = ((await (await call('GET', '/api/media', undefined, cookie)).json()) as { media: { path: string; width: number; height: number; variants: number[] }[] }).media;
+  const item = listed.find((m) => m.path.endsWith('.png')) ?? (await fail('the picture is not in the library'));
+  await check(item.width === 1000 && item.height === 500, `the picture's size was not read: ${JSON.stringify(item)}`);
+  await check(item.variants.includes(480) && item.variants.includes(960), `the smaller copies were not made: ${JSON.stringify(item.variants)}`);
+  const copy = await fetch(`${base}${item.path.replace(/\.png$/, '-480.webp')}`);
+  const copyBytes = new Uint8Array(await copy.arrayBuffer());
+  await check(copy.ok && new TextDecoder().decode(copyBytes.slice(8, 12)) === 'WEBP', `the copy at 480 was not served as WebP: ${copy.status}`);
+
+  // Step 3 (d6): mail over Cloudflare's sockets, to a mail server on this machine.
+  const smtp = fakeSmtp();
+  await check((await call('PUT', '/api/mail', { host: '127.0.0.1', port: smtp.port, security: 'plain', user: '', password: '', from: 'site@example.com' }, cookie)).ok, 'the mail settings were not saved');
+  const sent = await call('POST', '/api/mail/test', { to: 'reader@example.com' }, cookie);
+  await check(sent.ok, `the test message was not sent: ${sent.status} ${await sent.clone().text()}`);
+  await check(smtp.got.some((m) => m.includes('RCPT TO:<reader@example.com>')), `the mail server got no message: ${smtp.got.join(' | ')}`);
+  smtp.stop();
+
+  // Step 3 (d5): the cron trigger runs one look of the site's clock.
+  const ticked = await fetch(`${base}/cdn-cgi/local/scheduled?cron=*+*+*+*+*`);
+  await check(ticked.ok, `the cron trigger failed: ${ticked.status}`);
+  await Bun.sleep(500);
+  await check(!/The clock could not publish|scheduled.*Error/i.test(log), 'the clock failed on its cron trigger');
+
   dev.kill();
   await rm(folder, { recursive: true, force: true });
   await rm(state, { recursive: true, force: true });
   expect(page).toContain('Served by a Worker, kept in D1.');
 }, 240_000);
+
+/** A PNG of one colour, `width` by `height`: what an upload sends. */
+function png(width: number, height: number): Uint8Array<ArrayBuffer> {
+  const crc = (bytes: Uint8Array): number => Bun.hash.crc32(bytes);
+  const chunk = (type: string, data: Uint8Array): Uint8Array => {
+    const out = new Uint8Array(12 + data.length);
+    const view = new DataView(out.buffer);
+    view.setUint32(0, data.length);
+    out.set(new TextEncoder().encode(type), 4);
+    out.set(data, 8);
+    view.setUint32(8 + data.length, crc(out.subarray(4, 8 + data.length)));
+    return out;
+  };
+  const head = new Uint8Array(13);
+  const hv = new DataView(head.buffer);
+  hv.setUint32(0, width);
+  hv.setUint32(4, height);
+  head.set([8, 2, 0, 0, 0], 8);
+  const raw = new Uint8Array(height * (1 + width * 3));
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) raw.set([40, 120 + (x % 100), 200], y * (1 + width * 3) + 1 + x * 3);
+  const parts = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', new Uint8Array(deflateSync(raw))), chunk('IEND', new Uint8Array())];
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+/** A mail server on this machine that takes every message and keeps what it was told. */
+function fakeSmtp(): { port: number; got: string[]; stop: () => void } {
+  const got: string[] = [];
+  const server = Bun.listen<{ data: boolean }>({
+    hostname: '127.0.0.1',
+    port: 0,
+    socket: {
+      open(socket) {
+        socket.data = { data: false };
+        socket.write('220 fake ESMTP\r\n');
+      },
+      data(socket, chunk) {
+        const text = new TextDecoder().decode(chunk);
+        got.push(text);
+        if (socket.data.data) {
+          if (text.includes('\r\n.\r\n')) {
+            socket.data.data = false;
+            socket.write('250 kept\r\n');
+          }
+          return;
+        }
+        for (const line of text.split('\r\n').filter(Boolean)) {
+          if (line.startsWith('DATA')) {
+            socket.data.data = true;
+            socket.write('354 go on\r\n');
+          } else if (line.startsWith('QUIT')) socket.end('221 bye\r\n');
+          else socket.write('250 ok\r\n');
+        }
+      },
+    },
+  });
+  return { port: server.port, got, stop: () => server.stop(true) };
+}

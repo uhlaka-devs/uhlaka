@@ -183,6 +183,16 @@ export interface EditorServer {
   fetch: (request: Request, ip?: string) => Promise<Response>;
   /** One call of the public API as the site's owner, allowed only `scopes`: `uhlaka mcp` on the computer that holds the site (ADR 0103 d3). */
   asOwner: (request: Request, scopes: readonly Scope[]) => Promise<Response>;
+  /**
+   * One look of the site's clock, now, and everything it starts, waited for:
+   * Cloudflare's cron trigger calls it each minute (ADR 0116 d5), since a
+   * Worker has no clock of its own. It also draws what a publication left.
+   */
+  tick: () => Promise<void>;
+  /** Draws what the site's current version needs, for as long as a build may: true when there is more (ADR 0116 d3). */
+  draw: () => Promise<boolean>;
+  /** Resolves once what this process started in the background has ended: a Worker keeps its invocation open until then. */
+  settle: () => Promise<void>;
   stop: () => void;
 }
 
@@ -277,8 +287,21 @@ export async function startEditor(
     webhookFetch?: (url: string, init: RequestInit) => Promise<Response>;
     /** How Google Fonts is asked for a family's files (ADR 0085 d6); the tests give their own. */
     fontsFetch?: (url: string, init?: RequestInit) => Promise<Response>;
+    /** How long one build may draw on Cloudflare, and who is told when it stopped with more to draw (ADR 0116 d3). */
+    buildBudgetMs?: number;
+    onBuildPaused?: () => void;
   } = {},
 ): Promise<EditorServer> {
+  /** What runs in the background, without anyone waiting for it: a Worker waits for it all the same, before its invocation ends. */
+  const behind = new Set<Promise<unknown>>();
+  const inBackground = <T>(work: Promise<T>): Promise<T> => {
+    behind.add(work);
+    void work.then(
+      () => behind.delete(work),
+      () => behind.delete(work),
+    );
+    return work;
+  };
   const assets = BUILT_ADMIN ? new Map(Object.entries(BUILT_ADMIN)) : await buildAdmin();
   const themes = bundledThemes();
   const baseCss = BASE_CSS;
@@ -446,6 +469,8 @@ export async function startEditor(
     adminMail: people !== null,
     clock: () => clockState?.() ?? null,
     backups: () => backed !== null,
+    buildBudgetMs: options.buildBudgetMs,
+    onBuildPaused: options.onBuildPaused,
   });
   /**
    * The extensions as the admin shows them. The owner sees each one, with what
@@ -2030,8 +2055,8 @@ export async function startEditor(
   // So are the extensions' jobs, and what happens here is told to the extensions that listen (ADR 0041).
   // A backup that is due is made beside them, without holding up a publication (ADR 0051 d2).
   const jobs = async (now: Date): Promise<void> => {
-    void uploaded.tick().catch((error: unknown) => (options.log ?? console.log)(`The site was not uploaded: ${error instanceof Error ? error.message : String(error)}`));
-    if (backed) void backed.tick(now).catch((error: unknown) => (options.log ?? console.log)(`The backup could not be made: ${error instanceof Error ? error.message : String(error)}`));
+    void inBackground(uploaded.tick()).catch((error: unknown) => (options.log ?? console.log)(`The site was not uploaded: ${error instanceof Error ? error.message : String(error)}`));
+    if (backed) void inBackground(backed.tick(now)).catch((error: unknown) => (options.log ?? console.log)(`The backup could not be made: ${error instanceof Error ? error.message : String(error)}`));
     await extensions.jobs(now);
     // Webhooks not yet taken are sent again (ADR 0102).
     await hooks.tick().catch((error: unknown) => (options.log ?? console.log)(`Webhooks could not be sent: ${error instanceof Error ? error.message : String(error)}`));
@@ -2058,6 +2083,19 @@ export async function startEditor(
     token,
     port,
     fetch: handle,
+    tick: async () => {
+      await clock.tick();
+      // What was published by the clock, or left by a request, is drawn now.
+      await site.draw().catch((error: unknown) => (options.log ?? console.log)(`The site was not built: ${error instanceof Error ? error.message : String(error)}`));
+    },
+    draw: () => site.draw(),
+    settle: async () => {
+      for (let i = 0; i < 10; i++) {
+        const waiting = [...behind, site.building()].filter((work): work is Promise<unknown> => work !== null);
+        if (!waiting.length) return;
+        await Promise.allSettled(waiting);
+      }
+    },
     asOwner: (request, scopes) => {
       const key: ApiKey = { id: 'local', userId: LOCAL_OWNER.id, name: 'uhlaka mcp', scopes: [...scopes], review: false, createdAt: '', usedAt: '' };
       return v1.handle(request, new URL(request.url), { user: LOCAL_OWNER, key });

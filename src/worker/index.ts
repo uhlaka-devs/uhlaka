@@ -6,38 +6,72 @@
  * Built by `bun tools/worker.ts`; tried with `wrangler dev`. The site and its
  * server are made once for each isolate, at its first request, and kept for
  * the next ones.
+ *
+ * Besides requests, Cloudflare calls it in two more ways:
+ *
+ * - `scheduled`, each minute (a cron trigger): one look of the site's clock
+ *   (ADR 0116 d5), which publishes what was set for later, sends the mail
+ *   queue, runs the extensions' jobs and makes the backups that are due.
+ * - `queue`: a build that drew for as long as it may and has more to draw
+ *   puts a message on the site's queue (ADR 0116 d3); each message draws the
+ *   next part.
  */
 import './bun.ts';
-import { type D1Database } from '../site/d1.ts';
-import { type R2Bucket, r2Files } from '../site/media-files.ts';
+import { type D1Database, d1Shared } from '../site/d1.ts';
+import { connectMailWith } from '../site/mail.ts';
+import { type ImagesBinding, imagesPictures, makePicturesWith, type R2Bucket, r2Files } from '../site/media-files.ts';
 import { type EditorServer, startEditor } from '../site/server.ts';
 import { readFontsWith } from '../site/shipped.ts';
 import { fill } from '../site/start.ts';
 import { Store } from '../site/store.ts';
+import { cloudflareSmtp } from './sockets.ts';
 
 export interface Env {
   DB: D1Database;
   MEDIA: R2Bucket;
+  /** Cloudflare's Images binding: the smaller copies of a picture, made once at upload (ADR 0116 d4). */
+  IMAGES?: ImagesBinding;
+  /** The site's queue: what a build left to draw (ADR 0116 d3). */
+  QUEUE?: { send(body: unknown): Promise<void> };
   /** The fonts the program carries, as static assets that only the Worker reads. */
   ASSETS: { fetch(request: Request | string): Promise<Response> };
   /** The site's address, `https://example.com`; the address it is first asked at when not set. */
   UHLAKA_PUBLIC?: string;
 }
 
+/** What Cloudflare gives each call besides the request: work it waits for before the call ends. */
+interface Context {
+  waitUntil(work: Promise<unknown>): void;
+}
+
+/** How long one invocation draws pages before it leaves the rest to the queue (ADR 0116 d3): well inside Cloudflare's 30 s. */
+const DRAW_MS = 20_000;
+
 let ready: Promise<EditorServer> | null = null;
 
-/** The site and its server, made at the isolate's first request. */
-function site(env: Env, asked: URL): Promise<EditorServer> {
+/** The site and its server, made at the isolate's first call. */
+function site(env: Env, asked: string): Promise<EditorServer> {
   ready ??= (async () => {
     readFontsWith(async (path) => {
       const answer = await env.ASSETS.fetch(`https://assets/${path.split('/').pop()}`);
       if (!answer.ok) throw new Error(`no font file ${path}`);
       return new Uint8Array(await answer.arrayBuffer());
     });
+    // Pictures by the Images binding (d4), mail over Cloudflare's sockets (d6).
+    if (env.IMAGES) makePicturesWith(imagesPictures(env.IMAGES));
+    connectMailWith(cloudflareSmtp);
     const store = await Store.openD1(env.DB, r2Files(env.MEDIA));
     // A new site starts as on a server: the theme published, the sample pages as drafts (ADR 0107).
     await fill(store, 'served', 'sample');
-    const server = await startEditor(store, { listen: false, public: env.UHLAKA_PUBLIC || asked.origin, log: (line) => console.log(line) });
+    const server = await startEditor(store, {
+      listen: false,
+      public: env.UHLAKA_PUBLIC || asked,
+      log: (line) => console.log(line),
+      // Every isolate of the site sees the same sessions, tries and locks: they are kept in D1.
+      shared: d1Shared(env.DB),
+      buildBudgetMs: DRAW_MS,
+      onBuildPaused: () => void env.QUEUE?.send({ draw: true }).catch((error: unknown) => console.error(error)),
+    });
     // Until the installer hands it over (ADR 0116 d9), the first owner's link is in the Worker's log (`wrangler tail`).
     if (server.setupUrl) console.log(`Nobody has an account yet. Open this link within the hour to make the owner's account: ${server.setupUrl}`);
     return server;
@@ -48,14 +82,41 @@ function site(env: Env, asked: URL): Promise<EditorServer> {
   return ready;
 }
 
+/** Where the site is asked at, when it has no address of its own: a cron trigger or a message has none. */
+const ownAddress = (env: Env): string => env.UHLAKA_PUBLIC || 'https://localhost';
+
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx?: Context): Promise<Response> {
     try {
+      const server = await site(env, new URL(request.url).origin);
       // The visitor's address, as Cloudflare gives it: for the limits on signing in and on forms.
-      return await (await site(env, new URL(request.url))).fetch(request, request.headers.get('cf-connecting-ip') ?? '');
+      const answer = await server.fetch(request, request.headers.get('cf-connecting-ip') ?? '');
+      // A build a publication started, mail queued, a webhook: the invocation stays open until they end.
+      ctx?.waitUntil(server.settle());
+      return answer;
     } catch (error) {
       console.error(error);
       return new Response('The site could not start. Its log on Cloudflare says why.', { status: 500, headers: { 'content-type': 'text/plain; charset=utf-8' } });
     }
+  },
+
+  /** The cron trigger, each minute (ADR 0116 d5). */
+  async scheduled(_controller: unknown, env: Env, ctx?: Context): Promise<void> {
+    const work = (async () => {
+      const server = await site(env, ownAddress(env));
+      await server.tick();
+      await server.settle();
+    })();
+    ctx?.waitUntil(work);
+    await work;
+  },
+
+  /** The site's queue: each message draws the next part of a build (ADR 0116 d3). */
+  async queue(batch: { messages: { ack(): void }[] }, env: Env): Promise<void> {
+    const server = await site(env, ownAddress(env));
+    // One draw for the whole batch: a build that stops again puts a new message on the queue itself.
+    await server.draw();
+    await server.settle();
+    for (const message of batch.messages) message.ack();
   },
 };

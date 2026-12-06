@@ -436,6 +436,7 @@ export const en = {
     sharedValkey: 'Valkey answers',
     sharedValkeyDown: 'Valkey does not answer',
     sharedLocal: 'kept by this process',
+    sharedD1: 'kept in D1, for every copy of the site on Cloudflare',
     clock: 'The site\'s clock',
     clockOk: 'looked {seconds} s ago',
     clockLate: 'has not looked for a while',

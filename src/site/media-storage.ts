@@ -65,6 +65,8 @@ export function mediaStorage(store: Store, options: { fetch?: Fetch; log?: (line
   return {
     async api(request: Request, url: URL): Promise<Response> {
       const route = `${request.method} ${url.pathname}`;
+      // On Cloudflare the files are in the site's R2 bucket already: a storage elsewhere is not offered (ADR 0116 d4).
+      if (store.mediaPlace().kind === 'r2' && request.method !== 'GET') return json({ error: 'on Cloudflare the files are kept in the site\'s R2 bucket; no other storage is offered' }, 400);
       try {
         switch (route) {
           case 'GET /api/media/storage':

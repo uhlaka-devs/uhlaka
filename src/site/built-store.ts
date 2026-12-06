@@ -54,6 +54,25 @@ export const foldWord = (text: string): string => text.normalize('NFD').replace(
 /** The words of a text as search keeps them: folded, one space between. */
 export const searchWords = (text: string): string[] => foldWord(text).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 0);
 
+/**
+ * A build stopped half way on purpose (ADR 0116 d3): on Cloudflare a build
+ * draws for a while, keeps what it drew as the generation it was making, and
+ * leaves the rest to the next one, from the site's queue. The next build
+ * starts from what was drawn: a file whose inputs are the same is not drawn
+ * again.
+ */
+export interface BuiltPause {
+  /** The generation the stopped build was writing. */
+  gen: number;
+  /** The live generation it started from: a build from another one does not take its files. */
+  from: number;
+  /** The program that drew it: another program draws everything again. */
+  program: string;
+  /** What it had found of characters and typefaces so far. */
+  chars: number[];
+  fonts: string[];
+}
+
 const EMPTY: BuiltLive = { gen: 0, version: '', chars: [], fonts: [], whole: '', at: 0, vacuumed: 0 };
 
 /** At most this many rows in one statement: well under what each database takes in parameters. */
@@ -111,6 +130,33 @@ export class BuiltStore {
   async release(owner: string): Promise<void> {
     await this.ready();
     await this.db.run("UPDATE built_state SET until_ms = 0 WHERE name = 'lock' AND value = ?", [owner]);
+  }
+
+  /** The build stopped half way, if one is waiting to go on (ADR 0116 d3). */
+  async paused(): Promise<BuiltPause | null> {
+    await this.ready();
+    const row = (await this.db.rows<{ value: string }>("SELECT value FROM built_state WHERE name = 'paused'"))[0];
+    if (!row) return null;
+    try {
+      const value = JSON.parse(row.value) as BuiltPause | null;
+      return value && Number.isInteger(value.gen) ? value : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Keeps where a build stopped, or forgets it (null) once a build ends whole. */
+  async pause(value: BuiltPause | null): Promise<void> {
+    await this.ready();
+    await this.db.run("DELETE FROM built_state WHERE name = 'paused'");
+    if (value) await this.db.run("INSERT INTO built_state (name, value, until_ms) VALUES ('paused', ?, 0)", [JSON.stringify(value)]);
+  }
+
+  /** The inputs of the files written in exactly this generation, by path: what a stopped build had drawn. */
+  async inputsAt(gen: number): Promise<Map<string, string>> {
+    await this.ready();
+    const rows = await this.db.rows<{ path: string; inputs: string }>('SELECT path, inputs FROM built_files WHERE gen = ? AND body IS NOT NULL', [gen]);
+    return new Map(rows.map((row) => [row.path, row.inputs]));
   }
 
   /** Each live file's inputs, by its path: what a build compares with, to draw only what changed. */

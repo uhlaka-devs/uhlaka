@@ -61,7 +61,15 @@ export interface BuildReport {
   ms: number;
   /** When what was just published was live, before the lists it moves (ADR 0099 d9); the whole build when it was not drawn first. */
   shownMs: number;
+  /** It stopped at its time's end, to go on in the next build (ADR 0116 d3): nothing it drew is live yet. */
+  paused?: boolean;
 }
+
+/** The fewest files a build stopped at its time's end has drawn (ADR 0116 d3). */
+const PART_MIN = 25;
+
+/** Thrown inside a build that has drawn for as long as it may. */
+const PAUSED = Symbol('paused');
 
 const TEXT = /\.(html|css|xml|txt|json|js)$/;
 const PART_BYTES = new TextEncoder().encode(PART_START);
@@ -123,6 +131,14 @@ export class SiteBuilder {
       log?: (line: string) => void;
       /** What a site version is read as: the runtime asks the store at most once in a while. */
       version?: () => Promise<string>;
+      /**
+       * How long one build may draw before it keeps what it drew and stops
+       * (ADR 0116 d3): on Cloudflare, where an invocation has a time of its
+       * own. Unset on a server, where a build runs to its end.
+       */
+      budgetMs?: number;
+      /** Told when a build stopped at its time's end: the Worker puts the rest on its queue. */
+      onPaused?: () => void;
     } = {},
   ) {
     this.kept = new BuiltStore(store.database());
@@ -179,6 +195,10 @@ export class SiteBuilder {
         // Counted for /_/metrics (ADR 0110 d4): a build this process made, not one it found made.
         if (made) METRICS.build(made);
         report = made ?? report;
+        if (made?.paused) {
+          this.options.onPaused?.();
+          break;
+        }
       } while (this.again && !this.stopped);
       return report;
     })();
@@ -188,6 +208,11 @@ export class SiteBuilder {
       if (this.running === run) this.running = null;
     });
     return run;
+  }
+
+  /** The build under way in this process, if one is: a Worker keeps its invocation open until it ends (ADR 0116 d3). */
+  pending(): Promise<BuildReport | null> | null {
+    return this.running;
   }
 
   /** One file of the live site, or null. */
@@ -267,14 +292,19 @@ export class SiteBuilder {
       if (live.version === version && live.gen > 0) return null;
       const program = await programStamp();
       const whole = live.whole !== program;
+      // A build that stopped half way from this same generation is gone on with: what it drew is not drawn again (ADR 0116 d3).
+      const pause = await this.kept.paused();
+      const going = pause && pause.from === live.gen && pause.gen > live.gen && pause.program === program ? pause : null;
+      const until = this.options.budgetMs ? Date.now() + this.options.budgetMs : 0;
+      const resumed = going ? await this.kept.inputsAt(going.gen) : new Map<string, string>();
       // A program that draws differently draws every file again, and forgets those it no longer makes all the same.
       // Read from the database unless this process made the live generation itself, and so knows it.
-      const before = this.made?.gen === live.gen ? this.made.inputs : await this.kept.inputs(live.gen);
+      const before = going ? await this.kept.inputs(going.gen) : this.made?.gen === live.gen ? this.made.inputs : await this.kept.inputs(live.gen);
       // A build that read the generation from the database read no entries either: every one is new to it.
-      const known = this.made?.gen === live.gen;
+      const known = !going && this.made?.gen === live.gen;
       const hadFiles = before.size > 0;
       this.made = null;
-      let gen = live.gen + 1;
+      let gen = going ? going.gen : live.gen + 1;
       let shownMs = 0;
       const rows: BuiltRow[] = [];
       const found: SearchRow[] = [];
@@ -306,7 +336,7 @@ export class SiteBuilder {
       for (const item of await this.store.media()) media.add(item.name);
       for (const size of Object.values(await this.store.mediaSizes())) for (const variant of size.variants) media.add(variant);
       const out: BuildOut = {
-        drawn: (path) => (whole ? undefined : before.get(path)),
+        drawn: (path) => (whole ? resumed.get(path) : before.get(path)),
         put: async (path, body, inputs, target, whole) => {
           drawn++;
           after.set(path, inputs);
@@ -319,9 +349,16 @@ export class SiteBuilder {
             else unfound.push(`/${path.slice(0, -'index.html'.length)}`);
           }
           if (rows.length >= FLUSH) await flush();
+          // Drawn as long as it may (ADR 0116 d3): what it drew is kept, and the next build goes on from it.
+          // At least PART_MIN files each time, so a few files drawn every time (the stylesheet, the sitemap) never hold it in place.
+          if (until && drawn >= PART_MIN && Date.now() > until && !this.stopped) {
+            await flush();
+            await this.kept.pause({ gen, from: live.gen, program, chars: [...out.chars], fonts: [...out.fonts] });
+            throw PAUSED;
+          }
         },
-        chars: new Set(whole ? [] : live.chars),
-        fonts: new Set(whole ? [] : live.fonts),
+        chars: new Set([...(whole ? [] : live.chars), ...(going?.chars ?? [])]),
+        fonts: new Set([...(whole ? [] : live.fonts), ...(going?.fonts ?? [])]),
         media,
         paths: new Set(),
         entries: (type) => this.entries(type, known ? first : null, times),
@@ -329,8 +366,8 @@ export class SiteBuilder {
         first,
         // What was just published, live now, before the lists it moves: the rest of the build is a generation of its own.
         shown: async (frames = false) => {
-          // Not on a site that had no files yet: half of it would be shown.
-          if (whole || !known || !hadFiles) return;
+          // Not on a site that had no files yet: half of it would be shown. Nor while going on from a stopped build.
+          if (whole || !known || !hadFiles || going) return;
           if (!frames && (first.size === 0 || first.size > FIRST_MAX)) return;
           await flush();
           await this.kept.flip({ ...live, gen, chars: [...out.chars], fonts: [...out.fonts], at: Date.now() });
@@ -345,6 +382,10 @@ export class SiteBuilder {
         await publishedSite(this.store, true, undefined, out, program);
         paths = out.paths as Set<string>;
       } catch (error) {
+        if (error === PAUSED) {
+          const ms = Math.round(performance.now() - began);
+          return { gen, files: out.paths?.size ?? 0, drawn, gone: 0, ms, shownMs: ms, paused: true };
+        }
         this.options.log?.(`The site was not built: ${error instanceof Error ? error.message : String(error)}`);
         rows.length = 0;
         found.length = 0;
@@ -367,6 +408,7 @@ export class SiteBuilder {
       // What the generations before replaced is forgotten once nobody can be reading them.
       const forget = Date.now() - live.at > FORGET_AFTER_MS && live.gen > live.vacuumed;
       await this.kept.flip({ gen, version, chars: [...out.chars], fonts: [...out.fonts], whole: program, at: Date.now(), vacuumed: forget ? live.gen : live.vacuumed });
+      if (pause) await this.kept.pause(null);
       this.live = null;
       this.made = { gen, inputs: after };
       if (forget) await this.kept.vacuum(live.vacuumed, live.gen, gen);

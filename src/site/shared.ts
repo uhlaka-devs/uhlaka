@@ -18,8 +18,8 @@ export const ANSWER_MS = 500;
 const KEPT = 20_000;
 
 export interface SharedStatus {
-  /** Valkey, or kept by this process. */
-  kind: 'valkey' | 'local';
+  /** Valkey, kept by this process, or D1 on Cloudflare (ADR 0116). */
+  kind: 'valkey' | 'local' | 'd1';
   /** Valkey's address, without its password. */
   address: string;
   /** Whether Valkey answered the last time it was asked. */

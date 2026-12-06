@@ -75,7 +75,7 @@ onMount(refresh);
 onDestroy(() => clearTimeout(timer));
 </script>
 
-{#if kept && kept.place.kind !== 'memory'}
+{#if kept && kept.place.kind !== 'memory' && kept.place.kind !== 'r2'}
   <section class="storage" aria-labelledby="media-storage-title" data-media-storage={kept.place.kind}>
     <h2 id="media-storage-title">{t.mediaStorage.title}</h2>
     <p data-media-storage-where>

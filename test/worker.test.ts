@@ -170,5 +170,10 @@ describe("the Worker's build (ADR 0116 d1)", () => {
     expect(settings.compatibility_flags).toContain('nodejs_compat');
     expect(settings.d1_databases[0]).toEqual({ binding: 'DB', database_name: 'site-db', database_id: 'abc' });
     expect(settings.assets.binding).toBe('ASSETS');
+    // Steps 2 and 3: the Images binding, the queue a build leaves the rest on, the clock each minute.
+    expect(settings.images.binding).toBe('IMAGES');
+    expect(settings.queues.producers[0]).toEqual({ binding: 'QUEUE', queue: 'site-draw' });
+    expect(settings.queues.consumers[0]?.queue).toBe('site-draw');
+    expect(settings.triggers.crons).toEqual(['* * * * *']);
   }, 120_000);
 });

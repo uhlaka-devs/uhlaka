@@ -83,3 +83,73 @@ export function d1Sql(db: D1Database): D1Sql {
     close: async () => {},
   };
 }
+
+/**
+ * What the site's isolates share on Cloudflare (ADR 0116 d1, ADR 0044 d4):
+ * the counters that limit tries, the locks for what must run once, who is
+ * signed in. A server keeps them in Valkey or in its one process; a Worker
+ * runs in many isolates at once, so they are kept in a table of D1, each
+ * with the moment it runs out. Each call is one statement, so two isolates
+ * never both take a claim or lose a try.
+ */
+export function d1Shared(db: D1Database, now: () => number = Date.now) {
+  const TABLE = 'CREATE TABLE IF NOT EXISTS shared_values (key TEXT PRIMARY KEY, value TEXT NOT NULL, until_ms INTEGER NOT NULL)';
+  let made: Promise<unknown> | null = null;
+  const ready = (): Promise<unknown> => {
+    made ??= db
+      .prepare(TABLE)
+      .run()
+      .catch((error: unknown) => {
+        made = null;
+        throw error;
+      });
+    return made;
+  };
+  const all = async <T>(query: string, ...params: unknown[]): Promise<T[]> => {
+    await ready();
+    return ((await statement(db, query, params).all<T>()).results ?? []) as T[];
+  };
+  let written = 0;
+  return {
+    async get(key: string): Promise<string | null> {
+      return (await all<{ value: string }>('SELECT value FROM shared_values WHERE key = ? AND until_ms > ?', key, now()))[0]?.value ?? null;
+    },
+    async set(key: string, value: string, ms: number): Promise<void> {
+      await all('INSERT INTO shared_values (key, value, until_ms) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, until_ms = excluded.until_ms', key, value, now() + ms);
+      // What ran out is forgotten now and then, not on every write.
+      if (++written % 100 === 0) await all('DELETE FROM shared_values WHERE until_ms < ?', now());
+    },
+    async del(key: string): Promise<void> {
+      await all('DELETE FROM shared_values WHERE key = ?', key);
+    },
+    async hit(key: string, windowMs: number): Promise<number> {
+      const at = now();
+      const rows = await all<{ value: string }>(
+        `INSERT INTO shared_values (key, value, until_ms) VALUES (?, '1', ?) ON CONFLICT (key) DO UPDATE SET
+           value = CASE WHEN shared_values.until_ms > ? THEN CAST(CAST(shared_values.value AS INTEGER) + 1 AS TEXT) ELSE '1' END,
+           until_ms = CASE WHEN shared_values.until_ms > ? THEN shared_values.until_ms ELSE excluded.until_ms END
+         RETURNING value`,
+        key,
+        at + windowMs,
+        at,
+        at,
+      );
+      return Number(rows[0]?.value ?? 1);
+    },
+    async count(key: string): Promise<number> {
+      return Number((await this.get(key)) ?? 0) || 0;
+    },
+    async claim(key: string, ms: number): Promise<boolean> {
+      const at = now();
+      const rows = await all(
+        "INSERT INTO shared_values (key, value, until_ms) VALUES (?, '1', ?) ON CONFLICT (key) DO UPDATE SET value = '1', until_ms = excluded.until_ms WHERE shared_values.until_ms <= ? RETURNING key",
+        key,
+        at + ms,
+        at,
+      );
+      return rows.length > 0;
+    },
+    status: () => ({ kind: 'd1' as const, address: 'D1', up: true, error: '' }),
+    close: () => {},
+  };
+}

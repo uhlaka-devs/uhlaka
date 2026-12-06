@@ -378,6 +378,7 @@
   "admin.performance.sharedValkey": "Valkey răspunde",
   "admin.performance.sharedValkeyDown": "Valkey nu răspunde",
   "admin.performance.sharedLocal": "păstrat de acest proces",
+  "admin.performance.sharedD1": "păstrat în D1, pentru toate copiile site-ului pe Cloudflare",
   "admin.performance.clock": "Ceasul site-ului",
   "admin.performance.clockOk": "a verificat acum {seconds} s",
   "admin.performance.clockLate": "nu a mai verificat de ceva vreme",

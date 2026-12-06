@@ -28,7 +28,7 @@ export type { Comment, Message, NotFound, Role, User };
 
 /** The person signed in, as the admin is told. */
 export interface SharedStatus {
-  kind: 'valkey' | 'local';
+  kind: 'valkey' | 'local' | 'd1';
   address: string;
   up: boolean;
   error: string;

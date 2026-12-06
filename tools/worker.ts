@@ -33,7 +33,7 @@ export const dlopen = no, FFIType = {}, ptr = no, read = {}, Client = no, utils 
 `;
 
 /** The settings `wrangler` reads; the installer writes the account's own ids into a copy (ADR 0116 d9). */
-export const wranglerSettings = (name: string, database: { name: string; id: string }, bucket: string) => ({
+export const wranglerSettings = (name: string, database: { name: string; id: string }, bucket: string, queue = `${name}-draw`) => ({
   name,
   main: 'worker.js',
   compatibility_date: '2026-11-01',
@@ -45,6 +45,12 @@ export const wranglerSettings = (name: string, database: { name: string; id: str
   ],
   d1_databases: [{ binding: 'DB', database_name: database.name, database_id: database.id }],
   r2_buckets: [{ binding: 'MEDIA', bucket_name: bucket }],
+  // The smaller copies of a picture, made once at upload (ADR 0116 d4).
+  images: { binding: 'IMAGES' },
+  // What a build left to draw (d3): one message at a time, each drawing the next part.
+  queues: { producers: [{ binding: 'QUEUE', queue }], consumers: [{ queue, max_batch_size: 1, max_retries: 10 }] },
+  // The site's clock (d5): one look each minute.
+  triggers: { crons: ['* * * * *'] },
   assets: { directory: 'assets', binding: 'ASSETS', run_worker_first: true },
   observability: { enabled: true },
 });
