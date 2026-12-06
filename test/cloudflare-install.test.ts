@@ -8,7 +8,9 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cloudflare, cloudflareSites, packWorker, type Run, unpackWorker, WRANGLER_VERSION, workersPlan } from '../src/site/cloudflare.ts';
+import { cloudflare, cloudflareSites, packWorker, type Run, unpackWorker, workerFiles, WRANGLER_VERSION, workersPlan, wranglerRun } from '../src/site/cloudflare.ts';
+import { makeKey } from '../src/site/signature.ts';
+import { releaseLine, SIGNATURE_FILE, signRelease } from '../src/site/update.ts';
 
 const root = await mkdtemp(join(tmpdir(), 'uhlaka-cloudflare-install-'));
 afterAll(() => rm(root, { recursive: true, force: true }));
@@ -106,4 +108,37 @@ describe('uhlaka cloudflare (ADR 0116 d9)', () => {
     const pkg = (await Bun.file(join(import.meta.dir, '..', 'package.json')).json()) as { devDependencies: Record<string, string> };
     expect(pkg.devDependencies.wrangler).toBe(WRANGLER_VERSION);
   });
+});
+
+describe("the Worker's files and Cloudflare's tool", () => {
+  const key = makeKey('test-release');
+  const keys = { [key.key]: key.jwk.x };
+  const packed = packWorker(new Map([['worker.js', new TextEncoder().encode('export default {}')]]), '9.9.9');
+  const sha = (bytes: Uint8Array): string => new Bun.CryptoHasher('sha256').update(bytes).digest('hex');
+  /** A release on GitHub as the program reads it. */
+  const release = (sums: string, signature = signRelease(sums, key), worker = packed) => async (url: string) => {
+    if (url.endsWith('/checksums.sha256')) return new Response(sums);
+    if (url.endsWith(`/${SIGNATURE_FILE}`)) return new Response(signature);
+    if (url.endsWith('/uhlaka-worker.json')) return new Response(new Uint8Array(worker));
+    return new Response('not found', { status: 404 });
+  };
+
+  test("a compiled program takes the release's Worker, only when signed and whole", async () => {
+    const sums = `${releaseLine('v9.9.9')}\n${sha(packed)}  uhlaka-worker.json\n`;
+    const files = await workerFiles({ compiled: true, version: '9.9.9', keys, fetch: release(sums) });
+    expect([...files.keys()]).toEqual(['worker.js']);
+    await expect(workerFiles({ compiled: true, version: '9.9.9', keys, fetch: async () => new Response('no', { status: 404 }) })).rejects.toThrow('has no checksums (404)');
+    await expect(workerFiles({ compiled: true, version: '9.9.9', keys, fetch: release(sums, signRelease(sums, makeKey('someone-else'))) })).rejects.toThrow();
+    const without = `${releaseLine('v9.9.9')}\n${sha(packed)}  uhlaka-linux-x64\n`;
+    await expect(workerFiles({ compiled: true, version: '9.9.9', keys, fetch: release(without) })).rejects.toThrow('has no Worker for Cloudflare');
+    await expect(workerFiles({ compiled: true, version: '9.9.9', keys, fetch: release(sums, undefined, new Uint8Array([1])) })).rejects.toThrow('does not match its checksum');
+  });
+
+  test("Cloudflare's tool from the sources runs and says what it printed", async () => {
+    const said = await wranglerRun(['--version']);
+    expect(said.ok).toBe(true);
+    expect(said.out).toContain(WRANGLER_VERSION);
+    expect((await wranglerRun(['no-such-command'], { cwd: root })).ok).toBe(false);
+    expect(await wranglerRun(['--version'], { interactive: true })).toEqual({ ok: true, out: '' });
+  }, 60_000);
 });

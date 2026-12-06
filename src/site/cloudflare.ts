@@ -108,7 +108,7 @@ export const wranglerRun: Run = async (args, options = {}) => {
 };
 
 /** The Worker's files for this version: from the release, checked, or built from the sources. */
-export async function workerFiles(options: { fetch?: (url: string) => Promise<Response>; compiled?: boolean; version?: string } = {}): Promise<Map<string, Uint8Array>> {
+export async function workerFiles(options: { fetch?: (url: string) => Promise<Response>; compiled?: boolean; version?: string; keys?: Readonly<Record<string, string>> } = {}): Promise<Map<string, Uint8Array>> {
   if (!(options.compiled ?? isCompiled())) {
     const folder = join(homedir(), '.uhlaka', 'worker-build');
     // Built here from the sources, as `bun tools/worker.ts` builds it; a path the compiled program never bundles.
@@ -124,7 +124,7 @@ export async function workerFiles(options: { fetch?: (url: string) => Promise<Re
   const signature = await get(`${base}/${SIGNATURE_FILE}`);
   if (!sums.ok) throw new Error(`release ${tag} has no checksums (${sums.status})`);
   const text = await sums.text();
-  const problem = releaseProblem(text, signature.ok ? await signature.text() : '', tag);
+  const problem = releaseProblem(text, signature.ok ? await signature.text() : '', tag, options.keys);
   if (problem) throw new Error(problem);
   const expected = text.split('\n').find((line) => line.trim().endsWith(`  ${WORKER_FILE}`))?.split(/\s+/)[0];
   if (!expected) throw new Error(`release ${tag} has no Worker for Cloudflare; it came with a later version`);

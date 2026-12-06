@@ -9,9 +9,10 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type R2Bucket, r2Files } from '../src/site/media-files.ts';
+import { r2Files } from '../src/site/media-files.ts';
 import { buildWorker, wasmModules, wranglerSettings } from '../tools/worker.ts';
 import { fakeD1 } from './fake-d1.ts';
+import { fakeR2 } from './fake-r2.ts';
 
 // The Worker imports its WebAssembly as modules Cloudflare compiled; here they are compiled from the same bytes.
 const wasm = await wasmModules();
@@ -30,26 +31,6 @@ const { shim } = await import('../src/worker/bun.ts');
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-worker-test-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
-
-/** R2 as its binding answers, in memory. */
-function fakeR2(): R2Bucket & { kept: Map<string, Uint8Array> } {
-  const kept = new Map<string, Uint8Array>();
-  return {
-    kept,
-    get: async (key) => {
-      const bytes = kept.get(key);
-      return bytes ? { arrayBuffer: async () => bytes.slice().buffer } : null;
-    },
-    put: async (key, value) => void kept.set(key, new Uint8Array(value)),
-    delete: async (key) => void kept.delete(key),
-    list: async ({ prefix = '', cursor, limit = 1000 } = {}) => {
-      const keys = [...kept.keys()].filter((k) => k.startsWith(prefix)).sort();
-      const from = cursor ? Number(cursor) : 0;
-      const page = keys.slice(from, from + limit);
-      return { objects: page.map((key) => ({ key })), truncated: from + limit < keys.length, cursor: String(from + limit) };
-    },
-  };
-}
 
 describe('Bun, as the Worker is given it (ADR 0116 d1)', () => {
   test('a password hashed by Bun is checked by the Worker, and one hashed by the Worker by Bun', async () => {
@@ -103,8 +84,8 @@ describe('the library in R2 (ADR 0116 d4)', () => {
     expect(await files.read(`${'b'.repeat(32)}.png`)).toBeNull();
     await expect(files.write('nope.txt', new Uint8Array())).rejects.toThrow('not a name of the library');
     // More than one page of names.
-    for (let i = 0; i < 1005; i++) bucket.kept.set(`media/${i.toString(16).padStart(32, '0')}.jpg`, new Uint8Array());
-    bucket.kept.set('media/not-ours.txt', new Uint8Array());
+    for (let i = 0; i < 1005; i++) bucket.kept.set(`media/${i.toString(16).padStart(32, '0')}.jpg`, { bytes: new Uint8Array(), uploaded: new Date() });
+    bucket.kept.set('media/not-ours.txt', { bytes: new Uint8Array(), uploaded: new Date() });
     expect((await files.names()).size).toBe(1006);
     await files.remove(name);
     await files.remove('../x');
@@ -150,6 +131,18 @@ describe('the Worker (ADR 0116 d1)', () => {
     const served = await worker.fetch(new Request(`https://site.example${font}`), env);
     expect(served.status).toBe(200);
     expect(new TextDecoder().decode(new Uint8Array(await served.arrayBuffer()).slice(0, 4))).toBe('wOF2');
+
+    // The cron trigger (d5): one look of the clock, which makes the first backup, in R2 (d8); /_/health then shows the clock.
+    const waited: Promise<unknown>[] = [];
+    await worker.scheduled(undefined, env, { waitUntil: (work: Promise<unknown>) => void waited.push(work) });
+    await Promise.all(waited);
+    expect([...env.MEDIA.kept.keys()].some((key) => /^backups\/site-.*\.uhlaka-backup$/.test(key))).toBe(true);
+    const clock = ((await (await worker.fetch(new Request('https://site.example/_/health'), env)).json()) as { checks: { clock: { secondsAgo: number | null } | null } }).checks.clock;
+    expect(clock?.secondsAgo).toBe(0);
+    // A message on the queue (d3): the next part drawn, the message taken.
+    let acked = 0;
+    await worker.queue({ messages: [{ ack: () => void acked++ }] }, env);
+    expect(acked).toBe(1);
   });
 
 });
