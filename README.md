@@ -160,13 +160,13 @@ site starts: with sample pages to put your own words in, or empty.
 On Linux or macOS:
 
 ```sh
-curl -fsSL https://github.com/uhlaka-devs/uhlaka/releases/download/v0.1.0-alpha.15/install.sh | sh
+curl -fsSL https://github.com/uhlaka-devs/uhlaka/releases/download/v0.1.0-alpha.16/install.sh | sh
 ```
 
 On Windows, in PowerShell, for this computer:
 
 ```powershell
-irm https://github.com/uhlaka-devs/uhlaka/releases/download/v0.1.0-alpha.15/install.ps1 | iex
+irm https://github.com/uhlaka-devs/uhlaka/releases/download/v0.1.0-alpha.16/install.ps1 | iex
 ```
 
 - **This computer:** in a folder for your site, run `uhlaka`. It asks how the
@@ -185,7 +185,7 @@ language and make your account. Every question also has an option, for
 scripts:
 
 ```sh
-curl -fsSL https://github.com/uhlaka-devs/uhlaka/releases/download/v0.1.0-alpha.15/install.sh \
+curl -fsSL https://github.com/uhlaka-devs/uhlaka/releases/download/v0.1.0-alpha.16/install.sh \
   | sh -s -- --host=server --database=postgres --public=https://cms.example.com
 ```
 
