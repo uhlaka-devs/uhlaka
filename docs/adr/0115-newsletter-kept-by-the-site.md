@@ -1,6 +1,6 @@
 # ADR 0115 — Newsletter: subscribers kept by the site, issues that are pages, sent by an extension
 
-- **Status:** Proposed
+- **Status:** Accepted (Elena, 2026-12-06: "Da, acceptă și unește", on the question "Accepți ADR 0115 (newsletterul) și unesc cele trei PR-uri când trece CI?")
 - **Date:** 2026-12-05
 - **Asked by:** Elena, 2026-12-05 ("da, uneste. continua apoi cu restul":
   build the rest of the next wave), stage 3 of ADR 0037 d4 as ordered by
