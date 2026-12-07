@@ -450,3 +450,46 @@ describe('the admin and checkout', () => {
     }
   });
 });
+
+describe('tools/invoice-fonts.ts', () => {
+  test('the module it writes is the one the program carries, byte for byte', async () => {
+    const { invoiceFontsModule } = await import('../tools/invoice-fonts.ts');
+    const { NOTO_SANS_REGULAR, NOTO_SANS_BOLD } = await import('../src/parts/shop/invoice-fonts.ts');
+    const carried = await Bun.file(new URL('../src/parts/shop/invoice-fonts.ts', import.meta.url)).text();
+    expect(invoiceFontsModule(NOTO_SANS_REGULAR, NOTO_SANS_BOLD)).toBe(carried);
+  });
+
+  test('fetches the two faces Google Fonts names, cuts each, and refuses any other count', async () => {
+    const { makeInvoiceFonts, ttfUrls } = await import('../tools/invoice-fonts.ts');
+    const { mkdtemp, readFile, rm } = await import('node:fs/promises');
+    const { join } = await import('node:path');
+    const { tmpdir } = await import('node:os');
+    const css = 'src: url(https://f.test/a.ttf) format("truetype");\nsrc: url(https://f.test/b.ttf) format("truetype");';
+    expect(ttfUrls(css)).toEqual(['https://f.test/a.ttf', 'https://f.test/b.ttf']);
+    const asked: string[] = [];
+    const fake = async (url: string): Promise<Response> => {
+      asked.push(url);
+      return new Response(url.includes('css2') ? css : url.endsWith('a.ttf') ? 'AAA' : 'BBB');
+    };
+    const cuts: string[] = [];
+    const dir = await mkdtemp(join(tmpdir(), 'invoice-fonts-test-'));
+    try {
+      const out = join(dir, 'out.ts');
+      const { copyFileSync } = await import('node:fs');
+      await makeInvoiceFonts(out, { fetch: fake, subset: (from, to) => { cuts.push(from); copyFileSync(from, to); } });
+      expect(cuts).toHaveLength(2);
+      const written = await readFile(out, 'utf8');
+      expect(written).toContain(`'${Buffer.from('AAA').toString('base64')}'`);
+      expect(written).toContain(`'${Buffer.from('BBB').toString('base64')}'`);
+      expect(asked.some((u) => u.includes('fonts.googleapis.com'))).toBe(true);
+      await expect(makeInvoiceFonts(out, { fetch: async () => new Response('nothing'), subset: () => {} })).rejects.toThrow('gave 0 TrueType files');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('pyftsubset: a failure is an error, with what it said', async () => {
+    const { pyftsubset } = await import('../tools/invoice-fonts.ts');
+    expect(() => pyftsubset('/nonexistent/font.ttf', '/nonexistent/out.ttf')).toThrow();
+  });
+});
