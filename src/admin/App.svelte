@@ -930,7 +930,7 @@ async function follow(): Promise<void> {
   }
 }
 
-async function createPage(title: string, newKind: Kind, layout = '', start = 'empty'): Promise<void> {
+async function createPage(title: string, newKind: Kind, layout = '', start = 'empty', only = ''): Promise<void> {
   const slug = slugify(title);
   if (!site || !title || !slug) return;
   // A page may start from a ready-made page (ADR 0107 d1); a landing page also takes its layout, unless another was chosen.
@@ -939,7 +939,7 @@ async function createPage(title: string, newKind: Kind, layout = '', start = 'em
   if (ready?.layout && (!layout || layout === STANDARD) && (site.site.layouts ?? READY_LAYOUTS).some((one) => one.id === ready.layout)) layout = ready.layout;
   try {
     // An entry without a date is dated today by the server.
-    const fresh = newKind === 'page' || newKind === SECTION_KIND ? { slug, title, description: '', inMenu: newKind === 'page', blocks, ...(layout && layout !== STANDARD ? { layout } : {}) } : ({ slug, title, blocks: [] } as unknown as Post);
+    const fresh = newKind === 'page' || newKind === SECTION_KIND ? { slug, title, description: '', inMenu: newKind === 'page', blocks, ...(layout && layout !== STANDARD ? { layout } : {}) } : ({ slug, title, blocks: [], ...(only ? { only } : {}) } as unknown as Post);
     const { pages, sections, posts, entries, templates } = await api.save(fresh, true, newKind);
     site = { ...site, pages, sections, posts, entries, templates };
     await edit(slug, newKind);
@@ -1471,7 +1471,7 @@ onMount(() => {
           {@const listed = types.find((ty) => `list:${ty.id}` === view)}
           {#if listed}
             {#key listed.id}
-              <ContentList kind={listed.id} type={listed} adding={adding === listed.id} onadding={() => (adding = '')} items={listedOf(listed.id)} people={site.people} site={site.site} onopen={(slug) => edit(slug, listed.id)} oncreate={(title) => createPage(title, listed.id)} ontranslate={(slug, language) => translatePage(slug, language, listed.id)} />
+              <ContentList kind={listed.id} type={listed} adding={adding === listed.id} onadding={() => (adding = '')} items={listedOf(listed.id)} people={site.people} site={site.site} onopen={(slug) => edit(slug, listed.id)} oncreate={(title, _layout, _start, only) => createPage(title, listed.id, '', 'empty', only)} ontranslate={(slug, language) => translatePage(slug, language, listed.id)} />
             {/key}
           {/if}
         {:else if view === 'media'}

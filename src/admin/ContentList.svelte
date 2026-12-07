@@ -3,7 +3,7 @@
  * One section of the admin: every page, or every post, as a list. Choosing
  * one opens it in the builder; the list itself changes nothing.
  */
-import { type ContentType, entryPath, type Layout, PAGE_STARTS, STANDARD, languageName, pagePath, pagesIn, POSTS_TYPE, prefixOf, type Site, slugIn, slugify } from '../core/index.ts';
+import { type ContentType, entryPath, typeIn, type Layout, PAGE_STARTS, STANDARD, languageName, pagePath, pagesIn, POSTS_TYPE, prefixOf, type Site, slugIn, slugify } from '../core/index.ts';
 import type { Kind, PageInfo, Person, PostInfo } from './api.ts';
 import { layoutName } from './layouts.ts';
 import { adminLanguage, say, t } from './messages.ts';
@@ -28,7 +28,8 @@ let {
   items: (PageInfo | PostInfo)[];
   onopen: (slug: string) => void;
   /** `start`: the ready-made page a new page starts from (ADR 0107 d1), for pages only. */
-  oncreate: (title: string, layout: string, start?: string) => void;
+  /** An entry written only in another language says which (ADR 0117 d6). */
+  oncreate: (title: string, layout: string, start?: string, only?: string) => void;
   /** The site, whose other languages each page or entry can be translated into (ADR 0024, ADR 0054). */
   site?: Site;
   ontranslate?: (slug: string, language: string) => void;
@@ -57,6 +58,8 @@ const mark = $derived(kind === POSTS_TYPE ? 'post' : kind);
 
 let title = $state<string | null>(null);
 let layout = $state(STANDARD);
+/** The one other language a new entry is written only in (ADR 0117 d6); empty for the main one. */
+let only = $state('');
 /** The ready-made page a new page starts from (ADR 0107 d1): empty unless chosen. */
 let start = $state('empty');
 $effect(() => {
@@ -105,7 +108,8 @@ const nameOf = (item: PageInfo | PostInfo): string => people.find((p) => 'author
       <form
         onsubmit={(e) => {
           e.preventDefault();
-          if (slugify(title)) oncreate((title ?? '').trim(), layout, start);
+          if (slugify(title)) oncreate((title ?? '').trim(), layout, start, type && only ? only : undefined);
+          only = '';
           title = null;
           start = 'empty';
         }}
@@ -115,6 +119,12 @@ const nameOf = (item: PageInfo | PostInfo): string => people.find((p) => 'author
         {#if kind === 'page'}
           <select bind:value={start} aria-label={t.patterns.startFrom} title={t.patterns.startFrom} data-new-start>
             {#each PAGE_STARTS as one (one.id)}<option value={one.id}>{t.patterns.pages[one.id] ?? one.id}</option>{/each}
+          </select>
+        {/if}
+        {#if type && others.length}
+          <select bind:value={only} aria-label={t.list.writtenIn} title={t.list.writtenIn} data-new-only>
+            <option value="">{languageName(site?.language ?? '')}</option>
+            {#each others as language (language)}<option value={language}>{say(t.list.onlyIn, { language: languageName(language) })}</option>{/each}
           </select>
         {/if}
         {#if layouts.length > 1}
@@ -144,7 +154,7 @@ const nameOf = (item: PageInfo | PostInfo): string => people.find((p) => 'author
       </thead>
       <tbody>
         {#each shown as item (item.slug)}
-          {@const address = type ? entryPath(type, item.slug) : pagePath(item.slug)}
+          {@const address = type ? entryPath(site && 'only' in item && item.only ? typeIn(site, type, item.only) : type, item.slug) : pagePath(item.slug)}
           <tr>
             <td><button type="button" class="open" onclick={() => onopen(item.slug)} data-open={item.slug}>{item.title}</button></td>
             <!-- A published page's address opens it on the site, in a tab of its own. -->
@@ -155,6 +165,9 @@ const nameOf = (item: PageInfo | PostInfo): string => people.find((p) => 'author
             <td class="quiet" class:live={item.published && !item.changed && !('review' in item && item.review)} data-status-of={item.slug}>{status(item)}</td>
             {#if site && others.length}
               <td class="translations">
+                {#if 'only' in item && item.only}
+                  <span class="chip" title={say(t.list.onlyIn, { language: languageName(item.only) })} data-only={item.slug}>{prefixOf(item.only)}</span>
+                {:else}
                 {#each others as language (language)}
                   {@const slug = slugIn(site, language, item.slug)}
                   {@const translation = type ? entryIn(item, language) : (items.find((i) => i.translated && i.of === item.slug && i.language === language) ?? bySlug.get(slug))}
@@ -172,6 +185,7 @@ const nameOf = (item: PageInfo | PostInfo): string => people.find((p) => 'author
                     <button type="button" class="chip quiet" title={say(t.list.translate, { language: languageName(language) })} onclick={() => ontranslate?.(item.slug, language)} data-translate={slug}>+ {prefixOf(language)}</button>
                   {/if}
                 {/each}
+                {/if}
               </td>
             {/if}
           </tr>

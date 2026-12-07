@@ -42,6 +42,12 @@ export interface Post extends Seo {
   comments?: ShownComment[];
   /** The entry in the site's other languages, by language (ADR 0054). */
   translations?: Record<string, EntryTranslation>;
+  /**
+   * Written only in this one of the site's other languages (ADR 0117 d6): its
+   * own words are that language's, it is not in the main language's lists, and
+   * it has no translations.
+   */
+  only?: string;
   /** Drawn in another language: the main entry's address, and the language (ADR 0054). Never kept. */
   of?: string;
   language?: string;
@@ -170,7 +176,11 @@ export function normalizePost(input: unknown, today = '1970-01-01', type: Conten
       ...(!type.dated && isOrder(raw.order) ? { order: raw.order } : {}),
       ...(type.sells ? { product: normalizeProduct(raw.product) } : {}),
       ...cleanSeo(raw),
-      ...(isObject(raw.translations) && Object.keys(raw.translations).length ? { translations: normalizeEntryTranslations(raw.translations) } : {}),
+      ...(typeof raw.only === 'string' && ENTRY_LANGUAGE.test(raw.only)
+        ? { only: raw.only }
+        : isObject(raw.translations) && Object.keys(raw.translations).length
+          ? { translations: normalizeEntryTranslations(raw.translations) }
+          : {}),
     },
     issues,
   };

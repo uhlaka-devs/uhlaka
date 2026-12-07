@@ -37,9 +37,7 @@ describe('the style says how the header and the menu look', () => {
     expect(theme?.layout.bar).toEqual({});
     const css = themeCss(themeOf(plain));
     for (const absent of ['site-bar', 'uh-shrink', '.menu-close{display:block']) expect(css).not.toContain(absent);
-    // Over the first block only for a page that asks for it (ADR 0117 d5): nothing else changes.
-    expect(css).toContain('.b-hero[data-over="yes"]:first-child');
-    expect(css).not.toContain(':not([data-over="no"])');
+    for (const absent of ['uh-fill', '--over-room', 'min-width:48.01rem']) expect(css).not.toContain(absent);
   });
 
   test('the two arrangements move the parts only where the menu is not folded', () => {
@@ -82,6 +80,10 @@ describe('the style says how the header and the menu look', () => {
     expect(drawn(true).match(/data-over="yes"/g)).toHaveLength(1);
     expect(drawn(false)).toContain('data-over="no"');
     expect(drawn()).not.toContain('data-over');
+    // With the style's choice off, the page that asks carries the rules in its own styles, kept to its hero.
+    const own = renderParts(site, themeOf(plain), normalizePage({ slug: '', title: 'Home', blocks: [hero], over: true }).page, MENU).css;
+    expect(own).toContain('.b-hero[data-over="yes"]:first-child');
+    expect(renderParts(site, themeOf(plain), normalizePage({ slug: '', title: 'Home', blocks: [hero], over: false }).page, MENU).css).not.toContain('over-room');
   });
 
   test('smaller as it scrolls only while it stays at the top', () => {

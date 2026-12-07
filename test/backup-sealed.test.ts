@@ -45,7 +45,7 @@ describe('sealed with a passphrase (ADR 0117 d2)', () => {
     await expect(all(unseal(given(sealed), 'not the passphrase'))).rejects.toThrow('the passphrase is wrong');
     await expect(all(unseal(given(sealed), ''))).rejects.toThrow('give its passphrase');
     const changed = sealed.slice();
-    changed[changed.length - 20] ^= 1;
+    changed[changed.length - 20] = (changed[changed.length - 20] as number) ^ 1;
     await expect(all(unseal(given(changed), PASS))).rejects.toThrow(SealedBackup);
     // Its last frame taken away: what is left still opens, but is not whole.
     await expect(all(unseal(given(sealed.slice(0, 32 + 4 + FRAME + 16)), PASS))).rejects.toThrow('cut short');

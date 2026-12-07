@@ -278,8 +278,7 @@ export function themeCss(theme: Theme, options: { preview?: boolean } = {}): str
   css += rule('.site-header', join(HEADER_LAYOUT[header.arrangement], header.sticky ? STICKY : '', declarations(header.style, theme)));
   const wide = HEADER_WIDE[header.arrangement];
   if (wide) css += `${WIDE}{${wide}}\n`;
-  // Drawn for every style: a page may put its header over its hero when the style does not (ADR 0117 d5).
-  css += overCss(theme);
+  if (header.over) css += overCss(theme);
   if (header.sticky && header.shrink) {
     css += `${SCROLLED}{.site-header{animation:uh-shrink linear both;animation-timeline:scroll();animation-range:0 6rem}.site-header .site-logo{animation:uh-shrink-logo linear both;animation-timeline:scroll();animation-range:0 6rem}}\n`;
     css += '@keyframes uh-shrink{to{padding-block:var(--t-space-xs)}}@keyframes uh-shrink-logo{to{height:1.75rem}}\n';
@@ -302,10 +301,10 @@ export function themeCss(theme: Theme, options: { preview?: boolean } = {}): str
  * background in once the page has scrolled; a browser that cannot tie that to
  * the scroll keeps such a header as it was, with its background.
  */
-function overCss(theme: Theme): string {
+function overCss(theme: Theme, on = theme.layout.header.over === true): string {
   const { header } = theme.layout;
   const hero = theme.blocks.hero;
-  const { over: OVER, hero: OVER_HERO } = overSelectors(header.over === true);
+  const { over: OVER, hero: OVER_HERO } = overSelectors(on);
   const colorOf = (style: BlockStyle | undefined): string => {
     const value = style?.color;
     if (!value) return '';
@@ -335,6 +334,13 @@ function overCss(theme: Theme): string {
     `@keyframes uh-fill{from{${clear}}to{${filled}}}\n`
   );
 }
+
+/**
+ * A page that puts its header over its hero while the style does not (ADR
+ * 0117 d5): the same rules as the style's, kept to a hero marked `yes`, in the
+ * page's own styles.
+ */
+export const pageOverCss = (theme: Theme): string => overCss(theme, false);
 
 /**
  * The styles the blocks of one page set for themselves. Selected by id and

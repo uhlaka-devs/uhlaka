@@ -830,6 +830,8 @@
   "admin.list.address": "Adresă",
   "admin.list.status": "Stare",
   "admin.list.translations": "Traduceri",
+  "admin.list.writtenIn": "Limba în care e scrisă",
+  "admin.list.onlyIn": "Doar în {language}",
   "admin.list.translate": "Tradu în {language}",
   "admin.list.missing": "{count} texte încă în limba principală",
   "admin.sections.heading": "Secțiuni",

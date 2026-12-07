@@ -26,6 +26,7 @@ import {
   alternates as alternatesOf,
   type Block,
   blocksCss,
+  pageOverCss,
   type ContentType,
   entryPath,
   feedPath,
@@ -108,7 +109,7 @@ export function renderParts(
   site = withScheme(site, theme);
   const context = withAlternates(alternates);
   if (ownPart !== undefined) context.set(OWN, ownPart);
-  return { body: clean(render(Layout, { props: { site, page, menu, editing, lists }, context }).body), css: own(page.blocks, theme) };
+  return { body: clean(render(Layout, { props: { site, page, menu, editing, lists }, context }).body), css: own(page.blocks, theme) + (page.over === true && !theme.layout.header.over && page.blocks[0]?.type === 'hero' ? pageOverCss(theme) : '') };
 }
 
 /** The same for an entry of a content type; a blog post when no type is named. */

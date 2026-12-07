@@ -1161,7 +1161,7 @@ export const en = {
     nobody: 'Nobody',
     published: 'This entry is published. An owner or an editor changes it now.',
   },
-  list: { address: 'Address', status: 'Status', translations: 'Translations', translate: 'Translate into {language}', missing: '{count} texts still in the main language' },
+  list: { address: 'Address', status: 'Status', writtenIn: 'The language it is written in', onlyIn: 'Only in {language}', translations: 'Translations', translate: 'Translate into {language}', missing: '{count} texts still in the main language' },
   design: {
     heading: 'The page of each {singular}',
     intro: `Every entry of {name} is shown in this page. Add any block around it; "Part of the entry" places the title, the date, a field or the entry's own blocks. The page shows your newest entry as an example.`,
