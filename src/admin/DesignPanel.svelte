@@ -6,7 +6,7 @@
  * the templates of the content types the site has (ADR 0088). A click on
  * the header or the footer in the canvas opens its part.
  */
-import type { MenuList, Site, SitePage, Theme } from '../core/index.ts';
+import type { BroughtReady, MenuList, Site, SitePage, Theme } from '../core/index.ts';
 import type { PageInfo, SectionInfo } from './api.ts';
 import FooterPanel from './FooterPanel.svelte';
 import HeaderPanel from './HeaderPanel.svelte';
@@ -31,6 +31,7 @@ let {
   handPicked = 0,
   templateType = $bindable(''),
   custom = {},
+  brought = [],
   onpage,
   onsitepage,
   ontype,
@@ -59,6 +60,8 @@ let {
   templateType?: string;
   /** Which types have a page of their own (ADR 0015). */
   custom?: Record<string, { custom: boolean }>;
+  /** The ready-made templates the extensions that are on bring for their types (ADR 0090 d5). */
+  brought?: BroughtReady[];
   /** Opens a type's own page in the builder. */
   onpage: (id: string) => void;
   /** Opens a page of the site in the builder (ADR 0089 d5). */
@@ -96,7 +99,7 @@ let {
   {:else if part === 'header'}
     <HeaderPanel {site} {theme} {pages} {lists} {sections} {shop} {onsite} {ontheme} />
   {:else if part === 'templates'}
-    <TemplatesPanel {site} {theme} {sections} {shop} {accounts} {custom} {onsite} {ontheme} {onpage} {onsitepage} {ontype} bind:type={templateType} />
+    <TemplatesPanel {site} {theme} {sections} {shop} {accounts} {custom} {brought} {onsite} {ontheme} {onpage} {onsitepage} {ontype} bind:type={templateType} />
   {:else}
     <FooterPanel {site} {theme} {sections} {onsite} {ontheme} />
   {/if}

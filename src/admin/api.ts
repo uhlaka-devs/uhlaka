@@ -3,7 +3,7 @@
  * the key from the address the command printed; on a served admin, the
  * session cookie and a header only the admin's own page sends (ADR 0022).
  */
-import type { AccountSection, Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, ExtensionCollection, ExtensionType, Page, Post, ShopSettings, Site, Theme, OrderState, Coupon, Popup, FieldIssue, KeptPart } from '../core/index.ts';
+import type { AccountSection, Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, ExtensionCollection, ExtensionTemplates, ExtensionType, Page, Post, ShopSettings, Site, Theme, OrderState, Coupon, Popup, FieldIssue, KeptPart } from '../core/index.ts';
 import { SECTION_KIND, SITE_PAGE_KIND } from '../core/index.ts';
 import type { Order } from '../parts/shop/pages.ts';
 import type { ViewDocument } from '../view/index.ts';
@@ -355,6 +355,8 @@ export interface ExtensionInfo {
   messages: Record<string, Record<string, string>>;
   /** The blocks it adds to the site's pages (ADR 0062 d6). */
   blocks?: { name: string; label: string; group: BlockGroupId; asks?: 'questions' }[];
+  /** The ready-made templates it brings for its types (ADR 0090 d5), by the trait as the extension names it. */
+  templates?: ({ trait: string } & ExtensionTemplates)[];
   sha256?: string;
   asks?: ExtensionOffer['asks'];
   views?: ViewDocument[];

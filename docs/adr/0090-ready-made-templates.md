@@ -95,6 +95,13 @@ template (ADR 0089 d5), and nothing else; they are cleaned like the rest
 (`cleanListTemplate`, `cleanEntryExtras`), and an unknown choice is dropped.
 The program's ready-made templates are offered for the extension's types too.
 
+*Built (ADR 0117's pull request, 2026-12-07):* a type in the manifest may
+carry `templates: { list: [...], entry: [...] }`, at most four of each, each
+an `id`, a `name`, a `line` and the tab's choices; an entry's may say where
+the trait's parts sit (`parts: { <id>: before | after | off }`). The admin
+shows them under "From the … extension" and finds them "In use" like the
+program's. Read in the fifth format; an older program ignores them.
+
 ### d6. Not part of this
 
 - **A whole site ready-made** (pages, menu, style, types with their content).

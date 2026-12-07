@@ -533,6 +533,8 @@ export async function startEditor(
           messages: manifest.messages,
           // The blocks it adds to the site's pages (ADR 0062 d6), which any author places.
           blocks: manifest.blocks.map(({ name, label, group, asks }) => ({ name, label, group, ...(asks ? { asks } : {}) })),
+          // The ready-made templates it brings for its types (ADR 0090 d5), offered in Design → Templates.
+          templates: manifest.types.flatMap((type) => (type.templates ? [{ trait: type.trait, ...type.templates }] : [])),
           ...(me.role === 'owner'
             ? {
                 sha256,

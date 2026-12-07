@@ -1900,6 +1900,7 @@ export const en = {
       inUse: 'In use: {name}',
       yoursFrom: 'Yours, started from {name}',
       yours: 'Yours',
+      from: 'From the {name} extension',
       applied: '{name} applied.',
       undo: 'Undo',
       new: 'New',

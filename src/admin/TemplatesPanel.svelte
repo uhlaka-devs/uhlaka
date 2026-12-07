@@ -24,6 +24,7 @@ import {
   READY_ENTRIES,
   READY_LAYOUTS,
   READY_LISTS,
+  type BroughtReady,
   type ReadyEntry,
   type ReadyList,
   readyEntryOf,
@@ -47,6 +48,7 @@ let {
   accounts = false,
   type = $bindable(''),
   custom = {},
+  brought = [],
   onsite,
   ontheme,
   onpage,
@@ -64,6 +66,8 @@ let {
   type?: string;
   /** Which types have a page of their own (ADR 0015). */
   custom?: Record<string, { custom: boolean }>;
+  /** The ready-made templates the extensions that are on bring for their types (ADR 0090 d5). */
+  brought?: BroughtReady[];
   onsite: (site: Site) => void;
   ontheme: (theme: Theme) => void;
   /** Opens a type's own page in the builder. */
@@ -83,14 +87,22 @@ let problem = $state('');
 let started = $state<Record<string, string>>({});
 /** What a click on a ready-made template replaced, for Undo; null once anything else changes. */
 let undo = $state<{ before: ContentType; name: string } | null>(null);
-const inUse = $derived(kind ? (tab === 'list' ? readyListOf(kind) : readyEntryOf(kind))?.id : undefined);
+/** What an extension brings for the open type, after the program's (ADR 0090 d5). */
+const extra = $derived(kind?.trait ? brought.find((b) => b.trait === kind.trait) : undefined);
+const inUse = $derived(kind ? (tab === 'list' ? readyListOf(kind, extra?.list) : readyEntryOf(kind, extra?.entry))?.id : undefined);
+/** The program's small picture closest to an extension's ready-made template: by its list's look, or where its entry's picture sits. */
+const LOOK_DRAWN: Record<string, string> = { magazine: 'magazine', grid: 'gallery', cards: 'boxes', side: 'beside', titles: 'titles', sections: 'sections' };
+const COVER_DRAWN: Record<string, string> = { behind: 'cover', above: 'showcase', none: 'plain' };
+const drawnAs = (ready: ReadyList | ReadyEntry): string => ('list' in ready ? LOOK_DRAWN[ready.list.look ?? ''] ?? 'classic' : COVER_DRAWN[ready.entry.cover ?? ''] ?? 'reading');
+/** A ready-made template's name: the program's in the admin's words, an extension's as it brought it. */
+const nameOf = (id: string): string => t.templates.ready.names[id] ?? [...(extra?.list ?? []), ...(extra?.entry ?? [])].find((r) => r.id === id)?.name ?? id;
 const startedFrom = $derived(kind ? started[`${kind.id}/${tab}`] : undefined);
 
 const save = (next: ContentType): void => onsite({ ...site, types: site.types.map((ty) => (ty.id === next.id ? next : ty)) });
 function applyReady(ready: ReadyList | ReadyEntry): void {
   if (!kind) return;
   const next = 'list' in ready ? applyReadyList(kind, ready) : applyReadyEntry(kind, ready);
-  undo = { before: kind, name: t.templates.ready.names[ready.id] ?? ready.id };
+  undo = { before: kind, name: nameOf(ready.id) };
   started = { ...started, [`${kind.id}/${tab}`]: ready.id };
   save(next);
 }
@@ -332,32 +344,45 @@ const ownPages = $derived(SITE_PAGES.filter((id) => (id === 'account' ? accounts
 {/each}
 <small class="hint">{t.templates.sectionHint}</small>
 
+{#snippet preset(ready: ReadyList | ReadyEntry, drawn: string, name: string, line: string)}
+  <button type="button" class="preset" class:on={inUse === ready.id} aria-pressed={inUse === ready.id} onclick={() => applyReady(ready)} data-ready={ready.id}>
+    <span class="mini {drawn}" aria-hidden="true">
+      {#if 'list' in ready}
+        {#each [0, 1, 2, 3] as n (n)}<span class="e"><i></i><span class="w"><s class="d"></s><u></u><s></s><b></b></span></span>{/each}
+      {:else}
+        <span class="hero"><i></i><span class="w"><s class="d"></s><u></u></span></span><s></s><s></s><s class="short"></s><span class="extras"><b></b><b></b><b></b></span>
+      {/if}
+    </span>
+    <span class="n">{name}{#if ready.id === 'sections' || ready.id === 'columns'}<em>{t.templates.ready.new}</em>{/if}</span>
+    <span class="d">{line}</span>
+  </button>
+{/snippet}
+
 {#snippet readyMade(all: readonly (ReadyList | ReadyEntry)[])}
   {@const c = theme.tokens.color}
+  {@const theirs = tab === 'list' ? (extra?.list ?? []) : (extra?.entry ?? [])}
   <section class="ready" data-ready-made={tab} aria-labelledby="ready-heading">
     <div class="ready-head">
       <h3 id="ready-heading">{t.templates.ready.heading}</h3>
       <span class="in-use" class:yours={!inUse} data-ready-in-use={inUse ?? ''}>
-        {#if inUse}{t.templates.ready.inUse.replace('{name}', t.templates.ready.names[inUse] ?? inUse)}
-        {:else if startedFrom}{t.templates.ready.yoursFrom.replace('{name}', t.templates.ready.names[startedFrom] ?? startedFrom)}
+        {#if inUse}{t.templates.ready.inUse.replace('{name}', nameOf(inUse))}
+        {:else if startedFrom}{t.templates.ready.yoursFrom.replace('{name}', nameOf(startedFrom))}
         {:else}{t.templates.ready.yours}{/if}
       </span>
     </div>
     <div class="presets" style:--bg={c.background ?? '#fff'} style:--fg={c.text ?? '#111'} style:--accent={c.primary ?? '#2563eb'} style:--line={c.border ?? c.muted ?? '#ccc'} style:--card={c.surface ?? c.background ?? '#fff'} style:--pic={c.primary ?? '#2563eb'}>
       {#each all as ready (ready.id)}
-        <button type="button" class="preset" class:on={inUse === ready.id} aria-pressed={inUse === ready.id} onclick={() => applyReady(ready)} data-ready={ready.id}>
-          <span class="mini {ready.id}" aria-hidden="true">
-            {#if 'list' in ready}
-              {#each [0, 1, 2, 3] as n (n)}<span class="e"><i></i><span class="w"><s class="d"></s><u></u><s></s><b></b></span></span>{/each}
-            {:else}
-              <span class="hero"><i></i><span class="w"><s class="d"></s><u></u></span></span><s></s><s></s><s class="short"></s><span class="extras"><b></b><b></b><b></b></span>
-            {/if}
-          </span>
-          <span class="n">{t.templates.ready.names[ready.id]}{#if ready.id === 'sections' || ready.id === 'columns'}<em>{t.templates.ready.new}</em>{/if}</span>
-          <span class="d">{t.templates.ready.lines[ready.id]}</span>
-        </button>
+        {@render preset(ready, ready.id, t.templates.ready.names[ready.id] ?? ready.id, t.templates.ready.lines[ready.id] ?? '')}
       {/each}
     </div>
+    {#if extra && theirs.length}
+      <h4 class="from" data-ready-from={extra.trait}>{t.templates.ready.from.replace('{name}', extra.from)}</h4>
+      <div class="presets" style:--bg={c.background ?? '#fff'} style:--fg={c.text ?? '#111'} style:--accent={c.primary ?? '#2563eb'} style:--line={c.border ?? c.muted ?? '#ccc'} style:--card={c.surface ?? c.background ?? '#fff'} style:--pic={c.primary ?? '#2563eb'}>
+        {#each theirs as ready (ready.id)}
+          {@render preset(ready, drawnAs(ready), ready.name, ready.line)}
+        {/each}
+      </div>
+    {/if}
     {#if undo}
       <p class="undo" role="status" data-ready-undo>{t.templates.ready.applied.replace('{name}', undo.name)} <button type="button" class="link" onclick={undoReady}>{t.templates.ready.undo}</button></p>
     {/if}
@@ -399,6 +424,7 @@ const ownPages = $derived(SITE_PAGES.filter((id) => (id === 'account' ? accounts
   .pic.sections i { height: 4px; align-self: center; }
 
   /* Ready-made templates (ADR 0090 d3): a picture of each, drawn with the site's own colours. */
+  .from { margin: var(--sp-3) 0 var(--sp-2); font: var(--label-m); color: var(--on-surface-variant); }
   .ready-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex-wrap: wrap; }
   .ready-head h3 { margin-block: var(--sp-2); }
   .in-use { font: var(--label-s); padding: 2px var(--sp-2); border-radius: 999px; background: var(--secondary-container); color: var(--on-secondary-container); }

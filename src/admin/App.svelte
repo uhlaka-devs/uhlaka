@@ -71,6 +71,8 @@ import {
   type Field,
   checkEntryFields,
   type FieldIssue,
+  type BroughtReady,
+  traitOf,
 } from '../core/index.ts';
 import { api, type ExtensionInfo, FieldsRefused, SavedByOther, type SaveConflict, signedIn, type Doc, type Kind, type PostInfo, type State, type TranslationInfo, type UploadStatus } from './api.ts';
 import EditingNow from './EditingNow.svelte';
@@ -724,6 +726,21 @@ const extensionBlocks = $derived(
   (site?.extensions ?? [])
     .filter((e) => e.enabled)
     .flatMap((e) => (e.blocks ?? []).map((b) => ({ id: `${e.name}/${b.name}`, group: b.group, asks: b.asks, label: e.messages[adminLanguage()]?.[b.label] || e.messages[adminLanguage().split('-')[0] ?? '']?.[b.label] || b.label }))),
+);
+
+/** The ready-made templates the extensions that are on bring for their types (ADR 0090 d5), in the admin's language. */
+const broughtTemplates = $derived(
+  (site?.extensions ?? [])
+    .filter((e) => e.enabled)
+    .flatMap((e): BroughtReady[] => {
+      const word = (text: string): string => e.messages[adminLanguage()]?.[text] || e.messages[adminLanguage().split('-')[0] ?? '']?.[text] || text;
+      return (e.templates ?? []).map((t) => ({
+        trait: traitOf(e.name, t.trait),
+        from: word(e.displayName),
+        list: t.list.map((r) => ({ ...r, id: `${e.name}:${r.id}`, name: word(r.name), line: word(r.line) })),
+        entry: t.entry.map((r) => ({ ...r, id: `${e.name}:${r.id}`, name: word(r.name), line: word(r.line) })),
+      }));
+    }),
 );
 
 /** What is typed in the search over "Add a block" (ADR 0073). */
@@ -1654,6 +1671,7 @@ onMount(() => {
           bind:templateType
           ontype={showTemplate}
           custom={site.templates}
+          brought={broughtTemplates}
           onpage={(id) => ((design = ''), edit(id, `template:${id}`))}
           onsitepage={(id) => ((design = ''), edit(id, `${SITE_PAGE_KIND}${id}`))}
           onpart={(part) => openDesign(part)}

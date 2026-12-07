@@ -4,7 +4,7 @@
  * nothing follows it afterwards (d2). They are named by how they look, never
  * by what the type holds (d4), and carry no colours, typefaces or CSS (d1).
  */
-import { type ContentType, cleanEntryExtras, cleanListTemplate, ENTRY_EXTRAS, type EntryExtras, type ListTemplate } from './types.ts';
+import { type ContentType, cleanEntryExtras, cleanListTemplate, ENTRY_EXTRAS, type EntryExtras, type ListTemplate, TRAIT_PART_PLACES, type TraitPartPlace } from './types.ts';
 
 export interface ReadyList {
   id: string;
@@ -15,6 +15,38 @@ export interface ReadyEntry {
   id: string;
   /** Where the picture sits and the five extras; never the section after each entry, the layout or the type's own page (d1). */
   entry: EntryExtras;
+  /** Where the parts its trait adds sit (ADR 0090 d5, ADR 0089 d5), by the part's id: only an extension's own carry them. */
+  parts?: Record<string, TraitPartPlace>;
+}
+
+/**
+ * The ready-made templates an extension brings for one of its types
+ * (ADR 0090 d5), as the admin offers them after the program's: `trait` is
+ * the site's mark (`<extension>/<trait>`), `from` the extension's name, and
+ * each template has its own name and line, in the admin's language.
+ */
+export interface BroughtReady {
+  trait: string;
+  from: string;
+  list: (ReadyList & { name: string; line: string })[];
+  entry: (ReadyEntry & { name: string; line: string })[];
+}
+
+/** A list template an extension brings, cleaned: only the choices of d1 (its look, what a card leaves out, the excerpt, "Read more"). */
+export function cleanReadyList(raw: unknown): ListTemplate {
+  const { where: _where, order: _order, ...list } = cleanListTemplate(raw).list ?? {};
+  return list;
+}
+/** An entry template an extension brings, cleaned: its picture and extras, never the section after it; the places of its own parts only. */
+export function cleanReadyEntry(raw: unknown, parts: readonly string[], rawParts: unknown): Pick<ReadyEntry, 'entry' | 'parts'> {
+  const { section: _section, ...entry } = cleanEntryExtras(raw).entry ?? {};
+  const places: Record<string, TraitPartPlace> = {};
+  if (rawParts && typeof rawParts === 'object' && !Array.isArray(rawParts))
+    for (const [id, place] of Object.entries(rawParts as Record<string, unknown>)) {
+      const known = TRAIT_PART_PLACES.find((p) => p === place);
+      if (parts.includes(id) && known) places[id] = known;
+    }
+  return { entry, ...(Object.keys(places).length ? { parts: places } : {}) };
 }
 
 /** The list tab's, in the order shown; the first is the one a new type starts with (d3). */
@@ -47,15 +79,18 @@ const entryChoices = (entry: EntryExtras | undefined): Record<string, unknown> =
   return Object.fromEntries(ENTRY_KEYS.filter((k) => clean[k] !== undefined).map((k) => [k, clean[k]]));
 };
 
-/** The ready-made list template the type's list matches exactly, if one does (d2: "In use"). */
-export const readyListOf = (type: ContentType): ReadyList | undefined => {
+/** The ready-made list template the type's list matches exactly, if one does (d2: "In use"): the program's, then those an extension brought. */
+export const readyListOf = (type: ContentType, brought: readonly ReadyList[] = []): ReadyList | undefined => {
   const list = listOf(type);
-  return READY_LISTS.find((r) => same(cleanListTemplate(r.list).list ?? {}, list));
+  return [...READY_LISTS, ...brought].find((r) => same(cleanListTemplate(r.list).list ?? {}, list));
 };
-/** The ready-made entry template the type's entry matches exactly, if one does. */
-export const readyEntryOf = (type: ContentType): ReadyEntry | undefined => {
+/** The ready-made entry template the type's entry matches exactly, if one does; one that places the trait's parts must find them so. */
+export const readyEntryOf = (type: ContentType, brought: readonly ReadyEntry[] = []): ReadyEntry | undefined => {
   const entry = entryChoices(type.entry);
-  return READY_ENTRIES.find((r) => same(entryChoices(r.entry), entry));
+  const placed = new Map((type.parts ?? []).map((p) => [p.id, p.place]));
+  return [...brought.filter((r) => r.parts), ...READY_ENTRIES, ...brought.filter((r) => !r.parts)].find(
+    (r) => same(entryChoices(r.entry), entry) && Object.entries(r.parts ?? {}).every(([id, place]) => placed.get(id) === place),
+  );
 };
 
 /** The type with a ready-made list template's choices copied in: its list replaced whole, nothing else touched. */
@@ -67,5 +102,6 @@ export function applyReadyList(type: ContentType, ready: ReadyList): ContentType
 export function applyReadyEntry(type: ContentType, ready: ReadyEntry): ContentType {
   const { entry: _old, ...rest } = type;
   const section = type.entry?.section;
-  return { ...rest, ...cleanEntryExtras({ ...ready.entry, ...(section ? { section } : {}) }) };
+  const parts = ready.parts && type.parts ? { parts: type.parts.map((p) => (ready.parts?.[p.id] ? { ...p, place: ready.parts[p.id] as TraitPartPlace } : p)) } : {};
+  return { ...rest, ...cleanEntryExtras({ ...ready.entry, ...(section ? { section } : {}) }), ...parts };
 }

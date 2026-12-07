@@ -176,6 +176,11 @@ What Uhlaka is and what it does: [README.md](README.md),
 - **Backups' copies sent elsewhere** may be sealed with the owner's passphrase
   (`src/site/backup-crypt.ts`, ADR 0117 d2); `uhlaka restore` reads it from
   `UHLAKA_BACKUP_PASSPHRASE`. Never log or show it.
+- **Ready-made templates of an extension** (ADR 0090 d5): a type in the
+  manifest may carry `templates.list` and `templates.entry` (at most four
+  each), cleaned by `cleanReadyList` / `cleanReadyEntry` in
+  `src/core/ready.ts`; nothing but the choices of ADR 0090 d1 and the
+  places of the trait's own parts is kept.
 - **A product that renews** (ADR 0112): only an extension's trait marks a
   type's number field `renews` (the months); the shop then sells the line one
   at a time and puts `renews` on the order's line. A renewal is always a new

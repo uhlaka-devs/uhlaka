@@ -1675,6 +1675,7 @@
   "admin.templates.ready.inUse": "Folosit acum: {name}",
   "admin.templates.ready.yoursFrom": "Al tău, pornit de la {name}",
   "admin.templates.ready.yours": "Al tău",
+  "admin.templates.ready.from": "Din extensia {name}",
   "admin.templates.ready.applied": "Ai aplicat {name}.",
   "admin.templates.ready.undo": "Anulează",
   "admin.templates.ready.new": "Nou",
