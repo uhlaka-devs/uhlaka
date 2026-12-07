@@ -3504,6 +3504,12 @@ export class Store {
     return (await this.extensions()).find((e) => e.manifest.name === name) ?? null;
   }
 
+  /** An installed extension's package as it was kept, its bytes unread: what its signature is checked on at each start (ADR 0117 d8). */
+  async extensionPackageText(name: string): Promise<string | null> {
+    const [row] = await this.rows<{ package: string }>('SELECT package FROM extensions WHERE name = ?', [name]);
+    return row ? String(row.package) : null;
+  }
+
   /** The blocks the extensions that are on add to the public site (ADR 0062 d6), by `<extension>/<block>`. */
   async extensionBlocks(): Promise<Record<string, ExtensionBlockDef>> {
     return Object.fromEntries(

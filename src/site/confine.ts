@@ -27,8 +27,12 @@ import { readFileSync } from 'node:fs';
  * u8 jf, u32 k }, little-endian on both architectures.
  */
 const AUDIT_ARCH = { x64: 0xc000003e, arm64: 0xc00000b7 } as const;
-// socket, io_uring_setup, io_uring_enter, io_uring_register
-const DENIED_NR = { x64: [41, 425, 426, 427], arm64: [198, 425, 426, 427] } as const;
+// socket, io_uring_setup, io_uring_enter, io_uring_register; then ptrace, process_vm_readv,
+// process_vm_writev and pidfd_getfd (ADR 0117 d8): no reading, writing or holding another process,
+// even one of the same user, whatever the kernel's own ptrace setting.
+const DENIED_NR = { x64: [41, 425, 426, 427, 101, 310, 311, 438], arm64: [198, 425, 426, 427, 117, 270, 271, 438] } as const;
+/** ptrace and process_vm_readv, by architecture: what the check after the filter asks. */
+export const TRACE_NR = { x64: { ptrace: 101, readv: 310 }, arm64: { ptrace: 117, readv: 270 } } as const;
 const SOCKETPAIR_NR = { x64: 53, arm64: 199 } as const;
 const SECCOMP_NR = { x64: 317, arm64: 277 } as const;
 const AF_UNIX = 1;
@@ -130,6 +134,8 @@ export interface Kernel {
   socket(family: number): number;
   /** io_uring_setup; a descriptor, or below 0. */
   ioUring(): number;
+  /** process_vm_readv of a few bytes of this process's own memory; the bytes read, or below 0 (ADR 0117 d8). */
+  readMemory(): number;
   getuid(): number;
   capabilities(): { effective: bigint; permitted: bigint };
 }
@@ -145,6 +151,8 @@ export function libc(arch: 'x64' | 'arm64'): Kernel {
     __errno_location: { returns: T.ptr },
   });
   const errno = (): number => read.i32(c.__errno_location() as never, 0);
+  // The same syscall with the six arguments process_vm_readv takes.
+  const { symbols: v } = dlopen('libc.so.6', { syscall: { args: [T.i64, T.i64, T.ptr, T.i64, T.ptr, T.i64, T.i64], returns: T.i64 } });
   return {
     noNewPrivs: () => c.prctl(38, 1, 0, 0, 0),
     seccomp: (filter) => {
@@ -157,6 +165,14 @@ export function libc(arch: 'x64' | 'arm64'): Kernel {
     },
     socket: (family) => c.socket(family, 1, 0),
     ioUring: () => Number(c.syscall(425, 1, 0, ptr(new Uint8Array(120)))),
+    readMemory: () => {
+      const from = new Uint8Array(8).fill(7);
+      const into = new Uint8Array(8);
+      // struct iovec { void *base; size_t len; }, one here and one "there", in this same process.
+      const local = new BigUint64Array([BigInt(ptr(into)), 8n]);
+      const remote = new BigUint64Array([BigInt(ptr(from)), 8n]);
+      return Number(v.syscall(TRACE_NR[arch].readv, process.pid, ptr(local), 1, ptr(remote), 1, 0));
+    },
     getuid: () => c.getuid(),
     capabilities: () => capabilities(),
   };
@@ -186,6 +202,7 @@ export function confine(uid: number | null, options: { platform?: string; arch?:
       if (k.socket(family) >= 0) return `a socket of ${name} still opens`;
     }
     if (k.ioUring() >= 0) return 'io_uring still opens';
+    if (k.readMemory() >= 0) return 'process_vm_readv still reads';
     if (uid === null) return null;
     const { effective, permitted } = k.capabilities();
     if (effective !== 0n || permitted !== 0n) return 'the process still holds capabilities';
