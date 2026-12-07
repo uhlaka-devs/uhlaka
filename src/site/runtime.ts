@@ -46,6 +46,13 @@ export interface Runtime {
   file: (path: string) => Promise<string | Uint8Array | undefined>;
   /** Builds what a publication changed, now, rather than at the next visit; resolves once it is live. */
   build: () => Promise<unknown>;
+  /**
+   * Draws what the site's current version needs, to its end or to the end of
+   * the time a build has (ADR 0116 d3): true when there is more to draw.
+   */
+  draw: () => Promise<boolean>;
+  /** The build under way in this process, if one is: a Worker waits for it before its invocation ends. */
+  building: () => Promise<unknown> | null;
   /** What a page's address is in the editor, for the admin bar (ADR 0075): null for any other address. */
   editTarget: (pathname: string) => Promise<EditTarget | null>;
   /** What the site's clock does for the parts the owner turned on: their chores, and the mail they wait to send. */
@@ -123,9 +130,12 @@ export function startRuntime(
     /** The admin has accounts, and tells its people of a sign-in from a new browser through the mail queue (ADR 0108 d1). */
     adminMail?: boolean;
     /** The clock of the editor this runtime is part of, for /_/health (ADR 0110 d5); its own otherwise. */
-    clock?: () => ClockState | null;
+    clock?: () => ClockState | null | Promise<ClockState | null>;
     /** Whether the process this runtime is part of keeps the site's backups, for /_/health. */
     backups?: () => boolean;
+    /** How long one build may draw, on Cloudflare (ADR 0116 d3), and who is told when it stopped with more to draw. */
+    buildBudgetMs?: number;
+    onBuildPaused?: () => void;
   } = {},
 ): Runtime {
   const now = options.now ?? Date.now;
@@ -151,7 +161,7 @@ export function startRuntime(
    * built again only where what visitors see has changed, and only by one
    * process at a time; the others read what it wrote.
    */
-  const builder = new SiteBuilder(store, { now, freshMs: FRESH_MS, log: options.log, version });
+  const builder = new SiteBuilder(store, { now, freshMs: FRESH_MS, log: options.log, version, budgetMs: options.buildBudgetMs, onPaused: options.onBuildPaused });
 
   /** One file of the published site, text as a string; undefined when the site has none at that address. */
   const fileOf = async (path: string): Promise<string | Uint8Array | undefined> => {
@@ -521,6 +531,8 @@ export function startRuntime(
     shop,
     file: fileOf,
     build: () => builder.ready(),
+    draw: async () => (await builder.start())?.paused === true,
+    building: () => builder.pending(),
     editTarget,
     chores,
     health: () => operated.health(),

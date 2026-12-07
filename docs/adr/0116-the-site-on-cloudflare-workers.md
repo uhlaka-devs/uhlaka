@@ -239,11 +239,62 @@ d7's isolate of its own, with its only binding the host.
   with its stylesheet and a font. `test/d1.test.ts` runs the store against a
   stand-in for D1 with D1's limits.
 
-Left for the next steps, in d10's order: image sizes (an uploaded picture
-is kept, its sizes are not made yet), the queue and the cron trigger (a
-publication is drawn by the request that asks for the site next; the clock
-does not run), mail, extensions (none run on the Worker yet), backups, what
-the site's isolates share (sessions and limits are each isolate's own until
-then; D1 keeps the sessions themselves), and the installer. The
-visitor's address is Cloudflare's `cf-connecting-ip`.
+The visitor's address is Cloudflare's `cf-connecting-ip`.
 
+**Steps 2–5 (2026-12-06, uhlaka #198):**
+
+- **Step 2, d4.** `media-files.ts` reads and makes pictures through
+  `Pictures`: Bun's image library on a server, the Images binding in the
+  Worker (`imagesPictures`, `makePicturesWith`), each size made once at
+  upload as WebP. A JPEG taken on its side is said as it is shown
+  (`exifTurned`). The separate S3 storage is not offered on R2.
+- **Step 3, d3.** A build may have a time (`budgetMs`, 20 s in the Worker).
+  Past it, once it has drawn at least 25 files, it keeps what it drew as the
+  generation it was making, notes where it stopped (`built_state`
+  `paused`), and the Worker puts a message on its queue; the next build, from
+  the queue or a request, takes the files already drawn and draws the rest.
+  Nothing it drew is live until the whole build is. *Not built:* keeping
+  pages in Cloudflare's cache by their ETag; pages are read from D1 with
+  their ETag, as on a server.
+- **Step 3, d5.** The cron trigger, each minute, runs `EditorServer.tick`
+  (one look of the clock, then what is left to draw); background work is
+  waited for with `ctx.waitUntil(server.settle())`. Since the trigger reaches
+  one isolate or another, when it last looked is kept in what they share,
+  and `/_/health` reads it from there.
+- **Step 3, d6.** Mail goes through `SmtpConnect`: Bun's sockets on a server
+  as before, `cloudflare:sockets` in the Worker, TLS on port 465 and STARTTLS
+  on any other TLS port. Port 25 is refused when it is saved in
+  Settings → E-mail, which says why as soon as it is typed.
+- **What isolates share** (sessions, tries, locks): `d1Shared`, a table in D1,
+  each call one statement.
+- **Step 4, d7.** `src/worker/extensions.ts` (`dynamicRunner`) loads each
+  extension's code with the Worker Loader binding (`LOADER`), keyed by its
+  name and hash, with `globalOutbound: null` (no network at all: an extension
+  calls out with `host.fetch`), no `env`, and a runner module whose host is
+  an RPC object answering the same questions as a server's runner. The
+  host's methods are one list (`extension-host.ts`). Without the binding, an
+  extension that runs code is refused.
+- **Step 4, d8.** `backup.ts` keeps backups on a shelf: a folder on a server,
+  the R2 bucket under `backups/` in the Worker (`r2Shelf`), written as gzip
+  in 8 MB parts as it is made. The copies to S3 or a folder are a server's;
+  on Cloudflare the backups are in R2, beside D1's Time Travel.
+- **Step 5, d9.** `uhlaka cloudflare [name]` (`src/site/cloudflare.ts`) runs
+  `wrangler` at the version the program is tried with (the program itself as
+  Bun, `BUN_BE_BUN=1 uhlaka x wrangler@…`): sign-in in the browser, the plan
+  read from the account's subscriptions (refused when it is free; left to
+  Cloudflare's own refusal when it cannot be read), the D1 database, the R2
+  bucket and the queue made once, the Worker sent with its bindings, its cron
+  trigger and five minutes of CPU, and the first owner's link printed. Its
+  secret is the Worker's secret `UHLAKA_SETUP`, so every isolate gives the
+  same link. What it made is kept in `~/.uhlaka/cloudflare/<name>/site.json`;
+  run again, or after `uhlaka update`, it sends the new version to the same
+  Worker. `uhlaka cloudflare domain <host>` serves it at the owner's domain.
+  The Worker is the release's `uhlaka-worker.json` (`bun tools/worker.ts
+  --pack`), listed in the signed checksums. `install.sh --host=cloudflare
+  [--name=]` installs the program and runs the step; `install.ps1` does with
+  `$env:UHLAKA_HOST = 'cloudflare'`.
+
+Not built yet: Cloudflare's cache by ETag (d3), a Cloudflare column in the
+speed figures (measured once a real site runs there). The installer's plan check and
+`wrangler`'s output are tried against Cloudflare's tool as the tests answer
+it; the first run on a real account is still to be made.

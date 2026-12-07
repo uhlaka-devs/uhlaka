@@ -13,6 +13,9 @@
 # - Docker: a folder with compose.yaml, the program's Dockerfile and its settings,
 #   the database and Valkey beside it.
 # - A ready platform (Railway, Render, Fly.io): where to read how.
+# - Cloudflare (Workers Paid plan): the program on this computer, then `uhlaka cloudflare`,
+#   which has you sign in to Cloudflare in the browser and makes the Worker, its D1
+#   database, its R2 bucket and its queue on your account (ADR 0116 d9).
 # The site's name, the owner's account and the language are chosen in the browser,
 # on the first page, through the link the installer prints.
 #
@@ -21,7 +24,8 @@
 #   curl -fsSL .../install.sh | sh -s -- --host=server --database=postgres --public=https://cms.example.com
 #
 # Options:
-#   --host=computer|server|docker|platform    where the site lives (--server is --host=server)
+#   --host=computer|server|docker|platform|cloudflare    where the site lives (--server is --host=server)
+#   --name=uhlaka    the site's name on Cloudflare (its Worker, database and bucket)
 #   --database=sqlite|postgres|mysql|mariadb  installed for the site; or the address of yours,
 #                                             postgres://user:password@host:5432/name or mysql://...
 #   --public=URL     the address people will open (https://, or http://localhost for Docker)
@@ -45,6 +49,7 @@ port=4321
 database=
 valkey=yes
 start=
+cf_name=uhlaka
 version=latest
 yes=no
 for arg in "$@"; do
@@ -57,6 +62,7 @@ for arg in "$@"; do
     --version=*) version=${arg#--version=} ;;
     --no-valkey) valkey=no ;;
     --start=*) start=${arg#--start=} ;;
+    --name=*) cf_name=${arg#--name=} ;;
     --yes) yes=yes ;;
     *) echo "$NAME install: unknown option $arg" >&2; exit 2 ;;
   esac
@@ -132,11 +138,6 @@ say_cpanel() {
   echo "Shared hosting with cPanel runs PHP, not a program that stays running, so $NAME cannot live there."
   echo "A small VPS, Docker, or a ready platform (Railway, Render, Fly.io) can."
 }
-say_cloudflare() {
-  echo "Cloudflare comes with the site running on Workers, in a later version: you will authorise the installer"
-  echo "in your browser, and it will make the Worker, the D1 database and the R2 bucket. For now, choose another."
-}
-
 # Step 1 (ADR 0048 d1): where the site will live.
 while [ -z "$host" ]; do
   if [ "$can_ask" = no ]; then host=computer; break; fi
@@ -152,15 +153,20 @@ while [ -z "$host" ]; do
     2) host=server ;;
     3) host=docker ;;
     4) host=platform ;;
-    5) say_cloudflare ;;
+    5) host=cloudflare ;;
     6) say_cpanel ;;
   esac
 done
 case "$host" in
-  computer | server | docker | platform) ;;
-  cloudflare) say_cloudflare >&2; exit 1 ;;
+  computer | server | docker | platform | cloudflare) ;;
   cpanel) say_cpanel >&2; exit 1 ;;
-  *) fail "--host is computer, server, docker or platform, not $host" ;;
+  *) fail "--host is computer, server, docker, platform or cloudflare, not $host" ;;
+esac
+# On Cloudflare the program is installed here, on this computer, which sends the site to Cloudflare and updates it there.
+here=no
+case "$host" in computer | cloudflare) here=yes ;; esac
+case "$cf_name" in
+  '' | -* | *[!a-z0-9-]*) fail "--name is the site's name on Cloudflare: small letters, digits and -, like --name=my-site" ;;
 esac
 
 if [ "$host" = platform ]; then
@@ -211,7 +217,7 @@ own_details() {
   database="$scheme://$(urlencode "$db_user"):$(urlencode "$reply")@$db_host:$db_port/$(urlencode "$db_name")"
 }
 own=no
-if [ -z "$database" ] && [ "$host" != computer ]; then
+if [ -z "$database" ] && [ "$here" = no ]; then
   if [ "$can_ask" = no ]; then
     database=sqlite
   else
@@ -244,7 +250,7 @@ good_address() {
     *) return 1 ;;
   esac
 }
-if [ "$host" != computer ]; then
+if [ "$here" = no ]; then
   if [ "$host" = docker ]; then default_public=http://localhost:$port; else default_public=; fi
   while ! good_address "$public"; do
     [ -z "$public" ] || echo "The address starts with https://, like https://cms.example.com."
@@ -264,7 +270,7 @@ case "$start" in
   '' | sample | empty) ;;
   *) fail "--start is sample or empty, not $start" ;;
 esac
-if [ -z "$start" ] && [ "$host" != computer ] && [ -z "$previous_site" ] && ! { [ "$host" = docker ] && [ -f "${INSTALL_DIR:-$PWD/$NAME}/.env" ]; }; then
+if [ -z "$start" ] && [ "$here" = no ] && [ -z "$previous_site" ] && ! { [ "$host" = docker ] && [ -f "${INSTALL_DIR:-$PWD/$NAME}/.env" ]; }; then
   if [ "$can_ask" = yes ]; then
     choose "How should the new site start?" \
       "With sample pages: a home, about, services and contact page to put your own words in" \
@@ -451,6 +457,13 @@ if [ "$host" = computer ]; then
   esac
   echo "In a folder for your site, run: $NAME"
   exit 0
+fi
+
+if [ "$host" = cloudflare ]; then
+  # The Cloudflare step (ADR 0116 d9): sign in in the browser, then the Worker, D1, R2 and the queue are made on your account.
+  echo "Next: $NAME cloudflare $cf_name"
+  if [ "$can_ask" = yes ]; then exec "$bin_dir/$NAME" cloudflare "$cf_name" </dev/tty; fi
+  exec "$bin_dir/$NAME" cloudflare "$cf_name"
 fi
 
 # The server: a user of its own, the site in its home, settings readable only by root and the service.

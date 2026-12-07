@@ -217,7 +217,14 @@ What Uhlaka is and what it does: [README.md](README.md),
   (`Database.paramsAtMost`). Code a served site reaches uses no Bun API that
   `src/worker/bun.ts` does not give, no file system and no `import.meta.url`
   at load time; a server-only path stays behind the places that already tell
-  a server from a static site.
+  a server from a static site. What differs on Cloudflare is given by the
+  Worker through a few hooks, never by tests of where the code runs:
+  `makePicturesWith` (the Images binding), `connectMailWith`
+  (`cloudflare:sockets`), `d1Shared` (what isolates share), `r2Shelf`
+  (backups), `dynamicRunner` (each extension in a Dynamic Worker, with no
+  network; the host's methods come from `extension-host.ts`), and a build's
+  `budgetMs` (a build that stops keeps what it drew and the queue goes on
+  from it). The installer's step is `uhlaka cloudflare` (`src/site/cloudflare.ts`).
 - **Speed is gated** (ADR 0099 d7, ADR 0111): CI runs `bun bench/publish.ts
   20000 --gate` on every pull request; a change past the limits in
   `bench/publish.ts` fails. A release measures `bun run bench` again and

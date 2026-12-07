@@ -81,7 +81,7 @@ async function save(): Promise<void> {
     <dt>{t.performance.database}</dt>
     <dd class:bad={!checks.database.ok} data-health-check="database">{checks.database.ok ? say(t.performance.databaseOk, { ms: checks.database.ms ?? 0 }) : t.performance.databaseDown}</dd>
     <dt>{t.performance.shared}</dt>
-    <dd class:bad={!checks.shared.ok} data-health-check="shared">{checks.shared.kind === 'local' ? t.performance.sharedLocal : checks.shared.ok ? t.performance.sharedValkey : t.performance.sharedValkeyDown}</dd>
+    <dd class:bad={!checks.shared.ok} data-health-check="shared">{checks.shared.kind === 'local' ? t.performance.sharedLocal : checks.shared.kind === 'd1' ? t.performance.sharedD1 : checks.shared.ok ? t.performance.sharedValkey : t.performance.sharedValkeyDown}</dd>
     {#if checks.clock}
       <dt>{t.performance.clock}</dt>
       <dd class:bad={!checks.clock.ok} data-health-check="clock">{!checks.clock.ok ? t.performance.clockLate : checks.clock.secondsAgo === null ? t.performance.clockFirst : say(t.performance.clockOk, { seconds: checks.clock.secondsAgo })}</dd>

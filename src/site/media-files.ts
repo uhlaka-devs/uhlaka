@@ -8,8 +8,9 @@
  * a file written twice is the same file.
  *
  * The smaller copies of a picture and their WebP are made here too, by the
- * server, with Bun's own image library: whatever way a picture came in (the
- * admin, an import, the API, an extension), it gets them.
+ * server, with Bun's own image library, or by Cloudflare's Images binding in
+ * the Worker (ADR 0116 d4): whatever way a picture came in (the admin, an
+ * import, the API, an extension), it gets them.
  */
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, rename, rm } from 'node:fs/promises';
@@ -258,11 +259,98 @@ export function s3Files(storage: StorageSettings): MediaFiles {
 /** How good a smaller copy is: what most sites choose, a little under what the eye notices. */
 export const WEBP_QUALITY = 80;
 
-/** What Bun's image library reads of a picture: its size as it is shown (a phone's photo turned the way it was taken). */
-export async function pictureSize(bytes: Uint8Array): Promise<{ width: number; height: number } | null> {
-  try {
+/**
+ * What reads a picture and makes its smaller copies: Bun's own image library
+ * on a server; on Cloudflare, the Images binding (ADR 0116 d4), set by the
+ * Worker with {@link makePicturesWith}.
+ */
+export interface Pictures {
+  /** Its size as it is shown (a phone's photo turned the way it was taken), or null when it cannot be read. */
+  size(bytes: Uint8Array): Promise<{ width: number; height: number } | null>;
+  /** A WebP of it at this width, at {@link WEBP_QUALITY}; throws when it cannot be made. */
+  webp(bytes: Uint8Array, width: number): Promise<Uint8Array>;
+}
+
+const BUN_PICTURES: Pictures = {
+  size: async (bytes) => {
     const { width, height } = await new Bun.Image(bytes).metadata();
     return width > 0 && height > 0 ? { width, height } : null;
+  },
+  webp: (bytes, width) => new Bun.Image(bytes).resize(width).webp({ quality: WEBP_QUALITY }).bytes(),
+};
+
+let pictures: Pictures = BUN_PICTURES;
+
+/** Pictures read and made another way than Bun's: by the Worker, with Cloudflare's Images binding (ADR 0116 d4). */
+export function makePicturesWith(given: Pictures | null): void {
+  pictures = given ?? BUN_PICTURES;
+}
+
+/** What Cloudflare's Images binding is used for, said here so nothing is installed for it. */
+export interface ImagesBinding {
+  info(stream: ReadableStream<Uint8Array>): Promise<{ format: string; width?: number; height?: number }>;
+  input(stream: ReadableStream<Uint8Array>): {
+    transform(options: { width: number; fit?: string }): { output(options: { format: string; quality?: number }): Promise<{ response(): Response }> };
+  };
+}
+
+const streamOf = (bytes: Uint8Array): ReadableStream<Uint8Array> => new Blob([bytes as Uint8Array<ArrayBuffer>]).stream();
+
+/**
+ * Pictures by Cloudflare's Images binding (ADR 0116 d4): read for free, each
+ * smaller copy one transformation, made once at upload. A size the binding
+ * gives as the bytes are, not turned as a phone's photo is shown, is turned
+ * when the picture says it was taken on its side.
+ */
+export function imagesPictures(images: ImagesBinding): Pictures {
+  return {
+    size: async (bytes) => {
+      const info = await images.info(streamOf(bytes));
+      const width = Number(info.width ?? 0);
+      const height = Number(info.height ?? 0);
+      if (!(width > 0 && height > 0)) return null;
+      return exifTurned(bytes) ? { width: height, height: width } : { width, height };
+    },
+    webp: async (bytes, width) => {
+      const made = await images.input(streamOf(bytes)).transform({ width, fit: 'scale-down' }).output({ format: 'image/webp', quality: WEBP_QUALITY });
+      const answer = made.response();
+      if (!answer.ok) throw new Error(`the picture could not be made smaller: ${answer.status}`);
+      return new Uint8Array(await answer.arrayBuffer());
+    },
+  };
+}
+
+/** Whether a JPEG says it was taken on its side (EXIF orientation 5 to 8): its width and height are then the other way round as shown. */
+export function exifTurned(bytes: Uint8Array): boolean {
+  if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return false;
+  let at = 2;
+  while (at + 4 < bytes.length && bytes[at] === 0xff) {
+    const marker = bytes[at + 1] as number;
+    const length = ((bytes[at + 2] as number) << 8) | (bytes[at + 3] as number);
+    if (marker === 0xe1 && String.fromCharCode(...bytes.subarray(at + 4, at + 8)) === 'Exif') {
+      const tiff = at + 10;
+      const little = bytes[tiff] === 0x49;
+      const u16 = (i: number): number => (little ? (bytes[i] as number) | ((bytes[i + 1] as number) << 8) : ((bytes[i] as number) << 8) | (bytes[i + 1] as number));
+      const u32 = (i: number): number => (little ? u16(i) + u16(i + 2) * 65536 : u16(i) * 65536 + u16(i + 2));
+      const ifd = tiff + u32(tiff + 4);
+      const count = u16(ifd);
+      for (let i = 0; i < count; i++) {
+        const entry = ifd + 2 + i * 12;
+        if (entry + 12 > bytes.length) return false;
+        if (u16(entry) === 0x0112) return u16(entry + 8) >= 5 && u16(entry + 8) <= 8;
+      }
+      return false;
+    }
+    if (marker === 0xda) return false;
+    at += 2 + length;
+  }
+  return false;
+}
+
+/** What a picture is as it is shown (a phone's photo turned the way it was taken). */
+export async function pictureSize(bytes: Uint8Array): Promise<{ width: number; height: number } | null> {
+  try {
+    return await pictures.size(bytes);
   } catch {
     return null;
   }
@@ -271,7 +359,7 @@ export async function pictureSize(bytes: Uint8Array): Promise<{ width: number; h
 /**
  * The smaller copies a picture wants (ADR 0100 d3), each a WebP at one of
  * the library's widths, drawn the way the picture is shown. A picture that
- * moves (GIF), one Bun cannot read on this computer (AVIF on Linux) or one
+ * moves (GIF), one that cannot be read here (AVIF by Bun on Linux) or one
  * already small keeps one size, as before.
  */
 export async function makeSizes(name: string, bytes: Uint8Array, width: number): Promise<{ width: number; bytes: Uint8Array }[]> {
@@ -279,7 +367,7 @@ export async function makeSizes(name: string, bytes: Uint8Array, width: number):
   const made: { width: number; bytes: Uint8Array }[] = [];
   for (const wanted of wantedWidths(width)) {
     try {
-      made.push({ width: wanted, bytes: await new Bun.Image(bytes).resize(wanted).webp({ quality: WEBP_QUALITY }).bytes() });
+      made.push({ width: wanted, bytes: await pictures.webp(bytes, wanted) });
     } catch {
       return made;
     }

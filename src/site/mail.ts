@@ -71,81 +71,139 @@ export function smtpMailer(address: string | undefined): Mailer | null {
   return (mail) => send({ host: url.hostname, port, tls, user, password }, mail);
 }
 
-async function send(server: { host: string; port: number; tls: boolean; user: string; password: string }, mail: Mail): Promise<void> {
-  if (!isEmail(mail.from) || !isEmail(mail.to)) throw new Error('a mail needs a valid sender and recipient');
-  let buffer = '';
-  let waiting: ((line: string) => void) | null = null;
-  let failed: ((error: Error) => void) | null = null;
-  const replies: string[] = [];
+/**
+ * A connection to a mail server, as Cloudflare's `cloudflare:sockets` gives
+ * one (ADR 0116 d6): bytes in, bytes out, and, for a server reached with
+ * STARTTLS, the step that turns the connection to TLS.
+ */
+export interface SmtpSocket {
+  readable: ReadableStream<Uint8Array>;
+  writable: WritableStream<Uint8Array>;
+  /** Given only to a connection opened for STARTTLS: the same connection, now under TLS. */
+  startTls?: () => SmtpSocket;
+  close(): Promise<void> | void;
+}
+
+/** Opens a connection: TLS from the start when `tls`, unless the connection is one for STARTTLS (it then has `startTls`). */
+export type SmtpConnect = (host: string, port: number, tls: boolean) => Promise<SmtpSocket>;
+
+/** A connection with Bun's own sockets, on a server: TLS from the start, or plain on this machine. */
+const bunConnect: SmtpConnect = async (host, port, tls) => {
+  let push: (chunk: Uint8Array) => void = () => {};
+  let done: (error?: Error) => void = () => {};
+  const readable = new ReadableStream<Uint8Array>({
+    start(controller) {
+      push = (chunk) => controller.enqueue(chunk);
+      done = (error) => {
+        try {
+          if (error) controller.error(error);
+          else controller.close();
+        } catch {
+          // Closed already.
+        }
+      };
+    },
+  });
   const socket = await Bun.connect({
-    hostname: server.host,
-    port: server.port,
-    tls: server.tls,
+    hostname: host,
+    port,
+    tls,
     socket: {
-      data(_, chunk) {
-        buffer += new TextDecoder().decode(chunk);
+      data: (_, chunk) => push(new Uint8Array(chunk)),
+      error: (_, error) => done(error),
+      close: () => done(new Error('the mail server closed the connection')),
+    },
+  });
+  return {
+    readable,
+    writable: new WritableStream<Uint8Array>({ write: (chunk) => void socket.write(chunk) }),
+    close: () => void socket.end(),
+  };
+};
+
+let connectWith: SmtpConnect = bunConnect;
+
+/** Mail sent through another kind of connection: the Worker's `cloudflare:sockets` (ADR 0116 d6). */
+export function connectMailWith(given: SmtpConnect | null): void {
+  connectWith = given ?? bunConnect;
+}
+
+/** The replies of a mail server, a whole reply at a time (its last line, `250 OK`). */
+function replies(readable: ReadableStream<Uint8Array>): { next: () => Promise<string>; release: () => void } {
+  const reader = readable.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  return {
+    next: async () => {
+      for (;;) {
         let at = buffer.indexOf('\r\n');
         while (at >= 0) {
           const line = buffer.slice(0, at);
           buffer = buffer.slice(at + 2);
-          // A reply of several lines ends with the line whose code is followed by a space.
-          if (/^\d{3} /.test(line) || /^\d{3}$/.test(line)) {
-            const done = waiting;
-            waiting = null;
-            if (done) done(line);
-            else replies.push(line);
-          }
+          if (/^\d{3}( |$)/.test(line)) return line;
           at = buffer.indexOf('\r\n');
         }
-      },
-      error(_, error) {
-        failed?.(error);
-      },
-      close() {
-        failed?.(new Error('the mail server closed the connection'));
-      },
+        const { value, done } = await reader.read();
+        if (done) throw new Error('the mail server closed the connection');
+        buffer += decoder.decode(value, { stream: true });
+      }
     },
-  });
-  const reply = (): Promise<string> =>
-    new Promise((resolve, reject) => {
-      const ready = replies.shift();
-      if (ready) return resolve(ready);
-      const timer = setTimeout(() => reject(new Error('the mail server did not answer')), 15_000);
-      waiting = (line) => {
-        clearTimeout(timer);
-        resolve(line);
-      };
-      failed = (error) => {
-        clearTimeout(timer);
-        reject(error);
-      };
-    });
+    release: () => reader.releaseLock(),
+  };
+}
+
+async function send(server: { host: string; port: number; tls: boolean; user: string; password: string }, mail: Mail): Promise<void> {
+  if (!isEmail(mail.from) || !isEmail(mail.to)) throw new Error('a mail needs a valid sender and recipient');
+  let socket = await connectWith(server.host, server.port, server.tls);
+  let reading = replies(socket.readable);
+  let writer = socket.writable.getWriter();
+  const encoder = new TextEncoder();
+  const reply = (): Promise<string> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    return Promise.race([
+      reading.next(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('the mail server did not answer')), 15_000);
+      }),
+    ]).finally(() => clearTimeout(timer));
+  };
   const expect = async (code: string, what: string): Promise<void> => {
     const line = await reply();
     if (!line.startsWith(code)) throw new Error(`the mail server refused ${what}: ${line}`);
   };
-  const say = (line: string): void => {
-    socket.write(`${line}\r\n`);
+  const say = async (line: string): Promise<void> => {
+    await writer.write(encoder.encode(`${line}\r\n`));
   };
   try {
     await expect('220', 'the connection');
-    say(`EHLO ${server.host}`);
+    await say(`EHLO ${server.host}`);
     await expect('250', 'the greeting');
+    if (socket.startTls) {
+      // Port 587: the connection is turned to TLS before anything else is said (ADR 0116 d6).
+      await say('STARTTLS');
+      await expect('220', 'TLS');
+      reading.release();
+      writer.releaseLock();
+      socket = socket.startTls();
+      reading = replies(socket.readable);
+      writer = socket.writable.getWriter();
+      await say(`EHLO ${server.host}`);
+      await expect('250', 'the greeting');
+    }
     if (server.user) {
-      say(`AUTH PLAIN ${Buffer.from(`\0${server.user}\0${server.password}`, 'utf8').toString('base64')}`);
+      await say(`AUTH PLAIN ${Buffer.from(`\0${server.user}\0${server.password}`, 'utf8').toString('base64')}`);
       await expect('235', 'the sign-in');
     }
-    say(`MAIL FROM:<${mail.from}>`);
+    await say(`MAIL FROM:<${mail.from}>`);
     await expect('250', 'the sender');
-    say(`RCPT TO:<${mail.to}>`);
+    await say(`RCPT TO:<${mail.to}>`);
     await expect('25', 'the recipient');
-    say('DATA');
+    await say('DATA');
     await expect('354', 'the message');
-    say(`${mailText(mail)}\r\n.`);
+    await say(`${mailText(mail)}\r\n.`);
     await expect('250', 'the message');
-    say('QUIT');
+    await say('QUIT');
   } finally {
-    failed = null;
-    socket.end();
+    await Promise.resolve(socket.close()).catch(() => {});
   }
 }

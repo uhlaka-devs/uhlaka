@@ -55,9 +55,10 @@ test('the install scripts name the product as src/core/name.ts does', async () =
 describe('the install script', () => {
   test('refuses what it cannot do before it downloads anything', () => {
     expect(sh(['install.sh', '--nonsense']).err).toContain('unknown option --nonsense');
-    expect(sh(['install.sh', '--host=moon']).err).toContain('--host is computer, server, docker or platform, not moon');
+    expect(sh(['install.sh', '--host=moon']).err).toContain('--host is computer, server, docker, platform or cloudflare, not moon');
     expect(sh(['install.sh', '--host=cpanel']).err).toContain('Shared hosting with cPanel runs PHP');
-    expect(sh(['install.sh', '--host=cloudflare']).err).toContain('Cloudflare comes with the site running on Workers');
+    // Cloudflare (ADR 0116 d9): the program here, then `uhlaka cloudflare <name>`; a name Cloudflare would refuse is refused first.
+    expect(sh(['install.sh', '--host=cloudflare', '--name=My Site']).err).toContain("--name is the site's name on Cloudflare");
     expect(sh(['install.sh', '--host=docker', '--start=blank', '--yes']).err).toContain('--start is sample or empty, not blank');
     // A server is set up as root, on Linux with systemd, at an https address; what is missing is said before anything is downloaded.
     const server = sh(['install.sh', '--server', '--yes']).err;

@@ -105,5 +105,8 @@ and `fly logs` for the link.
 ## Not here
 
 Shared hosting with cPanel runs PHP, not a program that stays running, so
-Uhlaka cannot live there. Cloudflare comes with the site running on Workers
-(ADR 0037 d4, stage 3).
+Uhlaka cannot live there.
+
+Cloudflare is not a platform that runs the image: the site runs there as a
+Worker, made on your account by `uhlaka cloudflare` (ADR 0116). See the guide
+"On Cloudflare" on uhlaka.org.

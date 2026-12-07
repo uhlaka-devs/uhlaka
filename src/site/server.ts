@@ -18,7 +18,7 @@ import { type ClockState, startClock } from './clock.ts';
 import { counted, METRICS } from './metrics.ts';
 import { HEALTH_PATH, METRICS_PATH } from './operator.ts';
 import { cleanMoveFrom, type Fetch as MoveFetch, type MoveFrom } from './move.ts';
-import { backups, keptElsewhere, type Remote, type S3Settings } from './backup.ts';
+import { type BackupShelf, backups, keptElsewhere, type Remote, type S3Settings } from './backup.ts';
 import { isEmail, type Mailer, smtpMailer } from './mail.ts';
 import { defaultTemplate as defaultMail, extensionMailKey, mailAddress, newBrowserMail, normalizeMailSettings, normalizeTemplates, ORDER_TEMPLATES, siteMailer, type Template, TEMPLATES } from './site-mail.ts';
 import { openMailQueue } from './mail-queue.ts';
@@ -50,7 +50,7 @@ import { WEBHOOK_EVENTS, webhooks } from './webhooks.ts';
 import { VERSION } from './version.ts';
 import { backTo, barHtml, barLinks, barWords, SIGN_OUT_PATH, withBar } from './admin-bar.ts';
 import { shopGate } from '../parts/shop/gate.ts';
-import { extensionHost, type Spawn } from './extensions.ts';
+import { extensionHost, type Isolation, type Spawn } from './extensions.ts';
 import { BUILT_ADMIN } from './built-admin.ts';
 import { downloadGoogle, FONT_FILE_MAX_BYTES, GOOGLE_FAMILIES, googleFamily, isWoff2 } from './google-fonts.ts';
 import { ADMIN_ICON, ADMIN_TOKENS, BASE_CSS, SHIPPED_FACES, SHIPPED_STATS, SHIPPED_THEMES, shippedFont } from './shipped.ts';
@@ -183,6 +183,16 @@ export interface EditorServer {
   fetch: (request: Request, ip?: string) => Promise<Response>;
   /** One call of the public API as the site's owner, allowed only `scopes`: `uhlaka mcp` on the computer that holds the site (ADR 0103 d3). */
   asOwner: (request: Request, scopes: readonly Scope[]) => Promise<Response>;
+  /**
+   * One look of the site's clock, now, and everything it starts, waited for:
+   * Cloudflare's cron trigger calls it each minute (ADR 0116 d5), since a
+   * Worker has no clock of its own. It also draws what a publication left.
+   */
+  tick: () => Promise<void>;
+  /** Draws what the site's current version needs, for as long as a build may: true when there is more (ADR 0116 d3). */
+  draw: () => Promise<boolean>;
+  /** Resolves once what this process started in the background has ended: a Worker keeps its invocation open until then. */
+  settle: () => Promise<void>;
   stop: () => void;
 }
 
@@ -228,6 +238,10 @@ const preview = (plan: ImportPlan): ImportPreview => ({
   notes: plan.notes,
 });
 
+/** How often Cloudflare's cron trigger runs the clock, and where the last look is kept for every isolate (ADR 0116 d5). */
+const CRON_MS = 60_000;
+const CRON_LAST = 'clock:last-cron';
+
 export async function startEditor(
   store: Store,
   options: {
@@ -243,6 +257,12 @@ export async function startEditor(
     siteFile?: string;
     /** How an extension's process is started; the tests give their own. */
     spawnExtension?: Spawn;
+    /** The site runs as a Cloudflare Worker (ADR 0116): what differs there is said in the admin. */
+    cloudflare?: boolean;
+    /** The secret of the first owner's link, chosen by the Cloudflare installer (ADR 0116 d9); a new one is made when not given. */
+    setupSecret?: string;
+    /** How it is kept apart, when the program says it itself: in a Dynamic Worker on Cloudflare (ADR 0116 d7). */
+    extensionIsolation?: Isolation;
     /** How the list of extensions and their files are fetched (ADR 0096 d3); the network unless a test gives its own. */
     catalogFetch?: CatalogFetch;
     /** Uhlaka's keys and whether an unsigned extension is accepted (ADR 0096 d2); the program's own unless a test gives others. */
@@ -259,8 +279,8 @@ export async function startEditor(
     cacheDir?: string;
     /** What the site's processes share, given whole; the tests give their own. */
     shared?: Shared;
-    /** The folder backups are kept in (ADR 0051); without it, the site makes none. */
-    backups?: string;
+    /** The folder backups are kept in (ADR 0051), or the site's R2 bucket on Cloudflare (ADR 0116 d8); without it, the site makes none. */
+    backups?: string | BackupShelf;
     /** Where a copy of each backup is sent; S3 unless a test gives its own. */
     backupRemote?: (s3: S3Settings) => Remote;
     /** How another Uhlaka installation is reached, to import its site (ADR 0086 d10); the network unless a test gives its own. */
@@ -277,8 +297,21 @@ export async function startEditor(
     webhookFetch?: (url: string, init: RequestInit) => Promise<Response>;
     /** How Google Fonts is asked for a family's files (ADR 0085 d6); the tests give their own. */
     fontsFetch?: (url: string, init?: RequestInit) => Promise<Response>;
+    /** How long one build may draw on Cloudflare, and who is told when it stopped with more to draw (ADR 0116 d3). */
+    buildBudgetMs?: number;
+    onBuildPaused?: () => void;
   } = {},
 ): Promise<EditorServer> {
+  /** What runs in the background, without anyone waiting for it: a Worker waits for it all the same, before its invocation ends. */
+  const behind = new Set<Promise<unknown>>();
+  const inBackground = <T>(work: Promise<T>): Promise<T> => {
+    behind.add(work);
+    void work.then(
+      () => behind.delete(work),
+      () => behind.delete(work),
+    );
+    return work;
+  };
   const assets = BUILT_ADMIN ? new Map(Object.entries(BUILT_ADMIN)) : await buildAdmin();
   const themes = bundledThemes();
   const baseCss = BASE_CSS;
@@ -423,7 +456,7 @@ export async function startEditor(
       new Date().toISOString().slice(0, 10),
       type,
     ).post;
-  const extensions = extensionHost(store, { spawn: options.spawnExtension, log: options.log, keys: options.extensionKeys, unsigned: options.unsignedExtensions });
+  const extensions = extensionHost(store, { spawn: options.spawnExtension, isolation: options.extensionIsolation, log: options.log, keys: options.extensionKeys, unsigned: options.unsignedExtensions });
   const listed = catalog({ fetch: options.catalogFetch });
   // Deploy as static site (ADR 0086): the site sent to its host, by the button or after each publish.
   const uploaded = uploads(store, { fetch: options.uploadFetch, delayMs: options.uploadDelayMs, claim: (key, ms) => shared.claim(key, ms), log: options.log });
@@ -434,7 +467,7 @@ export async function startEditor(
   // The site itself, at the same address as its admin, as WordPress serves both (ADR 0044).
   const shop = shopGate(store);
   // The editor's clock, made once the server listens; /_/health reads it (ADR 0110 d5).
-  let clockState: (() => ClockState) | null = null;
+  let clockState: (() => ClockState | Promise<ClockState>) | null = null;
   const site = startRuntime(store, {
     listen: false,
     extensions,
@@ -446,6 +479,8 @@ export async function startEditor(
     adminMail: people !== null,
     clock: () => clockState?.() ?? null,
     backups: () => backed !== null,
+    buildBudgetMs: options.buildBudgetMs,
+    onBuildPaused: options.onBuildPaused,
   });
   /**
    * The extensions as the admin shows them. The owner sees each one, with what
@@ -941,7 +976,7 @@ export async function startEditor(
     const environment = { mailer: options.mailer ?? null, from: options.from };
     const described = async () => {
       const { password, ...saved } = normalizeMailSettings(await store.mailSettings());
-      return { settings: { ...saved, passwordSet: password !== '' }, fromEnvironment: { server: Boolean(options.mailer), from: Boolean(options.from) }, ready: (await siteMailer(store, environment)) !== null };
+      return { settings: { ...saved, passwordSet: password !== '' }, fromEnvironment: { server: Boolean(options.mailer), from: Boolean(options.from) }, ready: (await siteMailer(store, environment)) !== null, ...(options.cloudflare ? { cloudflare: true } : {}) };
     };
     const route = `${request.method} ${url.pathname}`;
     if (route === 'GET /api/mail') return json(await described());
@@ -951,6 +986,8 @@ export async function startEditor(
       const asked = normalizeMailSettings({ ...body, password: typeof body.password === 'string' && body.password ? body.password : before.password });
       if (!asked.host) asked.password = '';
       if (typeof body.from === 'string' && body.from.trim() && !isEmail(body.from.trim())) return json({ error: 'the sender is not an email address' }, 400);
+      // Cloudflare closes port 25 (ADR 0116 d6): said before it is saved, not when the first message fails.
+      if (options.cloudflare && asked.host && asked.port === 25) return json({ error: 'Cloudflare closes port 25: use 465 (TLS) or 587 (STARTTLS)' }, 400);
       try {
         smtpMailer(mailAddress(asked) || undefined);
       } catch (error) {
@@ -2030,8 +2067,8 @@ export async function startEditor(
   // So are the extensions' jobs, and what happens here is told to the extensions that listen (ADR 0041).
   // A backup that is due is made beside them, without holding up a publication (ADR 0051 d2).
   const jobs = async (now: Date): Promise<void> => {
-    void uploaded.tick().catch((error: unknown) => (options.log ?? console.log)(`The site was not uploaded: ${error instanceof Error ? error.message : String(error)}`));
-    if (backed) void backed.tick(now).catch((error: unknown) => (options.log ?? console.log)(`The backup could not be made: ${error instanceof Error ? error.message : String(error)}`));
+    void inBackground(uploaded.tick()).catch((error: unknown) => (options.log ?? console.log)(`The site was not uploaded: ${error instanceof Error ? error.message : String(error)}`));
+    if (backed) void inBackground(backed.tick(now)).catch((error: unknown) => (options.log ?? console.log)(`The backup could not be made: ${error instanceof Error ? error.message : String(error)}`));
     await extensions.jobs(now);
     // Webhooks not yet taken are sent again (ADR 0102).
     await hooks.tick().catch((error: unknown) => (options.log ?? console.log)(`Webhooks could not be sent: ${error instanceof Error ? error.message : String(error)}`));
@@ -2039,7 +2076,19 @@ export async function startEditor(
     await site.chores(now);
   };
   const clock = startClock(store, { run: server !== null, jobs, claim: (key, ms) => shared.claim(key, ms) });
-  clockState = clock.state;
+  // On Cloudflare the cron trigger reaches one isolate or another: /_/health reads when it last looked from what they share (ADR 0116 d5).
+  const startedAt = Date.now();
+  clockState = options.cloudflare
+    ? async () => {
+        let last: { at?: number; ok?: boolean } = {};
+        try {
+          last = JSON.parse((await shared.get(CRON_LAST)) ?? '{}') as { at?: number; ok?: boolean };
+        } catch {
+          last = {};
+        }
+        return { running: true, every: CRON_MS, lastAt: typeof last.at === 'number' ? last.at : null, ok: last.ok !== false, startedAt };
+      }
+    : clock.state;
   // Search engines told of what is published, when the owner asks for it (ADR 0063 d2).
   // A large site's sitemap names its parts: what they list is read as one (ADR 0099 d10).
   const sitemap = async (): Promise<string> => {
@@ -2054,10 +2103,24 @@ export async function startEditor(
   const unlistenUpload = uploaded.listen();
   return {
     url: people ? `${publicAddress}/admin/` : `http://127.0.0.1:${port}/admin/#token=${token}`,
-    setupUrl: people ? await people.setupLink() : '',
+    setupUrl: people ? await people.setupLink(options.setupSecret) : '',
     token,
     port,
     fetch: handle,
+    tick: async () => {
+      await clock.tick();
+      if (options.cloudflare) await shared.set(CRON_LAST, JSON.stringify({ at: Date.now(), ok: clock.state().ok }), 24 * 60 * 60 * 1000).catch(() => {});
+      // What was published by the clock, or left by a request, is drawn now.
+      await site.draw().catch((error: unknown) => (options.log ?? console.log)(`The site was not built: ${error instanceof Error ? error.message : String(error)}`));
+    },
+    draw: () => site.draw(),
+    settle: async () => {
+      for (let i = 0; i < 10; i++) {
+        const waiting = [...behind, site.building()].filter((work): work is Promise<unknown> => work !== null);
+        if (!waiting.length) return;
+        await Promise.allSettled(waiting);
+      }
+    },
     asOwner: (request, scopes) => {
       const key: ApiKey = { id: 'local', userId: LOCAL_OWNER.id, name: 'uhlaka mcp', scopes: [...scopes], review: false, createdAt: '', usedAt: '' };
       return v1.handle(request, new URL(request.url), { user: LOCAL_OWNER, key });
