@@ -1,6 +1,6 @@
 # ADR 0117 — The small items before beta: the favicon, encrypted backups, the cart's count, the header over a page's hero, entries in one language, WordPress translations, extension hardening, Cloudflare's cache
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-07: "la 1 accept adr-ul si unirea")
 - **Date:** 2026-12-07
 - **Asked by:** David, 2026-12-07 ("implementează ce poți și la care nu ai
   nevoie de mine"), for the items left open by earlier records
