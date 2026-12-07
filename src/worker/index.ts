@@ -25,6 +25,7 @@ import { type EditorServer, startEditor } from '../site/server.ts';
 import { readFontsWith } from '../site/shipped.ts';
 import { fill } from '../site/start.ts';
 import { Store } from '../site/store.ts';
+import { edgeCache, throughEdge } from './edge.ts';
 import { dynamicRunner, type WorkerLoader } from './extensions.ts';
 import { cloudflareSmtp } from './sockets.ts';
 
@@ -49,6 +50,7 @@ export interface Env {
 interface Context {
   waitUntil(work: Promise<unknown>): void;
 }
+
 
 /** How long one invocation draws pages before it leaves the rest to the queue (ADR 0116 d3): well inside Cloudflare's 30 s. */
 const DRAW_MS = 20_000;
@@ -106,7 +108,7 @@ export default {
     try {
       const server = await site(env, new URL(request.url).origin);
       // The visitor's address, as Cloudflare gives it: for the limits on signing in and on forms.
-      const answer = await server.fetch(request, request.headers.get('cf-connecting-ip') ?? '');
+      const answer = await throughEdge(request, server, request.headers.get('cf-connecting-ip') ?? '', edgeCache(), ctx);
       // A build a publication started, mail queued, a webhook: the invocation stays open until they end.
       ctx?.waitUntil(server.settle());
       return answer;

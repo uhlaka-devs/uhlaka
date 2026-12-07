@@ -95,7 +95,8 @@ async function shop(name: string) {
     let cart = '';
     return async (method: string, path: string, fields?: Record<string, string>): Promise<Response> => {
       const response = await runtime.fetch(new Request(`https://example.com${path}`, { method, headers: { ...(cart ? { cookie: cart } : {}), ...(fields ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) }, body: fields ? new URLSearchParams(fields).toString() : undefined }));
-      const set = response.headers.get('set-cookie');
+      // The cart's own cookie; the count beside it (ADR 0117 d4) is the browser's.
+      const set = response.headers.getSetCookie().find((one) => one.startsWith('uhlaka_cart='));
       if (set) cart = set.split(';')[0] as string;
       return response;
     };

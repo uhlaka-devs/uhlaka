@@ -193,6 +193,10 @@ export interface EditorServer {
   draw: () => Promise<boolean>;
   /** Resolves once what this process started in the background has ended: a Worker keeps its invocation open until then. */
   settle: () => Promise<void>;
+  /** What a page is kept under in Cloudflare's cache, or null (ADR 0117 d9). */
+  edgeKey: (request: Request) => Promise<string | null>;
+  /** Counts a page Cloudflare's cache answered. */
+  edgeSeen: (request: Request, ip: string) => void;
   stop: () => void;
 }
 
@@ -2129,6 +2133,8 @@ export async function startEditor(
     token,
     port,
     fetch: handle,
+    edgeKey: (request) => site.edgeKey(request),
+    edgeSeen: (request, ip) => site.edgeSeen(request, ip),
     tick: async () => {
       await clock.tick();
       if (options.cloudflare) await shared.set(CRON_LAST, JSON.stringify({ at: Date.now(), ok: clock.state().ok }), 24 * 60 * 60 * 1000).catch(() => {});
