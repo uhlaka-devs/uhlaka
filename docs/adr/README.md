@@ -121,3 +121,4 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0117 — The small items before beta: the favicon, encrypted backups, the cart's count, the header over a page's hero, entries in one language, WordPress translations, extension hardening, Cloudflare's cache](0117-the-small-items-before-beta.md)
 - [ADR 0118 — The header on a phone: a few choices on the one header, not a second header](0118-the-header-on-a-phone.md)
 - [ADR 0119 — Pictures described by AI on their own, and all at once in Media](0119-pictures-described-by-ai-on-their-own.md)
+- [ADR 0122 — Invoices made by Uhlaka itself, in the European format, sent anywhere](0122-invoices-made-by-uhlaka-in-the-european-format.md)
