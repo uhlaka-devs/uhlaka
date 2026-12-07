@@ -59,6 +59,12 @@ const EXTENSION_WAY = /^[a-z][a-z0-9-]{1,39}:[a-z0-9-]{1,40}(:[A-Za-z0-9._-]{1,4
 /** The most a stock may say: more than any shop counts. */
 const STOCK_MAX = 1_000_000_000;
 export const CART_COOKIE = `${NAME}_cart`;
+/**
+ * How many things the cart holds, for the count beside the cart in the header
+ * (ADR 0117 d4): a number only, read by the site's script, so every page stays
+ * the same for every visitor and can be kept by a cache.
+ */
+export const CART_COUNT_COOKIE = `${NAME}_items`;
 /** How long a cart is kept since it was last changed (ADR 0065 d4). */
 export const CART_DAYS = 30;
 /** The most lines a cart holds, and the most of one line. */
@@ -528,13 +534,18 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store', ...deps.headers, ...headers },
       });
     /** Where a form leads: a page of the shop, with what was done said there. */
-    const to = (path: string, saidKey = '', headers: Record<string, string> = {}): Response => {
+    const to = (path: string, saidKey = '', headers: Record<string, string | string[]> = {}): Response => {
       const params = new URLSearchParams();
       if (language !== site.language) params.set('l', language);
       if (saidKey) params.set('said', saidKey);
       const search = params.toString();
-      return new Response(null, { status: 303, headers: { location: `${path}${search ? `?${search}` : ''}`, 'cache-control': 'no-store', ...headers } });
+      const sent = new Headers({ location: `${path}${search ? `?${search}` : ''}`, 'cache-control': 'no-store' });
+      for (const [name, value] of Object.entries(headers)) for (const one of Array.isArray(value) ? value : [value]) sent.append(name, one);
+      return new Response(null, { status: 303, headers: sent });
     };
+    /** The count beside the cart in the header (ADR 0117 d4): readable by the page's script, and nothing else. */
+    const counted = (count: number): string =>
+      `${CART_COUNT_COOKIE}=${count > 0 ? Math.min(count, 999) : ''}; Path=/; SameSite=Lax; Max-Age=${count > 0 ? CART_DAYS * 86_400 : 0}${secure ? '; Secure' : ''}`;
     const secret = cookieOf(request, CART_COOKIE);
     const cart = await cartOf(secret);
     /** The ways to deliver: the shop's own, then what the extensions offer for these lines (ADR 0076 d4.1), asked once a request. */
@@ -650,7 +661,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           if ((notice === 'notadded' || notice === 'couponbad' || notice === 'couponused') && !cart) return to('/_/cart', notice);
           const own = cart ? secret : newSecret();
           await keepCart(own, lines, shipping, coupon);
-          return to('/_/cart', notice, cart ? {} : { 'set-cookie': cookie(own, CART_DAYS * 86_400) });
+          const items = lines.reduce((sum, line) => sum + line.quantity, 0);
+          return to('/_/cart', notice, { 'set-cookie': [...(cart ? [] : [cookie(own, CART_DAYS * 86_400)]), counted(items)] });
         }
         const { lines, notices, coupon } = await current();
         const NOTICES: Record<string, Notice> = {
@@ -783,8 +795,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         await tell(email, 'orderReceived', order, link);
         await tell(await ownerAddress(settings), 'orderNew', order, link);
         // Paid with an extension's way (ADR 0076 d4.1): the buyer is sent to pay at once, or back to the order to try again.
-        if (byExtension(order.data.payment)) return payWith(order, link, deps.providers, { 'set-cookie': cookie('', 0) });
-        return to(`/_/order/${order.secret}`, 'placed', { 'set-cookie': cookie('', 0) });
+        if (byExtension(order.data.payment)) return payWith(order, link, deps.providers, { 'set-cookie': cookie('', 0) }, counted(0));
+        return to(`/_/order/${order.secret}`, 'placed', { 'set-cookie': [cookie('', 0), counted(0)] });
       }
       default: {
         const [, asked, rest = ''] = /^\/_\/order\/([A-Za-z0-9_-]{20,100})(\/pay|\/file\/[A-Za-z0-9]{1,40})?$/.exec(route) ?? [];
@@ -846,11 +858,17 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
    * extension answers, or back to the order, which says the payment did not
    * start and offers it again. The order waits either way.
    */
-  async function payWith(order: Order, link: string, providers: ShopProviders | undefined, headers: Record<string, string> = {}): Promise<Response> {
+  async function payWith(order: Order, link: string, providers: ShopProviders | undefined, headers: Record<string, string> = {}, more = ''): Promise<Response> {
+    /** The headers sent, with a second cookie when one is given. */
+    const sent = (base: Record<string, string>): Headers => {
+      const all = new Headers({ ...base, ...headers });
+      if (more) all.append('set-cookie', more);
+      return all;
+    };
     const back = (said: string): Response => {
       const at = new URL(link);
       at.searchParams.set('said', said);
-      return new Response(null, { status: 303, headers: { location: `${at.pathname}${at.search}`, 'cache-control': 'no-store', ...headers } });
+      return new Response(null, { status: 303, headers: sent({ location: `${at.pathname}${at.search}`, 'cache-control': 'no-store' }) });
     };
     const using = providers;
     if (!using) return back('payfailed');
@@ -863,7 +881,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           return u.href;
         })(),
       });
-      return new Response(null, { status: 303, headers: { location: at, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', ...headers } });
+      return new Response(null, { status: 303, headers: sent({ location: at, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }) });
     } catch {
       return back('payfailed');
     }

@@ -1,4 +1,5 @@
 /** ADR 0085 d3: the header and the menu, as the popular themes offer them, in one style. */
+import { needsSiteScript } from '../src/site/site-script.ts';
 import { describe, expect, test } from 'bun:test';
 import { normalizePage, normalizeSite, parseTheme, type Theme, themeCss, withAreas } from '../src/core/index.ts';
 import { renderParts } from '../src/site/document.ts';
@@ -116,6 +117,10 @@ describe('the site says what else the header shows', () => {
     expect(off).not.toContain('site-cart');
     const on = renderParts({ ...site, shop: { currency: 'RON', vat: true, stock: {} } }, themeOf(plain), page(), MENU).body;
     expect(on).toContain('<a class="site-cart" href="/_/cart">');
+    // Its count is filled by the site's script from a cookie of a number (ADR 0117 d4): the page stays the same for everyone.
+    expect(on).toContain('<span class="site-cart-count" data-cart-count="" hidden=""></span>');
+    expect(needsSiteScript(on)).toBe(true);
+    expect(needsSiteScript(off)).toBe(false);
     // The editor's search asks nothing.
     expect(renderParts(site, themeOf(plain), page(), MENU, true).body).not.toContain('action="/_/search"');
   });
