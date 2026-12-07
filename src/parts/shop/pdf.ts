@@ -56,10 +56,11 @@ export function readFace(bytes: Uint8Array, name: string): Face {
   const advance: number[] = [];
   for (let g = 0; g < glyphs; g++) advance.push(u16(bytes, hmtx + Math.min(g, metrics - 1) * 4));
   const glyphOf = new Map<number, number>();
-  const cmap = table('cmap');
+  // A face cut down for a PDF (subsetFace) has no characters: its glyphs are named by number.
+  const cmap = tables.get('cmap')?.offset ?? -1;
   let best = -1;
   let format = 0;
-  for (let i = 0; i < u16(bytes, cmap + 2); i++) {
+  for (let i = 0; cmap >= 0 && i < u16(bytes, cmap + 2); i++) {
     const at = cmap + 4 + i * 8;
     const platform = u16(bytes, at);
     const encoding = u16(bytes, at + 2);
@@ -75,7 +76,7 @@ export function readFace(bytes: Uint8Array, name: string): Face {
       format = 4;
     }
   }
-  if (best < 0) throw new Error('the face has no Unicode cmap');
+  if (best < 0 && cmap >= 0) throw new Error('the face has no Unicode cmap');
   if (format === 12) {
     const groups = u32(bytes, best + 12);
     for (let i = 0; i < groups; i++) {
@@ -85,7 +86,7 @@ export function readFace(bytes: Uint8Array, name: string): Face {
       const first = u32(bytes, at + 8);
       for (let c = start; c <= end; c++) glyphOf.set(c, first + c - start);
     }
-  } else {
+  } else if (format === 4) {
     const segments = u16(bytes, best + 6) / 2;
     const ends = best + 14;
     const starts = ends + segments * 2 + 2;

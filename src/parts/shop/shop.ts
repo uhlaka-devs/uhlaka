@@ -21,6 +21,7 @@ import {
   couponProblem,
   countriesFor,
   countryOf,
+  DISPLAY_NAME,
   entryPath,
   invoiceNumber,
   sellerMissing,
@@ -1164,7 +1165,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
   async function invoicing(order: Order): Promise<{ when: ShopSettings['invoices']; maker: ShopSettings['maker']; by: string; list: InvoiceRow[] }> {
     const { invoices: when, maker } = await settingsOf();
     const by = when === 'off' || maker === 'uhlaka' ? null : await invoicerOf()?.who().catch(() => null);
-    return { when, maker, by: maker === 'uhlaka' ? NAME : (by?.title ?? ''), list: await invoicesOf(order.id) };
+    return { when, maker, by: maker === 'uhlaka' ? DISPLAY_NAME : (by?.title ?? ''), list: await invoicesOf(order.id) };
   }
 
   /** An order as the admin lists it. */

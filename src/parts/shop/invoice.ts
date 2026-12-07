@@ -128,7 +128,8 @@ export function invoiceDoc(
   const discount = byRate.reduce((n, d) => n + d.net, 0);
   const vatTotal = vat.reduce((n, v) => n + v.amount, 0);
   const total = net - discount + vatTotal;
-  const paid = made.paid ? total : 0;
+  // A credit note pays nothing back by itself: what it says is owed to the buyer.
+  const paid = made.paid && made.kind === 'invoice' ? total : 0;
   const issued = day(made.at);
   const due = day(new Date(made.at.getTime() + (made.paid || made.kind === 'credit' ? 0 : seller.dueDays) * 86_400_000));
   const b = data.buyer;
