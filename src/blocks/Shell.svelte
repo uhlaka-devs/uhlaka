@@ -106,6 +106,8 @@ const bottom = $derived(area(frame.bottom));
 const bar = $derived(frame.header ? area(site.header?.bar ?? '') : null);
 const search = $derived(site.header?.search === true);
 const cart = $derived(site.header?.cart === true && site.shop !== undefined);
+/** A Call button on a phone (ADR 0118 d2): to the phone of the business details, drawn only while there is one. */
+const call = $derived(site.header?.call === true && site.business?.phone?.replace(/[^\d+]/g, '') ? `tel:${site.business.phone.replace(/[^\d+]/g, '')}` : '');
 /** The footer's section, above its line (ADR 0085 d7). */
 const footerArea = $derived(frame.footer ? area(site.footerSection ?? '') : null);
 </script>
@@ -123,6 +125,10 @@ const footerArea = $derived(frame.footer ? area(site.footerSection ?? '') : null
     <a class="site-name" href={framing ? HOME_MARK : home}>
       {#if site.logo}<img class="site-logo" class:logo-light={!!site.logoDark} src={site.logo.src} alt={site.logo.alt || site.name} />{#if site.logoDark}<img class="site-logo logo-dark" src={site.logoDark.src} alt={site.logoDark.alt || site.logo.alt || site.name} />{/if}{:else}{site.name}{/if}
     </a>
+    {#if isLink(site.action) && popupOf(site.action.href) === null}
+      <!-- The header's button for a phone, shown beside the menu button only when the style says so (ADR 0118 d1). -->
+      <a class="button site-action-phone" href={site.action.href}>{site.action.label}</a>
+    {/if}
     {#if hasMenu || isLink(site.action)}
       <input class="menu-check" type="checkbox" id="site-menu" aria-label={words.menu} />
       <label class="menu-button" for="site-menu">{words.menu}</label>
@@ -164,6 +170,9 @@ const footerArea = $derived(frame.footer ? area(site.footerSection ?? '') : null
       </div>
     {/if}
     <div class="site-tools">
+    {#if call}
+      <a class="site-call" href={call}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h3l2 5-2.5 1.5a11 11 0 0 0 6 6L15 14l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2" /></svg><span class="site-hide">{words.call}</span></a>
+    {/if}
     {#if search}
       <details class="site-search">
         <summary><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg><span class="site-hide">{words.search}</span></summary>

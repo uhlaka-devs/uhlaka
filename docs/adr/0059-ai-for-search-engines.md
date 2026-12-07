@@ -31,6 +31,10 @@ words: at most 125 letters, saying what it shows that matters on the page.
 It describes the pictures that have no words; when every one has some, it
 describes them all again. At most twelve at once.
 
+*Extended by [ADR 0119](0119-pictures-described-by-ai-on-their-own.md): the
+library's pictures are also described when uploaded, and all at once from
+Media.*
+
 A picture on another site is not described: the program gives an extension
 only the site's own. A picture the model cannot look at (an AVIF without a
 smaller copy) is said so.

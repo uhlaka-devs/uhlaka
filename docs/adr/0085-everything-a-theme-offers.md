@@ -413,6 +413,7 @@ look; nothing new is on).
   them until the business's profiles are a field of their own.
 - A second header for the phone, built apart: the phone's menu panel covers
   what people ask for most; a whole other header waits for someone to ask.
+  *Answered by ADR 0118: a few "On a phone" choices on the one header.*
 - "Over the first block" chosen page by page, in a layout. *Built page by
   page: ADR 0117 d5.*
 - A picture behind a page that is not boxed (d8).

@@ -320,7 +320,7 @@ function phoneHeaderCss(theme: Theme): string {
   }
   if (phone.logo === 'smaller') rules += '.site-logo{height:1.75rem}.site-name{font-size:var(--t-size-base)}';
   // Beside the menu button: the copy drawn for a phone; the one in the menu goes. A button that opens a pop-up has no copy and stays in the menu.
-  if (phone.button === 'beside') rules += '.site-action-phone{display:inline-flex;order:2;padding:.4em .9em}.site-nav>a.button{display:none}';
+  if (phone.button === 'beside') rules += '.button.site-action-phone{display:inline-flex;order:2;padding:.4em .9em}.site-nav>a.button{display:none}';
   if (phone.button === 'hidden') rules += '.site-nav>.button{display:none}';
   return rules ? `@media (max-width:${PHONE_WIDTH}){${rules}}\n` : '';
 }

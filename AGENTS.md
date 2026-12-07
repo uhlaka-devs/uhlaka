@@ -99,6 +99,11 @@ Rules that keep the site editable and good-looking:
 - **The header over a page's hero** (ADR 0117 d5): a page whose first block
   is a hero may set `over: true` or `false` against its style's choice; leave
   it out to follow the style.
+- **The header on a phone** (ADR 0118): `settings.header.call: true` puts a
+  Call button beside the menu button on a phone, to the phone number in
+  `settings.business` (drawn only while there is one). How the rest looks on a
+  phone is the style's (`layout.header.phone`: `search` and `cart` `menu`,
+  `logo` `smaller`, `button` `beside` or `hidden`); leave it to the style.
 - **A type's fields may have rules** (ADR 0109): `required`, `min` and `max`
   (characters, a number's value, a group's items), `format` (`email`,
   `phone`, `url`, `code`), `unique`, and `when: { field, is }` (shown only
@@ -203,6 +208,13 @@ What Uhlaka is and what it does: [README.md](README.md),
   (RFC 8058); that route must leave on a plain POST with no other values. A
   view may be placed in `people`, a screen in the People group. No tracker
   in a message, ever.
+- **Pictures described by an extension** (ADR 0119): an action
+  `"on": "media"` (which must declare `"pictures": true`) is given
+  `{ pictures: [{ src, name, alt }], language, site }`, at most twelve, and
+  answers `{ pictures: [{ src, alt }] }`. Only the program runs it
+  (`src/site/describe-media.ts`): in the background after each picture is
+  uploaded, and from Media's "Describe every picture without a description";
+  it keeps a description only for a picture that still has none.
 - **The core** (`src/core/`) is pure TypeScript: no database, no framework, no
   runtime. `test/gates.test.ts` holds it to that.
 - **Nothing from a third party in a page**: no CDN, no font service, no

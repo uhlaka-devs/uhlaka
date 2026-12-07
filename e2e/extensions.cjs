@@ -27,6 +27,7 @@ const PORT = 4397;
   const shots = process.argv[2];
   cli('init', db, '--start=demo');
   const packed = execFileSync('bun', ['tools/pack-extension.ts', 'test/fixtures/extension', dir], { cwd: root, encoding: 'utf8' }).trim().split('  ')[1];
+  const seer = execFileSync('bun', ['tools/pack-extension.ts', 'test/fixtures/describer', dir], { cwd: root, encoding: 'utf8' }).trim().split('  ')[1];
 
   // The list of extensions (ADR 0096 d3), served here as a mirror would: version 1.1.0 of the same extension, signed by an author's key.
   execFileSync('bun', ['tools/extension-key.ts', 'author-e2e', dir], { cwd: root });
@@ -311,6 +312,50 @@ const PORT = 4397;
     await page.locator('[data-extension-remove-sure]').click();
     await page.locator('[data-no-extensions]').waitFor();
     assert(true, 'a trusted key is removed, and so is the extension');
+
+    // Pictures described by an extension (ADR 0119): one uploaded before it is installed waits for the button in Media; one uploaded after is described by itself.
+    const dot = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
+    const picture = (name, n) => {
+      const file = join(dir, name);
+      writeFileSync(file, Buffer.concat([dot, Buffer.from([n, 0, 0, 0])]));
+      return file;
+    };
+    await page.locator('[data-nav="media"]').click();
+    await page.locator('[data-library-file]').setInputFiles(picture('before.png', 1));
+    await page.locator('[data-media-item]').first().waitFor();
+    assert((await page.locator('[data-media-describe]').count()) === 0, 'without an extension that describes pictures, Media offers no button for it');
+    await page.locator('[data-nav="extensions"]').click();
+    await page.locator('[data-extension-file]').setInputFiles(seer);
+    assert((await page.locator('[data-asks]').innerText()).includes('describe each picture uploaded'), 'before it is installed, the owner reads that it describes the pictures uploaded');
+    await page.locator('[data-accept]').click();
+    await page.locator('[data-extension="seer"]').waitFor();
+    assert((await page.locator('[data-extension="seer"] [data-extension-where]').innerText()).includes('Describe every picture without a description'), 'Extensions says it works in Media');
+    await page.locator('[data-nav="media"]').click();
+    await page.locator('[data-media-describe]').waitFor();
+    assert((await page.locator('[data-media-described]').innerText()).includes('1 without a description'), 'Media counts the pictures without a description, and names who writes them');
+    await page.locator('[data-media-describe-all]').click();
+    await page.getByText('Described 1. Check them', { exact: false }).waitFor();
+    if (shots) await page.screenshot({ path: join(shots, 'media-describe.png') });
+    await page.locator('[data-media-open]').first().click();
+    assert((await page.locator('[data-media-alt]').inputValue()).startsWith('A picture of before'), 'the picture is described, and its words can be changed in its details');
+    await page.locator('[data-library-file]').setInputFiles(picture('after.png', 2));
+    const described = async () => {
+      for (let i = 0; i < 40; i++) {
+        const alt = await page.evaluate(async () => {
+          const token = new URLSearchParams(location.hash.slice(1)).get('token') ?? '';
+          const answer = await fetch('/api/media', { headers: { 'x-uhlaka-token': token, 'x-uhlaka-request': '1' } }).then((r) => r.json()).catch(() => ({ media: [] }));
+          return (answer.media ?? []).find((m) => m.label === 'after.png')?.alt ?? '';
+        });
+        if (alt) return alt;
+        await page.waitForTimeout(250);
+      }
+      return '';
+    };
+    assert((await described()).startsWith('A picture of after'), 'a picture uploaded is described in the background');
+    await page.locator('[data-nav="extensions"]').click();
+    await page.locator('[data-extension="seer"] [data-extension-remove]').click();
+    await page.locator('[data-extension-remove-sure]').click();
+    await page.locator('[data-extension="seer"]').waitFor({ state: 'detached' });
     assert(errors.length === 0, `no errors in the browser ${errors.join(' | ')}`);
   } catch (error) {
     if (shots) await browser.contexts()[0]?.pages()[0]?.screenshot({ path: join(shots, 'failure.png') }).catch(() => {});

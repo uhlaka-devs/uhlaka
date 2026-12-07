@@ -482,6 +482,7 @@ export function contentSchema(): Schema {
               bar: { type: 'string', description: "The slug of a section shown in a bar above the header, such as a phone number and opening hours." },
               search: { type: 'boolean', description: 'A search in the header.' },
               cart: { type: 'boolean', description: 'A link to the cart in the header, while the shop is on.' },
+              call: { type: 'boolean', description: 'A Call button beside the menu button on a phone, to the phone number of `business` (ADR 0118 d2); drawn only while there is one.' },
             },
           },
           footer: { type: 'string' },

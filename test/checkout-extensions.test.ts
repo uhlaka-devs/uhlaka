@@ -151,7 +151,7 @@ describe('the fourth format at checkout', () => {
     ]);
     expect(extensionAsks(pkg!.manifest)).toMatchObject({ payments: ['Card'], delivery: true, files: ['Make the invoice', 'Sneak', 'Label'], shop: true, points: [{ action: 'Make the invoice', on: 'order' }, { action: 'Sneak', on: 'order' }] });
     const third = parseExtension({ format: EXTENSION_FORMAT_3, manifest, code: CODE }).problems;
-    expect(third).toContain('invoice: an action is on block or page, or on its own screen');
+    expect(third).toContain('invoice: an action is on block or page or media, or on its own screen');
     expect(third).toContain('invoice: keeping files needs uhlaka.extension/4');
     expect(third).toContain('an extension answers one of comment.check ("checkout.payment")');
     const bad = parseExtension({

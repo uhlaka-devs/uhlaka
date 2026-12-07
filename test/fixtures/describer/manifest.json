@@ -1,0 +1,11 @@
+{
+  "name": "seer",
+  "displayName": "Seer",
+  "description": "Describes the pictures of the library by their names. For the tests (ADR 0119).",
+  "version": "1.0.0",
+  "publisher": "uhlaka tests",
+  "uhlakaMinVersion": "0.1.0",
+  "actions": [
+    { "name": "library", "label": "Describe the pictures", "on": "media", "pictures": true }
+  ]
+}
