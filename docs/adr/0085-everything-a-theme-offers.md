@@ -408,12 +408,13 @@ look; nothing new is on).
 
 ## Not yet
 
-- A count on the cart (d3).
+- A count on the cart (d3). *Built: ADR 0117 d4.*
 - Social links as a part of the header: the bar or the footer's section holds
   them until the business's profiles are a field of their own.
 - A second header for the phone, built apart: the phone's menu panel covers
   what people ask for most; a whole other header waits for someone to ask.
-- "Over the first block" chosen page by page, in a layout.
+- "Over the first block" chosen page by page, in a layout. *Built page by
+  page: ADR 0117 d5.*
 - A picture behind a page that is not boxed (d8).
 - Han characters in Japanese or Korean forms on a page in those languages: the
   stack names the Chinese Noto first, so a Japanese page draws Han and kana in

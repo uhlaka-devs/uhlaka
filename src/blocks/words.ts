@@ -252,7 +252,7 @@ export const en = {
   mailNewBrowserSubject: 'A new sign-in to {site}',
   mailNewBrowserText: 'Hello {name},\n\nSomeone signed in to the admin of {site} as you, from a browser you had not used there before:\n\n{browser}, from the address {address}, on {when} (UTC).\n\nIf it was you, there is nothing to do.\n\nIf it was not you, open Me in the admin, choose "Sign out everywhere else" under Where you are signed in, then choose a new password:\n\n{link}',
   mailBackupFailedSubject: 'A backup of {site} failed',
-  mailBackupFailedText: 'Hello {name},\n\nThe backup {site} makes by itself on {when} (UTC) did not go as it should:\n\n{what}\n\nOpen Settings → Backups in the admin to see the backups kept and to try again with Back up now:\n\n{link}',
+  mailBackupFailedText: 'Hello {name},\n\nThe backup {site} makes by itself on {when} (UTC) did not go as it should:\n\n{what}\n\nOpen Tools → Backups in the admin to see the backups kept and to try again with Back up now:\n\n{link}',
   mailOrderReceivedSubject: 'Your order {number} on {site}',
   mailOrderReceivedText: 'Hello {name},\n\nThank you for your order. Here it is:\n\n{order}\n\nYou can see it at any time here:\n\n{link}',
   mailOrderPaidSubject: 'Order {number} is paid',
