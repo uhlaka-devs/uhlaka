@@ -125,7 +125,45 @@ async function copy(path: string): Promise<void> {
   }
 }
 
-onMount(() => attempt(api.media));
+/**
+ * The extension that describes pictures (ADR 0119), when one is on: it also
+ * describes each picture uploaded, in the background, and here every picture
+ * still without words, twelve at a time.
+ */
+let describer = $state<string | null>(null);
+let describing = $state(false);
+let described = $state('');
+const waiting = $derived((items ?? []).filter((item) => item.kind === 'image' && !item.alt.trim()).length);
+
+async function describeAll(): Promise<void> {
+  describing = true;
+  described = '';
+  problem = '';
+  const skip: string[] = [];
+  let done = 0;
+  try {
+    for (;;) {
+      const step = await api.describeNext(skip);
+      items = step.media;
+      skip.push(...step.tried);
+      done += step.described.length;
+      described = say(t.media.describing, { done, left: step.left });
+      if (!step.tried.length || !step.left) break;
+    }
+    const missed = skip.length - done;
+    described = missed ? say(t.media.describedSome, { done, missed }) : say(t.media.described, { done });
+  } catch (error) {
+    problem = error instanceof Error ? error.message : String(error);
+    described = done ? say(t.media.described, { done }) : '';
+  } finally {
+    describing = false;
+  }
+}
+
+onMount(() => {
+  void attempt(api.media);
+  if (signedIn.staff) void api.describer().then((r) => (describer = r.describer), () => (describer = null));
+});
 </script>
 
 <section class="screen" data-list="media">
@@ -135,6 +173,12 @@ onMount(() => attempt(api.media));
     <input type="file" multiple accept={ACCEPT_FILES} bind:this={fileInput} onchange={upload} hidden data-library-file />
   </header>
   <p class="hint">{t.media.accepts}</p>
+  {#if describer && signedIn.staff && (waiting || described)}
+    <p class="row describe" data-media-describe>
+      <button type="button" onclick={describeAll} disabled={describing || !waiting} data-media-describe-all>{describing ? t.media.describeWorking : t.media.describeAll}</button>
+      <span class="hint" role="status" data-media-described>{described || say(t.media.describeHint, { count: waiting, by: describer })}</span>
+    </p>
+  {/if}
   {#if kinds.length > 1}
     <div class="kinds" role="group">
       <button type="button" class="quiet" aria-pressed={only === ''} onclick={() => (only = '')}>{t.media.all}</button>
@@ -272,6 +316,7 @@ onMount(() => attempt(api.media));
   .details form { display: grid; }
   .details .title { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
   .row { display: flex; align-items: center; gap: var(--sp-2); margin: 0; }
+  .describe { flex-wrap: wrap; margin-bottom: var(--sp-4); }
   dl { display: grid; grid-template-columns: auto 1fr; gap: var(--sp-1) var(--sp-3); margin: 0; font-size: var(--size-m); }
   dt { color: var(--on-surface-variant); }
   dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }

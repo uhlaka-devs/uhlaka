@@ -20,7 +20,7 @@ let { extensions, shop, onchange, onplace, onparts, onsettings }: { extensions: 
 const word = (extension: ExtensionInfo, text: string): string => extension.messages[adminLanguage()]?.[text] || extension.messages[adminLanguage().split('-')[0] ?? '']?.[text] || text;
 /** What an extension adds where it is not a screen: in the editor, on an order, in Add a block. */
 const elsewhere = (extension: ExtensionInfo): string[] => [
-  ...extension.actions.filter((a) => a.on).map((a) => say(a.on === 'block' ? t.ext.inEditorBlock : a.on === 'page' ? t.ext.inEditorPage : t.ext.onOrder, { action: word(extension, a.label) })),
+  ...extension.actions.filter((a) => a.on).map((a) => say(a.on === 'block' ? t.ext.inEditorBlock : a.on === 'page' ? t.ext.inEditorPage : a.on === 'media' ? t.ext.inMedia : t.ext.onOrder, { action: word(extension, a.label) })),
   ...(extension.blocks ?? []).map((b) => say(t.ext.addBlock, { group: t.blockGroups[b.group] ?? b.group, block: word(extension, b.label) })),
   // A section of My account, on the site (ADR 0089 d6).
   ...(extension.account ? [say(t.ext.inAccount, { title: word(extension, extension.account) })] : []),
