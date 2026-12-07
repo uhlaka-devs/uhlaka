@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { backups, r2Shelf, readBackupStream } from '../src/site/backup.ts';
+import { seal } from '../src/site/backup-crypt.ts';
 import type { FromRunner } from '../src/site/extension-runner.ts';
 import { Store } from '../src/site/store.ts';
 import { dynamicRunner, RUNNER_MODULE, type WorkerLoader } from '../src/worker/extensions.ts';
@@ -230,6 +231,14 @@ describe('backups in R2 (ADR 0116 d8)', () => {
     const header = gzipSync(Buffer.from(`${JSON.stringify({ format: 'uhlaka.backup/1', version: 'x', at: '', database: 'sqlite', schema: 1 })}\n`));
     const brought = await kept.keep(new Response(new Uint8Array(header)), new Date('2026-12-06T13:00:00Z'));
     expect(await shelf.has(brought)).toBe(true);
+    // An encrypted copy is opened before it is kept (ADR 0117 d2).
+    const sealed = await (async () => {
+      const parts: Uint8Array[] = [];
+      for await (const part of seal((async function* () { yield new Uint8Array(header); })(), 'a passphrase long enough')) parts.push(part);
+      return new Uint8Array(Buffer.concat(parts));
+    })();
+    const opened = await kept.keep(sealed, new Date('2026-12-06T13:30:00Z'), 'a passphrase long enough');
+    expect(await shelf.has(opened)).toBe(true);
 
     await kept.api(new Request('http://x/api/backups/file', { method: 'DELETE' }), new URL(`http://x/api/backups/file?name=${again.name}`));
     expect(await shelf.has(again.name)).toBe(false);

@@ -3,14 +3,18 @@
  * copies sent off the server are sealed with the owner's passphrase, opened
  * again only with it; a scheduled backup that fails is told to the owner.
  */
-import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { afterAll, describe, expect, spyOn, test } from 'bun:test';
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { backups, HIDDEN, type LastBackup, listBackups, normalizeBackupSettings, shownSettings } from '../src/site/backup.ts';
-import { FRAME, isSealed, seal, SealedBackup, unseal } from '../src/site/backup-crypt.ts';
+import { FRAME, fileBytes, isSealed, seal, SealedBackup, unseal, writeAll } from '../src/site/backup-crypt.ts';
+import { main } from '../src/site/cli.ts';
+import type { Mail } from '../src/site/mail.ts';
+import { openMailQueue } from '../src/site/mail-queue.ts';
+import { startEditor } from '../src/site/server.ts';
 import { backupFailedMail } from '../src/site/site-mail.ts';
 import { Store } from '../src/site/store.ts';
 
@@ -107,6 +111,30 @@ describe('a failed backup told to the owner (ADR 0117 d3)', () => {
     await store.close();
   });
 
+  test('the editor queues it for each active owner, with what failed and the link to Backups', async () => {
+    const store = await Store.open(join(dir, 'told.db'));
+    await store.setSite({ name: 'Atelier', language: 'en' });
+    await store.addUser({ email: 'ana@example.com', name: 'Ana', role: 'owner', password: 'a long enough password 1' });
+    await store.addUser({ email: 'ion@example.com', name: 'Ion', role: 'editor', password: 'a long enough password 2' });
+    await store.setBackupSettings({ on: true, folder: '/proc/not-a-place-to-write' });
+    const sent: Mail[] = [];
+    const mailer = async (mail: Mail) => void sent.push(mail);
+    const server = await startEditor(store, { listen: false, public: 'https://example.com', backups: join(dir, 'told'), mailer, from: 'site@example.com', log: () => {} });
+    try {
+      await server.tick();
+      await server.settle();
+      await (await openMailQueue(store, { mailer, from: 'site@example.com' }, () => {})).send(new Date(Date.now() + 60_000));
+      const told = sent.filter((mail) => mail.subject === 'A backup of Atelier failed');
+      expect(told.map((mail) => mail.to)).toEqual(['ana@example.com']);
+      expect(told[0]!.text).toContain('/proc/not-a-place-to-write: ');
+      expect(told[0]!.text).toContain('https://example.com/admin/#at=backups');
+      expect(told[0]!.text).toContain('Hello Ana,');
+    } finally {
+      server.stop();
+      await store.close();
+    }
+  });
+
   test('the message says what failed and where to look, in the admin\'s language', () => {
     const values = { name: 'Ana', site: 'Atelier', when: '2026-12-07 03:00', what: '- S3: Access Denied', link: 'https://example.com/admin/#at=backups' };
     const english = backupFailedMail('en', values);
@@ -114,5 +142,59 @@ describe('a failed backup told to the owner (ADR 0117 d3)', () => {
     expect(english.text).toContain('- S3: Access Denied');
     expect(english.text).toContain(values.link);
     expect(backupFailedMail('ro', values).subject).toContain('Atelier');
+  });
+});
+
+describe('uhlaka restore, with an encrypted copy (ADR 0117 d2)', () => {
+  test('opened with UHLAKA_BACKUP_PASSPHRASE or the passphrase the site saved; a wrong one puts nothing back', async () => {
+    const log = spyOn(console, 'log').mockImplementation(() => {});
+    const before = process.env.UHLAKA_BACKUP_PASSPHRASE;
+    try {
+      const db = join(dir, 'cli', 'site.db');
+      mkdirSync(join(dir, 'cli'), { recursive: true });
+      await main(['init', db]);
+      const elsewhere = join(dir, 'cli-elsewhere');
+      await main(['backup', db, elsewhere]);
+      const plain = join(elsewhere, readdirSync(elsewhere)[0] as string);
+      const sealed = `${plain}.sealed`;
+      await writeAll(sealed, seal(fileBytes(plain), PASS));
+      const named = async (name: string) => {
+        const store = await Store.open(db);
+        await store.setSite({ ...(await store.site()), name });
+        await store.close();
+      };
+      const name = async () => {
+        const store = await Store.open(db);
+        const site = await store.site();
+        await store.close();
+        return site.name;
+      };
+      const kept = () => (existsSync(join(dir, 'cli', 'backups')) ? readdirSync(join(dir, 'cli', 'backups')).length : 0);
+
+      await named('Changed');
+      process.env.UHLAKA_BACKUP_PASSPHRASE = 'not the passphrase';
+      const count = kept();
+      await expect(main(['restore', db, sealed])).rejects.toThrow();
+      expect(await name()).toBe('Changed');
+      // Nothing half-opened is left among the backups.
+      expect(kept()).toBe(count);
+
+      process.env.UHLAKA_BACKUP_PASSPHRASE = PASS;
+      await main(['restore', db, sealed]);
+      expect(await name()).not.toBe('Changed');
+
+      // Without the variable, the passphrase this site saved.
+      delete process.env.UHLAKA_BACKUP_PASSPHRASE;
+      await named('Changed again');
+      const store = await Store.open(db);
+      await store.setBackupSettings({ ...normalizeBackupSettings(await store.backupSettings()), passphrase: PASS });
+      await store.close();
+      await main(['restore', db, sealed]);
+      expect(await name()).not.toBe('Changed again');
+    } finally {
+      if (before === undefined) delete process.env.UHLAKA_BACKUP_PASSPHRASE;
+      else process.env.UHLAKA_BACKUP_PASSPHRASE = before;
+      log.mockRestore();
+    }
   });
 });

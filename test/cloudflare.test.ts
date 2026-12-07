@@ -13,7 +13,7 @@ import { postsType } from '../src/core/index.ts';
 import { SiteBuilder } from '../src/site/built.ts';
 import { d1Shared } from '../src/site/d1.ts';
 import { connectMailWith, type SmtpSocket, smtpMailer } from '../src/site/mail.ts';
-import { exifTurned, imagesPictures, makePicturesWith, makeSizes, pictureSize } from '../src/site/media-files.ts';
+import { exifTurned, imagesPictures, makePicturesWith, makeSizes, pictureSize, squarePicture } from '../src/site/media-files.ts';
 import { Store } from '../src/site/store.ts';
 import plain from '../themes/plain.json';
 import { fakeD1 } from './fake-d1.ts';
@@ -188,6 +188,31 @@ describe('pictures by the Images binding (ADR 0116 d4)', () => {
       const made = await makeSizes('a.png', new Uint8Array([1, 2, 3]), 1200);
       expect(made.map((m) => m.width)).toEqual([480, 960]);
       expect(asked).toEqual([480, 960]);
+    } finally {
+      makePicturesWith(null);
+    }
+  });
+  test('the icon drawn square, as a PNG, for /favicon.ico (ADR 0117 d1)', async () => {
+    const asked: unknown[] = [];
+    let ok = true;
+    makePicturesWith(
+      imagesPictures({
+        info: async () => ({ format: 'image/png', width: 64, height: 64 }),
+        input: () => ({
+          transform: (options) => ({
+            output: async ({ format }) => {
+              asked.push({ ...options, format });
+              return { response: () => (ok ? new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47])) : new Response('no', { status: 500 })) };
+            },
+          }),
+        }),
+      }),
+    );
+    try {
+      expect(await squarePicture(new Uint8Array([1]), 32)).toEqual(new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+      expect(asked).toEqual([{ width: 32, height: 32, fit: 'cover', format: 'image/png' }]);
+      ok = false;
+      expect(await squarePicture(new Uint8Array([1]), 16)).toBeNull();
     } finally {
       makePicturesWith(null);
     }
