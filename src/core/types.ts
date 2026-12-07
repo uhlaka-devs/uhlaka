@@ -155,6 +155,14 @@ export interface ContentType {
   layout?: string;
   /** Visitors may comment on its entries, and what the owner approves is shown under each (ADR 0040). */
   comments?: true;
+  /**
+   * Who may write there (ADR 0120 d1): absent, anyone, with a name and an
+   * e-mail; `signed`, visitors signed in; `members`, members of
+   * `commentLevels`. Only with `comments`.
+   */
+  commentsBy?: CommentWriters;
+  /** With `commentsBy: 'members'`: the levels' ids, any of which lets a visitor write. */
+  commentLevels?: string[];
   /** Its name, address and words in the site's other languages (ADR 0054 d3). */
   translations?: Record<string, TypeTranslation>;
   /** What its entries are, said to search engines (ADR 0061 d3); absent: articles when dated, nothing more otherwise. */
@@ -371,6 +379,18 @@ function choicesOf(input: unknown): string[] {
 /** An extension's mark on a type: its name and the trait, `courses/course` (ADR 0089 d1). */
 const TRAIT = /^[a-z][a-z0-9-]{1,39}\/[a-z][a-z0-9_]{0,39}$/;
 
+/** Who may write under a type's entries, besides anyone (ADR 0120 d1). */
+export const COMMENT_WRITERS = ['signed', 'members'] as const;
+export type CommentWriters = (typeof COMMENT_WRITERS)[number];
+
+/** A type's `commentsBy` and `commentLevels`, cleaned: members with no level are visitors signed in. */
+function commentWriters(raw: Record<string, unknown>): { commentsBy?: CommentWriters; commentLevels?: string[] } {
+  if (raw.commentsBy === 'signed') return { commentsBy: 'signed' };
+  if (raw.commentsBy !== 'members') return {};
+  const levels = [...new Set((Array.isArray(raw.commentLevels) ? raw.commentLevels : []).map((l) => slugify(l)).filter(Boolean))].slice(0, 20);
+  return levels.length ? { commentsBy: 'members', commentLevels: levels } : { commentsBy: 'signed' };
+}
+
 export function normalizeTypes(input: unknown): ContentType[] {
   const out: ContentType[] = [];
   const ids = new Set<string>(['page', 'post']);
@@ -393,7 +413,7 @@ export function normalizeTypes(input: unknown): ContentType[] {
       feed: raw.feed === true && raw.dated === true,
       fields: cleanFields(raw.fields),
       ...(slugify(raw.layout) ? { layout: slugify(raw.layout) } : {}),
-      ...(raw.comments === true ? { comments: true as const } : {}),
+      ...(raw.comments === true ? { comments: true as const, ...commentWriters(raw) } : {}),
       ...cleanListTemplate(raw.list),
       ...cleanEntryExtras(raw.entry),
       ...(isObject(raw.translations) && Object.keys(raw.translations).length ? { translations: normalizeTypeTranslations(raw.translations) } : {}),

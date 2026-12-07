@@ -4290,6 +4290,22 @@
         "comments": {
           "const": true
         },
+        "commentsBy": {
+          "enum": [
+            "signed",
+            "members"
+          ],
+          "description": "Who may write under its entries (ADR 0120 d1); left out: anyone, with a name and an e-mail. Only with `comments`."
+        },
+        "commentLevels": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "maxItems": 20,
+          "description": "With `commentsBy: \"members\"`: the member levels any of which lets a visitor write."
+        },
         "sells": {
           "type": "boolean",
           "description": "Its entries are products, each with a `product` (ADR 0065 d1). Only while the shop is on."

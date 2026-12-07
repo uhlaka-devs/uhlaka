@@ -104,6 +104,11 @@ Rules that keep the site editable and good-looking:
   `settings.business` (drawn only while there is one). How the rest looks on a
   phone is the style's (`layout.header.phone`: `search` and `cart` `menu`,
   `logo` `smaller`, `button` `beside` or `hidden`); leave it to the style.
+- **Comments and who writes them** (ADR 0120 d1): a type with `comments: true`
+  may set `commentsBy` (`signed`, or `members` with `commentLevels`, the
+  member levels' ids); left out, anyone writes with a name and an e-mail.
+  Replies are one level deep; a content file's comment carries `id` when a
+  reply names it, and the reply carries `parent`.
 - **A type's fields may have rules** (ADR 0109): `required`, `min` and `max`
   (characters, a number's value, a group's items), `format` (`email`,
   `phone`, `url`, `code`), `unique`, and `when: { field, is }` (shown only

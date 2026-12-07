@@ -291,6 +291,7 @@ const SQLITE: Dialect = {
     'CREATE TABLE IF NOT EXISTS message_answers (id TEXT PRIMARY KEY, answers TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS message_files (id TEXT PRIMARY KEY, message TEXT NOT NULL, field TEXT NOT NULL, name TEXT NOT NULL, type TEXT NOT NULL, size INTEGER NOT NULL, bytes BLOB NOT NULL)',
     'CREATE TABLE IF NOT EXISTS comment_languages (id TEXT PRIMARY KEY, language TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS comment_threads (id TEXT PRIMARY KEY, parent TEXT NOT NULL, visitor TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS entry_authors (type TEXT NOT NULL, slug TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (type, slug))',
     'CREATE TABLE IF NOT EXISTS entry_reviews (type TEXT NOT NULL, slug TEXT NOT NULL, state TEXT NOT NULL, note TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (type, slug))',
     'CREATE TABLE IF NOT EXISTS user_bios (id TEXT PRIMARY KEY, bio TEXT NOT NULL)',
@@ -350,6 +351,7 @@ const POSTGRES: Dialect = {
     'CREATE TABLE IF NOT EXISTS message_answers (id VARCHAR(40) PRIMARY KEY, answers TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS message_files (id VARCHAR(40) PRIMARY KEY, message VARCHAR(40) NOT NULL, field VARCHAR(40) NOT NULL, name VARCHAR(255) NOT NULL, type VARCHAR(100) NOT NULL, size INTEGER NOT NULL, bytes BYTEA NOT NULL)',
     'CREATE TABLE IF NOT EXISTS comment_languages (id VARCHAR(40) PRIMARY KEY, language VARCHAR(20) NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS comment_threads (id VARCHAR(40) PRIMARY KEY, parent VARCHAR(40) NOT NULL, visitor VARCHAR(64) NOT NULL)',
     'CREATE TABLE IF NOT EXISTS entry_authors (type VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, user_id VARCHAR(40) NOT NULL, PRIMARY KEY (type, slug))',
     'CREATE TABLE IF NOT EXISTS entry_reviews (type VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, state VARCHAR(20) NOT NULL, note TEXT NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (type, slug))',
     'CREATE TABLE IF NOT EXISTS user_bios (id VARCHAR(40) PRIMARY KEY, bio TEXT NOT NULL)',
@@ -408,6 +410,7 @@ const MYSQL: Dialect = {
     `CREATE TABLE IF NOT EXISTS message_answers (id VARCHAR(40) PRIMARY KEY, answers LONGTEXT NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS message_files (id VARCHAR(40) PRIMARY KEY, message VARCHAR(40) NOT NULL, field VARCHAR(40) NOT NULL, name VARCHAR(255) NOT NULL, type VARCHAR(100) NOT NULL, size INTEGER NOT NULL, bytes LONGBLOB NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS comment_languages (id VARCHAR(40) PRIMARY KEY, language VARCHAR(20) NOT NULL) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS comment_threads (id VARCHAR(40) PRIMARY KEY, parent VARCHAR(40) NOT NULL, visitor VARCHAR(64) NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS entry_authors (type VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, user_id VARCHAR(40) NOT NULL, PRIMARY KEY (type, slug)) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS entry_reviews (type VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, state VARCHAR(20) NOT NULL, note TEXT NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (type, slug)) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS user_bios (id VARCHAR(40) PRIMARY KEY, bio TEXT NOT NULL) ${MYSQL_TABLE}`,
@@ -521,6 +524,10 @@ export interface Comment {
   spam?: boolean;
   /** The language of the entry it was written under, when not the main one (ADR 0054 d6). */
   language?: string;
+  /** The comment it answers (ADR 0120 d1): one level deep, a comment that answers none. */
+  parent?: string;
+  /** The visitor signed in who wrote it (ADR 0120 d1), by their account's id. */
+  visitor?: string;
 }
 
 /**
@@ -2287,7 +2294,7 @@ export class Store {
     await this.run('DELETE FROM versions WHERE kind = ? AND slug = ?', [typeId, slug]);
     await this.run('DELETE FROM schedule WHERE kind = ? AND slug = ?', [typeId, slug]);
     await this.run('DELETE FROM comments WHERE type = ? AND entry = ?', [typeId, slug]);
-    await this.run('DELETE FROM comment_languages WHERE id NOT IN (SELECT id FROM comments)');
+    await this.forgetLooseComments();
     await this.forgetAudience('entries', `${typeId}/${slug}`);
   }
 
@@ -2893,7 +2900,7 @@ export class Store {
   private async forgetLooseAnswers(): Promise<void> {
     await this.run('DELETE FROM message_answers WHERE id NOT IN (SELECT id FROM messages)');
     await this.run('DELETE FROM message_files WHERE message NOT IN (SELECT id FROM messages)');
-    await this.run('DELETE FROM comment_languages WHERE id NOT IN (SELECT id FROM comments)');
+    await this.forgetLooseComments();
   }
 
   // Comments (ADR 0040).
@@ -2904,7 +2911,7 @@ export class Store {
    * someone the owner already let speak is not held each time.
    */
   async addComment(
-    input: { type: string; entry: string; name: string; email: string; body: string; consent: string; language?: string },
+    input: { type: string; entry: string; name: string; email: string; body: string; consent: string; language?: string; parent?: string; visitor?: string },
     at = new Date(),
     /** What the extensions that check comments answered (ADR 0062 d3); the strictest wins. */
     judged: 'hold' | 'approve' | 'spam' | null = null,
@@ -2923,6 +2930,8 @@ export class Store {
       approved: known !== null,
       ...(judged === 'spam' ? { spam: true } : {}),
       ...(input.language ? { language: str(input.language, 20) } : {}),
+      ...(input.parent ? { parent: str(input.parent, 40) } : {}),
+      ...(input.visitor ? { visitor: str(input.visitor, 64) } : {}),
     };
     await this.run('INSERT INTO comments (id, type, entry, name, email, body, consent, at, approved) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [
       comment.id,
@@ -2937,14 +2946,16 @@ export class Store {
     ]);
     // Kept beside it, as a message's answers are: a comment is shown under the entry in the language it was written in.
     if (comment.language) await this.run('INSERT INTO comment_languages (id, language) VALUES (?, ?)', [comment.id, comment.language]);
-    this.emit('comment.created', { id: comment.id, type: comment.type, entry: comment.entry, name: comment.name, body: comment.body, approved: comment.approved, spam: comment.spam === true });
+    // Whom it answers and who wrote it, beside it too (ADR 0120 d1): a comment as ADR 0040 made it has neither.
+    if (comment.parent || comment.visitor) await this.run('INSERT INTO comment_threads (id, parent, visitor) VALUES (?, ?, ?)', [comment.id, comment.parent ?? '', comment.visitor ?? '']);
+    this.emit('comment.created', { id: comment.id, type: comment.type, entry: comment.entry, name: comment.name, body: comment.body, approved: comment.approved, spam: comment.spam === true, ...(comment.parent ? { parent: comment.parent } : {}) });
     return comment;
   }
 
   /** Every comment, those waiting first and then newest first; or those one address sent. */
   async comments(email?: string): Promise<Comment[]> {
     const rows = await this.rows<Row>(
-      `SELECT c.id, c.type, c.entry, c.name, c.email, c.body, c.consent, c.at, c.approved, l.language FROM comments c LEFT JOIN comment_languages l ON l.id = c.id${email ? ' WHERE LOWER(c.email) = ?' : ''} ORDER BY CASE c.approved WHEN 0 THEN 0 WHEN 1 THEN 1 ELSE 2 END, c.at DESC, c.id`,
+      `SELECT c.id, c.type, c.entry, c.name, c.email, c.body, c.consent, c.at, c.approved, l.language, t.parent, t.visitor FROM comments c LEFT JOIN comment_languages l ON l.id = c.id LEFT JOIN comment_threads t ON t.id = c.id${email ? ' WHERE LOWER(c.email) = ?' : ''} ORDER BY CASE c.approved WHEN 0 THEN 0 WHEN 1 THEN 1 ELSE 2 END, c.at DESC, c.id`,
       email ? [email.trim().toLowerCase()] : [],
     );
     return rows.map((r) => ({
@@ -2959,7 +2970,19 @@ export class Store {
       approved: Number(r.approved) === 1,
       ...(Number(r.approved) === -1 ? { spam: true } : {}),
       ...(r.language ? { language: String(r.language) } : {}),
+      ...(r.parent ? { parent: String(r.parent) } : {}),
+      ...(r.visitor ? { visitor: String(r.visitor) } : {}),
     }));
+  }
+
+  /** One comment, as `comments` gives it; null when there is none. */
+  async comment(id: string): Promise<Comment | null> {
+    return (await this.comments()).find((one) => one.id === id) ?? null;
+  }
+
+  /** Whether this visitor signed in has a comment the owner approved (ADR 0120 d1): theirs are then shown at once. */
+  async visitorApproved(visitor: string): Promise<boolean> {
+    return (await this.row('SELECT 1 AS found FROM comments c JOIN comment_threads t ON t.id = c.id WHERE t.visitor = ? AND c.approved = 1', [visitor])) !== null;
   }
 
   async approveComment(id: string): Promise<void> {
@@ -2968,16 +2991,26 @@ export class Store {
     if (c) this.emit('comment.approved', { id, type: c.type, entry: c.entry, name: c.name, body: c.body });
   }
 
+  /** Deletes a comment, and the replies to it (ADR 0120 d1). */
   async deleteComment(id: string): Promise<void> {
-    await this.run('DELETE FROM comments WHERE id = ?', [id]);
-    await this.run('DELETE FROM comment_languages WHERE id = ?', [id]);
+    await this.run('DELETE FROM comments WHERE id = ? OR id IN (SELECT id FROM comment_threads WHERE parent = ?)', [id, id]);
+    await this.forgetLooseComments();
+  }
+
+  /** What was kept beside comments goes with them; a reply to a comment that is gone goes too. */
+  private async forgetLooseComments(): Promise<void> {
+    // Found first, then deleted: MySQL deletes from no table a query of it is also reading.
+    const loose = await this.rows<Row>("SELECT t.id FROM comment_threads t LEFT JOIN comments c ON c.id = t.parent WHERE t.parent <> '' AND c.id IS NULL");
+    for (const r of loose) await this.run('DELETE FROM comments WHERE id = ?', [String(r.id)]);
+    await this.run('DELETE FROM comment_languages WHERE id NOT IN (SELECT id FROM comments)');
+    await this.run('DELETE FROM comment_threads WHERE id NOT IN (SELECT id FROM comments)');
   }
 
   /** Erases every comment one address sent. Returns how many were erased. */
   async deleteCommentsFrom(email: string): Promise<number> {
     const found = (await this.comments(email)).length;
     await this.run('DELETE FROM comments WHERE LOWER(email) = ?', [email.trim().toLowerCase()]);
-    await this.run('DELETE FROM comment_languages WHERE id NOT IN (SELECT id FROM comments)');
+    await this.forgetLooseComments();
     return found;
   }
 
@@ -2985,7 +3018,7 @@ export class Store {
    * Keeps a comment that was already shown on another site (ADR 0057 d3): approved, at the time it
    * was written, and without the address it was sent from, which a content export never holds.
    */
-  async keepShownComment(input: { type: string; entry: string; name: string; body: string; at: string; language?: string }): Promise<void> {
+  async keepShownComment(input: { type: string; entry: string; name: string; body: string; at: string; language?: string; parent?: string }): Promise<string> {
     const at = new Date(input.at);
     const id = crypto.randomUUID();
     await this.run('INSERT INTO comments (id, type, entry, name, email, body, consent, at, approved) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [
@@ -3000,6 +3033,8 @@ export class Store {
       1,
     ]);
     if (input.language) await this.run('INSERT INTO comment_languages (id, language) VALUES (?, ?)', [id, str(input.language, 20)]);
+    if (input.parent) await this.run('INSERT INTO comment_threads (id, parent, visitor) VALUES (?, ?, ?)', [id, str(input.parent, 40), '']);
+    return id;
   }
 
   /**
@@ -3014,9 +3049,16 @@ export class Store {
 
   /** What the site shows: the approved comments of each entry, by `type/entry`, oldest first, without their addresses. */
   async shownComments(): Promise<Record<string, ShownComment[]>> {
-    const rows = await this.rows<Row>('SELECT c.id, c.type, c.entry, c.name, c.body, c.at, l.language FROM comments c LEFT JOIN comment_languages l ON l.id = c.id WHERE c.approved = 1 ORDER BY c.at, c.id');
+    const rows = await this.rows<Row>(
+      'SELECT c.id, c.type, c.entry, c.name, c.body, c.at, l.language, t.parent FROM comments c LEFT JOIN comment_languages l ON l.id = c.id LEFT JOIN comment_threads t ON t.id = c.id WHERE c.approved = 1 ORDER BY c.at, c.id',
+    );
     const out: Record<string, ShownComment[]> = {};
-    for (const r of rows) (out[commentKey(String(r.type), String(r.entry), r.language ? String(r.language) : '')] ??= []).push({ id: String(r.id), name: String(r.name), body: String(r.body), at: String(r.at) });
+    const shown = new Set(rows.filter((r) => !r.parent).map((r) => String(r.id)));
+    for (const r of rows) {
+      // A reply is shown only under a comment that is shown (ADR 0120 d1).
+      if (r.parent && !shown.has(String(r.parent))) continue;
+      (out[commentKey(String(r.type), String(r.entry), r.language ? String(r.language) : '')] ??= []).push({ id: String(r.id), name: String(r.name), body: String(r.body), at: String(r.at), ...(r.parent ? { parent: String(r.parent) } : {}) });
+    }
     return out;
   }
 
@@ -4312,6 +4354,7 @@ export const BACKUP_TABLES = [
   'message_files',
   'comments',
   'comment_languages',
+  'comment_threads',
   'users',
   'page_locks',
   'extensions',

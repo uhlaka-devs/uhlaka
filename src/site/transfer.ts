@@ -51,6 +51,10 @@ export interface ContentComment {
   body: string;
   at: string;
   language?: string;
+  /** Its id in the file, given when another comment answers it (ADR 0120 d1). */
+  id?: string;
+  /** The id in the file of the comment it answers. */
+  parent?: string;
 }
 
 export interface ContentMedia {
@@ -225,10 +229,13 @@ export async function exportContent(store: Store, asked: string[] = [], now = ne
     }
     file.people = [...people.values()];
     const ids = new Set(chosen.map((t) => t.id));
-    file.comments = (await store.comments())
-      .filter((c) => c.approved && ids.has(c.type))
+    const approved = (await store.comments()).filter((c) => c.approved && ids.has(c.type));
+    // A comment's id is written only when a reply names it; a reply whose comment is not written is not either.
+    const answered = new Set(approved.flatMap((c) => (c.parent ? [c.parent] : [])));
+    file.comments = approved
+      .filter((c) => !c.parent || approved.some((one) => one.id === c.parent))
       .sort((a, b) => (a.at === b.at ? a.id.localeCompare(b.id) : a.at < b.at ? -1 : 1))
-      .map((c) => ({ type: c.type, entry: c.entry, name: c.name, body: c.body, at: c.at, ...(c.language ? { language: c.language } : {}) }));
+      .map((c) => ({ type: c.type, entry: c.entry, name: c.name, body: c.body, at: c.at, ...(c.language ? { language: c.language } : {}), ...(answered.has(c.id) ? { id: c.id } : {}), ...(c.parent ? { parent: c.parent } : {}) }));
   }
 
   // The visitors, only when chosen by themselves; and the levels, when who sees something or a visitor names one.

@@ -123,6 +123,7 @@ jobs:
           node e2e/page-tree.cjs
           node e2e/who-sees.cjs
           node e2e/filled-from.cjs
+          node e2e/conversations.cjs
       # The whole source tree, both kinds of test together. Below the floor, or a file no test measures, fails the build.
       - name: Coverage
         shell: bash

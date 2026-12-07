@@ -62,6 +62,8 @@ export interface ShownComment {
   body: string;
   /** When it was sent, as an ISO time. */
   at: string;
+  /** The comment it answers (ADR 0120 d1); drawn under it. */
+  parent?: string;
 }
 
 /** Where an entry's comments are kept and found: by its type and main address, and the language they were written in (ADR 0054 d6). */

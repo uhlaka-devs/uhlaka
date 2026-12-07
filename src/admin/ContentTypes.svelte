@@ -8,6 +8,7 @@
 import { onMount } from 'svelte';
 import { type ContentType, contentTypes, ENTRY_SCHEMAS, type EntrySchema, type FieldMeaning, meaningsFor, languageName, READY_ENTRIES, READY_LISTS, prefixOf, type TypeTranslation, type Site, slugify, TYPE_FIELD_KINDS, type TypeField, type TypeFieldKind, GROUP_FIELD_KINDS, MAX_GROUP_FIELDS } from '../core/index.ts';
 import Audience from './Audience.svelte';
+import CommentWriters from './CommentWriters.svelte';
 import FieldRules from './FieldRules.svelte';
 import { say, t } from './messages.ts';
 import NeedsServer from './NeedsServer.svelte';
@@ -171,8 +172,8 @@ async function remove(): Promise<void> {
       <label class="check"><input type="checkbox" checked={draft.dated} onchange={(e) => patch({ dated: e.currentTarget.checked, feed: e.currentTarget.checked && (draft?.feed ?? false) })} data-type-dated /><span>{t.ctypes.dated}</span></label>
       <label class="check"><input type="checkbox" checked={draft.categories} onchange={(e) => patch({ categories: e.currentTarget.checked })} data-type-categories /><span>{t.ctypes.categories}</span></label>
       <label class="check" class:off={!draft.dated}><input type="checkbox" disabled={!draft.dated} checked={draft.feed} onchange={(e) => patch({ feed: e.currentTarget.checked })} /><span>{t.ctypes.feed}</span></label>
-      <label class="check"><input type="checkbox" checked={draft.comments === true} onchange={(e) => patch({ comments: e.currentTarget.checked ? true : undefined })} data-type-comments /><span>{t.ctypes.comments}</span></label>
-      {#if draft.comments === true}<NeedsServer what="comments" />{/if}
+      <label class="check"><input type="checkbox" checked={draft.comments === true} onchange={(e) => patch(e.currentTarget.checked ? { comments: true } : { comments: undefined, commentsBy: undefined, commentLevels: undefined })} data-type-comments /><span>{t.ctypes.comments}</span></label>
+      {#if draft.comments === true}<CommentWriters by={draft.commentsBy} levels={draft.commentLevels} change={(next) => patch(next)} /><NeedsServer what="comments" />{/if}
       {#if editing}{#key editing}<Audience kind="type" key={editing} />{/key}{/if}
 
 
