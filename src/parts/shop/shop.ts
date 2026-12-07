@@ -22,6 +22,8 @@ import {
   countriesFor,
   countryOf,
   entryPath,
+  invoiceNumber,
+  sellerMissing,
   renewsOf,
   isFinal,
   isObject,
@@ -51,6 +53,8 @@ import { openMailQueue } from '../../site/mail-queue.ts';
 import { normalizeTemplates, type OrderValues, renderTemplate, type TemplateName } from '../../site/site-mail.ts';
 import { byExtension, type CartLine, type ChargeAgain, type Invoicer, checkoutForm, dayOf, linesPart, type Order, type OrderData, orderPart, orderText, type PayAsk, type PaymentChoice, renewsText, type ShopProviders, stateName, type Totals, totalsPart, type Typed } from './pages.ts';
 import { asCoupon, shopSchema, stockId } from './schema.ts';
+import { type InvoiceDoc, type InvoiceDocKind, invoiceDoc, ublOf } from './invoice.ts';
+import { invoicePdf } from './invoice-pdf.ts';
 import { escape, framed, type Notice } from '../../site/framed.ts';
 import { cleanEmail, type Database, type OrderEvent, type Store, type User } from '../../site/store.ts';
 import '../../site/languages.ts';
@@ -960,9 +964,15 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     const order = await orderBy('id', row.order);
     try {
       if (!order) throw new Error('there is no such order');
-      if (!invoicer) throw new Error('no extension that is on makes invoices');
       const of = row.kind === 'storno' ? await invoiceRow(row.order, 'invoice') : null;
       if (row.kind === 'storno' && of?.state !== 'made') throw new Error('the order has no invoice to cancel');
+      const settings = await settingsOf();
+      if (settings.maker === 'uhlaka') {
+        const own = await makeOwn(row, order, settings, of);
+        await db.run("UPDATE shop_invoices SET state = 'made', extension = '', series = ?, number = ?, link = '', file = ?, said = '', updated_at = ? WHERE id = ?", [own.series, own.number, own.pdf, new Date().toISOString(), row.id]);
+        return (await invoiceRow(row.order, row.kind)) ?? row;
+      }
+      if (!invoicer) throw new Error('no extension that is on makes invoices');
       const made = await invoicer.make(row.kind === 'storno' ? 'invoice.storno' : 'invoice.make', lentOrder(order), of ? { series: of.series, number: of.number } : undefined);
       let file = '';
       if (made.pdf) {
@@ -982,9 +992,92 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     return (await invoiceRow(row.order, row.kind)) ?? row;
   }
 
+  /**
+   * An invoice the site makes itself (ADR 0122): numbered in its series with
+   * no gap, the number taken by writing the invoice under it (a number
+   * another process took first is tried again with the next), then drawn as
+   * a PDF and written in the European format, both kept on the order for the
+   * buyer, and told to webhooks and extensions. Asked again after a failure,
+   * it finds the invoice it made and draws only what is missing.
+   */
+  async function makeOwn(row: InvoiceRow, order: Order, settings: ShopSettings, of: InvoiceRow | null): Promise<{ series: string; number: string; pdf: string }> {
+    let kept = await one('SELECT * FROM shop_invoice_docs WHERE invoice_id = ?', [row.id]);
+    if (!kept) {
+      const seller = settings.seller;
+      const missing = sellerMissing(seller, order.data.vat);
+      if (missing.length) throw new Error(`the seller's details lack ${missing.join(', ')}: fill them in Settings → Shop → Invoices`);
+      const kind: InvoiceDocKind = row.kind === 'storno' ? 'credit' : 'invoice';
+      const series = kind === 'credit' && seller.creditSeries ? seller.creditSeries : seller.series;
+      const site = await store.site();
+      const said = wordsFor(order.language);
+      const paymentName = order.data.payment === 'transfer' ? said.checkoutTransfer : order.data.payment === 'cod' ? said.checkoutCod : (order.data.paymentName ?? '');
+      // The invoice a credit note cancels: one the site made, or one the owner's app made before.
+      let cancels: { number: string; issued: string } | undefined;
+      if (of) {
+        const first = await one('SELECT data FROM shop_invoice_docs WHERE invoice_id = ?', [of.id]);
+        const doc = first ? (JSON.parse(String(first.data)) as InvoiceDoc) : null;
+        cancels = doc ? { number: doc.number, issued: doc.issued } : { number: of.number.startsWith(of.series) ? of.number : `${of.series}${of.number}`, issued: of.createdAt.slice(0, 10) };
+      }
+      for (let tries = 0; tries < 20 && !kept; tries++) {
+        const last = Number((await one('SELECT MAX(seq) AS seq FROM shop_invoice_docs WHERE series = ?', [series]))?.seq ?? 0);
+        const seq = Math.max(last + 1, series === seller.series ? seller.next : 1);
+        const doc = invoiceDoc(order, seller, {
+          kind,
+          series,
+          seq,
+          number: invoiceNumber(series, seq, seller.digits),
+          at: new Date(),
+          paid: kind === 'invoice' && PAID_STATES.includes(order.state) && !(order.data.payment === 'cod' && order.state !== 'completed'),
+          paymentName,
+          ...(cancels ? { of: cancels } : {}),
+          fallbackCountry: seller.country || countryOf(site.business?.country),
+        });
+        try {
+          await db.run('INSERT INTO shop_invoice_docs (code, invoice_id, series, seq, data, pdf, xml, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [`${series}#${seq}`, row.id, series, seq, JSON.stringify(doc), '', '', new Date().toISOString()]);
+          kept = await one('SELECT * FROM shop_invoice_docs WHERE invoice_id = ?', [row.id]);
+        } catch {
+          // Another process took that number: the next one.
+        }
+      }
+      if (!kept) throw new Error('no number could be given: try again');
+    }
+    const doc = JSON.parse(String(kept.data)) as InvoiceDoc;
+    let pdf = String(kept.pdf ?? '');
+    let xmlFile = String(kept.xml ?? '');
+    const name = `${doc.kind === 'credit' ? 'credit-note' : 'invoice'}-${doc.number.replace(/[^A-Za-z0-9._-]+/g, '-')}`;
+    const pdfBytes = invoicePdf(doc);
+    const xmlText = ublOf(doc);
+    if (!pdf) {
+      pdf = await store.saveExtensionFile({ extension: '', order: order.id, name: `${name}.pdf`, type: 'application/pdf', buyer: true, bytes: pdfBytes });
+      await db.run('UPDATE shop_invoice_docs SET pdf = ? WHERE code = ?', [pdf, String(kept.code)]);
+    }
+    if (!xmlFile) {
+      xmlFile = await store.saveExtensionFile({ extension: '', order: order.id, name: `${name}.xml`, type: 'application/xml', buyer: true, bytes: new TextEncoder().encode(xmlText) });
+      await db.run('UPDATE shop_invoice_docs SET xml = ? WHERE code = ?', [xmlFile, String(kept.code)]);
+    }
+    // Told once it is whole (ADR 0122 d5): to webhooks, and to extensions that read orders.
+    store.tell(doc.kind === 'credit' ? 'invoice.cancelled' : 'invoice.made', {
+      id: row.id,
+      order: order.id,
+      orderNumber: order.number,
+      kind: doc.kind,
+      number: doc.number,
+      issued: doc.issued,
+      total: doc.totals.total,
+      currency: doc.currency,
+      invoice: doc,
+      xml: Buffer.from(xmlText).toString('base64'),
+      pdf: Buffer.from(pdfBytes).toString('base64'),
+    });
+    return { series: doc.series, number: doc.number, pdf };
+  }
+
+  /** Whether invoices can be made now: by the site itself, or by an extension that is on. */
+  const canInvoice = async (): Promise<boolean> => (await settingsOf()).maker === 'uhlaka' || invoicerOf() !== null;
+
   /** What the clock does for invoices: asks for those due, and gives up on one left half made. */
   async function invoiceChores(now: Date): Promise<void> {
-    if (!invoicerOf()) return;
+    if (!(await canInvoice())) return;
     const at = now.toISOString();
     await db.run("UPDATE shop_invoices SET state = 'failed', said = ?, updated_at = ? WHERE state = 'making' AND updated_at <= ?", [
       'stopped while it was being made: look in the invoicing app before asking again',
@@ -1004,7 +1097,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
   async function invoicesFor(order: Order, before: OrderState): Promise<void> {
     if (order.state === before) return;
     const when = (await settingsOf()).invoices;
-    if (when === 'off' || !invoicerOf()) return;
+    if (when === 'off' || !(await canInvoice())) return;
     let queued = false;
     if (when === 'auto' && (order.state === 'paid' || (order.data.payment === 'cod' && (order.state === 'sent' || order.state === 'completed')))) queued = await queueInvoice(order.id, 'invoice');
     if (order.state === 'refunded' && (await invoiceRow(order.id, 'invoice'))?.state === 'made') queued = (await queueInvoice(order.id, 'storno')) || queued;
@@ -1013,8 +1106,12 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
 
   /** The button on the order (ADR 0081 d2): asks for its invoice now, or again after it failed; one made is said. */
   async function invoiceNow(order: Order): Promise<{ invoices: InvoiceRow[]; said: string } | { error: string; status: number }> {
-    if ((await settingsOf()).invoices === 'off') return { error: 'invoices are off: turn them on in Settings → Shop', status: 409 };
-    if (!invoicerOf() || !(await invoicerOf()?.who())) return { error: 'no extension that is on makes invoices', status: 409 };
+    const settings = await settingsOf();
+    if (settings.invoices === 'off') return { error: 'invoices are off: turn them on in Settings → Shop', status: 409 };
+    if (settings.maker === 'uhlaka') {
+      const missing = sellerMissing(settings.seller, order.data.vat);
+      if (missing.length) return { error: `the seller's details lack ${missing.join(', ')}: fill them in Settings → Shop → Invoices`, status: 409 };
+    } else if (!invoicerOf() || !(await invoicerOf()?.who())) return { error: 'no extension that is on makes invoices', status: 409 };
     if (order.state === 'cancelled') return { error: 'a cancelled order is not invoiced', status: 409 };
     const kind: InvoiceKind = order.state === 'refunded' && (await invoiceRow(order.id, 'invoice'))?.state === 'made' ? 'storno' : 'invoice';
     let row = await invoiceRow(order.id, kind);
@@ -1064,10 +1161,10 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
   }
 
   /** What the Orders screen shows of an order's invoices (ADR 0081 d2): whether they are on, who makes them, and each asked for. */
-  async function invoicing(order: Order): Promise<{ when: ShopSettings['invoices']; by: string; list: InvoiceRow[] }> {
-    const when = (await settingsOf()).invoices;
-    const by = when === 'off' ? null : await invoicerOf()?.who().catch(() => null);
-    return { when, by: by?.title ?? '', list: await invoicesOf(order.id) };
+  async function invoicing(order: Order): Promise<{ when: ShopSettings['invoices']; maker: ShopSettings['maker']; by: string; list: InvoiceRow[] }> {
+    const { invoices: when, maker } = await settingsOf();
+    const by = when === 'off' || maker === 'uhlaka' ? null : await invoicerOf()?.who().catch(() => null);
+    return { when, maker, by: maker === 'uhlaka' ? NAME : (by?.title ?? ''), list: await invoicesOf(order.id) };
   }
 
   /** An order as the admin lists it. */

@@ -53,9 +53,10 @@ export interface OrderAction {
   label: string;
 }
 
-/** An order's invoices (ADR 0081 d2): whether they are on, who makes them, and each asked for. */
+/** An order's invoices (ADR 0081 d2): whether they are on, who makes them (ADR 0122 d1), and each asked for. */
 export interface OrderInvoices {
   when: 'off' | 'auto' | 'manual';
+  maker: 'uhlaka' | 'app';
   by: string;
   list: { id: string; kind: 'invoice' | 'storno'; state: 'waiting' | 'making' | 'made' | 'failed'; series: string; number: string; link: string; file: string; said: string; createdAt: string }[];
 }
@@ -693,7 +694,7 @@ export const api = {
   /** `products`: the names the shop would give its type of products, while it is off and no type sells (ADR 0089 d1). */
   shop: () => call<{ settings: ShopSettings; products: { name: string; singular: string } | null }>('GET', '/api/shop'),
   /** Turned on, `products` names the type of products it makes, when it makes one. */
-  setShop: (settings: Partial<ShopSettings> & { products?: { name: string; singular: string } }) => call<{ settings: ShopSettings }>('PUT', '/api/shop', settings),
+  setShop: (settings: Omit<Partial<ShopSettings>, 'seller'> & { seller?: Partial<ShopSettings['seller']>; products?: { name: string; singular: string } }) => call<{ settings: ShopSettings }>('PUT', '/api/shop', settings),
   stock: (kind: string, slug: string) => call<{ stock: Record<string, number> }>('GET', `/api/shop/stock?kind=${encodeURIComponent(kind)}&slug=${encodeURIComponent(slug)}`),
   setStock: (kind: string, slug: string, stock: Record<string, number | null>) => call<{ stock: Record<string, number> }>('PUT', '/api/shop/stock', { kind, slug, stock }),
   orders: (state = '') => call<{ orders: OrderListed[] }>('GET', `/api/shop/orders${state ? `?state=${encodeURIComponent(state)}` : ''}`),

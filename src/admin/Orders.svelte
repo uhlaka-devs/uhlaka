@@ -31,7 +31,7 @@ let note = $state('');
 let actions = $state.raw<OrderAction[]>([]);
 let files = $state.raw<OrderFile[]>([]);
 let running = $state('');
-// Its invoices, made by the owner's invoicing app (ADR 0081 d2).
+// Its invoices, made by the site itself (ADR 0122) or by the owner's invoicing app (ADR 0081 d2).
 let invoices = $state.raw<OrderInvoices | null>(null);
 
 const money = (n: number, currency: string): string => moneyText(n, currency, adminLanguage());
@@ -180,7 +180,7 @@ onMount(() => void list());
           <ul class="files" data-order-invoices>
             {#each invoices.list as i (i.id)}
               <li data-order-invoice={i.kind}>
-                {t.orders.invoiceKinds[i.kind]} {i.series}{i.number} · {t.orders.invoiceStates[i.state]}{#if i.link} · <a href={i.link} target="_blank" rel="noopener noreferrer">{t.orders.openInApp}</a>{/if}{#if i.state !== 'made' && i.said}<br /><small class="bad">{i.said}</small>{/if}
+                {t.orders.invoiceKinds[i.kind]} {i.number.startsWith(i.series) ? i.number : `${i.series}${i.number}`} · {t.orders.invoiceStates[i.state]}{#if i.link} · <a href={i.link} target="_blank" rel="noopener noreferrer">{t.orders.openInApp}</a>{/if}{#if i.state !== 'made' && i.said}<br /><small class="bad">{i.said}</small>{/if}
               </li>
             {/each}
           </ul>
