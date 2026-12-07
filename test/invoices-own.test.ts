@@ -433,6 +433,17 @@ describe('the admin and checkout', () => {
       const xml = (await store.orderFiles(id)).find((f) => f.name.endsWith('.xml'));
       const file = await store.extensionFile(xml?.id as string);
       expect(new TextDecoder().decode(file?.bytes)).toContain('<cac:Country><cbc:IdentificationCode>DE</cbc:IdentificationCode></cac:Country>');
+      // For the accountant: the list and each invoice's files, of a month or all.
+      const zip = await editor.fetch(new Request('http://127.0.0.1:4321/api/shop/invoices.zip', { headers: { host: '127.0.0.1:4321', 'x-uhlaka-token': editor.token } }));
+      expect(zip.headers.get('content-type')).toBe('application/zip');
+      const packed = new TextDecoder('latin1').decode(new Uint8Array(await zip.arrayBuffer()));
+      expect(packed).toContain('invoices.csv');
+      expect(packed).toContain('UH-0001.pdf');
+      expect(packed).toContain('UH-0001.xml');
+      const none = await editor.fetch(new Request('http://127.0.0.1:4321/api/shop/invoices.zip?month=2001-01', { headers: { host: '127.0.0.1:4321', 'x-uhlaka-token': editor.token } }));
+      expect(none.headers.get('content-disposition')).toBe('attachment; filename="invoices-2001-01.zip"');
+      expect(new TextDecoder('latin1').decode(new Uint8Array(await none.arrayBuffer()))).not.toContain('UH-0001.pdf');
+      expect((await call('POST', '/api/shop/invoices.zip', {})).status).toBe(404);
     } finally {
       await runtime.stop?.();
       await editor.stop?.();

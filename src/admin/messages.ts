@@ -580,6 +580,7 @@ export const en = {
     total: 'Total',
     state: 'State',
     csv: 'Download as CSV',
+    invoicesZip: 'Download the invoices',
     back: 'All orders',
     lines: 'Products',
     delivery: 'Delivery',

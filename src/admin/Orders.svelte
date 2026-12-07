@@ -109,11 +109,11 @@ const back = (): void => {
   void list();
 };
 
-async function csv(): Promise<void> {
+async function csv(path: '/api/shop/orders.csv' | '/api/shop/invoices.zip' = '/api/shop/orders.csv'): Promise<void> {
   await attempt(async () => {
     const link = document.createElement('a');
-    link.href = URL.createObjectURL(await api.ordersFile());
-    link.download = 'orders.csv';
+    link.href = URL.createObjectURL(await api.ordersFile(path));
+    link.download = path.split('/').pop() as string;
     link.click();
     URL.revokeObjectURL(link.href);
   });
@@ -209,7 +209,8 @@ onMount(() => void list());
         <option value="">{t.orders.all}</option>
         {#each ORDER_STATES as s (s)}<option value={s}>{stateName(s)}</option>{/each}
       </select>
-      <button type="button" onclick={csv} data-orders-csv>{t.orders.csv}</button>
+      <button type="button" onclick={() => csv()} data-orders-csv>{t.orders.csv}</button>
+      <button type="button" onclick={() => csv('/api/shop/invoices.zip')} data-invoices-zip>{t.orders.invoicesZip}</button>
     </div>
     {#if orders && !orders.length}
       <p data-orders-none>{t.orders.none}</p>

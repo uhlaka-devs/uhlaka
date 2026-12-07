@@ -723,9 +723,9 @@ export const api = {
   coupons: () => call<{ coupons: Coupon[] }>('GET', '/api/shop/coupons'),
   saveCoupon: (coupon: Record<string, unknown>) => call<{ coupon: Coupon; coupons: Coupon[] }>('PUT', '/api/shop/coupons', coupon),
   deleteCoupon: (code: string) => call<{ coupons: Coupon[] }>('DELETE', `/api/shop/coupons?code=${encodeURIComponent(code)}`),
-  /** The orders as a CSV file: fetched, because a link could not carry the key. */
-  async ordersFile(): Promise<Blob> {
-    const response = await fetch('/api/shop/orders.csv', { headers: who() });
+  /** The orders as a CSV file, or the invoices the site made with their files (ADR 0122 d4): fetched, because a link could not carry the key. */
+  async ordersFile(path: '/api/shop/orders.csv' | '/api/shop/invoices.zip' = '/api/shop/orders.csv'): Promise<Blob> {
+    const response = await fetch(path, { headers: who() });
     if (!response.ok) await answer(response);
     return response.blob();
   },

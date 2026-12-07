@@ -525,6 +525,7 @@
   "admin.orders.total": "Total",
   "admin.orders.state": "Stare",
   "admin.orders.csv": "Descarcă CSV",
+  "admin.orders.invoicesZip": "Descarcă facturile",
   "admin.orders.back": "Toate comenzile",
   "admin.orders.lines": "Produse",
   "admin.orders.delivery": "Livrare",

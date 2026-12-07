@@ -56,6 +56,7 @@ import { byExtension, type CartLine, type ChargeAgain, type Invoicer, checkoutFo
 import { asCoupon, shopSchema, stockId } from './schema.ts';
 import { type InvoiceDoc, type InvoiceDocKind, invoiceDoc, ublOf } from './invoice.ts';
 import { invoicePdf } from './invoice-pdf.ts';
+import { zipFiles } from '../../site/zip.ts';
 import { escape, framed, type Notice } from '../../site/framed.ts';
 import { cleanEmail, type Database, type OrderEvent, type Store, type User } from '../../site/store.ts';
 import '../../site/languages.ts';
@@ -1179,6 +1180,49 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
   };
 
   async function admin(request: Request, url: URL, me: User, body: Record<string, unknown>): Promise<Response> {
+    if (url.pathname === '/api/shop/invoices.zip') {
+      // The invoices the site made (ADR 0122 d4), for the accountant: a list, and each one's PDF and file.
+      const settings = await settingsOf();
+      if (!(me.role === 'owner' || (me.role === 'editor' && settings.editors))) return json({ error: 'only the owner handles orders' }, 403);
+      if (request.method !== 'GET') return json({ error: 'not found' }, 404);
+      const month = /^\d{4}-\d{2}$/.test(url.searchParams.get('month') ?? '') ? (url.searchParams.get('month') as string) : '';
+      const kept = await db.rows<Row>('SELECT * FROM shop_invoice_docs ORDER BY created_at, code');
+      const docs = kept.map((r) => ({ doc: JSON.parse(String(r.data)) as InvoiceDoc, pdf: String(r.pdf ?? ''), xml: String(r.xml ?? '') })).filter((d) => !month || d.doc.issued.startsWith(month));
+      const files = new Map<string, string | Uint8Array>();
+      const head = ['number', 'kind', 'issued', 'due', 'cancels', 'order', 'buyer', 'company', 'tax code', 'country', 'without VAT', 'VAT', 'total', 'paid', 'currency'];
+      const lines = docs.map(({ doc }) =>
+        [
+          doc.number,
+          doc.kind,
+          doc.issued,
+          doc.due,
+          doc.of?.number ?? '',
+          doc.order.number,
+          doc.buyer.name,
+          doc.buyer.company?.name ?? '',
+          doc.buyer.company?.taxCode ?? '',
+          doc.buyer.country,
+          ((doc.kind === 'credit' ? -1 : 1) * doc.totals.taxable / 100).toFixed(2),
+          ((doc.kind === 'credit' ? -1 : 1) * doc.totals.vat / 100).toFixed(2),
+          ((doc.kind === 'credit' ? -1 : 1) * doc.totals.total / 100).toFixed(2),
+          (doc.totals.paid / 100).toFixed(2),
+          doc.currency,
+        ]
+          .map(cell)
+          .join(','),
+      );
+      files.set('invoices.csv', `\ufeff${[head.join(','), ...lines].join('\r\n')}\r\n`);
+      for (const { doc, pdf, xml } of docs) {
+        const name = doc.number.replace(/[^A-Za-z0-9._-]+/g, '-');
+        for (const [fileId, ext] of [[pdf, 'pdf'], [xml, 'xml']] as const) {
+          const file = fileId ? await store.extensionFile(fileId) : null;
+          if (file) files.set(`${name}.${ext}`, file.bytes);
+        }
+      }
+      return new Response(zipFiles(files) as Uint8Array<ArrayBuffer>, {
+        headers: { 'content-type': 'application/zip', 'cache-control': 'no-store', 'content-disposition': `attachment; filename="invoices${month ? `-${month}` : ''}.zip"` },
+      });
+    }
     if (url.pathname === '/api/shop/orders' || url.pathname === '/api/shop/orders.csv') {
       const settings = await settingsOf();
       // The owner's, and the editors' when the owner allows it (ADR 0065 d7).
