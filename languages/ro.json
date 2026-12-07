@@ -2455,6 +2455,7 @@
   "site.checkoutTown": "Localitatea",
   "site.checkoutCounty": "Județul",
   "site.checkoutPostcode": "Cod poștal",
+  "site.checkoutCountry": "Țara",
   "site.checkoutCompany": "Cumpăr pe firmă",
   "site.checkoutCompanyName": "Denumirea firmei",
   "site.checkoutTaxCode": "CUI",

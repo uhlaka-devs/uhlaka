@@ -7,6 +7,7 @@
  * Money is kept in the currency's smallest unit (bani, cents) as a whole
  * number, so that no sum is ever a fraction a computer rounds.
  */
+import { countryOf } from './countries.ts';
 import type { ContentType } from './types.ts';
 import { isObject, str } from './util.ts';
 
@@ -249,10 +250,78 @@ export interface ShopSettings {
    * when paid on delivery); or only by the button on the order.
    */
   invoices: InvoicesWhen;
+  /**
+   * Who makes them (ADR 0122 d1): the site itself, numbered by it, in the
+   * European format; or the owner's invoicing app, through an extension
+   * (ADR 0081).
+   */
+  maker: InvoiceMaker;
+  /** Who sells, as each invoice made by the site names them (ADR 0122 d2), and its numbering (d3). */
+  seller: Seller;
 }
 
 export const INVOICES_WHEN = ['off', 'auto', 'manual'] as const;
 export type InvoicesWhen = (typeof INVOICES_WHEN)[number];
+export const INVOICE_MAKERS = ['uhlaka', 'app'] as const;
+export type InvoiceMaker = (typeof INVOICE_MAKERS)[number];
+
+/**
+ * The seller, filled once in Settings → Shop → Invoices (ADR 0122 d2), and
+ * how its invoices are numbered (d3). Copied onto each invoice when it is
+ * made, so that a later change does not rewrite one already issued.
+ */
+export interface Seller {
+  /** The legal name. */
+  name: string;
+  street: string;
+  town: string;
+  region: string;
+  postcode: string;
+  /** Two letters: `RO`. */
+  country: string;
+  /** The VAT number, with its country's letters (`RO12345678`); needed when the shop charges VAT. */
+  vatId: string;
+  /** The company's registration number (`J40/1234/2020`), or the tax code of one not registered for VAT. */
+  registration: string;
+  /** Where the buyer writes: an invoice in the European format names an electronic address for the seller. */
+  email: string;
+  phone: string;
+  iban: string;
+  bank: string;
+  /** The words the law of the owner's country asks for, printed at the foot of each invoice. */
+  footer: string;
+  /** The series of the invoices: letters and digits, `UH`. */
+  series: string;
+  /** The series of credit notes; '' for the invoices' own. */
+  creditSeries: string;
+  /** The number the next invoice takes, at least: a shop coming from another app goes on from its last. */
+  next: number;
+  /** How many digits a number is shown with: 4 gives `UH-0001`. */
+  digits: number;
+  /** The days a buyer has to pay an invoice not paid yet. */
+  dueDays: number;
+}
+
+export const SELLER_NONE: Seller = {
+  name: '',
+  street: '',
+  town: '',
+  region: '',
+  postcode: '',
+  country: '',
+  vatId: '',
+  registration: '',
+  email: '',
+  phone: '',
+  iban: '',
+  bank: '',
+  footer: '',
+  series: 'UH',
+  creditSeries: '',
+  next: 1,
+  digits: 4,
+  dueDays: 14,
+};
 
 export const MAX_SHIPPING = 10;
 
@@ -268,6 +337,8 @@ export const SHOP_OFF: ShopSettings = {
   editors: false,
   notify: '',
   invoices: 'off',
+  maker: 'uhlaka',
+  seller: SELLER_NONE,
 };
 
 /** An IBAN as people type it, in groups or not: `RO49 AAAA 1B31…` → `RO49AAAA1B31…`; '' for what is not one. */
@@ -312,6 +383,7 @@ export function normalizeShopSettings(input: unknown): ShopSettings {
   const transfer = isObject(raw.transfer) ? raw.transfer : {};
   const iban = ibanOf(transfer.iban);
   const notify = line(raw.notify, 254).toLowerCase();
+  const invoices: InvoicesWhen = (INVOICES_WHEN as readonly unknown[]).includes(raw.invoices) ? (raw.invoices as InvoicesWhen) : 'off';
   return {
     on: raw.on === true,
     vat: raw.vat !== false,
@@ -324,9 +396,63 @@ export function normalizeShopSettings(input: unknown): ShopSettings {
     account: raw.account === true,
     editors: raw.editors === true,
     notify: /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(notify) ? notify : '',
-    invoices: (INVOICES_WHEN as readonly unknown[]).includes(raw.invoices) ? (raw.invoices as InvoicesWhen) : 'off',
+    invoices,
+    // A shop whose invoices were on before Uhlaka made them (ADR 0081) keeps its app: they were the app's.
+    maker: (INVOICE_MAKERS as readonly unknown[]).includes(raw.maker) ? (raw.maker as InvoiceMaker) : invoices === 'off' ? 'uhlaka' : 'app',
+    seller: normalizeSeller(raw.seller),
   };
 }
+
+/** A series as an invoice may carry it: letters, digits and a dash, at most 12. */
+const seriesOf = (value: unknown, fallback: string): string => {
+  const typed = str(value, 40).toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12);
+  return typed || fallback;
+};
+const whole = (value: unknown, min: number, max: number, fallback: number): number => {
+  const n = Math.floor(Number(value));
+  return Number.isFinite(n) && n >= min && n <= max ? n : fallback;
+};
+
+/** The seller as kept: each field cleaned, the country a code, the numbering in bounds. */
+export function normalizeSeller(input: unknown): Seller {
+  const raw = isObject(input) ? input : {};
+  const email = line(raw.email, 254).toLowerCase();
+  return {
+    name: line(raw.name, 200),
+    street: line(raw.street, 200),
+    town: line(raw.town, 100),
+    region: line(raw.region, 100),
+    postcode: line(raw.postcode, 20),
+    country: countryOf(raw.country),
+    vatId: str(raw.vatId, 40).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20),
+    registration: line(raw.registration, 60),
+    email: /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email) ? email : '',
+    phone: line(raw.phone, 40),
+    iban: ibanOf(raw.iban),
+    bank: line(raw.bank, 120),
+    footer: str(raw.footer, 600).replace(/\r\n?/g, '\n').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim(),
+    series: seriesOf(raw.series, SELLER_NONE.series),
+    creditSeries: str(raw.creditSeries, 40).trim() ? seriesOf(raw.creditSeries, '') : '',
+    next: whole(raw.next, 1, 999_999_999, 1),
+    digits: whole(raw.digits, 1, 9, SELLER_NONE.digits),
+    dueDays: whole(raw.dueDays, 0, 365, SELLER_NONE.dueDays),
+  };
+}
+
+/**
+ * What the seller still lacks before the site may make an invoice
+ * (ADR 0122 d2): the legal name, the address, the country and an e-mail,
+ * and, when the shop charges VAT, the VAT number. Empty: ready.
+ */
+export function sellerMissing(seller: Seller, vat: boolean): (keyof Seller)[] {
+  const missing: (keyof Seller)[] = [];
+  for (const key of ['name', 'street', 'town', 'country', 'email'] as const) if (!seller[key]) missing.push(key);
+  if (vat && !seller.vatId) missing.push('vatId');
+  return missing;
+}
+
+/** An invoice's number as printed: the series, a dash, the number with its digits. */
+export const invoiceNumber = (series: string, seq: number, digits: number): string => `${series}-${String(seq).padStart(digits, '0')}`;
 
 /** What a shipping method costs an order of this much: nothing above its sum, or when picked up for free. */
 export const shippingCost = (method: ShippingMethod, subtotal: number): number => (method.free !== null && subtotal >= method.free ? 0 : method.price);

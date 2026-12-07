@@ -1,12 +1,8 @@
 # ADR 0122 — Invoices made by Uhlaka itself, in the European format, sent anywhere
 
-- **Status:** Proposed (the direction agreed by David, 2026-12-07: "referitor
-  la facturare, da, facem cum propui tu acum", to "Uhlaka issues the invoice
-  itself, in the European standard format (UBL, the one Peppol and e-Factura
-  use), and can send it to any service through a generic webhook; the local
-  integrations, such as SmartBill, FGO and Oblio, or Stripe Invoicing and
-  QuickBooks for other countries, are extensions". The decisions below, d1–d9,
-  wait for his answer.)
+- **Status:** Accepted (David, 2026-12-07: "ai da-ul meu. si referitor la
+  pasul mic, facem cum propui tu", to the recommendations below; the
+  direction agreed the same day: "referitor la facturare, da, facem cum propui tu acum")
 - **Date:** 2026-12-07
 - **Changes:** ADR 0081 (its opening, "Uhlaka makes no invoice itself", and
   its "Not decided here": the buyer's country, sending without an app)

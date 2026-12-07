@@ -135,6 +135,7 @@ export const en = {
   checkoutTown: 'Town',
   checkoutCounty: 'County',
   checkoutPostcode: 'Postcode',
+  checkoutCountry: 'Country',
   checkoutCompany: 'I am buying as a company',
   checkoutCompanyName: 'Company name',
   checkoutTaxCode: 'Tax code',

@@ -19,6 +19,8 @@ import {
   couponCode,
   couponOff,
   couponProblem,
+  countriesFor,
+  countryOf,
   entryPath,
   renewsOf,
   isFinal,
@@ -526,6 +528,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     if (frame === null) return plain('nothing is published yet', 404);
     const currency = site.business?.currency || 'RON';
     const money = (n: number): string => moneyText(n, currency, language);
+    // The country a buyer is first offered (ADR 0122 d6): the seller's, or the business's.
+    const homeCountry = settings.seller.country || countryOf(site.business?.country);
     const secure = url.protocol === 'https:' || request.headers.get('x-forwarded-proto') === 'https';
     const cookie = (secret: string, seconds: number): string => `${CART_COOKIE}=${secret}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}${secure ? '; Secure' : ''}`;
     const draw = (title: string, inside: string, notice?: Notice, status = 200, headers: Record<string, string> = {}): Response =>
@@ -720,8 +724,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           return draw(said.checkout, `<p class="lead" data-checkout-sign-in>${escape(said.checkoutSignIn)}</p><p><a class="button" href="/_/account?back=${encodeURIComponent(back)}${language === site.language ? '' : `&amp;l=${encodeURIComponent(language)}`}">${escape(said.accountSignIn)}</a></p>`, undefined, 403);
         }
         const typed: Typed = post
-          ? Object.fromEntries(['name', 'email', 'phone', 'street', 'town', 'county', 'postcode', 'company', 'companyName', 'taxCode', 'registration', 'shipping', 'payment', 'note'].map((k) => [k, field(k, k === 'note' ? 1000 : 200)]))
-          : { name: me?.name ?? '', email: me?.email ?? '', shipping: methodOf(cart?.shipping ?? '')?.id ?? (methodsAll().length === 1 ? (methodsAll()[0]?.id ?? '') : ''), payment: payments.length === 1 ? (payments[0]?.id ?? '') : '' };
+          ? Object.fromEntries(['name', 'email', 'phone', 'street', 'town', 'county', 'postcode', 'country', 'company', 'companyName', 'taxCode', 'registration', 'shipping', 'payment', 'note'].map((k) => [k, field(k, k === 'note' ? 1000 : 200)]))
+          : { name: me?.name ?? '', email: me?.email ?? '', country: homeCountry, shipping: methodOf(cart?.shipping ?? '')?.id ?? (methodsAll().length === 1 ? (methodsAll()[0]?.id ?? '') : ''), payment: payments.length === 1 ? (payments[0]?.id ?? '') : '' };
         const method = methodOf(typed.shipping ?? '');
         const totals = totalsOf(buying, method, settings, coupon);
         const page = (notice?: Notice, bad = new Set<string>(), status = 200): Response =>
@@ -729,7 +733,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
             said.checkout,
             linesPart(said, buying.map((l) => ({ ...l, href: l.href })), money) +
               totalsPart(said, totals, money, method ? method.name : null, settings.vat) +
-              checkoutForm(said, settings, { action: `/_/checkout${query}`, typed, bad, methods: methodsAll(), money, subtotal: totals.subtotal, total: totals.total, payments }),
+              checkoutForm(said, settings, { action: `/_/checkout${query}`, typed, bad, methods: methodsAll(), money, subtotal: totals.subtotal, total: totals.total, payments, countries: countriesFor(language, homeCountry) }),
             notice,
             status,
           );
@@ -746,6 +750,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         if (method && !method.pickup) for (const k of ['street', 'town', 'county']) if (!typed[k]) bad.add(k);
         const company = typed.company === 'yes';
         if (company) for (const k of ['companyName', 'taxCode']) if (!typed[k]) bad.add(k);
+        const country = countryOf(typed.country);
+        if (typed.country && !country) bad.add('country');
         if (fields.get('terms') !== 'yes') bad.add('terms');
         if (bad.size) return page({ text: said.checkoutInvalid, failed: true }, bad, 400);
         // The buyer agrees to what they saw: a price or a delivery that changed since is shown again first.
@@ -770,10 +776,12 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
             town: chosen.pickup ? '' : (typed.town ?? ''),
             county: chosen.pickup ? '' : (typed.county ?? ''),
             postcode: chosen.pickup ? '' : (typed.postcode ?? ''),
+            ...(country ? { country } : {}),
             company: company ? { name: typed.companyName ?? '', taxCode: typed.taxCode ?? '', registration: typed.registration ?? '' } : null,
           },
           lines: buying.map((l) => ({ product: l.product, variant: l.variant, name: l.name, sku: l.sku, weight: l.weight, price: l.price, quantity: l.quantity, rate: settings.vat ? l.rate : 0, ...(l.renews ? { renews: l.renews } : {}) })),
-          shipping: { id: chosen.id, name: chosen.name, price: totals.shipping, pickup: chosen.pickup },
+          // Delivery is taxed at the site's first rate (totalsOf): kept, since the rates may change.
+          shipping: { id: chosen.id, name: chosen.name, price: totals.shipping, pickup: chosen.pickup, ...(settings.vat ? { rate: settings.rates[0] ?? 0 } : {}) },
           payment: (paying as PaymentChoice).id,
           ...(byExtension((paying as PaymentChoice).id) ? { paymentName: (paying as PaymentChoice).label } : {}),
           transfer: typed.payment === 'transfer' ? { holder: settings.transfer.holder, iban: settings.transfer.iban, bank: settings.transfer.bank } : null,
