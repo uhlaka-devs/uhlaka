@@ -106,6 +106,12 @@ export const MIGRATIONS: readonly Migration[] = [
     // One new table, `comment_threads`, which the schema makes; the comments that were there answer nothing.
     up: async () => {},
   },
+  {
+    to: 13,
+    what: 'topics, questions, votes, reports, reactions, following and notices (ADR 0120 d2–d6)',
+    // New tables beside comments, which the schema makes; nothing that was there changes.
+    up: async () => {},
+  },
 ];
 
 /** The newest version this program knows: what a new database is stamped with. */

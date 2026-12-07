@@ -49,6 +49,7 @@ const AREA_OF: [string, string][] = [
   ['/api/search-console', 'search-console'],
   ['/api/messages', 'messages'],
   ['/api/comments', 'comments'],
+  ['/api/conversations', 'comments'],
   ['/api/schedule', 'schedule'],
   ['/api/translate', 'translation'],
   ['/api/split', 'translation'],

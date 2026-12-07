@@ -49,7 +49,8 @@ export function serverOnly(files: Map<string, string | Uint8Array>, options: { f
   const uses = (text: string): boolean => pages.some((page) => page.includes(text));
   const found: ServerOnly[] = [];
   if (!options.formsElsewhere && uses('action="/_/send"')) found.push('forms');
-  if (!(options.commentsElsewhere ?? options.formsElsewhere) && uses('action="/_/comment"')) found.push('comments');
+  // A topic is started on the site's own server only (ADR 0120 d2): no service elsewhere answers it.
+  if ((!(options.commentsElsewhere ?? options.formsElsewhere) && uses('action="/_/comment"')) || uses('action="/_/topic"')) found.push('comments');
   if (uses('action="/_/search"')) found.push('search');
   if (uses('<meta name="uhlaka-locked"')) found.push('locked');
   if (uses('<meta name="uhlaka-members"')) found.push('members');
@@ -70,7 +71,7 @@ export function serverOnly(files: Map<string, string | Uint8Array>, options: { f
  * comments, the header's search). One list, so the editor, the check before
  * uploading and the export never disagree.
  */
-export const SERVER_BLOCKS: Readonly<Record<string, ServerOnly>> = { form: 'forms', search: 'search' };
+export const SERVER_BLOCKS: Readonly<Record<string, ServerOnly>> = { form: 'forms', search: 'search', community: 'comments' };
 
 /** What a block of this type needs a server for, on a static site; null when a static host shows it whole. A form service elsewhere answers forms. */
 export function serverBlock(type: string, options: { formsElsewhere?: boolean } = {}): ServerOnly | null {

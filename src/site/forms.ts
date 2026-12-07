@@ -41,6 +41,7 @@ import {
 import { wordsFor } from '../blocks/words.ts';
 import { isEmail, type Mailer } from './mail.ts';
 import { localShared, type Shared } from './shared.ts';
+import { isTalkPath, talk } from './conversations.ts';
 import type { Store } from './store.ts';
 import './languages.ts';
 
@@ -138,7 +139,7 @@ export function startForms(
   async function handle(request: Request, ip = ''): Promise<Response> {
     const url = new URL(request.url);
     if (request.method === 'GET' && url.pathname === '/') return new Response('uhlaka forms\n', { headers: { 'content-type': 'text/plain' } });
-    if (url.pathname !== '/send' && url.pathname !== '/comment') return new Response('not found\n', { status: 404 });
+    if (url.pathname !== '/send' && url.pathname !== '/comment' && !isTalkPath(url.pathname)) return new Response('not found\n', { status: 404 });
     if (request.method !== 'POST') return new Response('a form is sent with POST\n', { status: 405, headers: { allow: 'POST' } });
     const multipart = (request.headers.get('content-type') ?? '').toLowerCase().startsWith('multipart/form-data');
     // Files come only to /send, in a form that has a file field (ADR 0107 d5); everything else is a few words.
@@ -181,6 +182,15 @@ export function startForms(
     const field = (name: string): string => (fields.get(name) ?? '').trim();
     const back = /^\/(?!\/)[^\s\\#?]*$/.test(field('back')) ? field('back') : '/';
     if (url.pathname === '/comment') return comment(fields, site, home, back, ip, request);
+    // What else a visitor does in a conversation (ADR 0120 d2–d6): only where visitors sign in.
+    if (isTalkPath(url.pathname)) {
+      return talk(store, url.pathname, fields, site, home, back, ip, request, {
+        visitor: options.visitor ?? (async () => null),
+        tooMany: async (key) => tooMany(key),
+        tell: (id, mail) => tell(id, mail),
+        ...(options.ask ? { ask: options.ask } : {}),
+      });
+    }
     const form = FORM_ID.test(field('form')) ? field('form') : '';
     let then = '';
     const answer = (ok: boolean): Response => (ok && then && home ? new Response(null, { status: 303, headers: { location: `${home}${then}` } }) : sentBack(home, back, `f-${form}`, ok));
@@ -279,12 +289,16 @@ export function startForms(
     const parentId = field('parent');
     const parent = parentId ? await store.comment(parentId) : null;
     if (parentId && (!parent || !parent.approved || parent.parent || parent.type !== type.id || parent.entry !== slug || (parent.language ?? '') !== language)) return answer(false);
+    // A conversation a moderator closed takes no more (ADR 0120 d9).
+    if ((await store.conversation(type.id, slug))?.closed) return answer(false);
     if (await tooMany(ip || 'unknown')) return answer(false);
 
     await store.forgetOldMessages();
     // Checked first by the extensions that answer it (ADR 0062 d3), never with the writer's address: the strictest answer wins.
     const answers = options.ask ? await options.ask('comment.check', { name, words: body, language: language || site.language, entry: at, title: entry.title }) : [];
-    const judged = answers.includes('spam') ? 'spam' : answers.includes('hold') ? 'hold' : answers.includes('approve') ? 'approve' : null;
+    const said = answers.includes('spam') ? 'spam' : answers.includes('hold') ? 'hold' : answers.includes('approve') ? 'approve' : null;
+    // The owner may want more than one approved post before a visitor's are shown at once (ADR 0120 d9).
+    const judged = !said && writer && (site.conversationTrust ?? 1) > 1 && (await store.visitorApprovedCount(writer.id)) < (site.conversationTrust ?? 1) ? 'hold' : said;
     const kept = await store.addComment(
       { type: type.id, entry: slug, name, email, body, consent: wordsFor(language || site.language)[writer ? 'commentConsentSigned' : 'commentConsent'], ...(language ? { language } : {}), ...(parent ? { parent: parent.id } : {}), ...(writer ? { visitor: writer.id } : {}) },
       new Date(),

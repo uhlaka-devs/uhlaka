@@ -16,6 +16,8 @@ import { ALTERNATES, wordsFor } from '../blocks/words.ts';
 import { SCHEME_SCRIPT_PATH } from './scheme.ts';
 import { needsSiteScript, SITE_SCRIPT_PATH } from './site-script.ts';
 import {
+  blocksText,
+  type ShownComment,
   type Alternate,
   type Byline,
   typeAuthorPath,
@@ -297,7 +299,8 @@ export function renderPost(
   const trail = breadcrumbData(site.url, entryTrail(wordsFor(site.language).home, type, post));
   // An event or a product, and the questions the entry answers (ADR 0061 d1, d3).
   const own = entrySchemaData(site, type, post, `${site.url}${entryPath(type, post.slug)}`, postDescription(post));
-  const more = [own, faqData(post.blocks)].filter((d) => d !== null);
+  const qa = qaData(site, type, post);
+  const more = [own, faqData(post.blocks), qa].filter((d) => d !== null);
   if (own) more.push(organization(site));
   return documentHtml(
     site,
@@ -314,7 +317,8 @@ export function renderPost(
       alternates: alternates.filter((a) => a.translated).length > 1 ? alternates.filter((a) => a.translated) : [],
       // A dated entry is an article: its headline, its day, its picture, and who published it.
       // A dated entry is an article, unless its type says it is an event or a product (ADR 0061 d3).
-      data: type.dated && !type.schema
+      // A question is a question and its answers (ADR 0120 d3), not an article.
+      data: type.dated && !type.schema && !qa
         ? [
             {
               '@type': 'BlogPosting',
@@ -339,6 +343,41 @@ export function renderPost(
     body,
     css,
   );
+}
+
+/**
+ * A question visitors asked and its answers, for search engines (ADR 0120
+ * d3): schema.org's `QAPage`, the answer marked and the others suggested,
+ * each with its votes. Only on a question, with its words as its writer gave
+ * them; null otherwise.
+ */
+export function qaData(site: Site, type: ContentType, post: Post): Record<string, unknown> | null {
+  const talk = post.conversation;
+  if (!talk?.question) return null;
+  const url = `${site.url}${entryPath(type, post.slug)}`;
+  const replies = (post.comments ?? []).filter((c) => !c.parent);
+  const answer = (c: ShownComment) => ({
+    '@type': 'Answer',
+    text: c.body,
+    dateCreated: c.at,
+    upvoteCount: c.votes ?? 0,
+    url: `${url}#comment-${c.id}`,
+    author: { '@type': c.site ? 'Organization' : 'Person', name: c.site ? site.name : c.name },
+  });
+  const accepted = replies.find((c) => c.id === talk.answer);
+  return {
+    '@type': 'QAPage',
+    mainEntity: {
+      '@type': 'Question',
+      name: post.title,
+      text: blocksText(post.blocks).trim() || post.title,
+      answerCount: replies.length,
+      dateCreated: post.date,
+      ...(talk.by ? { author: { '@type': 'Person', name: talk.by } } : {}),
+      ...(accepted ? { acceptedAnswer: answer(accepted) } : {}),
+      ...(replies.some((c) => c.id !== talk.answer) ? { suggestedAnswer: replies.filter((c) => c.id !== talk.answer).map(answer) } : {}),
+    },
+  };
 }
 
 /** How a list is more than a type's list (ADR 0056): whose it is, of which types, and whether search engines keep it. */

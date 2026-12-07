@@ -106,6 +106,8 @@ const bottom = $derived(area(frame.bottom));
 const bar = $derived(frame.header ? area(site.header?.bar ?? '') : null);
 const search = $derived(site.header?.search === true);
 const cart = $derived(site.header?.cart === true && site.shop !== undefined);
+/** What is new where a visitor signed in follows (ADR 0120 d5): shown by the site's small script only while there is something. */
+const notices = $derived((site.types ?? []).some((t) => t.comments && t.commentsBy));
 /** A Call button on a phone (ADR 0118 d2): to the phone of the business details, drawn only while there is one. */
 const call = $derived(site.header?.call === true && site.business?.phone?.replace(/[^\d+]/g, '') ? `tel:${site.business.phone.replace(/[^\d+]/g, '')}` : '');
 /** The footer's section, above its line (ADR 0085 d7). */
@@ -183,6 +185,9 @@ const footerArea = $derived(frame.footer ? area(site.footerSection ?? '') : null
           <button class="button" type={editing ? 'button' : 'submit'}>{words.search}</button>
         </form>
       </details>
+    {/if}
+    {#if notices && !editing}
+      <a class="site-cart site-notices" href="/_/notices" data-notices-link hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg><span class="site-hide">{words.notices}</span><span class="site-cart-count" data-notice-count></span></a>
     {/if}
     {#if cart}
       <a class="site-cart" href="/_/cart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2l2.4 11.2a1 1 0 0 0 1 .8h9.2a1 1 0 0 0 1-.8L20 8H6.2" /><circle cx="9.5" cy="20" r="1.3" /><circle cx="17" cy="20" r="1.3" /></svg><span class="site-hide">{words.cart}</span><span class="site-cart-count" data-cart-count hidden></span></a>

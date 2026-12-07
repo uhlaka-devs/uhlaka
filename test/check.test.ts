@@ -40,7 +40,7 @@ test('the blocks a static host cannot answer, from the same list the check reads
   expect(serverBlock('search', { formsElsewhere: true })).toBe('search');
   for (const type of ['text', 'image', 'contact', 'entries', 'toString', 'constructor', '']) expect(serverBlock(type)).toBeNull();
   // Each mark is one of the check's own: the editor and the check before uploading cannot disagree.
-  const said = serverOnly(new Map([['index.html', '<form action="/_/send"></form><form action="/_/search"></form>']]));
+  const said = serverOnly(new Map([['index.html', '<form action="/_/send"></form><form action="/_/search"></form><form action="/_/topic"></form>']]));
   for (const need of Object.values(SERVER_BLOCKS)) expect(said).toContain(need);
 });
 

@@ -192,11 +192,11 @@ describe('a type for visitors signed in', () => {
     expect(served).toContain('<!--uhlaka:who comment-guest guests - --->');
     expect(served).not.toContain('name="email"');
     const guest = showWho(served, { levels: null, now: new Date() });
-    expect(guest).not.toContain('name="comment"');
+    expect(guest).not.toContain('id="comment-text-new"');
     expect(guest).toContain('Visitors signed in may write here.');
     expect(guest).toContain('href="/_/account"');
     const signedIn = showWho(served, { levels: [], now: new Date() });
-    expect(signedIn).toContain('name="comment"');
+    expect(signedIn).toContain('id="comment-text-new"');
     expect(signedIn).not.toContain('Visitors signed in may write here.');
   });
 
@@ -235,7 +235,7 @@ describe('through the site served', () => {
     try {
       const guest = await (await go('GET', '/blog/oak/')).text();
       expect(guest).toContain('Visitors signed in may write here.');
-      expect(guest).not.toContain('name="comment"');
+      expect(guest).not.toContain('id="comment-text-new"');
       expect((await go('POST', '/_/comment', good())).headers.get('location')).toEndWith('#comment-failed');
 
       await go('POST', '/_/account/signup', { name: 'Ana', email: 'ana@example.com', password: 'long enough pass', consent: 'yes' });
@@ -243,7 +243,7 @@ describe('through the site served', () => {
       const k = /\/_\/account\/link\?k=([A-Za-z0-9_-]+)/.exec(sent[0]?.text ?? '')?.[1] as string;
       await go('POST', '/_/account/link', { k });
       const signedIn = await (await go('GET', '/blog/oak/')).text();
-      expect(signedIn).toContain('name="comment"');
+      expect(signedIn).toContain('id="comment-text-new"');
       expect(signedIn).not.toContain('Visitors signed in may write here.');
       expect((await go('POST', '/_/comment', good({ name: '', email: '' }))).headers.get('location')).toEndWith('#comment-sent');
       const [kept] = await store.comments();

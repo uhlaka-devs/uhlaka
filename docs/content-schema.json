@@ -610,6 +610,9 @@
         },
         {
           "$ref": "#/$defs/block-divider"
+        },
+        {
+          "$ref": "#/$defs/block-community"
         }
       ]
     },
@@ -3804,6 +3807,97 @@
         }
       }
     },
+    "block-community": {
+      "type": "object",
+      "required": [
+        "type",
+        "content"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Optional: made when absent."
+        },
+        "type": {
+          "const": "community"
+        },
+        "content": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            },
+            "start": {
+              "type": "boolean"
+            }
+          }
+        },
+        "variant": {
+          "type": "string",
+          "description": "One of the theme's variants for this type."
+        },
+        "from": {
+          "type": "object",
+          "description": "Its fields filled from elsewhere, by the field's name (ADR 0107 d7): `field:<key>` from the entry the page is drawn for (`title`, `excerpt`, `date`, `cover`, or one of its type's fields), or `site:name`, `site:phone`, `site:email`, `site:address`. Only text, rich text, picture and link fields.",
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^(field:[a-z][a-z0-9_-]{0,59}|site:(name|phone|email|address))$"
+          }
+        },
+        "who": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Who sees the block, and when (ADR 0107 d6). Left out: everyone, always.",
+          "properties": {
+            "people": {
+              "enum": [
+                "signed",
+                "guests",
+                "members"
+              ],
+              "description": "Visitors signed in, not signed in, or members of `levels`."
+            },
+            "levels": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "With `people: members`: the level ids."
+            },
+            "language": {
+              "type": "string",
+              "description": "Only in this language."
+            },
+            "from": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Shown from this instant (UTC)."
+            },
+            "until": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Shown until this instant (UTC)."
+            },
+            "zone": {
+              "type": "string",
+              "description": "The time zone the dates are said in (`Europe/Bucharest`)."
+            }
+          }
+        },
+        "style": {
+          "type": "object",
+          "description": "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point."
+        }
+      }
+    },
     "page": {
       "type": "object",
       "required": [
@@ -4305,6 +4399,19 @@
           },
           "maxItems": 20,
           "description": "With `commentsBy: \"members\"`: the member levels any of which lets a visitor write."
+        },
+        "topics": {
+          "const": true,
+          "description": "Visitors may start a conversation of their own (ADR 0120 d2), kept as an entry of this type. Only with `commentsBy`."
+        },
+        "topicCategories": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "maxItems": 20,
+          "description": "With `topics` and `categories`: the categories a visitor files a topic under."
         },
         "sells": {
           "type": "boolean",

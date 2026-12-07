@@ -10,7 +10,7 @@ import { lockOf, membersOf } from './export.ts';
 import { contentsOf, SiteBuilder } from './built.ts';
 import { mediaResponse } from './serve-media.ts';
 import { faviconOf } from './favicon.ts';
-import { EMBED_ORIGINS, fillSections, hasWho, LANGUAGE_COOKIE, mediaKindOf, mediaNameOf, nextWhoChange, preferredLanguage, prefixOf, showWho, type SitePage, VISITOR_MARKS, whoAsksVisitor } from '../core/index.ts';
+import { contentTypes, EMBED_ORIGINS, fillSections, hasWho, LANGUAGE_COOKIE, mediaKindOf, mediaNameOf, nextWhoChange, preferredLanguage, prefixOf, showWho, type SitePage, VISITOR_MARKS, whoAsksVisitor } from '../core/index.ts';
 import { fillVisitorParts, hasVisitorParts } from './visitor-parts.ts';
 import { wordsFor } from '../blocks/words.ts';
 import { lockCookie, lockedPage } from './locks.ts';
@@ -21,10 +21,11 @@ import { type Batches, batches, type DrawPage, type ExtensionHostApi, extensionH
 import { routePage, sitePageFrame } from './route-page.ts';
 import { PREVIEW_PATH, previewPage, readPreviewToken } from './preview.ts';
 import { startForms } from './forms.ts';
+import { conversationNotices, isTalkPath, type NoticeDeps, NOTICES_COOKIE, noticesCookie, noticesSection, sendDigests, talkPage } from './conversations.ts';
 import { localShared, type Shared } from './shared.ts';
 import { hitsOf, resultsPage, SEARCH_MAX_QUERY, SEARCH_RESULTS } from './search.ts';
 import { visits as countVisits, type Visits } from './stats.ts';
-import type { Store } from './store.ts';
+import { publicId, type Store } from './store.ts';
 import { siteMailer } from './site-mail.ts';
 import { type VisitorGate, visitorGate } from '../parts/visitors/gate.ts';
 import { type ShopGate, shopGate } from '../parts/shop/gate.ts';
@@ -108,7 +109,7 @@ const HIDDEN = new Set(['_redirects', '.htaccess']);
 /** The library's files: answered by their own name, kept a year by any cache already. */
 const MEDIA_PREFIX_PATH = '/media/';
 /** The cookies a page kept by Cloudflare's cache may be asked with (ADR 0117 d9): the cart's, its count and the language chosen. */
-const EDGE_COOKIES = new Set(['uhlaka_cart', 'uhlaka_items', 'uhlaka-lang']);
+const EDGE_COOKIES = new Set(['uhlaka_cart', 'uhlaka_items', 'uhlaka-lang', 'uhlaka_notices']);
 
 /** Whether an answer may be kept in Cloudflare's cache (ADR 0117 d9): a whole page the same for everyone, with its ETag. */
 export function edgeKept(response: Response): boolean {
@@ -288,10 +289,18 @@ export function startRuntime(
       // My account's sections (ADR 0089 d6): the shop's orders first, then the extensions' in the order they were installed.
       sections: async (id, language) => {
         const [orders, others] = await Promise.all([shop.ordersOf(id, language), extensions.accountSections(id, language)]);
-        return [...(orders ? [orders] : []), ...others];
+        // What is new where they follow (ADR 0120 d5), while a type takes conversations from visitors signed in.
+        const talking = contentTypes(await store.site()).some((t) => t.comments && t.commentsBy) ? [await noticesSection(store, id, language)] : [];
+        return [...(orders ? [orders] : []), ...talking, ...others];
       },
       access: (extension, id, entry) => extensions.access(extension, id, entry),
-      data: (id) => extensions.accountData(id),
+      // What they did in conversations goes with their data, and is erased with their account (ADR 0120 d9).
+      data: async (id) => {
+        const kept = await extensions.accountData(id);
+        const talked = await store.visitorConversations(id);
+        return (talked.comments as unknown[]).length || (talked.topics as unknown[]).length || (talked.follows as unknown[]).length ? { ...kept, conversations: talked } : kept;
+      },
+      forget: (id) => store.forgetVisitorConversations(id),
     },
     async () => (await siteMailer(store, mail)) !== null,
   );
@@ -318,11 +327,24 @@ export function startRuntime(
     const shopOn = (await shop.settings()).on;
     await visitors.chores(at).catch(said('Visitor accounts'));
     await shop.chores(at).catch(said('The shop'));
+    // The digests of those who chose one (ADR 0120 d5), while visitor accounts are on.
+    if (accountsOn) await sendDigests(store, noticeDeps, at).catch(said('Conversations'));
     // An extension's messages to the addresses visitors gave it (ADR 0114 d3, ADR 0115) go with both parts off: the queue is made once one is queued.
     if (accountsOn || shopOn || options.adminMail || (await store.hasTable('mail_queue'))) await (await openMailQueue(store, mail, log)).send(at).catch(said('Mail'));
   };
   // What they lend extensions (ADR 0064 d7): refused while they are off, and nothing loaded for it.
   extensions.lend(visitors.lent);
+  /** Those who follow a conversation are told (ADR 0120 d5): in the site, and by e-mail through the queue. */
+  const noticeDeps: NoticeDeps = {
+    member: async (id) => {
+      if (!(await visitors.settings()).on) return null;
+      const found = await visitors.lent.get(id);
+      return found ? { email: found.email, name: found.name, language: found.language } : null;
+    },
+    queue: async (to, what, message) => (await openMailQueue(store, mail, log)).queue(to, what, message),
+    log,
+  };
+  const unheard = conversationNotices(store, noticeDeps);
 
   /** Passwords a visitor may try in a window: enough for a person, too few to guess one. */
   const tooMany = async (ip: string): Promise<boolean> => (await shared.hit(`unlock:${ip}`, 10 * 60_000)) > 10;
@@ -375,7 +397,7 @@ export function startRuntime(
     const operating = await operated.handle(request, url);
     if (operating) return operating;
     // What cannot be static has its own addresses, under /_/.
-    if (url.pathname === '/_/send' || url.pathname === '/_/comment') {
+    if (url.pathname === '/_/send' || url.pathname === '/_/comment' || isTalkPath(url.pathname.slice(2))) {
       const inner = new URL(request.url);
       inner.pathname = url.pathname.slice(2);
       return forms.fetch(new Request(inner, request), ip);
@@ -443,6 +465,16 @@ export function startRuntime(
     if (url.pathname === '/_/cart' || url.pathname === '/_/checkout' || url.pathname.startsWith('/_/order/')) return shop.fetch(request, url, shopDeps);
     // A visitor's account (ADR 0064 d1): not found while the accounts are off (d8).
     if (url.pathname === '/_/account' || url.pathname.startsWith('/_/account/')) return visitors.fetch(request, url, ip);
+    // A writer's profile, and a visitor's notices (ADR 0120 d5): only while visitor accounts are on.
+    if ((url.pathname.startsWith('/_/people/') || url.pathname.startsWith('/_/notices')) && (await visitors.settings()).on) {
+      const answered = await talkPage(store, request, url, {
+        frame: (language) => frameFor(language),
+        headers: HEADERS,
+        visitor: (asked) => visitors.lent.visitor(asked),
+        member: (id) => visitors.lent.get(id),
+      });
+      if (answered) return answered;
+    }
     if (url.pathname === '/_/language' && (request.method === 'GET' || request.method === 'HEAD')) {
       // A language chosen with the switcher (ADR 0071 d2): kept, so the home page no longer follows the browser, then the page.
       const chosen = url.searchParams.get('l') ?? '';
@@ -509,10 +541,15 @@ export function startRuntime(
         const personal = hasVisitorParts(body) || whoAsksVisitor(body);
         const signed = personal ? await visitors.lent.visitor(request).catch(() => null) : null;
         const now = new Date();
-        const seen = hasWho(body) ? showWho(body, { levels: signed ? signed.levels : null, now }) : body;
+        const seen = hasWho(body) ? showWho(body, { levels: signed ? signed.levels : null, now, ...(signed ? { profile: publicId(signed.id) } : {}) }) : body;
         const language = /<html lang="([^"]+)"/.exec(seen)?.[1] ?? 'en';
         const filled = !hasVisitorParts(seen) ? seen : signed ? await fillVisitorParts(seen, (extension, what, entry) => extensions.visitorPart(extension, what, signed.id, entry, language), wordsFor(language).accountSectionEmpty) : seen.replace(VISITOR_MARKS, '');
         const shown = file(own, filled);
+        // The count in the header (ADR 0120 d5): what is new where this visitor follows, said by a cookie the site's script reads.
+        if (signed && own.endsWith('.html')) {
+          const unseen = await store.unseenNotices(signed.id).catch(() => 0);
+          if (unseen || cookieOf(request, NOTICES_COOKIE)) shown.headers.append('set-cookie', noticesCookie(unseen, url.protocol === 'https:' || request.headers.get('x-forwarded-proto') === 'https'));
+        }
         if (personal || members !== null) shown.headers.set('cache-control', 'private, no-store');
         else {
           // Only dates: the same for everyone, until the next of them, when a cache in between must ask again.
@@ -610,6 +647,7 @@ export function startRuntime(
     chores,
     health: () => operated.health(),
     stop: () => {
+      unheard();
       builder.stop();
       void visits.flush().then(() => told.stop());
       clock.stop();

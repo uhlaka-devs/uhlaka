@@ -120,6 +120,8 @@ import {
   listed,
   type ExtensionEventName,
   type ShownComment,
+  type Conversation,
+  blocksText,
   type Popup,
   type Site,
   str,
@@ -157,7 +159,7 @@ import { BACKED_UP_VISITOR_TABLES, VISITOR_TABLES, visitorSchema, visitorTable }
 import { BACKED_UP_SHOP_TABLES, SHOP_TABLES, shopSchema, shopTable } from '../parts/shop/schema.ts';
 import type { UpdateNote } from './rollback.ts';
 import { API_KEY_PREFIX, API_KEYS_MAX, API_ORIGINS, API_PREVIEW, type ApiKey, cleanOrigins, cleanPreviewUrl, cleanScopes } from './api-keys.ts';
-import { timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import './languages.ts';
 
 /** What is kept with translations: a page, or a section (ADR 0033). */
@@ -292,6 +294,13 @@ const SQLITE: Dialect = {
     'CREATE TABLE IF NOT EXISTS message_files (id TEXT PRIMARY KEY, message TEXT NOT NULL, field TEXT NOT NULL, name TEXT NOT NULL, type TEXT NOT NULL, size INTEGER NOT NULL, bytes BLOB NOT NULL)',
     'CREATE TABLE IF NOT EXISTS comment_languages (id TEXT PRIMARY KEY, language TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS comment_threads (id TEXT PRIMARY KEY, parent TEXT NOT NULL, visitor TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS conversations (type TEXT NOT NULL, slug TEXT NOT NULL, visitor TEXT NOT NULL, name TEXT NOT NULL, question INTEGER NOT NULL, closed INTEGER NOT NULL, pinned INTEGER NOT NULL, answer TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (type, slug))',
+    'CREATE TABLE IF NOT EXISTS comment_votes (comment TEXT NOT NULL, visitor TEXT NOT NULL, PRIMARY KEY (comment, visitor))',
+    'CREATE TABLE IF NOT EXISTS comment_reports (comment TEXT NOT NULL, reporter TEXT NOT NULL, reason TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (comment, reporter))',
+    'CREATE TABLE IF NOT EXISTS reactions (target TEXT NOT NULL, visitor TEXT NOT NULL, reaction TEXT NOT NULL, PRIMARY KEY (target, visitor, reaction))',
+    'CREATE TABLE IF NOT EXISTS follows (visitor TEXT NOT NULL, what TEXT NOT NULL, PRIMARY KEY (visitor, what))',
+    'CREATE TABLE IF NOT EXISTS notices (id TEXT PRIMARY KEY, visitor TEXT NOT NULL, what TEXT NOT NULL, title TEXT NOT NULL, href TEXT NOT NULL, at TEXT NOT NULL, seen INTEGER NOT NULL, mailed INTEGER NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS notice_settings (visitor TEXT PRIMARY KEY, mail TEXT NOT NULL, sent_at TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS entry_authors (type TEXT NOT NULL, slug TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (type, slug))',
     'CREATE TABLE IF NOT EXISTS entry_reviews (type TEXT NOT NULL, slug TEXT NOT NULL, state TEXT NOT NULL, note TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (type, slug))',
     'CREATE TABLE IF NOT EXISTS user_bios (id TEXT PRIMARY KEY, bio TEXT NOT NULL)',
@@ -352,6 +361,13 @@ const POSTGRES: Dialect = {
     'CREATE TABLE IF NOT EXISTS message_files (id VARCHAR(40) PRIMARY KEY, message VARCHAR(40) NOT NULL, field VARCHAR(40) NOT NULL, name VARCHAR(255) NOT NULL, type VARCHAR(100) NOT NULL, size INTEGER NOT NULL, bytes BYTEA NOT NULL)',
     'CREATE TABLE IF NOT EXISTS comment_languages (id VARCHAR(40) PRIMARY KEY, language VARCHAR(20) NOT NULL)',
     'CREATE TABLE IF NOT EXISTS comment_threads (id VARCHAR(40) PRIMARY KEY, parent VARCHAR(40) NOT NULL, visitor VARCHAR(64) NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS conversations (type VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, visitor VARCHAR(64) NOT NULL, name VARCHAR(120) NOT NULL, question INTEGER NOT NULL, closed INTEGER NOT NULL, pinned INTEGER NOT NULL, answer VARCHAR(40) NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (type, slug))',
+    'CREATE TABLE IF NOT EXISTS comment_votes (comment VARCHAR(40) NOT NULL, visitor VARCHAR(64) NOT NULL, PRIMARY KEY (comment, visitor))',
+    'CREATE TABLE IF NOT EXISTS comment_reports (comment VARCHAR(40) NOT NULL, reporter VARCHAR(64) NOT NULL, reason VARCHAR(300) NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (comment, reporter))',
+    'CREATE TABLE IF NOT EXISTS reactions (target VARCHAR(255) NOT NULL, visitor VARCHAR(64) NOT NULL, reaction VARCHAR(20) NOT NULL, PRIMARY KEY (target, visitor, reaction))',
+    'CREATE TABLE IF NOT EXISTS follows (visitor VARCHAR(64) NOT NULL, what VARCHAR(255) NOT NULL, PRIMARY KEY (visitor, what))',
+    'CREATE TABLE IF NOT EXISTS notices (id VARCHAR(40) PRIMARY KEY, visitor VARCHAR(64) NOT NULL, what VARCHAR(255) NOT NULL, title VARCHAR(300) NOT NULL, href VARCHAR(500) NOT NULL, at VARCHAR(40) NOT NULL, seen INTEGER NOT NULL, mailed INTEGER NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS notice_settings (visitor VARCHAR(64) PRIMARY KEY, mail VARCHAR(20) NOT NULL, sent_at VARCHAR(40) NOT NULL)',
     'CREATE TABLE IF NOT EXISTS entry_authors (type VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, user_id VARCHAR(40) NOT NULL, PRIMARY KEY (type, slug))',
     'CREATE TABLE IF NOT EXISTS entry_reviews (type VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, state VARCHAR(20) NOT NULL, note TEXT NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (type, slug))',
     'CREATE TABLE IF NOT EXISTS user_bios (id VARCHAR(40) PRIMARY KEY, bio TEXT NOT NULL)',
@@ -411,6 +427,13 @@ const MYSQL: Dialect = {
     `CREATE TABLE IF NOT EXISTS message_files (id VARCHAR(40) PRIMARY KEY, message VARCHAR(40) NOT NULL, field VARCHAR(40) NOT NULL, name VARCHAR(255) NOT NULL, type VARCHAR(100) NOT NULL, size INTEGER NOT NULL, bytes LONGBLOB NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS comment_languages (id VARCHAR(40) PRIMARY KEY, language VARCHAR(20) NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS comment_threads (id VARCHAR(40) PRIMARY KEY, parent VARCHAR(40) NOT NULL, visitor VARCHAR(64) NOT NULL) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS conversations (type VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, visitor VARCHAR(64) NOT NULL, name VARCHAR(120) NOT NULL, question INTEGER NOT NULL, closed INTEGER NOT NULL, pinned INTEGER NOT NULL, answer VARCHAR(40) NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (type, slug)) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS comment_votes (comment VARCHAR(40) NOT NULL, visitor VARCHAR(64) NOT NULL, PRIMARY KEY (comment, visitor)) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS comment_reports (comment VARCHAR(40) NOT NULL, reporter VARCHAR(64) NOT NULL, reason VARCHAR(300) NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (comment, reporter)) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS reactions (target VARCHAR(255) NOT NULL, visitor VARCHAR(64) NOT NULL, reaction VARCHAR(20) NOT NULL, PRIMARY KEY (target, visitor, reaction)) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS follows (visitor VARCHAR(64) NOT NULL, what VARCHAR(255) NOT NULL, PRIMARY KEY (visitor, what)) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS notices (id VARCHAR(40) PRIMARY KEY, visitor VARCHAR(64) NOT NULL, what VARCHAR(255) NOT NULL, title VARCHAR(300) NOT NULL, href VARCHAR(500) NOT NULL, at VARCHAR(40) NOT NULL, seen INTEGER NOT NULL, mailed INTEGER NOT NULL) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS notice_settings (visitor VARCHAR(64) PRIMARY KEY, mail VARCHAR(20) NOT NULL, sent_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS entry_authors (type VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, user_id VARCHAR(40) NOT NULL, PRIMARY KEY (type, slug)) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS entry_reviews (type VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, state VARCHAR(20) NOT NULL, note TEXT NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (type, slug)) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS user_bios (id VARCHAR(40) PRIMARY KEY, bio TEXT NOT NULL) ${MYSQL_TABLE}`,
@@ -526,9 +549,35 @@ export interface Comment {
   language?: string;
   /** The comment it answers (ADR 0120 d1): one level deep, a comment that answers none. */
   parent?: string;
-  /** The visitor signed in who wrote it (ADR 0120 d1), by their account's id. */
+  /** The visitor signed in who wrote it (ADR 0120 d1), by their account's id; `@site` for the site itself (d9). */
   visitor?: string;
+  /** Taken off the site by a moderator, and kept (ADR 0120 d9). */
+  hidden?: boolean;
 }
+
+/** What the site knows of those who write, for their badges (ADR 0120 d5). */
+export interface Badges {
+  levels: Map<string, string[]>;
+  moderators: Set<string>;
+  /** `<visitor> <type>/<slug>`: a product they paid for. */
+  bought: Set<string>;
+}
+
+/** One writer's badges under one entry: bought it, moderator, then their member levels. */
+export function badgesOf(badges: Badges, visitor: string, entry: string): { badges?: string[] } {
+  const out = [...(badges.bought.has(`${visitor} ${entry}`) ? ['bought'] : []), ...(badges.moderators.has(visitor) ? ['moderator'] : []), ...(badges.levels.get(visitor) ?? []).map((name) => `member:${name}`)];
+  return out.length ? { badges: out } : {};
+}
+
+/** The writer of a reply the site itself gives, from the moderation screen (ADR 0120 d9). */
+export const SITE_WRITER = '@site';
+
+/** How a visitor is told by e-mail of what is new where they follow (ADR 0120 d5). */
+export const NOTICE_MAILS = ['now', 'daily', 'weekly', 'off'] as const;
+export type NoticeMail = (typeof NOTICE_MAILS)[number];
+
+/** A visitor's public profile's id (ADR 0120 d5): made from their account's id, which is never shown. */
+export const publicId = (visitor: string): string => createHash('sha256').update(`uhlaka-profile:${visitor}`).digest('hex').slice(0, 16);
 
 /**
  * Someone who may sign in to the admin (ADR 0022). The owner can do
@@ -1918,7 +1967,11 @@ export class Store {
   async waiting(shop: boolean): Promise<{ comments: number; review: number; orders: number }> {
     const count = async (query: string, params: unknown[] = []): Promise<number> => Number((await this.row<{ n: number | string }>(query, params))?.n ?? 0);
     return {
-      comments: await count('SELECT COUNT(*) AS n FROM comments WHERE approved = 0'),
+      // Conversations to see to (ADR 0120 d9): comments and topics waiting, and what was reported.
+      comments:
+        (await count('SELECT COUNT(*) AS n FROM comments WHERE approved = 0')) +
+        (await count("SELECT COUNT(*) AS n FROM conversations c JOIN entries e ON e.type = c.type AND e.slug = c.slug WHERE c.visitor <> '' AND e.published IS NULL")) +
+        (await count('SELECT COUNT(DISTINCT comment) AS n FROM comment_reports')),
       review: await count("SELECT COUNT(*) AS n FROM entry_reviews WHERE state = 'waiting'"),
       // The shop's tables are there only once it was turned on (ADR 0065 d10).
       orders: shop ? await count("SELECT COUNT(*) AS n FROM shop_orders WHERE state IN ('waiting', 'paid')").catch(() => 0) : 0,
@@ -2294,6 +2347,8 @@ export class Store {
     await this.run('DELETE FROM versions WHERE kind = ? AND slug = ?', [typeId, slug]);
     await this.run('DELETE FROM schedule WHERE kind = ? AND slug = ?', [typeId, slug]);
     await this.run('DELETE FROM comments WHERE type = ? AND entry = ?', [typeId, slug]);
+    await this.run('DELETE FROM conversations WHERE type = ? AND slug = ?', [typeId, slug]);
+    await this.run('DELETE FROM reactions WHERE target = ?', [`${typeId}/${slug}`]);
     await this.forgetLooseComments();
     await this.forgetAudience('entries', `${typeId}/${slug}`);
   }
@@ -2969,6 +3024,7 @@ export class Store {
       at: String(r.at),
       approved: Number(r.approved) === 1,
       ...(Number(r.approved) === -1 ? { spam: true } : {}),
+      ...(Number(r.approved) === 2 ? { hidden: true } : {}),
       ...(r.language ? { language: String(r.language) } : {}),
       ...(r.parent ? { parent: String(r.parent) } : {}),
       ...(r.visitor ? { visitor: String(r.visitor) } : {}),
@@ -2982,7 +3038,7 @@ export class Store {
 
   /** Whether this visitor signed in has a comment the owner approved (ADR 0120 d1): theirs are then shown at once. */
   async visitorApproved(visitor: string): Promise<boolean> {
-    return (await this.row('SELECT 1 AS found FROM comments c JOIN comment_threads t ON t.id = c.id WHERE t.visitor = ? AND c.approved = 1', [visitor])) !== null;
+    return (await this.visitorApprovedCount(visitor)) > 0;
   }
 
   async approveComment(id: string): Promise<void> {
@@ -3004,6 +3060,10 @@ export class Store {
     for (const r of loose) await this.run('DELETE FROM comments WHERE id = ?', [String(r.id)]);
     await this.run('DELETE FROM comment_languages WHERE id NOT IN (SELECT id FROM comments)');
     await this.run('DELETE FROM comment_threads WHERE id NOT IN (SELECT id FROM comments)');
+    await this.run('DELETE FROM comment_votes WHERE comment NOT IN (SELECT id FROM comments)');
+    await this.run('DELETE FROM comment_reports WHERE comment NOT IN (SELECT id FROM comments)');
+    await this.run("DELETE FROM reactions WHERE target NOT LIKE '%/%' AND target NOT IN (SELECT id FROM comments)");
+    await this.run("UPDATE conversations SET answer = '' WHERE answer <> '' AND answer NOT IN (SELECT id FROM comments)");
   }
 
   /** Erases every comment one address sent. Returns how many were erased. */
@@ -3050,16 +3110,303 @@ export class Store {
   /** What the site shows: the approved comments of each entry, by `type/entry`, oldest first, without their addresses. */
   async shownComments(): Promise<Record<string, ShownComment[]>> {
     const rows = await this.rows<Row>(
-      'SELECT c.id, c.type, c.entry, c.name, c.body, c.at, l.language, t.parent FROM comments c LEFT JOIN comment_languages l ON l.id = c.id LEFT JOIN comment_threads t ON t.id = c.id WHERE c.approved = 1 ORDER BY c.at, c.id',
+      'SELECT c.id, c.type, c.entry, c.name, c.body, c.at, l.language, t.parent, t.visitor FROM comments c LEFT JOIN comment_languages l ON l.id = c.id LEFT JOIN comment_threads t ON t.id = c.id WHERE c.approved = 1 ORDER BY c.at, c.id',
     );
+    // What visitors added to each (ADR 0120 d3, d6): counted here, never who.
+    const votes = new Map((await this.rows<Row>('SELECT comment, COUNT(*) AS n FROM comment_votes GROUP BY comment')).map((r) => [String(r.comment), Number(r.n)]));
+    const reactions = await this.reactionCounts();
+    const badges = rows.some((r) => r.visitor && r.visitor !== SITE_WRITER) ? await this.conversationBadges() : null;
     const out: Record<string, ShownComment[]> = {};
     const shown = new Set(rows.filter((r) => !r.parent).map((r) => String(r.id)));
     for (const r of rows) {
       // A reply is shown only under a comment that is shown (ADR 0120 d1).
       if (r.parent && !shown.has(String(r.parent))) continue;
-      (out[commentKey(String(r.type), String(r.entry), r.language ? String(r.language) : '')] ??= []).push({ id: String(r.id), name: String(r.name), body: String(r.body), at: String(r.at), ...(r.parent ? { parent: String(r.parent) } : {}) });
+      const id = String(r.id);
+      const visitor = r.visitor ? String(r.visitor) : '';
+      (out[commentKey(String(r.type), String(r.entry), r.language ? String(r.language) : '')] ??= []).push({
+        id,
+        name: String(r.name),
+        body: String(r.body),
+        at: String(r.at),
+        ...(r.parent ? { parent: String(r.parent) } : {}),
+        ...(visitor === SITE_WRITER ? { site: true as const } : visitor ? { by: publicId(visitor) } : {}),
+        ...(votes.get(id) ? { votes: votes.get(id) } : {}),
+        ...(reactions.has(id) ? { reactions: reactions.get(id) } : {}),
+        ...(badges && visitor && visitor !== SITE_WRITER ? badgesOf(badges, visitor, `${r.type}/${r.entry}`) : {}),
+      });
     }
     return out;
+  }
+
+  /**
+   * What the site already knows of the visitors who write (ADR 0120 d5): the
+   * member levels they hold, by name; whether they are one of the site's
+   * people (a moderator); and what they bought and paid for. No points.
+   */
+  async conversationBadges(): Promise<Badges> {
+    const levels = new Map<string, string[]>();
+    const moderators = new Set<string>();
+    const bought = new Set<string>();
+    // The accounts' and the shop's tables are there only once each was turned on.
+    if (await this.hasTable('visitor_levels')) {
+      const names = new Map(((await this.visitorSettings()) as { levels?: { id: string; name: string }[] } | null)?.levels?.map((l) => [l.id, l.name]) ?? []);
+      for (const r of await this.rows<Row>('SELECT visitor_id, level FROM visitor_levels ORDER BY level')) {
+        const name = names.get(String(r.level));
+        if (name) levels.set(String(r.visitor_id), [...(levels.get(String(r.visitor_id)) ?? []), name]);
+      }
+      for (const r of await this.rows<Row>('SELECT v.id FROM visitors v JOIN users u ON LOWER(u.email) = LOWER(v.email)')) moderators.add(String(r.id));
+    }
+    if (await this.hasTable('shop_orders')) {
+      for (const r of await this.rows<Row>("SELECT visitor_id, data FROM shop_orders WHERE visitor_id <> '' AND state IN ('paid', 'preparing', 'sent', 'completed')")) {
+        try {
+          for (const line of (JSON.parse(String(r.data)) as { lines?: { product?: unknown }[] }).lines ?? []) if (typeof line.product === 'string') bought.add(`${r.visitor_id} ${line.product}`);
+        } catch {
+          // An order that cannot be read gives no badge.
+        }
+      }
+    }
+    return { levels, moderators, bought };
+  }
+
+  // Conversations (ADR 0120): topics, questions, votes, reports, reactions, following and notices.
+
+  /** Keeps what a visitor's topic is (ADR 0120 d2): who started it, and whether they asked a question (d3). */
+  async startConversation(input: { type: string; slug: string; visitor: string; name: string; question?: boolean }, at = new Date()): Promise<void> {
+    await this.run(this.dialect.upsert('conversations', ['type', 'slug', 'visitor', 'name', 'question', 'closed', 'pinned', 'answer', 'at'], ['type', 'slug'], ['visitor', 'name', 'question']), [
+      input.type,
+      input.slug,
+      str(input.visitor, 64),
+      str(input.name, 120),
+      input.question ? 1 : 0,
+      0,
+      0,
+      '',
+      at.toISOString(),
+    ]);
+  }
+
+  /** What is known of one entry's conversation, with the visitor who started it; null when nothing is. */
+  async conversation(type: string, slug: string): Promise<(Conversation & { visitor?: string; started: string }) | null> {
+    const r = await this.row<Row>('SELECT visitor, name, question, closed, pinned, answer, at FROM conversations WHERE type = ? AND slug = ?', [type, slug]);
+    if (!r) return null;
+    return {
+      ...(r.visitor ? { visitor: String(r.visitor), by: String(r.name) } : {}),
+      ...(Number(r.question) === 1 ? { question: true as const } : {}),
+      ...(Number(r.closed) === 1 ? { closed: true as const } : {}),
+      ...(Number(r.pinned) === 1 ? { pinned: true as const } : {}),
+      ...(r.answer ? { answer: String(r.answer) } : {}),
+      started: String(r.at),
+    };
+  }
+
+  /** Every entry's conversation, by `type/slug`, as the site draws it: the visitor named only by their public profile's id. */
+  async conversations(): Promise<Record<string, Conversation>> {
+    const rows = await this.rows<Row>('SELECT type, slug, visitor, name, question, closed, pinned, answer FROM conversations');
+    const reactions = await this.reactionCounts();
+    const out: Record<string, Conversation> = {};
+    for (const r of rows) {
+      const key = `${r.type}/${r.slug}`;
+      out[key] = {
+        ...(r.visitor ? { visitor: publicId(String(r.visitor)), by: String(r.name) } : {}),
+        ...(Number(r.question) === 1 ? { question: true as const } : {}),
+        ...(Number(r.closed) === 1 ? { closed: true as const } : {}),
+        ...(Number(r.pinned) === 1 ? { pinned: true as const } : {}),
+        ...(r.answer ? { answer: String(r.answer) } : {}),
+      };
+    }
+    // An entry the owner wrote has no row, but may have reactions all the same (d6).
+    for (const [target, counts] of reactions) if (target.includes('/')) out[target] = { ...(out[target] ?? {}), reactions: counts };
+    return out;
+  }
+
+  /** Closes, opens, pins or unpins an entry's conversation, or marks its answer ('' for none) (ADR 0120 d3, d9). */
+  async setConversation(type: string, slug: string, change: { closed?: boolean; pinned?: boolean; answer?: string }): Promise<void> {
+    if (!(await this.row('SELECT 1 AS found FROM entries WHERE type = ? AND slug = ?', [type, slug]))) throw new Error(`no entry "${slug}"`);
+    if (!(await this.row('SELECT 1 AS found FROM conversations WHERE type = ? AND slug = ?', [type, slug]))) {
+      await this.run('INSERT INTO conversations (type, slug, visitor, name, question, closed, pinned, answer, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [type, slug, '', '', 0, 0, 0, '', new Date().toISOString()]);
+    }
+    if (change.closed !== undefined) await this.run('UPDATE conversations SET closed = ? WHERE type = ? AND slug = ?', [change.closed ? 1 : 0, type, slug]);
+    if (change.pinned !== undefined) await this.run('UPDATE conversations SET pinned = ? WHERE type = ? AND slug = ?', [change.pinned ? 1 : 0, type, slug]);
+    if (change.answer !== undefined) {
+      // The answer is a comment shown under this entry, or none.
+      const answer = change.answer ? await this.comment(change.answer) : null;
+      if (change.answer && (!answer || !answer.approved || answer.type !== type || answer.entry !== slug)) throw new Error('the answer is a comment shown under this entry');
+      await this.run('UPDATE conversations SET answer = ? WHERE type = ? AND slug = ?', [answer ? answer.id : '', type, slug]);
+    }
+  }
+
+  /** Topics visitors started that wait for approval (ADR 0120 d2), the oldest first. */
+  async waitingTopics(): Promise<{ type: string; slug: string; title: string; text: string; name: string; question: boolean; at: string }[]> {
+    const rows = await this.rows<Row>("SELECT c.type, c.slug, c.name, c.question, c.at, e.draft FROM conversations c JOIN entries e ON e.type = c.type AND e.slug = c.slug WHERE c.visitor <> '' AND e.published IS NULL ORDER BY c.at, c.slug");
+    return rows.map((r) => {
+      const draft = JSON.parse(String(r.draft)) as { title?: unknown; blocks?: Block[] };
+      return { type: String(r.type), slug: String(r.slug), title: String(draft.title ?? ''), text: blocksText(draft.blocks ?? []).trim(), name: String(r.name), question: Number(r.question) === 1, at: String(r.at) };
+    });
+  }
+
+  /** How many posts of this visitor the owner let be shown: approved comments and published topics (ADR 0120 d1, d9). */
+  async visitorApprovedCount(visitor: string): Promise<number> {
+    const comments = Number((await this.row<Row>('SELECT COUNT(*) AS n FROM comments c JOIN comment_threads t ON t.id = c.id WHERE t.visitor = ? AND c.approved = 1', [visitor]))?.n ?? 0);
+    const topics = Number((await this.row<Row>('SELECT COUNT(*) AS n FROM conversations c JOIN entries e ON e.type = c.type AND e.slug = c.slug WHERE c.visitor = ? AND e.published IS NOT NULL', [visitor]))?.n ?? 0);
+    return comments + topics;
+  }
+
+  /** A vote for a reply, by a visitor signed in, or taken back when they voted already (ADR 0120 d3). True when it is now given. */
+  async toggleVote(comment: string, visitor: string): Promise<boolean> {
+    if ((await this.changed('DELETE FROM comment_votes WHERE comment = ? AND visitor = ?', [comment, visitor])) > 0) return false;
+    await this.run(this.dialect.insertNew('comment_votes', ['comment', 'visitor']), [comment, str(visitor, 64)]);
+    return true;
+  }
+
+  /** A reaction on a comment (by its id) or an entry (`type/slug`), given or taken back (ADR 0120 d6). True when it is now given. */
+  async toggleReaction(target: string, visitor: string, reaction: string): Promise<boolean> {
+    if ((await this.changed('DELETE FROM reactions WHERE target = ? AND visitor = ? AND reaction = ?', [target, visitor, reaction])) > 0) return false;
+    await this.run(this.dialect.insertNew('reactions', ['target', 'visitor', 'reaction']), [str(target, 255), str(visitor, 64), str(reaction, 20)]);
+    return true;
+  }
+
+  /** Each target's reactions, counted. */
+  private async reactionCounts(): Promise<Map<string, Record<string, number>>> {
+    const out = new Map<string, Record<string, number>>();
+    for (const r of await this.rows<Row>('SELECT target, reaction, COUNT(*) AS n FROM reactions GROUP BY target, reaction')) {
+      const counts = out.get(String(r.target)) ?? {};
+      counts[String(r.reaction)] = Number(r.n);
+      out.set(String(r.target), counts);
+    }
+    return out;
+  }
+
+  /** A post reported by a visitor (ADR 0120 d9): once by each, with their reason. */
+  async reportComment(comment: string, reporter: string, reason: string, at = new Date()): Promise<void> {
+    await this.run(this.dialect.insertNew('comment_reports', ['comment', 'reporter', 'reason', 'at']), [comment, str(reporter, 64), str(reason, 300).trim(), at.toISOString()]);
+  }
+
+  /** What was reported, by comment: how many times, and the reasons given. */
+  async reports(): Promise<Record<string, { count: number; reasons: string[] }>> {
+    const out: Record<string, { count: number; reasons: string[] }> = {};
+    for (const r of await this.rows<Row>('SELECT comment, reason FROM comment_reports ORDER BY at')) {
+      const one = (out[String(r.comment)] ??= { count: 0, reasons: [] });
+      one.count++;
+      if (r.reason && one.reasons.length < 5) one.reasons.push(String(r.reason));
+    }
+    return out;
+  }
+
+  /** The moderator has seen what was reported of a comment and kept it. */
+  async clearReports(comment: string): Promise<void> {
+    await this.run('DELETE FROM comment_reports WHERE comment = ?', [comment]);
+  }
+
+  /** Hides a comment from the site without deleting it (ADR 0120 d9): approving it shows it again. */
+  async hideComment(id: string): Promise<void> {
+    await this.run('UPDATE comments SET approved = 2 WHERE id = ?', [id]);
+    await this.run('DELETE FROM comment_reports WHERE comment = ?', [id]);
+  }
+
+  /** What a visitor follows (ADR 0120 d5): `entry:<type>/<slug>`, `category:<type>/<category>` or `community`. */
+  async follows(visitor: string): Promise<string[]> {
+    return (await this.rows<Row>('SELECT what FROM follows WHERE visitor = ? ORDER BY what', [visitor])).map((r) => String(r.what));
+  }
+
+  /** Follows something, or stops. */
+  async setFollow(visitor: string, what: string, on: boolean): Promise<void> {
+    if (!on) await this.run('DELETE FROM follows WHERE visitor = ? AND what = ?', [visitor, what]);
+    else await this.run(this.dialect.insertNew('follows', ['visitor', 'what']), [str(visitor, 64), str(what, 255)]);
+  }
+
+  /** Who follows any of these. */
+  async followers(whats: string[]): Promise<string[]> {
+    if (!whats.length) return [];
+    const rows = await this.rows<Row>(`SELECT DISTINCT visitor FROM follows WHERE what IN (${whats.map(() => '?').join(', ')})`, whats);
+    return rows.map((r) => String(r.visitor));
+  }
+
+  /** Tells a visitor of something new where they follow (ADR 0120 d5): in the site at once, by e-mail as they chose. */
+  async addNotice(visitor: string, notice: { what: string; title: string; href: string }, at = new Date()): Promise<void> {
+    await this.run('INSERT INTO notices (id, visitor, what, title, href, at, seen, mailed) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [crypto.randomUUID(), str(visitor, 64), str(notice.what, 255), str(notice.title, 300), str(notice.href, 500), at.toISOString(), 0, 0]);
+    // A visitor keeps their last hundred.
+    const old = await this.rows<Row>('SELECT id FROM notices WHERE visitor = ? ORDER BY at DESC, id LIMIT 1000 OFFSET 100', [visitor]);
+    for (const r of old) await this.run('DELETE FROM notices WHERE id = ?', [String(r.id)]);
+  }
+
+  /** A visitor's notices, newest first. */
+  async notices(visitor: string): Promise<{ id: string; what: string; title: string; href: string; at: string; seen: boolean; mailed: boolean }[]> {
+    return (await this.rows<Row>('SELECT id, what, title, href, at, seen, mailed FROM notices WHERE visitor = ? ORDER BY at DESC, id', [visitor])).map((r) => ({
+      id: String(r.id),
+      what: String(r.what),
+      title: String(r.title),
+      href: String(r.href),
+      at: String(r.at),
+      seen: Number(r.seen) === 1,
+      mailed: Number(r.mailed) === 1,
+    }));
+  }
+
+  /** How many notices a visitor has not seen: the count in the header. */
+  async unseenNotices(visitor: string): Promise<number> {
+    return Number((await this.row<Row>('SELECT COUNT(*) AS n FROM notices WHERE visitor = ? AND seen = 0', [visitor]))?.n ?? 0);
+  }
+
+  /** The visitor saw them all, in My account. */
+  async seeNotices(visitor: string): Promise<void> {
+    await this.run('UPDATE notices SET seen = 1 WHERE visitor = ?', [visitor]);
+  }
+
+  /** Marks notices as sent by e-mail. */
+  async mailedNotices(ids: string[]): Promise<void> {
+    for (const id of ids) await this.run('UPDATE notices SET mailed = 1 WHERE id = ?', [id]);
+  }
+
+  /** How a visitor is told by e-mail: at once, a daily or weekly digest, or not; and when a digest last went. */
+  async noticeMail(visitor: string): Promise<{ mail: NoticeMail; sentAt: string }> {
+    const r = await this.row<Row>('SELECT mail, sent_at FROM notice_settings WHERE visitor = ?', [visitor]);
+    return { mail: NOTICE_MAILS.includes(r?.mail as NoticeMail) ? (r?.mail as NoticeMail) : 'now', sentAt: r ? String(r.sent_at) : '' };
+  }
+
+  async setNoticeMail(visitor: string, mail: NoticeMail, sentAt?: string): Promise<void> {
+    const now = await this.noticeMail(visitor);
+    await this.run(this.dialect.upsert('notice_settings', ['visitor', 'mail', 'sent_at'], ['visitor'], ['mail', 'sent_at']), [str(visitor, 64), mail, sentAt ?? now.sentAt]);
+  }
+
+  /** The visitors who chose a digest, with when it last went. */
+  async digestReaders(): Promise<{ visitor: string; mail: NoticeMail; sentAt: string }[]> {
+    return (await this.rows<Row>("SELECT visitor, mail, sent_at FROM notice_settings WHERE mail IN ('daily', 'weekly')")).map((r) => ({ visitor: String(r.visitor), mail: r.mail as NoticeMail, sentAt: String(r.sent_at) }));
+  }
+
+  /** The visitor behind a public profile's id, among those who wrote something; null when none is. */
+  async visitorOf(id: string): Promise<string | null> {
+    const rows = await this.rows<Row>("SELECT DISTINCT visitor FROM comment_threads WHERE visitor <> '' UNION SELECT DISTINCT visitor FROM conversations WHERE visitor <> ''");
+    return rows.map((r) => String(r.visitor)).find((v) => v !== SITE_WRITER && publicId(v) === id) ?? null;
+  }
+
+  /** What a visitor wrote that is shown (ADR 0120 d5): their topics and comments, newest first, for their profile. */
+  async visitorPosts(visitor: string): Promise<{ topics: { type: string; slug: string }[]; comments: { id: string; type: string; entry: string; body: string; at: string; language?: string }[] }> {
+    const topics = (await this.rows<Row>('SELECT c.type, c.slug FROM conversations c JOIN entries e ON e.type = c.type AND e.slug = c.slug WHERE c.visitor = ? AND e.published IS NOT NULL ORDER BY c.at DESC', [visitor])).map((r) => ({ type: String(r.type), slug: String(r.slug) }));
+    const comments = (await this.comments()).filter((c) => c.visitor === visitor && c.approved).map((c) => ({ id: c.id, type: c.type, entry: c.entry, body: c.body, at: c.at, ...(c.language ? { language: c.language } : {}) }));
+    return { topics, comments };
+  }
+
+  /** Everything a visitor did in conversations, for "download my data" (ADR 0120 d9, ADR 0064 d6). */
+  async visitorConversations(visitor: string): Promise<Record<string, unknown>> {
+    return {
+      comments: (await this.comments()).filter((c) => c.visitor === visitor).map(({ email: _e, consent: _c, visitor: _v, ...kept }) => kept),
+      topics: (await this.rows<Row>('SELECT type, slug, question, at FROM conversations WHERE visitor = ?', [visitor])).map((r) => ({ type: String(r.type), slug: String(r.slug), question: Number(r.question) === 1, at: String(r.at) })),
+      votes: (await this.rows<Row>('SELECT comment FROM comment_votes WHERE visitor = ?', [visitor])).map((r) => String(r.comment)),
+      reactions: (await this.rows<Row>('SELECT target, reaction FROM reactions WHERE visitor = ?', [visitor])).map((r) => ({ on: String(r.target), reaction: String(r.reaction) })),
+      follows: await this.follows(visitor),
+      notices: (await this.notices(visitor)).map(({ title, href, at }) => ({ title, href, at })),
+      mail: (await this.noticeMail(visitor)).mail,
+    };
+  }
+
+  /** Erases everything a visitor did in conversations, with their account (ADR 0120 d9): what they wrote, voted, followed. */
+  async forgetVisitorConversations(visitor: string): Promise<void> {
+    const topics = await this.rows<Row>('SELECT type, slug FROM conversations WHERE visitor = ?', [visitor]);
+    for (const r of topics) await this.deleteEntry(String(r.type), String(r.slug));
+    for (const r of await this.rows<Row>('SELECT id FROM comment_threads WHERE visitor = ?', [visitor])) await this.run('DELETE FROM comments WHERE id = ?', [String(r.id)]);
+    await this.forgetLooseComments();
+    for (const table of ['comment_votes', 'reactions', 'follows', 'notices', 'notice_settings']) await this.run(`DELETE FROM ${table} WHERE visitor = ?`, [visitor]);
+    await this.run('DELETE FROM comment_reports WHERE reporter = ?', [visitor]);
   }
 
   /** Runs a query as it is written, for a test that needs to put a row in a state the store never would. */
@@ -4355,6 +4702,12 @@ export const BACKUP_TABLES = [
   'comments',
   'comment_languages',
   'comment_threads',
+  'conversations',
+  'comment_votes',
+  'comment_reports',
+  'reactions',
+  'follows',
+  'notice_settings',
   'users',
   'page_locks',
   'extensions',
@@ -4421,6 +4774,11 @@ const TOUCHING = [
   'approveComment',
   'deleteComment',
   'deleteCommentsFrom',
+  'setConversation',
+  'toggleVote',
+  'toggleReaction',
+  'hideComment',
+  'forgetVisitorConversations',
   'setEntryAuthor',
   'setProfile',
   'removeUser',
