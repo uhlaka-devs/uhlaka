@@ -11,7 +11,7 @@ import { type Block, fillSections, normalizeBlocks, normalizePage, paragraphs, S
 import { publishedSite } from '../src/site/export.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-sections-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -67,8 +67,8 @@ describe('the store, the editor and the export', () => {
     };
     const kind = SECTION_KIND;
     try {
-      await store.setTheme(plain);
-      await store.publishTheme();
+      await store.setSiteStyle(plain);
+      await store.publishSiteStyle();
       await store.setSite({ name: 'Atelier', languages: ['ro'], types: [{ id: 'posts', name: 'Blog', singular: 'Post', path: 'blog' }, { id: 'projects', name: 'Projects', singular: 'Project', path: 'projects' }] });
 
       // Written like a page, with a name and a title; it holds no other section.

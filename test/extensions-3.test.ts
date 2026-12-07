@@ -12,7 +12,7 @@ import { startForms } from '../src/site/forms.ts';
 import { FRESH_MS, startRuntime } from '../src/site/runtime.ts';
 import { localShared } from '../src/site/shared.ts';
 import { Store, type SiteEvent } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-ext3-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -60,8 +60,8 @@ const PACKAGE = JSON.stringify({ format: EXTENSION_FORMAT, manifest, code: CODE 
 
 async function site(name: string): Promise<Store> {
   const store = await Store.open(join(dir, `${name}.db`));
-  await store.setTheme(plain);
-  await store.publishTheme();
+  await store.setSiteStyle(plain);
+  await store.publishSiteStyle();
   await store.setSite({ name: 'Atelier', url: 'https://site.example' });
   await store.savePage({ slug: '', title: 'Home', blocks: [] });
   await store.publish('');

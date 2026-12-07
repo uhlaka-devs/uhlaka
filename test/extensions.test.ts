@@ -14,7 +14,7 @@ import type { FromRunner, ToRunner } from '../src/site/extension-runner.ts';
 import { extensionHost, socketRunner } from '../src/site/extensions.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 import { packCommand, packExtension } from '../tools/pack-extension.ts';
 
 const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='), (c) => c.charCodeAt(0));
@@ -222,7 +222,7 @@ describe('an extension installed and run', () => {
 describe('extensions in the editor', () => {
   test('the owner installs and keeps them; everyone uses what they offer, and gets back something clean', async () => {
     const store = await Store.open(join(dir, 'site.db'));
-    await store.setTheme(plain);
+    await store.setSiteStyle(plain);
     await store.setSite({ name: 'Atelier', languages: ['ro'] });
     const editor = await startEditor(store, { listen: false });
     const call = async (method: string, path: string, body?: unknown, raw = false) => {
@@ -363,7 +363,7 @@ describe('the command line', () => {
 describe('who may do what with extensions', () => {
   test('an editor uses what the extensions offer in the editor; installing and their screens stay with the owner', async () => {
     const store = await Store.open(':memory:');
-    await store.setTheme(plain);
+    await store.setSiteStyle(plain);
     const host = extensionHost(store);
     await host.install(PACKAGE, (await host.offer(PACKAGE)).sha256);
     host.close();

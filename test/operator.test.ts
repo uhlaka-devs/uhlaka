@@ -13,7 +13,7 @@ import { operator } from '../src/site/operator.ts';
 import { startRuntime } from '../src/site/runtime.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-operator-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -137,7 +137,7 @@ describe('the served site', () => {
     siteDir = await mkdtemp(join(dir, 'served-'));
     store = await Store.open(join(siteDir, 'site.db'));
     await store.setSite({ name: 'Atelier', types: [postsType()] });
-    await store.setTheme(plain);
+    await store.setSiteStyle(plain);
     editor = await startEditor(store, { listen: false, public: `${PUBLIC}/` });
   });
   afterEach(async () => {

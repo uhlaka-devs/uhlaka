@@ -1,5 +1,5 @@
 <script lang="ts">
-/** A divider (ADR 0107 d2): a line, or only space, its room one of the theme's space tokens. */
+/** A divider (ADR 0107 d2): a line, or only space, its room one of the style's space tokens. */
 import type { Block, DividerContent } from '../core/index.ts';
 
 let { block }: { block: Block } = $props();

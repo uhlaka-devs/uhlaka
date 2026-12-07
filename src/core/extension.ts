@@ -295,7 +295,7 @@ export type BlockGroupId = (typeof BLOCK_GROUP_IDS)[number];
 
 /**
  * A block the author places on a page (ADR 0062 d6): a form, drawn by the
- * site with its theme and no script, posted to one of the extension's routes.
+ * site with its style and no script, posted to one of the extension's routes.
  */
 export interface PublicBlock {
   name: string;

@@ -11,15 +11,15 @@ import { choicePath, normalizeSite, preferredLanguage } from '../src/core/index.
 import { fullCheck, publishedSite } from '../src/site/export.ts';
 import { startRuntime } from '../src/site/runtime.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-visitor-language-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
 
 async function open(name: string, settings: Record<string, unknown> = {}): Promise<Store> {
   const store = await Store.open(join(dir, `${name}.db`));
-  await store.setTheme(plain);
-  await store.publishTheme();
+  await store.setSiteStyle(plain);
+  await store.publishSiteStyle();
   await store.setSite({ name: 'Atelier', url: 'https://atelier.example', languages: ['ro', 'pt-BR'], ...settings });
   for (const slug of ['', 'about']) {
     await store.savePage({ slug, title: slug || 'Home', inMenu: true, blocks: [] });

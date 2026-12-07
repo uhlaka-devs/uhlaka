@@ -14,7 +14,7 @@ import { readContentFile, runContentImport } from '../src/import/uhlaka.ts';
 import { DEMO_PAGES, DEMO_SITE } from '../src/site/demo.ts';
 import { Store } from '../src/site/store.ts';
 import { exportContent } from '../src/site/transfer.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 import { contentSchema, contentSchemaText } from '../tools/content-schema.ts';
 
 type Schema = Record<string, unknown>;
@@ -91,8 +91,8 @@ describe('what the program writes keeps to it', () => {
     dir = await mkdtemp(join(tmpdir(), 'uhlaka-schema-'));
     store = await Store.open(join(dir, 'site.db'));
     await store.setSite(DEMO_SITE);
-    await store.setTheme(plain);
-    await store.publishTheme();
+    await store.setSiteStyle(plain);
+    await store.publishSiteStyle();
     for (const page of DEMO_PAGES) await store.publish((await store.savePage(page)).slug);
   });
   afterAll(async () => {

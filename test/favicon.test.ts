@@ -3,13 +3,13 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { normalizePage, normalizeSite, parseTheme, type Theme } from '../src/core/index.ts';
+import { normalizePage, normalizeSite, parseSiteStyle, type SiteStyle } from '../src/core/index.ts';
 import { DEMO_PAGES, DEMO_SITE } from '../src/site/demo.ts';
 import { buildSite } from '../src/site/export.ts';
 import { FAVICON_SIDES, faviconOf, icoOf } from '../src/site/favicon.ts';
 import { startRuntime } from '../src/site/runtime.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = mkdtempSync(join(tmpdir(), 'uhlaka-favicon-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -62,20 +62,20 @@ describe('/favicon.ico (ADR 0117 d1)', () => {
   });
 
   test('the static export carries it beside the pages; without an icon there is none', async () => {
-    const theme = parseTheme(plain).theme as Theme;
+    const siteStyle = parseSiteStyle(plain).siteStyle as SiteStyle;
     const site = normalizeSite({ ...DEMO_SITE, url: 'https://example.com' });
     const pages = DEMO_PAGES.map((p) => normalizePage(p).page);
     const bytes = await png();
     const icon = { src: '/media/0123456789abcdef0123456789abcdef.png', alt: '' };
-    const files = await buildSite({ ...site, icon }, theme, pages, async (name) => (name === '0123456789abcdef0123456789abcdef.png' ? bytes : null));
+    const files = await buildSite({ ...site, icon }, siteStyle, pages, async (name) => (name === '0123456789abcdef0123456789abcdef.png' ? bytes : null));
     expect(entries(files.get('favicon.ico') as Uint8Array).length).toBe(3);
-    expect((await buildSite(site, theme, pages)).has('favicon.ico')).toBe(false);
+    expect((await buildSite(site, siteStyle, pages)).has('favicon.ico')).toBe(false);
   });
 
   test('a served site answers it, with an ETag, and not found while there is no icon', async () => {
     const store = await Store.open(join(dir, 'served.db'));
-    await store.setTheme(plain);
-    await store.publishTheme();
+    await store.setSiteStyle(plain);
+    await store.publishSiteStyle();
     await store.setSite({ name: 'Atelier', url: 'https://example.com', language: 'en', languages: [] });
     await store.savePage({ slug: '', title: 'Home', blocks: [] });
     await store.publish('');

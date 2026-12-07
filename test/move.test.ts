@@ -16,7 +16,7 @@ import { cleanMoveFrom, fetchBackup, oldAddress } from '../src/site/move.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
 import { DEFAULT_UPLOAD_SETTINGS } from '../src/site/upload.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const OLD = 'https://old.example.com';
 const NEW = 'https://new.example.com';
@@ -61,8 +61,8 @@ const secretOf = (link: string): string => link.split('#link=')[1] ?? '';
 /** The old site: a page, an owner and an editor, and a static host's key that must not travel. */
 async function oldSite(store: Store): Promise<void> {
   await store.setSite({ name: 'Atelierul Anei', language: 'ro' });
-  await store.setTheme(plain);
-  await store.publishTheme();
+  await store.setSiteStyle(plain);
+  await store.publishSiteStyle();
   await store.publish((await store.savePage({ slug: 'despre', title: 'Despre noi', blocks: [] })).slug);
   await store.addUser({ email: 'ana@example.com', name: 'Ana', role: 'owner', password: PASSWORD });
   await store.addUser({ email: 'ion@example.com', name: 'Ion', role: 'editor', password: PASSWORD });

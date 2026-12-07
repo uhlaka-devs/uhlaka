@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type Block, normalizeRedirects, normalizeSite, parseTheme, type RichNode, type Theme } from '../src/core/index.ts';
+import { type Block, normalizeRedirects, normalizeSite, parseSiteStyle, type RichNode, type SiteStyle } from '../src/core/index.ts';
 import { type ContentContext, htmlToBlocks } from '../src/import/content.ts';
 import { parseHtml, plainText } from '../src/import/html.ts';
 import { fetchImage as realFetch, runImport } from '../src/import/run.ts';
@@ -10,9 +10,9 @@ import { planImport } from '../src/import/wxr.ts';
 import { parseXml, textOf } from '../src/import/xml.ts';
 import { buildSite, exportSite } from '../src/site/export.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
-const theme = parseTheme(plain).theme as Theme;
+const siteStyle = parseSiteStyle(plain).siteStyle as SiteStyle;
 const WXR = await Bun.file(new URL('./fixtures/wordpress.xml', import.meta.url)).text();
 const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='), (c) => c.charCodeAt(0));
 const plan = () => planImport(WXR, '2026-11-17');
@@ -229,7 +229,7 @@ describe('kinds of entry a plugin added', () => {
 
   test('carried out, the site has the type and its entries; a second run adds nothing', async () => {
     const store = await Store.open(':memory:');
-    await store.setTheme(plain);
+    await store.setSiteStyle(plain);
     const p = planImport(WXR, '2026-11-17', { types: ['product'] });
     const first = await runImport(store, p, { fetchImage: null, fresh: true });
     expect(first.entries).toBe(1);
@@ -255,8 +255,8 @@ describe('carrying the plan out', () => {
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), 'uhlaka-import-'));
     store = await Store.open(join(dir, 'site.db'));
-    await store.setTheme(plain);
-    await store.publishTheme();
+    await store.setSiteStyle(plain);
+    await store.publishSiteStyle();
     fetched.length = 0;
   });
   afterEach(async () => {
@@ -366,7 +366,7 @@ describe('old addresses', () => {
       { slug: '', title: 'Home', description: '', inMenu: true, blocks: [] },
       { slug: 'about', title: 'About', description: '', inMenu: true, blocks: [] },
     ];
-    const files = await buildSite(site, theme, pages, () => null, [], normalizeRedirects([
+    const files = await buildSite(site, siteStyle, pages, () => null, [], normalizeRedirects([
       { from: '/about/', to: '/' },
       { from: '/gone/', to: '/nowhere/' },
       { from: '/was/', to: '/about/' },
@@ -414,7 +414,7 @@ describe('a category that is a section of its own (ADR 0016)', () => {
 
   test('carried out, the site has the section and its entries', async () => {
     const store = await Store.open(':memory:');
-    await store.setTheme(plain);
+    await store.setSiteStyle(plain);
     const report = await runImport(store, chosen(['news']), { fetchImage: null, fresh: true });
     expect(report).toMatchObject({ posts: 1, entries: 1 });
     expect((await store.site()).types.map((t) => [t.id, t.dated])).toEqual([['news', true], ['posts', true]]);
@@ -426,7 +426,7 @@ describe('a category that is a section of its own (ADR 0016)', () => {
 describe('posts on a site whose owner removed the blog (ADR 0025)', () => {
   test('bring the type back to hold them, or are named when its address is taken', async () => {
     const store = await Store.open(':memory:');
-    await store.setTheme(plain);
+    await store.setSiteStyle(plain);
     await store.setSite({ name: 'S', types: [] });
     const report = await runImport(store, plan(), { fetchImage: null, fresh: false });
     expect(report.posts).toBeGreaterThan(0);
@@ -434,7 +434,7 @@ describe('posts on a site whose owner removed the blog (ADR 0025)', () => {
     await store.close();
 
     const taken = await Store.open(':memory:');
-    await taken.setTheme(plain);
+    await taken.setSiteStyle(plain);
     await taken.setSite({ name: 'S', types: [] });
     await taken.savePage({ slug: 'blog', title: 'Blog', blocks: [] });
     const refused = await runImport(taken, plan(), { fetchImage: null, fresh: false });

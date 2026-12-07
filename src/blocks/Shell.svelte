@@ -5,8 +5,8 @@
  *
  * What the header and footer say belongs to the site (its name or logo, one
  * button, the footer's words and links). How they are laid out belongs to the
- * theme, and reaches them only through the stylesheet (ADR 0006): this markup
- * is the same under every theme.
+ * style, and reaches them only through the stylesheet (ADR 0006): this markup
+ * is the same under every style.
  *
  * The menu works without script (ADR 0008). An item that holds others is a
  * <details>: a click, a tap or the keyboard opens it. On a narrow screen the

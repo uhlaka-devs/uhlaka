@@ -11,7 +11,7 @@ import { d1Sql } from '../src/site/d1.ts';
 import { fakeD1 } from './fake-d1.ts';
 import { memoryFiles } from '../src/site/media-files.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 describe('the store on D1 (ADR 0116 d2)', () => {
   test('a query answers its rows, and a write how many rows it changed', async () => {
@@ -68,8 +68,8 @@ describe('the store on D1 (ADR 0116 d2)', () => {
   test('a site is drawn and found on D1, with no statement over its 100 values', async () => {
     const store = await Store.openD1(fakeD1(), memoryFiles());
     await store.setSite({ name: 'Atelier', url: 'https://example.com', types: [postsType()] });
-    await store.setTheme(plain);
-    await store.publishTheme();
+    await store.setSiteStyle(plain);
+    await store.publishSiteStyle();
     await store.savePage({ slug: '', title: 'Home', blocks: [{ type: 'entries', content: { title: 'Latest', source: 'posts', count: 3, more: 'All' } }] });
     await store.publish('');
     for (let i = 1; i <= 40; i++) {

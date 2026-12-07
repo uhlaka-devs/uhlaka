@@ -6,7 +6,7 @@
  * (ADR 0092): the entries of the content types in `replace` take the file's
  * version, for a site whose entries are written somewhere else.
  */
-import { type Audience, cleanFocus, FieldRulesError, type Coupon, type Focus, fromOldName, isObject, normalizeShopSettings, OLD_NAME, normalizeAudience, normalizeLevels, normalizePost, normalizeTypes, POSTS_TYPE, READY_LAYOUTS, reservedSlugs, type ContentType, type Layout, type Site, SITE_PAGES } from '../core/index.ts';
+import { type Audience, cleanFocus, FieldRulesError, type Coupon, type Focus, fromOldName, isObject, normalizeShopSettings, OLD_NAME, normalizeAudience, normalizeLevels, normalizePost, normalizeTypes, POSTS_TYPE, READY_LAYOUTS, reservedSlugs, type ContentType, type Layout, type Site, type SiteStyle, SITE_PAGES } from '../core/index.ts';
 import { CONTENT_FORMAT, type ContentDoc, type ContentFile } from '../site/transfer.ts';
 import { cleanEmail, type Store } from '../site/store.ts';
 import { normalizeVisitorSettings } from '../parts/visitors/gate.ts';
@@ -82,6 +82,12 @@ const sitePagesOf = (raw: Record<string, unknown>): NonNullable<ContentFile['sit
 };
 
 /** The file read, checked for its shape. Throws, with a reason a person can read, when it is not one. */
+/** A content file's style: its draft and its published copy, each an object or nothing. */
+const styleOfFile = (raw: Record<string, unknown>): NonNullable<ContentFile['style']> => ({
+  draft: isObject(raw.draft) ? (raw.draft as unknown as SiteStyle) : null,
+  published: isObject(raw.published) ? (raw.published as unknown as SiteStyle) : null,
+});
+
 export function readContentFile(text: string): ContentFile {
   let raw: unknown;
   try {
@@ -100,7 +106,8 @@ export function readContentFile(text: string): ContentFile {
     from: { name: String(from.name ?? ''), url: String(from.url ?? ''), language: String(from.language ?? ''), languages: list<unknown>(from.languages).map(String) },
     ...(Array.isArray(raw.layouts) ? { layouts: raw.layouts as Layout[] } : {}),
     ...(isObject(raw.settings) ? { settings: raw.settings as unknown as Site } : {}),
-    ...(isObject(raw.theme) ? { theme: { draft: isObject(raw.theme.draft) ? raw.theme.draft : null, published: isObject(raw.theme.published) ? raw.theme.published : null } as ContentFile['theme'] } : {}),
+    // `theme` is what a file made before ADR 0121 calls its style.
+    ...(isObject(raw.style ?? raw.theme) ? { style: styleOfFile((raw.style ?? raw.theme) as Record<string, unknown>) } : {}),
     ...(isObject(raw.sitePages) ? { sitePages: sitePagesOf(raw.sitePages) } : {}),
     ...(Array.isArray(raw.redirects) ? { redirects: raw.redirects } : {}),
     ...(Array.isArray(raw.pages) ? { pages: docs(raw.pages) } : {}),
@@ -174,7 +181,7 @@ const reason = (error: unknown): string => (error instanceof Error ? error.messa
 
 /**
  * Writes what the file holds into the site. `fresh`: take the old site's
- * settings, menu, layouts and theme too, in place of this one's. `replace`:
+ * settings, menu, layouts and style too, in place of this one's. `replace`:
  * the content types whose entries already here take the file's version (ADR 0092).
  */
 export async function runContentImport(store: Store, file: ContentFile, options: { fresh: boolean; replace?: string[]; onImage?: (done: number, total: number) => void }): Promise<ImportReport> {
@@ -210,7 +217,7 @@ export async function runContentImport(store: Store, file: ContentFile, options:
     } catch (error) {
       notes.push(`The old site's settings were not taken: ${reason(error)}.`);
     }
-  } else if (file.settings) notes.push('The site already had its settings, so its name, menu, layouts and theme were left alone.');
+  } else if (file.settings) notes.push('The site already had its settings, so its name, menu, layouts and style were left alone.');
 
   // The layouts a page or a type is drawn in, where this site lacks them.
   const site = await store.site();
@@ -405,19 +412,19 @@ export async function runContentImport(store: Store, file: ContentFile, options:
     const before = await store.redirects();
     redirects = (await store.setRedirects([...before, ...file.redirects])).length - before.length;
   }
-  if (options.fresh && file.theme) {
+  if (options.fresh && file.style) {
     try {
-      if (file.theme.published) {
-        await store.setTheme(file.theme.published);
-        await store.publishTheme();
+      if (file.style.published) {
+        await store.setSiteStyle(file.style.published);
+        await store.publishSiteStyle();
       }
-      if (file.theme.draft) await store.setTheme(file.theme.draft);
+      if (file.style.draft) await store.setSiteStyle(file.style.draft);
     } catch (error) {
-      notes.push(`The old site's theme was not taken: ${reason(error)}.`);
+      notes.push(`The old site's style was not taken: ${reason(error)}.`);
     }
   }
 
-  // The pages of the site the owner designed (ADR 0089 d5), with the theme: into a new site, never over one designed here.
+  // The pages of the site the owner designed (ADR 0089 d5), with the style: into a new site, never over one designed here.
   if (options.fresh && file.sitePages) {
     for (const id of SITE_PAGES) {
       const one = file.sitePages[id];

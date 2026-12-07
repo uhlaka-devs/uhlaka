@@ -7,7 +7,7 @@ import { runImport } from '../src/import/run.ts';
 import { planImport } from '../src/import/wxr.ts';
 import { publishedSite } from '../src/site/export.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-import-languages-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -85,8 +85,8 @@ describe('translations from WordPress (ADR 0117 d7)', () => {
 
   test('a new site takes the languages and draws each translation; an existing one in English only leaves Romanian out, and says so', async () => {
     const store = await Store.open(join(dir, 'new.db'));
-    await store.setTheme(plain);
-    await store.publishTheme();
+    await store.setSiteStyle(plain);
+    await store.publishSiteStyle();
     const report = await runImport(store, planImport(wxr(false), '2026-12-07'), { fetchImage: null, fresh: true });
     expect((await store.site()).languages).toEqual(['ro']);
     const files = await publishedSite(store);
@@ -98,8 +98,8 @@ describe('translations from WordPress (ADR 0117 d7)', () => {
     await store.close();
 
     const other = await Store.open(join(dir, 'old.db'));
-    await other.setTheme(plain);
-    await other.publishTheme();
+    await other.setSiteStyle(plain);
+    await other.publishSiteStyle();
     await other.setSite({ name: 'Mine', language: 'en' });
     await other.savePage({ slug: '', title: 'Home', blocks: [] });
     const kept = await runImport(other, planImport(wxr(false), '2026-12-07'), { fetchImage: null, fresh: false });

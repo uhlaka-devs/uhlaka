@@ -94,7 +94,7 @@ function blockSchema(type: string, def: BlockDef): Schema {
       id: { type: 'string', description: 'Optional: made when absent.' },
       type: { const: type },
       content: fieldsObject(def.fields),
-      variant: { type: 'string', description: "One of the theme's variants for this type." },
+      variant: { type: 'string', description: "One of the style's variants for this type." },
       from: {
         type: 'object',
         description: "Its fields filled from elsewhere, by the field's name (ADR 0107 d7): `field:<key>` from the entry the page is drawn for (`title`, `excerpt`, `date`, `cover`, or one of its type's fields), or `site:name`, `site:phone`, `site:email`, `site:address`. Only text, rich text, picture and link fields.",
@@ -113,7 +113,7 @@ function blockSchema(type: string, def: BlockDef): Schema {
           zone: { type: 'string', description: 'The time zone the dates are said in (`Europe/Bucharest`).' },
         },
       },
-      style: { type: 'object', description: "How the block departs from the theme (theme tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the theme's look is the point." },
+      style: { type: 'object', description: "How the block departs from the style (style tokens only), and under `phone` its values on a phone for paddingBlock, paddingInline, marginBlock, gap, fontSize and textAlign. Leave it out: the style's look is the point." },
       ...(def.container
         ? {
             children: {
@@ -174,9 +174,15 @@ export function contentSchema(): Schema {
         properties: { name: { type: 'string' }, url: { type: 'string' }, language: { type: 'string', pattern: LANGUAGE }, languages: { type: 'array', items: { type: 'string', pattern: LANGUAGE } } },
       },
       settings: ref('settings'),
+      style: {
+        type: 'object',
+        description: 'Taken only into a site with no pages yet. A style is a document: start from one in styles/.',
+        properties: { draft: nullable({ type: 'object' }), published: nullable({ type: 'object' }) },
+      },
       theme: {
         type: 'object',
-        description: 'Taken only into a site with no pages yet. A theme is a document: start from one in themes/.',
+        deprecated: true,
+        description: 'What files made before ADR 0121 call `style`: still read as it. Write `style`.',
         properties: { draft: nullable({ type: 'object' }), published: nullable({ type: 'object' }) },
       },
       layouts: { type: 'array', items: { type: 'object' }, description: "The site's layouts (ADR 0035). Leave it out for the ready ones." },

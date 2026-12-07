@@ -13,15 +13,15 @@ import { exportSite, fullCheck, publishedSite } from '../src/site/export.ts';
 import { FRESH_MS, startRuntime } from '../src/site/runtime.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-served-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
 
 async function site(name: string): Promise<Store> {
   const store = await Store.open(join(dir, `${name}.db`));
-  await store.setTheme(plain);
-  await store.publishTheme();
+  await store.setSiteStyle(plain);
+  await store.publishSiteStyle();
   await store.setSite({ name: 'Atelier', url: 'https://example.com' });
   await store.savePage({ slug: '', title: 'Home', blocks: [createBlock('search'), createBlock('form')] });
   await store.publish('');
@@ -41,7 +41,7 @@ describe('the editor', () => {
       expect(html).toContain('action="/_/send"');
       expect((await get('/_/search?q=home')).status).toBe(200);
       expect(await (await get('/assets/site.css')).text()).toContain('--t-color-primary');
-      // The canvas's stylesheet is the theme as it is being built, at an address of the admin's.
+      // The canvas's stylesheet is the style as it is being built, at an address of the admin's.
       expect((await get('/admin/site.css')).headers.get('content-type')).toContain('text/css');
       // It declares every face Uhlaka carries, which the site serves whatever is published (ADR 0068 d1).
       expect(await (await get('/admin/site.css')).text()).toContain('url(/assets/fonts/bricolage-grotesque-latin.woff2)');

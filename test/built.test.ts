@@ -14,7 +14,7 @@ import { SiteBuilder, WAIT_MS } from '../src/site/built.ts';
 import { BuiltStore, foldWord } from '../src/site/built-store.ts';
 import { startRuntime } from '../src/site/runtime.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-built-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -34,8 +34,8 @@ async function site(address: string): Promise<Store> {
   await old.close();
   const store = await Store.open(address);
   await store.setSite({ name: 'Atelier', url: 'https://example.com', types: [postsType()] });
-  await store.setTheme(plain);
-  await store.publishTheme();
+  await store.setSiteStyle(plain);
+  await store.publishSiteStyle();
   await store.savePage({ slug: '', title: 'Home', blocks: [{ type: 'entries', content: { title: 'Latest', source: 'posts', count: 3, more: 'All' } }] });
   await store.publish('');
   await store.savePage({ slug: 'about', title: 'About', blocks: [text('We make tables out of oak.')] });
@@ -138,11 +138,11 @@ for (const [name, address] of databases) {
         await store.setSite({ ...(await store.site()), name: 'Atelier Elm' });
         expect((await again.build())?.gen).toBe(named + 2);
         expect(await read(again, 'blog/post-1/index.html')).toContain('Atelier Elm');
-        // With a change every page holds (a width of the theme), it is never half before the rest: one generation.
+        // With a change every page holds (a width of the style), it is never half before the rest: one generation.
         const then = (await new BuiltStore(store.database()).live()).gen;
         await store.setSite({ ...(await store.site()), name: 'Atelier Pine' });
-        await store.setTheme({ ...plain, tokens: { ...plain.tokens, width: { ...plain.tokens.width, [Object.keys(plain.tokens.width)[0] as string]: '61rem' } } });
-        await store.publishTheme();
+        await store.setSiteStyle({ ...plain, tokens: { ...plain.tokens, width: { ...plain.tokens.width, [Object.keys(plain.tokens.width)[0] as string]: '61rem' } } });
+        await store.publishSiteStyle();
         expect((await again.build())?.gen).toBe(then + 1);
         expect(await read(again, 'blog/post-1/index.html')).toContain('Atelier Pine');
       } finally {

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type Block, cleanFormsAddress, cleanOutsideFormsAddress, contactForm, normalizeBlocks, normalizeSite, parseTheme, type Site, type Theme } from '../src/core/index.ts';
+import { type Block, cleanFormsAddress, cleanOutsideFormsAddress, contactForm, normalizeBlocks, normalizeSite, parseSiteStyle, type Site, type SiteStyle } from '../src/core/index.ts';
 import { wordsFor } from '../src/blocks/words.ts';
 import '../src/site/languages.ts';
 import { renderPage } from '../src/site/document.ts';
@@ -16,9 +16,9 @@ import { startForms } from '../src/site/forms.ts';
 import { type Mail, mailText, smtpMailer } from '../src/site/mail.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
-const theme = parseTheme(plain).theme as Theme;
+const siteStyle = parseSiteStyle(plain).siteStyle as SiteStyle;
 const formBlock = (): Block => normalizeBlocks([{ type: 'form', content: { title: 'Write to us', form: 'contact' } }]).blocks[0] as Block;
 /** A site as a page is drawn for: with its forms (ADR 0049). */
 const withForms = (site: Site): Site => ({ ...site, formDefs: { contact: contactForm(wordsFor(site.language)) } });
@@ -27,13 +27,13 @@ const main = (html: string): string => html.slice(html.indexOf('<main'), html.in
 describe('the form on the page', () => {
   test('without a form service set, it posts to the site\'s own server (ADR 0044)', () => {
     const page = { slug: 'contact', title: 'Contact', description: '', inMenu: true, blocks: [formBlock()] };
-    expect(main(renderPage(withForms(normalizeSite({ name: 'S' })), theme, page, []))).toContain('action="/_/send"');
+    expect(main(renderPage(withForms(normalizeSite({ name: 'S' })), siteStyle, page, []))).toContain('action="/_/send"');
   });
 
   test('with one, it is plain HTML that posts there and comes back to this page, in the site\'s language', () => {
     const block = formBlock();
     const site = withForms(normalizeSite({ name: 'S', language: 'ro', forms: 'https://forms.example.com/' }));
-    const html = main(renderPage(site, theme, { slug: 'contact', title: 'Contact', description: '', inMenu: true, blocks: [block] }, []));
+    const html = main(renderPage(site, siteStyle, { slug: 'contact', title: 'Contact', description: '', inMenu: true, blocks: [block] }, []));
     expect(html).toContain('action="https://forms.example.com/send"');
     expect(html).toContain('method="post"');
     expect(html).toContain('<input type="hidden" name="back" value="/contact/"');
@@ -65,7 +65,7 @@ describe('an outside form service (ADR 0086 d6)', () => {
   test('the form posts there, each field under its label, the consent with its words, and comes back to the page', () => {
     const block = formBlock();
     const site = withForms(normalizeSite({ name: 'S', language: 'ro', url: 'https://ana.example', formsOutside: 'https://formspree.io/f/abc123', forms: 'https://forms.example.com' }));
-    const html = main(renderPage(site, theme, page([block]), []));
+    const html = main(renderPage(site, siteStyle, page([block]), []));
     expect(html).toContain('action="https://formspree.io/f/abc123"');
     expect(html).toContain('method="post"');
     const form = site.formDefs?.contact;
@@ -80,7 +80,7 @@ describe('an outside form service (ADR 0086 d6)', () => {
 
   test('without the site\'s address there is no page to come back to', () => {
     const site = withForms(normalizeSite({ name: 'S', formsOutside: 'https://formspree.io/f/abc123' }));
-    expect(main(renderPage(site, theme, page([formBlock()]), []))).not.toContain('_next');
+    expect(main(renderPage(site, siteStyle, page([formBlock()]), []))).not.toContain('_next');
   });
 
   test('the check says forms are answered, and comments are not', () => {

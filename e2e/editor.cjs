@@ -1,7 +1,7 @@
 /**
  * The editor, driven in a real browser from the first click to the exported
  * file: add a block, type on the page, style it with a token and with a free
- * value, change the theme, build on it in the theme builder, format text,
+ * value, change the style, build on it in the style builder, format text,
  * upload an image, drag blocks, publish, export. Each step is checked by what it
  * left behind (the stored document, the exported HTML), not by what the
  * screen said.
@@ -112,11 +112,11 @@ const assert = (condition, message) => {
     await page.locator('[data-design-mode]').click();
     await page.locator('[data-style="Studio"]').click();
     await page.waitForFunction(() => getComputedStyle(document.querySelector('iframe').contentDocument.body).backgroundColor === 'rgb(18, 17, 15)');
-    assert(true, 'changing the theme repaints the canvas');
+    assert(true, 'changing the style repaints the canvas');
     const padding = await canvas.locator('section.b-text').evaluate((el) => getComputedStyle(el).paddingTop);
-    assert(padding === '112px', `the free value stayed through the theme change (${padding})`);
+    assert(padding === '112px', `the free value stayed through the style change (${padding})`);
     const background = await canvas.locator('section.b-text').evaluate((el) => getComputedStyle(el).backgroundColor);
-    assert(background === 'rgb(29, 27, 24)', `the token followed the new theme (${background})`);
+    assert(background === 'rgb(29, 27, 24)', `the token followed the new style (${background})`);
     if (shots) await page.screenshot({ path: join(shots, 'editor-studio.png') });
 
     // The style: change a colour and see it on the page at once.
@@ -124,7 +124,7 @@ const assert = (condition, message) => {
     await primary.fill('#ff0066');
     const buttonColour = () => canvas.locator('a.button').first().evaluate((el) => getComputedStyle(el).backgroundColor);
     await page.waitForFunction(() => getComputedStyle(document.querySelector('iframe').contentDocument.querySelector('a.button')).backgroundColor === 'rgb(255, 0, 102)');
-    assert(true, 'a colour changed in the theme builder repaints the page');
+    assert(true, 'a colour changed in the style builder repaints the page');
     // The style now has changes: another ready-made one asks first (ADR 0082 d4).
     await page.locator('[data-style="Studio"] small', { hasText: 'changed by you' }).waitFor();
     await page.locator('[data-style="Blueprint"]').click();
@@ -134,20 +134,20 @@ const assert = (condition, message) => {
     await page.locator('[data-style-cancel]').click();
     await page.locator('[data-style-ask]').waitFor({ state: 'detached' });
     assert((await buttonColour()) === 'rgb(255, 0, 102)', 'cancelling keeps the changed style');
-    if (shots) await page.screenshot({ path: join(shots, 'theme-colours.png') });
+    if (shots) await page.screenshot({ path: join(shots, 'style-colours.png') });
     await primary.fill('red;}body{display:none');
     await page.waitForTimeout(600);
-    assert((await buttonColour()) === 'rgb(255, 0, 102)', 'a theme value that is not a colour is not applied; the theme keeps what it had');
+    assert((await buttonColour()) === 'rgb(255, 0, 102)', 'a style value that is not a colour is not applied; the style keeps what it had');
     await primary.fill('#ff0066');
 
     // A token of the author's own, used as a block type's default.
     await page.locator('[data-new-token-name="color"]').fill('brand');
     await page.locator('[data-new-token-value="color"]').fill('#00aa88');
     await page.locator('[data-add-token="color"]').click();
-    await page.locator('[data-theme-more] > summary').click();
+    await page.locator('[data-site-style-more] > summary').click();
     await page.locator('summary', { hasText: /^Blocks$/ }).click();
-    await page.locator('select[data-theme-block]').selectOption('services');
-    await page.locator('[data-theme-style="default"] select[data-style="background"]').selectOption('token:brand');
+    await page.locator('select[data-site-style-block]').selectOption('services');
+    await page.locator('[data-site-style-style="default"] select[data-style="background"]').selectOption('token:brand');
     await page.waitForFunction(() => getComputedStyle(document.querySelector('iframe').contentDocument.querySelector('.b-services')).backgroundColor === 'rgb(0, 170, 136)');
     assert(true, 'a new token can style every block of a type');
     await page.getByRole('button', { name: 'Remove brand' }).click();
@@ -155,9 +155,9 @@ const assert = (condition, message) => {
     assert(await page.locator('input[data-token="color.brand"]').isVisible(), 'a token still in use cannot be removed, and the builder says why');
     await page.locator('[data-new-variant]').fill('quiet');
     await page.getByRole('button', { name: 'Add variant' }).click();
-    await page.locator('[data-theme-style="quiet"]').waitFor();
+    await page.locator('[data-site-style-style="quiet"]').waitFor();
 
-    // The header and footer are laid out by the theme: the same markup, another stylesheet.
+    // The header and footer are laid out by the style: the same markup, another stylesheet.
     const headerHtml = () => canvas.locator('.site-header').evaluate((el) => el.innerHTML);
     const before = await headerHtml();
     await page.locator('[data-design-part="header"]').click();
@@ -169,8 +169,8 @@ const assert = (condition, message) => {
       const header = document.querySelector('iframe').contentDocument.querySelector('.site-header');
       return getComputedStyle(header.querySelector('.site-in')).flexDirection === 'column' && getComputedStyle(header).backgroundColor === 'rgb(0, 170, 136)';
     });
-    assert((await headerHtml()) === before, 'the theme rearranges and recolours the header without changing its markup');
-    if (shots) await page.screenshot({ path: join(shots, 'theme-header.png') });
+    assert((await headerHtml()) === before, 'the style rearranges and recolours the header without changing its markup');
+    if (shots) await page.screenshot({ path: join(shots, 'style-header.png') });
 
     // Text and buttons (ADR 0085 d5): names from closed lists, drawn by the style's stylesheet.
     await page.locator('[data-design-part="text"]').click();
@@ -189,7 +189,7 @@ const assert = (condition, message) => {
       return h1.fontWeight === '800' && h1.textTransform === 'uppercase' && (!button || getComputedStyle(button).backgroundColor === 'rgba(0, 0, 0, 0)');
     });
     assert(true, 'headings in black capitals and outlined buttons, from the Text and buttons panel');
-    if (shots) await page.screenshot({ path: join(shots, 'theme-text.png') });
+    if (shots) await page.screenshot({ path: join(shots, 'style-text.png') });
     await page.locator('[data-text="heading.weight"]').selectOption('normal');
     await page.locator('[data-text="heading.case"]').uncheck();
     await page.locator('[data-button="filled"]').check({ force: true });
@@ -299,31 +299,31 @@ const assert = (condition, message) => {
     await page.locator('[data-font-remove="own:brand-sans"]').click();
     await page.locator('[data-site-font]').first().waitFor({ state: 'detached' });
     assert(true, 'each taken away again, and a refusal said');
-    if (shots) await page.screenshot({ path: join(shots, 'theme-typefaces.png') });
+    if (shots) await page.screenshot({ path: join(shots, 'style-typefaces.png') });
 
-    // A theme is a file: download it, and refuse a file that is not a theme.
+    // A style is a file: download it, and refuse a file that is not a style.
     await page.locator('[data-design-part="style"]').click();
-    await page.locator('[data-theme-more] > summary').click();
+    await page.locator('[data-site-style-more] > summary').click();
     await page.getByText('Save or load a style file').click();
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download this style' }).click()]);
-    const themeFile = join(dir, 'downloaded.theme.json');
-    await download.saveAs(themeFile);
-    const downloaded = JSON.parse(readFileSync(themeFile, 'utf8'));
-    assert(downloaded.tokens.color.brand === '#00aa88' && downloaded.blocks.services.variants.quiet && downloaded.layout.header.arrangement === 'centered', 'the downloaded theme file holds what was built');
-    const bad = join(dir, 'bad.theme.json');
+    const siteStyleFile = join(dir, 'downloaded.style.json');
+    await download.saveAs(siteStyleFile);
+    const downloaded = JSON.parse(readFileSync(siteStyleFile, 'utf8'));
+    assert(downloaded.tokens.color.brand === '#00aa88' && downloaded.blocks.services.variants.quiet && downloaded.layout.header.arrangement === 'centered', 'the downloaded style file holds what was built');
+    const bad = join(dir, 'bad.style.json');
     writeFileSync(bad, JSON.stringify({ ...downloaded, tokens: { ...downloaded.tokens, color: { ...downloaded.tokens.color, primary: 'url(https://evil.example)' } } }));
-    await page.locator('[data-theme-file]').setInputFiles(bad);
+    await page.locator('[data-site-style-file]').setInputFiles(bad);
     await page.getByText('This file is not a valid style.').waitFor();
-    assert((await buttonColour()) === 'rgb(255, 0, 102)', 'a theme file with a bad value is refused whole');
-    if (shots) await page.screenshot({ path: join(shots, 'theme-builder.png') });
+    assert((await buttonColour()) === 'rgb(255, 0, 102)', 'a style file with a bad value is refused whole');
+    if (shots) await page.screenshot({ path: join(shots, 'style-builder.png') });
 
-    // Nothing of this has reached visitors yet: the theme has a draft too.
+    // Nothing of this has reached visitors yet: the style has a draft too.
     await page.waitForTimeout(500);
     const early = join(dir, 'early');
     cli('export', db, early);
-    assert(readFileSync(join(early, 'assets/site.css'), 'utf8').includes('--t-color-primary:#2563eb'), 'until the theme is published, the export keeps the published theme');
-    await page.locator('[data-publish-theme]').click();
-    await page.locator('[data-publish-theme]').waitFor({ state: 'detached' });
+    assert(readFileSync(join(early, 'assets/site.css'), 'utf8').includes('--t-color-primary:#2563eb'), 'until the style is published, the export keeps the published style');
+    await page.locator('[data-publish-style]').click();
+    await page.locator('[data-publish-style]').waitFor({ state: 'detached' });
     await page.locator('[data-design-mode]').click();
 
     // Undo brings the padding back off, redo puts it on again.
@@ -540,8 +540,8 @@ const assert = (condition, message) => {
     await page.locator('[data-layout="footer"] label', { hasText: 'In one row' }).click();
     await page.waitForFunction(() => getComputedStyle(document.querySelector('iframe').contentDocument.querySelector('.site-footer')).textAlign !== 'center');
     assert((await footerAlign()) !== 'center', 'the footer is arranged and coloured by the style, and goes back as it was');
-    await page.locator('[data-publish-theme]').click();
-    await page.locator('[data-publish-theme]').waitFor({ state: 'detached' });
+    await page.locator('[data-publish-style]').click();
+    await page.locator('[data-publish-style]').waitFor({ state: 'detached' });
     const mark = join(dir, 'logo.png');
     const png = await page.evaluate(() => {
       const c = document.createElement('canvas');
@@ -560,7 +560,7 @@ const assert = (condition, message) => {
     assert((await canvas.locator('.site-logo').getAttribute('alt')) === 'Atelier Nord', 'the logo takes the place of the name, and is read out as the name');
     if (shots) await page.screenshot({ path: join(shots, 'site-settings.png') });
 
-    // Everything a theme's header offers (ADR 0085 d3): a search and the bar, the logo in the middle, over the first block, the menu's looks.
+    // Everything a style's header offers (ADR 0085 d3): a search and the bar, the logo in the middle, over the first block, the menu's looks.
     const arrangementWas = await page.locator('[data-layout="header"] input:checked').getAttribute('value');
     await page.locator('[data-site-search]').check();
     await canvas.locator('.site-header details.site-search').waitFor();
@@ -635,8 +635,8 @@ const assert = (condition, message) => {
     await canvas.locator('.site-header details.site-search').waitFor({ state: 'detached' });
     assert(true, 'and each is taken back');
     // Some of these were kept as a draft of the style: publish it, as it was before.
-    if (await page.locator('[data-publish-theme]').count()) await page.locator('[data-publish-theme]').click();
-    await page.locator('[data-publish-theme]').waitFor({ state: 'detached' });
+    if (await page.locator('[data-publish-style]').count()) await page.locator('[data-publish-style]').click();
+    await page.locator('[data-publish-style]').waitFor({ state: 'detached' });
 
     // The menu builder: take the menu over, add an item that opens a wide panel of two columns, move it up.
     await page.locator('[data-menu-customise]').click();
@@ -826,9 +826,9 @@ const assert = (condition, message) => {
   // Data for search engines is the one script element, and no browser runs it (ADR 0030).
   assert(!/data-edit|contenteditable|cms-|<script/.test(withoutData(home)), 'nothing of the editor is in the export');
   const css = readFileSync(join(out, 'assets/site.css'), 'utf8');
-  assert(css.includes('--t-color-background:#12110f'), 'the export uses the theme chosen in the editor');
-  assert(css.includes('--t-color-primary:#ff0066') && css.includes('.b-services{background-color:var(--t-color-brand)}'), 'the export carries the theme as it was built');
-  assert(!/evil|body\{display:none/.test(css), 'no refused theme value reached the stylesheet');
+  assert(css.includes('--t-color-background:#12110f'), 'the export uses the style chosen in the editor');
+  assert(css.includes('--t-color-primary:#ff0066') && css.includes('.b-services{background-color:var(--t-color-brand)}'), 'the export carries the style as it was built');
+  assert(!/evil|body\{display:none/.test(css), 'no refused style value reached the stylesheet');
   const project = readFileSync(join(out, 'projects/a-kitchen-in-oak/index.html'), 'utf8');
   assert(project.includes('<dt>Client</dt>') && project.includes('The Popescu family'), 'an entry of the new type is exported at its own address, with its field');
   assert(readFileSync(join(out, 'projects/index.html'), 'utf8').includes('href="/projects/a-kitchen-in-oak/"'), 'the type has a list on the site');

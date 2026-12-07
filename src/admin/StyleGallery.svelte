@@ -1,37 +1,37 @@
 <script lang="ts">
 /**
- * The ready-made styles (ADR 0082 d1, d4). Each is the same theme document
+ * The ready-made styles (ADR 0082 d1, d4). Each is the same style document
  * with other values, shown by what it looks like: its colours and its
  * typefaces. Choosing one over a style changed by hand asks first, and offers
  * to keep the changed one as a file.
  */
 import { onMount } from 'svelte';
-import { fontStack, type Theme } from '../core/index.ts';
+import { fontStack, type SiteStyle } from '../core/index.ts';
 import { say, t } from './messages.ts';
-import { FACES_CSS, readyMade } from './themeEdit.ts';
+import { FACES_CSS, readyMade } from './siteStyleEdit.ts';
 
 let {
-  theme,
+  siteStyle,
   ready,
   onchoose,
   ondownload,
 }: {
-  theme: Theme;
-  /** The styles that ship (`themes/`). */
-  ready: Theme[];
-  onchoose: (theme: Theme) => void;
+  siteStyle: SiteStyle;
+  /** The styles that ship (`styles/`). */
+  ready: SiteStyle[];
+  onchoose: (siteStyle: SiteStyle) => void;
   /** Keeps the style as it is now, as a file. */
   ondownload: () => void;
 } = $props();
 
-const untouched = $derived(readyMade(theme, ready));
+const untouched = $derived(readyMade(siteStyle, ready));
 /** The style asked for while the site's own has changes: it waits for a yes. */
-let asking = $state<Theme | null>(null);
+let asking = $state<SiteStyle | null>(null);
 
-const stack = (style: Theme, role: 'heading' | 'body'): string => fontStack(style.tokens.font[role] ?? style.tokens.font.body ?? 'system');
-const color = (style: Theme, name: string, fallback: string): string => style.tokens.color[name] ?? fallback;
+const stack = (style: SiteStyle, role: 'heading' | 'body'): string => fontStack(style.tokens.font[role] ?? style.tokens.font.body ?? 'system');
+const color = (style: SiteStyle, name: string, fallback: string): string => style.tokens.color[name] ?? fallback;
 /** A few colours that say the style: the page, the text, the main colour and what else it names. */
-const dots = (style: Theme): string[] => {
+const dots = (style: SiteStyle): string[] => {
   const c = style.tokens.color;
   return [...new Set([c.background, c.text, c.primary, c.surface, ...Object.values(c)].filter((v): v is string => !!v))].slice(0, 5);
 };
@@ -46,8 +46,8 @@ onMount(() => {
   document.head.append(sheet);
 });
 
-function choose(style: Theme): void {
-  if (style.name === theme.name && untouched) return;
+function choose(style: SiteStyle): void {
+  if (style.name === siteStyle.name && untouched) return;
   if (untouched) onchoose(style);
   else asking = style;
 }
@@ -55,7 +55,7 @@ function choose(style: Theme): void {
 
 <div class="gallery" data-styles>
   {#each ready as style (style.name)}
-    {@const current = style.name === theme.name}
+    {@const current = style.name === siteStyle.name}
     <button
       type="button"
       class="card"
@@ -78,10 +78,10 @@ function choose(style: Theme): void {
       </span>
     </button>
   {/each}
-  {#if !ready.some((r) => r.name === theme.name)}
+  {#if !ready.some((r) => r.name === siteStyle.name)}
     <div class="card own current" data-style-own>
-      <span class="sample"><span class="aa" style:font-family={stack(theme, 'heading')}>Aa</span><span class="dots" aria-hidden="true">{#each dots(theme) as dot}<i style:background={dot}></i>{/each}</span></span>
-      <span class="name">{theme.name}<small>{t.look.inUseOwn}</small></span>
+      <span class="sample"><span class="aa" style:font-family={stack(siteStyle, 'heading')}>Aa</span><span class="dots" aria-hidden="true">{#each dots(siteStyle) as dot}<i style:background={dot}></i>{/each}</span></span>
+      <span class="name">{siteStyle.name}<small>{t.look.inUseOwn}</small></span>
     </div>
   {/if}
 </div>

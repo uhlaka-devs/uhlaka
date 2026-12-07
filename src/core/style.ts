@@ -1,7 +1,7 @@
 /**
- * A block's style: how this one block departs from the theme (ADR 0001 d7).
+ * A block's style: how this one block departs from the style (ADR 0001 d7).
  *
- * Every value is either a reference to a theme token, which follows the theme
+ * Every value is either a reference to a style token, which follows the style
  * when it changes, or a free value, which stays as the author set it. Both end
  * up inside a stylesheet, so a free value is accepted only when it is plainly a
  * colour, a length or a known name. Nothing is escaped: what does not match is
@@ -11,7 +11,7 @@ import { type Issue, isObject } from './util.ts';
 
 export type StyleValue = { token: string } | { value: string };
 
-/** What a property holds; also the theme's token groups (all but `align`). */
+/** What a property holds; also the style's token groups (all but `align`). */
 export type StyleKind = 'color' | 'space' | 'radius' | 'font' | 'size' | 'width' | 'align' | 'choice';
 
 export const TOKEN_GROUPS = ['color', 'space', 'radius', 'font', 'size', 'width'] as const;
@@ -66,7 +66,7 @@ export const isPhoneProp = (v: string): v is PhoneProp => (PHONE_PROPS as readon
 export const PHONE_WIDTH = '48rem';
 
 export type BlockStyle = Partial<Record<StyleProp, StyleValue>> & {
-  /** A block's values for a phone, over its own (ADR 0107 d3); a block's style only, never a theme's. */
+  /** A block's values for a phone, over its own (ADR 0107 d3); a block's style only, never a style's. */
   phone?: PhoneStyle;
 };
 
@@ -95,7 +95,7 @@ export const BAND_PROPS: readonly StyleProp[] = ['overlay', 'overlayStrength', '
 const OWN_PROPS: readonly StyleProp[] = ['hideOn', 'appear', 'hover'];
 /** Only a group has a picture behind it, so only a group has a colour over it. */
 export const PICTURE_PROPS: readonly StyleProp[] = ['overlay', 'overlayStrength'];
-/** The properties a block of this type offers: in the block's own style (`own`), or in a theme's default for the type. */
+/** The properties a block of this type offers: in the block's own style (`own`), or in a style's default for the type. */
 export const stylePropsFor = (type: string, own: boolean): StyleProp[] =>
   (Object.keys(STYLE_PROPS) as StyleProp[]).filter((prop) => (type === 'group' || !PICTURE_PROPS.includes(prop)) && (own || !OWN_PROPS.includes(prop)));
 
@@ -341,7 +341,7 @@ export const tokenVar = (group: TokenGroup, name: string): string => `--t-${grou
 /**
  * Untrusted input as a clean style. A property that is unknown, or a value
  * that is neither a well-formed token reference nor a valid literal, is left
- * out and reported. Whether a referenced token exists is the theme's question,
+ * out and reported. Whether a referenced token exists is the style's question,
  * answered when the page is drawn.
  */
 export function normalizeStyle(input: unknown, path = 'style', options: { phone?: boolean } = {}): { style: BlockStyle; issues: Issue[] } {
@@ -387,9 +387,9 @@ export function normalizeStyle(input: unknown, path = 'style', options: { phone?
 export const isFree = (v: StyleValue): v is { value: string } => 'value' in v;
 
 /**
- * A value the author typed or picked that will not follow the theme: a free
+ * A value the author typed or picked that will not follow the style: a free
  * value, but not a choice from a closed list (a height, where it is hidden),
- * which means the same under every theme and is kept by "Reset to theme".
+ * which means the same under every style and is kept by "Reset to style".
  */
 export const isOwnValue = (prop: string, v: StyleValue | PhoneStyle | undefined): boolean => !!v && 'value' in v && isFree(v as StyleValue) && !(isStyleProp(prop) && STYLE_PROPS[prop].kind === 'choice');
 
@@ -397,7 +397,7 @@ export const isOwnValue = (prop: string, v: StyleValue | PhoneStyle | undefined)
 export const ownValueCount = (style: BlockStyle | undefined): number =>
   Object.entries(style ?? {}).filter(([prop, v]) => isOwnValue(prop, v)).length + Object.entries(style?.phone ?? {}).filter(([prop, v]) => isOwnValue(prop, v)).length;
 
-/** A style without the author's own values ("Reset to the style"), on a phone too; what follows the theme stays. */
+/** A style without the author's own values ("Reset to the style"), on a phone too; what follows the style stays. */
 export function withoutOwnValues(style: BlockStyle | undefined): BlockStyle {
   const kept = Object.fromEntries(Object.entries(style ?? {}).filter(([prop, v]) => prop !== 'phone' && v && !isOwnValue(prop, v))) as BlockStyle;
   const phone = Object.fromEntries(Object.entries(style?.phone ?? {}).filter(([prop, v]) => v && !isOwnValue(prop, v))) as PhoneStyle;

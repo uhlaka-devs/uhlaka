@@ -13,7 +13,7 @@ import { publishedSite } from '../src/site/export.ts';
 import { packFor } from '../src/site/languages.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const PASSWORD = 'a long enough password';
 const PUBLIC = 'https://cms.example.com';
@@ -95,8 +95,8 @@ describe('the bar on a served site', () => {
     siteDir = await mkdtemp(join(tmpdir(), 'uhlaka-admin-bar-'));
     store = await Store.open(join(siteDir, 'site.db'));
     await store.setSite({ name: 'S', url: 'https://example.com', types: [postsType()] });
-    await store.setTheme(plain);
-    await store.publishTheme();
+    await store.setSiteStyle(plain);
+    await store.publishSiteStyle();
     for (const slug of ['', 'about']) {
       await store.savePage({ slug, title: slug || 'Home', blocks: [] });
       await store.publish(slug);

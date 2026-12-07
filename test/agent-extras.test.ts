@@ -15,7 +15,7 @@ import { startRuntime } from '../src/site/runtime.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
 import { newBrowserMail } from '../src/site/site-mail.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-agent-extras-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -61,7 +61,7 @@ describe('the served admin', () => {
     siteDir = await mkdtemp(join(dir, 'served-'));
     store = await Store.open(join(siteDir, 'site.db'));
     await store.setSite({ name: 'Atelier', types: [postsType()] });
-    await store.setTheme(plain);
+    await store.setSiteStyle(plain);
     editor = await startEditor(store, { listen: false, public: `${PUBLIC}/`, ...(withMail ? { mailer: async () => {}, from: 'site@example.com' } : {}) });
   });
   afterEach(async () => {

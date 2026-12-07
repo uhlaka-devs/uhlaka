@@ -8,7 +8,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { DISPLAY_NAME, fromOldName, NAME, parseExtension, parseTheme } from '../src/core/index.ts';
+import { DISPLAY_NAME, fromOldName, NAME, parseExtension, parseSiteStyle } from '../src/core/index.ts';
 import { isContentFile, readContentFile } from '../src/import/uhlaka.ts';
 import { backupHeader, isBackupName } from '../src/site/backup.ts';
 
@@ -39,9 +39,10 @@ describe('the name (ADR 0066)', () => {
     expect(pkg?.manifest.views?.[0]?.spec).toBe('uhlaka.view/1');
   });
 
-  test('a theme written as thecms is a theme', () => {
-    const theme = JSON.parse(readFileSync(resolve(import.meta.dir, '../themes/plain.json'), 'utf8')) as Record<string, unknown>;
-    expect(parseTheme({ ...theme, spec: 'thecms.theme/1' }).issues).toEqual([]);
+  test('a style written as thecms is a style', () => {
+    const siteStyle = JSON.parse(readFileSync(resolve(import.meta.dir, '../styles/plain.json'), 'utf8')) as Record<string, unknown>;
+    expect(parseSiteStyle({ ...siteStyle, spec: 'thecms.theme/1' }).issues).toEqual([]);
+    expect(parseSiteStyle({ ...siteStyle, spec: 'uhlaka.theme/1' }).siteStyle?.spec).toBe('uhlaka.style/1');
   });
 
   test('a content file made as thecms is read back', () => {

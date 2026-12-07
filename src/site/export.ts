@@ -49,12 +49,12 @@ import {
   redirectsFile,
   htaccessFile,
   type Site,
-  type Theme,
+  type SiteStyle,
   type Alternate,
   READY_LAYOUTS,
   hasSchemeSwitch,
   layoutOf,
-  themeCss,
+  siteStyleCss,
   FONTS_PATH,
   facesUsed,
   fontFacesCss,
@@ -234,8 +234,8 @@ function bodySite(site: Site): Record<string, unknown> {
   return rest;
 }
 
-/** What a page's own part reads of the theme (ADR 0113 d5): which values it has, its widths, and whether it follows the visitor's light or dark. Its values themselves are in the stylesheet. */
-const themeShape = (theme: Theme): unknown => [Object.entries(theme.tokens).map(([group, values]) => [group, group === 'width' ? values : Object.keys(values as object)]), hasSchemeSwitch(theme)];
+/** What a page's own part reads of the style (ADR 0113 d5): which values it has, its widths, and whether it follows the visitor's light or dark. Its values themselves are in the stylesheet. */
+const siteStyleShape = (siteStyle: SiteStyle): unknown => [Object.entries(siteStyle.tokens).map(([group, values]) => [group, group === 'width' ? values : Object.keys(values as object)]), hasSchemeSwitch(siteStyle)];
 
 /** Whether blocks link to a pop-up: such a page shows its link only where the pop-up is (ADR 0107 d4). */
 const POPUP_LINKS = new WeakMap<object, boolean>();
@@ -316,7 +316,7 @@ function listReads(blocks: Block[], into: Reads): void {
  */
 export async function buildSite(
   site: Site,
-  theme: Theme,
+  siteStyle: SiteStyle,
   pages: Page[],
   media: MediaSource = () => null,
   /** Published entries: the posts alone, or every type's by the type's name. */
@@ -377,7 +377,7 @@ export async function buildSite(
   const members = new Map<string, Audience>();
   /** Who sees an entry: its type's audience first, then its own. */
   const audienceOf = (typeId: string, post: Post): Audience | undefined => audiences.types[typeId] ?? audiences.entries[`${typeId}/${post.of ?? post.slug}`];
-  site = { ...withScheme(site, theme), pictures: { sizes: images, widths: theme.tokens.width } };
+  site = { ...withScheme(site, siteStyle), pictures: { sizes: images, widths: siteStyle.tokens.width } };
   // Each section block holds its section's blocks from here on, so the pages, their pictures and their links include them.
   pages = pages.map((p) => ({ ...p, blocks: fillSections(p.blocks, sections, languageOf(site, p.slug)) }));
   const published = Array.isArray(entries) ? { [POSTS_TYPE]: entries } : entries;
@@ -427,7 +427,7 @@ export async function buildSite(
   /** What the sitemap says of an address besides where it is: when it last changed, and its pictures (ADR 0058 d3). */
   const about = new Map<string, { at?: string | undefined; images: string[] }>();
 
-  // What every file is drawn from (ADR 0099 d3): the program, the site's settings, theme, sections and menus.
+  // What every file is drawn from (ADR 0099 d3): the program, the site's settings, style, sections and menus.
   // A picture's sizes are each page's own; only those the frame shows are here.
   const areas = new Map<string, Record<string, Block[]>>();
   /** What a layout shows around pages in a language (ADR 0035): its sections, filled. */
@@ -446,7 +446,7 @@ export async function buildSite(
         BUILD_FORMAT,
         stamp,
         { ...site, pictures: { widths: site.pictures?.widths }, shop: site.shop ? { ...site.shop, stock: {} } : undefined },
-        theme,
+        siteStyle,
         languages.map((l) => [l.language, l.lists]),
         menu,
         sizesOf(frameImages),
@@ -455,11 +455,11 @@ export async function buildSite(
     : '';
   /**
    * What every page's own part is drawn from (ADR 0113 d4, d5): the program,
-   * the settings the frame alone does not draw, and the shape of the theme. A
+   * the settings the frame alone does not draw, and the shape of the style. A
    * site kept by its server keeps each page apart from its frame; an export
    * draws whole pages.
    */
-  const bodyKey = out ? hashed(BUILD_FORMAT, stamp, bodySite(site), themeShape(theme)) : '';
+  const bodyKey = out ? hashed(BUILD_FORMAT, stamp, bodySite(site), siteStyleShape(siteStyle)) : '';
   /** The site as a page's own part is drawn with: its name and address are marks, filled from the frame when the page is served. */
   const marked = (one: Site): Site => (out ? { ...one, name: NAME_MARK, url: one.url ? ADDRESS_MARK : '' } : one);
   /** What one list of entries is, at three depths: each entry, its first entries, its dates. */
@@ -587,7 +587,7 @@ export async function buildSite(
           const { inFrame, frameMenu, around } = frameSetting(language);
           SPLIT.now = { mode: 'frame' };
           try {
-            const whole = renderFrame(inFrame, theme, frameMenu, lists ? inLanguage(language).listable : {}, id, around);
+            const whole = renderFrame(inFrame, siteStyle, frameMenu, lists ? inLanguage(language).listable : {}, id, around);
             made = frameFrom(whole, SPLIT.now.head as NonNullable<typeof SPLIT.now.head>, id, inFrame.popups ?? [], site.breadcrumbs !== false, site.name, site.url);
           } finally {
             SPLIT.now = null;
@@ -730,7 +730,7 @@ export async function buildSite(
     await emit('.frames/body', () => bodyKey, () => `${bodyKey}\n`);
     framesFirst = sameBodies && !out.first?.size && out.drawn('404.html') !== hashed(frame, '404', site.language, sections);
   }
-  // The switch's script, only while the theme follows the visitor (ADR 0074 d4).
+  // The switch's script, only while the style follows the visitor (ADR 0074 d4).
   if (site.schemeSwitch) await emit(SCHEME_SCRIPT_PATH.slice(1), () => hashed(SCHEME_SCRIPT), () => SCHEME_SCRIPT);
   // The site's small script, for the pages that link it (ADR 0107 d2).
   await emit(SITE_SCRIPT_PATH.slice(1), () => hashed(SITE_SCRIPT), () => SITE_SCRIPT);
@@ -750,7 +750,7 @@ export async function buildSite(
       // Kept apart from its frame (ADR 0113), a page reads the menu only there; the pop-ups only when it links one; the logo only for the home page's data.
       () =>
         hashed('page', p, out ? null : setting.menu, setting.alternates, language, sizesOf(imageSources(p.blocks)), readsOf(language, [p.blocks]), linksPopup(p.blocks) ? popupPlaces(site) : null, p.slug === '' ? (site.logo ?? null) : null),
-      () => renderPage(withAreas(marked(setting.site), sections, language), theme, p, setting.menu, inLanguage(language).listable, setting.alternates),
+      () => renderPage(withAreas(marked(setting.site), sections, language), siteStyle, p, setting.menu, inLanguage(language).listable, setting.alternates),
       {
         frame: { language, layout: p.layout, lists: true },
         hidden: p.noindex,
@@ -834,7 +834,7 @@ export async function buildSite(
       path,
       () =>
         hashed('entry', kind, language, postKey(post), shown, sold, sizesOf(pictures), readsOf(language, template ? [post.blocks, template] : [post.blocks], { type: original, post }), linksPopup(post.blocks) ? popupPlaces(site) : null),
-      () => renderPost(marked(inFrame), theme, post, localMenu, type, listable, template, shown),
+      () => renderPost(marked(inFrame), siteStyle, post, localMenu, type, listable, template, shown),
       {
         frame: { language, layout: type.layout, lists: true },
         hidden: post.noindex,
@@ -1006,11 +1006,11 @@ export async function buildSite(
     await emit('.htaccess', () => hashed(written), () => htaccessFile(written));
   }
   // The frames carry the sections the owner put under "not found" and under search results (ADR 0085 d7).
-  await emit('404.html', () => hashed(frame, '404', site.language, sections), () => notFoundPage(framed, theme, sections, site.language, menu));
+  await emit('404.html', () => hashed(frame, '404', site.language, sections), () => notFoundPage(framed, siteStyle, sections, site.language, menu));
   // Each other language's frame, for what the runtime answers in it, such as search (ADR 0054).
   for (const { language, lists: own } of languages.slice(1)) {
     const local = siteIn(site, language, pages);
-    await emit(`${prefixOf(language)}/404.html`, () => hashed(frame, '404', language, sections), () => notFoundPage(withAreas(local, sections, language), theme, sections, language, menuOf(local, pagesIn(site, language, pages), own)));
+    await emit(`${prefixOf(language)}/404.html`, () => hashed(frame, '404', language, sections), () => notFoundPage(withAreas(local, sections, language), siteStyle, sections, language, menuOf(local, pagesIn(site, language, pages), own)));
   }
   const listedPaths = paths.filter((path) => !members.has(path));
   if (site.url) for (const [path, text] of sitemapFiles(site, listedPaths, about)) await emit(path, () => hashed(text), () => text);
@@ -1028,8 +1028,8 @@ export async function buildSite(
     site.languages.map((language) => JSON.stringify(wordsFor(language))),
     chars,
   );
-  const used = facesUsed([`${BASE_CSS}${themeCss(theme)}`, ...texts], [...SHIPPED_FACES, ...(site.faces ?? [])], chars);
-  const css = `${used.length ? fontFacesCss(used) : ''}${BASE_CSS}${themeCss(theme)}`;
+  const used = facesUsed([`${BASE_CSS}${siteStyleCss(siteStyle)}`, ...texts], [...SHIPPED_FACES, ...(site.faces ?? [])], chars);
+  const css = `${used.length ? fontFacesCss(used) : ''}${BASE_CSS}${siteStyleCss(siteStyle)}`;
   await emit(STYLESHEET.slice(1), () => hashed(css), () => css);
   for (const face of used) await emit(`${FONTS_PATH.slice(1)}${face.file}`, () => face.file, async () => (await shippedFont(face.file)) ?? (await fontFile(face.file)) ?? new Uint8Array(0));
   // A site that is kept says its files in `out.paths`.
@@ -1143,7 +1143,7 @@ export async function exportSite(store: Store, outDir: string, warn: (line: stri
  * section the owner chose for it. The section shown under search results rides
  * along in a `<template>`, which nothing draws, for the server to take.
  */
-function notFoundPage(site: Site, theme: Theme, sections: Page[], language: string, menu: Parameters<typeof renderPage>[3]): string {
+function notFoundPage(site: Site, siteStyle: SiteStyle, sections: Page[], language: string, menu: Parameters<typeof renderPage>[3]): string {
   const said = wordsFor(language);
   const section = (slug: string, id: string): Block[] => fillSections([{ id, type: 'section', content: { section: slug } }], sections, language);
   // A static host answers no search, so there the heading leads home instead (ADR 0044).
@@ -1152,9 +1152,9 @@ function notFoundPage(site: Site, theme: Theme, sections: Page[], language: stri
     : { id: 'not_found', type: 'hero', content: { title: said.notFound, action: { label: said.home, href: '/' } } };
   const blocks: Block[] = [head, ...(site.notFound ? section(site.notFound, 'not_found_more') : [])];
   const page = (blocks: Block[]): Page => ({ slug: '404', title: said.notFound, description: '', inMenu: false, blocks });
-  const html = renderPage(site, theme, page(blocks), menu);
+  const html = renderPage(site, siteStyle, page(blocks), menu);
   if (!site.searchSection) return html;
-  const after = /<main[^>]*>([\s\S]*?)<\/main>/.exec(renderPage(site, theme, page(section(site.searchSection, 'search_more')), menu))?.[1] ?? '';
+  const after = /<main[^>]*>([\s\S]*?)<\/main>/.exec(renderPage(site, siteStyle, page(section(site.searchSection, 'search_more')), menu))?.[1] ?? '';
   return after.trim() ? html.replace('</main>', `<template data-search-after>${after}</template></main>`) : html;
 }
 
@@ -1209,8 +1209,8 @@ async function timesOf(store: Store, out?: BuildOut): Promise<PublishedTimes> {
 }
 
 export async function publishedSite(store: Store, served = false, targets?: Map<string, EditTarget>, out?: BuildOut, stamp = ''): Promise<Map<string, string | Uint8Array>> {
-  const theme = await store.publishedTheme();
-  if (!theme) throw new Error('the theme is not published yet');
+  const siteStyle = await store.publishedSiteStyle();
+  if (!siteStyle) throw new Error('the style is not published yet');
   const pages = await store.published();
   if (pages.length === 0) throw new Error('nothing is published yet');
   if (!pages.some((p) => p.slug === '')) throw new Error('the home page is not published');
@@ -1238,7 +1238,7 @@ export async function publishedSite(store: Store, served = false, targets?: Map<
     out && address
       ? { ...out, put: (path, body, inputs, target) => out.put(path, typeof body === 'string' ? (picturesFrom(new Map([[path, body]]), address, site.url).get(path) as string) : body, inputs, target) }
       : out;
-  const files = await buildSite(site, theme, pages, media, entries, await store.redirects(), templates, await store.publishedSections(), await store.mediaSizes(), await store.shownComments(), locked, await store.bylines(), await timesOf(store, out), await store.audiences(), targets, (name) => store.fontFile(name), given, address ? `${stamp}\n${address('')}` : stamp);
+  const files = await buildSite(site, siteStyle, pages, media, entries, await store.redirects(), templates, await store.publishedSections(), await store.mediaSizes(), await store.shownComments(), locked, await store.bylines(), await timesOf(store, out), await store.audiences(), targets, (name) => store.fontFile(name), given, address ? `${stamp}\n${address('')}` : stamp);
   return address && !out ? picturesFrom(files, address, site.url) : files;
 }
 

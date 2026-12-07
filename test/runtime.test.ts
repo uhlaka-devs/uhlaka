@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { type Block, cleanFormsAddress, normalizeBlocks } from '../src/core/index.ts';
 import { FRESH_MS, startRuntime } from '../src/site/runtime.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-runtime-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -27,8 +27,8 @@ describe('the runtime', () => {
       expect((await get('/')).status).toBe(404);
       expect(await (await get('/')).text()).toBe('nothing is published yet\n');
 
-      await store.setTheme(plain);
-      await store.publishTheme();
+      await store.setSiteStyle(plain);
+      await store.publishSiteStyle();
       const form = normalizeBlocks([{ type: 'form', content: { title: 'Write', consent: 'Keep it.', button: 'Send', sent: 'Sent', failed: 'No' } }]).blocks[0] as Block;
       await store.setSite({ name: 'Atelier', url: 'https://example.com', forms: '/_' });
       const image = await store.addMedia(PNG);

@@ -97,11 +97,11 @@ const renamed = await builder.build();
 const menuBefore = await store.site();
 await store.setSite({ ...menuBefore, menu: [...(menuBefore.menu ?? []), { id: 'm_bench', label: 'Elsewhere', target: { kind: 'url', href: 'https://example.com/' }, children: [] }] });
 const menued = await builder.build();
-// What every page holds: a width of the theme (each picture's sizes) draws every page again, in the background.
-const theme = (await store.theme()) as NonNullable<Awaited<ReturnType<typeof store.theme>>>;
-const [widthName] = Object.keys(theme.tokens.width);
-await store.setTheme({ ...theme, tokens: { ...theme.tokens, width: { ...theme.tokens.width, [widthName as string]: '61rem' } } });
-await store.publishTheme();
+// What every page holds: a width of the style (each picture's sizes) draws every page again, in the background.
+const siteStyle = (await store.siteStyle()) as NonNullable<Awaited<ReturnType<typeof store.siteStyle>>>;
+const [widthName] = Object.keys(siteStyle.tokens.width);
+await store.setSiteStyle({ ...siteStyle, tokens: { ...siteStyle.tokens, width: { ...siteStyle.tokens.width, [widthName as string]: '61rem' } } });
+await store.publishSiteStyle();
 const whole = await builder.build();
 
 // Served as visitors ask: pages already built, then searches, one at a time, in the server's own process.

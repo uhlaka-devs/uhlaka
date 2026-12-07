@@ -68,7 +68,7 @@ const PASSWORD = 'a long enough password';
     assert((await bar.getByText('Ana').count()) === 1, 'it names who is signed in');
     assert((await owner.locator('script:not([src="/assets/scheme.js"])').count()) === 0, 'it brings no script');
     const colour = await bar.evaluate((el) => getComputedStyle(el).backgroundColor);
-    assert(colour === 'rgb(21, 26, 51)', 'it keeps its own colours, whatever the theme');
+    assert(colour === 'rgb(21, 26, 51)', 'it keeps its own colours, whatever the style');
     if (shots) await owner.screenshot({ path: join(shots, 'admin-bar.png') });
 
     // Edit page: the builder, on this page.

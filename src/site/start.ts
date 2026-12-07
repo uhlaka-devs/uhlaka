@@ -9,7 +9,7 @@
 import { PATTERN_WORDS, samplePages, withoutIds } from '../core/index.ts';
 import { DEMO_PAGES, DEMO_SITE } from './demo.ts';
 import { packFor } from './languages.ts';
-import { DEFAULT_THEME } from './shipped.ts';
+import { DEFAULT_STYLE } from './shipped.ts';
 import type { Store } from './store.ts';
 import { DEFAULT_UPLOAD_SETTINGS } from './upload.ts';
 
@@ -84,7 +84,7 @@ export async function retellStart(store: Store, language: string): Promise<void>
 export async function fill(store: Store, mode: 'served' | 'files' = 'served', start: Start = 'sample'): Promise<number | null> {
   if (!(await store.isEmpty())) return null;
   await store.setUploadSettings({ ...DEFAULT_UPLOAD_SETTINGS, reach: mode });
-  await store.setTheme(DEFAULT_THEME);
-  await store.publishTheme();
+  await store.setSiteStyle(DEFAULT_STYLE);
+  await store.publishSiteStyle();
   return writeStart(store, start);
 }

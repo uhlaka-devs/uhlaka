@@ -13,7 +13,7 @@ import { canVary, imageSize, measureFor, pictureAttrs, variantName, variantOf, w
 import { publishedSite } from '../src/site/export.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 import { solidPng } from './fixtures/pictures.ts';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-sizes-'));
@@ -137,8 +137,8 @@ describe('the store, the editor and the export', () => {
       expect((await store.media()).find((m) => m.name === wide.name)?.variants).toEqual([480, 960]);
       expect(await store.fillVariants()).toBe(0);
 
-      await store.setTheme(plain);
-      await store.publishTheme();
+      await store.setSiteStyle(plain);
+      await store.publishSiteStyle();
       await store.setSite({ name: 'Atelier', layouts: [{ id: 'standard', name: 'Standard', header: true, footer: true, width: 'normal', sidebar: 'none', side: '', top: '', bottom: '' }, { id: 'thin', name: 'Thin', header: true, footer: true, width: 'narrow', sidebar: 'none', side: '', top: '', bottom: '' }] });
       const image = (id: string, src: string, style?: Record<string, unknown>) => ({ id, type: 'image', content: { image: { src, alt: 'Wide' }, caption: '' }, ...(style ? { style } : {}) });
       await store.savePage({ slug: '', title: 'Home', blocks: [image('b_1', wide.path), image('b_2', wide.path, { maxWidth: { token: 'narrow' } }), image('b_3', small.path)] });

@@ -9,7 +9,7 @@
  *                                         home page (ADR 0107); dynamic unless --mode=files (ADR 0087);
  *                                         with --from, the site of an existing installation instead (ADR 0086 d10)
  *   uhlaka edit <site.db> [port]          open the visual editor in a browser
- *   uhlaka theme <site.db> <theme.json>   set and publish the site's theme
+ *   uhlaka style <site.db> <style.json>   set and publish the site's style
  *   uhlaka export <site.db> <folder>      write the published site as static files
  *   uhlaka upload <site.db>               send what changed to the static host set in Deploy as static site (ADR 0086)
  *   uhlaka import <site.db> <export.xml>  bring in a WordPress site (add --no-images to skip copying images)
@@ -57,7 +57,7 @@ import { openShared } from './shared.ts';
 import { smtpMailer } from './mail.ts';
 import { cleanPublicAddress } from './accounts.ts';
 import { startEditor } from './server.ts';
-import { DEFAULT_THEME } from './shipped.ts';
+import { DEFAULT_STYLE } from './shipped.ts';
 import { databaseKind, shownAddress, Store } from './store.ts';
 import { type ExtensionOffer, extensionHost } from './extensions.ts';
 import type { Signer } from './signature.ts';
@@ -82,7 +82,7 @@ Usage:
   ${NAME} serve <site.db> --public=https://cms.example.com [--port=4321] [--host=127.0.0.1]
   ${NAME} setup-link <site.db> --public=https://cms.example.com
   ${NAME} reset-link <site.db> <email> --public=https://cms.example.com
-  ${NAME} theme <site.db> <theme.json>
+  ${NAME} style <site.db> <style.json>
   ${NAME} export <site.db> <folder | site.zip>
   ${NAME} export <site.db> <content.uhlaka.json> [--parts=pages,sections,forms,design,type:posts,shop,visitors,orders]
   ${NAME} upload <site.db>
@@ -443,8 +443,8 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
       const fresh = await store.isEmpty();
       if (content) {
         if (fresh) {
-          await store.setTheme(DEFAULT_THEME);
-          await store.publishTheme();
+          await store.setSiteStyle(DEFAULT_STYLE);
+          await store.publishSiteStyle();
         }
         if (content.media.length) console.log(`Storing ${content.media.length} files...`);
         const report = await runContentImport(store, content, { fresh, replace: listed('--replace') });
@@ -455,8 +455,8 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
       }
       if (!plan) return;
       if (fresh) {
-        await store.setTheme(DEFAULT_THEME);
-        await store.publishTheme();
+        await store.setSiteStyle(DEFAULT_STYLE);
+        await store.publishSiteStyle();
       }
       const copy = !flags.includes('--no-images');
       if (copy && plan.images.length) console.log(`Copying ${plan.images.length} images from the old site...`);
@@ -566,13 +566,14 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
     }
     return undefined;
   }
-  if ((command === 'theme' || command === 'export') && dbPath && extra) {
+  if ((command === 'style' || command === 'theme' || command === 'export') && dbPath && extra) {
     if (missing()) throw new Error(`${shown} does not exist`);
     const store = await openSite(dbPath);
     try {
-      if (command === 'theme') {
-        await store.setTheme(await Bun.file(extra).json());
-        console.log(`Theme is now "${(await store.publishTheme()).name}".`);
+      if (command === 'style' || command === 'theme') {
+        // `theme` is the command's name before ADR 0121, still taken.
+        await store.setSiteStyle(await Bun.file(extra).json());
+        console.log(`Style is now "${(await store.publishSiteStyle()).name}".`);
       } else if (extra.endsWith('.json')) {
         // The content in one open file, to bring into another site (ADR 0057 d1).
         const parts = option('parts').split(',').map((p) => p.trim()).filter(Boolean);

@@ -15,7 +15,7 @@ import { d1Shared } from '../src/site/d1.ts';
 import { connectMailWith, type SmtpSocket, smtpMailer } from '../src/site/mail.ts';
 import { exifTurned, imagesPictures, makePicturesWith, makeSizes, pictureSize, squarePicture } from '../src/site/media-files.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 import { fakeD1 } from './fake-d1.ts';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-cloudflare-'));
@@ -27,8 +27,8 @@ describe('a build that stops at its time and goes on (ADR 0116 d3)', () => {
   test('draws a little at a time, never drawing a file twice, and ends with the whole site', async () => {
     const store = await Store.open(join(dir, 'paused.db'));
     await store.setSite({ name: 'Atelier', url: 'https://example.com', types: [postsType()] });
-    await store.setTheme(plain);
-    await store.publishTheme();
+    await store.setSiteStyle(plain);
+    await store.publishSiteStyle();
     await store.savePage({ slug: '', title: 'Home', blocks: [text('The home page.')] });
     await store.publish('');
     for (let i = 1; i <= 30; i++) {

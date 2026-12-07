@@ -41,7 +41,7 @@ import {
   type Page,
   type Post,
   type Site,
-  type Theme,
+  type SiteStyle,
   parentIdOf,
   patternBlocks,
   exampleWordsIn,
@@ -50,7 +50,7 @@ import {
   PAGE_STARTS,
   patchById,
   removeById,
-  resetToTheme,
+  resetToSiteStyle,
   slugify,
   slugIn,
   pagesIn,
@@ -133,7 +133,7 @@ import TabsPanel from './TabsPanel.svelte';
 import DesignPanel from './DesignPanel.svelte';
 // Light, dark or like the device, as this person chose on this device (ADR 0084 d4).
 applyScheme(storedScheme());
-import { DESIGN_PARTS, type DesignPart } from './themeEdit.ts';
+import { DESIGN_PARTS, type DesignPart } from './siteStyleEdit.ts';
 
 let site = $state.raw<State | null>(null);
 /** What is open in the editor: a page or a blog post. */
@@ -197,7 +197,7 @@ let notice = $state('');
 /** Design open beside the page, and which of its parts (ADR 0082); '' while blocks are edited. */
 let design = $state<'' | DesignPart>('');
 /** The canvas shows the header as on the site, sticky included, while Design is open. */
-const themeMode = $derived(design !== '');
+const siteStyleMode = $derived(design !== '');
 /** The site's own words are being edited (Settings, or Design's header or footer): the admin keeps what is typed. */
 /** The content type whose template is open in Design (ADR 0088). */
 let templateType = $state('');
@@ -207,13 +207,13 @@ let future = $state.raw<Block[][]>([]);
 
 let frame: HTMLIFrameElement | undefined = $state();
 let frameReady = false;
-let themeVersion = 0;
-/** The scheme the canvas shows the page in (ADR 0074 d5): null, what the theme starts in. */
+let siteStyleVersion = 0;
+/** The scheme the canvas shows the page in (ADR 0074 d5): null, what the style starts in. */
 let previewScheme = $state<'light' | 'dark' | null>(null);
 /** What the canvas shows: the scheme chosen above it, or what the site shows on this computer. */
 const canvasScheme = $derived.by(() => {
   if (previewScheme) return previewScheme;
-  const shows = site ? shownBy(site.theme) : 'light';
+  const shows = site ? shownBy(site.siteStyle) : 'light';
   return shows !== 'visitor' ? shows : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 });
 /** The canvas as a phone or a tablet shows the page: the same page, narrower. */
@@ -222,21 +222,21 @@ const WIDTHS: Record<(typeof DEVICES)[number], string | undefined> = { wide: und
 let device = $state<(typeof DEVICES)[number]>('wide');
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let renderTimer: ReturnType<typeof setTimeout> | undefined;
-let themeTimer: ReturnType<typeof setTimeout> | undefined;
+let siteStyleTimer: ReturnType<typeof setTimeout> | undefined;
 let siteTimer: ReturnType<typeof setTimeout> | undefined;
-/** A theme or site settings edited here and not sent yet: their timers send them, and so does Publish. */
-let themeToSend: Theme | null = null;
+/** A style or site settings edited here and not sent yet: their timers send them, and so does Publish. */
+let siteStyleToSend: SiteStyle | null = null;
 let siteToSend: Site | null = null;
 /** Edits counted, and the last of each the server has answered for. */
-let themeEdits = 0;
-let themeDone = 0;
+let siteStyleEdits = 0;
+let siteStyleDone = 0;
 let siteEdits = 0;
 let siteDone = 0;
-/** The site as the server answered, with the theme and settings edited here since kept: an answer is not newer than they are. */
+/** The site as the server answered, with the style and settings edited here since kept: an answer is not newer than they are. */
 const taken = (answer: State): State =>
-  site ? { ...answer, ...(themeEdits !== themeDone ? { theme: site.theme, themeChanged: true } : {}), ...(siteMode || siteEdits !== siteDone ? { site: site.site } : {}) } : answer;
+  site ? { ...answer, ...(siteStyleEdits !== siteStyleDone ? { siteStyle: site.siteStyle, siteStyleChanged: true } : {}), ...(siteMode || siteEdits !== siteDone ? { site: site.site } : {}) } : answer;
 /**
- * The writes of the theme and of the site's settings, one after another. Each
+ * The writes of the style and of the site's settings, one after another. Each
  * answer is the whole site, so one that came back late would put an older
  * state over a newer one: the "Publish the style" button back after it was
  * published, a choice undone on the screen.
@@ -293,7 +293,7 @@ const parts = $derived(designed ? [...ENTRY_PARTS.map((part) => ({ id: part, nam
 const menuLists = $derived<MenuList[]>(types.filter((ty) => (site?.entries[ty.id]?.length ?? 0) > 0).map((ty) => ({ id: ty.id, title: ty.name, href: listPath(ty) })));
 /** The list the open page or entry came from. */
 const home = $derived<typeof view>(designing ? 'types' : sectioning ? 'sections' : kind === 'page' ? 'pages' : `list:${kind}`);
-/** An editor writes and publishes content; the site, the theme and the people are the owner's (ADR 0022). */
+/** An editor writes and publishes content; the site, the style and the people are the owner's (ADR 0022). */
 const owner = $derived(site?.me.role === 'owner');
 /** The owner and the editors write the whole site; an author and a contributor only their own entries (ADR 0055 d1). */
 const staff = $derived(site?.me.role === 'owner' || site?.me.role === 'editor');
@@ -476,9 +476,9 @@ async function draw(): Promise<void> {
         body,
         css,
         selected,
-        themeVersion,
+        siteStyleVersion,
         scheme: previewScheme,
-        themeMode,
+        siteStyleMode,
         labels: { types: t.types, fields: t.fields, empty: t.empty, actions: t.actions, format: t.format },
         needs: serverMarks(page.blocks),
         needsLabels: { ...t.staticMarks },
@@ -917,9 +917,9 @@ async function follow(): Promise<void> {
         design = '';
         view = 'settings';
       }
-    } else if (at === 'theme' || at.startsWith('design/')) {
-      // `#at=theme` was the style before ADR 0082, and still leads there.
-      const part = at === 'theme' ? 'style' : at.slice('design/'.length);
+    } else if (at === 'theme' || at === 'style' || at.startsWith('design/')) {
+      // `#at=theme` (before ADR 0082) and `#at=style` still lead to the style.
+      const part = at === 'theme' || at === 'style' ? 'style' : at.slice('design/'.length);
       if (owner && (DESIGN_PARTS as readonly string[]).includes(part)) await openDesign(part as DesignPart);
     } else if (at.startsWith('edit/')) {
       const rest = at.slice('edit/'.length);
@@ -1085,11 +1085,11 @@ async function setAuthor(id: string): Promise<void> {
 }
 
 /** A ready-made style in place of the site's own (ADR 0082 d4): the panel has asked first when that loses changes. */
-async function chooseTheme(theme: Theme): Promise<void> {
+async function chooseSiteStyle(siteStyle: SiteStyle): Promise<void> {
   if (!site) return;
   try {
-    site = await api.setTheme(theme);
-    themeVersion += 1;
+    site = await api.setSiteStyle(siteStyle);
+    siteStyleVersion += 1;
     await draw();
   } catch (error) {
     fail(error);
@@ -1097,31 +1097,31 @@ async function chooseTheme(theme: Theme): Promise<void> {
 }
 
 /**
- * A theme the builder has already checked. The admin shows it at once; the
+ * A style the builder has already checked. The admin shows it at once; the
  * server gets it a moment later, and then the canvas fetches the stylesheet
- * again. This is the theme being worked on: visitors see it after "Publish theme".
+ * again. This is the style being worked on: visitors see it after "Publish style".
  */
-function editTheme(theme: Theme): void {
+function editSiteStyle(siteStyle: SiteStyle): void {
   if (!site) return;
-  site = { ...site, theme, themeChanged: true };
-  themeToSend = theme;
-  themeEdits += 1;
-  clearTimeout(themeTimer);
-  themeTimer = setTimeout(() => void sendTheme(), 250);
+  site = { ...site, siteStyle, siteStyleChanged: true };
+  siteStyleToSend = siteStyle;
+  siteStyleEdits += 1;
+  clearTimeout(siteStyleTimer);
+  siteStyleTimer = setTimeout(() => void sendSiteStyle(), 250);
 }
 
-/** The theme being edited, sent now: by its timer, or before it is published, so the publishing takes it. */
-async function sendTheme(): Promise<void> {
-  clearTimeout(themeTimer);
-  const theme = themeToSend;
-  const edit = themeEdits;
-  themeToSend = null;
-  if (!theme) return void (await writing);
+/** The style being edited, sent now: by its timer, or before it is published, so the publishing takes it. */
+async function sendSiteStyle(): Promise<void> {
+  clearTimeout(siteStyleTimer);
+  const siteStyle = siteStyleToSend;
+  const edit = siteStyleEdits;
+  siteStyleToSend = null;
+  if (!siteStyle) return void (await writing);
   try {
-    const answer = await inTurn(() => api.setTheme(theme));
-    themeDone = edit;
+    const answer = await inTurn(() => api.setSiteStyle(siteStyle));
+    siteStyleDone = edit;
     site = taken(answer);
-    themeVersion += 1;
+    siteStyleVersion += 1;
     await draw();
   } catch (error) {
     fail(error);
@@ -1297,11 +1297,11 @@ async function toggleDesign(): Promise<void> {
   await draw();
 }
 
-async function publishTheme(): Promise<void> {
+async function publishSiteStyle(): Promise<void> {
   try {
     // A change made a moment ago is still on its timer: it goes first, or it would come after and mark the style changed again.
-    await sendTheme();
-    site = taken(await inTurn(() => api.publishTheme()));
+    await sendSiteStyle();
+    site = taken(await inTurn(() => api.publishSiteStyle()));
     saidPublished();
   } catch (error) {
     fail(error);
@@ -1389,7 +1389,7 @@ onMount(() => {
       {#if owner}
         <button type="button" aria-current={view === 'forms' ? 'page' : undefined} onclick={() => ((formAsked = ''), (view = 'forms'))} data-nav="forms"><Icon name="clipboard-list" />{t.nav.forms}</button>
         <span class="group">{t.nav.groups.design}</span>
-        <button type="button" onclick={() => openDesign('style')} data-nav="theme"><Icon name="palette" />{t.look.parts.style}</button>
+        <button type="button" onclick={() => openDesign('style')} data-nav="style"><Icon name="palette" />{t.look.parts.style}</button>
         <button type="button" onclick={() => openDesign('header')} data-nav="header"><Icon name="panel-top" />{t.look.parts.header}</button>
         <button type="button" onclick={() => openDesign('footer')} data-nav="footer"><Icon name="panel-bottom" />{t.look.parts.footer}</button>
         <button type="button" aria-current={view === 'layouts' ? 'page' : undefined} onclick={() => (view = 'layouts')} data-nav="layouts"><Icon name="layout-dashboard" />{t.nav.layouts}</button>
@@ -1557,9 +1557,9 @@ onMount(() => {
       <span class="devices" role="group" aria-label={t.bar.device}>
         {#each DEVICES as d (d)}<button type="button" aria-pressed={device === d} onclick={() => (device = d)} data-device={d}>{t.bar[d]}</button>{/each}
       </span>
-      {#if otherPalette(site.theme)}
-        <span class="devices" role="group" aria-label={t.theme.schemes.preview}>
-          {#each ['light', 'dark'] as const as scheme (scheme)}<button type="button" aria-pressed={canvasScheme === scheme} onclick={() => { previewScheme = scheme; draw(); }} data-preview-scheme={scheme}>{scheme === 'light' ? t.theme.schemes.previewLight : t.theme.schemes.previewDark}</button>{/each}
+      {#if otherPalette(site.siteStyle)}
+        <span class="devices" role="group" aria-label={t.siteStyle.schemes.preview}>
+          {#each ['light', 'dark'] as const as scheme (scheme)}<button type="button" aria-pressed={canvasScheme === scheme} onclick={() => { previewScheme = scheme; draw(); }} data-preview-scheme={scheme}>{scheme === 'light' ? t.siteStyle.schemes.previewLight : t.siteStyle.schemes.previewDark}</button>{/each}
         </span>
       {/if}
       <span class="status" data-state={saving} role="status">{failure && saving === 'error' ? `${t.bar.error}: ${failure}` : notice || t.bar[saving]}</span>
@@ -1568,7 +1568,7 @@ onMount(() => {
       {#if owner}
       <!-- One way in to how the site looks: Design, beside the page (ADR 0082). -->
       <button type="button" class:on={!!design} onclick={toggleDesign} aria-pressed={!!design} data-design-mode>{design ? t.look.done : t.look.open}</button>
-      {#if site.themeChanged}<button type="button" onclick={publishTheme} title={t.theme.changed} data-publish-theme>{t.theme.publish}</button>{/if}
+      {#if site.siteStyleChanged}<button type="button" onclick={publishSiteStyle} title={t.siteStyle.changed} data-publish-style>{t.siteStyle.publish}</button>{/if}
       {/if}
       {#if publicPath && info?.published}<a class="out" href={publicPath} target="_blank" rel="noopener" title={t.bar.viewPageHint} data-view-page>{t.bar.viewPage} ↗</a>{/if}
       {#if upload?.reach === 'files'}<UploadBar status={upload} done={uploadDone} compact onupload={uploadNow} onclose={() => (uploadDone = null)} onsettings={() => (view = 'deploy')} />{/if}
@@ -1659,9 +1659,9 @@ onMount(() => {
         <DesignPanel
           part={design}
           site={site.site}
-          theme={site.theme}
-          ready={site.themes}
-          changed={site.themeChanged}
+          siteStyle={site.siteStyle}
+          ready={site.siteStyles}
+          changed={site.siteStyleChanged}
           pages={pagesIn(site.site, site.site.language, site.pages)}
           lists={menuLists}
           sections={site.sections}
@@ -1676,9 +1676,9 @@ onMount(() => {
           onsitepage={(id) => ((design = ''), edit(id, `${SITE_PAGE_KIND}${id}`))}
           onpart={(part) => openDesign(part)}
           onsite={editSite}
-          ontheme={editTheme}
-          onchoose={chooseTheme}
-          onpublish={publishTheme}
+          onsitestyle={editSiteStyle}
+          onchoose={chooseSiteStyle}
+          onpublish={publishSiteStyle}
         />
       {:else if block && def}
         <h2>{t.types[block.type] ?? block.type}</h2>
@@ -1700,7 +1700,7 @@ onMount(() => {
         </div>
         {#if tab === 'content' && block.type === 'group'}
           {#key block.id}
-            <GroupPanel {block} theme={site.theme} onpatch={(change) => patch(block.id, change)} />
+            <GroupPanel {block} siteStyle={site.siteStyle} onpatch={(change) => patch(block.id, change)} />
           {/key}
         {:else if tab === 'content' && block.type === 'tabs'}
           {#key block.id}
@@ -1746,7 +1746,7 @@ onMount(() => {
           {#key block.id}
             <StylePanel
               {block}
-              theme={site.theme}
+              siteStyle={site.siteStyle}
               phone={device === 'phone'}
               onstyle={(style: BlockStyle) =>
                 patch(block.id, (b) => {
@@ -2006,7 +2006,7 @@ onMount(() => {
         {/if}
         {#if freeOnPage > 0}
           <p class="hint">{say(t.style.free, { count: freeOnPage })}</p>
-          <button type="button" onclick={() => page && setBlocks(resetToTheme(page.blocks))}>{t.style.resetPage}</button>
+          <button type="button" onclick={() => page && setBlocks(resetToSiteStyle(page.blocks))}>{t.style.resetPage}</button>
         {/if}
         <p class="hint">{t.inspector.nothing}</p>
         <ExtensionTools extensions={site.extensions} on="page" languages={siteLanguages} onrun={runOnPage} oneach={everyLanguage && staff ? runEveryLanguage : undefined} />

@@ -15,7 +15,7 @@ import { startEditor } from '../src/site/server.ts';
 import { shopGate } from '../src/parts/shop/gate.ts';
 import { SHOP_TABLES, shopSchema } from '../src/parts/shop/schema.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-shop-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -23,8 +23,8 @@ const text = (body: string) => ({ id: `b_${Math.random().toString(36).slice(2, 1
 
 async function site(name: string, language = 'en'): Promise<Store> {
   const store = await Store.open(join(dir, `${name}.db`));
-  await store.setTheme(plain);
-  await store.publishTheme();
+  await store.setSiteStyle(plain);
+  await store.publishSiteStyle();
   await store.setSite({ name: 'Atelier', url: 'https://example.com', language });
   await store.savePage({ slug: '', title: 'Home', blocks: [text('Welcome.')] });
   await store.publish('');

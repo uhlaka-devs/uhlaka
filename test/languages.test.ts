@@ -12,7 +12,7 @@ import { dateText, wordsFor } from '../src/blocks/words.ts';
 import { ENGLISH, languages, packFor, readLanguages } from '../src/site/languages.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const base: Catalog = { admin: { hello: 'Hello', named: 'Hello, {name}', posts: { one: '1 post', other: '{count} posts' } }, site: { menu: 'Menu' } };
 
@@ -130,7 +130,7 @@ describe('the admin in a language', () => {
     const page = async () => (await editor.fetch(new Request('http://127.0.0.1:4321/admin/', { headers: { host: '127.0.0.1:4321' } }))).text();
     try {
       await store.setSite({ name: 'S' });
-      await store.setTheme(plain);
+      await store.setSiteStyle(plain);
       expect(await page()).toContain('<html lang="en">');
       expect(await page()).toContain('<script type="application/json" id="cms-language">null</script>');
       await store.setSite({ name: 'S', language: 'ro' });

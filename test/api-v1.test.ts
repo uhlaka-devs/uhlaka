@@ -13,7 +13,7 @@ import { cleanOrigins, cleanPreviewUrl, cleanScopes, fillPreviewUrl } from '../s
 import { openApi, openApiText, ROUTES } from '../src/site/api-v1.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const PUBLIC = 'https://cms.example.com';
 const PASSWORD = 'a long enough password';
@@ -59,8 +59,8 @@ describe('the public API, on a served site', () => {
     dir = await mkdtemp(join(tmpdir(), 'uhlaka-api-'));
     store = await Store.open(join(dir, 'site.db'));
     await store.setSite({ name: 'S', url: 'https://example.com', types: [postsType()] });
-    await store.setTheme(plain);
-    await store.publishTheme();
+    await store.setSiteStyle(plain);
+    await store.publishSiteStyle();
     editor = await startEditor(store, { listen: false, public: PUBLIC });
     for (const [who, role] of [
       ['olga', 'owner'],

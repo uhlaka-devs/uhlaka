@@ -12,7 +12,7 @@ import { exportSite, publishedSite } from '../src/site/export.ts';
 import { startRuntime } from '../src/site/runtime.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const enc = (text: string): Uint8Array<ArrayBuffer> => new TextEncoder().encode(text);
 const join8 = (...parts: (Uint8Array | string)[]): Uint8Array<ArrayBuffer> => {
@@ -98,8 +98,8 @@ describe('documents, sound and video stored with the site', () => {
     dir = await mkdtemp(join(tmpdir(), 'uhlaka-'));
     store = await Store.open(join(dir, 'site.db'));
     await store.setSite(DEMO_SITE);
-    await store.setTheme(plain);
-    await store.publishTheme();
+    await store.setSiteStyle(plain);
+    await store.publishSiteStyle();
     for (const page of DEMO_PAGES) await store.publish((await store.savePage(page)).slug);
     editor = await startEditor(store, { listen: false });
   });

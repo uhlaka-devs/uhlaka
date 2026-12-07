@@ -4,12 +4,12 @@
  * as a name beside what was written; an empty value leaves the part out.
  */
 import { describe, expect, test } from 'bun:test';
-import { type Block, BLOCKS, type ContentType, entryChoices, filledBlock, normalizeBlocks, normalizeFrom, normalizeSite, parseTheme, type Post, siteChoices, siteValues, type Theme } from '../src/core/index.ts';
+import { type Block, BLOCKS, type ContentType, entryChoices, filledBlock, normalizeBlocks, normalizeFrom, normalizeSite, parseSiteStyle, type Post, siteChoices, siteValues, type SiteStyle } from '../src/core/index.ts';
 import { renderPage, renderPost } from '../src/site/document.ts';
 import '../src/site/languages.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
-const theme = parseTheme(plain).theme as Theme;
+const siteStyle = parseSiteStyle(plain).siteStyle as SiteStyle;
 const type = { id: 'rooms', name: 'Rooms', singular: 'Room', path: 'rooms', fields: [
   { key: 'price', label: 'Price', kind: 'number' },
   { key: 'photo', label: 'Photo', kind: 'image' },
@@ -54,7 +54,7 @@ describe('a block filled from elsewhere', () => {
 
   test('a contact band from the site\'s values changes with them, on every page', () => {
     const band = normalizeBlocks([{ type: 'contact', content: { title: 'Visit us', phone: 'old' }, from: { phone: 'site:phone', email: 'site:email', address: 'site:address' } }]).blocks as Block[];
-    const html = renderPage({ ...normalizeSite({ name: 'Atelier' }), business: site.business } as ReturnType<typeof normalizeSite>, theme, { slug: 'contact', title: 'Contact', description: '', inMenu: true, blocks: band }, []);
+    const html = renderPage({ ...normalizeSite({ name: 'Atelier' }), business: site.business } as ReturnType<typeof normalizeSite>, siteStyle, { slug: 'contact', title: 'Contact', description: '', inMenu: true, blocks: band }, []);
     expect(html).toContain('href="tel:+40721000000"');
     expect(html).toContain('hi@example.com');
     expect(html).toContain('Str. Lungă 1, 500000 Brașov');
@@ -63,7 +63,7 @@ describe('a block filled from elsewhere', () => {
 
   test('on a type\'s own page, a hero shows each entry\'s own title and picture', () => {
     const template = normalizeBlocks([{ type: 'hero', content: { title: 'Any room' }, from: { title: 'field:title', image: 'field:photo' } }, { type: 'entry', content: {} }]).blocks as Block[];
-    const html = renderPost(normalizeSite({ name: 'Atelier', types: [type] }), theme, post, [], type, {}, template);
+    const html = renderPost(normalizeSite({ name: 'Atelier', types: [type] }), siteStyle, post, [], type, {}, template);
     expect(html).toContain('Garden room');
     expect(html).toContain('/media/garden.jpg');
     expect(html).not.toContain('Any room');

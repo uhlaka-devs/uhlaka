@@ -12,7 +12,7 @@ import { DESCRIBE_BATCH, describeNext, describePictures, describer } from '../sr
 import { extensionHost } from '../src/site/extensions.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 import { packExtension } from '../tools/pack-extension.ts';
 
 const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='), (c) => c.charCodeAt(0));
@@ -114,7 +114,7 @@ describe('describing the library', () => {
 describe('in the editor', () => {
   test('an upload is described in the background; Media describes the rest; only the program gives the pictures', async () => {
     const store = await Store.open(join(dir, 'site.db'));
-    await store.setTheme(plain);
+    await store.setSiteStyle(plain);
     await store.setSite({ name: 'Atelier', language: 'en' });
     const editor = await startEditor(store, { listen: false, public: 'https://cms.example.com' });
     const ana = await store.addUser({ email: 'ana@example.com', role: 'author', password: 'a long password' });

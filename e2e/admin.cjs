@@ -59,7 +59,7 @@ function png(width, height) {
   const db = join(dir, 'site.db');
   const shots = process.argv[2];
   cli('init', db, '--start=demo');
-  cli('theme', db, join(root, 'themes', 'studio.json'));
+  cli('style', db, join(root, 'styles', 'studio.json'));
   // A type with every kind of field, an entry of it, and two messages from one visitor.
   execFileSync(
     'bun',
@@ -135,12 +135,12 @@ function png(width, height) {
     await canvas.locator('.b-hero').waitFor();
     await saved();
 
-    // The hero's variant, from the theme, and a value of its own, which can be put back to the theme's.
+    // The hero's variant, from the style, and a value of its own, which can be put back to the style's.
     await page.getByRole('tab', { name: 'Style' }).click();
     await page.getByLabel('Variant').selectOption('bold');
     await canvas.locator('.b-hero.v-bold').waitFor();
     await saved();
-    assert(true, 'a variant the theme gives a block can be chosen');
+    assert(true, 'a variant the style gives a block can be chosen');
     await page.locator('[data-style="paddingBlock"]').selectOption('$custom');
     await page.locator('[data-custom="paddingBlock"]').fill('3rem');
     await page.getByRole('button', { name: 'Reset to the style' }).waitFor();
@@ -148,7 +148,7 @@ function png(width, height) {
     assert(await page.locator('.own').first().isVisible(), "a value of the block's own is marked");
     await page.getByRole('button', { name: 'Reset to the style' }).click();
     await saved();
-    assert((await page.locator('.own').count()) === 0, "and can be put back to the theme's");
+    assert((await page.locator('.own').count()) === 0, "and can be put back to the style's");
 
     // Copy a block, then delete the copy, from the bar on the canvas.
     await page.getByRole('tab', { name: 'Content' }).click();

@@ -85,7 +85,7 @@ export function barLinks(person: BarPerson, facts: BarFacts, words: Words, langu
 }
 
 /**
- * The bar's own style. Every rule starts at `#uhlaka-bar`, so a theme's rules
+ * The bar's own style. Every rule starts at `#uhlaka-bar`, so a style's rules
  * for links, forms or buttons do not reach it, and it reaches nothing of the
  * page. It keeps its own colours in light and dark, as the admin is light
  * (ADR 0074 d8) and the bar belongs to the admin.

@@ -1,10 +1,10 @@
 /**
- * How readable a theme's colours are, in each of its schemes, and a first
+ * How readable a style's colours are, in each of its schemes, and a first
  * proposal for the second palette (ADR 0074 d5). Only `#rgb` and `#rrggbb`
  * colours are measured; any other kind of colour is left out of the check.
  */
 import type { BlockStyle } from './style.ts';
-import { colorsFor, otherPalette, otherScheme, ownScheme, type Scheme, type Theme } from './theme.ts';
+import { colorsFor, otherPalette, otherScheme, ownScheme, type Scheme, type SiteStyle } from './sitestyle.ts';
 
 /** WCAG AA for ordinary text. */
 export const MIN_CONTRAST = 4.5;
@@ -47,9 +47,9 @@ export interface ContrastIssue extends ColorPair {
   ratio: number;
 }
 
-/** The pairs a site is read by under this theme: the theme's own, then each style it sets with both a text and a background colour. */
-export function colorPairs(theme: Theme): ColorPair[] {
-  const has = (name: string): boolean => Object.hasOwn(theme.tokens.color, name);
+/** The pairs a site is read by under this style: the style's own, then each style it sets with both a text and a background colour. */
+export function colorPairs(siteStyle: SiteStyle): ColorPair[] {
+  const has = (name: string): boolean => Object.hasOwn(siteStyle.tokens.color, name);
   const link = has('link') ? 'link' : 'primary';
   const pairs: ColorPair[] = [
     { text: 'text', on: 'background' },
@@ -61,11 +61,11 @@ export function colorPairs(theme: Theme): ColorPair[] {
   ];
   const token = (value: BlockStyle[keyof BlockStyle]): string | null => (value && 'token' in value && has(value.token) ? value.token : null);
   const styles: (BlockStyle | undefined)[] = [
-    ...Object.values(theme.blocks).flatMap((entry) => [entry?.style, ...Object.values(entry?.variants ?? {})]),
-    theme.layout.header.style,
-    theme.layout.footer.style,
-    theme.layout.menu.style,
-    theme.layout.bar.style,
+    ...Object.values(siteStyle.blocks).flatMap((entry) => [entry?.style, ...Object.values(entry?.variants ?? {})]),
+    siteStyle.layout.header.style,
+    siteStyle.layout.footer.style,
+    siteStyle.layout.menu.style,
+    siteStyle.layout.bar.style,
   ];
   for (const style of styles) {
     if (!style) continue;
@@ -80,13 +80,13 @@ export function colorPairs(theme: Theme): ColorPair[] {
   return pairs.filter((p) => has(p.text) && has(p.on) && !seen.has(`${p.text}/${p.on}`) && seen.add(`${p.text}/${p.on}`));
 }
 
-/** Each pair that reads under 4.5 : 1, in each scheme the theme has. It warns; nothing is refused for it. */
-export function contrastIssues(theme: Theme): ContrastIssue[] {
-  const schemes: Scheme[] = otherPalette(theme) ? [ownScheme(theme), otherScheme(theme)] : [ownScheme(theme)];
+/** Each pair that reads under 4.5 : 1, in each scheme the style has. It warns; nothing is refused for it. */
+export function contrastIssues(siteStyle: SiteStyle): ContrastIssue[] {
+  const schemes: Scheme[] = otherPalette(siteStyle) ? [ownScheme(siteStyle), otherScheme(siteStyle)] : [ownScheme(siteStyle)];
   const issues: ContrastIssue[] = [];
   for (const scheme of schemes) {
-    const colors = colorsFor(theme, scheme);
-    for (const pair of colorPairs(theme)) {
+    const colors = colorsFor(siteStyle, scheme);
+    for (const pair of colorPairs(siteStyle)) {
       const ratio = contrast(colors[pair.text], colors[pair.on]);
       if (ratio !== null && ratio < MIN_CONTRAST) issues.push({ ...pair, scheme, ratio: Math.floor(ratio * 10) / 10 });
     }
@@ -136,16 +136,16 @@ const NEUTRALS: Record<Scheme, Record<string, number>> = {
 };
 
 /**
- * A first second palette for a theme (ADR 0074 d5 "Make it for me"): the
+ * A first second palette for a style (ADR 0074 d5 "Make it for me"): the
  * neutrals turned around, light fills made deep and deep ones light, the
  * colours that read on another (`on-…`) kept, and `link` moved in lightness
  * until it reads on the new background. The owner adjusts any of it.
- * `link` is what the theme's own colours gain when they have none: the primary.
+ * `link` is what the style's own colours gain when they have none: the primary.
  */
-export function proposePalette(theme: Theme): { palette: Record<string, string>; link?: string } {
-  const target = otherScheme(theme);
+export function proposePalette(siteStyle: SiteStyle): { palette: Record<string, string>; link?: string } {
+  const target = otherScheme(siteStyle);
   const toDark = target === 'dark';
-  const own = theme.tokens.color;
+  const own = siteStyle.tokens.color;
   const palette: Record<string, string> = {};
   for (const [name, value] of Object.entries(own)) {
     const rgb = rgbOf(value);

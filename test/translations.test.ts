@@ -18,20 +18,20 @@ import {
   normalizeSite,
   pageSlug,
   pagesIn,
-  parseTheme,
+  parseSiteStyle,
   reservedSlugs,
   siteIn,
   slugIn,
   slugProblem,
-  type Theme,
+  type SiteStyle,
 } from '../src/core/index.ts';
 import { buildSite } from '../src/site/export.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 import { postsType } from '../src/core/index.ts';
 
-const theme = parseTheme(plain).theme as Theme;
+const siteStyle = parseSiteStyle(plain).siteStyle as SiteStyle;
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-translations-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
 
@@ -122,7 +122,7 @@ describe('a translation', () => {
 describe('the published site in more than one language', () => {
   test('draws each page in its language, with a switcher, and tells search engines', async () => {
     const posts = [normalizePost({ slug: 'hello', title: 'Hello', date: '2026-11-19', blocks: [] }).post];
-    const files = await buildSite(site, theme, pages, () => null, posts);
+    const files = await buildSite(site, siteStyle, pages, () => null, posts);
     const roAbout = String(files.get('ro/about/index.html'));
     expect(roAbout).toContain('<html lang="ro">');
     expect(roAbout).toContain('Făcut de mână');
@@ -145,7 +145,7 @@ describe('the published site in more than one language', () => {
     expect(String(files.get('contact/index.html'))).not.toContain('<link rel="alternate" hreflang');
     expect(String(files.get('sitemap.xml'))).toContain('<loc>https://atelier.example/ro/about/</loc>');
     // A site in one language has no switcher.
-    expect(String((await buildSite({ ...site, languages: [] }, theme, pages.slice(0, 3))).get('about/index.html'))).not.toContain('site-languages');
+    expect(String((await buildSite({ ...site, languages: [] }, siteStyle, pages.slice(0, 3))).get('about/index.html'))).not.toContain('site-languages');
   });
 });
 
@@ -164,7 +164,7 @@ describe('the store and the editor with more than one language', () => {
       return { status: response.status, data: (await response.json()) as Record<string, unknown> };
     };
     try {
-      await store.setTheme(plain);
+      await store.setSiteStyle(plain);
       await store.setSite({ name: 'Atelier', types: [postsType()] });
       await store.savePage({ slug: '', title: 'Home', blocks: [] });
       await store.savePage({ slug: 'de', title: 'A page called de', blocks: [] });

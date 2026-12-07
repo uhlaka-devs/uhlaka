@@ -3,7 +3,7 @@
  * the key from the address the command printed; on a served admin, the
  * session cookie and a header only the admin's own page sends (ADR 0022).
  */
-import type { AccountSection, Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, ExtensionCollection, ExtensionTemplates, ExtensionType, Page, Post, ShopSettings, Site, Theme, OrderState, Coupon, Popup, FieldIssue, KeptPart } from '../core/index.ts';
+import type { AccountSection, Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, ExtensionCollection, ExtensionTemplates, ExtensionType, Page, Post, ShopSettings, Site, SiteStyle, OrderState, Coupon, Popup, FieldIssue, KeptPart } from '../core/index.ts';
 import { SECTION_KIND, SITE_PAGE_KIND } from '../core/index.ts';
 import type { Order } from '../parts/shop/pages.ts';
 import type { ViewDocument } from '../view/index.ts';
@@ -311,10 +311,10 @@ interface Lists {
 }
 export interface State {
   site: Site;
-  theme: Theme;
-  /** The theme being worked on differs from the published one. */
-  themeChanged: boolean;
-  themes: Theme[];
+  siteStyle: SiteStyle;
+  /** The style being worked on differs from the published one. */
+  siteStyleChanged: boolean;
+  siteStyles: SiteStyle[];
   /** English, and every language pack the installation has (ADR 0021). */
   languages: LanguageInfo[];
   me: Me;
@@ -675,7 +675,7 @@ export const api = {
   },
   render: (page: Doc, kind: Kind = 'page') => call<{ body: string; css: string }>('POST', '/api/render', { page, kind }),
   setSite: (site: Site) => call<State>('PUT', '/api/site', { site }),
-  setTheme: (theme: Theme) => call<State>('PUT', '/api/theme', { theme }),
+  setSiteStyle: (siteStyle: SiteStyle) => call<State>('PUT', '/api/style', { style: siteStyle }),
   /** The site's own typefaces (ADR 0085 d6): what it has, the Google catalogue, one added or taken away. */
   fonts: () => call<{ fonts: SiteFont[] }>('GET', '/api/fonts'),
   googleFonts: (q: string) => call<{ families: GoogleFamily[]; total: number }>('GET', `/api/fonts/google?q=${encodeURIComponent(q)}`),
@@ -683,7 +683,7 @@ export const api = {
   uploadFont: (file: Blob, label: string, weight: string, style: string) =>
     send<{ font: SiteFont; fonts: SiteFont[] }>(`/api/fonts/own?label=${encodeURIComponent(label)}&weight=${encodeURIComponent(weight)}&style=${encodeURIComponent(style)}`, file),
   deleteFont: (name: string) => call<{ fonts: SiteFont[] }>('DELETE', `/api/fonts?name=${encodeURIComponent(name)}`),
-  publishTheme: () => call<State>('POST', '/api/theme/publish', {}),
+  publishSiteStyle: () => call<State>('POST', '/api/style/publish', {}),
   /** The media library, read and added to through the public API (ADR 0104 d2). */
   media: () => call<{ media: MediaItem[] }>('GET', `${V1}/media`),
   messages: () => call<{ messages: Message[]; keep: number }>('GET', '/api/messages'),

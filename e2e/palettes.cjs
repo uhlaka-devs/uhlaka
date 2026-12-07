@@ -20,7 +20,7 @@ const assert = (condition, message) => {
   console.log(`ok  ${message}`);
 };
 
-// Plain's own background (themes/plain.json), and Forest's light and dark ones (src/core/palettes.ts).
+// Plain's own background (styles/plain.json), and Forest's light and dark ones (src/core/palettes.ts).
 const PLAIN = 'rgb(255, 255, 255)';
 const FOREST_LIGHT = 'rgb(246, 248, 244)';
 const FOREST_DARK = 'rgb(13, 21, 16)';
@@ -76,7 +76,7 @@ const FOREST_DARK = 'rgb(13, 21, 16)';
     assert(true, 'and its dark colours are the dark of the page');
     if (shots) await page.screenshot({ path: join(shots, 'palettes-dark.png') });
     await page.locator('[data-preview-scheme="light"]').click();
-    await page.locator('[data-theme-schemes] summary').click();
+    await page.locator('[data-site-style-schemes] summary').click();
     assert(await page.locator('[data-contrast="ok"]').isVisible(), 'every text reads well, in both schemes');
 
     // A colour changed by hand: no palette is in use any more.

@@ -246,12 +246,12 @@ export interface MediaSize {
 
 /**
  * What a page needs to offer each picture at the right size: the stored
- * pictures' sizes, and how wide the theme's widths are. Filled in to draw a
+ * pictures' sizes, and how wide the style's widths are. Filled in to draw a
  * page for export, never kept.
  */
 export interface Pictures {
   sizes: Record<string, MediaSize>;
-  /** The theme's width tokens: narrow, content, wide. */
+  /** The style's width tokens: narrow, content, wide. */
   widths: Record<string, string>;
 }
 

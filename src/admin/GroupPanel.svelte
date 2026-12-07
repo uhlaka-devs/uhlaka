@@ -5,15 +5,15 @@
  * settings". The columns are the group's content, the rest its style, from
  * closed lists only.
  */
-import { type Block, type BlockStyle, columnCount, createBlock, GROUP_COLUMNS, type ImageValue, STYLE_CHOICES, type StyleProp, type Theme } from '../core/index.ts';
+import { type Block, type BlockStyle, columnCount, createBlock, GROUP_COLUMNS, type ImageValue, STYLE_CHOICES, type StyleProp, type SiteStyle } from '../core/index.ts';
 import ImageField from './ImageField.svelte';
 import { t } from './messages.ts';
 
-let { block, theme, onpatch }: { block: Block; theme: Theme; onpatch: (change: (b: Block) => Block) => void } = $props();
+let { block, siteStyle, onpatch }: { block: Block; siteStyle: SiteStyle; onpatch: (change: (b: Block) => Block) => void } = $props();
 
 const columns = $derived((block.content.columns as string) ?? '');
 const image = $derived((block.content.image as ImageValue | null | undefined) ?? null);
-const colours = $derived(Object.keys(theme.tokens.color));
+const colours = $derived(Object.keys(siteStyle.tokens.color));
 const LAYOUTS = ['', ...GROUP_COLUMNS];
 
 /** Columns chosen: the group gains an empty group for each column it lacks, so there is a box to drop into; nothing is taken away. */
@@ -78,7 +78,7 @@ function setStyle(prop: StyleProp, choice: string): void {
     <label class="field">
       <span>{t.style.props[prop]}</span>
       <select value={chosen(prop)} onchange={(e) => setStyle(prop, e.currentTarget.value)} data-group-style={prop}>
-        <option value="">{t.group.unset[prop] ?? t.style.theme}</option>
+        <option value="">{t.group.unset[prop] ?? t.style.siteStyle}</option>
         {#if withColours}
           {#each colours as name (name)}<option value={`token:${name}`}>{t.look.colours[name] ?? name}</option>{/each}
         {:else}

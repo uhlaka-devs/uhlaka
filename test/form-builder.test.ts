@@ -23,8 +23,8 @@ import {
   normalizeForm,
   normalizeForms,
   normalizeSite,
-  parseTheme,
-  type Theme,
+  parseSiteStyle,
+  type SiteStyle,
 } from '../src/core/index.ts';
 import { wordsFor } from '../src/blocks/words.ts';
 import { renderPage, renderParts } from '../src/site/document.ts';
@@ -32,9 +32,9 @@ import { startForms } from '../src/site/forms.ts';
 import '../src/site/languages.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
-const theme = parseTheme(plain).theme as Theme;
+const siteStyle = parseSiteStyle(plain).siteStyle as SiteStyle;
 const en = wordsFor('en');
 const page = (blocks: Block[]) => ({ slug: 'quote', title: 'Quote', description: '', inMenu: true, blocks });
 const main = (html: string): string => html.slice(html.indexOf('<main'), html.indexOf('</main>'));
@@ -161,7 +161,7 @@ describe('the Form block', () => {
 
   test('draws the form it names: every kind of field, the required ones marked, no script', () => {
     const site = { ...normalizeSite({ name: 'S', url: 'https://example.com' }), formDefs: { quote: quote() } };
-    const html = main(renderPage(site, theme, page([block()]), []));
+    const html = main(renderPage(site, siteStyle, page([block()]), []));
     expect(html).toContain('data-form="quote"');
     expect(html).toContain('type="tel"');
     expect(html).toContain('type="number" step="any" required');
@@ -179,15 +179,15 @@ describe('the Form block', () => {
   test('in another language, its words there; each choice still sent in the main language', () => {
     const site = normalizeSite({ name: 'S', language: 'en', languages: ['ro'] });
     const ro = { ...site, language: 'ro', formDefs: { quote: quote() } };
-    const html = main(renderPage(ro, theme, page([block()]), []));
+    const html = main(renderPage(ro, siteStyle, page([block()]), []));
     expect(html).toContain('<option value="Garden">Grădina</option>');
     expect(html).toContain('>Păstrați asta.</label>');
   });
 
   test('a form that is gone draws nothing on the site, and says so in the editor', () => {
     const site = { ...normalizeSite({ name: 'S' }), formDefs: {} };
-    expect(main(renderPage(site, theme, page([block('gone')]), []))).not.toContain('<form');
-    expect(renderParts(site, theme, page([block('gone')]), [], true).body).toContain('data-form-missing');
+    expect(main(renderPage(site, siteStyle, page([block('gone')]), []))).not.toContain('<form');
+    expect(renderParts(site, siteStyle, page([block('gone')]), [], true).body).toContain('data-form-missing');
     // A block from before forms had names shows the contact form.
     expect(normalizeBlocks([{ type: 'form', content: { form: '' } }]).blocks[0]?.content.form).toBe('contact');
   });
@@ -252,7 +252,7 @@ describe('forms on the server', () => {
   });
 
   test('a form a page shows is not deleted; the admin builds, changes and deletes the others', async () => {
-    await store.setTheme(plain);
+    await store.setSiteStyle(plain);
     const editor: EditorServer = await startEditor(store, { listen: false });
     const call = async (method: string, body?: unknown) =>
       editor.fetch(new Request('http://127.0.0.1:4321/api/forms', { method, headers: { host: '127.0.0.1:4321', 'x-uhlaka-token': editor.token, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }));

@@ -6,7 +6,7 @@
  * the templates of the content types the site has (ADR 0088). A click on
  * the header or the footer in the canvas opens its part.
  */
-import type { BroughtReady, MenuList, Site, SitePage, Theme } from '../core/index.ts';
+import type { BroughtReady, MenuList, Site, SitePage, SiteStyle } from '../core/index.ts';
 import type { PageInfo, SectionInfo } from './api.ts';
 import FooterPanel from './FooterPanel.svelte';
 import HeaderPanel from './HeaderPanel.svelte';
@@ -14,13 +14,13 @@ import PagePanel from './PagePanel.svelte';
 import { t } from './messages.ts';
 import TemplatesPanel from './TemplatesPanel.svelte';
 import TextPanel from './TextPanel.svelte';
-import ThemeBuilder from './ThemeBuilder.svelte';
-import { DESIGN_PARTS, type DesignPart } from './themeEdit.ts';
+import SiteStyleBuilder from './SiteStyleBuilder.svelte';
+import { DESIGN_PARTS, type DesignPart } from './siteStyleEdit.ts';
 
 let {
   part,
   site,
-  theme,
+  siteStyle,
   ready,
   changed,
   pages,
@@ -37,14 +37,14 @@ let {
   ontype,
   onpart,
   onsite,
-  ontheme,
+  onsitestyle,
   onchoose,
   onpublish,
 }: {
   part: DesignPart;
   site: Site;
-  theme: Theme;
-  ready: Theme[];
+  siteStyle: SiteStyle;
+  ready: SiteStyle[];
   /** The style differs from the one visitors see. */
   changed: boolean;
   pages: PageInfo[];
@@ -70,8 +70,8 @@ let {
   ontype?: (id: string) => void;
   onpart: (part: DesignPart) => void;
   onsite: (site: Site) => void;
-  ontheme: (theme: Theme) => void;
-  onchoose: (theme: Theme) => void;
+  onsitestyle: (siteStyle: SiteStyle) => void;
+  onchoose: (siteStyle: SiteStyle) => void;
   onpublish: () => void;
 } = $props();
 
@@ -84,24 +84,24 @@ let {
   {/each}
 </div>
 
-<div class="saved" data-theme-state={changed ? 'changed' : 'published'}>
+<div class="saved" data-site-style-state={changed ? 'changed' : 'published'}>
   <p class="hint">{changed ? t.look.savedDraft : t.look.savedLive}</p>
-  {#if changed}<button type="button" class="primary" onclick={onpublish} data-theme-publish-here>{t.theme.publish}</button>{/if}
+  {#if changed}<button type="button" class="primary" onclick={onpublish} data-site-style-publish-here>{t.siteStyle.publish}</button>{/if}
 </div>
 
 <div role="tabpanel" data-design={part}>
   {#if part === 'style'}
-    <p class="hint" data-panel-intro="theme">{t.look.styleIntro}</p>
-    <ThemeBuilder {theme} onchange={ontheme} {handPicked} {ready} {onchoose} />
-    <PagePanel {site} {theme} {onsite} {ontheme} />
+    <p class="hint" data-panel-intro="style">{t.look.styleIntro}</p>
+    <SiteStyleBuilder {siteStyle} onchange={onsitestyle} {handPicked} {ready} {onchoose} />
+    <PagePanel {site} {siteStyle} {onsite} {onsitestyle} />
   {:else if part === 'text'}
-    <TextPanel {theme} {ontheme} />
+    <TextPanel {siteStyle} {onsitestyle} />
   {:else if part === 'header'}
-    <HeaderPanel {site} {theme} {pages} {lists} {sections} {shop} {onsite} {ontheme} />
+    <HeaderPanel {site} {siteStyle} {pages} {lists} {sections} {shop} {onsite} {onsitestyle} />
   {:else if part === 'templates'}
-    <TemplatesPanel {site} {theme} {sections} {shop} {accounts} {custom} {brought} {onsite} {ontheme} {onpage} {onsitepage} {ontype} bind:type={templateType} />
+    <TemplatesPanel {site} {siteStyle} {sections} {shop} {accounts} {custom} {brought} {onsite} {onsitestyle} {onpage} {onsitepage} {ontype} bind:type={templateType} />
   {:else}
-    <FooterPanel {site} {theme} {sections} {onsite} {ontheme} />
+    <FooterPanel {site} {siteStyle} {sections} {onsite} {onsitestyle} />
   {/if}
 </div>
 
@@ -113,6 +113,6 @@ let {
   .parts button[aria-selected='true'] { color: var(--primary); }
   .parts button[aria-selected='true']::after { transform: scaleX(1); }
   .saved { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin: 0 0 var(--sp-4); padding: var(--sp-3) var(--sp-4); border-radius: var(--shape-md); background: var(--surface-container); color: var(--on-surface-variant); }
-  .saved[data-theme-state='changed'] { background: var(--warning-container); color: var(--on-warning-container); }
+  .saved[data-site-style-state='changed'] { background: var(--warning-container); color: var(--on-warning-container); }
   .saved p { margin: 0; flex: 1 1 12rem; }
 </style>

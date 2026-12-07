@@ -1,9 +1,9 @@
 <script lang="ts">
 /**
  * The controls for one style: a block's own (ADR 0001 d7), or a block type's
- * default or variant inside a theme (d8). For each property the theme's tokens
+ * default or variant inside a style (d8). For each property the style's tokens
  * come first; "my own value" is one step further and is marked, because it
- * will not follow the theme's tokens when they change.
+ * will not follow the style's tokens when they change.
  */
 import {
   ALIGNMENTS,
@@ -18,7 +18,7 @@ import {
   STYLE_CHOICES,
   STYLE_PROPS,
   type StyleProp,
-  type Theme,
+  type SiteStyle,
   type StyleValue,
   type TokenGroup,
 } from '../core/index.ts';
@@ -27,14 +27,14 @@ import { t } from './messages.ts';
 
 let {
   style,
-  theme,
+  siteStyle,
   onstyle,
-  defaultLabel = t.style.theme,
+  defaultLabel = t.style.siteStyle,
   props = (Object.keys(STYLE_PROPS) as StyleProp[]).filter((prop) => !BAND_PROPS.includes(prop)),
   phone = false,
 }: {
   style: BlockStyle | undefined;
-  theme: Theme;
+  siteStyle: SiteStyle;
   onstyle: (style: BlockStyle) => void;
   defaultLabel?: string;
   /** The properties offered: a header's, or a block's (ADR 0085 d4). */ props?: StyleProp[];
@@ -51,7 +51,7 @@ const styleProps = $derived(props);
 let drafts = $state<Partial<Record<StyleProp, string>>>({});
 
 const kindOf = (prop: StyleProp) => STYLE_PROPS[prop].kind;
-const tokens = (prop: StyleProp): string[] => (kindOf(prop) === 'align' || kindOf(prop) === 'choice' ? [] : Object.keys(theme.tokens[kindOf(prop) as TokenGroup]));
+const tokens = (prop: StyleProp): string[] => (kindOf(prop) === 'align' || kindOf(prop) === 'choice' ? [] : Object.keys(siteStyle.tokens[kindOf(prop) as TokenGroup]));
 const choices = (prop: StyleProp): readonly string[] | null =>
   kindOf(prop) === 'align' ? ALIGNMENTS : kindOf(prop) === 'font' ? Object.keys(FONT_STACKS) : kindOf(prop) === 'choice' ? Object.keys(STYLE_CHOICES[prop] ?? {}) : null;
 const choiceLabel = (prop: StyleProp, choice: string): string =>

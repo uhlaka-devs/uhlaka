@@ -26,12 +26,12 @@ interface Render {
   body: string;
   css: string;
   selected: string | null;
-  /** Bumped when the theme changed, so the stylesheet is fetched again. */
-  themeVersion: number;
-  /** The scheme to show the page in (ADR 0074 d5); null: what the theme starts in. */
+  /** Bumped when the style changed, so the stylesheet is fetched again. */
+  siteStyleVersion: number;
+  /** The scheme to show the page in (ADR 0074 d5); null: what the style starts in. */
   scheme: 'light' | 'dark' | null;
-  /** The theme panel is open: the header behaves as on the site, sticky included. */
-  themeMode: boolean;
+  /** The style panel is open: the header behaves as on the site, sticky included. */
+  siteStyleMode: boolean;
   labels: { types: Record<string, string>; fields: Record<string, string>; empty: Record<string, string>; actions: Record<string, string>; format: Record<string, string> };
   /** On a static site, the blocks a static host cannot answer, by id, and what for (ADR 0086 d7). */
   needs?: Record<string, string>;
@@ -43,11 +43,11 @@ const post = (message: Up): void => parent.postMessage({ uhlaka: true, ...messag
 
 const root = document.getElementById('cms-root') as HTMLElement;
 const own = document.getElementById('cms-own') as HTMLStyleElement;
-const themeLink = document.getElementById('cms-theme') as HTMLLinkElement;
+const siteStyleLink = document.getElementById('cms-style') as HTMLLinkElement;
 
 let selected: string | null = null;
 let labels: Render['labels'] = { types: {}, fields: {}, empty: {}, actions: {}, format: {} };
-let themeVersion = 0;
+let siteStyleVersion = 0;
 let needs: Record<string, string> = {};
 let needsLabels: Record<string, string> = {};
 
@@ -58,8 +58,8 @@ style.textContent = `
 [data-frozen] [data-b]:not([data-live] [data-b]):hover{outline:none}
 [data-b].cms-selected{outline:2px solid #6d5dfc!important;outline-offset:-2px}
 /* While editing blocks, a header that would stay on screen does not: it would cover the block being worked on.
-   With the theme panel open it does, so that the setting can be seen. */
-:root:not([data-cms-theme]) .site-header{position:static!important}
+   With the style panel open it does, so that the setting can be seen. */
+:root:not([data-cms-style]) .site-header{position:static!important}
 /* Nothing appears as the page scrolls in the editor (ADR 0085 d8): every block is there to be chosen. */
 .b{animation:none!important}
 [data-site]{cursor:pointer}
@@ -205,13 +205,13 @@ window.addEventListener('message', (event) => {
   // `body` is our own server's rendering of the document, every string escaped.
   root.innerHTML = message.body;
   own.textContent = message.css;
-  if (message.themeVersion !== themeVersion) {
-    themeVersion = message.themeVersion;
-    themeLink.href = `/admin/site.css?v=${themeVersion}`;
+  if (message.siteStyleVersion !== siteStyleVersion) {
+    siteStyleVersion = message.siteStyleVersion;
+    siteStyleLink.href = `/admin/site.css?v=${siteStyleVersion}`;
   }
   if (message.scheme) document.documentElement.dataset.scheme = message.scheme;
   else delete document.documentElement.dataset.scheme;
-  document.documentElement.toggleAttribute('data-cms-theme', message.themeMode);
+  document.documentElement.toggleAttribute('data-cms-style', message.siteStyleMode);
   prepare();
   showSelection();
   if (rich && !rich.isConnected) leaveRich();

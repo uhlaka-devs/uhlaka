@@ -16,7 +16,7 @@ import { openMailQueue } from '../src/site/mail-queue.ts';
 import { startRuntime } from '../src/site/runtime.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-renewals-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -67,8 +67,8 @@ const buyer = { email: 'ana@example.com', phone: '0722 000 000', street: 'Str. M
 
 async function shop(name: string) {
   const store = await Store.open(join(dir, `${name}.db`));
-  await store.setTheme(plain);
-  await store.publishTheme();
+  await store.setSiteStyle(plain);
+  await store.publishSiteStyle();
   await store.setSite({ name: 'Club', url: 'https://example.com', language: 'en', languages: [] });
   await store.savePage({ slug: '', title: 'Home', blocks: [text('Welcome.')] });
   await store.publish('');

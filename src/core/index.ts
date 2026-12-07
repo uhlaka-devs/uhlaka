@@ -37,7 +37,7 @@ export * from './section.ts';
 export * from './seo.ts';
 export * from './shop.ts';
 export * from './style.ts';
-export * from './theme.ts';
+export * from './sitestyle.ts';
 export * from './contrast.ts';
 export * from './palettes.ts';
 export * from './patterns.ts';

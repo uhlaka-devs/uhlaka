@@ -17,9 +17,9 @@ import {
   normalizeSite,
   normalizeTypes,
   parseExtension,
-  parseTheme,
+  parseSiteStyle,
   type Post,
-  type Theme,
+  type SiteStyle,
   traitPartShown,
   withTraits,
 } from '../src/core/index.ts';
@@ -27,11 +27,11 @@ import { renderPost } from '../src/site/document.ts';
 import { extensionHost } from '../src/site/extensions.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-traits-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
-const theme = parseTheme(plain).theme as Theme;
+const siteStyle = parseSiteStyle(plain).siteStyle as SiteStyle;
 
 const CODE = `export const actions = {
   learners: async (input) => ({ values: Object.fromEntries(input.entries.map((slug, i) => [slug, i === 0 ? 12 : '<b>none</b>'])) }),
@@ -215,19 +215,19 @@ describe('the parts of the entry', () => {
   });
 
   test('drawn on the default page where the owner puts them, or where the type\'s page does', () => {
-    const after = body(renderPost(site, theme, pottery, [], courses, lists));
+    const after = body(renderPost(site, siteStyle, pottery, [], courses, lists));
     expect(after).toContain('data-entry-part="trait:lessons"');
     expect(after).toContain('<h2>The lessons of this course</h2>');
     expect(after.indexOf('Body of Pottery')).toBeLessThan(after.indexOf('trait:lessons'));
     expect(after).toContain('href="/lessons/clay/"');
     // The field the part is drawn from is not listed again among the entry's fields.
     expect(after).not.toContain('data-field="lessons"');
-    const before = body(renderPost(site, theme, pottery, [], { ...courses, parts: courses.parts!.map((p) => ({ ...p, place: 'before' as const })) }, lists));
+    const before = body(renderPost(site, siteStyle, pottery, [], { ...courses, parts: courses.parts!.map((p) => ({ ...p, place: 'before' as const })) }, lists));
     expect(before.indexOf('trait:lessons')).toBeLessThan(before.indexOf('Body of Pottery'));
-    const off = body(renderPost(site, theme, pottery, [], { ...courses, parts: courses.parts!.map((p) => ({ ...p, place: 'off' as const })) }, lists));
+    const off = body(renderPost(site, siteStyle, pottery, [], { ...courses, parts: courses.parts!.map((p) => ({ ...p, place: 'off' as const })) }, lists));
     expect(off).not.toContain('trait:lessons');
     expect(off).toContain('data-field="lessons"');
-    const around = body(renderPost(site, theme, wheel, [], lessons, lists));
+    const around = body(renderPost(site, siteStyle, wheel, [], lessons, lists));
     expect(around).toMatch(/<nav class="b post-around" aria-label="Previous and next lesson" data-entry-part="trait:around">/);
     expect(around).toContain('rel="prev" href="/lessons/clay/"');
     expect(around).toContain('rel="next" href="/lessons/kiln/"');
@@ -238,17 +238,17 @@ describe('the parts of the entry', () => {
       { type: 'entry', content: { part: 'body' } },
     ]).blocks;
     expect(page[0]!.content.part).toBe('trait:around');
-    const designed = body(renderPost(site, theme, wheel, [], lessons, lists, page));
+    const designed = body(renderPost(site, siteStyle, wheel, [], lessons, lists, page));
     expect(designed).toContain('<nav class="post-around-in" aria-label="Previous and next lesson" data-entry-part="trait:around">');
     expect(designed.indexOf('trait:around')).toBeLessThan(designed.indexOf('Body of Wheel'));
-    expect(body(renderPost(site, theme, pottery, [], courses, lists, page))).toContain('<div class="entry-related" data-entry-part="trait:lessons">');
+    expect(body(renderPost(site, siteStyle, pottery, [], courses, lists, page))).toContain('<div class="entry-related" data-entry-part="trait:lessons">');
   });
 });
 
 describe('a site', () => {
   test('turning the extension on gives its types their fields; saved without them, they come back', async () => {
     const store = await Store.open(join(dir, 'fields.db'));
-    await store.setTheme(plain);
+    await store.setSiteStyle(plain);
     await store.setSite({ name: 'Atelier', url: 'https://example.com', language: 'ro' });
     const host = extensionHost(store);
     await host.install(PACKAGE, (await host.offer(PACKAGE)).sha256);

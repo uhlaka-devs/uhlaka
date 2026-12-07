@@ -41,6 +41,10 @@ The document and its file do not change: `theme.json`, `themes/`, the
 `theme` of a content file and of the API stay as they are (ADR 0001 d8). Only
 the words a person reads change.
 
+*Amended by ADR 0121 (2026-12-07): the document, its file, the folder, the
+content file, the API and the command are named style too; the old names are
+still read.*
+
 *Why:* a beginner understands "pick a style, then change what you like" (as
 Squarespace's site styles and the style variations of WordPress's site
 editor put it), and never needs to know what a theme engine is.

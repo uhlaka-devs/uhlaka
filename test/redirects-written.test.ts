@@ -12,7 +12,7 @@ import { describeCheck } from '../src/site/check.ts';
 import { exportSite, publishedSite } from '../src/site/export.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-redirects-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -72,8 +72,8 @@ describe('the store, the editor and the export', () => {
       return { status: response.status, data: (await response.json()) as Record<string, any> };
     };
     try {
-      await store.setTheme(plain);
-      await store.publishTheme();
+      await store.setSiteStyle(plain);
+      await store.publishSiteStyle();
       await store.setSite({ name: 'Atelier', languages: ['ro'], menu: [{ id: 'm_1', label: '', target: { kind: 'page', slug: 'servicii' }, children: [] }] });
       await store.savePage({ slug: '', title: 'Home', blocks: [{ id: 'b_l', type: 'text', content: { body: [{ type: 'paragraph', children: [{ text: 'See ', marks: [] }] }] } }] });
       await store.publish('');

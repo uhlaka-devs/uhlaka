@@ -12,7 +12,7 @@ import { main } from '../src/site/cli.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
 import { backupHash, base32, fromBase32, newBackupCodes, newTotpSecret, otpauthUri, stepAt, totpCode, totpStep } from '../src/site/totp.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 import { qrMatrix, qrPath } from '../src/admin/qr.ts';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-2fa-'));
@@ -119,7 +119,7 @@ describe('the served admin', () => {
     siteDir = await mkdtemp(join(tmpdir(), 'uhlaka-2fa-served-'));
     store = await Store.open(join(siteDir, 'site.db'));
     await store.setSite({ name: 'Atelier', types: [postsType()] });
-    await store.setTheme(plain);
+    await store.setSiteStyle(plain);
     editor = await startEditor(store, { listen: false, public: `${PUBLIC}/` });
   });
   afterEach(async () => {

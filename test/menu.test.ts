@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test';
-import { automaticMenu, holdsCurrent, isMega, menuLeadsAway, type MenuNode, normalizeMenu, normalizePage, normalizeSite, parseTheme, resolveMenu, type Theme, themeCss } from '../src/core/index.ts';
+import { automaticMenu, holdsCurrent, isMega, menuLeadsAway, type MenuNode, normalizeMenu, normalizePage, normalizeSite, parseSiteStyle, resolveMenu, type SiteStyle, siteStyleCss } from '../src/core/index.ts';
 import { DEMO_SITE } from '../src/site/demo.ts';
 import { menuOf, renderPage } from '../src/site/document.ts';
 import { buildSite } from '../src/site/export.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 import { postsType } from '../src/core/index.ts';
 
-const theme = parseTheme(plain).theme as Theme;
+const siteStyle = parseSiteStyle(plain).siteStyle as SiteStyle;
 const pages = [
   { slug: '', title: 'Home', inMenu: true },
   { slug: 'about', title: 'About', inMenu: true },
@@ -90,7 +90,7 @@ describe('the menu on the page', () => {
   ]);
   // Compared without the spaces between tags, which mean nothing here.
   const flat = (markup: string): string => markup.replace(/>\s+</g, '><');
-  const html = flat(renderPage(site, theme, page, menuOf(site, pages, false)));
+  const html = flat(renderPage(site, siteStyle, page, menuOf(site, pages, false)));
 
   test('a plain item is a link; the page being shown is marked', async () => {
     expect(html).toContain('<li><a href="/">Home</a></li>');
@@ -111,15 +111,15 @@ describe('the menu on the page', () => {
 
   test('a menu button for narrow screens is there whenever there is a menu, and it is a labelled checkbox', async () => {
     expect(html).toContain('<input class="menu-check" type="checkbox" id="site-menu" aria-label="Menu"/><label class="menu-button" for="site-menu">Menu</label>');
-    const lone = flat(renderPage(normalizeSite({ name: 'One page', menu: null }), theme, page, []));
+    const lone = flat(renderPage(normalizeSite({ name: 'One page', menu: null }), siteStyle, page, []));
     expect(lone).not.toContain('menu-check');
   });
 
   test('a menu of one page besides the home page is drawn; a menu of the home page alone is not', async () => {
     const one = normalizeSite({ name: 'Docs only', menu: null });
-    const drawn = flat(renderPage(one, theme, page, [{ title: 'Documentation', href: '/docs/', children: [] }]));
+    const drawn = flat(renderPage(one, siteStyle, page, [{ title: 'Documentation', href: '/docs/', children: [] }]));
     expect(drawn).toContain('<ul class="menu"><li><a href="/docs/">Documentation</a></li></ul>');
-    const homeOnly = flat(renderPage(one, theme, page, [{ title: 'Home', href: '/', children: [] }]));
+    const homeOnly = flat(renderPage(one, siteStyle, page, [{ title: 'Home', href: '/', children: [] }]));
     expect(homeOnly).not.toContain('class="menu"');
     expect(menuLeadsAway([{ title: 'Acasă', href: '/ro/', children: [] }], '/ro/')).toBe(false);
     expect(menuLeadsAway([{ title: 'Documentație', href: '/ro/documentatie/', children: [] }], '/ro/')).toBe(true);
@@ -127,16 +127,16 @@ describe('the menu on the page', () => {
 
   test('in the export an item for a page that is not published is left out', async () => {
     const published = [normalizePage({ slug: '', title: 'Home' }).page];
-    const files = await buildSite(siteWith([node('', { kind: 'page', slug: '' }), node('', { kind: 'page', slug: 'about' }), node('Out', { kind: 'url', href: 'https://example.org/' })]), theme, published);
+    const files = await buildSite(siteWith([node('', { kind: 'page', slug: '' }), node('', { kind: 'page', slug: 'about' }), node('Out', { kind: 'url', href: 'https://example.org/' })]), siteStyle, published);
     const home = (files.get('index.html') as string).split('</header>')[0] as string;
     expect(home).toContain('<a href="https://example.org/">Out</a>');
     expect(home).not.toContain('href="/about/"');
   });
 
-  test('the theme styles the panel, and only through the stylesheet', async () => {
-    const styled = parseTheme({ ...plain, layout: { menu: { style: { background: { token: 'primary' }, radius: { value: '0' } } } } }).theme as Theme;
-    expect(themeCss(styled)).toContain('.site-header .sub{background-color:var(--t-color-primary);border-radius:0}');
+  test('the style styles the panel, and only through the stylesheet', async () => {
+    const styled = parseSiteStyle({ ...plain, layout: { menu: { style: { background: { token: 'primary' }, radius: { value: '0' } } } } }).siteStyle as SiteStyle;
+    expect(siteStyleCss(styled)).toContain('.site-header .sub{background-color:var(--t-color-primary);border-radius:0}');
     expect(flat(renderPage(site, styled, page, menuOf(site, pages, false)))).toBe(html);
-    expect(parseTheme({ ...plain, layout: { menu: { arrangement: 'inline' } } }).theme).toBeNull();
+    expect(parseSiteStyle({ ...plain, layout: { menu: { arrangement: 'inline' } } }).siteStyle).toBeNull();
   });
 });

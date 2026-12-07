@@ -20,21 +20,21 @@ import {
   normalizeStyle,
   nudge,
   parentIdOf,
-  parseTheme,
+  parseSiteStyle,
   removeById,
-  resetToTheme,
+  resetToSiteStyle,
   safeHref,
   slugify,
-  type Theme,
-  themeCss,
+  type SiteStyle,
+  siteStyleCss,
 } from '../src/core/index.ts';
-import plain from '../themes/plain.json';
-import studio from '../themes/studio.json';
+import plain from '../styles/plain.json';
+import studio from '../styles/studio.json';
 
-const theme = (input: unknown): Theme => {
-  const { theme, issues } = parseTheme(input);
-  if (!theme) throw new Error(JSON.stringify(issues));
-  return theme;
+const siteStyle = (input: unknown): SiteStyle => {
+  const { siteStyle, issues } = parseSiteStyle(input);
+  if (!siteStyle) throw new Error(JSON.stringify(issues));
+  return siteStyle;
 };
 
 describe('free style values', () => {
@@ -83,16 +83,16 @@ describe('free style values', () => {
   });
 });
 
-describe('themes', () => {
-  test('the shipped themes are valid', async () => {
-    expect(parseTheme(plain).issues).toEqual([]);
-    expect(parseTheme(studio).issues).toEqual([]);
+describe('styles', () => {
+  test('the shipped styles are valid', async () => {
+    expect(parseSiteStyle(plain).issues).toEqual([]);
+    expect(parseSiteStyle(studio).issues).toEqual([]);
   });
 
-  test('a theme with any issue is refused whole', async () => {
+  test('a style with any issue is refused whole', async () => {
     const broken = structuredClone(plain) as Record<string, any>;
     broken.tokens.color.primary = 'url(javascript:alert(1))';
-    const { theme: none, issues } = parseTheme(broken);
+    const { siteStyle: none, issues } = parseSiteStyle(broken);
     expect(none).toBeNull();
     expect(issues.map((i) => i.path)).toContain('tokens.color.primary');
   });
@@ -102,14 +102,14 @@ describe('themes', () => {
     delete broken.tokens.space.xl;
     broken.blocks.carousel = { style: {} };
     broken.blocks.hero.style.background = { token: 'nope' };
-    const paths = parseTheme(broken).issues.map((i) => i.path);
+    const paths = parseSiteStyle(broken).issues.map((i) => i.path);
     expect(paths).toContain('tokens.space.xl');
     expect(paths).toContain('blocks.carousel');
     expect(paths).toContain('blocks.hero.style.background');
   });
 
-  test('theme CSS carries tokens, block defaults and variants, and no value that was not checked', async () => {
-    const css = themeCss(theme(plain));
+  test('siteStyle CSS carries tokens, block defaults and variants, and no value that was not checked', async () => {
+    const css = siteStyleCss(siteStyle(plain));
     expect(css).toContain('--t-color-primary:#2563eb');
     expect(css).toContain('--t-font-body:system-ui');
     expect(css).toContain('.b-hero{background-color:var(--t-color-surface)}');
@@ -241,7 +241,7 @@ describe('the tree', () => {
   });
 });
 
-describe('a block style under a theme (ADR 0001 d7)', () => {
+describe('a block style under a style (ADR 0001 d7)', () => {
   const blocks = normalizeBlocks([
     {
       id: 'k',
@@ -251,28 +251,28 @@ describe('a block style under a theme (ADR 0001 d7)', () => {
     },
   ]).blocks;
 
-  test('a token follows the theme, a free value stays, an unknown token writes nothing', async () => {
-    for (const t of [theme(plain), theme(studio)]) {
+  test('a token follows the style, a free value stays, an unknown token writes nothing', async () => {
+    for (const t of [siteStyle(plain), siteStyle(studio)]) {
       expect(blocksCss(blocks, t)).toBe('[data-b="k"][data-b][data-b]{background-color:var(--t-color-surface);padding-block:6rem}\n');
     }
-    expect(themeCss(theme(plain))).toContain('--t-color-surface:#f6f7f9');
-    expect(themeCss(theme(studio))).toContain('--t-color-surface:#1d1b18');
+    expect(siteStyleCss(siteStyle(plain))).toContain('--t-color-surface:#f6f7f9');
+    expect(siteStyleCss(siteStyle(studio))).toContain('--t-color-surface:#1d1b18');
   });
 
-  test('a token a theme adds is used once that theme is on', async () => {
+  test('a token a style adds is used once that style is on', async () => {
     const extended = structuredClone(plain) as Record<string, any>;
     extended.tokens.color['brand-2'] = '#ff0066';
-    expect(blocksCss(blocks, theme(extended))).toContain('color:var(--t-color-brand-2)');
+    expect(blocksCss(blocks, siteStyle(extended))).toContain('color:var(--t-color-brand-2)');
   });
 
   test('a free value that slipped past cleaning is still not written', async () => {
     const forged = { paddingBlock: { value: '1px;}*{display:none' } } as any;
-    expect(declarations(forged, theme(plain))).toBe('');
+    expect(declarations(forged, siteStyle(plain))).toBe('');
   });
 
-  test('reset to theme removes free values and nothing else', async () => {
+  test('reset to style removes free values and nothing else', async () => {
     expect(countFreeValues(blocks)).toBe(1);
-    const reset = resetToTheme(blocks);
+    const reset = resetToSiteStyle(blocks);
     expect(countFreeValues(reset)).toBe(0);
     expect(reset[0]!.style).toEqual({ background: { token: 'surface' }, color: { token: 'brand-2' } });
     expect(reset[0]!.content).toEqual(blocks[0]!.content);

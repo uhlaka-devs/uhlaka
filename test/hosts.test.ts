@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { cloudflareKey, gitBlobId, githubPagesAddress, slugOf } from '../src/site/hosts.ts';
 import { Store } from '../src/site/store.ts';
 import { uploads } from '../src/site/upload.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-hosts-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -18,8 +18,8 @@ let made = 0;
 async function site(url = 'https://atelier-ana.ro'): Promise<Store> {
   const store = await Store.open(join(dir, `site-${++made}.db`));
   await store.setSite({ name: 'Atelier Ana', language: 'ro', url });
-  await store.setTheme(plain);
-  await store.publishTheme();
+  await store.setSiteStyle(plain);
+  await store.publishSiteStyle();
   await store.publish((await store.savePage({ slug: '', title: 'Acasă', blocks: [{ id: 'a', type: 'text', content: { text: 'Bun venit' } }] })).slug);
   await store.publish((await store.savePage({ slug: 'despre', title: 'Despre', blocks: [] })).slug);
   return store;

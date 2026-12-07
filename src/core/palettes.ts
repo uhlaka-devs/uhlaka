@@ -6,7 +6,7 @@
  * reads at 4.5 : 1 or more in both schemes (`test/palettes.test.ts`).
  */
 import { colorPairs, contrast, hexOf, hslOf, MIN_CONTRAST, readableOn, rgbOf } from './contrast.ts';
-import { colorsFor, otherScheme, ownScheme, type Scheme, type Theme } from './theme.ts';
+import { colorsFor, otherScheme, ownScheme, type Scheme, type SiteStyle } from './sitestyle.ts';
 
 /** The colours a palette sets: the ones every style has, and the links. */
 export const PALETTE_COLORS = ['background', 'surface', 'text', 'muted', 'border', 'primary', 'on-primary', 'link'] as const;
@@ -90,10 +90,10 @@ export function paletteIssues(palette: Pick<ColorPalette, 'light' | 'dark'>): { 
 const same = (a: string | undefined, b: string): boolean => a?.toLowerCase() === b.toLowerCase();
 
 /** The palette the style's colours are, in both schemes; null when they were changed or are the style's own. */
-export function paletteInUse(theme: Theme, palettes: readonly ColorPalette[] = PALETTES): ColorPalette | null {
-  const own = theme.tokens.color;
-  const other = theme[otherScheme(theme)]?.color ?? {};
-  return palettes.find((p) => PALETTE_COLORS.every((name) => same(own[name], p[ownScheme(theme)][name]) && same(other[name] ?? own[name], p[otherScheme(theme)][name]))) ?? null;
+export function paletteInUse(siteStyle: SiteStyle, palettes: readonly ColorPalette[] = PALETTES): ColorPalette | null {
+  const own = siteStyle.tokens.color;
+  const other = siteStyle[otherScheme(siteStyle)]?.color ?? {};
+  return palettes.find((p) => PALETTE_COLORS.every((name) => same(own[name], p[ownScheme(siteStyle)][name]) && same(other[name] ?? own[name], p[otherScheme(siteStyle)][name]))) ?? null;
 }
 
 /**
@@ -120,12 +120,12 @@ function retint(value: string, from: string | undefined, to: string): string {
  * one. Its other colours stay, shades of the old main colour turned to the
  * new one; what the site shows (light, dark or the visitor's) stays.
  */
-export function applyPalette(theme: Theme, palette: Pick<ColorPalette, 'light' | 'dark'>): Theme {
-  const next = structuredClone(theme);
-  const own = ownScheme(theme);
-  const other = otherScheme(theme);
-  const ownBefore = theme.tokens.color;
-  const otherBefore = theme[other]?.color ?? {};
+export function applyPalette(siteStyle: SiteStyle, palette: Pick<ColorPalette, 'light' | 'dark'>): SiteStyle {
+  const next = structuredClone(siteStyle);
+  const own = ownScheme(siteStyle);
+  const other = otherScheme(siteStyle);
+  const ownBefore = siteStyle.tokens.color;
+  const otherBefore = siteStyle[other]?.color ?? {};
   for (const [name, value] of Object.entries(ownBefore)) {
     if (!(PALETTE_COLORS as readonly string[]).includes(name)) next.tokens.color[name] = retint(value, ownBefore.primary, palette[own].primary);
   }
@@ -145,12 +145,12 @@ export function applyPalette(theme: Theme, palette: Pick<ColorPalette, 'light' |
  * where it does not: Blueprint's `deep` carries `on-primary`, which a palette
  * may make dark in the dark.
  */
-function readableExtras(theme: Theme): void {
+function readableExtras(siteStyle: SiteStyle): void {
   const isOwn = (name: string): boolean => !(PALETTE_COLORS as readonly string[]).includes(name);
-  for (const scheme of [ownScheme(theme), otherScheme(theme)]) {
-    const colors = colorsFor(theme, scheme);
-    const target = scheme === ownScheme(theme) ? theme.tokens.color : (theme[scheme] as { color: Record<string, string> }).color;
-    for (const { text, on } of colorPairs(theme)) {
+  for (const scheme of [ownScheme(siteStyle), otherScheme(siteStyle)]) {
+    const colors = colorsFor(siteStyle, scheme);
+    const target = scheme === ownScheme(siteStyle) ? siteStyle.tokens.color : (siteStyle[scheme] as { color: Record<string, string> }).color;
+    for (const { text, on } of colorPairs(siteStyle)) {
       if ((contrast(colors[text], colors[on]) ?? MIN_CONTRAST) >= MIN_CONTRAST) continue;
       const moved = isOwn(on) ? on : isOwn(text) ? text : null;
       if (!moved) continue;

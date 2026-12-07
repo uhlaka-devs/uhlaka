@@ -21,7 +21,7 @@ const assert = (condition, message) => {
   console.log(`ok  ${message}`);
 };
 
-// Plain's own background, and its dark one (themes/plain.json).
+// Plain's own background, and its dark one (styles/plain.json).
 const LIGHT = 'rgb(255, 255, 255)';
 const DARK = 'rgb(17, 19, 24)';
 
@@ -123,9 +123,9 @@ const DARK = 'rgb(17, 19, 24)';
     assert((await canvasBackground()) === LIGHT, 'and light again');
 
     await page.locator('[data-design-mode]').click();
-    const section = page.locator('[data-theme-schemes]');
+    const section = page.locator('[data-site-style-schemes]');
     await section.locator('summary').click();
-    assert(await page.locator('[data-theme-shows="visitor"]').isChecked(), 'the theme builder says the site follows the visitor');
+    assert(await page.locator('[data-site-style-shows="visitor"]').isChecked(), 'the style builder says the site follows the visitor');
     assert(await section.locator('[data-contrast="ok"]').isVisible(), 'and that every text reads well, in both schemes');
 
     // A colour that cannot be read is named.
@@ -141,11 +141,11 @@ const DARK = 'rgb(17, 19, 24)';
     await muted.fill('#a2a9b6');
 
     // Dark only, then back to the visitor.
-    await page.locator('[data-theme-shows="dark"]').check();
+    await page.locator('[data-site-style-shows="dark"]').check();
     await page.locator('[data-preview-scheme="dark"][aria-pressed="false"]').waitFor();
-    await page.locator('[data-theme-shows="dark"]:checked').waitFor();
-    assert(true, '"Dark only" can be chosen once the theme has dark colours');
-    await page.locator('[data-theme-shows="visitor"]').check();
+    await page.locator('[data-site-style-shows="dark"]:checked').waitFor();
+    assert(true, '"Dark only" can be chosen once the style has dark colours');
+    await page.locator('[data-site-style-shows="visitor"]').check();
 
     // A colour of the owner's own gets a dark value too, and leaves both when it is removed.
     await page.locator('[data-new-token-name="color"]').fill('accent');
@@ -157,12 +157,12 @@ const DARK = 'rgb(17, 19, 24)';
     await section.locator('[data-other-token="accent"]').waitFor({ state: 'detached' });
     assert(true, 'removed, it leaves the dark colours too');
 
-    // Without a second palette, only the theme's own scheme; then one made for the owner.
-    await section.locator('[data-theme-remove-other]').click();
-    await section.locator('[data-theme-propose]').waitFor();
-    assert(await page.locator('[data-theme-shows="visitor"]').isDisabled(), 'a theme with only light colours cannot follow the visitor');
+    // Without a second palette, only the style's own scheme; then one made for the owner.
+    await section.locator('[data-site-style-remove-other]').click();
+    await section.locator('[data-site-style-propose]').waitFor();
+    assert(await page.locator('[data-site-style-shows="visitor"]').isDisabled(), 'a style with only light colours cannot follow the visitor');
     assert(!(await page.locator('[data-preview-scheme="dark"]').count()), 'and has no dark to preview');
-    await section.locator('[data-theme-propose]').click();
+    await section.locator('[data-site-style-propose]').click();
     await section.locator('[data-other-token="background"]').waitFor();
     assert((await section.locator('[data-other-token="background"]').inputValue()) !== '#ffffff', 'the dark colours are made from the light ones');
     assert(await section.locator('[data-contrast="ok"]').isVisible(), 'and read well');
@@ -173,12 +173,12 @@ const DARK = 'rgb(17, 19, 24)';
     }
 
     // "Light only", published: no switch and no script, light on a dark device.
-    // The builder sends the theme a moment after the change: publish only once the server has it.
-    const stored = page.waitForResponse((r) => r.url().endsWith('/api/theme') && r.request().method() === 'PUT' && r.request().postData().includes('"name":"Plain"') && !r.request().postData().includes('"shows"'));
-    await page.locator('[data-theme-shows="light"]').check();
+    // The builder sends the style a moment after the change: publish only once the server has it.
+    const stored = page.waitForResponse((r) => r.url().endsWith('/api/style') && r.request().method() === 'PUT' && r.request().postData().includes('"name":"Plain"') && !r.request().postData().includes('"shows"'));
+    await page.locator('[data-site-style-shows="light"]').check();
     await stored;
-    await page.locator('[data-publish-theme]').click();
-    await page.locator('[data-publish-theme]').waitFor({ state: 'detached' });
+    await page.locator('[data-publish-style]').click();
+    await page.locator('[data-publish-style]').waitFor({ state: 'detached' });
     await context.close();
     const later = await visit({ colorScheme: 'dark' });
     // A publication reaches the site within a second or two: ask again until it has.

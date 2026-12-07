@@ -14,7 +14,7 @@ import { BuiltStore } from '../src/site/built-store.ts';
 import { startEditor } from '../src/site/server.ts';
 import { ANSWER_MS, isValkeyAddress, localShared, openShared, RETRY_MS, shownAddress, switchable, testValkey, type ValkeyClient, valkeyShared } from '../src/site/shared.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-shared-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -201,8 +201,8 @@ describe('Valkey', () => {
 describe('the site', () => {
   test('a runtime serves a version another process built, without building it (ADR 0099 d1)', async () => {
     const store = await Store.open(join(dir, 'site.db'));
-    await store.setTheme(plain);
-    await store.publishTheme();
+    await store.setSiteStyle(plain);
+    await store.publishSiteStyle();
     await store.setSite({ name: 'Atelier', url: 'https://example.com' });
     await store.savePage({ slug: '', title: 'Home', blocks: [createBlock('search')] });
     await store.publish('');

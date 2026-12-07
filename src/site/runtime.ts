@@ -223,9 +223,9 @@ export function startRuntime(
   /** What an extension's route answers as a page (ADR 0062 d6), in the frame of the site's pages in that language. */
   const drawPage: DrawPage = async (page, language) => {
     const frame = await frameIn(language);
-    const theme = await store.publishedTheme();
-    if (typeof frame !== 'string' || !theme) return null;
-    return routePage(frame, { ...(await store.site()), formDefs: await store.formsByName(), extensionBlocks: await store.extensionBlocks() }, theme, page);
+    const siteStyle = await store.publishedSiteStyle();
+    if (typeof frame !== 'string' || !siteStyle) return null;
+    return routePage(frame, { ...(await store.site()), formDefs: await store.formsByName(), extensionBlocks: await store.extensionBlocks() }, siteStyle, page);
   };
 
   /** The pages of the site the owner designed (ADR 0089 d5), drawn once for each version of the site and language. */
@@ -246,11 +246,11 @@ export function startRuntime(
     if (!made) {
       made = (async () => {
         const blocks = await store.publishedSitePage(which);
-        const theme = await store.publishedTheme();
-        if (!blocks || !theme) return frame;
+        const siteStyle = await store.publishedSiteStyle();
+        if (!blocks || !siteStyle) return frame;
         const current = { ...(await store.site()), formDefs: await store.formsByName(), extensionBlocks: await store.extensionBlocks() };
         const local = /<html lang="([^"]+)"/.exec(frame)?.[1] ?? current.language;
-        return sitePageFrame(frame, current, theme, fillSections(blocks, await store.publishedSections(), local));
+        return sitePageFrame(frame, current, siteStyle, fillSections(blocks, await store.publishedSections(), local));
       })().catch(() => frame);
       designed.frames.set(key, made);
     }
@@ -378,7 +378,7 @@ export function startRuntime(
       // A draft, through a link someone made for it (ADR 0098 d3): for 7 days, kept by no cache, listed by no search engine.
       const secret = await store.keptPreviewSecret();
       const opened = secret ? readPreviewToken(secret, url.pathname.slice(PREVIEW_PATH.length)) : null;
-      const theme = (await store.publishedTheme()) ?? (await store.theme());
+      const siteStyle = (await store.publishedSiteStyle()) ?? (await store.siteStyle());
       // The frames are read from the built site first: the preview draws in them, and asks for them as it goes (ADR 0099 d1).
       const current = await store.site();
       const frames = new Map<string, string | null>();
@@ -387,7 +387,7 @@ export function startRuntime(
         frames.set(prefix, typeof frame === 'string' ? frame : null);
       }
       const frameFor = (prefix: string): string | null => frames.get(prefix) ?? null;
-      const html = opened && theme ? await previewPage(store, opened, frameFor, theme) : null;
+      const html = opened && siteStyle ? await previewPage(store, opened, frameFor, siteStyle) : null;
       const shown = html ? file('preview.html', html) : file('404.html', frameFor('') ?? 'not found\n', 404);
       shown.headers.set('cache-control', 'private, no-store');
       shown.headers.set('x-robots-tag', 'noindex, nofollow');

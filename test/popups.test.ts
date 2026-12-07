@@ -9,14 +9,14 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cleanPopup, NEW_POPUP, normalizeBlocks, normalizePage, normalizeSite, type Page, parseTheme, popupHere, popupOfHref, popupsOf, type Theme, withAreas } from '../src/core/index.ts';
+import { cleanPopup, NEW_POPUP, normalizeBlocks, normalizePage, normalizeSite, type Page, parseSiteStyle, popupHere, popupOfHref, popupsOf, type SiteStyle, withAreas } from '../src/core/index.ts';
 import { renderPage, renderParts } from '../src/site/document.ts';
 import { publishedSite } from '../src/site/export.ts';
 import { needsSiteScript, SITE_SCRIPT } from '../src/site/site-script.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
-const theme = parseTheme(plain).theme as Theme;
+const siteStyle = parseSiteStyle(plain).siteStyle as SiteStyle;
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-popups-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
 
@@ -25,7 +25,7 @@ const offer = (popup: unknown): Page =>
 const page = (slug: string, blocks: unknown[] = [], layout?: string): Page => normalizePage({ slug, title: slug || 'Home', blocks: normalizeBlocks(blocks).blocks, ...(layout ? { layout } : {}) }).page;
 const drawn = (sections: Page[], on: Page, editing = false): string => {
   const site = withAreas(normalizeSite({ name: 'S' }), sections, 'en');
-  return editing ? renderParts(site, theme, on, [], true).body : renderPage(site, theme, on, []);
+  return editing ? renderParts(site, siteStyle, on, [], true).body : renderPage(site, siteStyle, on, []);
 };
 
 describe('the settings', () => {
@@ -97,7 +97,7 @@ describe('on a page', () => {
     // In the editor it stays a link, so its words can be typed.
     expect(drawn([offer({ when: 'button' })], page('about', blocks), true)).toContain('href="#popup-offer"');
     const site = withAreas(normalizeSite({ name: 'S', action: { label: 'Ask', href: '#popup-offer' } }), [offer({ when: 'button' })], 'en');
-    expect(renderPage(site, theme, page('about'), [{ title: 'Deal', href: '#popup-offer', children: [] }] as never)).toMatch(/<button type="button" class="menu-popup" popovertarget="popup-offer" data-opens="offer">Deal<\/button>[\s\S]*<button type="button" class="button" popovertarget="popup-offer"/);
+    expect(renderPage(site, siteStyle, page('about'), [{ title: 'Deal', href: '#popup-offer', children: [] }] as never)).toMatch(/<button type="button" class="menu-popup" popovertarget="popup-offer" data-opens="offer">Deal<\/button>[\s\S]*<button type="button" class="button" popovertarget="popup-offer"/);
   });
 
   test('the script opens one by itself at most, keeps "how often" in localStorage only, and never a cookie', () => {
@@ -120,8 +120,8 @@ describe('on a page', () => {
 test('the published site: a pop-up on its pages, and on a static host too (everything is in the page and the script)', async () => {
   const store = await Store.open(join(dir, 'site.db'));
   try {
-    await store.setTheme(plain);
-    await store.publishTheme();
+    await store.setSiteStyle(plain);
+    await store.publishSiteStyle();
     await store.savePage({ slug: '', title: 'Home', blocks: [] });
     await store.publish('');
     await store.saveSection({ slug: 'offer', title: 'Our offer', blocks: [{ type: 'text', content: { body: [{ type: 'paragraph', children: [{ text: 'Ten percent off' }] }] } }], popup: { where: 'all', when: 'now', often: 'visit', look: 'box' } });

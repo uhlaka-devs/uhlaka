@@ -1,15 +1,15 @@
 import { describe, expect, test } from 'bun:test';
-import { applyPalette, contrastIssues, PALETTE_COLORS, paletteFrom, paletteInUse, paletteIssues, PALETTES, parseTheme, shownBy, type Theme } from '../src/core/index.ts';
+import { applyPalette, contrastIssues, PALETTE_COLORS, paletteFrom, paletteInUse, paletteIssues, PALETTES, parseSiteStyle, shownBy, type SiteStyle } from '../src/core/index.ts';
 import { en } from '../src/admin/messages.ts';
 import ro from '../languages/ro.json';
-import blueprint from '../themes/blueprint.json';
-import plain from '../themes/plain.json';
-import studio from '../themes/studio.json';
+import blueprint from '../styles/blueprint.json';
+import plain from '../styles/plain.json';
+import studio from '../styles/studio.json';
 
-const parsed = (raw: unknown): Theme => {
-  const { theme } = parseTheme(raw);
-  if (!theme) throw new Error('not a theme');
-  return theme;
+const parsed = (raw: unknown): SiteStyle => {
+  const { siteStyle } = parseSiteStyle(raw);
+  if (!siteStyle) throw new Error('not a style');
+  return siteStyle;
 };
 const ready = [blueprint, plain, studio].map(parsed);
 
@@ -28,36 +28,36 @@ describe('colour palettes (ADR 0083)', () => {
   });
 
   test('on every ready-made style, a palette leaves a valid style that reads everywhere and knows itself', () => {
-    for (const theme of ready) {
+    for (const siteStyle of ready) {
       for (const palette of PALETTES) {
-        const next = applyPalette(theme, palette);
-        expect(parseTheme(next).issues).toEqual([]);
-        expect({ style: theme.name, palette: palette.id, issues: contrastIssues(next) }).toEqual({ style: theme.name, palette: palette.id, issues: [] });
+        const next = applyPalette(siteStyle, palette);
+        expect(parseSiteStyle(next).issues).toEqual([]);
+        expect({ style: siteStyle.name, palette: palette.id, issues: contrastIssues(next) }).toEqual({ style: siteStyle.name, palette: palette.id, issues: [] });
         expect(paletteInUse(next)?.id).toBe(palette.id);
-        expect(shownBy(next)).toBe(shownBy(theme));
-        expect(next.tokens.font).toEqual(theme.tokens.font);
-        expect(next.layout).toEqual(theme.layout);
+        expect(shownBy(next)).toBe(shownBy(siteStyle));
+        expect(next.tokens.font).toEqual(siteStyle.tokens.font);
+        expect(next.layout).toEqual(siteStyle.layout);
       }
     }
   });
 
   test('a dark style takes the dark colours as its own and the light as its second palette', () => {
-    const studioTheme = ready[2] as Theme;
+    const studioSiteStyle = ready[2] as SiteStyle;
     const ocean = PALETTES.find((p) => p.id === 'ocean')!;
-    const next = applyPalette(studioTheme, ocean);
+    const next = applyPalette(studioSiteStyle, ocean);
     expect(next.tokens.color.background).toBe(ocean.dark.background);
     expect(next.light?.color.background).toBe(ocean.light.background);
   });
 
   test('shades of the old main colour follow the new one; colours of another hue stay', () => {
-    const blueprintTheme = ready[0] as Theme;
-    const next = applyPalette(blueprintTheme, PALETTES.find((p) => p.id === 'forest')!);
-    expect(next.tokens.color.deep).not.toBe(blueprintTheme.tokens.color.deep);
-    expect(next.tokens.color.sun).toBe(blueprintTheme.tokens.color.sun);
+    const blueprintSiteStyle = ready[0] as SiteStyle;
+    const next = applyPalette(blueprintSiteStyle, PALETTES.find((p) => p.id === 'forest')!);
+    expect(next.tokens.color.deep).not.toBe(blueprintSiteStyle.tokens.color.deep);
+    expect(next.tokens.color.sun).toBe(blueprintSiteStyle.tokens.color.sun);
   });
 
   test('a colour changed by hand is no longer the palette', () => {
-    const next = applyPalette(ready[1] as Theme, PALETTES[0]!);
+    const next = applyPalette(ready[1] as SiteStyle, PALETTES[0]!);
     next.tokens.color.primary = '#ff0000';
     expect(paletteInUse(next)).toBeNull();
   });

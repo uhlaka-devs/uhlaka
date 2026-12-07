@@ -6,33 +6,33 @@
  * both are edited, opened by a click on the header.
  */
 import { onMount } from 'svelte';
-import { type BlockStyle, HEADER_ARRANGEMENTS, languageName, type LinkValue, MENU_CURRENT, MENU_PHONE, type MenuList, PHONE_BUTTON, PHONE_TOOLS, type HeaderPhone, type Site, type SiteHeader, type SiteText, type Theme } from '../core/index.ts';
+import { type BlockStyle, HEADER_ARRANGEMENTS, languageName, type LinkValue, MENU_CURRENT, MENU_PHONE, type MenuList, PHONE_BUTTON, PHONE_TOOLS, type HeaderPhone, type Site, type SiteHeader, type SiteText, type SiteStyle } from '../core/index.ts';
 import { api, type PageInfo, type SectionInfo } from './api.ts';
 import ImageField from './ImageField.svelte';
 import MenuBuilder from './MenuBuilder.svelte';
 import { say, t } from './messages.ts';
 import StyleEditor from './StyleEditor.svelte';
-import { tryTheme } from './themeEdit.ts';
+import { trySiteStyle } from './siteStyleEdit.ts';
 import NeedsServer from './NeedsServer.svelte';
 
 let {
   site,
-  theme,
+  siteStyle,
   pages,
   lists,
   sections = [],
   shop = false,
   onsite,
-  ontheme,
+  onsitestyle,
 }: {
   site: Site;
-  theme: Theme;
+  siteStyle: SiteStyle;
   pages: PageInfo[];
   lists: MenuList[];
   sections?: SectionInfo[];
   shop?: boolean;
   onsite: (site: Site) => void;
-  ontheme: (theme: Theme) => void;
+  onsitestyle: (siteStyle: SiteStyle) => void;
 } = $props();
 
 const set = (patch: Partial<Site>): void => onsite({ ...site, ...patch });
@@ -41,10 +41,10 @@ const own = (language: string): SiteText => site.translations[language] ?? { foo
 const setOwn = (language: string, patch: Partial<SiteText>): void => set({ translations: { ...site.translations, [language]: { ...own(language), ...patch } } });
 
 let problem = $state('');
-function apply(mutate: (draft: Theme) => void): void {
-  const tried = tryTheme(theme, mutate, t.style.invalid);
+function apply(mutate: (draft: SiteStyle) => void): void {
+  const tried = trySiteStyle(siteStyle, mutate, t.style.invalid);
   problem = tried.problem;
-  if (tried.theme) ontheme(tried.theme);
+  if (tried.siteStyle) onsitestyle(tried.siteStyle);
 }
 /** What else the header shows (ADR 0085 d3): kept with the site, an empty choice left out. */
 function setHeader(patch: Partial<Record<keyof SiteHeader, string | boolean>>): void {
@@ -74,7 +74,7 @@ const setPhone = (key: keyof HeaderPhone, value: string): void =>
     if (Object.keys(next).length) d.layout.header.phone = next as HeaderPhone;
     else delete d.layout.header.phone;
   });
-const phone = $derived(theme.layout.header.phone ?? {});
+const phone = $derived(siteStyle.layout.header.phone ?? {});
 const hasPhone = $derived(!!site.business?.phone);
 const setStyle = (part: 'header' | 'menu' | 'bar', style: BlockStyle): void =>
   apply((d) => {
@@ -93,12 +93,12 @@ onMount(() => {
 {#if problem}<p class="bad problem" role="alert">{problem}</p>{/if}
 
 <label class="switch" data-header-sticky>
-  <input type="checkbox" role="switch" checked={theme.layout.header.sticky} onchange={(e) => apply((d) => { d.layout.header.sticky = e.currentTarget.checked; })} data-layout-sticky />
+  <input type="checkbox" role="switch" checked={siteStyle.layout.header.sticky} onchange={(e) => apply((d) => { d.layout.header.sticky = e.currentTarget.checked; })} data-layout-sticky />
   <span><strong>{t.layout.sticky}</strong><small>{t.layout.stickyHint}</small></span>
 </label>
-{#if theme.layout.header.sticky}
+{#if siteStyle.layout.header.sticky}
   <label class="switch" data-header-shrink>
-    <input type="checkbox" role="switch" checked={theme.layout.header.shrink === true} onchange={(e) => setFlag('shrink', e.currentTarget.checked)} data-layout-shrink />
+    <input type="checkbox" role="switch" checked={siteStyle.layout.header.shrink === true} onchange={(e) => setFlag('shrink', e.currentTarget.checked)} data-layout-shrink />
     <span><strong>{t.layout.shrink}</strong><small>{t.layout.shrinkHint}</small></span>
   </label>
 {/if}
@@ -166,8 +166,8 @@ onMount(() => {
   <legend>{t.layout.arrangement}</legend>
   <div class="choices">
     {#each HEADER_ARRANGEMENTS as name (name)}
-      <label class="choice" class:on={theme.layout.header.arrangement === name}>
-        <input type="radio" name="header-arrangement" value={name} checked={theme.layout.header.arrangement === name} onchange={() => apply((d) => { d.layout.header.arrangement = name; })} data-layout-header={name} />
+      <label class="choice" class:on={siteStyle.layout.header.arrangement === name}>
+        <input type="radio" name="header-arrangement" value={name} checked={siteStyle.layout.header.arrangement === name} onchange={() => apply((d) => { d.layout.header.arrangement = name; })} data-layout-header={name} />
         <span class="pic {name}" aria-hidden="true"><i class="logo"></i><i class="nav"></i><i class="nav"></i><i class="nav"></i></span>
         <span>{t.layout.arrangements[name] ?? name}</span>
       </label>
@@ -176,7 +176,7 @@ onMount(() => {
 </fieldset>
 
 <label class="switch" data-header-over>
-  <input type="checkbox" role="switch" checked={theme.layout.header.over === true} onchange={(e) => setFlag('over', e.currentTarget.checked)} data-layout-over />
+  <input type="checkbox" role="switch" checked={siteStyle.layout.header.over === true} onchange={(e) => setFlag('over', e.currentTarget.checked)} data-layout-over />
   <span><strong>{t.layout.over}</strong><small>{t.layout.overHint}</small></span>
 </label>
 
@@ -218,33 +218,33 @@ onMount(() => {
   <summary>{t.look.more}</summary>
 <fieldset class="field" data-menu-current>
   <legend>{t.layout.current}</legend>
-  <select value={theme.layout.menu.current ?? MENU_CURRENT[0]} onchange={(e) => setMenu('current', e.currentTarget.value)} data-layout-current>
+  <select value={siteStyle.layout.menu.current ?? MENU_CURRENT[0]} onchange={(e) => setMenu('current', e.currentTarget.value)} data-layout-current>
     {#each MENU_CURRENT as name (name)}<option value={name}>{t.layout.currents[name] ?? name}</option>{/each}
   </select>
 </fieldset>
 <fieldset class="field" data-menu-phone>
   <legend>{t.layout.phone}</legend>
-  <select value={theme.layout.menu.phone ?? MENU_PHONE[0]} onchange={(e) => setMenu('phone', e.currentTarget.value)} data-layout-phone>
+  <select value={siteStyle.layout.menu.phone ?? MENU_PHONE[0]} onchange={(e) => setMenu('phone', e.currentTarget.value)} data-layout-phone>
     {#each MENU_PHONE as name (name)}<option value={name}>{t.layout.phones[name] ?? name}</option>{/each}
   </select>
 </fieldset>
 <details>
   <summary>{t.look.headerColours}</summary>
   <div data-layout-style="header">
-    <StyleEditor style={theme.layout.header.style} {theme} onstyle={(style) => setStyle('header', style)} defaultLabel={t.theme.unset} />
+    <StyleEditor style={siteStyle.layout.header.style} {siteStyle} onstyle={(style) => setStyle('header', style)} defaultLabel={t.siteStyle.unset} />
   </div>
 </details>
 <details>
   <summary>{t.menu.panel}</summary>
   <p class="hint">{t.look.menuPanelHint}</p>
   <div data-layout-style="menu">
-    <StyleEditor style={theme.layout.menu.style} {theme} onstyle={(style) => setStyle('menu', style)} defaultLabel={t.theme.unset} />
+    <StyleEditor style={siteStyle.layout.menu.style} {siteStyle} onstyle={(style) => setStyle('menu', style)} defaultLabel={t.siteStyle.unset} />
   </div>
 </details>
 <details>
   <summary>{t.layout.barColours}</summary>
   <div data-layout-style="bar">
-    <StyleEditor style={theme.layout.bar.style} {theme} onstyle={(style) => setStyle('bar', style)} defaultLabel={t.theme.unset} />
+    <StyleEditor style={siteStyle.layout.bar.style} {siteStyle} onstyle={(style) => setStyle('bar', style)} defaultLabel={t.siteStyle.unset} />
   </div>
 </details>
 </details>

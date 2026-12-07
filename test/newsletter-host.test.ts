@@ -15,7 +15,7 @@ import { mailSchema, openMailQueue } from '../src/site/mail-queue.ts';
 import { MIGRATIONS } from '../src/site/migrations.ts';
 import { startRuntime } from '../src/site/runtime.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-newsletter-host-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -117,8 +117,8 @@ describe('an entry as the text of an e-mail', () => {
 describe('an issue sent to an address given', () => {
   test("its title and words in the message, where to leave in the text and the headers; another's entry refused", async () => {
     const store = await Store.open(join(dir, 'issue.db'));
-    await store.setTheme(plain);
-    await store.publishTheme();
+    await store.setSiteStyle(plain);
+    await store.publishSiteStyle();
     await store.setSite({ name: 'Studio', url: 'https://example.com', language: 'en', languages: [] });
     await store.savePage({ slug: '', title: 'Home', blocks: [] });
     await store.publish('');

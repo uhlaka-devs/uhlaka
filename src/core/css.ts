@@ -4,15 +4,15 @@
  */
 import type { Block } from './blocks.ts';
 import { type BlockStyle, freeValueCss, isFree, isFreeValue, ownValueCount, PHONE_WIDTH, STYLE_PROPS, type StyleProp, type StyleValue, TOKEN_GROUPS, type TokenGroup, tokenVar, withoutOwnValues } from './style.ts';
-import { colorsFor, type FooterArrangement, TEXT_PARTS, type TextPart, hasToken, type HeaderArrangement, otherPalette, otherScheme, ownScheme, type Scheme, shownBy, type Theme } from './theme.ts';
+import { colorsFor, type FooterArrangement, TEXT_PARTS, type TextPart, hasToken, type HeaderArrangement, otherPalette, otherScheme, ownScheme, type Scheme, shownBy, type SiteStyle } from './sitestyle.ts';
 import { isId } from './util.ts';
 
 /**
- * A style as CSS declarations under this theme. A reference to a token the
- * theme does not have writes nothing, so the theme's own default shows; a free
+ * A style as CSS declarations under this style. A reference to a token the
+ * style does not have writes nothing, so the style's own default shows; a free
  * value is checked again here, because this is the last step before a browser.
  */
-export function declarations(style: BlockStyle | undefined, theme: Theme): string {
+export function declarations(style: BlockStyle | undefined, siteStyle: SiteStyle): string {
   if (!style) return '';
   const out: string[] = [];
   for (const prop of Object.keys(STYLE_PROPS) as StyleProp[]) {
@@ -22,7 +22,7 @@ export function declarations(style: BlockStyle | undefined, theme: Theme): strin
     if (!css) continue;
     if (isFree(value)) {
       if (isFreeValue(kind, value.value, prop)) out.push(`${css}:${freeValueCss(kind, value.value, prop)}`);
-    } else if (kind !== 'align' && kind !== 'choice' && hasToken(theme, kind as TokenGroup, value.token)) {
+    } else if (kind !== 'align' && kind !== 'choice' && hasToken(siteStyle, kind as TokenGroup, value.token)) {
       out.push(`${css}:var(${tokenVar(kind as TokenGroup, value.token)})`);
     }
   }
@@ -58,13 +58,13 @@ const logoRule = (selector: string, scheme: Scheme): string =>
   `${selector} .logo-${scheme === 'light' ? 'dark' : 'light'}{display:none}${selector} .logo-${scheme}{display:block}\n`;
 
 /** One scheme's colours, under a selector. */
-const schemeRule = (selector: string, theme: Theme, scheme: Scheme): string =>
-  rule(selector, [...colorVars(colorsFor(theme, scheme)), `color-scheme:${scheme}`].join(';')) + switchRule(selector, scheme);
+const schemeRule = (selector: string, siteStyle: SiteStyle, scheme: Scheme): string =>
+  rule(selector, [...colorVars(colorsFor(siteStyle, scheme)), `color-scheme:${scheme}`].join(';')) + switchRule(selector, scheme);
 
 /**
  * What each arrangement means. The header and footer are the same HTML under
- * every theme; an arrangement only sets the properties their one flex row
- * reads (`base.css`). So a theme still changes a site's look without changing
+ * every style; an arrangement only sets the properties their one flex row
+ * reads (`base.css`). So a style still changes a site's look without changing
  * a byte of its pages.
  */
 const HEADER_LAYOUT: Record<HeaderArrangement, string> = {
@@ -180,13 +180,13 @@ const BLOCK_MOTION =
 const UNCHOSEN = ':not([data-hover] *)';
 
 /** Motion, the page's box and the shop's products as the style has them (ADR 0085 d8); only a block's own motion when it has none. */
-function finishCss(theme: Theme): string {
-  const { motion, page, shop, header } = theme.layout;
+function finishCss(siteStyle: SiteStyle): string {
+  const { motion, page, shop, header } = siteStyle.layout;
   let css = BLOCK_MOTION;
   if (motion.appear) css += `${MOVES}{${VIEWED}{main>.b:not(:first-child):not([data-appear]),.layout-body>main>.b:not(:first-child):not([data-appear]){animation-name:uh-${motion.appear};${APPEARING}}}}\n`;
   if (motion.hover) css += `${MOVES}{${HOVER[motion.hover]?.(UNCHOSEN)}}\n`;
   if (page.boxed) {
-    const around = page.background && hasToken(theme, 'color', page.background) ? `var(${tokenVar('color', page.background)})` : 'var(--t-color-surface)';
+    const around = page.background && hasToken(siteStyle, 'color', page.background) ? `var(${tokenVar('color', page.background)})` : 'var(--t-color-surface)';
     css += `html{background-color:${around}}.site-backdrop{display:block}\n`;
     css += `${WIDE}{body{max-width:var(--t-width-wide);margin:var(--t-space-lg) auto;box-shadow:0 1px 3px rgb(0 0 0 / .08),0 4px 12px rgb(0 0 0 / .08)}}\n`;
   }
@@ -202,8 +202,8 @@ function finishCss(theme: Theme): string {
 }
 
 /** Headings, text, the menu, buttons and fields as the style has them (ADR 0085 d5); nothing when it has none. */
-function textCss(theme: Theme): string {
-  const { text, button, field } = theme.layout;
+function textCss(siteStyle: SiteStyle): string {
+  const { text, button, field } = siteStyle.layout;
   let css = '';
   for (const part of TEXT_PARTS) {
     const look = text[part];
@@ -220,7 +220,7 @@ function textCss(theme: Theme): string {
   }
   if (text.phone) css += `@media (max-width:48rem){${PHONE_HEADINGS[text.phone]}}\n`;
   if (button.look) css += `${BUTTON_LOOK[button.look]}\n`;
-  if (button.hover && hasToken(theme, 'color', button.hover)) {
+  if (button.hover && hasToken(siteStyle, 'color', button.hover)) {
     const colour = `var(${tokenVar('color', button.hover)})`;
     css += button.look ? `.button:not(.quiet):hover{color:${colour}}\n` : `.button:not(.quiet):hover{background:${colour}}\n`;
   }
@@ -232,66 +232,66 @@ function textCss(theme: Theme): string {
  * The two largest spaces at three fifths on a phone: the room above and below each band, made
  * for a wide screen, would otherwise take a fifth of a phone's height between two of them.
  */
-function phoneSpace(theme: Theme): string {
+function phoneSpace(siteStyle: SiteStyle): string {
   const vars = (['lg', 'xl'] as const).flatMap((name) => {
-    const value = theme.tokens.space[name];
+    const value = siteStyle.tokens.space[name];
     return value !== undefined && isFreeValue('space', value) ? [`${tokenVar('space', name)}:calc(${freeValueCss('space', value)} * .6)`] : [];
   });
   return vars.length ? `@media (max-width:48rem){:root{${vars.join(';')}}}\n` : '';
 }
 
-/** The theme as a stylesheet: its tokens, each block type's default and variants, then the header and footer. */
-export function themeCss(theme: Theme, options: { preview?: boolean } = {}): string {
-  const shows = shownBy(theme);
-  // The colours of the scheme the page starts in: the theme's own, or the other's when the owner chose only that one.
-  const first: Scheme = shows === 'visitor' ? ownScheme(theme) : shows;
+/** The style as a stylesheet: its tokens, each block type's default and variants, then the header and footer. */
+export function siteStyleCss(siteStyle: SiteStyle, options: { preview?: boolean } = {}): string {
+  const shows = shownBy(siteStyle);
+  // The colours of the scheme the page starts in: the style's own, or the other's when the owner chose only that one.
+  const first: Scheme = shows === 'visitor' ? ownScheme(siteStyle) : shows;
   const vars: string[] = [];
   for (const group of TOKEN_GROUPS) {
     if (group === 'color') continue;
-    for (const [name, value] of Object.entries(theme.tokens[group])) {
+    for (const [name, value] of Object.entries(siteStyle.tokens[group])) {
       if (isFreeValue(group, value)) vars.push(`${tokenVar(group, name)}:${freeValueCss(group, value)}`);
     }
   }
-  let css = rule(':root', [...colorVars(colorsFor(theme, first)), ...vars, ...(otherPalette(theme) || first === 'dark' ? [`color-scheme:${first}`] : [])].join(';'));
-  css += phoneSpace(theme);
-  if (!otherPalette(theme)) css += logoRule(':root', first);
-  if (otherPalette(theme)) {
+  let css = rule(':root', [...colorVars(colorsFor(siteStyle, first)), ...vars, ...(otherPalette(siteStyle) || first === 'dark' ? [`color-scheme:${first}`] : [])].join(';'));
+  css += phoneSpace(siteStyle);
+  if (!otherPalette(siteStyle)) css += logoRule(':root', first);
+  if (otherPalette(siteStyle)) {
     css += switchRule(':root', first);
-    const other = otherScheme(theme);
+    const other = otherScheme(siteStyle);
     if (shows === 'visitor') {
       // The device's choice, unless the visitor turned the switch the other way (ADR 0074 d3, d4).
-      const unless = `:root:not([data-scheme=${ownScheme(theme)}])`;
-      css += `@media (prefers-color-scheme: ${other}){\n${schemeRule(unless, theme, other)}}\n`;
+      const unless = `:root:not([data-scheme=${ownScheme(siteStyle)}])`;
+      css += `@media (prefers-color-scheme: ${other}){\n${schemeRule(unless, siteStyle, other)}}\n`;
     }
     // What the switch chose, or the editor's preview of either scheme.
     if (shows === 'visitor' || options.preview) {
-      for (const scheme of options.preview ? ([ownScheme(theme), other] as Scheme[]) : [other]) css += schemeRule(`:root[data-scheme=${scheme}]`, theme, scheme);
+      for (const scheme of options.preview ? ([ownScheme(siteStyle), other] as Scheme[]) : [other]) css += schemeRule(`:root[data-scheme=${scheme}]`, siteStyle, scheme);
     }
   }
-  for (const [type, entry] of Object.entries(theme.blocks)) {
-    css += rule(`.b-${type}`, declarations(entry?.style, theme));
+  for (const [type, entry] of Object.entries(siteStyle.blocks)) {
+    css += rule(`.b-${type}`, declarations(entry?.style, siteStyle));
     for (const [variant, style] of Object.entries(entry?.variants ?? {})) {
-      css += rule(`.b-${type}.v-${variant}`, declarations(style, theme));
+      css += rule(`.b-${type}.v-${variant}`, declarations(style, siteStyle));
     }
   }
-  const { header, footer, menu, bar } = theme.layout;
-  css += rule('.site-header', join(HEADER_LAYOUT[header.arrangement], header.sticky ? STICKY : '', declarations(header.style, theme)));
+  const { header, footer, menu, bar } = siteStyle.layout;
+  css += rule('.site-header', join(HEADER_LAYOUT[header.arrangement], header.sticky ? STICKY : '', declarations(header.style, siteStyle)));
   const wide = HEADER_WIDE[header.arrangement];
   if (wide) css += `${WIDE}{${wide}}\n`;
-  if (header.over) css += overCss(theme);
+  if (header.over) css += overCss(siteStyle);
   if (header.sticky && header.shrink) {
     css += `${SCROLLED}{.site-header{animation:uh-shrink linear both;animation-timeline:scroll();animation-range:0 6rem}.site-header .site-logo{animation:uh-shrink-logo linear both;animation-timeline:scroll();animation-range:0 6rem}}\n`;
     css += '@keyframes uh-shrink{to{padding-block:var(--t-space-xs)}}@keyframes uh-shrink-logo{to{height:1.75rem}}\n';
   }
-  css += rule('.site-footer', join(FOOTER_LAYOUT[footer.arrangement], declarations(footer.style, theme)));
+  css += rule('.site-footer', join(FOOTER_LAYOUT[footer.arrangement], declarations(footer.style, siteStyle)));
   if (footer.toTop === 'floating') css += TO_TOP_FLOATING;
-  css += rule('.site-header .sub', declarations(menu.style, theme));
+  css += rule('.site-header .sub', declarations(menu.style, siteStyle));
   if (menu.current) css += `${MENU_CURRENT_CSS[menu.current]}\n`;
   if (menu.phone) css += MENU_PANEL(menu.phone === 'full');
-  css += phoneHeaderCss(theme);
-  css += rule('.site-bar', declarations(bar.style, theme));
-  css += textCss(theme);
-  css += finishCss(theme);
+  css += phoneHeaderCss(siteStyle);
+  css += rule('.site-bar', declarations(bar.style, siteStyle));
+  css += textCss(siteStyle);
+  css += finishCss(siteStyle);
   return css;
 }
 
@@ -301,10 +301,10 @@ export function themeCss(theme: Theme, options: { preview?: boolean } = {}): str
  * smaller logo, the header's button beside the menu button or not shown.
  * Nothing chosen draws nothing, so a style written before looks as before.
  */
-function phoneHeaderCss(theme: Theme): string {
-  const phone = theme.layout.header.phone;
+function phoneHeaderCss(siteStyle: SiteStyle): string {
+  const phone = siteStyle.layout.header.phone;
   if (!phone) return '';
-  const panel = theme.layout.menu.phone === 'side' || theme.layout.menu.phone === 'full';
+  const panel = siteStyle.layout.menu.phone === 'side' || siteStyle.layout.menu.phone === 'full';
   const moved = (['search', 'cart'] as const).filter((tool) => phone[tool] === 'menu').map((tool) => (tool === 'search' ? '.site-search' : '.site-cart'));
   let rules = '';
   if (moved.length) {
@@ -332,15 +332,15 @@ function phoneHeaderCss(theme: Theme): string {
  * background in once the page has scrolled; a browser that cannot tie that to
  * the scroll keeps such a header as it was, with its background.
  */
-function overCss(theme: Theme, on = theme.layout.header.over === true): string {
-  const { header } = theme.layout;
-  const hero = theme.blocks.hero;
+function overCss(siteStyle: SiteStyle, on = siteStyle.layout.header.over === true): string {
+  const { header } = siteStyle.layout;
+  const hero = siteStyle.blocks.hero;
   const { over: OVER, hero: OVER_HERO } = overSelectors(on);
   const colorOf = (style: BlockStyle | undefined): string => {
     const value = style?.color;
     if (!value) return '';
     if (isFree(value)) return isFreeValue('color', value.value) ? freeValueCss('color', value.value) : '';
-    return hasToken(theme, 'color', value.token) ? `var(${tokenVar('color', value.token)})` : '';
+    return hasToken(siteStyle, 'color', value.token) ? `var(${tokenVar('color', value.token)})` : '';
   };
   const room = header.arrangement === 'centered' || header.arrangement === 'stacked' ? TWO_ROWS : ONE_ROW;
   const own = colorOf(hero?.style);
@@ -353,7 +353,7 @@ function overCss(theme: Theme, on = theme.layout.header.over === true): string {
   const clear = 'background-color:transparent;color:var(--over-color,inherit);--t-color-link:var(--over-color,currentColor)';
   const heroRoom = `${OVER_HERO}{border-block-start:var(--over-room) solid transparent}`;
   const roomVar = `${OVER}{--over-room:${room}}`;
-  // Only where the header is one known height: on a phone its parts may take two rows, and it keeps its background, as most themes do there.
+  // Only where the header is one known height: on a phone its parts may take two rows, and it keeps its background, as most styles do there.
   if (!header.sticky) return `${WIDE}{${roomVar}\n${colours}${OVER}{${lies};${clear}}\n${heroRoom}}\n`;
   // Getting smaller is a second animation of the same header: named here too, or this rule, which wins, would drop it.
   const fill = header.shrink
@@ -371,21 +371,21 @@ function overCss(theme: Theme, on = theme.layout.header.over === true): string {
  * 0117 d5): the same rules as the style's, kept to a hero marked `yes`, in the
  * page's own styles.
  */
-export const pageOverCss = (theme: Theme): string => overCss(theme, false);
+export const pageOverCss = (siteStyle: SiteStyle): string => overCss(siteStyle, false);
 
 /**
  * The styles the blocks of one page set for themselves. Selected by id and
  * repeated (`[data-b][data-b]`) so a block's own choice always wins over the
- * theme's default and variant for its type.
+ * style's default and variant for its type.
  */
-export function blocksCss(blocks: Block[], theme: Theme): string {
+export function blocksCss(blocks: Block[], siteStyle: SiteStyle): string {
   let css = '';
   const walk = (list: Block[]): void => {
     for (const b of list) {
       if (isId(b.id)) {
-        css += rule(`[data-b="${b.id}"][data-b][data-b]`, declarations(b.style, theme));
+        css += rule(`[data-b="${b.id}"][data-b][data-b]`, declarations(b.style, siteStyle));
         // Its values for a phone, under the site's one phone width (ADR 0107 d3).
-        const phone = declarations(b.style?.phone, theme);
+        const phone = declarations(b.style?.phone, siteStyle);
         if (phone) css += `@media (max-width:${PHONE_WIDTH}){${rule(`[data-b="${b.id}"][data-b][data-b]`, phone).trim()}}\n`;
       }
       if (b.children) walk(b.children);
@@ -395,7 +395,7 @@ export function blocksCss(blocks: Block[], theme: Theme): string {
   return css;
 }
 
-/** How many style values on a page are free, i.e. will not follow a theme change. */
+/** How many style values on a page are free, i.e. will not follow a style change. */
 export function countFreeValues(blocks: Block[]): number {
   let n = 0;
   for (const b of blocks) {
@@ -415,15 +415,15 @@ export function countFreeColors(blocks: Block[]): number {
   return n;
 }
 
-/** "Reset to theme": the same blocks with every free value removed. Content is untouched. */
-export function resetToTheme(blocks: Block[]): Block[] {
+/** "Reset to style": the same blocks with every free value removed. Content is untouched. */
+export function resetToSiteStyle(blocks: Block[]): Block[] {
   return blocks.map((b) => {
     const kept = withoutOwnValues(b.style);
     const { style: _style, ...rest } = b;
     return {
       ...rest,
       ...(Object.keys(kept).length ? { style: kept } : {}),
-      ...(b.children ? { children: resetToTheme(b.children) } : {}),
+      ...(b.children ? { children: resetToSiteStyle(b.children) } : {}),
     };
   });
 }

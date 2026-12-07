@@ -13,7 +13,7 @@ import { describeCheck } from '../src/site/check.ts';
 import { exportSite, publishedSite } from '../src/site/export.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 import { postsType } from '../src/core/index.ts';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-field-translation-'));
@@ -121,8 +121,8 @@ describe('the store and the editor', () => {
       return { status: response.status, data: (await response.json()) as Record<string, any> };
     };
     try {
-      await store.setTheme(plain);
-      await store.publishTheme();
+      await store.setSiteStyle(plain);
+      await store.publishSiteStyle();
       await store.setSite({ name: 'Atelier', url: 'https://atelier.example', languages: ['ro'], types: [postsType()] });
       await store.savePage({ slug: '', title: 'Home', blocks: [] });
       await store.savePage(about);

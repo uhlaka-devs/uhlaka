@@ -7,7 +7,7 @@
  * the block editor, like any other section.
  *
  * What a layout looks like (colours, spacing, how the header is arranged) is
- * the theme's; what the header and footer say is the site's. A layout only
+ * the style's; what the header and footer say is the site's. A layout only
  * says what is there and where.
  */
 import type { Block } from './blocks.ts';

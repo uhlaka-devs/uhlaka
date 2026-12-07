@@ -35,12 +35,14 @@ const QUIET = new Set(['/api/editing', '/api/render', '/api/check', '/api/import
 const WRITTEN_ELSEWHERE = ['/api/me/two-factor', '/api/me/passkeys', '/api/me/sessions', '/api/users/two-factor', '/api/users/sign-out', '/api/users/second-factor', '/api/keys/pause'];
 
 /** The areas the admin has words for; anything else is shown by its address. */
-export const AREAS = ['page', 'entry', 'section', 'template', 'media', 'settings', 'theme', 'fonts', 'forms', 'redirects', 'seo', 'search-console', 'messages', 'comments', 'schedule', 'translation', 'review', 'shop', 'visitors', 'audiences', 'mail', 'performance', 'upload', 'backups', 'import', 'export', 'extensions', 'keys', 'webhooks', 'people', 'profile'] as const;
+export const AREAS = ['page', 'entry', 'section', 'template', 'media', 'settings', 'style', 'theme', 'fonts', 'forms', 'redirects', 'seo', 'search-console', 'messages', 'comments', 'schedule', 'translation', 'review', 'shop', 'visitors', 'audiences', 'mail', 'performance', 'upload', 'backups', 'import', 'export', 'extensions', 'keys', 'webhooks', 'people', 'profile'] as const;
 export const VERBS = ['saved', 'published', 'removed', 'done'] as const;
 
 const AREA_OF: [string, string][] = [
   ['/api/fonts', 'fonts'],
-  ['/api/theme', 'theme'],
+  ['/api/style', 'style'],
+  // Before ADR 0121: the old address, and the lines it left in the log, say `theme`.
+  ['/api/theme', 'style'],
   ['/api/site', 'settings'],
   ['/api/forms', 'forms'],
   ['/api/redirects', 'redirects'],

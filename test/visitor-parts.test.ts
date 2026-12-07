@@ -14,7 +14,7 @@ import type { Mail } from '../src/site/mail.ts';
 import { startRuntime } from '../src/site/runtime.ts';
 import { Store } from '../src/site/store.ts';
 import { fillVisitorParts } from '../src/site/visitor-parts.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-visitor-parts-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -103,8 +103,8 @@ describe('an audience and a mark', () => {
 describe('a site', () => {
   test('fills what is for the visitor only for them, and asks the extension who may see an entry', async () => {
     const store = await Store.open(join(dir, 'site.db'));
-    await store.setTheme(plain);
-    await store.publishTheme();
+    await store.setSiteStyle(plain);
+    await store.publishSiteStyle();
     await store.setSite({ name: 'Atelier', url: 'https://example.com', language: 'en', languages: [] });
     const host = extensionHost(store);
     await host.install(PACKAGE, (await host.offer(PACKAGE)).sha256);

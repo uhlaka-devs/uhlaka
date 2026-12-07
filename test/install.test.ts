@@ -8,7 +8,7 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NAME, REPOSITORY } from '../src/core/index.ts';
-import { SHIPPED_LANGUAGES, SHIPPED_THEMES } from '../src/site/shipped.ts';
+import { SHIPPED_LANGUAGES, SHIPPED_STYLES } from '../src/site/shipped.ts';
 import { makeKey } from '../src/site/signature.ts';
 import { isCompiled, newer, newestTag, platformName, RELEASE_KEYS, releaseFile, releaseLine, releaseProblem, SIGNATURE_FILE, signRelease, update } from '../src/site/update.ts';
 import { signCommand } from '../tools/sign-release.ts';
@@ -37,8 +37,8 @@ const sh = (args: string[], env: Record<string, string> = {}, cwd = root) => {
   return { code: run.exitCode, out: run.stdout.toString(), err: run.stderr.toString() };
 };
 
-test('what ships inside the program is every theme and language pack in their folders', async () => {
-  expect(Object.keys(SHIPPED_THEMES).sort()).toEqual((await readdir(join(root, 'themes'))).filter((f) => f.endsWith('.json')).sort());
+test('what ships inside the program is every style and language pack in their folders', async () => {
+  expect(Object.keys(SHIPPED_STYLES).sort()).toEqual((await readdir(join(root, 'styles'))).filter((f) => f.endsWith('.json')).sort());
   expect(Object.keys(SHIPPED_LANGUAGES).sort()).toEqual((await readdir(join(root, 'languages'))).filter((f) => f.endsWith('.json')).sort());
 });
 

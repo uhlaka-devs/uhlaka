@@ -1,11 +1,11 @@
 /**
- * A site's settings, theme, pages, entries and images (ADR 0001 d9, ADR 0013).
+ * A site's settings, style, pages, entries and images (ADR 0001 d9, ADR 0013).
  * By default it is one SQLite file, and copying the file is a backup. The same
  * store runs on Postgres or MySQL when it is given their address: the SQL here
  * is what the three share, and where they differ (an upsert, a column type) it
  * is said once, in a `Dialect`.
  *
- * A page, and the theme, each keep a working draft and, apart from it, a frozen
+ * A page, and the style, each keep a working draft and, apart from it, a frozen
  * copy of what was last published. Visitors and the export only ever see the copy, so saving a
  * draft never changes the live site. (The same rule as in MYCMS, where it was
  * learned.)
@@ -86,7 +86,7 @@ import {
   wantedWidths,
   type Page,
   type Post,
-  parseTheme,
+  parseSiteStyle,
   postImageSources,
   type Redirect,
   POSTS_TYPE,
@@ -123,7 +123,7 @@ import {
   type Popup,
   type Site,
   str,
-  type Theme,
+  type SiteStyle,
   isSitePage,
   SITE_PAGE_PATHS,
   SITE_PAGES,
@@ -636,6 +636,13 @@ const passkeyOf = (r: Row): Passkey => ({
 export type LinkKind = 'setup' | 'invite' | 'reset';
 
 /** How many publications of one page or entry are kept, to bring back. */
+/**
+ * Where the style is kept in `meta`: the names it had when it was called a
+ * theme. Only the program reads them, so they stay as they are (ADR 0121 d3).
+ */
+const STYLE_KEY = 'theme';
+const PUBLISHED_STYLE_KEY = 'theme:published';
+
 export const VERSIONS_KEPT = 20;
 /** For how many seconds someone who said they have a page open is still shown as editing it (ADR 0098 d2). */
 export const EDITING_SEEN = 45;
@@ -1100,53 +1107,53 @@ export class Store {
     return redirects;
   }
 
-  private async readTheme(key: string): Promise<Theme | null> {
+  private async readSiteStyle(key: string): Promise<SiteStyle | null> {
     const raw = await this.getMeta(key);
     if (raw === null) return null;
-    const { theme, issues } = parseTheme(raw);
-    // A stored theme that no longer passes is an error, not a silent default.
-    if (!theme) throw new Error(`the stored theme is not valid: ${issues.map((i) => `${i.path}: ${i.message}`).join('; ')}`);
-    return theme;
+    const { siteStyle, issues } = parseSiteStyle(raw);
+    // A stored style that no longer passes is an error, not a silent default.
+    if (!siteStyle) throw new Error(`the stored style is not valid: ${issues.map((i) => `${i.path}: ${i.message}`).join('; ')}`);
+    return siteStyle;
   }
 
   /**
-   * The theme being worked on: what the editor shows. Like a page, a theme has
+   * The style being worked on: what the editor shows. Like a page, a style has
    * a draft and a published copy, so trying a colour never repaints the live
    * site. Null when none was ever set.
    */
-  theme(): Promise<Theme | null> {
-    return this.readTheme('theme');
+  siteStyle(): Promise<SiteStyle | null> {
+    return this.readSiteStyle(STYLE_KEY);
   }
 
-  /** The theme visitors see: what the export uses. Null until one is published. */
-  publishedTheme(): Promise<Theme | null> {
-    return this.readTheme('theme:published');
+  /** The style visitors see: what the export uses. Null until one is published. */
+  publishedSiteStyle(): Promise<SiteStyle | null> {
+    return this.readSiteStyle(PUBLISHED_STYLE_KEY);
   }
 
-  /** Replaces the theme being worked on. Refuses a document with any issue and says which. */
-  async setTheme(input: unknown): Promise<Theme> {
-    const { theme, issues } = parseTheme(input);
-    if (!theme) throw new Error(`not a valid theme: ${issues.map((i) => `${i.path}: ${i.message}`).join('; ')}`);
-    await this.setMeta('theme', theme);
-    return theme;
+  /** Replaces the style being worked on. Refuses a document with any issue and says which. */
+  async setSiteStyle(input: unknown): Promise<SiteStyle> {
+    const { siteStyle, issues } = parseSiteStyle(input);
+    if (!siteStyle) throw new Error(`not a valid style: ${issues.map((i) => `${i.path}: ${i.message}`).join('; ')}`);
+    await this.setMeta(STYLE_KEY, siteStyle);
+    return siteStyle;
   }
 
-  /** Freezes the theme being worked on as the one visitors see. */
-  async publishTheme(): Promise<Theme> {
-    const theme = await this.theme();
-    if (!theme) throw new Error('this site has no theme yet');
-    await this.setMeta('theme:published', theme);
-    return theme;
+  /** Freezes the style being worked on as the one visitors see. */
+  async publishSiteStyle(): Promise<SiteStyle> {
+    const siteStyle = await this.siteStyle();
+    if (!siteStyle) throw new Error('this site has no style yet');
+    await this.setMeta(PUBLISHED_STYLE_KEY, siteStyle);
+    return siteStyle;
   }
 
-  /** Whether the theme being worked on differs from the published one. */
-  async themeChanged(): Promise<boolean> {
-    return JSON.stringify(await this.theme()) !== JSON.stringify(await this.publishedTheme());
+  /** Whether the style being worked on differs from the published one. */
+  async siteStyleChanged(): Promise<boolean> {
+    return JSON.stringify(await this.siteStyle()) !== JSON.stringify(await this.publishedSiteStyle());
   }
 
   /**
    * The page a content type draws its entries with (ADR 0015), as it is being
-   * worked on. Like the theme it has a draft and a published copy, so
+   * worked on. Like the style it has a draft and a published copy, so
    * changing it never changes the live site until it is published. Null: the
    * type uses the default page.
    */
@@ -4354,7 +4361,7 @@ const TOUCHING = [
   'deleteSiteFont',
   'setForms',
   'setRedirects',
-  'publishTheme',
+  'publishSiteStyle',
   'publishTemplate',
   'publishSitePage',
   'publish',

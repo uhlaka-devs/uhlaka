@@ -50,7 +50,7 @@ export interface Site {
   adminLanguage: string;
   /** `https://example.com`, no trailing slash. Empty until the owner sets it. */
   url: string;
-  /** Shown in the header in place of the name. What the header looks like is the theme's (ADR 0006). */
+  /** Shown in the header in place of the name. What the header looks like is the style's (ADR 0006). */
   logo: ImageValue | null;
   /** Drawn in place of the logo while the site shows its dark colours (ADR 0085 d8). Absent: the one logo. */
   logoDark?: ImageValue;
@@ -109,7 +109,7 @@ export interface Site {
   breadcrumbs?: false;
   /** False: the home page always opens in the main language (ADR 0071 d4). Absent: a first visit opens it in the visitor's language. */
   visitorLanguage?: false;
-  /** True while the theme follows the visitor (ADR 0074 d4): the header has the switch, and the page the script that turns it. Filled in to draw a page, never kept. */
+  /** True while the style follows the visitor (ADR 0074 d4): the header has the switch, and the page the script that turns it. Filled in to draw a page, never kept. */
   schemeSwitch?: true;
   /** True on a site its own server serves (ADR 0071 d2): the language switcher remembers the visitor's choice. Filled in to draw a page, never kept. */
   served?: boolean;

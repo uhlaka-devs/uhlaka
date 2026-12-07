@@ -13,7 +13,7 @@ import { ROUTES } from '../src/site/api-v1.ts';
 import { MCP_VERSIONS, mcpBridge, mcpServer, schemaPart, serveLines, TOOLS, toolsFor } from '../src/site/mcp.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const PUBLIC = 'https://cms.example.com';
 const PASSWORD = 'a long enough password';
@@ -56,8 +56,8 @@ describe('MCP over HTTP, on a served site', () => {
     dir = await mkdtemp(join(tmpdir(), 'uhlaka-mcp-'));
     store = await Store.open(join(dir, 'site.db'));
     await store.setSite({ name: 'S', url: 'https://example.com', types: [postsType()] });
-    await store.setTheme(plain);
-    await store.publishTheme();
+    await store.setSiteStyle(plain);
+    await store.publishSiteStyle();
     editor = await startEditor(store, { listen: false, public: PUBLIC });
     for (const [who, role] of [
       ['olga', 'owner'],
@@ -177,8 +177,8 @@ describe('MCP on one\'s own computer', () => {
   test('the owner, allowed only what was given', async () => {
     const store = await Store.open(':memory:');
     await store.setSite({ name: 'Local', types: [] });
-    await store.setTheme(plain);
-    await store.publishTheme();
+    await store.setSiteStyle(plain);
+    await store.publishSiteStyle();
     const editor = await startEditor(store, { listen: false });
     try {
       const all = mcpServer({ version: 'x', caller: { scopes: ['read', 'write', 'publish', 'media'], review: false }, call: (call) => editor.asOwner(new Request(`http://127.0.0.1/api/v1${call.path}${call.query ? `?${new URLSearchParams(call.query)}` : ''}`, { method: call.method, headers: call.json ? { 'content-type': 'application/json' } : {}, body: call.json ? JSON.stringify(call.json) : undefined }), ['read', 'write', 'publish', 'media']) });
@@ -204,8 +204,8 @@ describe('MCP on one\'s own computer', () => {
       const site = join(dir, 'site.db');
       const store = await Store.open(site);
       await store.setSite({ name: 'Cli', types: [] });
-      await store.setTheme(plain);
-      await store.publishTheme();
+      await store.setSiteStyle(plain);
+      await store.publishSiteStyle();
       await store.close();
       const lines = [
         { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } },

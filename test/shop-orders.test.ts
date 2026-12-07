@@ -18,7 +18,7 @@ import { shopGate } from '../src/parts/shop/gate.ts';
 import { shopSchema } from '../src/parts/shop/schema.ts';
 import { totalsOf } from '../src/parts/shop/shop.ts';
 import { Store, type User } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-orders-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -27,8 +27,8 @@ const IBAN = 'RO49AAAA1B31007593840000';
 
 async function site(name: string, languages: string[] = []): Promise<Store> {
   const store = await Store.open(join(dir, `${name}.db`));
-  await store.setTheme(plain);
-  await store.publishTheme();
+  await store.setSiteStyle(plain);
+  await store.publishSiteStyle();
   await store.setSite({ name: 'Atelier', url: 'https://example.com', language: 'en', languages });
   await store.savePage({ slug: '', title: 'Home', blocks: [text('Welcome.')] });
   await store.publish('');

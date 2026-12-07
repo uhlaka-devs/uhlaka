@@ -9,16 +9,16 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type Block, hasWho, nextWhoChange, normalizeBlocks, normalizeSite, normalizeWho, parseTheme, showWho, type Theme, whoAsksVisitor, whoMarks } from '../src/core/index.ts';
+import { type Block, hasWho, nextWhoChange, normalizeBlocks, normalizeSite, normalizeWho, parseSiteStyle, showWho, type SiteStyle, whoAsksVisitor, whoMarks } from '../src/core/index.ts';
 import { renderPage, renderParts } from '../src/site/document.ts';
 import { exportedFiles } from '../src/site/export.ts';
 import { serverOnly } from '../src/site/check.ts';
 import '../src/site/languages.ts';
 import { startRuntime } from '../src/site/runtime.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
-const theme = parseTheme(plain).theme as Theme;
+const siteStyle = parseSiteStyle(plain).siteStyle as SiteStyle;
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-who-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
 const text = (words: string, who?: unknown) => ({ type: 'text', content: { body: [{ type: 'paragraph', children: [{ text: words }] }] }, ...(who ? { who } : {}) });
@@ -66,18 +66,18 @@ describe('a block with a condition, drawn', () => {
 
   test('on the site: between marks for the server, and not at all in another language', () => {
     const site = normalizeSite({ name: 'S', languages: ['ro'] });
-    const html = renderPage(site, theme, page, []);
+    const html = renderPage(site, siteStyle, page, []);
     expect(html).toMatch(/<!--uhlaka:who b_\w+ members:gold - --->/);
     expect(html).toContain('For members');
     expect(html).not.toContain('Only in Romanian');
     // Nor in what the page says of itself to search engines.
     expect(html).toContain('<meta name="description" content="For all.">');
-    expect(renderPage({ ...site, language: 'ro' }, theme, page, [])).toContain('Only in Romanian');
+    expect(renderPage({ ...site, language: 'ro' }, siteStyle, page, [])).toContain('Only in Romanian');
   });
 
   test('in the editor: drawn, with who sees it in words, and no marks', () => {
     const site = { ...normalizeSite({ name: 'S', languages: ['ro'] }), levelNames: { gold: 'Gold' } };
-    const body = renderParts(site, theme, page, [], true).body;
+    const body = renderParts(site, siteStyle, page, [], true).body;
     expect(body).toContain('data-who="Members: Gold"');
     expect(body).toContain('Only in Romanian');
     expect(body).not.toContain('uhlaka:who');
@@ -88,8 +88,8 @@ describe('on the runtime and in a static export', () => {
   test('a visitor gets the page without what is not for them, kept by no cache; an export leaves out what is for some', async () => {
     const store = await Store.open(join(dir, 'site.db'));
     try {
-      await store.setTheme(plain);
-      await store.publishTheme();
+      await store.setSiteStyle(plain);
+      await store.publishSiteStyle();
       await store.setSite({ name: 'Atelier', url: 'https://example.com' });
       await store.setVisitorSettings({ on: true, signup: 'open', levels: [{ id: 'gold', name: 'Gold' }] });
       await store.savePage({ slug: '', title: 'Home', blocks: [text('Home.')] });
@@ -154,7 +154,7 @@ describe('on the runtime and in a static export', () => {
       expect(data).not.toContain('gold recipe');
       expect(data).not.toContain('Welcome, guest.');
       expect(data).toContain('Open to all.');
-      expect(serverOnly(new Map([['club/index.html', renderPage(await store.site(), theme, { slug: 'club', title: 'C', description: '', inMenu: false, blocks: normalizeBlocks([text('x', { people: 'signed' })]).blocks }, [])]]))).toContain('who');
+      expect(serverOnly(new Map([['club/index.html', renderPage(await store.site(), siteStyle, { slug: 'club', title: 'C', description: '', inMenu: false, blocks: normalizeBlocks([text('x', { people: 'signed' })]).blocks }, [])]]))).toContain('who');
     } finally {
       await store.close();
     }

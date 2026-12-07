@@ -1,7 +1,7 @@
 <script lang="ts">
 /**
  * A part of the entry a trait adds to its type (ADR 0089 step 4), drawn by
- * the site in the theme: the entries one of its link fields leads to ("The
+ * the site in the style: the entries one of its link fields leads to ("The
  * lessons of this course"), or the previous and the next among the entries
  * of the one it links to. Drawn by itself on the default page, before or
  * after the entry's blocks, or where its type's page puts it.

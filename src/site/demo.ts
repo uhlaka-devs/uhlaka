@@ -42,7 +42,7 @@ export const DEMO_PAGES = [
       {
         type: 'contact',
         content: { title: 'Visit the workshop', email: 'hello@example.com', phone: '+40 21 555 0100', address: '12 Workshop Street\nBucharest' },
-        // One token-bound value and one free value, to show the difference on a theme change.
+        // One token-bound value and one free value, to show the difference on a style change.
         style: { background: { token: 'surface' }, paddingBlock: { value: '6rem' } },
       },
     ],

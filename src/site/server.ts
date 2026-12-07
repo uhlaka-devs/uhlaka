@@ -31,7 +31,7 @@ const ADMIN_PATHS = new Set(['/admin', '/preview']);
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compile } from 'svelte/compiler';
-import { exampleWordsIn, prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, parseTheme, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type Theme, themeCss, FONTS_PATH, fontFacesCss, fontSlug, defaultSitePage, isSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage, withOwnPart, FieldRulesError } from '../core/index.ts';
+import { exampleWordsIn, prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, parseSiteStyle, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss, fontSlug, defaultSitePage, isSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage, withOwnPart, FieldRulesError } from '../core/index.ts';
 import type { EntryLists } from '../blocks/editing.ts';
 import { type FetchImage, fetchImage as fetchOverNetwork, IMPORT_MAX_BYTES, type ImportReport, runImport } from '../import/run.ts';
 import { type ImportPlan, planImport } from '../import/wxr.ts';
@@ -53,7 +53,7 @@ import { shopGate } from '../parts/shop/gate.ts';
 import { extensionHost, type Isolation, type Spawn } from './extensions.ts';
 import { BUILT_ADMIN } from './built-admin.ts';
 import { downloadGoogle, FONT_FILE_MAX_BYTES, GOOGLE_FAMILIES, googleFamily, isWoff2 } from './google-fonts.ts';
-import { ADMIN_ICON, ADMIN_TOKENS, BASE_CSS, SHIPPED_FACES, SHIPPED_STATS, SHIPPED_THEMES, shippedFont } from './shipped.ts';
+import { ADMIN_ICON, ADMIN_TOKENS, BASE_CSS, SHIPPED_FACES, SHIPPED_STATS, SHIPPED_STYLES, shippedFont } from './shipped.ts';
 import { STATS, type Store, type User, writesAll } from './store.ts';
 import { reportsOf, rowWrites } from '../view/index.ts';
 import { newer, outsideRange } from './update.ts';
@@ -117,11 +117,11 @@ export async function buildAdmin(coverage = process.env.UHLAKA_COVERAGE): Promis
   return files;
 }
 
-/** The themes that ship with the CMS, for the theme picker. */
-export function bundledThemes(): Theme[] {
-  return Object.keys(SHIPPED_THEMES)
+/** The styles that ship with the CMS, for the style picker. */
+export function bundledSiteStyles(): SiteStyle[] {
+  return Object.keys(SHIPPED_STYLES)
     .sort()
-    .flatMap((file) => parseTheme(SHIPPED_THEMES[file]).theme ?? []);
+    .flatMap((file) => parseSiteStyle(SHIPPED_STYLES[file]).siteStyle ?? []);
 }
 
 // The canvas plays the players a page may show (ADR 0047).
@@ -156,7 +156,7 @@ const previewPage = (language: string): string => `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="/admin/site.css" id="cms-theme">
+<link rel="stylesheet" href="/admin/site.css" id="cms-style">
 <style id="cms-own"></style>
 </head>
 <body>
@@ -318,7 +318,7 @@ export async function startEditor(
     return work;
   };
   const assets = BUILT_ADMIN ? new Map(Object.entries(BUILT_ADMIN)) : await buildAdmin();
-  const themes = bundledThemes();
+  const siteStyles = bundledSiteStyles();
   const baseCss = BASE_CSS;
   const token = crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '');
   let port = options.port ?? 4321;
@@ -350,9 +350,9 @@ export async function startEditor(
   /** On one's own computer, whoever has the key is the owner. */
   const LOCAL_OWNER: User = { id: 'local', email: '', name: '', role: 'owner', active: true, createdAt: '' };
 
-  const theme = async (): Promise<Theme> => {
-    const current = await store.theme();
-    if (!current) throw new Error('this site has no theme yet');
+  const siteStyle = async (): Promise<SiteStyle> => {
+    const current = await store.siteStyle();
+    if (!current) throw new Error('this site has no style yet');
     return current;
   };
   type Listed = Awaited<ReturnType<Store['entries']>>;
@@ -574,9 +574,9 @@ export async function startEditor(
   const state = async (me: User): Promise<unknown> => ({
     extensions: await extensionsFor(me),
     site: await store.site(),
-    theme: await theme(),
-    themeChanged: await store.themeChanged(),
-    themes,
+    siteStyle: await siteStyle(),
+    siteStyleChanged: await store.siteStyleChanged(),
+    siteStyles,
     languages: languages(),
     me: shown(me),
     // Who may be named an entry's author, and whose name a list shows (ADR 0055 d2).
@@ -1451,7 +1451,7 @@ export async function startEditor(
           const { page } = normalizePage(body.page);
           const site = await store.site();
           const language = languageOf(site, page.slug);
-          return json(renderParts(siteIn(site, language), await theme(), page, [], true, await entryLists()));
+          return json(renderParts(siteIn(site, language), await siteStyle(), page, [], true, await entryLists()));
         }
         case 'GET /api/versions':
         case 'GET /api/version': {
@@ -1488,7 +1488,7 @@ export async function startEditor(
           return json(await lists());
         case 'POST /api/render': {
           const { page } = normalizePage({ ...(body.page as object), title: 'template' });
-          return json(renderPostParts(await framed(), await theme(), await sampleEntry(type), await menu(), true, type, await entryLists(), await filled(page.blocks), true));
+          return json(renderPostParts(await framed(), await siteStyle(), await sampleEntry(type), await menu(), true, type, await entryLists(), await filled(page.blocks), true));
         }
       }
     }
@@ -1516,7 +1516,7 @@ export async function startEditor(
           const { page } = normalizePage({ ...(body.page as object), title: 'page' });
           const site = await store.site();
           const example = await ownExample(id, site.language, site.business?.currency || 'RON', await store.shopSettings());
-          return json(renderParts(await framed(), await theme(), { ...page, slug: '_', blocks: withOwnPart(await filled(page.blocks)) }, await menu(), true, await entryLists(), [], example));
+          return json(renderParts(await framed(), await siteStyle(), { ...page, slug: '_', blocks: withOwnPart(await filled(page.blocks)) }, await menu(), true, await entryLists(), [], example));
         }
       }
       return json({ error: 'not found' }, 404);
@@ -1591,7 +1591,7 @@ export async function startEditor(
           const setting = language === site.language ? null : pageSetting(site, prefixOf(language), await store.pages(), await menuLists());
           // Its byline as the site will show it (ADR 0055 d3); a translation's is its entry's.
           const author = (await store.bylines())[`${type.id}/${(await store.locateEntry(type.id, at))?.of ?? at}`];
-          return json(renderPostParts(await framed(setting?.site), await theme(), { ...post, ...(author ? { author } : {}), blocks: await filled(post.blocks, language) }, setting?.menu ?? (await menu()), true, local, await entryLists(), template && (await filled(template, language))));
+          return json(renderPostParts(await framed(setting?.site), await siteStyle(), { ...post, ...(author ? { author } : {}), blocks: await filled(post.blocks, language) }, setting?.menu ?? (await menu()), true, local, await entryLists(), template && (await filled(template, language))));
         }
       }
     }
@@ -1715,13 +1715,16 @@ export async function startEditor(
         const { page } = normalizePage(body.page);
         // Drawn in its own language, with that language's menu and words (ADR 0024).
         const setting = pageSetting(await store.site(), page.slug, await store.pages(), await menuLists());
-        return json(renderParts(await framed(setting.site), await theme(), { ...page, blocks: await filled(page.blocks, setting.site.language) }, setting.menu, true, await entryLists(), setting.alternates));
+        return json(renderParts(await framed(setting.site), await siteStyle(), { ...page, blocks: await filled(page.blocks, setting.site.language) }, setting.menu, true, await entryLists(), setting.alternates));
       }
+      // `/api/theme` and a body's `theme` are the names before ADR 0121, still taken.
+      case 'PUT /api/style':
       case 'PUT /api/theme':
-        await store.setTheme(body.theme);
+        await store.setSiteStyle(body.style ?? body.theme);
         return json(await state(me));
+      case 'POST /api/style/publish':
       case 'POST /api/theme/publish':
-        await store.publishTheme();
+        await store.publishSiteStyle();
         return json(await state(me));
       case 'GET /api/columns': {
         // The columns an extension's trait adds to a type's list (ADR 0089 step 4), for the entries shown.
@@ -2086,9 +2089,9 @@ export async function startEditor(
       case '/preview':
         return html(previewPage((await store.site()).language));
       case '/admin/site.css':
-        // The canvas's: the theme as it is being built. The structure first, the theme after it: where both set the same thing, the theme wins.
+        // The canvas's: the style as it is being built. The structure first, the style after it: where both set the same thing, the style wins.
         // Every face is declared, for a block may name any of them; a browser asks for a file only when a page has its letters.
-        return text(`${fontFacesCss([...SHIPPED_FACES, ...(await store.siteFaces())])}${baseCss}${themeCss(await theme(), { preview: true })}`, 'text/css');
+        return text(`${fontFacesCss([...SHIPPED_FACES, ...(await store.siteFaces())])}${baseCss}${siteStyleCss(await siteStyle(), { preview: true })}`, 'text/css');
       default:
         return json({ error: 'not found' }, 404);
     }
