@@ -191,3 +191,61 @@ France and Germany from 2026–2028), without legal advice.
 - Factur-X / ZUGFeRD, and the formats of Italy and Poland (extensions).
 - Receiving invoices (purchases): Uhlaka only issues them.
 - Proforma invoices and quotes.
+
+## As built (2026-12-07)
+
+Built in the same piece of work as this ADR, with its guide (uhlaka-website,
+Shop → Invoices). Zveltio's invoicing (`finance/invoicing`,
+`compliance/ro/efactura`) was read first, at David's suggestion: the same
+split (a generic invoicing part, a country's tax system as an extension), and
+its lessons kept here: the number given only when the invoice is written, the
+seller copied onto each invoice, the unit codes of UN/ECE Recommendation 20.
+
+- **Settings** (d1–d3): `maker` (`uhlaka` or `app`) and `seller` join the
+  shop's settings. A shop whose invoices were on before keeps `app`; a new
+  one starts with `uhlaka`. The seller is saved field by field
+  (`PUT /api/shop { seller: {…} }`), and invoices made by Uhlaka cannot be
+  turned on while the legal name, street, town, country, e-mail (the
+  invoice's electronic address) or, when the shop charges VAT, the VAT number
+  are missing: the answer lists them. The numbering: a series (`UH`), the
+  next number, the digits (`UH-0001`), the days to pay, and a series of
+  credit notes if wanted.
+- **Numbering** (d3): `shop_invoice_docs`, one row per number, its key
+  `<series>#<number>`: a process that finds the number taken by another tries
+  the next, so there is never a gap nor two invoices under one number. The
+  next number set by the owner only ever moves the series forward.
+- **The data** (d2, d4): built from the order and the seller when the
+  invoice is made, and kept as it was. Each rate's VAT is the one the buyer
+  saw; the amounts without VAT are found from it, and a cent left over by
+  rounding goes on the discount, else the delivery, else the rate's last
+  line. Without VAT charged, the invoice says "not subject to VAT" (category
+  O) and carries no VAT number. Paid by card or transfer, it is marked paid;
+  paid on delivery, it is made when the order is sent and stays to pay.
+- **The UBL file** (d2): UBL 2.1, `CustomizationID` of Peppol BIS Billing
+  3.0, with the buyer's and the seller's e-mail as their electronic address
+  (scheme `EM`), the order's number as the buyer's reference, a coupon as a
+  document-level allowance per rate, and a credit note as a `CreditNote`
+  (type 381) naming the invoice it cancels. An invoice and a credit note
+  were checked against the UBL 2.1 schemas while it was built; the EN 16931
+  and Peppol rules on sums (BR-CO-10 to 17, PEPPOL-EN16931-R120) are held by
+  the tests. Not yet run through a Peppol validator or ANAF's.
+- **The PDF** (d2): drawn by `src/parts/shop/pdf.ts`, the program's own
+  writer: text, lines and boxes on A4, Noto Sans regular and bold embedded
+  with only the glyphs used, so every letter of Latin, Greek and Cyrillic
+  prints and copies right; long orders go on to more pages. About 25 KB an
+  invoice. **Not yet:** the site's logo, which is usually SVG or WebP, which
+  a PDF cannot carry without a decoder; the seller's name heads it.
+- **The buyer's country** (d6): a list at checkout, the seller's country (or
+  the business's) first; kept as `buyer.country`. The VAT rate of delivery is
+  kept on the order too (`shipping.rate`).
+- **Sending it on** (d5): `invoice.made` and `invoice.cancelled`, for
+  webhooks and for extensions, carry the invoice whole (`invoice`), its XML
+  and its PDF in base64. The PDF goes in the body rather than as a link,
+  since a link to it would carry the buyer's secret address. An extension
+  hears them only from an action that declares `uses: ["orders"]`, since the
+  invoice names the buyer. **Not yet:** an extension's answer (where it sent
+  the invoice, the index ANAF gave) shown on the order; it comes with the
+  e-Factura extension, the first to need it.
+- **For the accountant** (d4): Orders → **Download the invoices**, a zip
+  with `invoices.csv` and each invoice's PDF and XML (`?month=YYYY-MM` for
+  one month).
