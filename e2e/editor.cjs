@@ -594,6 +594,35 @@ const assert = (condition, message) => {
       await page.evaluate(() => { window.scrollTo(0, 0); document.querySelector('[data-header-over]').scrollIntoView({ block: 'start' }); window.scrollTo(0, 0); });
       await page.screenshot({ path: join(shots, 'header-more-2.png') });
     }
+    // On a phone (ADR 0118): search into the open menu, a smaller logo, the header's button beside the menu button; a Call button waits for a phone number.
+    await page.locator('[data-device="phone"]').click();
+    await page.waitForFunction(() => document.querySelector('iframe').getBoundingClientRect().width <= 390);
+    assert(await page.locator('[data-site-call]').isDisabled(), 'a Call button waits for a phone number in the business details');
+    await page.locator('[data-layout-phone-search]').selectOption('menu');
+    await page.locator('[data-layout-phone-logo]').check();
+    await page.locator('[data-layout-phone-button]').selectOption('beside');
+    await page.waitForFunction(() => {
+      const doc = document.querySelector('iframe').contentDocument;
+      const search = doc.querySelector('.site-header .site-search');
+      const beside = doc.querySelector('.site-header .site-action-phone');
+      const logo = doc.querySelector('.site-header .site-logo');
+      return search && beside && logo && getComputedStyle(search).display === 'none' && getComputedStyle(beside).display !== 'none' && Math.round(logo.getBoundingClientRect().height) === 28;
+    });
+    assert(true, 'on a phone the search goes into the menu, the logo is smaller and the button sits beside the menu button');
+    await canvas.locator('label.menu-button').click();
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('iframe').contentDocument.querySelector('.site-header .site-search')).display !== 'none');
+    assert(true, 'the search shows once the menu is open');
+    if (shots) await page.screenshot({ path: join(shots, 'header-phone.png') });
+    await canvas.locator('.site-header .menu-check').evaluate((c) => { c.checked = false; });
+    await page.locator('[data-layout-phone-button]').selectOption('hidden');
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('iframe').contentDocument.querySelector('.site-header .site-action-phone')).display === 'none');
+    await page.locator('[data-layout-phone-button]').selectOption('menu');
+    await page.locator('[data-layout-phone-logo]').uncheck();
+    await page.locator('[data-layout-phone-search]').selectOption('beside');
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('iframe').contentDocument.querySelector('.site-header .site-search')).display !== 'none');
+    assert(true, 'and each goes back as it was');
+    await page.locator('[data-device="wide"]').click();
+    await page.waitForFunction(() => document.querySelector('iframe').getBoundingClientRect().width > 700);
     await page.locator('[data-layout-style="bar"] select[data-style="background"]').selectOption({ index: 0 });
     await page.locator('[data-layout-current]').selectOption('colour');
     await page.locator('[data-layout-phone]').selectOption('below');

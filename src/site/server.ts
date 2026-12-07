@@ -61,6 +61,7 @@ import { catalog, type CatalogFetch, changesSince } from './catalog.ts';
 import { cleanTrustedKeys, fingerprint } from './signature.ts';
 import { exportedFiles, fullCheck, publishedSite } from './export.ts';
 import { type Fetch, uploads } from './upload.ts';
+import { describeNext, describePictures, describer } from './describe-media.ts';
 import { mediaStorage } from './media-storage.ts';
 import { indexNow } from './indexnow.ts';
 import { seoRows, setSeo } from './seo-table.ts';
@@ -787,6 +788,8 @@ export async function startEditor(
       const action = installed.manifest.actions.find((a) => a.name === what);
       if (!action) return json({ error: `${installed.manifest.displayName} has no action "${what}"` }, 404);
       if (!action.on && !owner && !(me.role === 'editor' && reportsOf(installed.manifest).includes(action.name))) return refused;
+      // An action on the library is given its pictures by the program only (ADR 0119), never what a caller sends.
+      if (action.on === 'media') return json({ error: 'pictures are described from the media library' }, 400);
       const body = (await request.json()) as Record<string, unknown>;
       const site = await store.site();
       const given = isObject(body.ask) ? body.ask : {};
@@ -941,6 +944,7 @@ export async function startEditor(
     const reading = method === 'GET';
     if (path === '/api/me' || path === '/api/state' || path === '/api/lists' || path === '/api/check' || path === '/api/render' || path === '/api/versions' || path === '/api/version' || path === '/api/forms' || path === '/api/parts') return reading || path === '/api/me' || path === '/api/render' ? null : no();
     if (path === '/api/media/used') return null;
+    if (path === '/api/media/describe') return reading ? null : no('only the owner and the editors describe pictures');
     if (path.startsWith('/api/fonts')) return reading ? null : no('only the owner chooses the typefaces');
     if (path === '/api/media') return method === 'DELETE' ? no('only the owner and the editors delete from the library') : method === 'PUT' ? no('only the owner and the editors rename files and describe pictures') : null;
     if (path.startsWith('/api/extensions')) return path.split('/')[4] === 'each' ? no() : null;
@@ -1303,11 +1307,21 @@ export async function startEditor(
         // The body is the file itself. What it is, is read from its bytes.
         if (Number(request.headers.get('content-length') ?? 0) > UPLOAD_MAX_BYTES) return json({ error: `the file is too large: at most ${UPLOAD_MAX_BYTES / 1024 / 1024} MB` }, 413);
         const item = await store.addMedia(new Uint8Array(await request.arrayBuffer()), url.searchParams.get('label'));
+        // A picture is described by the AI extension in the background, when one is on (ADR 0119 d1): the upload does not wait.
+        if (item.kind === 'image') void inBackground(describePictures(store, extensions, [item.name])).catch((error: unknown) => (options.log ?? console.log)(`The picture was not described: ${error instanceof Error ? error.message : String(error)}`));
         return json({ item, media: await store.media() });
       }
     }
     if (url.pathname === '/api/fonts' || url.pathname.startsWith('/api/fonts/')) return fontsApi(request, url);
     const body = request.method === 'GET' || request.method === 'DELETE' ? {} : ((await request.json()) as Record<string, unknown>);
+    // Which extension describes the library's pictures (ADR 0119), for the button in Media.
+    if (url.pathname === '/api/media/describe' && request.method === 'GET') return json({ describer: (await describer(store))?.displayName ?? null });
+    if (url.pathname === '/api/media/describe' && request.method === 'POST') {
+      // "Describe every picture without a description" (ADR 0119 d2): twelve at a time; the admin asks again until none is left.
+      if (!(await describer(store))) return json({ error: 'no extension that describes pictures is turned on' }, 404);
+      const skip = Array.isArray(body.skip) ? body.skip.filter((s): s is string => typeof s === 'string').slice(0, 10_000) : [];
+      return json({ ...(await describeNext(store, extensions, skip)), media: await store.media() });
+    }
     if (url.pathname === '/api/media' && request.method === 'PUT') {
       // A file renamed, a picture described (ADR 0072 d2, d3), the point of a picture that stays in sight (ADR 0100 d4).
       const name = url.searchParams.get('name') ?? '';

@@ -34,7 +34,7 @@ const signed = $derived.by(() => {
     {#if offer.asks.secrets.length}<li>{say(t.ext.secrets, { list: offer.asks.secrets.join(', ') })}</li>{/if}
     <li>{offer.asks.egress.length ? say(t.ext.calls, { list: offer.asks.egress.join(', ') }) : t.ext.callsNothing}</li>
     {#each offer.asks.points as point}
-      <li>{say(point.on === 'page' ? t.ext.onPage : t.ext.onBlock, { action: point.action })}</li>
+      <li>{say(point.on === 'page' ? t.ext.onPage : point.on === 'media' ? t.ext.onMedia : t.ext.onBlock, { action: point.action })}</li>
     {/each}
     {#if offer.asks.routes.length}<li>{say(t.ext.routes, { list: offer.asks.routes.join(', ') })}</li>{/if}
     {#each offer.asks.jobs as job}

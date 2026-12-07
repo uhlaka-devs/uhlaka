@@ -288,10 +288,41 @@ export function themeCss(theme: Theme, options: { preview?: boolean } = {}): str
   css += rule('.site-header .sub', declarations(menu.style, theme));
   if (menu.current) css += `${MENU_CURRENT_CSS[menu.current]}\n`;
   if (menu.phone) css += MENU_PANEL(menu.phone === 'full');
+  css += phoneHeaderCss(theme);
   css += rule('.site-bar', declarations(bar.style, theme));
   css += textCss(theme);
   css += finishCss(theme);
   return css;
+}
+
+/**
+ * The header's choices on a phone (ADR 0118 d1), CSS only: search and the
+ * cart taken into the open menu (under it, or at the foot of a panel), a
+ * smaller logo, the header's button beside the menu button or not shown.
+ * Nothing chosen draws nothing, so a style written before looks as before.
+ */
+function phoneHeaderCss(theme: Theme): string {
+  const phone = theme.layout.header.phone;
+  if (!phone) return '';
+  const panel = theme.layout.menu.phone === 'side' || theme.layout.menu.phone === 'full';
+  const moved = (['search', 'cart'] as const).filter((tool) => phone[tool] === 'menu').map((tool) => (tool === 'search' ? '.site-search' : '.site-cart'));
+  let rules = '';
+  if (moved.length) {
+    rules += `${moved.join(',')}{display:none}`;
+    const open = moved.map((m) => `.menu-check:checked~.site-tools ${m}`);
+    if (!panel) rules += `${open.join(',')}{display:inline-flex;order:4}`;
+    else {
+      // At the foot of the panel, over it, one beside the other.
+      rules += `${open.join(',')}{display:inline-flex;position:fixed;z-index:21;inset-block-end:var(--t-space-md);color:var(--t-color-text)}`;
+      moved.forEach((m, i) => (rules += `.menu-check:checked~.site-tools ${m}{inset-inline-end:calc(var(--t-space-md) + ${i * 2.75}rem)}`));
+      if (phone.search === 'menu') rules += '.menu-check:checked~.site-tools .site-search form{position:fixed;top:auto;inset-block-end:calc(var(--t-space-md) + 2.75rem);inset-inline-end:var(--t-space-md)}';
+    }
+  }
+  if (phone.logo === 'smaller') rules += '.site-logo{height:1.75rem}.site-name{font-size:var(--t-size-base)}';
+  // Beside the menu button: the copy drawn for a phone; the one in the menu goes. A button that opens a pop-up has no copy and stays in the menu.
+  if (phone.button === 'beside') rules += '.button.site-action-phone{display:inline-flex;order:2;padding:.4em .9em}.site-nav>a.button{display:none}';
+  if (phone.button === 'hidden') rules += '.site-nav>.button{display:none}';
+  return rules ? `@media (max-width:${PHONE_WIDTH}){${rules}}\n` : '';
 }
 
 /**

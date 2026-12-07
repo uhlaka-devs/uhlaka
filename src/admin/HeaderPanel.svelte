@@ -6,7 +6,7 @@
  * both are edited, opened by a click on the header.
  */
 import { onMount } from 'svelte';
-import { type BlockStyle, HEADER_ARRANGEMENTS, languageName, type LinkValue, MENU_CURRENT, MENU_PHONE, type MenuList, type Site, type SiteHeader, type SiteText, type Theme } from '../core/index.ts';
+import { type BlockStyle, HEADER_ARRANGEMENTS, languageName, type LinkValue, MENU_CURRENT, MENU_PHONE, type MenuList, PHONE_BUTTON, PHONE_TOOLS, type HeaderPhone, type Site, type SiteHeader, type SiteText, type Theme } from '../core/index.ts';
 import { api, type PageInfo, type SectionInfo } from './api.ts';
 import ImageField from './ImageField.svelte';
 import MenuBuilder from './MenuBuilder.svelte';
@@ -64,6 +64,18 @@ const setMenu = (key: 'current' | 'phone', value: string): void =>
     if (value === (key === 'current' ? MENU_CURRENT[0] : MENU_PHONE[0])) delete d.layout.menu[key];
     else (d.layout.menu as Record<string, string>)[key] = value;
   });
+/** The header on a phone (ADR 0118 d1): each list's first value is how it was before, kept as an absence. */
+const setPhone = (key: keyof HeaderPhone, value: string): void =>
+  apply((d) => {
+    const first = key === 'button' ? PHONE_BUTTON[0] : key === 'logo' ? 'same' : PHONE_TOOLS[0];
+    const next: Record<string, string> = { ...d.layout.header.phone };
+    if (value === first) delete next[key];
+    else next[key] = value;
+    if (Object.keys(next).length) d.layout.header.phone = next as HeaderPhone;
+    else delete d.layout.header.phone;
+  });
+const phone = $derived(theme.layout.header.phone ?? {});
+const hasPhone = $derived(!!site.business?.phone);
 const setStyle = (part: 'header' | 'menu' | 'bar', style: BlockStyle): void =>
   apply((d) => {
     if (Object.keys(style).length) d.layout[part].style = style;
@@ -168,6 +180,40 @@ onMount(() => {
   <span><strong>{t.layout.over}</strong><small>{t.layout.overHint}</small></span>
 </label>
 
+<h3>{t.layout.onPhone}</h3>
+<p class="hint">{t.layout.onPhoneHint}</p>
+<div data-header-phone>
+  <label class="switch" class:off={!hasPhone} data-header-call>
+    <input type="checkbox" role="switch" checked={site.header?.call === true} disabled={!hasPhone && site.header?.call !== true} onchange={(e) => setHeader({ call: e.currentTarget.checked })} data-site-call />
+    <span><strong>{t.layout.call}</strong><small>{hasPhone ? t.layout.callHint : t.layout.callOff}</small></span>
+  </label>
+  {#if site.header?.search === true}
+    <label class="field" data-phone-search><span class="label">{t.layout.phoneSearch}</span>
+      <select value={phone.search ?? PHONE_TOOLS[0]} onchange={(e) => setPhone('search', e.currentTarget.value)} data-layout-phone-search>
+        {#each PHONE_TOOLS as name (name)}<option value={name}>{t.layout.phoneTools[name] ?? name}</option>{/each}
+      </select>
+    </label>
+  {/if}
+  {#if site.header?.cart === true && shop}
+    <label class="field" data-phone-cart><span class="label">{t.layout.phoneCart}</span>
+      <select value={phone.cart ?? PHONE_TOOLS[0]} onchange={(e) => setPhone('cart', e.currentTarget.value)} data-layout-phone-cart>
+        {#each PHONE_TOOLS as name (name)}<option value={name}>{t.layout.phoneTools[name] ?? name}</option>{/each}
+      </select>
+    </label>
+  {/if}
+  <label class="switch" data-phone-logo>
+    <input type="checkbox" role="switch" checked={phone.logo === 'smaller'} onchange={(e) => setPhone('logo', e.currentTarget.checked ? 'smaller' : 'same')} data-layout-phone-logo />
+    <span><strong>{t.layout.phoneLogo}</strong><small>{t.layout.phoneLogoHint}</small></span>
+  </label>
+  {#if site.action?.href}
+    <label class="field" data-phone-button><span class="label">{t.layout.phoneButton}</span>
+      <select value={phone.button ?? PHONE_BUTTON[0]} onchange={(e) => setPhone('button', e.currentTarget.value)} data-layout-phone-button>
+        {#each PHONE_BUTTON as name (name)}<option value={name}>{t.layout.phoneButtons[name] ?? name}</option>{/each}
+      </select>
+    </label>
+  {/if}
+</div>
+
 <details class="more" data-header-more>
   <summary>{t.look.more}</summary>
 <fieldset class="field" data-menu-current>
@@ -217,7 +263,7 @@ onMount(() => {
   .switch input:checked::after { left: 22px; width: 24px; height: 24px; background: var(--on-primary); }
   .switch input:active::after { left: 2px; width: 28px; height: 28px; }
   .switch input:checked:active::after { left: 18px; }
-  .switch + .switch, .switch + .field, .field + .switch { margin-top: var(--sp-2); }
+  .switch + .switch, .switch + .field, .field + .switch, .field + .field { margin-top: var(--sp-2); }
   .switch.off { opacity: 0.65; cursor: default; }
   select { width: 100%; }
   .more > summary { color: var(--primary); }

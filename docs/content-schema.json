@@ -4909,6 +4909,10 @@
             "cart": {
               "type": "boolean",
               "description": "A link to the cart in the header, while the shop is on."
+            },
+            "call": {
+              "type": "boolean",
+              "description": "A Call button beside the menu button on a phone, to the phone number of `business` (ADR 0118 d2); drawn only while there is one."
             }
           }
         },

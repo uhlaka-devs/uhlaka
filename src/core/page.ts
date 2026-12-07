@@ -210,11 +210,13 @@ export function normalizePage(input: unknown): { page: Page; issues: Issue[] } {
   };
 }
 
-/** The bar above the header (a section's slug), a search, and the cart. */
+/** The bar above the header (a section's slug), a search, the cart, and a Call button on a phone (ADR 0118 d2). */
 export interface SiteHeader {
   bar?: string;
   search?: true;
   cart?: true;
+  /** A Call button beside the menu button on a phone, to the phone number in the business details; drawn only while there is one. */
+  call?: true;
 }
 
 function cleanSiteHeader(raw: unknown): { header?: SiteHeader } {
@@ -223,6 +225,7 @@ function cleanSiteHeader(raw: unknown): { header?: SiteHeader } {
     ...(slugify(raw.bar) ? { bar: slugify(raw.bar) } : {}),
     ...(raw.search === true ? { search: true as const } : {}),
     ...(raw.cart === true ? { cart: true as const } : {}),
+    ...(raw.call === true ? { call: true as const } : {}),
   };
   return Object.keys(header).length ? { header } : {};
 }

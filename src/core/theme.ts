@@ -71,6 +71,22 @@ export const TEXT_PHONE = ['same', 'smaller', 'much-smaller'] as const;
 export const BUTTON_LOOKS = ['filled', 'outline', 'text'] as const;
 export const FIELD_LOOKS = ['boxed', 'underline', 'filled'] as const;
 
+/**
+ * The header on a phone (ADR 0118 d1): search and the cart beside the menu
+ * button (absent, as before) or in the open menu (`menu`); a smaller logo; the
+ * header's button in the open menu (absent, as before), beside the menu
+ * button (`beside`), or not shown on a phone (`hidden`).
+ */
+export interface HeaderPhone {
+  search?: 'menu';
+  cart?: 'menu';
+  logo?: 'smaller';
+  button?: 'beside' | 'hidden';
+}
+export const PHONE_TOOLS = ['beside', 'menu'] as const;
+export const PHONE_LOGO = ['same', 'smaller'] as const;
+export const PHONE_BUTTON = ['menu', 'beside', 'hidden'] as const;
+
 /** How blocks appear as the page scrolls, and what changes under the pointer (ADR 0085 d8); the first of each is none. */
 export const MOTION_APPEAR = ['none', 'fade', 'rise'] as const;
 export const MOTION_HOVER = ['none', 'lift', 'zoom'] as const;
@@ -84,6 +100,8 @@ export interface ThemeLayout {
     over?: true;
     /** Gets smaller as the page scrolls, while it stays at the top. Absent: off. */
     shrink?: true;
+    /** On a phone (ADR 0118 d1). Absent: as before. */
+    phone?: HeaderPhone;
     style?: BlockStyle;
   };
   /** `toTop`: the site's "Back to top" link as a button floating in the corner once the page is scrolled. Absent: at the end of the footer's line. */
@@ -290,6 +308,20 @@ export function parseTheme(input: unknown): { theme: Theme | null; issues: Issue
         if (raw[flag] === undefined) continue;
         if (typeof raw[flag] !== 'boolean') issues.push({ path: `${at}.${flag}`, message: 'true or false' });
         else if (raw[flag]) theme.layout.header[flag] = true;
+      }
+      if (raw.phone !== undefined) {
+        // Each list's first value is how a header looked on a phone before ADR 0118, and is kept as an absence.
+        if (!isObject(raw.phone)) issues.push({ path: `${at}.phone`, message: 'an object' });
+        else {
+          const phone: HeaderPhone = {};
+          for (const key of Object.keys(raw.phone)) if (!['search', 'cart', 'logo', 'button'].includes(key)) issues.push({ path: `${at}.phone.${key}`, message: 'one of: search, cart, logo, button' });
+          if (pick(PHONE_TOOLS, raw.phone.search, `${at}.phone.search`, issues)) phone.search = 'menu';
+          if (pick(PHONE_TOOLS, raw.phone.cart, `${at}.phone.cart`, issues)) phone.cart = 'menu';
+          if (pick(PHONE_LOGO, raw.phone.logo, `${at}.phone.logo`, issues)) phone.logo = 'smaller';
+          const button = pick(PHONE_BUTTON, raw.phone.button, `${at}.phone.button`, issues);
+          if (button) phone.button = button as 'beside' | 'hidden';
+          if (Object.keys(phone).length) theme.layout.header.phone = phone;
+        }
       }
     } else if (part === 'footer') {
       const toTop = pick(TO_TOP, raw.toTop, `${at}.toTop`, issues);

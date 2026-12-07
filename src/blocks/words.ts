@@ -94,6 +94,8 @@ export const en = {
   zoomClose: 'Close the picture',
   // The cart, checkout and an order (ADR 0065 d4–d7).
   cart: 'Your cart',
+  /** The Call button in the header on a phone (ADR 0118 d2). */
+  call: 'Call us',
   cartEmpty: 'Your cart is empty.',
   cartBack: 'Back to the shop',
   cartProduct: 'Product',

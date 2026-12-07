@@ -82,8 +82,11 @@ export interface ExtensionCollection {
  * whole page. Its answer is put in the editor as a change the person sees and
  * saves, never written behind their back. Or, in the fourth format, on an
  * order in the Orders screen (ADR 0076 d4.2): an AWB, an invoice, a refund.
+ * Or on the media library (ADR 0119): it is given pictures of the library
+ * without a description and gives back their words, which the program keeps
+ * only for a picture that still has none.
  */
-export const EXTENSION_POINTS = ['block', 'page', 'order'] as const;
+export const EXTENSION_POINTS = ['block', 'page', 'order', 'media'] as const;
 export type ExtensionPoint = (typeof EXTENSION_POINTS)[number];
 
 /** Something the editor asks before it runs an action. */
@@ -829,6 +832,8 @@ function action(raw: unknown, names: string[], problems: string[], format: numbe
   const uses = PROGRAM_DATA.filter((d) => list(raw.uses).includes(d));
   // An action on an order reads it: the order is the program's, lent by `orders` (ADR 0065 d9).
   if (on === 'order' && !uses.includes('orders')) problems.push(`${name}: an action on an order declares that it uses "orders"`);
+  // An action on the library looks at its pictures: the owner is told so before installing (ADR 0119 d1).
+  if (on === 'media' && raw.pictures !== true) problems.push(`${name}: an action on the media library declares that it sees the site's pictures`);
   if (raw.files === true && format < 4) problems.push(`${name}: keeping files needs ${EXTENSION_FORMAT_4}`);
   return {
     name,

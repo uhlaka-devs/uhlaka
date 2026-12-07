@@ -794,6 +794,10 @@ export const api = {
   removeComment: (id: string) => call<{ comments: Comment[] }>('DELETE', `/api/comments?id=${encodeURIComponent(id)}`),
   setMedia: (name: string, texts: { label?: string; alt?: string; focus?: { x: number; y: number } | null }) => call<{ item: MediaItem; media: MediaItem[] }>('PUT', `/api/media?name=${encodeURIComponent(name)}`, texts),
   mediaUsedBy: (name: string) => call<{ usedBy: string[] }>('GET', `/api/media/used?name=${encodeURIComponent(name)}`),
+  /** The extension that describes the library's pictures (ADR 0119), by its name; null when none is on. */
+  describer: () => call<{ describer: string | null }>('GET', '/api/media/describe'),
+  /** The next twelve pictures without a description, described; those in `skip` were tried already. */
+  describeNext: (skip: string[]) => call<{ tried: string[]; described: string[]; left: number; media: MediaItem[] }>('POST', '/api/media/describe', { skip }),
   removeMedia: (name: string) => call<{ media: MediaItem[] }>('DELETE', `/api/media?name=${encodeURIComponent(name)}`),
   importPlan: (file: Blob, types: string[], categories: string[]) =>
     send<ImportPreview>(`/api/import/plan?types=${encodeURIComponent(types.join(','))}&categories=${encodeURIComponent(categories.join(','))}`, file),

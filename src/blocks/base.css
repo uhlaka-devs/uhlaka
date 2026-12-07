@@ -51,10 +51,12 @@ img{max-width:100%;height:auto;display:block}
 .site-tools{display:flex;align-items:center;gap:var(--t-space-sm)}
 .site-tools:empty{display:block}
 .site-search{position:relative}
-.site-search>summary,.site-cart{display:inline-flex;align-items:center;justify-content:center;width:2.25rem;height:2.25rem;border-radius:999px;color:inherit;cursor:pointer;list-style:none}
+.button.site-action-phone{display:none}
+.site-search>summary,.site-cart,.site-call{display:inline-flex;align-items:center;justify-content:center;width:2.25rem;height:2.25rem;border-radius:999px;color:inherit;cursor:pointer;list-style:none}
 .site-search>summary::-webkit-details-marker{display:none}
-.site-search svg,.site-cart svg{width:1.25rem;height:1.25rem;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.site-search>summary:hover,.site-cart:hover{background-color:color-mix(in srgb,currentColor 12%,transparent)}
+.site-search svg,.site-cart svg,.site-call svg{width:1.25rem;height:1.25rem;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.site-call{display:none}
+.site-search>summary:hover,.site-cart:hover,.site-call:hover{background-color:color-mix(in srgb,currentColor 12%,transparent)}
 .site-cart{position:relative}
 .site-cart-count{position:absolute;top:-.15rem;inset-inline-end:-.2rem;min-width:1.15rem;height:1.15rem;padding:0 .3rem;border-radius:999px;background:var(--t-color-primary);color:var(--t-color-on-primary);font-size:.7rem;font-weight:700;line-height:1.15rem;text-align:center}
 .site-cart-count[hidden]{display:none}
@@ -360,6 +362,8 @@ summary.faq-question{cursor:pointer}
 .scheme-switch{order:1}
 .site-tools{display:contents}
 .site-search,.site-cart{order:1}
+/* A Call button is for a phone only (ADR 0118 d2). */
+.site-call{display:inline-flex;order:1}
 .menu-check,.menu-button{order:2}
 .site-nav{order:3}
 .site-languages .lang-long{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}

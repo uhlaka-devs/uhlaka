@@ -149,3 +149,53 @@ describe('the site says what else the header shows', () => {
     expect(body).toContain('Close the menu');
   });
 });
+
+describe('the header on a phone (ADR 0118)', () => {
+  test('the style reads its choices on a phone; the first of each is an absence, anything else is refused', () => {
+    const { theme } = withLayout({ header: { arrangement: 'inline', sticky: false, phone: { search: 'menu', cart: 'beside', logo: 'smaller', button: 'beside' } } });
+    expect(theme?.layout.header.phone).toEqual({ search: 'menu', logo: 'smaller', button: 'beside' });
+    expect(withLayout({ header: { phone: { search: 'beside', cart: 'beside', logo: 'same', button: 'menu' } } }).theme?.layout.header.phone).toBeUndefined();
+    for (const [phone, path] of [
+      [{ search: 'top' }, 'layout.header.phone.search'],
+      [{ logo: 'tiny' }, 'layout.header.phone.logo'],
+      [{ button: true }, 'layout.header.phone.button'],
+      [{ call: true }, 'layout.header.phone.call'],
+    ] as const) {
+      expect(withLayout({ header: { phone } }).issues.map((i) => i.path)).toContain(path);
+    }
+    expect(withLayout({ header: { phone: 'yes' } }).issues.map((i) => i.path)).toContain('layout.header.phone');
+    // Nothing chosen draws nothing.
+    expect(themeCss(themeOf(plain))).not.toContain('site-action-phone');
+  });
+
+  test('CSS only, up to the phone width: tools into the open menu, a smaller logo, the button beside or gone', () => {
+    const below = themeCss(withLayout({ header: { phone: { search: 'menu', cart: 'menu', logo: 'smaller', button: 'beside' } } }).theme as Theme);
+    const phone = below.slice(below.indexOf('@media (max-width:48rem){.site-search,.site-cart{display:none}'));
+    expect(phone).toContain('.menu-check:checked~.site-tools .site-search,.menu-check:checked~.site-tools .site-cart{display:inline-flex;order:4}');
+    expect(phone).toContain('.site-logo{height:1.75rem}');
+    expect(phone).toContain('.button.site-action-phone{display:inline-flex;order:2');
+    expect(phone).toContain('.site-nav>a.button{display:none}');
+    // With the menu in a panel, they sit at its foot, one beside the other, and the search opens upwards.
+    const panel = themeCss(withLayout({ header: { phone: { search: 'menu', cart: 'menu' } }, menu: { phone: 'side' } }).theme as Theme);
+    expect(panel).toContain('position:fixed;z-index:21;inset-block-end:var(--t-space-md)');
+    expect(panel).toContain('.menu-check:checked~.site-tools .site-cart{inset-inline-end:calc(var(--t-space-md) + 2.75rem)}');
+    expect(panel).toContain('.menu-check:checked~.site-tools .site-search form{position:fixed;top:auto');
+    expect(themeCss(withLayout({ header: { phone: { cart: 'menu' } }, menu: { phone: 'full' } }).theme as Theme)).not.toContain('.site-search form{position:fixed');
+    const hidden = themeCss(withLayout({ header: { phone: { button: 'hidden' } } }).theme as Theme);
+    expect(hidden).toContain('@media (max-width:48rem){.site-nav>.button{display:none}}');
+  });
+
+  test('a Call button to the business phone, and a copy of the header\'s button for a phone', () => {
+    expect(normalizeSite({ name: 'S', header: { call: true } }).header).toEqual({ call: true });
+    expect(normalizeSite({ name: 'S', header: { call: 'yes' } }).header).toBeUndefined();
+    const site = normalizeSite({ name: 'S', header: { call: true }, business: { kind: 'Dentist', phone: '+40 721 000 111' }, action: { label: 'Book', href: '/book/' } });
+    const { body } = renderParts(site, themeOf(plain), page(), MENU);
+    expect(body).toContain('<a class="site-call" href="tel:+40721000111">');
+    expect(body).toContain('Call us');
+    expect(body).toContain('<a class="button site-action-phone" href="/book/">Book</a>');
+    // No phone in the business details: no Call button.
+    expect(renderParts(normalizeSite({ name: 'S', header: { call: true } }), themeOf(plain), page(), MENU).body).not.toContain('site-call');
+    // A button that opens a pop-up has no copy: it stays in the menu.
+    expect(renderParts(normalizeSite({ name: 'S', action: { label: 'Offer', href: '#popup-offer' } }), themeOf(plain), page(), MENU).body).not.toContain('site-action-phone');
+  });
+});
