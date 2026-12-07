@@ -219,6 +219,14 @@ export function fillEntryTranslation(type: ContentType, main: Post, had: EntryTr
  * none. `homes` are the site's languages with their home pages.
  */
 export function entryAlternates(site: Site, type: ContentType, main: Post, homes: Alternate[], current: string): Alternate[] {
+  // An entry written only in one language (ADR 0117 d6) is there alone; every other language leads to its home page.
+  if (main.only) {
+    const only = main.only;
+    return homes.map((home) => {
+      const here = home.language === only;
+      return { ...home, href: here ? entryPath(typeIn(site, type, only), main.slug) : home.home, translated: here, current: home.language === current };
+    });
+  }
   return homes.map((home) => {
     const here = home.language === site.language || !!main.translations?.[home.language];
     const href = here ? entryPath(typeIn(site, type, home.language), entrySlugIn(main, home.language)) : home.home;

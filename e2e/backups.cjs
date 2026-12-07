@@ -115,6 +115,19 @@ function fakeS3() {
     await page.getByText('A copy was sent to the S3 storage.').waitFor();
     assert([...s3.objects.keys()].some((k) => k.startsWith('uhlaka/manual-')), 'the copy reaches the storage');
     assert((await page.locator('[data-backup-kind]').first().textContent()).includes('Kept until you delete it'), '"Back up now" is made by hand, and kept until deleted');
+
+    // Encrypted with a passphrase (ADR 0117 d2): the copy in the storage is sealed, the one on the server is not.
+    await page.locator('[data-backup-passphrase]').fill('correct horse battery staple');
+    await page.locator('[data-backup-save]').click();
+    await page.locator('[data-backup-note]').waitFor();
+    const before = new Set(s3.objects.keys());
+    await page.locator('[data-backup-now]').click();
+    await page.waitForFunction(() => document.querySelectorAll('[data-backup]').length > 0);
+    await new Promise((done) => setTimeout(done, 500));
+    const sealedKey = [...s3.objects.keys()].find((k) => !before.has(k));
+    assert(sealedKey && s3.objects.get(sealedKey).subarray(0, 8).toString() === 'UHLAKAE1', 'with a passphrase, the copy sent to the storage is encrypted');
+    const sealedFile = join(dir, 'sealed.uhlaka-backup');
+    writeFileSync(sealedFile, s3.objects.get(sealedKey));
     if (shots) await page.screenshot({ path: join(shots, 'backups.png'), fullPage: true });
 
     // Downloaded.
@@ -164,6 +177,15 @@ function fakeS3() {
     await page.locator('[data-backup-upload]').click();
     await page.locator('[data-backup-problem]', { hasText: 'not a Uhlaka backup' }).waitFor();
     assert(true, 'a file that is not a backup is refused');
+    // An encrypted copy, put back with its passphrase.
+    await page.locator('[data-backup-file]').setInputFiles(sealedFile);
+    await page.locator('[data-backup-opening]').fill('correct horse battery staple');
+    const opened = page.waitForEvent('load');
+    await page.locator('[data-backup-upload]').click();
+    await opened;
+    await page.locator('[data-nav="backups"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('[data-backup^="uploaded-"]').length >= 2);
+    assert(true, 'an encrypted copy is put back with its passphrase');
     // Turned off, and the copy outside the server too.
     await page.locator('[data-backup-on]').uncheck();
     await page.locator('[data-backup-s3]').uncheck();

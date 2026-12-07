@@ -109,6 +109,9 @@ describe('an entry in another language', () => {
       'ro /ro/jurnal/masa-de-stejar/ here',
       'de /de/ home',
     ]);
+    // Written only in Romanian (ADR 0117 d6): there alone; English leads to its home page.
+    const only = { ...table, slug: 'doar-aici', only: 'ro', translations: undefined };
+    expect(entryAlternates(site, type!, only, homes, 'ro').map((a) => `${a.language} ${a.href}${a.translated ? '' : ' home'}${a.current ? ' here' : ''}`)).toEqual(['en / home', 'ro /ro/jurnal/doar-aici/ here', 'de /de/ home']);
   });
 });
 

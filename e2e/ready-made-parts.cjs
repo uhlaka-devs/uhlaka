@@ -99,6 +99,14 @@ const PORT = 4481;
     assert((await canvas.locator('.site-header').count()) === 0, 'a landing page starts with its parts, in the Landing page layout');
     assert((await page.locator('[data-page-layout]').inputValue()) === 'landing', 'its layout is the landing page\'s');
     await stored();
+    // The header over its hero, chosen for this page alone (ADR 0117 d5).
+    await page.locator('[data-page-over]').selectOption('no');
+    await canvas.locator('[data-over="no"]').waitFor();
+    await stored();
+    assert((await page.locator('[data-page-over]').inputValue()) === 'no', 'a page that opens with a hero chooses whether the header lies over it');
+    await page.locator('[data-page-over]').selectOption('');
+    await canvas.locator('[data-over]').waitFor({ state: 'detached' });
+    await stored();
     if (shots) await page.screenshot({ path: join(shots, 'landing-page.png') });
     // Its example words, left as they are, are not published (ADR 0107 d1).
     await page.getByRole('button', { name: 'Publish' }).click();
