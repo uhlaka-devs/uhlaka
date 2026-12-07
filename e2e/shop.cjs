@@ -180,6 +180,37 @@ const PORT = 4431;
     await page.locator('[data-shop-editors]').check();
     if (shots) await page.screenshot({ path: join(shots, 'shop-ways.png') });
 
+    // Invoices made by Uhlaka itself (ADR 0122): the seller filled once, before they are turned on.
+    assert((await page.locator('[data-shop-maker]').inputValue()) === 'uhlaka', 'a new shop lets Uhlaka make its invoices');
+    await page.locator('[data-shop-seller-missing]').waitFor();
+    const refused = page.waitForResponse((r) => r.url().endsWith('/api/shop') && r.request().method() === 'PUT' && (r.request().postData() ?? '').includes('"invoices"'));
+    await page.locator('[data-shop-invoices]').selectOption('auto');
+    assert((await refused).status() === 400, 'invoices are not turned on before the seller is filled in');
+    await page.getByRole('alert').waitFor();
+    for (const [key, value] of [['name', 'Atelier SRL'], ['street', 'Str. Lungă 12'], ['town', 'Brașov'], ['email', 'invoices@example.com'], ['vatId', 'RO12345678']]) {
+      await page.locator(`[data-seller="${key}"]`).fill(value);
+      const kept = page.waitForResponse((r) => r.url().endsWith('/api/shop') && r.request().method() === 'PUT');
+      await page.locator(`[data-seller="${key}"]`).blur();
+      await kept;
+    }
+    let sellerSaved = page.waitForResponse((r) => r.url().endsWith('/api/shop') && r.request().method() === 'PUT');
+    await page.locator('[data-seller="country"]').selectOption('RO');
+    await sellerSaved;
+    await page.locator('[data-seller="next"]').fill('42');
+    sellerSaved = page.waitForResponse((r) => r.url().endsWith('/api/shop') && r.request().method() === 'PUT');
+    await page.locator('[data-seller="next"]').blur();
+    await sellerSaved;
+    await page.locator('[data-shop-seller-missing]').waitFor({ state: 'detached' });
+    assert((await page.locator('[data-shop-seller]').innerText()).includes('UH-0042'), 'the seller is saved field by field, and the next number is shown as it will be printed');
+    await page.locator('[data-shop-invoices]').selectOption('auto');
+    await page.locator('[data-shop-invoices]').selectOption('off');
+    await page.locator('[data-shop-maker]').selectOption('app');
+    await page.locator('[data-shop-no-app]').waitFor();
+    await page.locator('[data-shop-maker]').selectOption('uhlaka');
+    await page.locator('[data-shop-seller]').waitFor();
+    assert(true, 'invoices are turned on once the seller is known; choosing the app says none is on yet');
+    if (shots) await page.screenshot({ path: join(shots, 'shop-invoices.png'), fullPage: true });
+
     // Coupons (ADR 0065 d8): one made, changed, and another made and deleted.
     await page.evaluate(() => history.replaceState(null, "", location.href.replace(/[#&]at=[^&#]*/, ""))); // opened again at its first screen, not the one it was on
     await page.reload();
@@ -288,7 +319,7 @@ const PORT = 4431;
     const offered = await (await page.request.post(site('/api/extensions/offer'), { headers: { 'x-uhlaka-token': token }, data: invoicer })).json();
     await page.request.post(site(`/api/extensions/install?sha256=${offered.offer.sha256}`), { headers: { 'x-uhlaka-token': token }, data: invoicer });
     // Invoices only by the button on the order (ADR 0081 d2).
-    await page.request.put(site('/api/shop'), { headers: { 'x-uhlaka-token': token }, data: { invoices: 'manual' } });
+    await page.request.put(site('/api/shop'), { headers: { 'x-uhlaka-token': token }, data: { invoices: 'manual', maker: 'app' } });
 
     // An extension's screens in their places (ADR 0089 d2): its settings with the shop's delivery, its shipments on the order they are of.
     const headers = { 'x-uhlaka-token': token };

@@ -318,10 +318,12 @@ describe('invoices the shop makes', () => {
     expect(Buffer.from(told.pdf, 'base64').subarray(0, 5).toString()).toBe('%PDF-');
     expect(told.invoice.buyer.name).toBe('Ana Pop');
     expect(told.order).toBe(one);
-    // The settings' next number never takes the series back.
-    await store.setShopSettings(normalizeShopSettings({ ...(await store.shopSettings()), seller: { ...SELLER, next: 5 } }));
-    const three = await store.database().rows<{ id: string }>('SELECT id FROM shop_orders WHERE number = 1');
-    expect(three).toHaveLength(1);
+    // A next number lower than the series has come to never takes it back.
+    await store.setShopSettings(normalizeShopSettings({ on: true, invoices: 'auto', maker: 'uhlaka', seller: { ...SELLER, next: 5 } }));
+    await importOrders(store, [{ ...numbered(3), id: undefined }] as unknown as Parameters<typeof importOrders>[1]);
+    await shop.lent.paid(await id(3));
+    await settled(store);
+    expect((await rows(store)).map((r) => r.number)).toEqual(['UH-0100', 'UH-0101', 'UH-0102']);
   });
 
   test('refunded: a credit note in its own series, naming the invoice; asked again, the same one', async () => {
