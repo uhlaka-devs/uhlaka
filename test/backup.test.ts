@@ -91,6 +91,7 @@ describe('backup settings and the schedule', () => {
       keep: 1,
       s3: { endpoint: '', bucket: 'b', region: 'auto', accessKeyId: '', secretAccessKey: '', prefix: 'uhlaka/' },
       folder: '',
+      passphrase: '',
     });
     expect(normalizeBackupSettings({ on: 'yes', hour: '', keep: 500, s3: { endpoint: 'https://s3.example.com/', bucket: 'b', prefix: '/../site', secretAccessKey: 's' } })).toMatchObject({
       on: false,

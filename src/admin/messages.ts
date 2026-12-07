@@ -396,6 +396,11 @@ export const en = {
     folderHint: 'Give the whole path, from the start of the disk.',
     copied: 'A copy was written in {folder}.',
     notCopied: 'It was not written in the folder: {error}',
+    sealed: 'Encrypt the copies kept elsewhere',
+    sealedIntro: 'With a passphrase, the copies in the folder and in the S3 storage are encrypted: whoever reads them there reads nothing. The backups on this server are not, since they sit beside the site. Write the passphrase down somewhere safe: without it, an encrypted copy cannot be opened, by anyone.',
+    passphrase: 'Passphrase',
+    passphraseHint: 'At least 12 characters; empty, the copies are not encrypted.',
+    opening: 'Its passphrase, if the file is encrypted',
   },
   stats: {
     heading: 'Statistics',

@@ -9,7 +9,8 @@ import type { Mailer } from './mail.ts';
 import { lockOf, membersOf } from './export.ts';
 import { contentsOf, SiteBuilder } from './built.ts';
 import { mediaResponse } from './serve-media.ts';
-import { EMBED_ORIGINS, fillSections, hasWho, LANGUAGE_COOKIE, mediaKindOf, nextWhoChange, preferredLanguage, prefixOf, showWho, type SitePage, VISITOR_MARKS, whoAsksVisitor } from '../core/index.ts';
+import { faviconOf } from './favicon.ts';
+import { EMBED_ORIGINS, fillSections, hasWho, LANGUAGE_COOKIE, mediaKindOf, mediaNameOf, nextWhoChange, preferredLanguage, prefixOf, showWho, type SitePage, VISITOR_MARKS, whoAsksVisitor } from '../core/index.ts';
 import { fillVisitorParts, hasVisitorParts } from './visitor-parts.ts';
 import { wordsFor } from '../blocks/words.ts';
 import { lockCookie, lockedPage } from './locks.ts';
@@ -164,6 +165,22 @@ export function startRuntime(
   const builder = new SiteBuilder(store, { now, freshMs: FRESH_MS, log: options.log, version, budgetMs: options.buildBudgetMs, onPaused: options.onBuildPaused });
 
   /** One file of the published site, text as a string; undefined when the site has none at that address. */
+  /** `/favicon.ico` (ADR 0117 d1): the icon in Settings as an ICO, kept for as long as the same picture is chosen; not found without one. */
+  let icon: { name: string; bytes: Uint8Array | null } | null = null;
+  const favicon = async (request: Request): Promise<Response> => {
+    const name = mediaNameOf((await store.site()).icon?.src ?? '');
+    const missing = (): Response => new Response('not found\n', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=300' } });
+    if (!name) return missing();
+    if (icon?.name !== name) {
+      const file = await store.mediaFile(name);
+      icon = { name, bytes: file ? await faviconOf(file.bytes) : null };
+    }
+    if (!icon.bytes) return missing();
+    const etag = `"ico-${name}"`;
+    const headers = { 'content-type': 'image/x-icon', etag, 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff' };
+    if (request.headers.get('if-none-match') === etag) return new Response(null, { status: 304, headers });
+    return new Response(request.method === 'HEAD' ? null : (icon.bytes as Uint8Array<ArrayBuffer>), { headers });
+  };
   const fileOf = async (path: string): Promise<string | Uint8Array | undefined> => {
     const found = await builder.file(path);
     return found ? contentsOf(path, found.body) : undefined;
@@ -426,6 +443,8 @@ export function startRuntime(
     // The home page, asked for by a browser that prefers another of the site's languages and by a visitor who chose none (ADR 0071 d3).
     const greeting = path === '' ? await homeFor(request) : null;
     if (greeting?.location) return new Response(null, { status: 302, headers: { location: greeting.location, vary: 'Accept-Language, Cookie', 'cache-control': 'private, no-store' } });
+    // The site's icon where tools ask for it without reading a page (ADR 0117 d1), made once for each icon chosen.
+    if (own === 'favicon.ico') return favicon(request);
     const found = await builder.file(own);
     const body = found ? contentsOf(own, found.body) : undefined;
     // An old address the export keeps answers here with a real 301, as Cloudflare and Apache do with its lists (ADR 0036).

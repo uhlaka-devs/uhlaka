@@ -18,6 +18,7 @@ import { cleanMoveFrom, fetchBackup, type Fetch as MoveFetch, type MoveFrom } fr
 import { databaseKind, type Store } from './store.ts';
 import { VERSION } from './version.ts';
 import { NewerDatabase, SCHEMA_VERSION } from './migrations.ts';
+import { fileBytes, isSealed, PASSPHRASE_MIN, seal, sealedFile, unseal, writeAll } from './backup-crypt.ts';
 
 export const BACKUP_FORMAT = 'uhlaka.backup/1';
 export const BACKUP_SUFFIX = '.uhlaka-backup';
@@ -53,6 +54,12 @@ export interface BackupSettings {
    * the whole path, or empty for none.
    */
   folder: string;
+  /**
+   * The passphrase the copies sent elsewhere are encrypted with (ADR 0117
+   * d2), at least {@link PASSPHRASE_MIN} characters; empty, they go as they are.
+   * The backups kept on this server are not: they sit beside the database.
+   */
+  passphrase: string;
 }
 
 /** How the last backup went (ADR 0051 d6). */
@@ -76,7 +83,7 @@ export interface BackupFile {
   at: string;
 }
 
-export const DEFAULT_BACKUP_SETTINGS: BackupSettings = { on: true, every: 'day', hour: 3, offset: 0, keep: 7, s3: null, folder: '' };
+export const DEFAULT_BACKUP_SETTINGS: BackupSettings = { on: true, every: 'day', hour: 3, offset: 0, keep: 7, s3: null, folder: '', passphrase: '' };
 
 const text = (value: unknown, max = 500): string => (typeof value === 'string' ? value.trim().slice(0, max) : '');
 const whole = (value: unknown, min: number, max: number, fallback: number): number => {
@@ -109,6 +116,7 @@ export function normalizeBackupSettings(input: unknown): BackupSettings {
     keep: whole(raw.keep, KEEP_MIN, KEEP_MAX, d.keep),
     s3,
     folder: cleanFolder(raw.folder),
+    passphrase: typeof raw.passphrase === 'string' && (raw.passphrase === HIDDEN || raw.passphrase.length >= PASSPHRASE_MIN) ? raw.passphrase.slice(0, 200) : '',
   };
 }
 
@@ -144,8 +152,10 @@ export function folderRemote(folder: string): Remote {
 }
 
 /** The settings as the admin is shown them: the secret left out. */
-export const shownSettings = (settings: BackupSettings): BackupSettings =>
-  settings.s3 ? { ...settings, s3: { ...settings.s3, secretAccessKey: settings.s3.secretAccessKey ? HIDDEN : '' } } : settings;
+export const shownSettings = (settings: BackupSettings): BackupSettings => {
+  const shown = { ...settings, passphrase: settings.passphrase ? HIDDEN : '' };
+  return shown.s3 ? { ...shown, s3: { ...shown.s3, secretAccessKey: shown.s3.secretAccessKey ? HIDDEN : '' } } : shown;
+};
 
 /** Where backups are kept (ADR 0051 d3): UHLAKA_BACKUPS, or `backups` beside a site that is a file, or in the folder the program runs in. */
 export function backupsFolder(site: string, given = process.env.UHLAKA_BACKUPS ?? ''): string {
@@ -665,6 +675,8 @@ export function backups(
     log?: (line: string) => void;
     /** How another Uhlaka installation is reached, to bring its site here (ADR 0086 d10); the network unless a test gives its own. */
     moveFetch?: MoveFetch;
+    /** Tells the owner of a scheduled backup that failed (ADR 0117 d3). */
+    failed?: (done: LastBackup) => Promise<void>;
   },
 ) {
   const shelf = typeof options.dir === 'string' ? diskShelf(options.dir) : options.dir;
@@ -693,7 +705,19 @@ export function backups(
         log(`The backup could not be made: ${done.error}`);
       }
       // A copy elsewhere is sent from a file on this computer: on Cloudflare the backups are in R2 already, with D1's own Time Travel beside them.
-      const local = done.ok ? shelf.path(done.name) : null;
+      const plain = done.ok ? shelf.path(done.name) : null;
+      // Sealed once with the owner's passphrase, the same file for the storage and the folder (ADR 0117 d2).
+      let local = plain;
+      if (plain && set.passphrase && keptElsewhere(set)) {
+        try {
+          await writeAll(`${plain}.sealed`, seal(fileBytes(plain), set.passphrase));
+          local = `${plain}.sealed`;
+        } catch (error) {
+          local = null;
+          if (set.s3) Object.assign(done, { sent: 'failed', sendError: `it could not be encrypted: ${message(error)}` });
+          if (set.folder) Object.assign(done, { copied: 'failed', copyError: `it could not be encrypted: ${message(error)}` });
+        }
+      }
       if (local && set.s3) {
         try {
           const remote = remoteFor(set.s3);
@@ -721,7 +745,10 @@ export function backups(
           log(`The backup was made but not written in ${set.folder}: ${done.copyError}`);
         }
       }
+      if (local && local !== plain) rmSync(local, { force: true });
       await store.setLastBackup(done);
+      // A backup the clock made that failed, here or elsewhere, is told to the owner by e-mail (ADR 0117 d3).
+      if (kind === 'site' && (!done.ok || done.sent === 'failed' || done.copied === 'failed')) await options.failed?.(done).catch((error: unknown) => log(`The owner could not be told of the failed backup: ${message(error)}`));
       return done;
     })();
     try {
@@ -751,22 +778,35 @@ export function backups(
   }
 
   /** A backup file's bytes, brought from elsewhere: kept as `uploaded-…` once it reads as a backup. Gives its name. */
-  async function keep(bytes: Uint8Array | Response, now = new Date()): Promise<string> {
+  async function keep(bytes: Uint8Array | Response, now = new Date(), passphrase = ''): Promise<string> {
     const uploaded = backupName('uploaded', now);
     const path = shelf.path(uploaded);
+    // An encrypted copy is opened with the passphrase given, or the one saved (ADR 0117 d2).
+    const key = async (): Promise<string> => passphrase || (await settings()).passphrase;
     if (path) {
       // In a folder: written under another name, kept only once it reads as a backup.
       mkdirSync(dirname(path), { recursive: true });
       if (bytes instanceof Response) await Bun.write(`${path}.part`, bytes);
       else await Bun.write(`${path}.part`, new Uint8Array(bytes));
       try {
+        if (await sealedFile(`${path}.part`)) {
+          await writeAll(`${path}.open`, unseal(fileBytes(`${path}.part`), await key()));
+          renameSync(`${path}.open`, `${path}.part`);
+        }
         await backupHeader(`${path}.part`);
       } catch (error) {
         rmSync(`${path}.part`, { force: true });
+        rmSync(`${path}.open.part`, { force: true });
         throw error;
       }
       renameSync(`${path}.part`, path);
       return uploaded;
+    }
+    if (bytes instanceof Response) bytes = new Uint8Array(await bytes.arrayBuffer());
+    if (isSealed(bytes)) {
+      const opened: Uint8Array[] = [];
+      for await (const chunk of unseal([bytes], await key())) opened.push(chunk);
+      bytes = new Uint8Array(Buffer.concat(opened));
     }
     await shelf.keep(uploaded, bytes);
     try {
@@ -790,7 +830,17 @@ export function backups(
     const next = normalizeBackupSettings(input);
     const before = await settings();
     if (next.s3 && next.s3.secretAccessKey === HIDDEN) next.s3.secretAccessKey = before.s3?.secretAccessKey ?? '';
+    if (next.passphrase === HIDDEN) next.passphrase = before.passphrase;
     return next;
+  };
+
+  /** The passphrase sent with an encrypted file, written for a header (`encodeURIComponent`). */
+  const givenPassphrase = (request: Request): string => {
+    try {
+      return decodeURIComponent(request.headers.get('x-uhlaka-passphrase') ?? '');
+    } catch {
+      return '';
+    }
   };
 
   /** Every call under /api/backups; the owner's only, which the server sees to. */
@@ -836,7 +886,7 @@ export function backups(
         return json({ restored: await restore(name), ...(await shown()) });
       case 'POST /api/backups/upload': {
         if (Number(request.headers.get('content-length') ?? 0) > IMPORT_MAX_BYTES) return json({ error: 'the file is too large; put it back with uhlaka restore' }, 413);
-        const uploaded = await keep(new Uint8Array(await request.arrayBuffer()));
+        const uploaded = await keep(new Uint8Array(await request.arrayBuffer()), new Date(), givenPassphrase(request));
         return json({ restored: await restore(uploaded), ...(await shown()) });
       }
       case 'POST /api/backups/from': {

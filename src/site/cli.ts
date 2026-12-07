@@ -38,10 +38,11 @@
  *   uhlaka version
  */
 import './old-env.ts';
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { cloudflare, cloudflareSites } from './cloudflare.ts';
-import { backupHeader, backupName, backups, backupsFolder, isBackupName, readBackup } from './backup.ts';
+import { backupHeader, backupName, backups, backupsFolder, isBackupName, normalizeBackupSettings, readBackup } from './backup.ts';
+import { fileBytes, sealedFile, unseal, writeAll } from './backup-crypt.ts';
 import { fill, type Start, startOf } from './start.ts';
 import { fetchImage, runImport } from '../import/run.ts';
 import { planImport } from '../import/wxr.ts';
@@ -106,6 +107,7 @@ Usage:
 UHLAKA_SITE and UHLAKA_PUBLIC stand for the site and the public address when they are not given,
 and UHLAKA_START for how a new site starts: sample (its sample pages, as drafts, the default) or empty.
 Backups are kept in UHLAKA_BACKUPS, or in "backups" beside the site's file.
+An encrypted copy is put back with its passphrase in UHLAKA_BACKUP_PASSPHRASE.
 The media library's files are kept in UHLAKA_MEDIA, or in "<site>-media" beside the site's file
 (for PostgreSQL or MySQL, "media/<kind>-<database>" in the folder the program runs in), unless
 the owner moved them to an S3 storage.`;
@@ -311,9 +313,21 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
         if (!existsSync(file)) throw new Error(`${extra} does not exist`);
         // A file from elsewhere is put back from the site's own folder, as the admin does, after a backup of what is there.
         const dir = backupsFolder(dbPath);
-        await backupHeader(file);
         let name = basename(file);
-        if (dirname(file) !== dir || !isBackupName(name)) {
+        if (await sealedFile(file)) {
+          // An encrypted copy (ADR 0117 d2): opened with UHLAKA_BACKUP_PASSPHRASE, or the passphrase this site has saved.
+          const passphrase = process.env.UHLAKA_BACKUP_PASSPHRASE || normalizeBackupSettings(await store.backupSettings()).passphrase;
+          mkdirSync(dir, { recursive: true });
+          name = backupName('uploaded', new Date());
+          await writeAll(join(dir, name), unseal(fileBytes(file), passphrase));
+          try {
+            await backupHeader(join(dir, name));
+          } catch (error) {
+            rmSync(join(dir, name), { force: true });
+            throw error;
+          }
+        } else await backupHeader(file);
+        if (name === basename(file) && (dirname(file) !== dir || !isBackupName(name))) {
           mkdirSync(dir, { recursive: true });
           name = backupName('uploaded', new Date());
           copyFileSync(file, join(dir, name));

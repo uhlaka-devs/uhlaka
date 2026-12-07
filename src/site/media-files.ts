@@ -269,6 +269,8 @@ export interface Pictures {
   size(bytes: Uint8Array): Promise<{ width: number; height: number } | null>;
   /** A WebP of it at this width, at {@link WEBP_QUALITY}; throws when it cannot be made. */
   webp(bytes: Uint8Array, width: number): Promise<Uint8Array>;
+  /** A square PNG of it, `side` pixels wide, cut to fill (for `/favicon.ico`); throws when it cannot be made. */
+  square(bytes: Uint8Array, side: number): Promise<Uint8Array>;
 }
 
 const BUN_PICTURES: Pictures = {
@@ -277,6 +279,7 @@ const BUN_PICTURES: Pictures = {
     return width > 0 && height > 0 ? { width, height } : null;
   },
   webp: (bytes, width) => new Bun.Image(bytes).resize(width).webp({ quality: WEBP_QUALITY }).bytes(),
+  square: (bytes, side) => new Bun.Image(bytes).resize(side, side).png().bytes(),
 };
 
 let pictures: Pictures = BUN_PICTURES;
@@ -290,7 +293,7 @@ export function makePicturesWith(given: Pictures | null): void {
 export interface ImagesBinding {
   info(stream: ReadableStream<Uint8Array>): Promise<{ format: string; width?: number; height?: number }>;
   input(stream: ReadableStream<Uint8Array>): {
-    transform(options: { width: number; fit?: string }): { output(options: { format: string; quality?: number }): Promise<{ response(): Response }> };
+    transform(options: { width: number; height?: number; fit?: string }): { output(options: { format: string; quality?: number }): Promise<{ response(): Response }> };
   };
 }
 
@@ -317,7 +320,22 @@ export function imagesPictures(images: ImagesBinding): Pictures {
       if (!answer.ok) throw new Error(`the picture could not be made smaller: ${answer.status}`);
       return new Uint8Array(await answer.arrayBuffer());
     },
+    square: async (bytes, side) => {
+      const made = await images.input(streamOf(bytes)).transform({ width: side, height: side, fit: 'cover' }).output({ format: 'image/png' });
+      const answer = made.response();
+      if (!answer.ok) throw new Error(`the picture could not be made square: ${answer.status}`);
+      return new Uint8Array(await answer.arrayBuffer());
+    },
   };
+}
+
+/** A square PNG of a picture, by Bun's library or Cloudflare's Images binding; null when it cannot be read. */
+export async function squarePicture(bytes: Uint8Array, side: number): Promise<Uint8Array | null> {
+  try {
+    return await pictures.square(bytes, side);
+  } catch {
+    return null;
+  }
 }
 
 /** Whether a JPEG says it was taken on its side (EXIF orientation 5 to 8): its width and height are then the other way round as shown. */

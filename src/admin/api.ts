@@ -763,7 +763,10 @@ export const api = {
   testBackups: (settings: BackupSettings, what: 's3' | 'folder' = 's3') => call<{ test: { ok: boolean; error: string } }>('POST', '/api/backups/test', { settings, what }),
   removeBackup: (name: string) => call<BackupsShown>('DELETE', `/api/backups/file?name=${encodeURIComponent(name)}`),
   restoreBackup: (name: string) => call<BackupsShown & { restored: number }>('POST', `/api/backups/restore?name=${encodeURIComponent(name)}`),
-  uploadBackup: (file: Blob) => send<BackupsShown & { restored: number }>('/api/backups/upload', file),
+  uploadBackup: async (file: Blob, passphrase = '') =>
+    answer<BackupsShown & { restored: number }>(
+      await fetch('/api/backups/upload', { method: 'POST', headers: { ...who(), 'content-type': 'application/octet-stream', ...(passphrase ? { 'x-uhlaka-passphrase': encodeURIComponent(passphrase) } : {}) }, body: file }),
+    ),
   /** A backup's bytes, to save: fetched, because a link could not carry the key. */
   async backupFile(name: string): Promise<Blob> {
     const response = await fetch(`/api/backups/file?name=${encodeURIComponent(name)}`, { headers: who() });

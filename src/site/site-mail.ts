@@ -148,6 +148,13 @@ export function newBrowserMail(language: string, values: { name: string; site: s
   return { subject: fill(said.mailNewBrowserSubject).replace(/[\r\n]+/g, ' '), text: fill(said.mailNewBrowserText) };
 }
 
+/** A scheduled backup that failed, told to the owner (ADR 0117 d3). */
+export function backupFailedMail(language: string, values: { name: string; site: string; when: string; what: string; link: string }): Template {
+  const said = wordsFor(language);
+  const fill = (words: string): string => words.replace(/\{(name|site|when|what|link)\}/g, (_whole, key: keyof typeof values) => values[key]);
+  return { subject: fill(said.mailBackupFailedSubject).replace(/[\r\n]+/g, ' '), text: fill(said.mailBackupFailedText) };
+}
+
 /** The owner's words for an extension's messages, forgotten with the extension (ADR 0064). */
 export function withoutExtension(templates: Templates, extension: string): Templates {
   const out: Templates = {};

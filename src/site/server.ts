@@ -18,9 +18,9 @@ import { type ClockState, startClock } from './clock.ts';
 import { counted, METRICS } from './metrics.ts';
 import { HEALTH_PATH, METRICS_PATH } from './operator.ts';
 import { cleanMoveFrom, type Fetch as MoveFetch, type MoveFrom } from './move.ts';
-import { type BackupShelf, backups, keptElsewhere, type Remote, type S3Settings } from './backup.ts';
+import { type BackupShelf, backups, keptElsewhere, type LastBackup, type Remote, type S3Settings } from './backup.ts';
 import { isEmail, type Mailer, smtpMailer } from './mail.ts';
-import { defaultTemplate as defaultMail, extensionMailKey, mailAddress, newBrowserMail, normalizeMailSettings, normalizeTemplates, ORDER_TEMPLATES, siteMailer, type Template, TEMPLATES } from './site-mail.ts';
+import { backupFailedMail, defaultTemplate as defaultMail, extensionMailKey, mailAddress, newBrowserMail, normalizeMailSettings, normalizeTemplates, ORDER_TEMPLATES, siteMailer, type Template, TEMPLATES } from './site-mail.ts';
 import { openMailQueue } from './mail-queue.ts';
 import { startRuntime } from './runtime.ts';
 import { zoneFor } from './stats.ts';
@@ -463,7 +463,29 @@ export async function startEditor(
   const stored = mediaStorage(store, { fetch: options.uploadFetch, log: options.log });
   // The pictures stored before the server made their smaller copies get them now, one after another (ADR 0100 d3).
   void store.fillVariants().catch(() => {});
-  const backed = options.backups ? backups(store, { dir: options.backups, remote: options.backupRemote, moveFetch: options.moveFetch, claim: (key, ms) => shared.claim(key, ms), log: options.log }) : null;
+  /** A scheduled backup that failed, told by e-mail to each owner (ADR 0117 d3); nothing is queued without a mail server. */
+  const backupFailed = async (done: LastBackup): Promise<void> => {
+    if (!(await siteMailer(store, mailEnvironment))) return;
+    const site = await store.site();
+    const owners = (await store.users()).filter((user) => user.role === 'owner' && user.active && user.email);
+    const what = [
+      !done.ok ? `- ${done.error}` : '',
+      done.sent === 'failed' ? `- S3: ${done.sendError}` : '',
+      done.copied === 'failed' ? `- ${(await backed?.settings())?.folder ?? ''}: ${done.copyError ?? ''}` : '',
+    ].filter(Boolean).join('\n');
+    const queue = await openMailQueue(store, mailEnvironment, options.log ?? console.log);
+    for (const owner of owners) {
+      const message = backupFailedMail(site.adminLanguage || site.language, {
+        name: owner.name || owner.email,
+        site: site.name || (publicAddress ? new URL(publicAddress).host : 'Uhlaka'),
+        when: done.at.slice(0, 16).replace('T', ' '),
+        what,
+        link: `${publicAddress}/admin/#at=backups`,
+      });
+      await queue.queue(owner.email, 'backup-failed', message);
+    }
+  };
+  const backed = options.backups ? backups(store, { dir: options.backups, remote: options.backupRemote, moveFetch: options.moveFetch, claim: (key, ms) => shared.claim(key, ms), log: options.log, failed: backupFailed }) : null;
   // The site itself, at the same address as its admin, as WordPress serves both (ADR 0044).
   const shop = shopGate(store);
   // The editor's clock, made once the server listens; /_/health reads it (ADR 0110 d5).
