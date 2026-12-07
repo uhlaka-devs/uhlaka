@@ -48,7 +48,7 @@ builder:
 | Colours, typefaces, spacing, how blocks look | the **style** |
 | How a page is arranged (sidebar, widths) | **layouts** (ADR 0035) |
 | How a type's list and each entry look | **templates** (ADR 0090) |
-| Ready-made sections and pages | **Ready-made** under "Add a block" (ADR 0107 d1); starter sites (ADR 0122, proposed) |
+| Ready-made sections and pages | **Ready-made** under "Add a block" (ADR 0107 d1); starter sites (ADR 0123, proposed) |
 | Features (forms, shop, sliders, members) | the program and extensions, never the look (ADR 0076) |
 
 *Why no themes:* the markup is the same under every style (ADR 0006 d3), so a

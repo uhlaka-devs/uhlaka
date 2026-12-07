@@ -1,4 +1,4 @@
-# ADR 0122 — Starter sites: a whole site for a kind of business, in one click
+# ADR 0123 — Starter sites: a whole site for a kind of business, in one click
 
 - **Status:** Proposed (asked by David, 2026-12-07, answering "Vrei să
   pregătesc un ADR pentru site-urile de pornire?" with "da"). Not to be built

@@ -122,4 +122,4 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0118 — The header on a phone: a few choices on the one header, not a second header](0118-the-header-on-a-phone.md)
 - [ADR 0119 — Pictures described by AI on their own, and all at once in Media](0119-pictures-described-by-ai-on-their-own.md)
 - [ADR 0121 — A style, not a theme: the name everywhere, and why Uhlaka has no themes](0121-style-not-theme.md)
-- [ADR 0122 — Starter sites: a whole site for a kind of business, in one click](0122-starter-sites.md)
+- [ADR 0123 — Starter sites: a whole site for a kind of business, in one click](0123-starter-sites.md)
