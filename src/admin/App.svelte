@@ -1974,6 +1974,17 @@ onMount(() => {
               {#each site.site.layouts ?? READY_LAYOUTS as layout (layout.id)}<option value={layout.id}>{layoutName(layout)}</option>{/each}
             </select>
           </label>
+          {#if page.blocks[0]?.type === 'hero'}
+            <label class="field">
+              <span>{t.inspector.over}</span>
+              <select value={page.over === undefined ? '' : page.over ? 'yes' : 'no'} onchange={(e) => page && 'inMenu' in page && change({ ...page, over: e.currentTarget.value === '' ? undefined : e.currentTarget.value === 'yes' })} data-page-over>
+                <option value="">{t.inspector.overStyle}</option>
+                <option value="yes">{t.inspector.overYes}</option>
+                <option value="no">{t.inspector.overNo}</option>
+              </select>
+              <small>{t.inspector.overHint}</small>
+            </label>
+          {/if}
         {/if}
         {#if freeOnPage > 0}
           <p class="hint">{say(t.style.free, { count: freeOnPage })}</p>

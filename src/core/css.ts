@@ -89,8 +89,17 @@ const HEADER_WIDE: Partial<Record<HeaderArrangement, string>> = {
 const ONE_ROW = 'calc(2.5rem + 2 * var(--t-space-sm))';
 const TWO_ROWS = 'calc(4.5rem + 3 * var(--t-space-sm))';
 /** The header over a page whose first block is a hero, and that hero (ADR 0085 d3). */
-const OVER = '.site-header:has(+.layout>main:first-child>.b-hero:first-child)';
-const OVER_HERO = '.site-header+.layout>main:first-child>.b-hero:first-child';
+const OVER_BASE = '.site-header:has(+.layout>main:first-child>.b-hero:first-child)';
+const OVER_HERO_BASE = '.site-header+.layout>main:first-child>.b-hero:first-child';
+/**
+ * The same, kept to the pages that want it (ADR 0117 d5): with the style's
+ * "over the first block" on, every page but one whose hero says `no`; with it
+ * off, only a page whose hero says `yes`.
+ */
+const overSelectors = (on: boolean): { over: string; hero: string } => {
+  const mark = on ? ':not([data-over="no"])' : '[data-over="yes"]';
+  return { over: OVER_BASE.replace('.b-hero:first-child', `.b-hero${mark}:first-child`), hero: OVER_HERO_BASE.replace(/\.b-hero:first-child$/, `.b-hero${mark}:first-child`) };
+};
 const SCROLLED = '@supports (animation-timeline:scroll())';
 /**
  * The "Back to top" link as a round button in the corner, in the style's main colour, its words
@@ -269,7 +278,8 @@ export function themeCss(theme: Theme, options: { preview?: boolean } = {}): str
   css += rule('.site-header', join(HEADER_LAYOUT[header.arrangement], header.sticky ? STICKY : '', declarations(header.style, theme)));
   const wide = HEADER_WIDE[header.arrangement];
   if (wide) css += `${WIDE}{${wide}}\n`;
-  if (header.over) css += overCss(theme);
+  // Drawn for every style: a page may put its header over its hero when the style does not (ADR 0117 d5).
+  css += overCss(theme);
   if (header.sticky && header.shrink) {
     css += `${SCROLLED}{.site-header{animation:uh-shrink linear both;animation-timeline:scroll();animation-range:0 6rem}.site-header .site-logo{animation:uh-shrink-logo linear both;animation-timeline:scroll();animation-range:0 6rem}}\n`;
     css += '@keyframes uh-shrink{to{padding-block:var(--t-space-xs)}}@keyframes uh-shrink-logo{to{height:1.75rem}}\n';
@@ -295,6 +305,7 @@ export function themeCss(theme: Theme, options: { preview?: boolean } = {}): str
 function overCss(theme: Theme): string {
   const { header } = theme.layout;
   const hero = theme.blocks.hero;
+  const { over: OVER, hero: OVER_HERO } = overSelectors(header.over === true);
   const colorOf = (style: BlockStyle | undefined): string => {
     const value = style?.color;
     if (!value) return '';
@@ -306,7 +317,7 @@ function overCss(theme: Theme): string {
   let colours = own ? rule(OVER, `--over-color:${own}`) : '';
   for (const [variant, style] of Object.entries(hero?.variants ?? {})) {
     const c = colorOf(style);
-    if (c) colours += rule(OVER.replace('.b-hero:first-child', `.b-hero.v-${variant}:first-child`), `--over-color:${c}`);
+    if (c) colours += rule(OVER.replace('.b-hero', `.b-hero.v-${variant}`), `--over-color:${c}`);
   }
   const lies = `margin-block-end:calc(-1 * var(--over-room));position:${header.sticky ? 'sticky' : 'relative'};z-index:5`;
   const clear = 'background-color:transparent;color:var(--over-color,inherit);--t-color-link:var(--over-color,currentColor)';
