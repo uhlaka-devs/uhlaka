@@ -110,7 +110,8 @@ fields are sent with the entry and are written by hand for now.
 ## Not yet
 
 - An entry written only in another language, with no entry in the main one.
+  *Built: ADR 0117 d6.*
 - The words written on a type's own page (ADR 0015) are the main language's in
   every language.
-- Bringing translations from WordPress (WPML, Polylang).
+- Bringing translations from WordPress (WPML, Polylang). *Built: ADR 0117 d7.*
 - An action for each language that also fills in a type's text fields.

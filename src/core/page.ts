@@ -26,6 +26,11 @@ export interface Page extends Seo {
   translations?: Record<string, PageTranslation>;
   /** The layout it is drawn in (ADR 0035); absent: its type's, or the standard one. */
   layout?: string;
+  /**
+   * The header over its first block, when that block is a hero (ADR 0117 d5):
+   * `true` or `false` for this page; absent, as the style says (ADR 0085 d3).
+   */
+  over?: boolean;
   /** A section shown as a pop-up (ADR 0107 d4): where, when, how often, how it looks. Absent: it is not one; read on sections only. */
   popup?: Popup;
 }
@@ -197,6 +202,7 @@ export function normalizePage(input: unknown): { page: Page; issues: Issue[] } {
       blocks,
       translations: normalizeTranslations(raw.translations),
       ...(slugify(raw.layout) ? { layout: slugify(raw.layout) } : {}),
+      ...(typeof raw.over === 'boolean' ? { over: raw.over } : {}),
       ...withPopup(raw.popup),
       ...cleanSeo(raw),
     },

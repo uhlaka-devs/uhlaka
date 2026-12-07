@@ -1,4 +1,5 @@
 /** ADR 0085 d3: the header and the menu, as the popular themes offer them, in one style. */
+import { needsSiteScript } from '../src/site/site-script.ts';
 import { describe, expect, test } from 'bun:test';
 import { normalizePage, normalizeSite, parseTheme, type Theme, themeCss, withAreas } from '../src/core/index.ts';
 import { renderParts } from '../src/site/document.ts';
@@ -35,7 +36,8 @@ describe('the style says how the header and the menu look', () => {
     expect(theme?.layout.menu).toEqual({});
     expect(theme?.layout.bar).toEqual({});
     const css = themeCss(themeOf(plain));
-    for (const absent of ['site-bar', 'uh-shrink', 'uh-fill', '--over-room', '.menu-close{display:block', 'min-width:48.01rem']) expect(css).not.toContain(absent);
+    for (const absent of ['site-bar', 'uh-shrink', '.menu-close{display:block']) expect(css).not.toContain(absent);
+    for (const absent of ['uh-fill', '--over-room', 'min-width:48.01rem']) expect(css).not.toContain(absent);
   });
 
   test('the two arrangements move the parts only where the menu is not folded', () => {
@@ -49,11 +51,11 @@ describe('the style says how the header and the menu look', () => {
   test('over the first block: the header lies over a hero in its text colour, and leaves room for itself', () => {
     const theme = themeOf({ ...blueprint, layout: { ...blueprint.layout, header: { ...blueprint.layout.header, over: true } } });
     const css = themeCss(theme);
-    expect(css).toContain('.site-header:has(+.layout>main:first-child>.b-hero:first-child){--over-color:var(--t-color-on-primary)}');
+    expect(css).toContain('.site-header:has(+.layout>main:first-child>.b-hero:not([data-over="no"]):first-child){--over-color:var(--t-color-on-primary)}');
     // A variant with its own text colour gives the header that colour over it.
-    expect(css).toContain('.b-hero.v-light:first-child){--over-color:var(--t-color-text)}');
+    expect(css).toContain('.b-hero.v-light:not([data-over="no"]):first-child){--over-color:var(--t-color-text)}');
     expect(css).toContain('background-color:transparent;color:var(--over-color,inherit)');
-    expect(css).toContain('.site-header+.layout>main:first-child>.b-hero:first-child{border-block-start:var(--over-room) solid transparent}');
+    expect(css).toContain('.site-header+.layout>main:first-child>.b-hero:not([data-over="no"]):first-child{border-block-start:var(--over-room) solid transparent}');
     expect(css).not.toContain('uh-fill');
   });
 
@@ -65,6 +67,23 @@ describe('the style says how the header and the menu look', () => {
     expect(css).toContain('@keyframes uh-fill{from{background-color:transparent');
     // Outside @supports the header keeps its background: nothing makes it transparent.
     expect(css.slice(0, css.indexOf('@supports'))).not.toContain('background-color:transparent');
+  });
+
+  test('over the first block chosen page by page (ADR 0117 d5): the page\'s hero says yes or no; absent, the style decides', () => {
+    expect(normalizePage({ slug: 'a', title: 'A', over: true }).page.over).toBe(true);
+    expect(normalizePage({ slug: 'a', title: 'A', over: false }).page.over).toBe(false);
+    expect(normalizePage({ slug: 'a', title: 'A', over: 'yes' }).page.over).toBeUndefined();
+    const hero = { id: 'h', type: 'hero', content: { title: 'Hi' } };
+    const site = normalizeSite({ name: 'S' });
+    const drawn = (over?: boolean) => renderParts(site, themeOf(plain), normalizePage({ slug: '', title: 'Home', blocks: [hero, { ...hero, id: 'h2' }], ...(over === undefined ? {} : { over }) }).page, MENU).body;
+    expect(drawn(true)).toContain('data-b="h" data-over="yes"');
+    expect(drawn(true).match(/data-over="yes"/g)).toHaveLength(1);
+    expect(drawn(false)).toContain('data-over="no"');
+    expect(drawn()).not.toContain('data-over');
+    // With the style's choice off, the page that asks carries the rules in its own styles, kept to its hero.
+    const own = renderParts(site, themeOf(plain), normalizePage({ slug: '', title: 'Home', blocks: [hero], over: true }).page, MENU).css;
+    expect(own).toContain('.b-hero[data-over="yes"]:first-child');
+    expect(renderParts(site, themeOf(plain), normalizePage({ slug: '', title: 'Home', blocks: [hero], over: false }).page, MENU).css).not.toContain('over-room');
   });
 
   test('smaller as it scrolls only while it stays at the top', () => {
@@ -116,6 +135,10 @@ describe('the site says what else the header shows', () => {
     expect(off).not.toContain('site-cart');
     const on = renderParts({ ...site, shop: { currency: 'RON', vat: true, stock: {} } }, themeOf(plain), page(), MENU).body;
     expect(on).toContain('<a class="site-cart" href="/_/cart">');
+    // Its count is filled by the site's script from a cookie of a number (ADR 0117 d4): the page stays the same for everyone.
+    expect(on).toContain('<span class="site-cart-count" data-cart-count="" hidden=""></span>');
+    expect(needsSiteScript(on)).toBe(true);
+    expect(needsSiteScript(off)).toBe(false);
     // The editor's search asks nothing.
     expect(renderParts(site, themeOf(plain), page(), MENU, true).body).not.toContain('action="/_/search"');
   });

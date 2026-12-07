@@ -112,8 +112,10 @@ there, as the button does.
 ## Known gaps
 
 - A backup is not encrypted. The S3 bucket should be private; the admin says
-  so beside the fields.
+  so beside the fields. *Answered by ADR 0117 d2: copies sent elsewhere are
+  encrypted when the owner gives a passphrase.*
 - A backup is made whole each time, not as the changes since the last one.
   For a site of a few hundred megabytes, once a day, this is fine.
-- No email when a backup fails; it is said in the admin.
+- No email when a backup fails; it is said in the admin. *Answered by
+  ADR 0117 d3.*
 - Uploading from the admin stops at 64 MB, as an import does.

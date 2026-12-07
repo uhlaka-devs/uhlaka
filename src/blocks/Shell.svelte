@@ -176,7 +176,7 @@ const footerArea = $derived(frame.footer ? area(site.footerSection ?? '') : null
       </details>
     {/if}
     {#if cart}
-      <a class="site-cart" href="/_/cart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2l2.4 11.2a1 1 0 0 0 1 .8h9.2a1 1 0 0 0 1-.8L20 8H6.2" /><circle cx="9.5" cy="20" r="1.3" /><circle cx="17" cy="20" r="1.3" /></svg><span class="site-hide">{words.cart}</span></a>
+      <a class="site-cart" href="/_/cart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2l2.4 11.2a1 1 0 0 0 1 .8h9.2a1 1 0 0 0 1-.8L20 8H6.2" /><circle cx="9.5" cy="20" r="1.3" /><circle cx="17" cy="20" r="1.3" /></svg><span class="site-hide">{words.cart}</span><span class="site-cart-count" data-cart-count hidden></span></a>
     {/if}
     {#if !!split}{@html LANGUAGES_MARK}{/if}{#if !framing && others.length > 1}
       <nav class="site-languages" aria-label={words.languages}>

@@ -233,6 +233,7 @@ export function contentSchema(): Schema {
           inMenu: { type: 'boolean', description: 'In the menu the site makes while `settings.menu` is null.' },
           blocks: { type: 'array', items: ref('block') },
           layout: { type: 'string' },
+          over: { type: 'boolean', description: 'When the page starts with a hero: true puts the header over it, false keeps it above it, on this page only (ADR 0117 d5). Leave it out to follow the style.' },
           translations: { type: 'object', description: 'The page in the other languages, by language (ADR 0032).' },
           ...seo,
         },

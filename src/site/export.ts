@@ -2,6 +2,7 @@
  * Static export (ADR 0001 d9): the published site as plain files that any
  * host can serve. Nothing here runs when a visitor arrives.
  */
+import { faviconOf } from './favicon.ts';
 import { mkdir, readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
@@ -973,6 +974,12 @@ export async function buildSite(
       if (copy) await emit(mediaPath(variant).slice(1), () => 'media', () => copy);
     }
   }
+
+  // `/favicon.ico` for a static host (ADR 0117 d1); a served site makes it when it is asked for.
+  const iconName = !out && site.icon ? mediaNameOf(site.icon.src) : null;
+  const iconBytes = iconName ? await media(iconName) : null;
+  const ico = iconBytes?.length ? await faviconOf(iconBytes) : null;
+  if (ico) await emit('favicon.ico', () => 'favicon', () => ico);
 
   // An old address is kept only where nothing lives now and what it leads to is published.
   const written: Redirect[] = [];

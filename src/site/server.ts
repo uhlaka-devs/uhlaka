@@ -18,9 +18,9 @@ import { type ClockState, startClock } from './clock.ts';
 import { counted, METRICS } from './metrics.ts';
 import { HEALTH_PATH, METRICS_PATH } from './operator.ts';
 import { cleanMoveFrom, type Fetch as MoveFetch, type MoveFrom } from './move.ts';
-import { type BackupShelf, backups, keptElsewhere, type Remote, type S3Settings } from './backup.ts';
+import { type BackupShelf, backups, keptElsewhere, type LastBackup, type Remote, type S3Settings } from './backup.ts';
 import { isEmail, type Mailer, smtpMailer } from './mail.ts';
-import { defaultTemplate as defaultMail, extensionMailKey, mailAddress, newBrowserMail, normalizeMailSettings, normalizeTemplates, ORDER_TEMPLATES, siteMailer, type Template, TEMPLATES } from './site-mail.ts';
+import { backupFailedMail, defaultTemplate as defaultMail, extensionMailKey, mailAddress, newBrowserMail, normalizeMailSettings, normalizeTemplates, ORDER_TEMPLATES, siteMailer, type Template, TEMPLATES } from './site-mail.ts';
 import { openMailQueue } from './mail-queue.ts';
 import { startRuntime } from './runtime.ts';
 import { zoneFor } from './stats.ts';
@@ -193,6 +193,10 @@ export interface EditorServer {
   draw: () => Promise<boolean>;
   /** Resolves once what this process started in the background has ended: a Worker keeps its invocation open until then. */
   settle: () => Promise<void>;
+  /** What a page is kept under in Cloudflare's cache, or null (ADR 0117 d9). */
+  edgeKey: (request: Request) => Promise<string | null>;
+  /** Counts a page Cloudflare's cache answered. */
+  edgeSeen: (request: Request, ip: string) => void;
   stop: () => void;
 }
 
@@ -463,7 +467,29 @@ export async function startEditor(
   const stored = mediaStorage(store, { fetch: options.uploadFetch, log: options.log });
   // The pictures stored before the server made their smaller copies get them now, one after another (ADR 0100 d3).
   void store.fillVariants().catch(() => {});
-  const backed = options.backups ? backups(store, { dir: options.backups, remote: options.backupRemote, moveFetch: options.moveFetch, claim: (key, ms) => shared.claim(key, ms), log: options.log }) : null;
+  /** A scheduled backup that failed, told by e-mail to each owner (ADR 0117 d3); nothing is queued without a mail server. */
+  const backupFailed = async (done: LastBackup): Promise<void> => {
+    if (!(await siteMailer(store, mailEnvironment))) return;
+    const site = await store.site();
+    const owners = (await store.users()).filter((user) => user.role === 'owner' && user.active && user.email);
+    const what = [
+      !done.ok ? `- ${done.error}` : '',
+      done.sent === 'failed' ? `- S3: ${done.sendError}` : '',
+      done.copied === 'failed' ? `- ${(await backed?.settings())?.folder ?? ''}: ${done.copyError ?? ''}` : '',
+    ].filter(Boolean).join('\n');
+    const queue = await openMailQueue(store, mailEnvironment, options.log ?? console.log);
+    for (const owner of owners) {
+      const message = backupFailedMail(site.adminLanguage || site.language, {
+        name: owner.name || owner.email,
+        site: site.name || (publicAddress ? new URL(publicAddress).host : 'Uhlaka'),
+        when: done.at.slice(0, 16).replace('T', ' '),
+        what,
+        link: `${publicAddress}/admin/#at=backups`,
+      });
+      await queue.queue(owner.email, 'backup-failed', message);
+    }
+  };
+  const backed = options.backups ? backups(store, { dir: options.backups, remote: options.backupRemote, moveFetch: options.moveFetch, claim: (key, ms) => shared.claim(key, ms), log: options.log, failed: backupFailed }) : null;
   // The site itself, at the same address as its admin, as WordPress serves both (ADR 0044).
   const shop = shopGate(store);
   // The editor's clock, made once the server listens; /_/health reads it (ADR 0110 d5).
@@ -507,6 +533,8 @@ export async function startEditor(
           messages: manifest.messages,
           // The blocks it adds to the site's pages (ADR 0062 d6), which any author places.
           blocks: manifest.blocks.map(({ name, label, group, asks }) => ({ name, label, group, ...(asks ? { asks } : {}) })),
+          // The ready-made templates it brings for its types (ADR 0090 d5), offered in Design → Templates.
+          templates: manifest.types.flatMap((type) => (type.templates ? [{ trait: type.trait, ...type.templates }] : [])),
           ...(me.role === 'owner'
             ? {
                 sha256,
@@ -2107,6 +2135,8 @@ export async function startEditor(
     token,
     port,
     fetch: handle,
+    edgeKey: (request) => site.edgeKey(request),
+    edgeSeen: (request, ip) => site.edgeSeen(request, ip),
     tick: async () => {
       await clock.tick();
       if (options.cloudflare) await shared.set(CRON_LAST, JSON.stringify({ at: Date.now(), ok: clock.state().ok }), 24 * 60 * 60 * 1000).catch(() => {});

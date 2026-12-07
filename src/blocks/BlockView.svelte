@@ -5,7 +5,8 @@ import { COMPONENTS } from './components.ts';
 import { getEntry, getMeasure, getSite, isEditing, marker, setMeasure } from './editing.ts';
 import { wordsFor } from './words.ts';
 
-let { block: given }: { block: Block } = $props();
+/** The page's own choice of the header over its first block (ADR 0117 d5), given to that block only. */
+let { block: given, over }: { block: Block; over?: 'yes' | 'no' } = $props();
 /** Its fields filled from the entry it is drawn for and the site's own values (ADR 0107 d7). */
 const entry = getEntry();
 const block = $derived(given.from ? filledBlock(given, { entry: entry ? { post: entry.post, type: entry.type } : null, site: getSite()?.site ?? { name: '' } }, BLOCKS[given.type].fields) : given);
@@ -51,7 +52,7 @@ const own = (prop: 'appear' | 'hover'): string | undefined => {
 
 {#if shown}
   {#if marks}{@html marks.open}{/if}
-  <section class={['b', `b-${block.type}`, block.variant && `v-${block.variant}`, hidden]} data-b={block.id} data-type={mark(block.type)} data-appear={own('appear')} data-hover={own('hover')} data-who={said}>
+  <section class={['b', `b-${block.type}`, block.variant && `v-${block.variant}`, hidden]} data-b={block.id} data-type={mark(block.type)} data-appear={own('appear')} data-hover={own('hover')} data-who={said} data-over={over}>
     <div class="b-in"><Component {block} /></div>
   </section>
   {#if marks}{@html marks.close}{/if}

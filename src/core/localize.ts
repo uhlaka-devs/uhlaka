@@ -175,6 +175,8 @@ export function translatedPage(site: Site, page: Page, language: string): Placed
     description: translation.description || (translation.blocks ? '' : page.description),
     inMenu: page.inMenu,
     ...(page.layout ? { layout: page.layout } : {}),
+    // The header over its hero (ADR 0117 d5): the main page's choice, in every language.
+    ...(page.over !== undefined ? { over: page.over } : {}),
     // Its own title for search engines; the main page's only while it shows the main page's title (ADR 0050 d1).
     ...(translation.seoTitle || (!translation.title && page.seoTitle) ? { seoTitle: translation.seoTitle || page.seoTitle } : {}),
     // The picture and the choice to hide are the main page's, in every language.

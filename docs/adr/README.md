@@ -118,3 +118,4 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0114 — Bookings: appointments, free or paid, kept by an extension and paid through the shop](0114-bookings-appointments-free-or-paid.md)
 - [ADR 0115 — Newsletter: subscribers kept by the site, issues that are pages, sent by an extension](0115-newsletter-kept-by-the-site.md)
 - [ADR 0116 — The whole site on Cloudflare Workers, with D1, R2 and the installer's Cloudflare step](0116-the-site-on-cloudflare-workers.md)
+- [ADR 0117 — The small items before beta: the favicon, encrypted backups, the cart's count, the header over a page's hero, entries in one language, WordPress translations, extension hardening, Cloudflare's cache](0117-the-small-items-before-beta.md)

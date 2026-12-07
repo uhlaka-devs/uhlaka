@@ -92,7 +92,13 @@ Rules that keep the site editable and good-looking:
   names the page (its main-language address) the visitor goes to after
   sending (ADR 0107 d5).
 - **More than one language:** `settings.languages`, and each page's
-  `translations` (ADR 0032). Write the main language first.
+  `translations` (ADR 0032). Write the main language first. An entry written
+  in one other language only has `only: "<code>"` and no translations
+  (ADR 0117 d6); the WordPress import brings Polylang's and WPML's
+  translations this way (d7).
+- **The header over a page's hero** (ADR 0117 d5): a page whose first block
+  is a hero may set `over: true` or `false` against its style's choice; leave
+  it out to follow the style.
 - **A type's fields may have rules** (ADR 0109): `required`, `min` and `max`
   (characters, a number's value, a group's items), `format` (`email`,
   `phone`, `url`, `code`), `unique`, and `when: { field, is }` (shown only
@@ -164,7 +170,17 @@ What Uhlaka is and what it does: [README.md](README.md),
   in `uhlaka-extensions`. Each action of an extension is one transaction: its
   own writes are held and kept together when it answers, or dropped
   (`src/site/extension-work.ts`); at most four calls of one extension at once,
-  256 MB, off after five crashes in ten minutes (ADR 0110).
+  256 MB, off after five crashes in ten minutes (ADR 0110). The seccomp filter
+  (`src/site/confine.ts`) also refuses ptrace and other processes' memory, and
+  a package's signature is checked again at each start (ADR 0117 d8).
+- **Backups' copies sent elsewhere** may be sealed with the owner's passphrase
+  (`src/site/backup-crypt.ts`, ADR 0117 d2); `uhlaka restore` reads it from
+  `UHLAKA_BACKUP_PASSPHRASE`. Never log or show it.
+- **Ready-made templates of an extension** (ADR 0090 d5): a type in the
+  manifest may carry `templates.list` and `templates.entry` (at most four
+  each), cleaned by `cleanReadyList` / `cleanReadyEntry` in
+  `src/core/ready.ts`; nothing but the choices of ADR 0090 d1 and the
+  places of the trait's own parts is kept.
 - **A product that renews** (ADR 0112): only an extension's trait marks a
   type's number field `renews` (the months); the shop then sells the line one
   at a time and puts `renews` on the order's line. A renewal is always a new
@@ -225,6 +241,11 @@ What Uhlaka is and what it does: [README.md](README.md),
   network; the host's methods come from `extension-host.ts`), and a build's
   `budgetMs` (a build that stops keeps what it drew and the queue goes on
   from it). The installer's step is `uhlaka cloudflare` (`src/site/cloudflare.ts`).
+  A visitor's page is kept in Cloudflare's cache under its address and the
+  live generation (`src/worker/edge.ts`, ADR 0117 d9): a response that is
+  anyone's own must carry `Set-Cookie`, `Vary` or `private`/`no-store`, or
+  `edgeKey` in `runtime.ts` must refuse its address, or it is served to
+  everyone.
 - **Speed is gated** (ADR 0099 d7, ADR 0111): CI runs `bun bench/publish.ts
   20000 --gate` on every pull request; a change past the limits in
   `bench/publish.ts` fails. A release measures `bun run bench` again and

@@ -346,6 +346,25 @@ export function extensionHost(
     return { manifest: pkg.manifest, sha256: sha256(text), asks, replaces: before?.manifest.version ?? null, accountsOff, shopOff, signer };
   }
 
+  /**
+   * Why an installed extension may not start now, or null (ADR 0117 d8): its
+   * package is read again and its signature checked each time its process
+   * starts, so code changed where it is kept, or signed by a key the owner no
+   * longer trusts, never runs. The statistics the program carries are its own.
+   */
+  async function signedNow(name: string): Promise<string | null> {
+    const text = await store.extensionPackageText(name);
+    if (text === null) return 'it is not installed';
+    if (text === SHIPPED_STATS || JSON.stringify(JSON.parse(text)) === JSON.stringify(JSON.parse(SHIPPED_STATS))) return null;
+    try {
+      const signer = signerOf(JSON.parse(text), { trusted: cleanTrustedKeys(await store.extensionKeys()), uhlaka: options.keys, unsigned });
+      if (signer.by === 'new') return 'it is signed by a key this site no longer trusts';
+      return null;
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+  }
+
   /** Installs the file the owner accepted: the same bytes, or nothing. A key it is signed by that the site did not know is trusted from now on. */
   async function install(text: string, accepted: string): Promise<InstalledExtension> {
     const offered = await offer(text);
@@ -783,7 +802,7 @@ export function extensionHost(
     if (!extension.enabled) throw new Error(`${extension.manifest.displayName} is turned off`);
     const action = extension.manifest.actions.find((a) => a.name === actionName);
     if (!action) throw new Error(`${extension.manifest.displayName} has no action "${actionName}"`);
-    const why = refused(extension.manifest);
+    const why = refused(extension.manifest) ?? (running.has(name) ? null : await signedNow(name));
     if (why) throw new Error(`${extension.manifest.displayName} did not start: ${why}`);
     // At most four of its calls at once; the others wait their turn (ADR 0110 d1).
     const giveBack = await place(extension);

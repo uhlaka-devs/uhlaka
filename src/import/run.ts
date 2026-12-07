@@ -129,6 +129,36 @@ export async function runImport(store: Store, plan: ImportPlan, options: ImportO
     }
   }
 
+  // The languages Polylang or WPML kept the site in (ADR 0117 d7): a new site takes them; one that has its own keeps them,
+  // and what is in a language it lacks is left out, and said.
+  const wanted = plan.site.languages ?? [];
+  if (wanted.length && options.fresh) {
+    const site = await store.site();
+    await store.setSite({ ...site, language: plan.site.language || site.language, languages: [...new Set([...site.languages, ...wanted])].filter((l) => l !== (plan.site.language || site.language)) });
+  }
+  const have = new Set([(await store.site()).language, ...(await store.site()).languages]);
+  const dropped = new Set<string>();
+  const inLanguages = <T extends { translations?: Record<string, unknown>; only?: string; slug: string }>(item: T): T | null => {
+    if (item.only && !have.has(item.only)) {
+      dropped.add(item.only);
+      return null;
+    }
+    if (!item.translations) return item;
+    const kept = Object.fromEntries(Object.entries(item.translations).filter(([language]) => have.has(language) || (dropped.add(language), false)));
+    return { ...item, translations: kept };
+  };
+  plan = {
+    ...plan,
+    pages: plan.pages.flatMap((page) => {
+      const language = /^([a-z]{2,3}(?:-[a-z0-9]{2,8})*)\//.exec(page.slug)?.[1];
+      if (language && wanted.includes(language) && !have.has(language)) return dropped.add(language), [];
+      return inLanguages(page) ?? [];
+    }),
+    posts: plan.posts.flatMap((post) => inLanguages(post) ?? []),
+    entries: Object.fromEntries(Object.entries(plan.entries).map(([id, list]) => [id, list.flatMap((entry) => inLanguages(entry) ?? [])])),
+  };
+  if (dropped.size) notes.push(`This site is not in ${[...dropped].join(', ')}: what WordPress kept in ${dropped.size === 1 ? 'that language' : 'those languages'} was left out. Add the language in Settings and import again to bring it.`);
+
   const reserved = new Set(reservedSlugs(await store.site()));
   for (const { publish, ...page } of plan.pages) {
     if ((await store.draft(page.slug)) || reserved.has(page.slug)) {

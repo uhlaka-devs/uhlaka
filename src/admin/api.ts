@@ -3,7 +3,7 @@
  * the key from the address the command printed; on a served admin, the
  * session cookie and a header only the admin's own page sends (ADR 0022).
  */
-import type { AccountSection, Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, ExtensionCollection, ExtensionType, Page, Post, ShopSettings, Site, Theme, OrderState, Coupon, Popup, FieldIssue, KeptPart } from '../core/index.ts';
+import type { AccountSection, Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, ExtensionCollection, ExtensionTemplates, ExtensionType, Page, Post, ShopSettings, Site, Theme, OrderState, Coupon, Popup, FieldIssue, KeptPart } from '../core/index.ts';
 import { SECTION_KIND, SITE_PAGE_KIND } from '../core/index.ts';
 import type { Order } from '../parts/shop/pages.ts';
 import type { ViewDocument } from '../view/index.ts';
@@ -276,6 +276,8 @@ export interface PostInfo extends PageInfo {
   translations?: { language: string; slug: string; missing: number; split: boolean }[];
   /** Its categories and tags, which each language may write its own way (ADR 0054 d3). */
   terms?: string[];
+  /** Written only in this other language (ADR 0117 d6). */
+  only?: string;
   /** The id of whoever wrote it (ADR 0055 d2); none for an entry made before. */
   author?: string;
   /** Sent for review, or sent back (ADR 0055 d4). */
@@ -353,6 +355,8 @@ export interface ExtensionInfo {
   messages: Record<string, Record<string, string>>;
   /** The blocks it adds to the site's pages (ADR 0062 d6). */
   blocks?: { name: string; label: string; group: BlockGroupId; asks?: 'questions' }[];
+  /** The ready-made templates it brings for its types (ADR 0090 d5), by the trait as the extension names it. */
+  templates?: ({ trait: string } & ExtensionTemplates)[];
   sha256?: string;
   asks?: ExtensionOffer['asks'];
   views?: ViewDocument[];
@@ -763,7 +767,10 @@ export const api = {
   testBackups: (settings: BackupSettings, what: 's3' | 'folder' = 's3') => call<{ test: { ok: boolean; error: string } }>('POST', '/api/backups/test', { settings, what }),
   removeBackup: (name: string) => call<BackupsShown>('DELETE', `/api/backups/file?name=${encodeURIComponent(name)}`),
   restoreBackup: (name: string) => call<BackupsShown & { restored: number }>('POST', `/api/backups/restore?name=${encodeURIComponent(name)}`),
-  uploadBackup: (file: Blob) => send<BackupsShown & { restored: number }>('/api/backups/upload', file),
+  uploadBackup: async (file: Blob, passphrase = '') =>
+    answer<BackupsShown & { restored: number }>(
+      await fetch('/api/backups/upload', { method: 'POST', headers: { ...who(), 'content-type': 'application/octet-stream', ...(passphrase ? { 'x-uhlaka-passphrase': encodeURIComponent(passphrase) } : {}) }, body: file }),
+    ),
   /** A backup's bytes, to save: fetched, because a link could not carry the key. */
   async backupFile(name: string): Promise<Blob> {
     const response = await fetch(`/api/backups/file?name=${encodeURIComponent(name)}`, { headers: who() });

@@ -13,7 +13,8 @@
 import { allViews, checkViews, type ViewDocument, type ViewPlace } from '../view/index.ts';
 import { fromOldName } from './name.ts';
 import { ENTRY_PARTS } from './blocks.ts';
-import { type ContentType, type TraitPart, TRAIT_PART_PLACES, TRAIT_PART_SHOWS, type TypeField, type TypeFieldKind } from './types.ts';
+import { cleanReadyEntry, cleanReadyList } from './ready.ts';
+import { type ContentType, type EntryExtras, type ListTemplate, type TraitPart, TRAIT_PART_PLACES, type TraitPartPlace, TRAIT_PART_SHOWS, type TypeField, type TypeFieldKind } from './types.ts';
 import { isObject, slugify, str } from './util.ts';
 
 /**
@@ -467,6 +468,59 @@ export interface ExtensionType {
    * changes it in Design → Templates, as any type's page.
    */
   page: string[];
+  /**
+   * Ready-made templates for the type (ADR 0090 d5), offered in Design →
+   * Templates after the program's: each with an id, a name and a line, the
+   * choices of the list or of the entry, and where the trait's parts sit.
+   * Absent when it brings none.
+   */
+  templates?: ExtensionTemplates;
+}
+
+/** The ready-made templates a trait brings (ADR 0090 d5). */
+export interface ExtensionTemplates {
+  list: { id: string; name: string; line: string; list: ListTemplate }[];
+  entry: { id: string; name: string; line: string; entry: EntryExtras; parts?: Record<string, TraitPartPlace> }[];
+}
+
+/** At most this many ready-made templates of each tab, for one type. */
+export const MAX_TYPE_TEMPLATES = 4;
+
+/** A type's ready-made templates, checked: an unknown choice is dropped (ADR 0090 d5). */
+function typeTemplates(raw: unknown, where: string, problems: string[], parts: readonly TraitPart[]): ExtensionTemplates | undefined {
+  if (raw === undefined) return undefined;
+  if (!isObject(raw)) {
+    problems.push(`${where}.templates: an object with "list" and "entry"`);
+    return undefined;
+  }
+  const out: ExtensionTemplates = { list: [], entry: [] };
+  for (const tab of ['list', 'entry'] as const) {
+    const given = list(raw[tab]);
+    if (given.length > MAX_TYPE_TEMPLATES) problems.push(`${where}.templates.${tab}: at most ${MAX_TYPE_TEMPLATES}`);
+    for (const one of given.slice(0, MAX_TYPE_TEMPLATES)) {
+      if (!isObject(one)) continue;
+      const id = text(one.id, 40);
+      const name = text(one.name, 40);
+      if (!KEY.test(id) || !name || out[tab].some((x) => x.id === id)) {
+        problems.push(`${where}.templates.${tab}: a ready-made template has an id of lower case letters, digits and _, unique, and a name ("${id}")`);
+        continue;
+      }
+      const line = text(one.line, 120);
+      if (tab === 'list') out.list.push({ id, name, line, list: cleanReadyList(one.list) });
+      else
+        out.entry.push({
+          id,
+          name,
+          line,
+          ...cleanReadyEntry(
+            one.entry,
+            parts.map((p) => p.id),
+            one.parts,
+          ),
+        });
+    }
+  }
+  return out.list.length || out.entry.length ? out : undefined;
 }
 
 /** A field a trait adds to its type's entries: a type's field, kept on the type with the trait's mark. */
@@ -511,7 +565,9 @@ function extensionTypes(m: Record<string, unknown>, problems: string[], actions:
       problems.push(`types.${trait}: a type needs the name it proposes`);
       continue;
     }
-    out.push({ trait, name, singular: text(raw.singular, 60) || name, dated: raw.dated === true, categories: raw.categories === true, ...traitParts(raw, `types.${trait}`, problems, actions), guarded: raw.guarded === true, sells: raw.sells === true, page: list(raw.page).slice(0, 12).map((p) => text(p, 60)) });
+    const own = traitParts(raw, `types.${trait}`, problems, actions);
+    const templates = typeTemplates(raw.templates, `types.${trait}`, problems, own.parts);
+    out.push({ trait, name, singular: text(raw.singular, 60) || name, dated: raw.dated === true, categories: raw.categories === true, ...own, guarded: raw.guarded === true, sells: raw.sells === true, page: list(raw.page).slice(0, 12).map((p) => text(p, 60)), ...(templates ? { templates } : {}) });
   }
   if (out.length > MAX_EXTENSION_TYPES) problems.push(`types: at most ${MAX_EXTENSION_TYPES}`);
   // A link leads to another of its types, by its trait.

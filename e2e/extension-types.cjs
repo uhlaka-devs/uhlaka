@@ -45,6 +45,11 @@ const PORT = 4461;
             fields: [{ key: 'lessons', label: 'Lessons', kind: 'entries', to: 'lesson', many: true }],
             parts: [{ id: 'lessons', label: 'The lessons of this course', shows: 'links', field: 'lessons' }],
             columns: [{ id: 'learners', label: 'Learners', action: 'learners' }],
+            // Its own ready-made templates (ADR 0090 d5), after the program's.
+            templates: {
+              list: [{ id: 'catalogue', name: 'Course catalogue', line: 'Boxes with a button', list: { look: 'cards', more: true, where: [{ field: 'x' }] } }],
+              entry: [{ id: 'syllabus', name: 'Syllabus first', line: 'The lessons before the text', entry: { cover: 'above', section: 'never' }, parts: { lessons: 'before', unknown: 'after' } }],
+            },
           },
           { trait: 'lesson', name: 'Lessons', singular: 'Lesson', fields: [{ key: 'course', label: 'Course', kind: 'entries', to: 'course' }] },
         ],
@@ -140,9 +145,31 @@ const PORT = 4461;
     await page.locator('[data-nav="types"]').click();
     await page.locator('[data-template="workshops"]').click();
     await page.locator('[data-template-tab="entry"]').click();
+    // Its own ready-made entry template, after the program's, places its part too (ADR 0090 d5).
+    const from = page.locator('[data-ready-from="courses/course"]');
+    assert((await from.innerText()) === 'From the Courses extension', 'the extension\'s ready-made templates come after the program\'s, under its name');
+    await page.locator('[data-ready="courses:syllabus"]').click();
+    await page.locator('.status[data-state="saved"]').waitFor();
+    if (shots) await page.screenshot({ path: join(shots, 'extension-ready-made.png') });
+    assert((await page.locator('[data-ready-in-use]').getAttribute('data-ready-in-use')) === 'courses:syllabus' && (await page.locator('[data-ready-in-use]').innerText()) === 'In use: Syllabus first', 'applied, it is in use by its own name');
+    assert((await page.locator('[data-type-part="lessons"]').inputValue()) === 'before', 'and it placed the part before the entry\'s blocks');
+    await page.locator('[data-ready="showcase"]').click();
+    await page.locator('[data-ready-undo] button').click();
+    await page.locator('[data-ready-in-use="courses:syllabus"]').waitFor();
+    await page.locator('[data-template-tab="list"]').click();
+    await page.locator('[data-ready="courses:catalogue"]').click();
+    await page.locator('[data-ready-in-use="courses:catalogue"]').waitFor();
+    assert((await page.locator('[data-ready-undo]').innerText()).startsWith('Course catalogue applied.'), 'its list template applies like the program\'s, with Undo');
+    await page.locator('[data-template-tab="entry"]').click();
+    await page.locator('[data-type-part="lessons"]').selectOption('after');
+    await page.locator('.status[data-state="saved"]').waitFor();
     await page.locator('[data-type-part="lessons"]').selectOption('before');
     await page.locator('.status[data-state="saved"]').waitFor();
     assert((await page.locator('[data-type-part="lessons"]').inputValue()) === 'before', 'its template places the part before the entry\'s blocks');
+    // The lessons type brings none: only the program's.
+    await page.locator('[data-template-type]').selectOption('lessons');
+    await page.locator('[data-ready="reading"]').waitFor();
+    assert((await page.locator('[data-ready-from]').count()) === 0, 'a type whose trait brings none shows only the program\'s');
 
     // The shop, a part of Uhlaka, asks the same way for the name of what it sells.
     await page.locator('[data-back]').click();

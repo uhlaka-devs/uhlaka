@@ -1,6 +1,6 @@
 /** ADR 0090: ready-made templates, a named set of a template tab's choices, copied into a type in one click. */
 import { describe, expect, test } from 'bun:test';
-import { applyReadyEntry, applyReadyList, cleanEntryExtras, cleanListTemplate, type ContentType, LIST_LOOKS, normalizeTypes, normalizeSite, READY_ENTRIES, READY_LISTS, readyEntryOf, readyListOf } from '../src/core/index.ts';
+import { applyReadyEntry, applyReadyList, EXTENSION_FORMAT, parseExtension, cleanEntryExtras, cleanListTemplate, type ContentType, LIST_LOOKS, normalizeTypes, normalizeSite, READY_ENTRIES, READY_LISTS, readyEntryOf, readyListOf } from '../src/core/index.ts';
 import { renderBlogList } from '../src/site/document.ts';
 import type { Post } from '../src/core/index.ts';
 
@@ -56,5 +56,64 @@ describe('ready-made templates (ADR 0090)', () => {
     expect(renderBlogList(site, { heading: 'P', path: '/projects/', posts }, [], type({ list: { look: 'titles', hide: ['picture', 'excerpt'] } }))).toContain('data-look="titles" data-hide="picture excerpt"');
     const base = await Bun.file(new URL('../src/blocks/base.css', import.meta.url)).text();
     for (const rule of ['.blog[data-look=magazine] .post-card:first-child{grid-column:1/-1}', '.blog[data-look=magazine] .posts{grid-template-columns:repeat(3', '.blog[data-look=titles] .post-card{display:flex']) expect(base).toContain(rule);
+  });
+});
+
+describe('ready-made templates an extension brings (ADR 0090 d5)', () => {
+  const manifest = (templates: unknown) => ({
+    name: 'courses',
+    displayName: 'Courses',
+    version: '1.0.0',
+    types: [
+      {
+        trait: 'course',
+        name: 'Courses',
+        fields: [{ key: 'lessons', label: 'Lessons', kind: 'entries', to: 'course', many: true }],
+        parts: [{ id: 'lessons', label: 'Lessons', shows: 'links', field: 'lessons' }],
+        templates,
+      },
+    ],
+  });
+  const parsed = (templates: unknown) => parseExtension({ format: EXTENSION_FORMAT, manifest: manifest(templates), code: 'export const actions = {};' });
+
+  test('only the choices of d1 are kept, an unknown one dropped; the places of its own parts only', () => {
+    const { pkg, problems } = parsed({
+      list: [{ id: 'catalogue', name: 'Catalogue', line: 'Boxes', list: { look: 'cards', more: true, where: [{ field: 'x', is: 'y' }], order: { field: 'x' }, colour: 'red' } }],
+      entry: [{ id: 'syllabus', name: 'Syllabus first', entry: { cover: 'above', section: 'sign-up', css: 'x' }, parts: { lessons: 'before', other: 'after', bad: 'nowhere' } }],
+    });
+    expect(problems).toEqual([]);
+    expect(pkg!.manifest.types[0]!.templates).toEqual({
+      list: [{ id: 'catalogue', name: 'Catalogue', line: 'Boxes', list: { look: 'cards', more: true } }],
+      entry: [{ id: 'syllabus', name: 'Syllabus first', line: '', entry: { cover: 'above' }, parts: { lessons: 'before' } }],
+    });
+    // None given, none kept: the manifest is as before.
+    expect('templates' in parsed(undefined).pkg!.manifest.types[0]!).toBe(false);
+    expect('templates' in parsed({ list: [], entry: [] }).pkg!.manifest.types[0]!).toBe(false);
+  });
+
+  test('each has an id and a name, unique; at most four of a tab', () => {
+    expect(parsed('no').problems).toEqual(['types.course.templates: an object with "list" and "entry"']);
+    const { problems, pkg } = parsed({ list: [{ id: 'Bad', name: 'x' }, { id: 'a' }, { id: 'b', name: 'B' }, { id: 'b', name: 'Again' }, 'x'] });
+    expect(problems).toEqual([
+      'types.course.templates.list: at most 4',
+      'types.course.templates.list: a ready-made template has an id of lower case letters, digits and _, unique, and a name ("Bad")',
+      'types.course.templates.list: a ready-made template has an id of lower case letters, digits and _, unique, and a name ("a")',
+      'types.course.templates.list: a ready-made template has an id of lower case letters, digits and _, unique, and a name ("b")',
+    ]);
+    expect(pkg).toBeNull();
+  });
+
+  test('applied, an entry template places the trait\'s parts; "In use" finds it, or the program\'s when the parts are elsewhere', () => {
+    const course: ContentType = { ...type({ trait: 'courses/course' }), parts: [{ id: 'lessons', label: 'Lessons', shows: 'links', field: 'lessons', place: 'after', trait: 'courses/course' }] };
+    const syllabus = { id: 'courses:syllabus', entry: { cover: 'above' as const, author: false as const, nextPrev: true as const }, parts: { lessons: 'before' as const } };
+    const applied = applyReadyEntry(course, syllabus);
+    expect(applied.parts?.[0]?.place).toBe('before');
+    expect(readyEntryOf(applied, [syllabus])?.id).toBe('courses:syllabus');
+    // The same choices with the part after are the program's Showcase.
+    expect(readyEntryOf({ ...applied, parts: course.parts }, [syllabus])?.id).toBe('showcase');
+    // A type without the part: nothing to place.
+    expect(applyReadyEntry(type(), syllabus).parts).toBeUndefined();
+    const catalogue = { id: 'courses:catalogue', list: { look: 'cards' as const, more: true as const } };
+    expect(readyListOf(applyReadyList(course, catalogue), [catalogue])?.id).toBe('courses:catalogue');
   });
 });

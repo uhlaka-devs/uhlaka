@@ -2200,8 +2200,9 @@ export class Store {
 
   /** Starts an entry in another language: all in the main language's words until they are written (ADR 0054 d1). */
   async translateEntry(typeId: string, of: string, language: string): Promise<{ post: Post; of: string; language: string; split: boolean }> {
-    return (await this.withEntryTranslation(typeId, of, language, (_post, had) => {
+    return (await this.withEntryTranslation(typeId, of, language, (post, had) => {
       if (had) throw new Error('this entry is already in that language');
+      if (post.only) throw new Error('this entry is written only in one language (ADR 0117 d6)');
       return newEntryTranslation();
     })) as { post: Post; of: string; language: string; split: boolean };
   }
@@ -2253,7 +2254,7 @@ export class Store {
   }
 
   /** Every entry of a type, in the order its list shows them, with whether its draft differs from what is published. */
-  async entries(typeId: string): Promise<{ slug: string; title: string; date: string; published: boolean; changed: boolean; translations?: { language: string; slug: string; missing: number; split: boolean }[]; terms?: string[] }[]> {
+  async entries(typeId: string): Promise<{ slug: string; title: string; date: string; published: boolean; changed: boolean; translations?: { language: string; slug: string; missing: number; split: boolean }[]; terms?: string[]; only?: string }[]> {
     const type = await this.type(typeId);
     const rows = (await this.rows<{ draft: string; published: string | null }>('SELECT draft, published FROM entries WHERE type = ?', [typeId])).map((row) => ({
       post: normalizePost(JSON.parse(row.draft), undefined, type).post,
@@ -2266,7 +2267,7 @@ export class Store {
       // Each language it is in, at its address in the editor, with how much still shows the main language (ADR 0054).
       const translations = Object.entries(post.translations ?? {}).map(([language, t]) => ({ language, slug: `${prefixOf(language)}/${t.slug || post.slug}`, missing: missingEntryWords(type, post, t).length, split: t.blocks !== null }));
       const terms = [...post.categories, ...post.tags];
-      return { slug: post.slug, title: post.title, date: post.date, published, changed, ...(translations.length ? { translations } : {}), ...(terms.length ? { terms } : {}) };
+      return { slug: post.slug, title: post.title, date: post.date, published, changed, ...(translations.length ? { translations } : {}), ...(terms.length ? { terms } : {}), ...(post.only ? { only: post.only } : {}) };
     });
   }
 
@@ -3501,6 +3502,12 @@ export class Store {
 
   async extension(name: string): Promise<InstalledExtension | null> {
     return (await this.extensions()).find((e) => e.manifest.name === name) ?? null;
+  }
+
+  /** An installed extension's package as it was kept, its bytes unread: what its signature is checked on at each start (ADR 0117 d8). */
+  async extensionPackageText(name: string): Promise<string | null> {
+    const [row] = await this.rows<{ package: string }>('SELECT package FROM extensions WHERE name = ?', [name]);
+    return row ? String(row.package) : null;
   }
 
   /** The blocks the extensions that are on add to the public site (ADR 0062 d6), by `<extension>/<block>`. */

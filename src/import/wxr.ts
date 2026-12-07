@@ -45,6 +45,8 @@ export interface PlannedPage {
   inMenu: boolean;
   blocks: Block[];
   publish: boolean;
+  /** The same page in other languages, from Polylang or WPML (ADR 0117 d7). */
+  translations?: Record<string, Omit<PlannedTranslation, 'excerpt' | 'values'>>;
 }
 export interface PlannedPost {
   slug: string;
@@ -61,6 +63,20 @@ export interface PlannedPost {
   publish: boolean;
   /** Who wrote it on the old site: their login, one of the plan's `authors` (ADR 0056 d6). */
   author?: string;
+  /** The same post in other languages, from Polylang or WPML (ADR 0117 d7): each with its own blocks. */
+  translations?: Record<string, PlannedTranslation>;
+  /** Written only in another language: no post of the main one was its original (ADR 0117 d6). */
+  only?: string;
+}
+/** A page or an entry in another language, as WordPress kept it: its own words and blocks (a split translation, ADR 0032 d4). */
+export interface PlannedTranslation {
+  slug: string;
+  title: string;
+  description: string;
+  excerpt: string;
+  fields: Record<string, never>;
+  values: Record<string, never>;
+  blocks: Block[];
 }
 /** Someone who wrote what is brought (ADR 0056 d6): they come as a person without access. */
 export interface PlannedAuthor {
@@ -69,7 +85,8 @@ export interface PlannedAuthor {
   name: string;
 }
 export interface ImportPlan {
-  site: { name: string; language: string; url: string };
+  /** `languages`: the other languages Polylang or WPML kept the site in (ADR 0117 d7). */
+  site: { name: string; language: string; url: string; languages?: string[] };
   pages: PlannedPage[];
   posts: PlannedPost[];
   /** Content types to add to the site, for the kinds of entry the owner asked to bring (ADR 0009 d10). */
@@ -264,6 +281,32 @@ export function planImport(
   };
   const entryTypeOf = (item: Item): ContentType | undefined => typeOf.get(item.type) ?? (item.type === 'post' ? categoryTypeOf(item) : undefined);
 
+  // Languages (ADR 0117 d7): Polylang files each post under a term of `language` and joins translations by a
+  // term of `post_translations`; WPML's own export says them in `_wpml_import_language_code` and `_wpml_import_translation_group`.
+  const langOf = (item: Item): string =>
+    (item.categories.find((c) => c.domain === 'language')?.nicename || item.meta.get('_wpml_import_language_code') || '').trim().toLowerCase();
+  const groupOf = (item: Item): string => item.categories.find((c) => c.domain === 'post_translations')?.nicename || (item.meta.get('_wpml_import_translation_group') ?? '').trim();
+  const said = new Map<string, number>();
+  for (const item of items) if (live(item) && /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/.test(langOf(item))) said.set(langOf(item), (said.get(langOf(item)) ?? 0) + 1);
+  const channelLanguage = textOf(channel, 'language').toLowerCase().split('-')[0] ?? '';
+  const mainLanguage = said.has(channelLanguage) ? channelLanguage : ([...said].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '');
+  /** Each item written in another language, with the item of the main language it translates. */
+  const translationOf = new Map<Item, { main: Item; language: string }>();
+  /** Each item written in another language that translates nothing of the main one. */
+  const onlyIn = new Map<Item, string>();
+  if (said.size > 1 || (said.size === 1 && !said.has(mainLanguage))) {
+    const groups = new Map<string, Item[]>();
+    for (const item of items) if (live(item) && groupOf(item)) groups.set(`${item.type}:${groupOf(item)}`, [...(groups.get(`${item.type}:${groupOf(item)}`) ?? []), item]);
+    for (const item of items) {
+      const language = langOf(item);
+      if (!live(item) || !said.has(language) || language === mainLanguage) continue;
+      const main = (groups.get(`${item.type}:${groupOf(item)}`) ?? []).find((one) => one !== item && langOf(one) === mainLanguage);
+      if (main && groupOf(item)) translationOf.set(item, { main, language });
+      else onlyIn.set(item, language);
+    }
+  }
+  const otherLanguages = [...said.keys()].filter((language) => language !== mainLanguage).sort();
+
   const paths = new Map<string, string>();
   const pathById = new Map<string, string>();
   const pageSlugs = new Map<Item, string>();
@@ -279,6 +322,7 @@ export function planImport(
   let postsPage: Item | null = null;
   let home: Item | null = null;
   for (const item of pageItems) {
+    if (translationOf.has(item)) continue;
     const url = parse(item.link, base);
     if (!home && url && baseUrl && keyOf(url) === baseKey && published(item)) {
       home = item;
@@ -293,26 +337,43 @@ export function planImport(
       remember(item, blogPath());
       continue;
     }
-    const slug = unique(RESERVED_SLUGS.includes(wanted) ? `${wanted}-page` : wanted, takenPages);
+    // A page only in another language lives under that language's prefix (ADR 0032).
+    const slug = onlyIn.has(item) ? unique(`${onlyIn.get(item)}/${wanted}`, takenPages) : unique(RESERVED_SLUGS.includes(wanted) ? `${wanted}-page` : wanted, takenPages);
     pageSlugs.set(item, slug);
     remember(item, pagePath(slug));
   }
   for (const item of postItems) {
-    if (categoryTypeOf(item)) continue;
+    if (categoryTypeOf(item) || translationOf.has(item)) continue;
     const slug = unique(own(slugify(item.name) || slugify(item.title) || `post-${item.id}`), takenPosts);
     postSlugs.set(item, slug);
-    remember(item, postPath(slug));
+    remember(item, `${onlyIn.has(item) ? `/${onlyIn.get(item)}` : ''}${postPath(slug)}`);
   }
 
   const entrySlugs = new Map<Item, string>();
   const takenEntries = new Map<string, Set<string>>();
   for (const item of items) {
     const type = entryTypeOf(item);
-    if (!type || !live(item)) continue;
+    if (!type || !live(item) || translationOf.has(item)) continue;
     if (!takenEntries.has(type.id)) takenEntries.set(type.id, new Set());
     const slug = unique(type.dated ? own(slugify(item.name) || slugify(item.title) || `entry-${item.id}`) : slugify(item.name) || slugify(item.title) || `entry-${item.id}`, takenEntries.get(type.id) as Set<string>);
     entrySlugs.set(item, slug);
-    remember(item, entryPath(type, slug));
+    remember(item, `${onlyIn.has(item) ? `/${onlyIn.get(item)}` : ''}${entryPath(type, slug)}`);
+  }
+  // Where each translation is here: under its language's prefix, at its own address or the main one's (ADR 0117 d7).
+  const translationSlugs = new Map<Item, string>();
+  for (const [item, { main, language }] of translationOf) {
+    const slug = slugify(item.name) || '';
+    if (pageSlugs.has(main)) {
+      const at = pageSlugs.get(main) === '' ? '' : slug || (pageSlugs.get(main) as string);
+      translationSlugs.set(item, at === pageSlugs.get(main) ? '' : at);
+      remember(item, `/${language}${pagePath(at)}`);
+    } else if (postSlugs.has(main)) {
+      translationSlugs.set(item, slug && slug !== postSlugs.get(main) ? own(slug) : '');
+      remember(item, `/${language}${postPath(translationSlugs.get(item) || (postSlugs.get(main) as string))}`);
+    } else if (entrySlugs.has(main)) {
+      translationSlugs.set(item, slug && slug !== entrySlugs.get(main) ? slug : '');
+      remember(item, `/${language}${entryPath(entryTypeOf(main) as ContentType, translationSlugs.get(item) || (entrySlugs.get(main) as string))}`);
+    }
   }
   // A link to an old archive of a category or a tag leads to the same list here.
   const archive = (from: string, to: string): void => {
@@ -432,15 +493,37 @@ export function planImport(
   };
   const posts: PlannedPost[] = [];
   for (const [item, slug] of postSlugs) {
-    posts.push(asEntry(item, slug, true));
+    posts.push({ ...asEntry(item, slug, true), ...(onlyIn.has(item) ? { only: onlyIn.get(item) as string } : {}) });
   }
   const entries: Record<string, PlannedPost[]> = {};
   const unfiled = new Set<string>();
   for (const [item, slug] of entrySlugs) {
     const type = entryTypeOf(item) as ContentType;
-    (entries[type.id] ??= []).push(asEntry(item, slug, false));
+    (entries[type.id] ??= []).push({ ...asEntry(item, slug, false), ...(onlyIn.has(item) ? { only: onlyIn.get(item) as string } : {}) });
     if (item.type === 'post' && item.categories.some((c) => c.domain === 'post_tag' || (c.domain === 'category' && c.nicename !== 'uncategorized' && typeOfCategory.get(c.nicename) !== type))) unfiled.add(item.title || 'Untitled');
   }
+  // Each translation beside what it translates, with its own words and blocks (ADR 0117 d7).
+  const counted = new Map<string, number>();
+  for (const [item, { main, language }] of translationOf) {
+    if (!translationSlugs.has(item)) continue;
+    const at = translationSlugs.get(item) as string;
+    const heading = item.title || 'Untitled';
+    if (pageSlugs.has(main)) {
+      const page = pages.find((one) => one.slug === pageSlugs.get(main));
+      if (!page) continue;
+      const blocks: Block[] = [{ id: newId(), type: 'hero', content: page.slug ? { title: heading } : { title: heading, subtitle: tagline } }, ...htmlToBlocks(item.content, contextFor(heading))];
+      page.translations = { ...page.translations, [language]: { slug: at, title: heading, description: description(item), fields: {}, blocks } };
+    } else {
+      const list = postSlugs.has(main) ? posts : (entries[(entryTypeOf(main) as ContentType).id] ?? []);
+      const entry = list.find((one) => one.slug === (postSlugs.get(main) ?? entrySlugs.get(main)));
+      if (!entry) continue;
+      const planned = asEntry(item, at || entry.slug, false);
+      entry.translations = { ...entry.translations, [language]: { slug: at, title: heading, description: planned.description, excerpt: planned.excerpt, fields: {}, values: {}, blocks: planned.blocks } };
+    }
+    counted.set(language, (counted.get(language) ?? 0) + 1);
+  }
+  if (counted.size) notes.push(`Translations came over beside what they translate: ${[...counted].map(([language, n]) => `${n} in ${language}`).join(', ')}. Each keeps its own blocks.`);
+  if (onlyIn.size) notes.push(`${count(onlyIn.size, 'page or entry', 'pages and entries')} written only in another language came over in that language alone.`);
   if (unfiled.size) notes.push(`Posts that became entries of a section of their own lost their other categories and their tags, because entries there are not grouped by either: ${list(unfiled)}.`);
 
   const anyPostPublished = posts.some((p) => p.publish);
@@ -576,7 +659,7 @@ export function planImport(
     const from = url.pathname.endsWith('/') || /\.html?$/.test(url.pathname) ? url.pathname : `${url.pathname}/`;
     if (from !== to) redirects.push({ from, to });
   };
-  for (const item of [...pageSlugs.keys(), ...postSlugs.keys(), ...entrySlugs.keys()]) if (published(item)) moved(item);
+  for (const item of [...pageSlugs.keys(), ...postSlugs.keys(), ...entrySlugs.keys(), ...translationSlugs.keys()]) if (published(item)) moved(item);
   if (postsPage) moved(postsPage);
   const usedCategories = new Set(posts.flatMap((p) => (p.publish ? p.categories : [])));
   for (const c of childrenOf(channel, 'wp:category')) {
@@ -618,5 +701,5 @@ export function planImport(
   if (items.some((i) => i.type === 'page' && i.parent !== '0' && live(i))) notes.push('Pages that sat under other pages now sit at the top level (/services/web/ became /web/). Their old addresses lead to the new ones.');
 
   const language = textOf(channel, 'language');
-  return { site: { name, language, url: /^https?:\/\//i.test(base) ? base : '' }, pages, posts, types, entries, menu, images: [...images], redirects, others: [...other].filter(([type]) => type !== 'wp_block').map(([type, n]) => ({ type, count: n })), categories: [...postCategories.values()], authors, notes };
+  return { site: { name, language: mainLanguage || language, url: /^https?:\/\//i.test(base) ? base : '', ...(otherLanguages.length ? { languages: otherLanguages } : {}) }, pages, posts, types, entries, menu, images: [...images], redirects, others: [...other].filter(([type]) => type !== 'wp_block').map(([type, n]) => ({ type, count: n })), categories: [...postCategories.values()], authors, notes };
 }

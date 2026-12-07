@@ -37,5 +37,5 @@ is deleted, as for the logo and the picture for sharing.
 ## Not decided
 
 - `/favicon.ico` answered by the site for the browsers and tools that ask
-  there without reading the page.
+  there without reading the page. *Built: ADR 0117 d1.*
 - A separate drawing for 16 pixels, as Uhlaka's own logo has (ADR 0080 d3).

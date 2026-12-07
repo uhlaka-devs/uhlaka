@@ -109,6 +109,9 @@ describe('an entry in another language', () => {
       'ro /ro/jurnal/masa-de-stejar/ here',
       'de /de/ home',
     ]);
+    // Written only in Romanian (ADR 0117 d6): there alone; English leads to its home page.
+    const only = { ...table, slug: 'doar-aici', only: 'ro', translations: undefined };
+    expect(entryAlternates(site, type!, only, homes, 'ro').map((a) => `${a.language} ${a.href}${a.translated ? '' : ' home'}${a.current ? ' here' : ''}`)).toEqual(['en / home', 'ro /ro/jurnal/doar-aici/ here', 'de /de/ home']);
   });
 });
 
@@ -255,6 +258,44 @@ describe('the editor', () => {
       expect(await store.postDraft('stool')).toMatchObject({ title: 'A stool' });
     } finally {
       editor.stop();
+      await store.close();
+    }
+  });
+});
+
+describe('an entry written only in another language (ADR 0117 d6)', () => {
+  const only = normalizePost({ slug: 'targ', title: 'Târgul de Crăciun', date: '2026-12-01', categories: ['Restoration'], blocks: [], only: 'ro', translations: { de: { title: 'x' } } }, undefined, type).post;
+
+  test('says its language, and has no translations', () => {
+    expect(only.only).toBe('ro');
+    expect(only.translations).toBeUndefined();
+    expect(normalizePost({ slug: 'a', title: 'A', only: 'Romanian!' }, undefined, type).post.only).toBeUndefined();
+  });
+
+  test('is there in its language alone, as it is, in its type\'s words', () => {
+    expect(entryIn(site, type!, only, 'en')).toBeNull();
+    expect(entryIn(site, type!, only, 'de')).toBeNull();
+    expect(entryIn(site, type!, only, 'ro')).toMatchObject({ slug: 'targ', title: 'Târgul de Crăciun', of: 'targ', language: 'ro', categories: ['Restaurare'] });
+    expect(slugsIn('ro', { posts: [only] }).posts?.get('targ')).toBe('targ');
+    expect(slugsIn('de', { posts: [only] }).posts?.has('targ')).toBe(false);
+  });
+
+  test('the site draws it in its language\'s list, feed and sitemap, and nowhere in the main language', async () => {
+    const store = await open('only');
+    try {
+      await store.savePost(only);
+      await store.publishPost('targ');
+      await expect(store.translateEntry('posts', 'targ', 'ro')).rejects.toThrow('only in one language');
+      expect((await store.entries('posts')).find((e) => e.slug === 'targ')?.only).toBe('ro');
+      const files = await publishedSite(store);
+      expect(String(files.get('ro/jurnal/targ/index.html'))).toContain('Târgul de Crăciun');
+      expect(String(files.get('ro/jurnal/index.html'))).toContain('/ro/jurnal/targ/');
+      expect(files.has('blog/targ/index.html')).toBe(false);
+      expect(String(files.get('blog/index.html'))).not.toContain('Târgul');
+      expect(String(files.get('index.html'))).not.toContain('Târgul');
+      expect(String(files.get('sitemap.xml'))).toContain(`${URL_}/ro/jurnal/targ/`);
+      expect(String(files.get('sitemap.xml'))).not.toContain(`${URL_}/blog/targ/`);
+    } finally {
       await store.close();
     }
   });

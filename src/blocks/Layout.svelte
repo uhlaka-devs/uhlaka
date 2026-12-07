@@ -16,6 +16,6 @@ let {
 </script>
 
 <Shell {site} {menu} current={pagePath(page.slug)} here={pagePath(page.slug)} {editing} {lists} layout={page.layout}>
-  {#each page.blocks as block (block.id)}<BlockView {block} />{/each}
+  {#each page.blocks as block, i (block.id)}<BlockView {block} over={i === 0 && page.over !== undefined ? (page.over ? 'yes' : 'no') : undefined} />{/each}
   {#if editing && page.blocks.length === 0}<div class="cms-empty" data-empty="page"></div>{/if}
 </Shell>

@@ -253,9 +253,8 @@ The visitor's address is Cloudflare's `cf-connecting-ip`.
   generation it was making, notes where it stopped (`built_state`
   `paused`), and the Worker puts a message on its queue; the next build, from
   the queue or a request, takes the files already drawn and draws the rest.
-  Nothing it drew is live until the whole build is. *Not built:* keeping
-  pages in Cloudflare's cache by their ETag; pages are read from D1 with
-  their ETag, as on a server.
+  Nothing it drew is live until the whole build is. Pages are kept in
+  Cloudflare's cache by the site's live generation (ADR 0117 d9).
 - **Step 3, d5.** The cron trigger, each minute, runs `EditorServer.tick`
   (one look of the clock, then what is left to draw); background work is
   waited for with `ctx.waitUntil(server.settle())`. Since the trigger reaches
@@ -294,7 +293,7 @@ The visitor's address is Cloudflare's `cf-connecting-ip`.
   [--name=]` installs the program and runs the step; `install.ps1` does with
   `$env:UHLAKA_HOST = 'cloudflare'`.
 
-Not built yet: Cloudflare's cache by ETag (d3), a Cloudflare column in the
+Not built yet: a Cloudflare column in the
 speed figures (measured once a real site runs there). The installer's plan check and
 `wrangler`'s output are tried against Cloudflare's tool as the tests answer
 it; the first run on a real account is still to be made.

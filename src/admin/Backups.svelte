@@ -41,6 +41,9 @@ let s3 = $state({ ...EMPTY_S3 });
 let useS3 = $state(false);
 let folder = $state('');
 let useFolder = $state(false);
+/** The passphrase for the copies sent elsewhere (ADR 0117 d2): `***` while one is saved and not changed. */
+let passphrase = $state('');
+let opening = $state('');
 let testedFolder = $state<{ ok: boolean; error: string } | null>(null);
 let copySection = $state<HTMLElement | null>(null);
 
@@ -58,6 +61,7 @@ function show(next: BackupsShown): void {
   s3 = { ...(next.settings.s3 ?? EMPTY_S3) };
   useFolder = next.settings.folder !== '';
   folder = next.settings.folder;
+  passphrase = next.settings.passphrase;
 }
 
 async function attempt(what: string, work: () => Promise<void>): Promise<void> {
@@ -76,7 +80,7 @@ async function attempt(what: string, work: () => Promise<void>): Promise<void> {
 onMount(() => void attempt('load', async () => show(await api.backups())));
 
 /** The settings as they are on the screen: the hour in this browser's time. */
-const asSaved = (): BackupSettings => ({ ...(settings as BackupSettings), offset: new Date().getTimezoneOffset(), s3: useS3 ? { ...s3 } : null, folder: useFolder ? folder.trim() : '' });
+const asSaved = (): BackupSettings => ({ ...(settings as BackupSettings), offset: new Date().getTimezoneOffset(), s3: useS3 ? { ...s3 } : null, folder: useFolder ? folder.trim() : '', passphrase });
 
 const save = () =>
   attempt('save', async () => {
@@ -122,8 +126,9 @@ const restore = (name: string) =>
   });
 const upload = () =>
   attempt('restore', async () => {
-    show(await api.uploadBackup(uploading as File));
+    show(await api.uploadBackup(uploading as File, opening));
     uploading = null;
+    opening = '';
     restored();
   });
 const bring = () =>
@@ -220,6 +225,12 @@ const bring = () =>
       {#if testedFolder}<p class:good={testedFolder.ok} class:bad={!testedFolder.ok} role="status" data-backup-folder-tested>{testedFolder.ok ? t.backups.tested : say(t.backups.untested, { error: testedFolder.error })}</p>{/if}
     {/if}
 
+    {#if useFolder || useS3}
+      <h2>{t.backups.sealed}</h2>
+      <p class="hint">{t.backups.sealedIntro}</p>
+      <label class="field"><span>{t.backups.passphrase}</span><input type="password" autocomplete="new-password" minlength="12" bind:value={passphrase} data-backup-passphrase /><small>{t.backups.passphraseHint}</small></label>
+    {/if}
+
     <h2>{t.backups.remote}</h2>
     <p class="hint">{t.backups.remoteIntro}</p>
     <label class="check"><input type="checkbox" bind:checked={useS3} data-backup-s3 /> {t.backups.useRemote}</label>
@@ -248,6 +259,7 @@ const bring = () =>
     {#if uploading}
       <div class="confirm" role="alertdialog" data-backup-upload-confirm>
         <p>{say(t.backups.confirmUpload, { name: uploading.name })}</p>
+        <label class="field"><span>{t.backups.opening}</span><input type="password" autocomplete="off" bind:value={opening} data-backup-opening /></label>
         <button type="button" class="danger" onclick={upload} disabled={busy !== ''} data-backup-upload>{busy === 'restore' ? t.backups.restoring : t.backups.yes}</button>
         <button type="button" onclick={() => ((uploading = null), input && (input.value = ''))} data-backup-upload-cancel>{t.backups.cancel}</button>
       </div>

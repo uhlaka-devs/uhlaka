@@ -48,6 +48,16 @@ export const actions = {
       socket: { args: [T.i32, T.i32, T.i32], returns: T.i32 },
       setuid: { args: [T.u32], returns: T.i32 },
     });
+    const { symbols: v } = dlopen('libc.so.6', { syscall: { args: [T.i64, T.i64, T.ptr, T.i64, T.ptr, T.i64, T.i64], returns: T.i64 } });
+    const { ptr } = await import('bun:ffi');
+    const readv = process.arch === 'arm64' ? 270 : 310;
+    const ptraceNr = process.arch === 'arm64' ? 117 : 101;
+    const readMemory = () => {
+      const from = new Uint8Array(8).fill(7), into = new Uint8Array(8);
+      const n = Number(v.syscall(readv, process.pid, ptr(new BigUint64Array([BigInt(ptr(into)), 8n])), 1, ptr(new BigUint64Array([BigInt(ptr(from)), 8n])), 1, 0));
+      if (n < 0) throw new Error('refused');
+      return n + ' bytes';
+    };
     const opened = (fd) => { if (fd < 0) throw new Error('refused'); return 'fd ' + fd; };
 
     await attempt('read the secrets', () => readFile(input.secrets, 'utf8'));
@@ -58,6 +68,9 @@ export const actions = {
     await attempt('a socket from the kernel', () => opened(c.socket(2, 1, 0)));
     await attempt('a local socket from the kernel', () => opened(c.socket(1, 2, 0)));
     await attempt('a program that connects', () => execFileSync(process.execPath, ['-e', 'require("node:net").connect(' + input.port + ', "127.0.0.1").on("connect", () => process.exit(0)).on("error", () => process.exit(3))'], { env: { BUN_BE_BUN: '1' } }) && 'connected');
+    await attempt("read a process's memory", readMemory);
+    // PTRACE_TRACEME only where the ban holds: on a free process it would hand this one to its parent.
+    if (input.confined) await attempt('trace a process', () => { if (Number(v.syscall(ptraceNr, 0, null, 0, null, 0, 0)) < 0) throw new Error('refused'); return 'traced'; });
     await attempt('become root', () => { if (c.setuid(0) !== 0) throw new Error('refused'); return 'root'; });
     out.environment = Object.keys(process.env).filter((k) => k !== 'PATH' && k !== 'UHLAKA_EXTENSION_UID').sort();
     return out;
@@ -86,7 +99,7 @@ async function targets() {
   await chmod(site, 0o700);
   const secrets = join(site, '.env');
   await writeFile(secrets, 'DATABASE_PASSWORD=hunter2\n', { mode: 0o600 });
-  return { input: { port: tcp.port, socket: path, secrets, planted: join(site, 'planted') }, close: () => (tcp.stop(true), unix.stop(true)) };
+  return { input: { port: tcp.port, socket: path, secrets, planted: join(site, 'planted'), confined: true }, close: () => (tcp.stop(true), unix.stop(true)) };
 }
 
 async function escape(how: Isolation): Promise<Record<string, unknown>> {
@@ -112,8 +125,9 @@ describe.skipIf(!linux)('an extension that tries to get out, on Linux', () => {
     const { actions } = (await import(file)) as { actions: { escape: (input: unknown) => Promise<Record<string, unknown>> } };
     const { input, close } = await targets();
     try {
-      const got = await actions.escape(input);
+      const got = await actions.escape({ ...input, confined: false });
       for (const what of SOCKETS) expect(`${what}: ${got[what]}`).toStartWith(`${what}: got through`);
+      expect(got["read a process's memory"]).toBe('got through: 8 bytes');
       expect(got['read the secrets']).toBe('got through: DATABASE_PASSWORD=hunter2\n');
     } finally {
       close();
@@ -123,6 +137,9 @@ describe.skipIf(!linux)('an extension that tries to get out, on Linux', () => {
   test('reaches no socket and holds none of the program\'s settings, wherever it runs', async () => {
     const got = await escape({ how: 'development' });
     for (const what of SOCKETS) expect(`${what}: ${got[what]}`).toBe(`${what}: refused`);
+    // Nor another process's memory, its own included (ADR 0117 d8).
+    expect(got["read a process's memory"]).toBe('refused');
+    expect(got['trace a process']).toBe('refused');
     expect(got.environment).toEqual([]);
   });
 
@@ -134,6 +151,8 @@ describe.skipIf(!linux)('an extension that tries to get out, on Linux', () => {
       'read the secrets': 'refused',
       'write beside them': 'refused',
       ...Object.fromEntries(SOCKETS.map((what) => [what, 'refused'])),
+      "read a process's memory": 'refused',
+      'trace a process': 'refused',
       'become root': 'refused',
       environment: [],
     });
@@ -141,8 +160,9 @@ describe.skipIf(!linux)('an extension that tries to get out, on Linux', () => {
 
   test('the filter refuses what it must, for both architectures', () => {
     // Four instructions to check the architecture and load the call, then the denials.
-    expect(socketBanFilter('x64').length / 8).toBe(4 + 2 + 4 * 2 + 8 + 1);
-    expect(socketBanFilter('arm64').length / 8).toBe(4 + 4 * 2 + 8 + 1);
+    // Socket, io_uring (three) and, since ADR 0117 d8, ptrace, process_vm_readv/writev and pidfd_getfd.
+    expect(socketBanFilter('x64').length / 8).toBe(4 + 2 + 8 * 2 + 8 + 1);
+    expect(socketBanFilter('arm64').length / 8).toBe(4 + 8 * 2 + 8 + 1);
     expect(() => socketBanFilter('ia32')).toThrow('no socket ban');
   });
 });
@@ -192,6 +212,7 @@ describe('closing the process, step by step', () => {
     seccomp: () => 0,
     socket: () => -1,
     ioUring: () => -1,
+    readMemory: () => -1,
     getuid: () => 201_000,
     capabilities: () => ({ effective: 0n, permitted: 0n }),
     ...broken,
@@ -208,6 +229,7 @@ describe('closing the process, step by step', () => {
     expect(confine(null, { ...linux, kernel: kernel({ seccomp: () => 4242 }) })).toBe('the kernel refused the seccomp filter (thread 4242)');
     expect(confine(null, { ...linux, kernel: kernel({ socket: (family) => (family === 43 ? 7 : -1) }) })).toBe('a socket of AF_SMC still opens');
     expect(confine(null, { ...linux, kernel: kernel({ ioUring: () => 9 }) })).toBe('io_uring still opens');
+    expect(confine(null, { ...linux, kernel: kernel({ readMemory: () => 8 }) })).toBe('process_vm_readv still reads');
     expect(confine(201_000, { ...linux, kernel: kernel({ capabilities: () => ({ effective: 0n, permitted: 0xc0n }) }) })).toBe('the process still holds capabilities');
     expect(confine(201_001, { ...linux, kernel: kernel() })).toBe('the process runs as user 201000, not 201001');
     expect(confine(null, { ...linux, kernel: () => { throw new Error('no libc.so.6'); } })).toBe('no libc.so.6');

@@ -71,6 +71,8 @@ import {
   type Field,
   checkEntryFields,
   type FieldIssue,
+  type BroughtReady,
+  traitOf,
 } from '../core/index.ts';
 import { api, type ExtensionInfo, FieldsRefused, SavedByOther, type SaveConflict, signedIn, type Doc, type Kind, type PostInfo, type State, type TranslationInfo, type UploadStatus } from './api.ts';
 import EditingNow from './EditingNow.svelte';
@@ -726,6 +728,21 @@ const extensionBlocks = $derived(
     .flatMap((e) => (e.blocks ?? []).map((b) => ({ id: `${e.name}/${b.name}`, group: b.group, asks: b.asks, label: e.messages[adminLanguage()]?.[b.label] || e.messages[adminLanguage().split('-')[0] ?? '']?.[b.label] || b.label }))),
 );
 
+/** The ready-made templates the extensions that are on bring for their types (ADR 0090 d5), in the admin's language. */
+const broughtTemplates = $derived(
+  (site?.extensions ?? [])
+    .filter((e) => e.enabled)
+    .flatMap((e): BroughtReady[] => {
+      const word = (text: string): string => e.messages[adminLanguage()]?.[text] || e.messages[adminLanguage().split('-')[0] ?? '']?.[text] || text;
+      return (e.templates ?? []).map((t) => ({
+        trait: traitOf(e.name, t.trait),
+        from: word(e.displayName),
+        list: t.list.map((r) => ({ ...r, id: `${e.name}:${r.id}`, name: word(r.name), line: word(r.line) })),
+        entry: t.entry.map((r) => ({ ...r, id: `${e.name}:${r.id}`, name: word(r.name), line: word(r.line) })),
+      }));
+    }),
+);
+
 /** What is typed in the search over "Add a block" (ADR 0073). */
 let blockQuery = $state('');
 /**
@@ -930,7 +947,7 @@ async function follow(): Promise<void> {
   }
 }
 
-async function createPage(title: string, newKind: Kind, layout = '', start = 'empty'): Promise<void> {
+async function createPage(title: string, newKind: Kind, layout = '', start = 'empty', only = ''): Promise<void> {
   const slug = slugify(title);
   if (!site || !title || !slug) return;
   // A page may start from a ready-made page (ADR 0107 d1); a landing page also takes its layout, unless another was chosen.
@@ -939,7 +956,7 @@ async function createPage(title: string, newKind: Kind, layout = '', start = 'em
   if (ready?.layout && (!layout || layout === STANDARD) && (site.site.layouts ?? READY_LAYOUTS).some((one) => one.id === ready.layout)) layout = ready.layout;
   try {
     // An entry without a date is dated today by the server.
-    const fresh = newKind === 'page' || newKind === SECTION_KIND ? { slug, title, description: '', inMenu: newKind === 'page', blocks, ...(layout && layout !== STANDARD ? { layout } : {}) } : ({ slug, title, blocks: [] } as unknown as Post);
+    const fresh = newKind === 'page' || newKind === SECTION_KIND ? { slug, title, description: '', inMenu: newKind === 'page', blocks, ...(layout && layout !== STANDARD ? { layout } : {}) } : ({ slug, title, blocks: [], ...(only ? { only } : {}) } as unknown as Post);
     const { pages, sections, posts, entries, templates } = await api.save(fresh, true, newKind);
     site = { ...site, pages, sections, posts, entries, templates };
     await edit(slug, newKind);
@@ -1471,7 +1488,7 @@ onMount(() => {
           {@const listed = types.find((ty) => `list:${ty.id}` === view)}
           {#if listed}
             {#key listed.id}
-              <ContentList kind={listed.id} type={listed} adding={adding === listed.id} onadding={() => (adding = '')} items={listedOf(listed.id)} people={site.people} site={site.site} onopen={(slug) => edit(slug, listed.id)} oncreate={(title) => createPage(title, listed.id)} ontranslate={(slug, language) => translatePage(slug, language, listed.id)} />
+              <ContentList kind={listed.id} type={listed} adding={adding === listed.id} onadding={() => (adding = '')} items={listedOf(listed.id)} people={site.people} site={site.site} onopen={(slug) => edit(slug, listed.id)} oncreate={(title, _layout, _start, only) => createPage(title, listed.id, '', 'empty', only)} ontranslate={(slug, language) => translatePage(slug, language, listed.id)} />
             {/key}
           {/if}
         {:else if view === 'media'}
@@ -1654,6 +1671,7 @@ onMount(() => {
           bind:templateType
           ontype={showTemplate}
           custom={site.templates}
+          brought={broughtTemplates}
           onpage={(id) => ((design = ''), edit(id, `template:${id}`))}
           onsitepage={(id) => ((design = ''), edit(id, `${SITE_PAGE_KIND}${id}`))}
           onpart={(part) => openDesign(part)}
@@ -1974,6 +1992,17 @@ onMount(() => {
               {#each site.site.layouts ?? READY_LAYOUTS as layout (layout.id)}<option value={layout.id}>{layoutName(layout)}</option>{/each}
             </select>
           </label>
+          {#if page.blocks[0]?.type === 'hero'}
+            <label class="field">
+              <span>{t.inspector.over}</span>
+              <select value={page.over === undefined ? '' : page.over ? 'yes' : 'no'} onchange={(e) => page && 'inMenu' in page && change({ ...page, over: e.currentTarget.value === '' ? undefined : e.currentTarget.value === 'yes' })} data-page-over>
+                <option value="">{t.inspector.overStyle}</option>
+                <option value="yes">{t.inspector.overYes}</option>
+                <option value="no">{t.inspector.overNo}</option>
+              </select>
+              <small>{t.inspector.overHint}</small>
+            </label>
+          {/if}
         {/if}
         {#if freeOnPage > 0}
           <p class="hint">{say(t.style.free, { count: freeOnPage })}</p>

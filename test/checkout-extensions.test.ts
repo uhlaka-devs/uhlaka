@@ -112,8 +112,7 @@ function browser(fetch: (request: Request) => Promise<Response>) {
     const response = await fetch(
       new Request(`https://example.com${path}`, { method, headers: { ...(cookie ? { cookie } : {}), ...(fields ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) }, body: fields ? new URLSearchParams(fields).toString() : undefined }),
     );
-    const set = response.headers.get('set-cookie');
-    if (set) {
+    for (const set of response.headers.getSetCookie()) {
       const [pair] = set.split(';');
       const [name, ...value] = (pair as string).split('=');
       if (/Max-Age=0/.test(set)) jar.delete(name as string);

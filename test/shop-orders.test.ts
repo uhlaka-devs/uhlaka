@@ -65,8 +65,7 @@ function browser(fetch: (request: Request) => Promise<Response>) {
         body: fields ? new URLSearchParams(fields).toString() : undefined,
       }),
     );
-    const set = response.headers.get('set-cookie');
-    if (set) {
+    for (const set of response.headers.getSetCookie()) {
       const [pair] = set.split(';');
       const [name, ...value] = (pair as string).split('=');
       if (/Max-Age=0/.test(set)) jar.delete(name as string);
@@ -229,12 +228,15 @@ describe('the cart and checkout', () => {
       // From the Buy part: the cart is a cookie of its own, SameSite=Lax, kept 30 days.
       answer = await tab.go('POST', '/_/cart', { product: 'products/mug', quantity: '3' });
       expect(answer.status).toBe(303);
-      expect(answer.headers.get('set-cookie')).toMatch(/^uhlaka_cart=[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=2592000; Secure$/);
+      expect(answer.headers.getSetCookie()[0]).toMatch(/^uhlaka_cart=[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=2592000; Secure$/);
+      // Beside it, the count for the header (ADR 0117 d4): a number the page's script may read.
+      expect(answer.headers.getSetCookie()[1]).toBe('uhlaka_items=3; Path=/; SameSite=Lax; Max-Age=2592000; Secure');
       await tab.go('POST', '/_/cart', { product: 'products/mug', quantity: '5' });
       await tab.go('POST', '/_/cart', { product: 'products/tee', variant: 'M', quantity: '1' });
       await tab.go('POST', '/_/cart', { product: 'products/card', quantity: '2' });
       expect((await tab.go('POST', '/_/cart', { product: 'products/tee', variant: 'XL', quantity: '1' })).headers.get('location')).toBe('/_/cart?said=notadded');
 
+      expect(tab.cookies().get('uhlaka_items')).toBe('7');
       page = await tab.read('GET', '/_/cart?said=added');
       expect(page).toContain('Added to your cart.');
       // Only 4 mugs are left: the cart holds 4.

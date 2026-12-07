@@ -128,6 +128,32 @@ describe('a released program', () => {
     }
   });
 
+  test('checks the signature again each time an extension starts (ADR 0117 d8)', async () => {
+    const store = await Store.open(':memory:');
+    const host = extensionHost(store, { keys: KEYS, unsigned: false });
+    try {
+      await host.install(BY_OTHER, (await host.offer(BY_OTHER)).sha256);
+      // It starts (what its action then asks of the network is beside the point here).
+      const started = async (): Promise<boolean> => !String(await host.run('shout', 'ping', null).catch((error: Error) => error.message)).includes('did not start');
+      expect(await started()).toBe(true);
+      host.close();
+      // Code changed where it is kept, after it was installed: it does not start.
+      const changed = raw(BY_OTHER);
+      changed.code = `${changed.code}\n// planted`;
+      await store.rawForTests('UPDATE extensions SET package = ? WHERE name = ?', [JSON.stringify(changed), 'shout']);
+      await expect(host.run('shout', 'ping', null)).rejects.toThrow('Shout did not start: its signature does not hold');
+      // As it was, but its key no longer trusted by the owner: it does not start either.
+      await store.rawForTests('UPDATE extensions SET package = ? WHERE name = ?', [BY_OTHER, 'shout']);
+      expect(await started()).toBe(true);
+      host.close();
+      await store.setExtensionKeys([]);
+      await expect(host.run('shout', 'ping', null)).rejects.toThrow('Shout did not start: it is signed by a key this site no longer trusts');
+    } finally {
+      host.close();
+      await store.close();
+    }
+  });
+
   test('installs the statistics it carries, which are its own bytes', async () => {
     const { SHIPPED_STATS } = await import('../src/site/shipped.ts');
     const store = await Store.open(':memory:');

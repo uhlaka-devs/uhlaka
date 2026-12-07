@@ -109,7 +109,9 @@ describe('a countdown', () => {
     expect(page).toContain('data-until="2099-12-12T16:00:00.000Z"');
     expect(page).toContain(`<script src="${SITE_SCRIPT_PATH}" defer></script>`);
     expect(SITE_SCRIPT).not.toContain('fetch');
-    expect(SITE_SCRIPT).not.toContain('cookie');
+    // The one cookie it reads is the cart's count, a number (ADR 0117 d4); it writes none.
+    expect(SITE_SCRIPT.match(/cookie/g)).toEqual(['cookie']);
+    expect(SITE_SCRIPT).not.toContain('document.cookie=');
   });
 
   test('once over, is left out, or says its line, as chosen', () => {

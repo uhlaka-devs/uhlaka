@@ -9,7 +9,8 @@ import type { Mailer } from './mail.ts';
 import { lockOf, membersOf } from './export.ts';
 import { contentsOf, SiteBuilder } from './built.ts';
 import { mediaResponse } from './serve-media.ts';
-import { EMBED_ORIGINS, fillSections, hasWho, LANGUAGE_COOKIE, mediaKindOf, nextWhoChange, preferredLanguage, prefixOf, showWho, type SitePage, VISITOR_MARKS, whoAsksVisitor } from '../core/index.ts';
+import { faviconOf } from './favicon.ts';
+import { EMBED_ORIGINS, fillSections, hasWho, LANGUAGE_COOKIE, mediaKindOf, mediaNameOf, nextWhoChange, preferredLanguage, prefixOf, showWho, type SitePage, VISITOR_MARKS, whoAsksVisitor } from '../core/index.ts';
 import { fillVisitorParts, hasVisitorParts } from './visitor-parts.ts';
 import { wordsFor } from '../blocks/words.ts';
 import { lockCookie, lockedPage } from './locks.ts';
@@ -34,6 +35,10 @@ export interface Runtime {
   url: string;
   port: number;
   fetch: (request: Request, ip?: string) => Promise<Response>;
+  /** What a page is kept under in Cloudflare's cache, or null (ADR 0117 d9). */
+  edgeKey: (request: Request) => Promise<string | null>;
+  /** Counts a page Cloudflare's cache answered. */
+  edgeSeen: (request: Request, ip: string) => void;
   /** What the runtime reads of each visit for the extensions that listen (ADR 0053, ADR 0062 d8). */
   visits: Visits;
   /** What visits tell the extensions that listen, in batches (ADR 0062 d2). */
@@ -100,6 +105,16 @@ const refererOf = (request: Request): string => {
 
 /** The export's files no visitor is served: the lists a host reads, and the export's own marker. */
 const HIDDEN = new Set(['_redirects', '.htaccess']);
+/** The library's files: answered by their own name, kept a year by any cache already. */
+const MEDIA_PREFIX_PATH = '/media/';
+/** The cookies a page kept by Cloudflare's cache may be asked with (ADR 0117 d9): the cart's, its count and the language chosen. */
+const EDGE_COOKIES = new Set(['uhlaka_cart', 'uhlaka_items', 'uhlaka-lang']);
+
+/** Whether an answer may be kept in Cloudflare's cache (ADR 0117 d9): a whole page the same for everyone, with its ETag. */
+export function edgeKept(response: Response): boolean {
+  const control = response.headers.get('cache-control') ?? '';
+  return response.status === 200 && response.headers.has('etag') && !/private|no-store/.test(control) && !response.headers.has('set-cookie') && !response.headers.has('vary');
+}
 
 /** The published site loads nothing from elsewhere, and no script but its own switch of colours (ADR 0074 d4): the page says so to the browser. */
 const HEADERS = {
@@ -164,6 +179,22 @@ export function startRuntime(
   const builder = new SiteBuilder(store, { now, freshMs: FRESH_MS, log: options.log, version, budgetMs: options.buildBudgetMs, onPaused: options.onBuildPaused });
 
   /** One file of the published site, text as a string; undefined when the site has none at that address. */
+  /** `/favicon.ico` (ADR 0117 d1): the icon in Settings as an ICO, kept for as long as the same picture is chosen; not found without one. */
+  let icon: { name: string; bytes: Uint8Array | null } | null = null;
+  const favicon = async (request: Request): Promise<Response> => {
+    const name = mediaNameOf((await store.site()).icon?.src ?? '');
+    const missing = (): Response => new Response('not found\n', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=300' } });
+    if (!name) return missing();
+    if (icon?.name !== name) {
+      const file = await store.mediaFile(name);
+      icon = { name, bytes: file ? await faviconOf(file.bytes) : null };
+    }
+    if (!icon.bytes) return missing();
+    const etag = `"ico-${name}"`;
+    const headers = { 'content-type': 'image/x-icon', etag, 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff' };
+    if (request.headers.get('if-none-match') === etag) return new Response(null, { status: 304, headers });
+    return new Response(request.method === 'HEAD' ? null : (icon.bytes as Uint8Array<ArrayBuffer>), { headers });
+  };
   const fileOf = async (path: string): Promise<string | Uint8Array | undefined> => {
     const found = await builder.file(path);
     return found ? contentsOf(path, found.body) : undefined;
@@ -426,6 +457,8 @@ export function startRuntime(
     // The home page, asked for by a browser that prefers another of the site's languages and by a visitor who chose none (ADR 0071 d3).
     const greeting = path === '' ? await homeFor(request) : null;
     if (greeting?.location) return new Response(null, { status: 302, headers: { location: greeting.location, vary: 'Accept-Language, Cookie', 'cache-control': 'private, no-store' } });
+    // The site's icon where tools ask for it without reading a page (ADR 0117 d1), made once for each icon chosen.
+    if (own === 'favicon.ico') return favicon(request);
     const found = await builder.file(own);
     const body = found ? contentsOf(own, found.body) : undefined;
     // An old address the export keeps answers here with a real 301, as Cloudflare and Apache do with its lists (ADR 0036).
@@ -521,10 +554,36 @@ export function startRuntime(
   const clock = startClock(store, { run: server !== null, log: options.log, jobs, claim: (key, ms) => shared.claim(key, ms) });
   ownClock = clock.state;
   const unlisten = own ? extensions.listen() : () => {};
+  /**
+   * What a page is kept under in Cloudflare's cache (ADR 0117 d9): the live
+   * generation, for a visitor's GET of a page of the site that carries
+   * nothing of the visitor's (no sign-in, no query); null for anything else.
+   * A publish makes a new generation, so nothing stale is served; the
+   * response itself says whether it may be kept (`edgeKept`).
+   */
+  async function edgeKey(request: Request): Promise<string | null> {
+    if (request.method !== 'GET') return null;
+    const url = new URL(request.url);
+    const path = url.pathname;
+    if (url.search || path === '/' || path.startsWith('/_') || path.startsWith('/admin') || path.startsWith('/api/') || path.startsWith(MEDIA_PREFIX_PATH)) return null;
+    // Only the cart's cookies and the language chosen, which change nothing of a page but the home page's greeting.
+    for (const part of (request.headers.get('cookie') ?? '').split(';')) {
+      const name = part.split('=')[0]?.trim() ?? '';
+      if (name && !EDGE_COOKIES.has(name)) return null;
+    }
+    const live = await builder.current();
+    return live.gen > 0 ? `g${live.gen}` : null;
+  }
   return {
     url: `http://${options.hostname ?? '127.0.0.1'}:${port}`,
     port,
     fetch: handle,
+    edgeKey,
+    /** A page served from Cloudflare's cache is counted as one the site sent (ADR 0062). */
+    edgeSeen: (request: Request, ip: string): void => {
+      const path = new URL(request.url).pathname;
+      if (path.endsWith('/') || path.endsWith('.html')) void visits.seen(request, ip, path).catch(() => {});
+    },
     visits,
     told,
     visitors,

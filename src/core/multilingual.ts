@@ -99,7 +99,9 @@ export type SlugsIn = Record<string, Map<string, string>>;
 
 /** Where each of these entries is in a language: what a link field in that language leads to. */
 export function slugsIn(language: string, entries: Record<string, Post[]>): SlugsIn {
-  return Object.fromEntries(Object.entries(entries).map(([id, list]) => [id, new Map(list.filter((p) => p.translations?.[language]).map((p) => [p.slug, entrySlugIn(p, language)]))]));
+  return Object.fromEntries(
+    Object.entries(entries).map(([id, list]) => [id, new Map(list.filter((p) => p.translations?.[language] || p.only === language).map((p) => [p.slug, p.only ? p.slug : entrySlugIn(p, language)]))]),
+  );
 }
 
 /**
@@ -109,6 +111,12 @@ export function slugsIn(language: string, entries: Record<string, Post[]>): Slug
  * that language. `of` says which main entry it is.
  */
 export function entryIn(site: Site, type: ContentType, post: Post, language: string, slugs: SlugsIn = {}): Post | null {
+  // Written only in another language (ADR 0117 d6): there alone, as it is, in its type's words; nowhere else.
+  if (post.only && post.only !== site.language) {
+    if (language !== post.only || !site.languages.includes(language)) return null;
+    const word = (w: string): string => wordIn(type, language, w);
+    return { ...structuredClone(post), categories: post.categories.map(word), tags: post.tags.map(word), translations: {}, of: post.slug, language, mainFields: post.fields };
+  }
   if (language === site.language) return post;
   const own = post.translations?.[language];
   if (!own || !site.languages.includes(language)) return null;
@@ -211,6 +219,14 @@ export function fillEntryTranslation(type: ContentType, main: Post, had: EntryTr
  * none. `homes` are the site's languages with their home pages.
  */
 export function entryAlternates(site: Site, type: ContentType, main: Post, homes: Alternate[], current: string): Alternate[] {
+  // An entry written only in one language (ADR 0117 d6) is there alone; every other language leads to its home page.
+  if (main.only) {
+    const only = main.only;
+    return homes.map((home) => {
+      const here = home.language === only;
+      return { ...home, href: here ? entryPath(typeIn(site, type, only), main.slug) : home.home, translated: here, current: home.language === current };
+    });
+  }
   return homes.map((home) => {
     const here = home.language === site.language || !!main.translations?.[home.language];
     const href = here ? entryPath(typeIn(site, type, home.language), entrySlugIn(main, home.language)) : home.home;

@@ -102,14 +102,28 @@ const PORT = 4400;
     assert(true, 'the list shows the post\'s Romanian translation at its own address');
     if (shots) await page.screenshot({ path: join(shots, 'entry-languages-list.png') });
 
+    // A post written only in Romanian (ADR 0117 d6): made from the list, marked there, served only at its Romanian address.
+    await page.locator('[data-new="post"]').click();
+    await page.getByPlaceholder('Page title').fill('Doar pentru noi');
+    await page.locator('[data-new-only]').selectOption('ro');
+    await page.getByRole('button', { name: 'Create' }).click();
+    await canvas.locator('article.post h1', { hasText: 'Doar pentru noi' }).waitFor();
+    await page.getByRole('button', { name: 'Publish' }).click();
+    await page.getByText('Published', { exact: true }).waitFor();
+    await page.locator('[data-back]').click();
+    await page.locator('[data-only="doar-pentru-noi"]').waitFor();
+    assert((await page.locator('[data-only="doar-pentru-noi"]').innerText()).trim() === 'RO', 'a post written only in Romanian is marked so in the list');
+
     // The exported site: the post at its Romanian address, and only it in the Romanian list.
     const out = join(dir, 'out');
     cli('export', db, out);
     const ro = readFileSync(join(out, 'ro/jurnal/prima-poveste/index.html'), 'utf8');
     assert(ro.includes('<html lang="ro">') && ro.includes('Prima noastră poveste'), 'the post is published in Romanian at /ro/jurnal/prima-poveste/');
     const list = readFileSync(join(out, 'ro/jurnal/index.html'), 'utf8');
-    assert(list.includes('/ro/jurnal/prima-poveste/') && (list.match(/class="post-card"/g) ?? []).length === 1 && others > 1, 'the Romanian list shows only the posts translated into Romanian');
+    assert(list.includes('/ro/jurnal/prima-poveste/') && list.includes('/ro/jurnal/doar-pentru-noi/') && (list.match(/class="post-card"/g) ?? []).length === 2 && others > 1, 'the Romanian list shows only the posts translated into Romanian, and the one written only in it');
     assert(readFileSync(join(out, 'ro/index.html'), 'utf8').includes('href="/ro/jurnal/"'), 'the Romanian menu leads to the Romanian list');
+    const { existsSync } = require('node:fs');
+    assert(existsSync(join(out, 'ro/jurnal/doar-pentru-noi/index.html')) && !existsSync(join(out, 'blog/doar-pentru-noi/index.html')), 'the post written only in Romanian is only at its Romanian address');
     assert(errors.length === 0, `no errors in the browser ${errors.join(' | ')}`);
   } catch (error) {
     if (shots) await browser.contexts()[0]?.pages()[0]?.screenshot({ path: join(shots, 'failure.png') }).catch(() => {});
