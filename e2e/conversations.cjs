@@ -91,13 +91,16 @@ const PORT = 4486;
     }
     assert(kept && kept.commentsBy === 'members' && kept.commentLevels.join() === 'gold', `the type keeps who may write (${JSON.stringify(kept && { by: kept.commentsBy, levels: kept.commentLevels })})`);
 
-    // The Comments screen: the reply says whom it answers, and that a visitor signed in wrote it.
+    // The Conversations screen: the reply says whom it answers, and that a visitor signed in wrote it.
     await page.locator('[data-nav="comments"]').click();
     const reply = page.locator('[data-comment]', { hasText: 'Linseed oil.' });
     await reply.waitFor();
     assert((await reply.locator('[data-comment-reply]').textContent()) === 'A reply to Ana', 'a reply says whose comment it answers');
     assert(await reply.getByText('Signed in').isVisible(), 'and that a visitor signed in wrote it');
     await reply.locator('[data-comment-approve]').click();
+    // Approved, it leaves what waits (ADR 0120 d9) and is under "All".
+    await reply.waitFor({ state: 'detached' });
+    await page.locator('[data-tab="all"]').click();
     await page.locator('[data-comment][data-approved="yes"]', { hasText: 'Linseed oil.' }).waitFor();
     if (shots) await page.screenshot({ path: join(shots, 'conversations-comments.png') });
 

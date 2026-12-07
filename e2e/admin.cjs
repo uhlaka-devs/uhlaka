@@ -267,17 +267,20 @@ function png(width, height) {
     const ana = page.locator('[data-comment]', { hasText: 'See you there' });
     assert((await ana.getAttribute('data-approved')) === 'no' && (await ana.textContent()).includes('on Open day'), 'a comment waits, with the entry it is on');
     await ana.locator('[data-comment-approve]').click();
+    // Approved, it leaves what waits (ADR 0120 d9) and is under "All".
+    await ana.waitFor({ state: 'detached' });
+    await page.locator('[data-tab="all"]').click();
     await page.locator('[data-comment][data-approved="yes"]').waitFor();
     assert((await ana.locator('[data-comment-approve]').count()) === 0, 'and is shown once approved');
     await page.locator('[data-comment]', { hasText: 'Cheap watches' }).locator('[data-comment-delete]').click();
     await page.locator('[data-comment]', { hasText: 'Cheap watches' }).waitFor({ state: 'detached' });
     assert((await page.locator('[data-comment]').count()) === 1, 'one that should not be shown is deleted');
     await page.locator('[data-nav="pages"]').click();
-    await page.route('**/api/comments', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'no comments today' }) }));
+    await page.route('**/api/conversations', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'no comments today' }) }));
     await page.locator('[data-nav="comments"]').click();
     await page.getByText('no comments today').waitFor();
     assert(true, 'comments that cannot be read say why');
-    await page.unroute('**/api/comments');
+    await page.unroute('**/api/conversations');
 
     // A visitor's messages: everything kept about them, then erased.
     await page.locator('[data-nav="messages"]').click();
