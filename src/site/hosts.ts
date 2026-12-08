@@ -15,7 +15,9 @@
  */
 import { extname } from 'node:path';
 import { TYPES } from './runtime.ts';
-import { type Fetch, type Host, type HostSettings, SENT_FILE, UploadError, type UploadPlan } from './upload.ts';
+import { CLOUDFLARE_FILE_MAX, type Fetch, type Host, type HostSettings, SENT_FILE, UploadError, type UploadPlan } from './upload.ts';
+
+export { CLOUDFLARE_FILE_MAX };
 
 /** A site, project or repository on a host, as the owner chooses one (d3, step 3). */
 export interface HostSite {
@@ -49,8 +51,6 @@ function refused(status: number, detail: string): UploadError {
 
 /** Cloudflare's API; UHLAKA_CLOUDFLARE_API puts a stand-in in its place, for the tests in a browser. */
 const cloudflareBase = (): string => process.env.UHLAKA_CLOUDFLARE_API || 'https://api.cloudflare.com/client/v4';
-/** The most Cloudflare Pages takes in one file (ADR 0086 d9 offers a storage of its own beyond it). */
-export const CLOUDFLARE_FILE_MAX = 25 * 1024 * 1024;
 /** One request of files: as Wrangler sends them, under 40 MiB and a thousand files. */
 const CLOUDFLARE_BATCH_BYTES = 40 * 1024 * 1024;
 const CLOUDFLARE_BATCH_FILES = 1000;
