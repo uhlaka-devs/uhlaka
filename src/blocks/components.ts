@@ -35,6 +35,7 @@ import Features from './Features.svelte';
 import Numbers from './Numbers.svelte';
 import Countdown from './Countdown.svelte';
 import Divider from './Divider.svelte';
+import Community from './Community.svelte';
 
 export const COMPONENTS: Record<BlockType, Component<{ block: Block }>> = {
   hero: Hero,
@@ -67,4 +68,5 @@ export const COMPONENTS: Record<BlockType, Component<{ block: Block }>> = {
   numbers: Numbers,
   countdown: Countdown,
   divider: Divider,
+  community: Community,
 };

@@ -74,6 +74,14 @@ export function whoMarks(id: string, who: Who): { open: string; close: string } 
   return { open: `<!--uhlaka:who ${id} ${people} ${who.from ?? '-'} ${who.until ?? '-'}-->`, close: `<!--/uhlaka:who ${id}-->` };
 }
 
+/**
+ * The mark around what only one visitor sees (ADR 0120 d3): the asker's
+ * "Mark as the answer", by their public profile's id, never their account.
+ */
+export function visitorMarks(id: string, profile: string): { open: string; close: string } {
+  return { open: `<!--uhlaka:who ${id} visitor:${profile} - --->`, close: `<!--/uhlaka:who ${id}-->` };
+}
+
 /** Whether a built page holds a block shown on a condition. */
 export const hasWho = (html: string): boolean => html.includes('<!--uhlaka:who ');
 /** Whether one of them depends on who the visitor is, not only on the time. */
@@ -85,7 +93,7 @@ const MARK = /<!--uhlaka:who ([A-Za-z0-9_-]{1,64}) (\S+) (\S+) (\S+)-->([\s\S]*?
  * The page as one visitor sees it: each block between marks kept (without
  * its marks) or left out. `levels` is null for a visitor not signed in.
  */
-export function showWho(html: string, visitor: { levels: string[] | null; now: Date }): string {
+export function showWho(html: string, visitor: { levels: string[] | null; now: Date; profile?: string }): string {
   const now = visitor.now.toISOString();
   let out = html;
   // The outer mark is decided first; one inside it goes with it, or is decided on the next pass.
@@ -97,6 +105,7 @@ export function showWho(html: string, visitor: { levels: string[] | null; now: D
         : people === 'signed' ? signed
         : people === 'guests' ? !signed
         : people.startsWith('members:') ? signed && people.slice(8).split(',').some((l) => visitor.levels?.includes(l))
+        : people.startsWith('visitor:') ? signed && !!visitor.profile && people.slice(8) === visitor.profile
         : false;
       const timely = (from === '-' || now >= from) && (until === '-' || now < until);
       return person && timely ? inner : '';

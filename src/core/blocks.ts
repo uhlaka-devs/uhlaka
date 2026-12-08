@@ -422,6 +422,15 @@ export const BLOCKS = {
     fields: { look: { kind: 'choice', options: DIVIDER_LOOKS }, size: { kind: 'choice', options: DIVIDER_SIZES } },
     create: () => ({ look: 'line', size: 'md' }),
   },
+  /**
+   * The conversations across the site (ADR 0120 d2): topics visitors started
+   * and the entries talked about most lately, newest activity first, with a
+   * form to start one where a type lets visitors.
+   */
+  community: {
+    fields: { title: text(200), count: { kind: 'number', min: 1, max: 50 }, start: { kind: 'check' } },
+    create: () => ({ title: 'Community', count: 20, start: true }),
+  },
 } as const satisfies Record<string, BlockDef>;
 
 export type BlockType = keyof typeof BLOCKS;

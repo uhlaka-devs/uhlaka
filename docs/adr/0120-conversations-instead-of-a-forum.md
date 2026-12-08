@@ -168,6 +168,66 @@ for a type of visitors signed in or members the forms are kept between
 the runtime for each visitor. A content file keeps replies: `id` on a comment
 a reply names, `parent` on the reply. Tests: `test/conversations.test.ts`.
 
+**Steps 2 to 6 (2026-12-07).**
+
+- *Topics and Community (d2).* A type whose writers are known may set
+  `topics` ("Visitors may start a conversation of their own here", under Who
+  may write in Content types) and, with categories, `topicCategories`.
+  Content types offers "Add a Community type" while no type takes topics: a
+  dated type with categories, replies from visitors signed in, topics on, that
+  the owner names and saves. A topic posts to `/_/topic`: a title, the words
+  a comment allows, a category, "It is a question", the consent. It is saved
+  as a draft entry (one text block), its writer kept in `conversations`; it is
+  published at once for a writer with enough approved posts, otherwise it
+  waits under Conversations. The `community` block lists every entry of the
+  types that take comments, pinned first, then by its newest comment, with
+  "All", "Unanswered", "Answered" chosen by radio buttons the stylesheet reads
+  (no script), and the form to start one between "who sees it" marks.
+- *Questions (d3).* Top-level replies to a question are voted by visitors
+  signed in (`/_/vote`, one each, again to take it back, never their own);
+  the asker marks the answer (`/_/answer`, again to unmark), a moderator from
+  the admin. The answer is drawn first, then by votes. The page carries
+  `QAPage` with `acceptedAnswer` and `suggestedAnswer` in place of an article.
+  The asker's button is kept between marks for their public profile's id
+  only (`visitorMarks`), so the page names no account.
+- *The moderation screen (d9, d4).* Comments in the admin is Conversations:
+  Waiting (topics, then comments), Reported (reported first, with how many
+  times and the reasons), All. Approve, hide (`approved = 2`, kept; approved
+  again it is shown), delete, keep what was reported, reply as the site
+  (writer `@site`, shown under the site's name), close or open, pin or unpin,
+  mark the answer, approve or delete a topic; how many approved posts make a
+  writer trusted (`conversationTrust`, 1–20). A reply becomes an item of the
+  first questions block of a chosen page's draft (or a new one), or a new
+  draft entry of a chosen type with a line linking back. Anyone may report a
+  comment (`/_/report`, once each, a reason optional). The admin bar's count
+  takes topics waiting and comments reported. A closed conversation takes no
+  comment.
+- *Profiles, badges, following, notices (d5).* `/_/people/<id>`: the
+  writer's name, badges and what they wrote that is shown; the id is a hash
+  of their account's. Badges are facts: "Bought it" (an order paid with that
+  product), "Moderator" (an admin account with the same address), member
+  levels by name; they are drawn when the site is built. A visitor follows a
+  conversation (on for what they wrote), a category or the whole community
+  (`/_/follow`). A reply shown tells those who follow the conversation; a
+  visitor's topic, once first published, those who follow its category or
+  the community. They are told in the site (My account's Conversations
+  section, `/_/notices`, and a bell with a count in the header, shown by the
+  site's script from the cookie `uhlaka_notices` only while something is
+  new) and by e-mail through the mail queue: at once, a daily or weekly
+  digest, or never, each message with a one-press stop link (`List-Unsubscribe`).
+- *Reactions (d6).* 👍 ❤️ 🎉 😄 🤔 on a comment or on the entry itself,
+  one of each per visitor signed in (`/_/react`, again to take back),
+  counted for everyone.
+- What a visitor did in conversations is in their data download and is
+  erased with their account. Schema version 13 adds the tables beside
+  `comments`; nothing of `comments` changes. Tests:
+  `test/conversations-topics.test.ts`, `test/conversations-moderation.test.ts`.
+- Found on the way: the site's script read the cart's count with `\d` inside
+  a template string, which is `d`; the count never showed. It reads `[0-9]`.
+
+Not done here: a picture on a profile (the account has none yet), a notice
+when a question is answered, and the conversations' state in a content file.
+
 ## Versions
 
 Alpha (ADR 0045). Each step is in the next alpha after it is merged.

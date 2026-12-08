@@ -104,7 +104,7 @@ describe('on a page', () => {
     expect(SITE_SCRIPT).toContain('showPopover');
     expect(SITE_SCRIPT).toContain('localStorage');
     expect(SITE_SCRIPT).toContain(':popover-open');
-    // The one cookie it reads is the cart's count, a number (ADR 0117 d4); it writes none.
+    // The cookies it reads are counts, numbers: the cart's (ADR 0117 d4) and the notices' (ADR 0120 d5); it writes none.
     expect(SITE_SCRIPT.match(/cookie/g)).toEqual(['cookie']);
     expect(SITE_SCRIPT).not.toContain('document.cookie=');
     expect(SITE_SCRIPT).not.toMatch(/fetch|XMLHttpRequest|sendBeacon/);

@@ -39,6 +39,7 @@ import {
   pagePath,
   type Post,
   type ShownComment,
+  type Conversation,
   typeById,
   postExcerpt,
   postImageSources,
@@ -283,6 +284,9 @@ function mediaOf(post: Post): string[] {
   return found;
 }
 
+/** What a Community block reads: every list of a type that takes comments, named once the site is known. */
+const CONVERSATION_LISTS = '*conversations';
+
 /** What a list of blocks reads of the lists of entries, worked out once for each list of blocks. */
 function readsIn(blocks: Block[]): Reads {
   let found = READS.get(blocks);
@@ -303,6 +307,8 @@ function listReads(blocks: Block[], into: Reads): void {
       if (block.content.related === true || (Array.isArray(block.content.where) && block.content.where.length) || block.content.order) into.whole.add(source);
       else into.top.set(source, Math.max(into.top.get(source) ?? 0, Number(block.content.count) || 0));
     } else if (block.type === 'archive') into.dates.add(String(block.content.source ?? ''));
+    // The Community block lists every conversation (ADR 0120 d2): each type that takes comments, whole.
+    else if (block.type === 'community') into.whole.add(CONVERSATION_LISTS);
     if (block.children) listReads(block.children, into);
   }
 }
@@ -346,6 +352,8 @@ export async function buildSite(
   out?: BuildOut,
   /** What else every file is drawn from: the program itself, for a build that is kept. */
   stamp = '',
+  /** Each entry's conversation (ADR 0120), by `type/entry`: who started it, a question, its answer, closed, pinned. */
+  talk: Record<string, Conversation> = {},
 ): Promise<Map<string, string | Uint8Array>> {
   const files = new Map<string, string | Uint8Array>();
   /** Every file of the site, drawn now or kept as it was. */
@@ -387,13 +395,14 @@ export async function buildSite(
   const dressed = (id: string, post: Post, language: string): Post => {
     const author = bylines[`${id}/${post.of ?? post.slug}`];
     const said = typeById(site, id)?.comments ? (comments[commentKey(id, post.of ?? post.slug, language === site.language ? '' : language)] ?? []) : null;
+    const conversation = said ? talk[`${id}/${post.of ?? post.slug}`] : undefined;
     const blocks = fillSections(post.blocks, sections, language);
     if (!author && !said && blocks === post.blocks) return post;
     // Sections are in what every file is drawn from (the frame): a change to one draws everything again.
-    const key = blocks === post.blocks ? JSON.stringify([author ?? null, said]) : '';
+    const key = blocks === post.blocks ? JSON.stringify([author ?? null, said, conversation ?? null]) : '';
     const kept = DRESSED.get(post);
     if (key && kept?.key === key) return kept.post;
-    const made = { ...post, blocks, ...(author ? { author } : {}), ...(said ? { comments: said } : {}) };
+    const made = { ...post, blocks, ...(author ? { author } : {}), ...(said ? { comments: said } : {}), ...(conversation ? { conversation } : {}) };
     if (key) DRESSED.set(post, { key, post: made });
     return made;
   };
@@ -539,6 +548,7 @@ export async function buildSite(
         said.push(['around', previous && [previous.slug, previous.title], next && [next.slug, next.title]]);
       }
     }
+    if (reads.whole.delete(CONVERSATION_LISTS)) for (const type of contentTypes(site)) if (type.comments) reads.whole.add(type.id);
     for (const id of reads.whole) said.push(['whole', id, listKey(language, id).whole]);
     for (const [id, count] of reads.top) {
       if (reads.whole.has(id)) continue;
@@ -1238,7 +1248,7 @@ export async function publishedSite(store: Store, served = false, targets?: Map<
     out && address
       ? { ...out, put: (path, body, inputs, target) => out.put(path, typeof body === 'string' ? (picturesFrom(new Map([[path, body]]), address, site.url).get(path) as string) : body, inputs, target) }
       : out;
-  const files = await buildSite(site, theme, pages, media, entries, await store.redirects(), templates, await store.publishedSections(), await store.mediaSizes(), await store.shownComments(), locked, await store.bylines(), await timesOf(store, out), await store.audiences(), targets, (name) => store.fontFile(name), given, address ? `${stamp}\n${address('')}` : stamp);
+  const files = await buildSite(site, theme, pages, media, entries, await store.redirects(), templates, await store.publishedSections(), await store.mediaSizes(), await store.shownComments(), locked, await store.bylines(), await timesOf(store, out), await store.audiences(), targets, (name) => store.fontFile(name), given, address ? `${stamp}\n${address('')}` : stamp, await store.conversations());
   return address && !out ? picturesFrom(files, address, site.url) : files;
 }
 

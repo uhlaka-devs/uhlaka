@@ -47,6 +47,7 @@ import { API_V1, apiV1, PAUSED } from './api-v1.ts';
 import { type ApiKey, fillPreviewUrl, SCOPES, type Scope } from './api-keys.ts';
 import { apiRequest, MCP_PATH, mcpServer } from './mcp.ts';
 import { WEBHOOK_EVENTS, webhooks } from './webhooks.ts';
+import { moderate, moderation } from './conversations.ts';
 import { VERSION } from './version.ts';
 import { backTo, barHtml, barLinks, barWords, SIGN_OUT_PATH, withBar } from './admin-bar.ts';
 import { shopGate } from '../parts/shop/gate.ts';
@@ -1282,6 +1283,17 @@ export async function startEditor(
       // Asked for one address: what that visitor sent, messages and comments, to give them or to check before erasing.
       if (request.method === 'GET' && email) return json({ messages: await store.messages(email), comments: await store.comments(email), keep });
       return json({ messages: await store.messages(), keep });
+    }
+    if (url.pathname === '/api/conversations') {
+      // The moderation screen (ADR 0120 d9): an editor's work, as comments are.
+      if (request.method === 'GET') return json(await moderation(store));
+      if (request.method === 'POST') {
+        try {
+          return json(await moderate(store, (await request.json().catch(() => ({}))) as Record<string, unknown>));
+        } catch (error) {
+          return json({ error: error instanceof Error ? error.message : String(error) }, 400);
+        }
+      }
     }
     if (url.pathname === '/api/comments') {
       // Moderating is an editor's work too: approve what may be shown, delete the rest (ADR 0040).

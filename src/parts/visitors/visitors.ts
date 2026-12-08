@@ -126,6 +126,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
     await db.run('DELETE FROM visitor_sessions WHERE visitor_id = ?', [id]);
     await db.run('DELETE FROM visitor_links WHERE visitor_id = ?', [id]);
     await db.run('DELETE FROM visitors WHERE id = ?', [id]);
+    await deps.forget?.(id);
     // An account never confirmed was never told as made.
     if (was?.confirmedAt) store.tell('account.removed', { id, levels: was.levels });
   };

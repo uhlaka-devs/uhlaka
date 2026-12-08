@@ -26,6 +26,15 @@ import type { MetricsSnapshot, Waiting } from '../site/metrics.ts';
 import type { Health } from '../site/operator.ts';
 export type { Comment, Message, NotFound, Role, User };
 
+/** What Conversations in the admin shows (ADR 0120 d9). */
+export interface Moderation {
+  comments: Comment[];
+  topics: { type: string; slug: string; title: string; text: string; name: string; question: boolean; at: string }[];
+  reports: Record<string, { count: number; reasons: string[] }>;
+  conversations: Record<string, { question?: true; closed?: true; pinned?: true; answer?: string; by?: string }>;
+  trust: number;
+}
+
 /** The person signed in, as the admin is told. */
 export interface SharedStatus {
   kind: 'valkey' | 'local' | 'd1';
@@ -790,6 +799,9 @@ export const api = {
   lock: (slug: string, password: string) => call<{ locked: string[] }>('POST', '/api/locks', { slug, password }),
   unlock: (slug: string) => call<{ locked: string[] }>('DELETE', `/api/locks?slug=${encodeURIComponent(slug)}`),
   comments: () => call<{ comments: Comment[] }>('GET', '/api/comments'),
+  /** The moderation screen (ADR 0120 d9): comments, topics waiting, what was reported, each conversation's state. */
+  conversations: () => call<Moderation>('GET', '/api/conversations'),
+  moderate: (what: Record<string, unknown>) => call<Moderation & { made: Record<string, string> }>('POST', '/api/conversations', what),
   approveComment: (id: string) => call<{ comments: Comment[] }>('POST', `/api/comments?id=${encodeURIComponent(id)}`),
   removeComment: (id: string) => call<{ comments: Comment[] }>('DELETE', `/api/comments?id=${encodeURIComponent(id)}`),
   setMedia: (name: string, texts: { label?: string; alt?: string; focus?: { x: number; y: number } | null }) => call<{ item: MediaItem; media: MediaItem[] }>('PUT', `/api/media?name=${encodeURIComponent(name)}`, texts),
