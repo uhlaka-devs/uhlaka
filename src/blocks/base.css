@@ -212,6 +212,12 @@ img{max-width:100%;height:auto;display:block}
 .comment-by{margin:0;display:flex;flex-wrap:wrap;gap:.2em .8em;align-items:baseline}
 .comment-by time{color:var(--t-color-muted);font-size:var(--t-size-sm)}
 .comment-body{margin:var(--t-space-xs) 0 0;white-space:pre-line}
+.comment-replies{list-style:none;margin:var(--t-space-sm) 0 0;padding:0 0 0 var(--t-space-md);border-inline-start:2px solid var(--t-color-border);display:grid;gap:var(--t-space-sm)}
+.comment-reply{border-bottom:0;padding-block-end:0}
+.comment-answer{margin-block-start:var(--t-space-xs)}
+.comment-answer>summary{cursor:pointer;color:var(--t-color-link,var(--t-color-primary));font-size:var(--t-size-sm)}
+.comment-answer[open]>summary{margin-block-end:var(--t-space-xs)}
+.comment-sign-in{margin:var(--t-space-sm) 0 0}
 
 .gallery{list-style:none;margin:var(--t-space-md) 0 0;padding:0;display:grid;gap:var(--b-gap);grid-template-columns:repeat(auto-fill,minmax(min(100%,14rem),1fr))}
 .gallery img{aspect-ratio:4/3;object-fit:cover}

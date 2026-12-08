@@ -162,7 +162,21 @@ export function startRuntime(
   // the statistics are one of them (ADR 0062 d8).
   const told = batches(extensions, { log: options.log });
   const visits = countVisits(store, shared, { now, told });
-  const forms = startForms(store, { listen: false, mailer: options.mailer, to: options.to, from: options.from, log: options.log, shared, ask: extensions.ask });
+  const forms = startForms(store, {
+    listen: false,
+    mailer: options.mailer,
+    to: options.to,
+    from: options.from,
+    log: options.log,
+    shared,
+    ask: extensions.ask,
+    // Who writes a comment, when signed in (ADR 0120 d1); `visitors` is made below, and asked only once a comment arrives.
+    visitor: async (request) => {
+      const signed = await visitors.lent.visitor(request);
+      const member = signed ? await visitors.lent.get(signed.id) : null;
+      return signed && member ? { id: member.id, name: member.name, email: member.email, levels: signed.levels } : null;
+    },
+  });
   let asked: { at: number; version: Promise<string> } | null = null;
 
   /** The site's version, asked at most once in FRESH_MS. */

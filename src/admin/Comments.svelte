@@ -2,7 +2,9 @@
 /**
  * What visitors wrote under entries (ADR 0040), those waiting first: approve
  * what may be shown on the site, delete the rest. The writer's address is
- * shown here, to answer them, and never on the site.
+ * shown here, to answer them, and never on the site. A reply says whose
+ * comment it answers, and one written by a visitor signed in says so
+ * (ADR 0120 d1); deleting a comment deletes its replies.
  */
 import { onMount } from 'svelte';
 import { contentTypes, entryPath, type Site } from '../core/index.ts';
@@ -51,6 +53,12 @@ onMount(() => void attempt(api.comments));
             <strong>{c.name}</strong> <a href={`mailto:${c.email}`}>{c.email}</a>
             <small>{when(c.at)} · {#if on.href}<a href={on.href} target="_blank" rel="noopener">{say(t.comments.on, { entry: on.title })}</a>{:else}{say(t.comments.on, { entry: on.title })}{/if}</small>
           </p>
+          {#if c.parent || c.visitor}
+            <p class="about">
+              {#if c.parent}{@const answered = items.find((one) => one.id === c.parent)}<span data-comment-reply>{say(t.comments.replyTo, { name: answered?.name ?? '…' })}</span>{/if}
+              {#if c.visitor}<span class="signed">{t.comments.signed}</span>{/if}
+            </p>
+          {/if}
           <p class="body">{c.body}</p>
           <div class="actions">
             {#if !c.approved}<button type="button" onclick={() => attempt(() => api.approveComment(c.id))} data-comment-approve>{t.comments.approve}</button>{/if}
@@ -72,5 +80,7 @@ onMount(() => void attempt(api.comments));
   .state { font-size: var(--size-s); padding: 0.1rem var(--sp-2); border-radius: var(--shape-full); background: var(--success-container); color: var(--success); }
   .state.waiting { background: var(--warning-container); color: var(--warning); }
   .body { margin: 0 0 var(--sp-2); white-space: pre-line; }
+  .about { margin: 0 0 var(--sp-2); display: flex; gap: var(--sp-3); color: var(--on-surface-variant); font-size: var(--size-s); }
+  .signed { padding: 0.1rem var(--sp-2); border-radius: var(--shape-full); background: var(--surface-container); }
   .actions { display: flex; gap: var(--sp-2); }
 </style>
