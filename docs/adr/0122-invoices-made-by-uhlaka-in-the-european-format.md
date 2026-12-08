@@ -233,8 +233,8 @@ seller copied onto each invoice, the unit codes of UN/ECE Recommendation 20.
   writer: text, lines and boxes on A4, Noto Sans regular and bold embedded
   with only the glyphs used, so every letter of Latin, Greek and Cyrillic
   prints and copies right; long orders go on to more pages. About 25 KB an
-  invoice. **Not yet:** the site's logo, which is usually SVG or WebP, which
-  a PDF cannot carry without a decoder; the seller's name heads it.
+  invoice. The site's logo heads it since ADR 0124 d5 (made a PNG first;
+  an SVG logo is left out).
 - **The buyer's country** (d6): a list at checkout, the seller's country (or
   the business's) first; kept as `buyer.country`. The VAT rate of delivery is
   kept on the order too (`shipping.rate`).

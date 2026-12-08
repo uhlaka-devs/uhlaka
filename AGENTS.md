@@ -253,6 +253,12 @@ What Uhlaka is and what it does: [README.md](README.md),
   PDF in base64: to webhooks, and to an extension's action that declares
   `uses: ["orders"]` (one that does not is refused). Sending to a tax
   authority (ANAF, Peppol, SdI) is an extension's work, never the program's.
+- **Mail** goes one way for everything the site sends (`siteMailer` in
+  `src/site/site-mail.ts`): the environment's server, else Settings →
+  E-mail, else the platform's; a form's or a comment's notice goes to
+  `UHLAKA_MAIL_TO`, else to each owner (ADR 0124 d4). Never add a second way.
+- **A served site is drawn without its home page** (ADR 0124 d1); only the
+  static export needs one.
 - **Pictures described by an extension** (ADR 0119): an action
   `"on": "media"` (which must declare `"pictures": true`) is given
   `{ pictures: [{ src, name, alt }], language, site }`, at most twelve, and
@@ -300,7 +306,8 @@ What Uhlaka is and what it does: [README.md](README.md),
   a server from a static site. What differs on Cloudflare is given by the
   Worker through a few hooks, never by tests of where the code runs:
   `makePicturesWith` (the Images binding), `connectMailWith`
-  (`cloudflare:sockets`), `d1Shared` (what isolates share), `r2Shelf`
+  (`cloudflare:sockets`), `platformMailer` (Email Service's `send_email`
+  binding, used only when no mail server is set, ADR 0124 d3), `d1Shared` (what isolates share), `r2Shelf`
   (backups), `dynamicRunner` (each extension in a Dynamic Worker, with no
   network; the host's methods come from `extension-host.ts`), and a build's
   `budgetMs` (a build that stops keeps what it drew and the queue goes on
