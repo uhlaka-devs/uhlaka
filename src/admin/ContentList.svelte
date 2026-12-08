@@ -21,6 +21,7 @@ let {
   people = [],
   adding = false,
   onadding,
+  onduplicate,
 }: {
   kind: Kind;
   /** The content type listed; none for pages. */
@@ -41,6 +42,8 @@ let {
   adding?: boolean;
   /** Told once it is asked, so it is asked only once. */
   onadding?: () => void;
+  /** Copies one whole, as a draft of its own (ADR 0128); absent where a copy may not be made. */
+  onduplicate?: (slug: string) => void;
 } = $props();
 
 const others = $derived(site ? site.languages : []);
@@ -150,6 +153,7 @@ const nameOf = (item: PageInfo | PostInfo): string => people.find((p) => 'author
           {#each columns as column (column.id)}<th data-column={column.id}>{column.label}</th>{/each}
           <th>{t.list.status}</th>
           {#if others.length}<th>{t.list.translations}</th>{/if}
+          {#if onduplicate}<th><span class="hidden">{t.app.duplicate}</span></th>{/if}
         </tr>
       </thead>
       <tbody>
@@ -188,6 +192,9 @@ const nameOf = (item: PageInfo | PostInfo): string => people.find((p) => 'author
                 {/if}
               </td>
             {/if}
+            {#if onduplicate}
+              <td class="end"><button type="button" class="quiet" title={t.app.duplicateHint} onclick={() => onduplicate(item.slug)} data-duplicate={item.slug}>{t.app.duplicate}</button></td>
+            {/if}
           </tr>
         {/each}
       </tbody>
@@ -212,5 +219,7 @@ const nameOf = (item: PageInfo | PostInfo): string => people.find((p) => 'author
   .chip { padding: 0.1rem var(--sp-2) !important; font-size: var(--size-s); text-transform: uppercase; }
   .chip.partial { border-style: dashed; }
   .address { color: inherit; text-decoration: none; }
+  td.end { text-align: end; }
+  .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .address:hover { color: var(--primary); text-decoration: underline; }
 </style>
