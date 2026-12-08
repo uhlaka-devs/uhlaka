@@ -8,6 +8,7 @@
  * It is what an invoice needs and nothing more: no pictures, no kerning, no
  * text that flows by itself (the caller places each line; `wrap` breaks one).
  */
+import { deflateSync, inflateSync } from 'node:zlib';
 
 /** A TrueType face, read once: what drawing and embedding it need. */
 export interface Face {
@@ -241,6 +242,91 @@ export type Rgb = [number, number, number];
 
 const num = (n: number): string => (Math.round(n * 100) / 100).toString();
 
+/** A picture as a PDF draws it: its pixels as RGB, and its transparency apart, both compressed (ADR 0124 d5). */
+export interface PdfImage {
+  width: number;
+  height: number;
+  rgb: Uint8Array;
+  alpha: Uint8Array | null;
+}
+
+/**
+ * A PNG made ready for a PDF: 8 bits a channel, not interlaced, grey or
+ * colour, with or without transparency (as Bun's library and Cloudflare's
+ * Images binding write one). Null for any other PNG: the invoice is drawn
+ * without the picture rather than wrong.
+ */
+export function pdfImageOf(png: Uint8Array): PdfImage | null {
+  const sign = [137, 80, 78, 71, 13, 10, 26, 10];
+  if (png.length < 33 || sign.some((b, i) => png[i] !== b)) return null;
+  let at = 8;
+  let width = 0;
+  let height = 0;
+  let type = -1;
+  const data: Uint8Array[] = [];
+  while (at + 8 <= png.length) {
+    const length = u32(png, at);
+    const kind = String.fromCharCode(png[at + 4] as number, png[at + 5] as number, png[at + 6] as number, png[at + 7] as number);
+    const body = png.subarray(at + 8, at + 8 + length);
+    if (kind === 'IHDR') {
+      width = u32(body, 0);
+      height = u32(body, 4);
+      type = body[9] as number;
+      if (body[8] !== 8 || body[12] !== 0 || ![0, 2, 4, 6].includes(type)) return null;
+    } else if (kind === 'IDAT') data.push(body);
+    else if (kind === 'IEND') break;
+    at += 12 + length;
+  }
+  if (!width || !height || width > 4000 || height > 4000 || !data.length) return null;
+  const channels = { 0: 1, 2: 3, 4: 2, 6: 4 }[type as 0 | 2 | 4 | 6];
+  let raw: Uint8Array;
+  try {
+    raw = new Uint8Array(inflateSync(Buffer.concat(data)));
+  } catch {
+    return null;
+  }
+  const stride = width * channels;
+  if (raw.length < height * (stride + 1)) return null;
+  // The rows unfiltered (PNG's five filters), each pixel then split into its colour and its transparency.
+  const pixels = new Uint8Array(height * stride);
+  for (let row = 0; row < height; row++) {
+    const filter = raw[row * (stride + 1)] as number;
+    const from = row * (stride + 1) + 1;
+    const to = row * stride;
+    for (let i = 0; i < stride; i++) {
+      const x = raw[from + i] as number;
+      const a = i >= channels ? (pixels[to + i - channels] as number) : 0;
+      const b = row ? (pixels[to - stride + i] as number) : 0;
+      const c = row && i >= channels ? (pixels[to - stride + i - channels] as number) : 0;
+      let value = x;
+      if (filter === 1) value = x + a;
+      else if (filter === 2) value = x + b;
+      else if (filter === 3) value = x + ((a + b) >> 1);
+      else if (filter === 4) {
+        const p = a + b - c;
+        const pa = Math.abs(p - a);
+        const pb = Math.abs(p - b);
+        const pc = Math.abs(p - c);
+        value = x + (pa <= pb && pa <= pc ? a : pb <= pc ? b : c);
+      }
+      pixels[to + i] = value & 255;
+    }
+  }
+  const grey = type === 0 || type === 4;
+  const hasAlpha = type === 4 || type === 6;
+  const rgb = new Uint8Array(width * height * 3);
+  const alpha = hasAlpha ? new Uint8Array(width * height) : null;
+  for (let p = 0; p < width * height; p++) {
+    const at = p * channels;
+    rgb[p * 3] = pixels[at] as number;
+    rgb[p * 3 + 1] = pixels[grey ? at : at + 1] as number;
+    rgb[p * 3 + 2] = pixels[grey ? at : at + 2] as number;
+    if (alpha) alpha[p] = pixels[at + channels - 1] as number;
+  }
+  const opaque = alpha?.every((v) => v === 255) ?? true;
+  return { width, height, rgb: new Uint8Array(deflateSync(rgb)), alpha: alpha && !opaque ? new Uint8Array(deflateSync(alpha)) : null };
+}
+
 /** One page: what is drawn on it, in PDF's own words, from the bottom left in points. */
 export class PdfPage {
   readonly ops: string[] = [];
@@ -265,6 +351,11 @@ export class PdfPage {
     this.ops.push(`${num(color[0])} ${num(color[1])} ${num(color[2])} RG ${num(width)} w ${num(x1)} ${num(this.height - y1)} m ${num(x2)} ${num(this.height - y2)} l S`);
   }
 
+  /** A picture, its top left at x, y, drawn w by h points. */
+  image(x: number, y: number, w: number, h: number, picture: PdfImage): void {
+    this.ops.push(`q ${num(w)} 0 0 ${num(h)} ${num(x)} ${num(this.height - y - h)} cm /Im${this.doc.imageIndex(picture)} Do Q`);
+  }
+
   /** A filled box, its top left at x, y. */
   box(x: number, y: number, w: number, h: number, color: Rgb): void {
     this.ops.push(`${num(color[0])} ${num(color[1])} ${num(color[2])} rg ${num(x)} ${num(this.height - y - h)} ${num(w)} ${num(h)} re f`);
@@ -278,6 +369,7 @@ export const A4: [number, number] = [595.28, 841.89];
 export class Pdf {
   private readonly pages: PdfPage[] = [];
   private readonly used: [Map<number, number>, Map<number, number>] = [new Map(), new Map()];
+  private readonly images: PdfImage[] = [];
 
   constructor(
     private readonly faces: [Face, Face],
@@ -292,6 +384,13 @@ export class Pdf {
 
   private glyph(face: Face, code: number): number {
     return face.glyphOf.get(code) ?? face.glyphOf.get(0xfffd) ?? face.glyphOf.get(63) ?? 0;
+  }
+
+  /** The number a picture is drawn by, the same for each page that draws it. */
+  imageIndex(picture: PdfImage): number {
+    let at = this.images.indexOf(picture);
+    if (at < 0) at = this.images.push(picture) - 1;
+    return at + 1;
   }
 
   /** How wide words are, in points. */
@@ -385,10 +484,16 @@ export class Pdf {
       const unicode = add(stream('', cmap));
       fontRefs.push(add(`<< /Type /Font /Subtype /Type0 /BaseFont /${tag} /Encoding /Identity-H /DescendantFonts [${cid} 0 R] /ToUnicode ${unicode} 0 R >>`));
     });
+    const imageRefs = this.images.map((picture) => {
+      const size = `/Width ${picture.width} /Height ${picture.height} /BitsPerComponent 8`;
+      const mask = picture.alpha ? add(stream(`/Type /XObject /Subtype /Image ${size} /ColorSpace /DeviceGray /Filter /FlateDecode`, picture.alpha)) : 0;
+      return add(stream(`/Type /XObject /Subtype /Image ${size} /ColorSpace /DeviceRGB /Filter /FlateDecode${mask ? ` /SMask ${mask} 0 R` : ''}`, picture.rgb));
+    });
+    const xobjects = imageRefs.length ? ` /XObject << ${imageRefs.map((ref, i) => `/Im${i + 1} ${ref} 0 R`).join(' ')} >>` : '';
     const kids: number[] = [];
     for (const page of this.pages) {
       const content = add(stream('', page.ops.join('\n')));
-      kids.push(add(`<< /Type /Page /Parent ${pagesAt} 0 R /MediaBox [0 0 ${num(page.width)} ${num(page.height)}] /Resources << /Font << /F1 ${fontRefs[0]} 0 R /F2 ${fontRefs[1]} 0 R >> >> /Contents ${content} 0 R >>`));
+      kids.push(add(`<< /Type /Page /Parent ${pagesAt} 0 R /MediaBox [0 0 ${num(page.width)} ${num(page.height)}] /Resources << /Font << /F1 ${fontRefs[0]} 0 R /F2 ${fontRefs[1]} 0 R >>${xobjects} >> /Contents ${content} 0 R >>`));
     }
     objects[catalog - 1] = `<< /Type /Catalog /Pages ${pagesAt} 0 R >>`;
     objects[pagesAt - 1] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(' ')}] /Count ${kids.length} >>`;
