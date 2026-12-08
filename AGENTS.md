@@ -237,6 +237,22 @@ What Uhlaka is and what it does: [README.md](README.md),
   told from the store's events (`conversationNotices`), the digest goes from
   the runtime's chores through the mail queue, and the count in the header is
   the cookie `uhlaka_notices` the site's script reads.
+- **Invoices made by the site** (ADR 0122): with Settings → Shop → Invoices
+  set to "Uhlaka makes them" (`maker: 'uhlaka'`), the shop numbers each
+  invoice itself (`shop_invoice_docs`, one row per number, `code` =
+  `<series>#<number>` so a number is given once) and keeps its data as made,
+  never changed; a refund makes a credit note. The data is built by
+  `invoiceDoc` (`src/parts/shop/invoice.ts`): each rate's VAT is the one the
+  buyer was shown, and what rounding leaves goes on the discount, the
+  delivery or the rate's last line. `ublOf` writes UBL 2.1 for EN 16931 and
+  Peppol BIS 3.0; `invoicePdf` draws the PDF with the program's own writer
+  (`src/parts/shop/pdf.ts`, no dependency; the typeface is
+  `invoice-fonts.ts`, made by `bun tools/invoice-fonts.ts`). Both files are
+  kept on the order (extension `''`, seen by the buyer). The site tells
+  `invoice.made` / `invoice.cancelled` with the invoice whole, its XML and
+  PDF in base64: to webhooks, and to an extension's action that declares
+  `uses: ["orders"]` (one that does not is refused). Sending to a tax
+  authority (ANAF, Peppol, SdI) is an extension's work, never the program's.
 - **Pictures described by an extension** (ADR 0119): an action
   `"on": "media"` (which must declare `"pictures": true`) is given
   `{ pictures: [{ src, name, alt }], language, site }`, at most twelve, and

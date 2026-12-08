@@ -5,11 +5,11 @@
  * of sale, and who handles orders. While off, nothing else is shown, and
  * nothing of the shop is loaded on the server.
  */
-import { INVOICES_WHEN, moneyOf, type ShippingMethod, type ShopSettings, typedMoney } from '../core/index.ts';
+import { countriesFor, INVOICE_MAKERS, INVOICES_WHEN, invoiceNumber, moneyOf, type Seller, sellerMissing, type ShippingMethod, type ShopSettings, typedMoney } from '../core/index.ts';
 import { api, type ExtensionInfo } from './api.ts';
 import PlacedViews from './PlacedViews.svelte';
 import TypeNaming, { type Naming } from './TypeNaming.svelte';
-import { t } from './messages.ts';
+import { adminLanguage, say, t } from './messages.ts';
 
 let {
   settings,
@@ -26,7 +26,7 @@ let {
 } = $props();
 let problem = $state('');
 
-async function save(patch: Partial<ShopSettings> & { products?: { name: string; singular: string } }): Promise<void> {
+async function save(patch: Omit<Partial<ShopSettings>, 'seller'> & { seller?: Partial<Seller>; products?: { name: string; singular: string } }): Promise<void> {
   try {
     await api.setShop(patch);
     problem = '';
@@ -72,6 +72,13 @@ const removeMethod = (at: number): void => {
   methods = methods.filter((_, i) => i !== at);
   void saveMethods();
 };
+// The seller, typed here and saved field by field (ADR 0122 d2).
+// svelte-ignore state_referenced_locally
+let seller = $state({ ...settings.seller });
+const saveSeller = (key: keyof Seller): Promise<void> => save({ seller: { [key]: seller[key] } });
+const countries = countriesFor(adminLanguage());
+const missing = $derived(sellerMissing(settings.seller, settings.vat));
+const hasApp = $derived(extensions.some((e) => e.enabled && e.asks?.invoices));
 const rates = (typed: string): number[] => typed.split(/[;,\s]+/).filter(Boolean).map((r) => Number(r.replace(',', '.')));
 </script>
 
@@ -149,6 +156,15 @@ const rates = (typed: string): number[] => typed.split(/[;,\s]+/).filter(Boolean
     <input type="email" value={settings.notify} onchange={(e) => save({ notify: e.currentTarget.value })} data-shop-notify />
     <small>{t.shop.notifyHint}</small>
   </label>
+  <h4>{t.shop.invoices}</h4>
+  <label class="field">
+    <span>{t.shop.maker}</span>
+    <select value={settings.maker} onchange={(e) => save({ maker: e.currentTarget.value as ShopSettings['maker'] })} data-shop-maker>
+      {#each INVOICE_MAKERS as m (m)}<option value={m}>{t.shop.makers[m]}</option>{/each}
+    </select>
+    <small>{settings.maker === 'uhlaka' ? t.shop.makerUhlaka : t.shop.makerApp}</small>
+    {#if settings.maker === 'app' && !hasApp}<small class="bad" data-shop-no-app>{t.shop.makerNoApp}</small>{/if}
+  </label>
   <label class="field">
     <span>{t.shop.invoices}</span>
     <select value={settings.invoices} onchange={(e) => save({ invoices: e.currentTarget.value as ShopSettings['invoices'] })} data-shop-invoices>
@@ -156,6 +172,37 @@ const rates = (typed: string): number[] => typed.split(/[;,\s]+/).filter(Boolean
     </select>
     <small>{t.shop.invoicesHint}</small>
   </label>
+  {#if settings.maker === 'uhlaka'}
+    <div class="seller" data-shop-seller>
+      <h4>{t.shop.seller}</h4>
+      <small>{t.shop.sellerHint}</small>
+      {#if missing.length}<p class="bad" data-shop-seller-missing>{say(t.shop.sellerMissing, { fields: missing.map((k) => t.shop.sellerFields[k]).join(', ') })}</p>{/if}
+      {#each ['name', 'street', 'town', 'region', 'postcode'] as const as key (key)}
+        <label class="field"><span>{t.shop.sellerFields[key]}</span><input type="text" maxlength="200" bind:value={seller[key]} onchange={() => saveSeller(key)} data-seller={key} /></label>
+      {/each}
+      <label class="field">
+        <span>{t.shop.sellerFields.country}</span>
+        <select bind:value={seller.country} onchange={() => saveSeller('country')} data-seller="country">
+          <option value="">—</option>
+          {#each countries as c (c.code)}<option value={c.code}>{c.name}</option>{/each}
+        </select>
+      </label>
+      <label class="field"><span>{t.shop.sellerFields.vatId}</span><input type="text" maxlength="40" bind:value={seller.vatId} onchange={() => saveSeller('vatId')} data-seller="vatId" /><small>{t.shop.vatIdHint}</small></label>
+      {#each ['registration', 'email', 'phone', 'iban', 'bank'] as const as key (key)}
+        <label class="field"><span>{t.shop.sellerFields[key]}</span><input type={key === 'email' ? 'email' : 'text'} maxlength="254" bind:value={seller[key]} onchange={() => saveSeller(key)} data-seller={key} /></label>
+      {/each}
+      <label class="field wide"><span>{t.shop.sellerFields.footer}</span><textarea rows="3" maxlength="600" bind:value={seller.footer} onchange={() => saveSeller('footer')} data-seller="footer"></textarea><small>{t.shop.footerHint}</small></label>
+      <h4>{t.shop.numbering}</h4>
+      <small>{say(t.shop.numberingHint, { example: invoiceNumber(settings.seller.series, settings.seller.next, settings.seller.digits) })}</small>
+      <div class="numbering">
+        <label class="field"><span>{t.shop.sellerFields.series}</span><input type="text" maxlength="12" bind:value={seller.series} onchange={() => saveSeller('series')} data-seller="series" /></label>
+        <label class="field"><span>{t.shop.sellerFields.next}</span><input type="number" min="1" bind:value={seller.next} onchange={() => saveSeller('next')} data-seller="next" /></label>
+        <label class="field"><span>{t.shop.sellerFields.digits}</span><input type="number" min="1" max="9" bind:value={seller.digits} onchange={() => saveSeller('digits')} data-seller="digits" /></label>
+        <label class="field"><span>{t.shop.sellerFields.dueDays}</span><input type="number" min="0" max="365" bind:value={seller.dueDays} onchange={() => saveSeller('dueDays')} data-seller="dueDays" /></label>
+      </div>
+      <label class="field"><span>{t.shop.sellerFields.creditSeries}</span><input type="text" maxlength="12" bind:value={seller.creditSeries} onchange={() => saveSeller('creditSeries')} data-seller="creditSeries" /><small>{t.shop.creditSeriesHint}</small></label>
+    </div>
+  {/if}
   <PlacedViews {extensions} place="settings.invoices" level={4} {onopen} />
   <small>{t.shop.staticHint}</small>
 {/if}
@@ -166,6 +213,8 @@ const rates = (typed: string): number[] => typed.split(/[;,\s]+/).filter(Boolean
   h4 { margin: var(--sp-3) 0 var(--sp-1); font-size: var(--size-s); }
   .method { display: grid; grid-template-columns: 1fr 1fr; gap: 0 var(--sp-2); border-top: 1px solid var(--outline-variant); padding-top: var(--sp-1); margin-top: var(--sp-2); }
   .method .wide { grid-column: 1 / -1; }
+  .numbering { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 0 var(--sp-2); }
+  textarea { font: inherit; }
   .field { display: grid; gap: 0.15rem; font-size: var(--size-s); margin-top: var(--sp-2); }
   .check { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-1); }
   .check span { margin: 0; }

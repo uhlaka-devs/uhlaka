@@ -31,7 +31,7 @@ let note = $state('');
 let actions = $state.raw<OrderAction[]>([]);
 let files = $state.raw<OrderFile[]>([]);
 let running = $state('');
-// Its invoices, made by the owner's invoicing app (ADR 0081 d2).
+// Its invoices, made by the site itself (ADR 0122) or by the owner's invoicing app (ADR 0081 d2).
 let invoices = $state.raw<OrderInvoices | null>(null);
 
 const money = (n: number, currency: string): string => moneyText(n, currency, adminLanguage());
@@ -109,11 +109,11 @@ const back = (): void => {
   void list();
 };
 
-async function csv(): Promise<void> {
+async function csv(path: '/api/shop/orders.csv' | '/api/shop/invoices.zip' = '/api/shop/orders.csv'): Promise<void> {
   await attempt(async () => {
     const link = document.createElement('a');
-    link.href = URL.createObjectURL(await api.ordersFile());
-    link.download = 'orders.csv';
+    link.href = URL.createObjectURL(await api.ordersFile(path));
+    link.download = path.split('/').pop() as string;
     link.click();
     URL.revokeObjectURL(link.href);
   });
@@ -180,7 +180,7 @@ onMount(() => void list());
           <ul class="files" data-order-invoices>
             {#each invoices.list as i (i.id)}
               <li data-order-invoice={i.kind}>
-                {t.orders.invoiceKinds[i.kind]} {i.series}{i.number} · {t.orders.invoiceStates[i.state]}{#if i.link} · <a href={i.link} target="_blank" rel="noopener noreferrer">{t.orders.openInApp}</a>{/if}{#if i.state !== 'made' && i.said}<br /><small class="bad">{i.said}</small>{/if}
+                {t.orders.invoiceKinds[i.kind]} {i.number.startsWith(i.series) ? i.number : `${i.series}${i.number}`} · {t.orders.invoiceStates[i.state]}{#if i.link} · <a href={i.link} target="_blank" rel="noopener noreferrer">{t.orders.openInApp}</a>{/if}{#if i.state !== 'made' && i.said}<br /><small class="bad">{i.said}</small>{/if}
               </li>
             {/each}
           </ul>
@@ -209,7 +209,8 @@ onMount(() => void list());
         <option value="">{t.orders.all}</option>
         {#each ORDER_STATES as s (s)}<option value={s}>{stateName(s)}</option>{/each}
       </select>
-      <button type="button" onclick={csv} data-orders-csv>{t.orders.csv}</button>
+      <button type="button" onclick={() => csv()} data-orders-csv>{t.orders.csv}</button>
+      <button type="button" onclick={() => csv('/api/shop/invoices.zip')} data-invoices-zip>{t.orders.invoicesZip}</button>
     </div>
     {#if orders && !orders.length}
       <p data-orders-none>{t.orders.none}</p>

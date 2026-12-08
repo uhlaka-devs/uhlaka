@@ -806,7 +806,7 @@ export class Store {
    * they keep their tables apart and are loaded only while on, so they say it
    * themselves.
    */
-  tell(name: 'account.made' | 'account.removed' | 'member.changed' | OrderEvent, data: Record<string, unknown>): void {
+  tell(name: 'account.made' | 'account.removed' | 'member.changed' | OrderEvent | 'invoice.made' | 'invoice.cancelled', data: Record<string, unknown>): void {
     this.emit(name, data);
   }
 

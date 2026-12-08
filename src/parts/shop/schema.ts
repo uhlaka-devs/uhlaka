@@ -26,6 +26,10 @@ const SQLITE: Record<string, string> = {
   // `state` is waiting, making, made or failed; `due_at` when it is asked (again); `said` what the app answered when it failed.
   shop_invoices:
     'CREATE TABLE IF NOT EXISTS shop_invoices (id TEXT PRIMARY KEY, order_id TEXT NOT NULL, kind TEXT NOT NULL, state TEXT NOT NULL, extension TEXT NOT NULL, series TEXT NOT NULL, number TEXT NOT NULL, link TEXT NOT NULL, file TEXT NOT NULL, tries INTEGER NOT NULL, said TEXT NOT NULL, due_at TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)',
+  // An invoice the site made itself (ADR 0122): `code` is `<series>#<number>`, so a number is given once in a series (d3);
+  // `invoice_id` the row of shop_invoices it answers; `data` the invoice as made, never changed (d4); `pdf` and `xml` its files' ids.
+  shop_invoice_docs:
+    'CREATE TABLE IF NOT EXISTS shop_invoice_docs (code TEXT PRIMARY KEY, invoice_id TEXT NOT NULL, series TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, pdf TEXT NOT NULL, xml TEXT NOT NULL, created_at TEXT NOT NULL)',
 };
 
 const translate = (statement: string, kind: DatabaseKind): string => {
@@ -50,10 +54,10 @@ export const shopTable = (table: string): string | undefined => SQLITE[table];
 
 /**
  * The tables a backup holds once they exist (ADR 0065, PR c): what is left of
- * each product, the orders, the coupons and the invoices asked for (ADR 0081). A cart is not in it: like a
+ * each product, the orders, the coupons, the invoices asked for (ADR 0081) and those the site made (ADR 0122). A cart is not in it: like a
  * session, it belongs to a browser, and is forgotten in 30 days anyway.
  */
-export const BACKED_UP_SHOP_TABLES = ['shop_stock', 'shop_orders', 'shop_coupons', 'shop_invoices'] as const;
+export const BACKED_UP_SHOP_TABLES = ['shop_stock', 'shop_orders', 'shop_coupons', 'shop_invoices', 'shop_invoice_docs'] as const;
 
 /** The key of a stock's row: the hash of `type/slug#variant`, which may be longer than a key MySQL allows. */
 export const stockId = (product: string, variant: string): string => createHash('sha256').update(`${product}#${variant}`).digest('hex').slice(0, 40);

@@ -12,6 +12,7 @@ export * from './blocks.ts';
 export * from './links.ts';
 export * from './structured.ts';
 export * from './content.ts';
+export * from './countries.ts';
 export * from './css.ts';
 export * from './embed.ts';
 export * from './fields.ts';

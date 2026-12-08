@@ -42,12 +42,14 @@ export interface Totals {
 
 /** An order as it is kept (ADR 0065 d7): the lines as they were bought, the buyer, and how it is paid and delivered. */
 export interface OrderData {
-  buyer: { name: string; email: string; phone: string; street: string; town: string; county: string; postcode: string; company: { name: string; taxCode: string; registration: string } | null };
+  /** `country`: two letters (ADR 0122 d6); orders placed before it have none. */
+  buyer: { name: string; email: string; phone: string; street: string; town: string; county: string; postcode: string; country?: string; company: { name: string; taxCode: string; registration: string } | null };
   /** `weight` is in grams, for one (ADR 0079 d6); orders placed before it have none. */
   /** `renews`: the months after which the line is bought again (ADR 0112 d1), for a product a trait marks so. */
   /** `detail`: what an extension's order says under the line's name (ADR 0114 d2): a booking's day and time. */
   lines: { product: string; variant: string; name: string; sku: string; weight?: number; price: number; quantity: number; rate: number; renews?: number; detail?: string }[];
-  shipping: { id: string; name: string; price: number; pickup: string };
+  /** `rate`: the VAT rate delivery was taxed at (ADR 0122 d2); orders placed before it have none. */
+  shipping: { id: string; name: string; price: number; pickup: string; rate?: number };
   /** A renewal (ADR 0112 d2): the order it renews. */
   renews?: string;
   /**
@@ -282,7 +284,7 @@ export type Typed = Record<string, string>;
 export function checkoutForm(
   said: Words,
   settings: ShopSettings,
-  options: { action: string; typed: Typed; bad: Set<string>; methods: ShippingMethod[]; money: (n: number) => string; subtotal: number; total: number; payments: PaymentChoice[] },
+  options: { action: string; typed: Typed; bad: Set<string>; methods: ShippingMethod[]; money: (n: number) => string; subtotal: number; total: number; payments: PaymentChoice[]; countries?: { code: string; name: string }[] },
 ): string {
   const { typed, bad } = options;
   let n = 0;
@@ -316,6 +318,12 @@ export function checkoutForm(
     field(said.checkoutTown, 'town', 'text', 'maxlength="100" autocomplete="address-level2"') +
     field(said.checkoutCounty, 'county', 'text', 'maxlength="100" autocomplete="address-level1"') +
     field(said.checkoutPostcode, 'postcode', 'text', 'maxlength="20" autocomplete="postal-code"') +
+    // The buyer's country (ADR 0122 d6), the site's own first.
+    (options.countries?.length
+      ? `<p class="form-field"><label for="checkout-country">${escape(said.checkoutCountry)}</label><select id="checkout-country" name="country" autocomplete="country"${bad.has('country') ? ' aria-invalid="true"' : ''}>` +
+        options.countries.map((c) => `<option value="${c.code}"${typed.country === c.code ? ' selected' : ''}>${escape(c.name)}</option>`).join('') +
+        '</select></p>'
+      : '') +
     `<p class="form-field form-consent"><label><input type="checkbox" name="company" value="yes"${typed.company === 'yes' ? ' checked' : ''}> ${escape(said.checkoutCompany)}</label></p>` +
     field(said.checkoutCompanyName, 'companyName', 'text', 'maxlength="200" autocomplete="organization"') +
     field(said.checkoutTaxCode, 'taxCode', 'text', 'maxlength="30"') +
