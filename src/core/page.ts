@@ -65,6 +65,12 @@ export interface Site {
   footerSection?: string;
   /** A link to the top of the page at the end of the footer's line. */
   backToTop?: true;
+  /**
+   * Draw another service's player at once, as before ADR 0125 (d3). Absent: a
+   * page shows a card in its place, and the player loads only when the visitor
+   * asks for it, so the service sets nothing before they agree.
+   */
+  embedsAtOnce?: true;
   /** A section shown on the page for an address that does not exist, under its heading and a search field; absent: only those. */
   notFound?: string;
   /** A section shown under the results of a search. */
@@ -251,6 +257,7 @@ export function normalizeSite(input: unknown): Site {
     footer: str(raw.footer, 300).trim(),
     ...(slugify(raw.footerSection) ? { footerSection: slugify(raw.footerSection) } : {}),
     ...(raw.backToTop === true ? { backToTop: true as const } : {}),
+    ...(raw.embedsAtOnce === true ? { embedsAtOnce: true as const } : {}),
     ...(slugify(raw.notFound) ? { notFound: slugify(raw.notFound) } : {}),
     ...(slugify(raw.searchSection) ? { searchSection: slugify(raw.searchSection) } : {}),
     footerLinks: cleanFooterLinks(raw.footerLinks),

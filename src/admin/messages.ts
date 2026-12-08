@@ -1737,6 +1737,8 @@ export const en = {
     indexNow: 'Tell search engines at once when something is published (IndexNow)',
     indexNowHint: 'Bing, Yandex and the others that read IndexNow hear of a new or changed page within seconds, instead of at their next visit. Google does not read it yet. It needs the site\'s address, and the site served from here: an exported site cannot tell them.',
     data: "Let apps and other sites read the site's data as JSON",
+    embedsAsk: 'Ask visitors before loading a video, a sound or a map from another service',
+    embedsAskHint: 'YouTube, Vimeo, Spotify, SoundCloud and Google Maps may set cookies and see who visits as soon as their player loads, which in the European Union needs the visitor\'s consent. While this is on, a page shows a card in each player\'s place, and the player loads when the visitor presses Load. Turn it off only if your visitors need not be asked.',
     dataHint: 'Beside each published page and entry, at its address followed by index.json, and a list of them all at /site.json. Never a page behind a password.',
     action: 'Button in the header',
     footer: 'Footer',

@@ -147,6 +147,14 @@ img{max-width:100%;height:auto;display:block}
 .embed-map iframe{aspect-ratio:4/3}
 .embed-audio iframe{height:166px}
 .embed-audio-tall iframe{height:380px}
+/* ADR 0125 d1: the card in a player's place until the visitor asks for it, the player's size. */
+.embed-ask{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:var(--t-space-sm);padding:var(--t-space-md);text-align:center;background:var(--t-color-surface);border:1px solid var(--t-color-border);border-radius:var(--t-radius-md);font-size:var(--t-size-sm)}
+.embed-ask p{margin:0;max-width:36rem}
+.embed-ask-do{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:var(--t-space-sm) var(--t-space-md)}
+.embed-video.embed-ask{aspect-ratio:16/9}
+.embed-map.embed-ask{aspect-ratio:4/3}
+.embed-audio.embed-ask{min-height:166px}
+.embed-audio-tall.embed-ask{min-height:380px}
 .audio{display:block;width:100%}
 .files{list-style:none;margin:var(--t-space-md) 0 0;padding:0;display:grid;gap:var(--t-space-sm)}
 .files li{padding:var(--t-space-sm) var(--t-space-md);border:1px solid var(--t-color-border);border-radius:var(--t-radius-md);background:var(--t-color-surface)}

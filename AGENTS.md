@@ -39,6 +39,11 @@ Rules that keep the site editable and good-looking:
   visitor's device (`"shows": "visitor"`); leave that as it is.
 - **Pictures** are `{ "src": "https://…", "alt": "…" }`, or files carried in
   `media`. Every picture says what it shows in `alt`.
+- **Players from other services** (`video`, `audio` or `embed` with a
+  YouTube, Vimeo, Spotify, SoundCloud, Google Maps or OpenStreetMap address)
+  reach visitors as a card that loads the player when they press Load, so the
+  service sets nothing before they agree (ADR 0125). Leave `embedsAtOnce` out
+  of the settings unless the owner asks for players to load at once.
 - **Every page** gets a `description` (one or two sentences, for search
   engines) and `inMenu` when it belongs in the menu; `settings.menu: null` lets
   the site make the menu from those pages. `published` the same as `draft`
