@@ -287,7 +287,11 @@ What Uhlaka is and what it does: [README.md](README.md),
   test/worker-runtime.test.ts` runs it under `wrangler dev` and uses it (CI does). The store runs on D1
   through `src/site/d1.ts`: a transaction's writes go as one batch (a read
   inside it does not see them), and at most 100 values go in one statement
-  (`Database.paramsAtMost`). Code a served site reaches uses no Bun API that
+  (`Database.paramsAtMost`). Every statement on its own is a trip to D1
+  (tens of milliseconds from where the Worker runs), and a new isolate opens
+  the store before its first answer: add no statement to the store's opening
+  or to a page's path that a batch or one read could carry (`test/d1.test.ts`
+  counts the trips, `fakeD1().sent.trips`). Code a served site reaches uses no Bun API that
   `src/worker/bun.ts` does not give, no file system and no `import.meta.url`
   at load time; a server-only path stays behind the places that already tell
   a server from a static site. What differs on Cloudflare is given by the

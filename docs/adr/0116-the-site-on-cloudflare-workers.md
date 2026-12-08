@@ -293,7 +293,25 @@ The visitor's address is Cloudflare's `cf-connecting-ip`.
   [--name=]` installs the program and runs the step; `install.ps1` does with
   `$env:UHLAKA_HOST = 'cloudflare'`.
 
-Not built yet: a Cloudflare column in the
-speed figures (measured once a real site runs there). The installer's plan check and
-`wrangler`'s output are tried against Cloudflare's tool as the tests answer
-it; the first run on a real account is still to be made.
+Not built yet: a Cloudflare column in the speed figures.
+
+**The first run on a real account** (2026-12-08, Workers Paid, a
+`workers.dev` address, alpha.17 from the sources): `uhlaka cloudflare` made
+the D1 database, the R2 bucket, the queue and the Worker (5.3 MB) and printed
+the owner's link; the owner's account, a wrong password refused, pages saved
+and published, a picture's WebP copies by the Images binding, a backup in R2
+read back and put back, an extension installed and its action run in a
+Dynamic Worker, a page published by the cron trigger at its set time, and
+the edge cache's hits all worked, with no exception in the Worker's log. It
+found two faults, fixed in the same piece of work: the installer read
+`wrangler`'s JSON from the first bracket it printed, so a warning before it
+(behind a proxy) stopped it at the database (`jsonIn`); and a new isolate
+checked each of the store's 70 tables and indexes in a trip of its own to
+D1, about three seconds before its first answer, now one batch (a later
+isolate's opening went from 85 trips to 28, and its wall time in the
+Worker from 2 to 4 s down to 0.4 to 1 s). Seen there and left for later: a
+save or a publish takes about 2 s, as it makes some 45 trips to D1, eleven
+of them reading the site's settings again; Cloudflare started the cron
+trigger about ten minutes after the first upload; and a Worker that consumes
+a queue cannot be deleted before the queue's consumer is removed, so taking a
+site off Cloudflare goes in that order (the guide says it).

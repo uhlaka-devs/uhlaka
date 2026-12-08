@@ -65,6 +65,16 @@ describe('the store on D1 (ADR 0116 d2)', () => {
     expect((await store.extensionRowBy('club', 'members', 'email', 'ion@example.com'))?.name).toBe('Ion');
   });
 
+  test('a new isolate opens a site with its tables made in one batch, not one trip each (measured on Cloudflare)', async () => {
+    const d1 = fakeD1();
+    await Store.openD1(d1, memoryFiles());
+    const again = { ...d1.sent };
+    await Store.openD1(d1, memoryFiles());
+    // Every table and index checked in one batch; the rest are a few reads of what the site already is.
+    expect(d1.sent.batches - again.batches).toBe(1);
+    expect(d1.sent.trips - again.trips).toBeLessThan(20);
+  });
+
   test('a site is drawn and found on D1, with no statement over its 100 values', async () => {
     const store = await Store.openD1(fakeD1(), memoryFiles());
     await store.setSite({ name: 'Atelier', url: 'https://example.com', types: [postsType()] });
