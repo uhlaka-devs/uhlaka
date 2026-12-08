@@ -52,6 +52,8 @@ export const wranglerSettings = (name: string, database: { name: string; id: str
   queues: { producers: [{ binding: 'QUEUE', queue }], consumers: [{ queue, max_batch_size: 1, max_retries: 10 }] },
   // Each extension's code in a Dynamic Worker of its own (d7).
   worker_loaders: [{ binding: 'LOADER' }],
+  // Mail through Cloudflare's Email Service when the site names no mail server (ADR 0124 d3): any address, from a domain onboarded there.
+  send_email: [{ name: 'EMAIL' }],
   // The site's clock (d5): one look each minute.
   triggers: { crons: ['* * * * *'] },
   assets: { directory: 'assets', binding: 'ASSETS', run_worker_first: true },

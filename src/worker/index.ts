@@ -11,7 +11,9 @@
  *
  * - `scheduled`, each minute (a cron trigger): one look of the site's clock
  *   (ADR 0116 d5), which publishes what was set for later, sends the mail
- *   queue, runs the extensions' jobs and makes the backups that are due.
+ *   queue, runs the extensions' jobs and makes the backups that are due. A
+ *   request looks too, at most once a minute in an isolate, because a new
+ *   Worker's cron trigger can take up to fifteen minutes to start.
  * - `queue`: a build that drew for as long as it may and has more to draw
  *   puts a message on the site's queue (ADR 0116 d3); each message draws the
  *   next part.
@@ -25,6 +27,7 @@ import { type EditorServer, startEditor } from '../site/server.ts';
 import { readFontsWith } from '../site/shipped.ts';
 import { fill } from '../site/start.ts';
 import { Store } from '../site/store.ts';
+import { cloudflareEmail, type EmailBinding } from './email.ts';
 import { edgeCache, throughEdge } from './edge.ts';
 import { dynamicRunner, type WorkerLoader } from './extensions.ts';
 import { cloudflareSmtp } from './sockets.ts';
@@ -40,6 +43,8 @@ export interface Env {
   LOADER?: WorkerLoader;
   /** The fonts the program carries, as static assets that only the Worker reads. */
   ASSETS: { fetch(request: Request | string): Promise<Response> };
+  /** Cloudflare's Email Service (`send_email`): the site's mail when it names no mail server (ADR 0124 d3). */
+  EMAIL?: EmailBinding;
   /** The site's address, `https://example.com`; the address it is first asked at when not set. */
   UHLAKA_PUBLIC?: string;
   /** The first owner's link, chosen by `uhlaka cloudflare` and kept as a secret of the Worker (ADR 0116 d9). */
@@ -56,6 +61,10 @@ interface Context {
 const DRAW_MS = 20_000;
 
 let ready: Promise<EditorServer> | null = null;
+
+/** How often a request also looks at the clock, in one isolate; and when it last did. */
+const LOOK_MS = 60_000;
+let lookedAt = 0;
 
 /** The site and its server, made at the isolate's first call. */
 function site(env: Env, asked: string): Promise<EditorServer> {
@@ -79,6 +88,7 @@ function site(env: Env, asked: string): Promise<EditorServer> {
       log: (line) => console.log(line),
       setupSecret: env.UHLAKA_SETUP || undefined,
       cloudflare: true,
+      ...(env.EMAIL ? { platformMailer: cloudflareEmail(env.EMAIL) } : {}),
       // Every isolate of the site sees the same sessions, tries and locks: they are kept in D1.
       shared: d1Shared(env.DB),
       buildBudgetMs: DRAW_MS,
@@ -114,6 +124,12 @@ async function answer(request: Request, env: Env, ctx?: Context): Promise<Respon
       const answered = await throughEdge(request, server, request.headers.get('cf-connecting-ip') ?? '', edgeCache(), ctx);
       // A build a publication started, mail queued, a webhook: the invocation stays open until they end.
       ctx?.waitUntil(server.settle());
+      // The clock looked at from a request too, once a minute in this isolate (ADR 0116 d5): a new Worker's cron trigger
+      // reaches Cloudflare's network only after several minutes, up to fifteen. The minute is claimed in D1, so it runs once.
+      if (ctx && Date.now() - lookedAt >= LOOK_MS) {
+        lookedAt = Date.now();
+        ctx.waitUntil(server.tick('request').then(() => server.settle()).catch((error: unknown) => console.error(error)));
+      }
       return answered;
     });
   } catch (error) {

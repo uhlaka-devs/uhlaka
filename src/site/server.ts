@@ -189,8 +189,10 @@ export interface EditorServer {
    * One look of the site's clock, now, and everything it starts, waited for:
    * Cloudflare's cron trigger calls it each minute (ADR 0116 d5), since a
    * Worker has no clock of its own. It also draws what a publication left.
+   * A request may look too (`'request'`), while a new cron trigger is not yet
+   * running: that look is not counted as the cron's in health.
    */
-  tick: () => Promise<void>;
+  tick: (by?: 'cron' | 'request') => Promise<void>;
   /** Draws what the site's current version needs, for as long as a build may: true when there is more (ADR 0116 d3). */
   draw: () => Promise<boolean>;
   /** Resolves once what this process started in the background has ended: a Worker keeps its invocation open until then. */
@@ -276,6 +278,8 @@ export async function startEditor(
     unsignedExtensions?: boolean;
     /** How the owner is told of a message or a comment (ADR 0019). */
     mailer?: Mailer | null;
+    /** The platform's own way to send, used when neither the environment nor Settings → E-mail names a server (ADR 0124 d3). */
+    platformMailer?: Mailer | null;
     to?: string;
     from?: string;
     log?: (line: string) => void;
@@ -329,7 +333,7 @@ export async function startEditor(
   const fromEnvironment = options.valkey ?? '';
   const keptAt = { dir: options.cacheDir, log: options.log };
   const shared = switchable(options.shared ?? openShared(fromEnvironment || (await store.valkeyAddress()), keptAt));
-  const mailEnvironment = { mailer: options.mailer ?? null, from: options.from };
+  const mailEnvironment = { mailer: options.mailer ?? null, from: options.from, platform: options.platformMailer ?? null };
   const people = publicAddress
     ? accounts(store, publicAddress, shared, {
         // A sign-in from a new browser, told by email through the site's queue (ADR 0108 d1); nothing is queued without a mail server.
@@ -498,6 +502,7 @@ export async function startEditor(
     extensions,
     shared,
     mailer: options.mailer,
+    platformMailer: options.platformMailer,
     to: options.to,
     from: options.from,
     log: options.log,
@@ -1003,10 +1008,10 @@ export async function startEditor(
    * UHLAKA_MAIL_FROM are stronger, and the screen says so.
    */
   async function mailApi(request: Request, url: URL, me: User, body: Record<string, unknown>): Promise<Response> {
-    const environment = { mailer: options.mailer ?? null, from: options.from };
+    const environment = { mailer: options.mailer ?? null, from: options.from, platform: options.platformMailer ?? null };
     const described = async () => {
       const { password, ...saved } = normalizeMailSettings(await store.mailSettings());
-      return { settings: { ...saved, passwordSet: password !== '' }, fromEnvironment: { server: Boolean(options.mailer), from: Boolean(options.from) }, ready: (await siteMailer(store, environment)) !== null, ...(options.cloudflare ? { cloudflare: true } : {}) };
+      return { settings: { ...saved, passwordSet: password !== '' }, fromEnvironment: { server: Boolean(options.mailer), from: Boolean(options.from) }, ready: (await siteMailer(store, environment)) !== null, ...(options.cloudflare ? { cloudflare: true } : {}), ...(options.platformMailer ? { platform: true } : {}) };
     };
     const route = `${request.method} ${url.pathname}`;
     if (route === 'GET /api/mail') return json(await described());
@@ -2160,9 +2165,10 @@ export async function startEditor(
     fetch: handle,
     edgeKey: (request) => site.edgeKey(request),
     edgeSeen: (request, ip) => site.edgeSeen(request, ip),
-    tick: async () => {
+    tick: async (by = 'cron') => {
       await clock.tick();
-      if (options.cloudflare) await shared.set(CRON_LAST, JSON.stringify({ at: Date.now(), ok: clock.state().ok }), 24 * 60 * 60 * 1000).catch(() => {});
+      // Only the cron trigger tells health that it runs: a request that looked too says nothing of it.
+      if (options.cloudflare && by === 'cron') await shared.set(CRON_LAST, JSON.stringify({ at: Date.now(), ok: clock.state().ok }), 24 * 60 * 60 * 1000).catch(() => {});
       // What was published by the clock, or left by a request, is drawn now.
       await site.draw().catch((error: unknown) => (options.log ?? console.log)(`The site was not built: ${error instanceof Error ? error.message : String(error)}`));
     },

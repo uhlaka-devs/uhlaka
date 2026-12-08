@@ -114,6 +114,19 @@ describe('the form service', () => {
     await rm(dir, { recursive: true, force: true });
   });
 
+  test('without UHLAKA_SMTP, the owners are told the way the site sends its mail: Settings → E-mail, else the platform (ADR 0124 d4)', async () => {
+    await store.addUser({ email: 'chef@example.com', name: 'Chef', role: 'owner', password: 'a long enough password' });
+    await store.addUser({ email: 'ed@example.com', name: 'Ed', role: 'editor', password: 'a long enough password' });
+    // Nothing set: nothing is sent, the message is kept.
+    await startForms(store, { listen: false, log: () => {} }).fetch(post(good()), '1.2.3.4');
+    expect(await store.messages()).toHaveLength(1);
+    expect(mails).toEqual([]);
+    // Cloudflare's Email Service, through the platform's mailer, once a sender is set.
+    await store.setMailSettings({ host: '', port: 465, security: 'tls', user: '', password: '', from: 'site@example.com' });
+    await startForms(store, { listen: false, log: () => {}, platformMailer: async (mail) => void mails.push(mail) }).fetch(post(good()), '1.2.3.5');
+    expect(mails).toEqual([expect.objectContaining({ from: 'site@example.com', to: 'chef@example.com', replyTo: 'ana@example.org' })]);
+  });
+
   test('a message is kept with the consent the page showed, the owner is told, and the visitor is sent back', async () => {
     const response = await service().fetch(post(good()), '1.2.3.4');
     expect(response.status).toBe(303);

@@ -640,6 +640,7 @@
   "admin.mail.tls": "Criptată (TLS)",
   "admin.mail.plain": "Necriptată, doar pentru un server pe această mașină",
   "admin.mail.port25": "Cloudflare închide portul 25: folosește 465 (TLS de la început) sau 587 (STARTTLS), pe care serverul tău de mail le are și el.",
+  "admin.mail.platform": "Fără un server de mail aici, site-ul trimite prin Email Service de la Cloudflare. Domeniul expeditorului trebuie adăugat în Email Service, în contul tău Cloudflare.",
   "admin.mail.user": "Utilizator",
   "admin.mail.password": "Parolă",
   "admin.mail.passwordSet": "O parolă e salvată; lasă câmpul gol ca să o păstrezi.",
