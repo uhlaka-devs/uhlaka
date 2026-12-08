@@ -928,8 +928,11 @@ export class Store {
     const existed = await this.hasTable('meta');
     const found = existed ? await this.schemaVersion() : SCHEMA_VERSION;
     if (found > SCHEMA_VERSION) throw new NewerDatabase(found, SCHEMA_VERSION, await this.lastProgram());
-    for (const statement of this.dialect.schema) await this.sql.unsafe(statement);
-    for (const statement of VALUES_SCHEMA[this.kind]) await this.sql.unsafe(statement);
+    const schema = [...this.dialect.schema, ...VALUES_SCHEMA[this.kind]];
+    // On D1 each statement is a trip to the database, and every new isolate makes this check: sent as one batch,
+    // it is one trip instead of seventy (about three seconds before a page, measured on Cloudflare).
+    if (this.batched) await this.sql.begin(async (tx) => { for (const statement of schema) await tx.unsafe(statement); });
+    else for (const statement of schema) await this.sql.unsafe(statement);
     if (!existed) await this.setMeta(SCHEMA, SCHEMA_VERSION);
     else if (found < SCHEMA_VERSION && !(await this.isEmpty())) await options.beforeMigrating?.(this, found, SCHEMA_VERSION);
     if (found < SCHEMA_VERSION) await this.migrate(found, options.log);

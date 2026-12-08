@@ -263,6 +263,27 @@ export async function cloudflareSites(root = process.env.UHLAKA_CLOUDFLARE_DIR |
   return names.sort();
 }
 
+/**
+ * The JSON `wrangler` printed among its other lines: its warnings (a proxy,
+ * a newer version) come before and after it, coloured, and their escape
+ * codes carry brackets of their own.
+ */
+export function jsonIn(text: string, open: '{' | '['): unknown {
+  const close = open === '{' ? '}' : ']';
+  const lines = text.replace(/\u001b\[[0-9;]*m/g, '').split('\n');
+  const start = lines.findIndex((line) => line.trimStart().startsWith(open));
+  if (start === -1) return undefined;
+  for (let end = lines.length - 1; end >= start; end--) {
+    if (!lines[end]?.trimEnd().endsWith(close)) continue;
+    try {
+      return JSON.parse(lines.slice(start, end + 1).join('\n'));
+    } catch {
+      // A shorter piece may be the JSON.
+    }
+  }
+  return undefined;
+}
+
 const lastLines = (text: string): string =>
   text
     .split('\n')
@@ -273,19 +294,14 @@ const lastLines = (text: string): string =>
 
 async function whoami(run: Run): Promise<{ loggedIn: boolean; accounts: { id: string; name: string }[] }> {
   const answer = await run(['whoami', '--json']);
-  const json = answer.out.slice(answer.out.indexOf('{'), answer.out.lastIndexOf('}') + 1);
-  try {
-    const said = JSON.parse(json) as { loggedIn?: boolean; accounts?: { id: string; name: string }[] };
-    return { loggedIn: said.loggedIn === true, accounts: said.accounts ?? [] };
-  } catch {
-    return { loggedIn: false, accounts: [] };
-  }
+  const said = (jsonIn(answer.out, '{') ?? {}) as { loggedIn?: boolean; accounts?: { id: string; name: string }[] };
+  return { loggedIn: said.loggedIn === true, accounts: said.accounts ?? [] };
 }
 
 async function planOf(run: Run, account: string, get: typeof fetch): Promise<'paid' | 'free' | 'unknown'> {
   try {
     const answer = await run(['auth', 'token', '--json']);
-    const token = (JSON.parse(answer.out.slice(answer.out.indexOf('{'), answer.out.lastIndexOf('}') + 1)) as { token?: string }).token;
+    const token = (jsonIn(answer.out, '{') as { token?: string } | undefined)?.token;
     if (!token) return 'unknown';
     const listed = await get(`https://api.cloudflare.com/client/v4/accounts/${account}/subscriptions`, { headers: { authorization: `Bearer ${token}` } });
     return listed.ok ? workersPlan(await listed.json()) : 'unknown';
@@ -297,13 +313,9 @@ async function planOf(run: Run, account: string, get: typeof fetch): Promise<'pa
 async function makeDatabase(run: Run, name: string, env: Record<string, string>): Promise<string> {
   await made(run, ['d1', 'create', name], env, `the D1 database ${name}`);
   const listed = await run(['d1', 'list', '--json'], { env });
-  try {
-    const all = JSON.parse(listed.out.slice(listed.out.indexOf('['), listed.out.lastIndexOf(']') + 1)) as { name: string; uuid: string }[];
-    const found = all.find((one) => one.name === name)?.uuid;
-    if (found) return found;
-  } catch {
-    // Said below.
-  }
+  const all = jsonIn(listed.out, '[');
+  const found = Array.isArray(all) ? (all as { name: string; uuid: string }[]).find((one) => one.name === name)?.uuid : undefined;
+  if (found) return found;
   throw new Error(`the D1 database ${name} was not found after it was made`);
 }
 

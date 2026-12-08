@@ -8,7 +8,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cloudflare, cloudflareSites, packWorker, type Run, unpackWorker, workerFiles, WRANGLER_VERSION, workersPlan, wranglerRun } from '../src/site/cloudflare.ts';
+import { cloudflare, cloudflareSites, jsonIn, packWorker, type Run, unpackWorker, workerFiles, WRANGLER_VERSION, workersPlan, wranglerRun } from '../src/site/cloudflare.ts';
 import { makeKey } from '../src/site/signature.ts';
 import { releaseLine, SIGNATURE_FILE, signRelease } from '../src/site/update.ts';
 
@@ -141,4 +141,12 @@ describe("the Worker's files and Cloudflare's tool", () => {
     expect((await wranglerRun(['no-such-command'], { cwd: root })).ok).toBe(false);
     expect(await wranglerRun(['--version'], { interactive: true })).toEqual({ ok: true, out: '' });
   }, 60_000);
+});
+
+test("wrangler's JSON is found among its coloured warnings (a proxy's, found on a real account)", () => {
+  const warning = '\u001b[33m▲ \u001b[43;33m[\u001b[43;30mWARNING\u001b[43;33m]\u001b[0m \u001b[1mProxy environment variables detected.\u001b[0m\n\n';
+  const list = `${warning}[\n  {\n    "uuid": "u1",\n    "name": "shop"\n  }\n]\n${warning}`;
+  expect(jsonIn(list, '[')).toEqual([{ uuid: 'u1', name: 'shop' }]);
+  expect(jsonIn(`${warning}{"loggedIn": true, "accounts": []}\n${warning}`, '{')).toEqual({ loggedIn: true, accounts: [] });
+  expect(jsonIn(warning, '[')).toBeUndefined();
 });

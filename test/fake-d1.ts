@@ -3,9 +3,10 @@ import { Database } from 'bun:sqlite';
 import { D1_PARAMS, type D1Database, type D1Result, type D1Statement } from '../src/site/d1.ts';
 
 /** D1 as its binding answers, over a SQLite database in memory. Counts what it was sent. */
-export function fakeD1(): D1Database & { sent: { statements: number; batches: number } } {
+export function fakeD1(): D1Database & { sent: { statements: number; batches: number; trips: number } } {
   const db = new Database(':memory:');
-  const sent = { statements: 0, batches: 0 };
+  // `trips`: each call that would cross the network to D1 (a statement on its own, or a batch).
+  const sent = { statements: 0, batches: 0, trips: 0 };
   const make = (query: string, values: unknown[] = []): D1Statement & { exec(): D1Result } => {
     if (/^\s*(BEGIN|COMMIT|ROLLBACK|SAVEPOINT)\b/i.test(query)) throw new Error('D1_ERROR: transactions are not allowed');
     if (values.length > D1_PARAMS) throw new Error('D1_ERROR: too many SQL variables');
@@ -19,8 +20,14 @@ export function fakeD1(): D1Database & { sent: { statements: number; batches: nu
     };
     return {
       bind: (...given: unknown[]) => make(query, given),
-      all: async () => exec() as never,
-      run: async () => exec(),
+      all: async () => {
+        sent.trips++;
+        return exec() as never;
+      },
+      run: async () => {
+        sent.trips++;
+        return exec();
+      },
       exec,
     };
   };
@@ -29,6 +36,7 @@ export function fakeD1(): D1Database & { sent: { statements: number; batches: nu
     prepare: (query) => make(query),
     async batch(statements) {
       sent.batches++;
+      sent.trips++;
       db.run('BEGIN');
       try {
         const out = statements.map((s) => (s as ReturnType<typeof make>).exec());
