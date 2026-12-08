@@ -19,6 +19,7 @@ import {
   answersText,
   type Block,
   checkAnswers,
+  type ContentType,
   contentTypes,
   entryIn,
   entryPath,
@@ -40,6 +41,7 @@ import {
 import { wordsFor } from '../blocks/words.ts';
 import { isEmail, type Mailer } from './mail.ts';
 import { localShared, type Shared } from './shared.ts';
+import { isTalkPath, talk } from './conversations.ts';
 import type { Store } from './store.ts';
 import './languages.ts';
 
@@ -69,6 +71,21 @@ const WINDOW_MS = 10 * 60 * 1000;
 const FORM_ID = /^[A-Za-z0-9_-]{1,60}$/;
 /** A comment is a few paragraphs, not an article. */
 export const MAX_COMMENT = 3000;
+
+/** A visitor signed in who writes a comment (ADR 0120 d1): their account's id, name, address and member levels. */
+export interface CommentWriter {
+  id: string;
+  name: string;
+  email: string;
+  levels: string[];
+}
+
+/** Whether this writer may comment under a type's entries: anyone may where the type lets anyone; otherwise only those signed in, or members of its levels. */
+export function mayComment(type: Pick<ContentType, 'commentsBy' | 'commentLevels'>, writer: Pick<CommentWriter, 'levels'> | null): boolean {
+  if (!type.commentsBy) return true;
+  if (!writer) return false;
+  return type.commentsBy === 'signed' || (type.commentLevels ?? []).some((level) => writer.levels.includes(level));
+}
 
 /** The form each form block on a published page names, by the block's id: a page, an entry, a type's page or a section. */
 async function publishedForms(store: Store): Promise<Map<string, string>> {
@@ -110,6 +127,8 @@ export function startForms(
     shared?: Shared;
     /** Asks the extensions that answer a question, and waits for them (ADR 0062 d3). */
     ask?: (question: 'comment.check', input: Record<string, unknown>) => Promise<string[]>;
+    /** The visitor signed in on a request, while visitor accounts are on (ADR 0120 d1); absent where nobody signs in. */
+    visitor?: (request: Request) => Promise<CommentWriter | null>;
   } = {},
 ): FormsServer {
   const log = options.log ?? ((line: string) => console.error(line));
@@ -120,7 +139,7 @@ export function startForms(
   async function handle(request: Request, ip = ''): Promise<Response> {
     const url = new URL(request.url);
     if (request.method === 'GET' && url.pathname === '/') return new Response('uhlaka forms\n', { headers: { 'content-type': 'text/plain' } });
-    if (url.pathname !== '/send' && url.pathname !== '/comment') return new Response('not found\n', { status: 404 });
+    if (url.pathname !== '/send' && url.pathname !== '/comment' && !isTalkPath(url.pathname)) return new Response('not found\n', { status: 404 });
     if (request.method !== 'POST') return new Response('a form is sent with POST\n', { status: 405, headers: { allow: 'POST' } });
     const multipart = (request.headers.get('content-type') ?? '').toLowerCase().startsWith('multipart/form-data');
     // Files come only to /send, in a form that has a file field (ADR 0107 d5); everything else is a few words.
@@ -162,7 +181,16 @@ export function startForms(
     }
     const field = (name: string): string => (fields.get(name) ?? '').trim();
     const back = /^\/(?!\/)[^\s\\#?]*$/.test(field('back')) ? field('back') : '/';
-    if (url.pathname === '/comment') return comment(fields, site, home, back, ip);
+    if (url.pathname === '/comment') return comment(fields, site, home, back, ip, request);
+    // What else a visitor does in a conversation (ADR 0120 d2–d6): only where visitors sign in.
+    if (isTalkPath(url.pathname)) {
+      return talk(store, url.pathname, fields, site, home, back, ip, request, {
+        visitor: options.visitor ?? (async () => null),
+        tooMany: async (key) => tooMany(key),
+        tell: (id, mail) => tell(id, mail),
+        ...(options.ask ? { ask: options.ask } : {}),
+      });
+    }
     const form = FORM_ID.test(field('form')) ? field('form') : '';
     let then = '';
     const answer = (ok: boolean): Response => (ok && then && home ? new Response(null, { status: 303, headers: { location: `${home}${then}` } }) : sentBack(home, back, `f-${form}`, ok));
@@ -238,7 +266,7 @@ export function startForms(
   }
 
   /** A comment on an entry (ADR 0040): kept only for a published entry of a type that takes comments, and shown once approved. */
-  async function comment(fields: URLSearchParams, site: Site, home: string, back: string, ip: string): Promise<Response> {
+  async function comment(fields: URLSearchParams, site: Site, home: string, back: string, ip: string, request: Request): Promise<Response> {
     const field = (name: string): string => (fields.get(name) ?? '').trim();
     const type = contentTypes(site).find((t) => t.id === field('type') && t.comments);
     const slug = field('entry');
@@ -250,21 +278,37 @@ export function startForms(
     const at = type && entry ? entryPath(typeIn(site, type, language || site.language), entry.slug) : back;
     const answer = (ok: boolean): Response => sentBack(home, at, 'comment', ok);
     if (field('website')) return answer(true);
-    const name = field('name');
-    const email = field('email');
+    // Who writes (ADR 0120 d1): the visitor signed in, under their account's name, or anyone who gives a name and an address where the type lets them.
+    const writer = options.visitor ? await options.visitor(request).catch(() => null) : null;
+    if (type && !mayComment(type, writer)) return answer(false);
+    const name = writer ? writer.name || writer.email.split('@')[0] || '' : field('name');
+    const email = writer ? writer.email : field('email');
     const body = field('comment');
     if (!type || !entry || !name || name.length > 120 || !isEmail(email) || !body || body.length > MAX_COMMENT || field('consent') !== 'yes') return answer(false);
+    // A reply answers a comment shown under the same entry, which answers none itself: one level deep.
+    const parentId = field('parent');
+    const parent = parentId ? await store.comment(parentId) : null;
+    if (parentId && (!parent || !parent.approved || parent.parent || parent.type !== type.id || parent.entry !== slug || (parent.language ?? '') !== language)) return answer(false);
+    // A conversation a moderator closed takes no more (ADR 0120 d9).
+    if ((await store.conversation(type.id, slug))?.closed) return answer(false);
     if (await tooMany(ip || 'unknown')) return answer(false);
 
     await store.forgetOldMessages();
     // Checked first by the extensions that answer it (ADR 0062 d3), never with the writer's address: the strictest answer wins.
     const answers = options.ask ? await options.ask('comment.check', { name, words: body, language: language || site.language, entry: at, title: entry.title }) : [];
-    const judged = answers.includes('spam') ? 'spam' : answers.includes('hold') ? 'hold' : answers.includes('approve') ? 'approve' : null;
-    const kept = await store.addComment({ type: type.id, entry: slug, name, email, body, consent: wordsFor(language || site.language).commentConsent, ...(language ? { language } : {}) }, new Date(), judged);
+    const said = answers.includes('spam') ? 'spam' : answers.includes('hold') ? 'hold' : answers.includes('approve') ? 'approve' : null;
+    // The owner may want more than one approved post before a visitor's are shown at once (ADR 0120 d9).
+    const judged = !said && writer && (site.conversationTrust ?? 1) > 1 && (await store.visitorApprovedCount(writer.id)) < (site.conversationTrust ?? 1) ? 'hold' : said;
+    const kept = await store.addComment(
+      { type: type.id, entry: slug, name, email, body, consent: wordsFor(language || site.language)[writer ? 'commentConsentSigned' : 'commentConsent'], ...(language ? { language } : {}), ...(parent ? { parent: parent.id } : {}), ...(writer ? { visitor: writer.id } : {}) },
+      new Date(),
+      judged,
+    );
     // Spam is kept apart and not told: the owner finds it under Spam.
     if (kept.spam) return answer(true);
     const state = kept.approved ? (judged === 'approve' ? 'It is shown already: an extension that checks comments approved it.' : 'It is shown already: an earlier comment from this address was approved.') : 'It waits for your approval, under Comments in the admin.';
-    tell(kept.id, { replyTo: email, subject: `${site.name}: a comment from ${name}`, text: `${name} <${email}> commented on "${entry.title}", ${site.url}${at}:\n\n${body}\n\n${state}\n` });
+    const what = parent ? `answered ${parent.name}'s comment` : 'commented';
+    tell(kept.id, { replyTo: email, subject: `${site.name}: ${parent ? 'a reply' : 'a comment'} from ${name}`, text: `${name} <${email}> ${what} on "${entry.title}", ${site.url}${at}:\n\n${body}\n\n${state}\n` });
     return answer(true);
   }
 

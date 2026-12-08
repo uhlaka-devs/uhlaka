@@ -185,7 +185,8 @@ describe('the content in one file (ADR 0057 d1)', () => {
       expect(shown(after)).toEqual(shown(before));
       expect(lockedBefore.has('members')).toBe(true);
       expect(after.has('members/index.html')).toBe(false);
-      const same = (html: unknown) => String(html).replace(/comment-[0-9a-f-]+/g, 'comment');
+      // A comment's id is new in the new site: where it is used (its anchor, a reply's form, ADR 0120 d1), any id is the same.
+      const same = (html: unknown) => String(html).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, 'id');
       expect(same(after.get('work/bridge/index.html'))).toBe(same(before.get('work/bridge/index.html')));
       expect(after.get('ro/despre/index.html')).toEqual(before.get('ro/despre/index.html'));
       expect(String(after.get('work/bridge/index.html'))).toContain('Beautiful');

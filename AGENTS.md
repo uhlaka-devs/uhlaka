@@ -104,6 +104,20 @@ Rules that keep the site editable and good-looking:
   `settings.business` (drawn only while there is one). How the rest looks on a
   phone is the style's (`layout.header.phone`: `search` and `cart` `menu`,
   `logo` `smaller`, `button` `beside` or `hidden`); leave it to the style.
+- **Comments and who writes them** (ADR 0120 d1): a type with `comments: true`
+  may set `commentsBy` (`signed`, or `members` with `commentLevels`, the
+  member levels' ids); left out, anyone writes with a name and an e-mail.
+  Replies are one level deep; a content file's comment carries `id` when a
+  reply names it, and the reply carries `parent`.
+- **Conversations** (ADR 0120 d2–d6): a type whose writers are known
+  (`commentsBy`) may set `topics: true`, and with `categories: true` the
+  `topicCategories` a visitor files a topic under; a visitor's topic is an
+  entry of that type. The `community` block (`title`, `count` 1–50, `start`)
+  lists every conversation of the site, pinned first, then newest activity,
+  and offers the form to start one. Put it on a page of its own ("Community")
+  rather than writing a list by hand. Questions, votes, the answer, reports,
+  following and reactions are what visitors do on the site; a content file
+  holds none of them.
 - **A type's fields may have rules** (ADR 0109): `required`, `min` and `max`
   (characters, a number's value, a group's items), `format` (`email`,
   `phone`, `url`, `code`), `unique`, and `when: { field, is }` (shown only
@@ -208,6 +222,21 @@ What Uhlaka is and what it does: [README.md](README.md),
   (RFC 8058); that route must leave on a plain POST with no other values. A
   view may be placed in `people`, a screen in the People group. No tracker
   in a message, ever.
+- **Conversations** (ADR 0120): what a visitor does besides a comment posts
+  to `/_/topic`, `/_/vote`, `/_/answer`, `/_/report`, `/_/follow`, `/_/react`
+  (`src/site/conversations.ts`, reached through the form service, a plain
+  form each, no script). Their tables sit beside `comments` (schema 13):
+  `conversations` (who started a topic, question, closed, pinned, answer),
+  `comment_votes`, `comment_reports`, `reactions`, `follows`, `notices`,
+  `notice_settings`; a hidden comment is `approved = 2`, a reply by the site
+  has the writer `@site`. A page never holds a visitor's account id: a
+  writer is shown by `publicId` (`/_/people/<id>`), and the asker's "Mark as
+  the answer" is kept between `visitorMarks` that `showWho` passes only for
+  that profile. Everything a visitor did is in their data download and goes
+  with their account (`forgetVisitorConversations`). Those who follow are
+  told from the store's events (`conversationNotices`), the digest goes from
+  the runtime's chores through the mail queue, and the count in the header is
+  the cookie `uhlaka_notices` the site's script reads.
 - **Invoices made by the site** (ADR 0122): with Settings → Shop → Invoices
   set to "Uhlaka makes them" (`maker: 'uhlaka'`), the shop numbers each
   invoice itself (`shop_invoice_docs`, one row per number, `code` =

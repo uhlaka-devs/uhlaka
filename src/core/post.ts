@@ -40,6 +40,8 @@ export interface Post extends Seo {
   author?: Byline;
   /** What visitors wrote under it and the owner approved, oldest first (ADR 0040): filled in to draw it, never kept. */
   comments?: ShownComment[];
+  /** Its conversation (ADR 0120): who started it, a question, closed, pinned, its answer. Filled in to draw it, never kept. */
+  conversation?: Conversation;
   /** The entry in the site's other languages, by language (ADR 0054). */
   translations?: Record<string, EntryTranslation>;
   /**
@@ -62,6 +64,44 @@ export interface ShownComment {
   body: string;
   /** When it was sent, as an ISO time. */
   at: string;
+  /** The comment it answers (ADR 0120 d1); drawn under it. */
+  parent?: string;
+  /** The visitor signed in who wrote it, by their public profile's id (ADR 0120 d5). */
+  by?: string;
+  /** Written by the site itself, from the moderation screen (ADR 0120 d9). */
+  site?: true;
+  /** How many visitors signed in voted it up, on a question (ADR 0120 d3). */
+  votes?: number;
+  /** The reactions it has, by reaction, each a count (ADR 0120 d6). */
+  reactions?: Record<string, number>;
+  /** What the site knows of its writer (ADR 0120 d5): `member:<level name>`, `bought`, `moderator`. */
+  badges?: string[];
+}
+
+/** The reactions a visitor may give (ADR 0120 d6), by name; the site draws each as its emoji. */
+export const REACTIONS = ['like', 'love', 'celebrate', 'laugh', 'think'] as const;
+export type Reaction = (typeof REACTIONS)[number];
+export const REACTION_EMOJI: Record<Reaction, string> = { like: '👍', love: '❤️', celebrate: '🎉', laugh: '😄', think: '🤔' };
+
+/**
+ * An entry's conversation (ADR 0120): what is known of it besides its
+ * comments. Every part is optional; an entry the owner wrote and nobody
+ * closed or pinned has none.
+ */
+export interface Conversation {
+  /** A topic a visitor started (d2): their name, and their public profile's id. */
+  by?: string;
+  visitor?: string;
+  /** Its writer asked a question (d3): replies are voted, one is the answer. */
+  question?: true;
+  /** No more replies (d9). */
+  closed?: true;
+  /** Listed first by the Community block (d9). */
+  pinned?: true;
+  /** The reply marked as the answer, by its id (d3). */
+  answer?: string;
+  /** The reactions on the topic itself (d6). */
+  reactions?: Record<string, number>;
 }
 
 /** Where an entry's comments are kept and found: by its type and main address, and the language they were written in (ADR 0054 d6). */

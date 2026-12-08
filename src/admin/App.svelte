@@ -1516,7 +1516,7 @@ onMount(() => {
         {:else if view === 'seo'}
           <SeoTable extensions={site.extensions} onopen={(slug, kind) => edit(slug, kind)} />
         {:else if view === 'comments'}
-          <Comments site={site.site} entries={site.entries} />
+          <Comments site={site.site} entries={site.entries} pages={site.pages.filter((p) => !p.translated && languageOf(site!.site, p.slug) === site!.site.language)} />
         {:else if view === 'import'}
           <ImportScreen ondone={reload} />
         {:else if view === 'export'}

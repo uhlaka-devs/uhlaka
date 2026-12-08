@@ -100,6 +100,18 @@ export const MIGRATIONS: readonly Migration[] = [
       await db.run(`ALTER TABLE mail_queue ADD COLUMN unsubscribe ${db.kind === 'sqlite' ? 'TEXT' : 'VARCHAR(2000)'} NOT NULL DEFAULT ''`);
     },
   },
+  {
+    to: 12,
+    what: 'a comment may answer another and be written by a visitor signed in (ADR 0120 d1)',
+    // One new table, `comment_threads`, which the schema makes; the comments that were there answer nothing.
+    up: async () => {},
+  },
+  {
+    to: 13,
+    what: 'topics, questions, votes, reports, reactions, following and notices (ADR 0120 d2–d6)',
+    // New tables beside comments, which the schema makes; nothing that was there changes.
+    up: async () => {},
+  },
 ];
 
 /** The newest version this program knows: what a new database is stamped with. */
