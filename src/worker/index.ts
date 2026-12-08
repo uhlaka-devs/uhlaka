@@ -18,7 +18,7 @@
  */
 import './bun.ts';
 import { type R2Backups, r2Shelf } from '../site/backup.ts';
-import { type D1Database, d1Shared } from '../site/d1.ts';
+import { type D1Database, d1Request, d1Shared } from '../site/d1.ts';
 import { connectMailWith } from '../site/mail.ts';
 import { type ImagesBinding, imagesPictures, makePicturesWith, type R2Bucket, r2Files } from '../site/media-files.ts';
 import { type EditorServer, startEditor } from '../site/server.ts';
@@ -103,20 +103,27 @@ function site(env: Env, asked: string): Promise<EditorServer> {
 /** Where the site is asked at, when it has no address of its own: a cron trigger or a message has none. */
 const ownAddress = (env: Env): string => env.UHLAKA_PUBLIC || 'https://localhost';
 
-export default {
-  async fetch(request: Request, env: Env, ctx?: Context): Promise<Response> {
-    try {
-      const server = await site(env, new URL(request.url).origin);
+/** One visitor's request: the site, started once in this isolate, answers it through Cloudflare's cache. */
+async function answer(request: Request, env: Env, ctx?: Context): Promise<Response> {
+  try {
+    // Started outside any request, so nothing the isolate keeps holds one request's memory.
+    const server = await site(env, new URL(request.url).origin);
+    // Each request remembers the settings it read, until it writes (src/site/d1.ts).
+    return await d1Request(async () => {
       // The visitor's address, as Cloudflare gives it: for the limits on signing in and on forms.
-      const answer = await throughEdge(request, server, request.headers.get('cf-connecting-ip') ?? '', edgeCache(), ctx);
+      const answered = await throughEdge(request, server, request.headers.get('cf-connecting-ip') ?? '', edgeCache(), ctx);
       // A build a publication started, mail queued, a webhook: the invocation stays open until they end.
       ctx?.waitUntil(server.settle());
-      return answer;
-    } catch (error) {
-      console.error(error);
-      return new Response('The site could not start. Its log on Cloudflare says why.', { status: 500, headers: { 'content-type': 'text/plain; charset=utf-8' } });
-    }
-  },
+      return answered;
+    });
+  } catch (error) {
+    console.error(error);
+    return new Response('The site could not start. Its log on Cloudflare says why.', { status: 500, headers: { 'content-type': 'text/plain; charset=utf-8' } });
+  }
+}
+
+export default {
+  fetch: answer,
 
   /** The cron trigger, each minute (ADR 0116 d5). */
   async scheduled(_controller: unknown, env: Env, ctx?: Context): Promise<void> {

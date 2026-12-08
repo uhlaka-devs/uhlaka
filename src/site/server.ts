@@ -394,19 +394,12 @@ export async function startEditor(
   /** Every list the admin shows: the pages, and each content type's entries by the type's name. */
   /** Each type's own page (ADR 0015): whether it has one, and whether visitors see what is being worked on. */
   const templates = async (): Promise<Record<string, { custom: boolean; published: boolean; changed: boolean }>> => {
-    const out: Record<string, { custom: boolean; published: boolean; changed: boolean }> = {};
-    for (const type of contentTypes(await store.site())) {
-      const draft = await store.template(type.id);
-      const live = await store.publishedTemplate(type.id);
-      out[type.id] = { custom: draft !== null, published: live !== null || draft === null, changed: JSON.stringify(draft) !== JSON.stringify(live) };
-    }
+    const state = (draft: unknown, live: unknown) => ({ custom: draft !== null, published: live !== null || draft === null, changed: JSON.stringify(draft) !== JSON.stringify(live) });
+    // Asked all at once: on D1 each read is a trip, and none waits for another.
+    const types = await Promise.all(contentTypes(await store.site()).map(async (type) => [type.id, state(...(await Promise.all([store.template(type.id), store.publishedTemplate(type.id)])))] as const));
     // The pages of the site (ADR 0089 d5), as `site:<page>`: no type's name has a colon.
-    for (const id of SITE_PAGES) {
-      const draft = await store.sitePage(id);
-      const live = await store.publishedSitePage(id);
-      out[`${SITE_PAGE_KIND}${id}`] = { custom: draft !== null, published: live !== null || draft === null, changed: JSON.stringify(draft) !== JSON.stringify(live) };
-    }
-    return out;
+    const pages = await Promise.all(SITE_PAGES.map(async (id) => [`${SITE_PAGE_KIND}${id}`, state(...(await Promise.all([store.sitePage(id), store.publishedSitePage(id)])))] as const));
+    return Object.fromEntries([...types, ...pages]);
   };
   /** The forms, where each is shown, and how many messages each has (ADR 0049). */
   const formsState = async (): Promise<{ forms: Form[]; usedOn: Record<string, string[]>; counts: Record<string, number> }> => {
@@ -414,15 +407,19 @@ export async function startEditor(
     for (const m of await store.messages()) counts[m.form] = (counts[m.form] ?? 0) + 1;
     return { forms: await store.forms(), usedOn: Object.fromEntries(await store.formUses()), counts };
   };
-  const lists = async (): Promise<{ pages: Awaited<ReturnType<Store['pages']>>; sections: Awaited<ReturnType<Store['sections']>>; forms: { name: string; title: string }[]; posts: Listed; entries: Record<string, Listed>; templates: Awaited<ReturnType<typeof templates>> }> => ({
-    pages: await store.pages(),
-    sections: await store.sections(),
-    forms: (await store.forms()).map((f) => ({ name: f.name, title: f.title })),
-    // A site may have no posts (ADR 0025): it then lists none, rather than failing to open the admin.
-    posts: contentTypes(await store.site()).some((t) => t.id === POSTS_TYPE) ? await store.posts() : [],
-    entries: await allEntries(),
-    templates: await templates(),
-  });
+  const lists = async (): Promise<{ pages: Awaited<ReturnType<Store['pages']>>; sections: Awaited<ReturnType<Store['sections']>>; forms: { name: string; title: string }[]; posts: Listed; entries: Record<string, Listed>; templates: Awaited<ReturnType<typeof templates>> }> => {
+    // Asked all at once: on D1 each read is a trip, and none waits for another.
+    const [pages, sections, forms, posts, entries, kept] = await Promise.all([
+      store.pages(),
+      store.sections(),
+      store.forms(),
+      // A site may have no posts (ADR 0025): it then lists none, rather than failing to open the admin.
+      store.site().then((site) => (contentTypes(site).some((t) => t.id === POSTS_TYPE) ? store.posts() : [])),
+      allEntries(),
+      templates(),
+    ]);
+    return { pages, sections, forms: forms.map((f) => ({ name: f.name, title: f.title })), posts, entries, templates: kept };
+  };
   /** Blocks as the canvas draws them: each section block with its section's drafts, in the language (ADR 0033). */
   /** The site with what its layouts' sections hold (ADR 0035), from the drafts, in its language. */
   const framed = async (site?: Site): Promise<Site> => {

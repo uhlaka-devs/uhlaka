@@ -12,6 +12,8 @@
  * (`Store.batched`).
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 /** What the store uses of a D1 binding: Cloudflare's `D1Database`, said here so nothing is installed for it. */
 export interface D1Database {
   prepare(query: string): D1Statement;
@@ -62,10 +64,41 @@ export interface D1Sql {
   close(): Promise<void>;
 }
 
+/**
+ * One request's reads of the site's settings (the `meta` table), kept for the
+ * rest of that request. On D1 each statement is a trip of tens of
+ * milliseconds, and a save or a publish reads the same settings again and
+ * again (the site's own, eleven times, measured on Cloudflare). Any write
+ * from the request forgets them all, so it always reads what it wrote; what
+ * another isolate writes meanwhile is seen from its next request on, as a
+ * page drawn a moment earlier would be.
+ */
+const request = new AsyncLocalStorage<Map<string, Rows>>();
+
+/** Runs one request of the site, with its own memory of the settings it read. */
+export const d1Request = <T>(work: () => T): T => request.run(new Map(), work);
+
+/** The one read kept: a setting by its key. */
+const SETTING = /^\s*SELECT value FROM meta WHERE key = \?\s*$/i;
+
+const copied = (rows: Rows): Rows => answered(rows.map((row) => ({ ...row })), rows.count);
+
 /** The store's SQL, on a D1 binding. */
 export function d1Sql(db: D1Database): D1Sql {
   return {
-    unsafe: (query, params = []) => once(db, query, params),
+    async unsafe(query, params = []) {
+      const kept = request.getStore();
+      if (kept && SETTING.test(query)) {
+        const key = JSON.stringify(params);
+        const known = kept.get(key);
+        if (known) return copied(known);
+        const rows = await once(db, query, params);
+        kept.set(key, copied(rows));
+        return rows;
+      }
+      if (kept && !READS.test(query)) kept.clear();
+      return once(db, query, params);
+    },
     async begin(work) {
       const kept: D1Statement[] = [];
       const tx = {
@@ -77,7 +110,10 @@ export function d1Sql(db: D1Database): D1Sql {
         },
       };
       const out = await work(tx);
-      if (kept.length) await db.batch(kept);
+      if (kept.length) {
+        request.getStore()?.clear();
+        await db.batch(kept);
+      }
       return out;
     },
     close: async () => {},

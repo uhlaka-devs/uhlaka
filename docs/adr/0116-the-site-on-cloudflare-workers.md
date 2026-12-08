@@ -309,9 +309,15 @@ found two faults, fixed in the same piece of work: the installer read
 checked each of the store's 70 tables and indexes in a trip of its own to
 D1, about three seconds before its first answer, now one batch (a later
 isolate's opening went from 85 trips to 28, and its wall time in the
-Worker from 2 to 4 s down to 0.4 to 1 s). Seen there and left for later: a
-save or a publish takes about 2 s, as it makes some 45 trips to D1, eleven
-of them reading the site's settings again; Cloudflare started the cron
+Worker from 2 to 4 s down to 0.4 to 1 s). Seen there: a save or a publish took
+about 2 s, as it made some 45 trips to D1 one after another, eleven of them
+reading the site's settings again. Since then (David, 2026-12-08, "da") a
+request keeps the settings it read until it writes (`d1Request` in
+`src/site/d1.ts`, the Worker's `fetch` runs in it), and the admin's lists
+are read at once rather than one by one. Tried again on the same account: a
+save went from 2.2 s to 0.9 s and a publish from 2.4 s to 1.2 s (medians of
+ten, seen from the test machine). Left for later:
+Cloudflare started the cron
 trigger about ten minutes after the first upload; and a Worker that consumes
 a queue cannot be deleted before the queue's consumer is removed, so taking a
 site off Cloudflare goes in that order (the guide says it).
