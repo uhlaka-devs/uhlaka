@@ -120,7 +120,7 @@ export async function talk(store: Store, path: string, fields: URLSearchParams, 
   }
   // Only the asker marks the answer here; a moderator does it from the admin. Pressed again, it is no longer the answer.
   if (conversation.visitor !== writer.id) return backTo(home, back, 'answer-failed');
-  await store.setConversation(comment.type, comment.entry, { answer: conversation.answer === comment.id ? '' : comment.id });
+  await store.setConversation(comment.type, comment.entry, { answer: conversation.answer === comment.id ? '' : comment.id, by: 'asker' });
   return backTo(home, back, `comment-${comment.id}`);
 }
 
@@ -240,6 +240,23 @@ export function conversationNotices(store: Store, deps: NoticeDeps): () => void 
       });
       // Who wrote it follows the conversation from now on (d5: on by default for what they wrote).
       if (comment.visitor && !comment.visitor.startsWith('@')) await store.setFollow(comment.visitor, `entry:${type.id}/${comment.entry}`, true);
+      return;
+    }
+    if (event.name === 'comment.answered') {
+      // A question answered (ADR 0124 d6): those who follow it, but not the asker who marked it.
+      const typeId = String(event.data.type);
+      const slug = String(event.data.entry);
+      const site = await store.site();
+      const type = contentTypes(site).find((t) => t.id === typeId);
+      const entry = type ? await store.publishedEntry(typeId, slug) : null;
+      const started = await store.conversation(typeId, slug);
+      if (!type || !entry || !started?.question) return;
+      const followers = (await store.followers([`entry:${typeId}/${slug}`])).filter((v) => !(event.data.by === 'asker' && v === started.visitor));
+      await tellFollowers(store, deps, site, followers, {
+        what: `entry:${typeId}/${slug}`,
+        title: (language) => wordsFor(language).noticeAnswered.replace('{title}', entry.title).replace('{name}', String(event.data.name ?? '')),
+        href: `${entryHref(site, type, slug)}#comment-${String(event.data.id)}`,
+      });
       return;
     }
     if (event.name === 'entry.published') {

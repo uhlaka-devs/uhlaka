@@ -121,6 +121,7 @@ export const en = {
   noticeSave: 'Save',
   noticeReply: '{name} replied in “{title}”',
   noticeTopic: 'A new conversation: “{title}”',
+  noticeAnswered: '“{title}” has its answer, from {name}',
   noticeDigest: '{site}: what is new where you follow',
   noticeMailEnd: 'You follow this on {site}. Change what you follow, or how you are told, in your account: {account}',
   following: 'What you follow',

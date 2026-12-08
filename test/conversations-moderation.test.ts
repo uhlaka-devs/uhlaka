@@ -186,6 +186,14 @@ describe('profiles, badges, following and notices', () => {
       await sendDigests(store, deps, new Date());
       expect(queued).toHaveLength(2);
 
+      // The asker marks Ion's reply as the answer: Eva and Ion hear of it, Ana, who marked it, does not (ADR 0124 d6).
+      const before = (await store.notices('v-ana')).length;
+      await store.setConversation('community', 'oil', { answer: reply.id, by: 'asker' });
+      await Bun.sleep(50);
+      expect((await store.notices('v-ion'))[0]).toMatchObject({ title: '“Which oil?” has its answer, from Ion', href: `/community/oil/#comment-${reply.id}` });
+      expect((await store.notices('v-eva'))[0]?.title).toBe('“Which oil?” has its answer, from Ion');
+      expect(await store.notices('v-ana')).toHaveLength(before);
+
       // A new topic tells those who follow the community or its category.
       await store.setFollow('v-eva', 'community', true);
       await store.setNoticeMail('v-eva', 'now');
@@ -194,7 +202,7 @@ describe('profiles, badges, following and notices', () => {
       await store.publishEntry('community', 'wax');
       await Bun.sleep(50);
       expect((await store.notices('v-eva'))[0]?.title).toBe('A new conversation: “Wax?”');
-      expect(await store.unseenNotices('v-eva')).toBe(2);
+      expect(await store.unseenNotices('v-eva')).toBe(3);
       const section = await noticesSection(store, 'v-eva', 'en');
       expect(section.rows[0]?.state).toBe('New');
       expect(section.rows.at(-1)?.href).toBe(`/_/people/${publicId('v-eva')}`);

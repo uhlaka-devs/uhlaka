@@ -3013,6 +3013,7 @@
   "site.noticeSave": "Salvează",
   "site.noticeReply": "{name} a răspuns în „{title}”",
   "site.noticeTopic": "O conversație nouă: „{title}”",
+  "site.noticeAnswered": "„{title}” are răspunsul, de la {name}",
   "site.noticeDigest": "{site}: ce e nou acolo unde urmărești",
   "site.noticeMailEnd": "Urmărești asta pe {site}. Schimbi ce urmărești sau cum ești anunțat din contul tău: {account}",
   "site.following": "Ce urmărești",
