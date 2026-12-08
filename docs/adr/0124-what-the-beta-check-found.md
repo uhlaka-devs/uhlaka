@@ -1,6 +1,6 @@
 # ADR 0124 — What the check before beta found: a site without its home page, Cloudflare's clock and mail, forms told by the site's mail, the logo on an invoice, a question answered
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-08: "da", to merging it)
 - **Date:** 2026-12-08
 - **Asked by:** David, 2026-12-08, thread "Check readiness for beta" ("spune-mi
   daca aplicatia este gata de trecere de la alpha la beta", then "gazduirea o
