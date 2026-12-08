@@ -291,7 +291,10 @@ What Uhlaka is and what it does: [README.md](README.md),
   (tens of milliseconds from where the Worker runs), and a new isolate opens
   the store before its first answer: add no statement to the store's opening
   or to a page's path that a batch or one read could carry (`test/d1.test.ts`
-  counts the trips, `fakeD1().sent.trips`). Code a served site reaches uses no Bun API that
+  counts the trips, `fakeD1().sent.trips`). Inside one request
+  (`d1Request`, which the Worker's `fetch` runs in) a setting read from
+  `meta` is kept until the request writes anything; reads that do not wait
+  for each other go in one `Promise.all`. Code a served site reaches uses no Bun API that
   `src/worker/bun.ts` does not give, no file system and no `import.meta.url`
   at load time; a server-only path stays behind the places that already tell
   a server from a static site. What differs on Cloudflare is given by the
