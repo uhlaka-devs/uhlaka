@@ -1,6 +1,6 @@
 # ADR 0128 — A page or an entry duplicated whole
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-08: "Da, acceptă și unește", to merging it)
 - **Date:** 2026-12-08
 - **Asked by:** David, 2026-12-08, thread "Check readiness for beta" ("spune-mi
   daca aplicatia este gata de trecere de la alpha la beta", then "acoperim
