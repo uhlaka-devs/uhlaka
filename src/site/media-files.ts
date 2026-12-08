@@ -271,6 +271,8 @@ export interface Pictures {
   webp(bytes: Uint8Array, width: number): Promise<Uint8Array>;
   /** A square PNG of it, `side` pixels wide, cut to fill (for `/favicon.ico`); throws when it cannot be made. */
   square(bytes: Uint8Array, side: number): Promise<Uint8Array>;
+  /** A PNG of it no wider than `width`, never made larger (the logo on an invoice, ADR 0124 d5); throws when it cannot be made. */
+  png(bytes: Uint8Array, width: number): Promise<Uint8Array>;
 }
 
 const BUN_PICTURES: Pictures = {
@@ -280,6 +282,7 @@ const BUN_PICTURES: Pictures = {
   },
   webp: (bytes, width) => new Bun.Image(bytes).resize(width).webp({ quality: WEBP_QUALITY }).bytes(),
   square: (bytes, side) => new Bun.Image(bytes).resize(side, side).png().bytes(),
+  png: (bytes, width) => new Bun.Image(bytes).resize(width, undefined, { fit: 'inside', withoutEnlargement: true }).png().bytes(),
 };
 
 let pictures: Pictures = BUN_PICTURES;
@@ -326,7 +329,22 @@ export function imagesPictures(images: ImagesBinding): Pictures {
       if (!answer.ok) throw new Error(`the picture could not be made square: ${answer.status}`);
       return new Uint8Array(await answer.arrayBuffer());
     },
+    png: async (bytes, width) => {
+      const made = await images.input(streamOf(bytes)).transform({ width, fit: 'scale-down' }).output({ format: 'image/png' });
+      const answer = made.response();
+      if (!answer.ok) throw new Error(`the picture could not be made a PNG: ${answer.status}`);
+      return new Uint8Array(await answer.arrayBuffer());
+    },
   };
+}
+
+/** A PNG of a picture no wider than `width`, by Bun's library or Cloudflare's Images binding; null when it cannot be read. */
+export async function pngPicture(bytes: Uint8Array, width: number): Promise<Uint8Array | null> {
+  try {
+    return await pictures.png(bytes, width);
+  } catch {
+    return null;
+  }
 }
 
 /** A square PNG of a picture, by Bun's library or Cloudflare's Images binding; null when it cannot be read. */

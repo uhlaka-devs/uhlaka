@@ -49,6 +49,8 @@ export function mailAddress(settings: MailSettings): string {
 export interface MailEnvironment {
   mailer?: Mailer | null;
   from?: string;
+  /** The platform's own way to send, weaker than the settings: Cloudflare's Email Service, through the Worker's binding. */
+  platform?: Mailer | null;
 }
 
 /**
@@ -66,6 +68,7 @@ export async function siteMailer(store: Store, environment: MailEnvironment = {}
       mailer = null;
     }
   }
+  mailer ??= environment.platform ?? null;
   return mailer && from ? { mailer, from } : null;
 }
 

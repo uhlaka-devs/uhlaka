@@ -21,7 +21,7 @@
 import { createHash } from 'node:crypto';
 import { connect as netConnect, type Socket } from 'node:net';
 import { connect as tlsConnect, type PeerCertificate, type TLSSocket } from 'node:tls';
-import { Client as SshClient, type SFTPWrapper } from 'ssh2';
+import type { SFTPWrapper } from 'ssh2';
 import type { Host, HostSettings, UploadPlan } from './upload.ts';
 import { SENT_FILE, UploadError } from './upload.ts';
 
@@ -327,6 +327,8 @@ async function openFtp(settings: HostSettings): Promise<Remote> {
 /** SFTP through ssh2, with the server's key pinned (or met for the first time, when Test reaches it). */
 async function openSftp(settings: HostSettings): Promise<Remote> {
   const { host, port } = serverOf(settings);
+  // Loaded only when a site is sent by SFTP: ssh2 and its crypto are tens of megabytes a served site would carry for nothing.
+  const { Client: SshClient } = await import('ssh2');
   const client = new SshClient();
   let met = '';
   const key = settings.token.trim().startsWith('-----BEGIN') ? settings.token.trim() : '';

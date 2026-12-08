@@ -132,6 +132,8 @@ export function startRuntime(
     listen?: boolean;
     hostname?: string;
     mailer?: Mailer | null;
+    /** The platform's own way to send, used when neither the environment nor Settings → E-mail names a server (ADR 0124 d3). */
+    platformMailer?: Mailer | null;
     to?: string;
     from?: string;
     log?: (line: string) => void;
@@ -166,6 +168,7 @@ export function startRuntime(
   const forms = startForms(store, {
     listen: false,
     mailer: options.mailer,
+    platformMailer: options.platformMailer,
     to: options.to,
     from: options.from,
     log: options.log,
@@ -272,7 +275,7 @@ export function startRuntime(
     return made;
   };
   // Visitor accounts (ADR 0064): nothing of them is loaded while the owner has not turned them on (ADR 0060 d3).
-  const mail = { mailer: options.mailer ?? null, from: options.from };
+  const mail = { mailer: options.mailer ?? null, from: options.from, platform: options.platformMailer ?? null };
   const log = options.log ?? ((line: string) => console.log(line));
   // The shop (ADR 0065): nothing of it is loaded while the owner has not turned it on either.
   const shop = shopGate(store);

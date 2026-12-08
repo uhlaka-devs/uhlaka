@@ -56,6 +56,9 @@ import { byExtension, type CartLine, type ChargeAgain, type Invoicer, checkoutFo
 import { asCoupon, shopSchema, stockId } from './schema.ts';
 import { type InvoiceDoc, type InvoiceDocKind, invoiceDoc, ublOf } from './invoice.ts';
 import { invoicePdf } from './invoice-pdf.ts';
+import { mediaNameOf } from '../../core/index.ts';
+import { type PdfImage, pdfImageOf } from './pdf.ts';
+import { pngPicture } from '../../site/media-files.ts';
 import { zipFiles } from '../../site/zip.ts';
 import { escape, framed, type Notice } from '../../site/framed.ts';
 import { cleanEmail, type Database, type OrderEvent, type Store, type User } from '../../site/store.ts';
@@ -994,6 +997,14 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     return (await invoiceRow(row.order, row.kind)) ?? row;
   }
 
+  /** The site's logo as the invoice's PDF draws it (ADR 0124 d5); null without one, or for one it cannot read (an SVG). */
+  async function logoForInvoice(): Promise<PdfImage | null> {
+    const name = mediaNameOf((await store.site()).logo?.src ?? '');
+    const file = name ? await store.mediaFile(name) : null;
+    const png = file ? await pngPicture(file.bytes, 600) : null;
+    return png ? pdfImageOf(png) : null;
+  }
+
   /**
    * An invoice the site makes itself (ADR 0122): numbered in its series with
    * no gap, the number taken by writing the invoice under it (a number
@@ -1047,7 +1058,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     let pdf = String(kept.pdf ?? '');
     let xmlFile = String(kept.xml ?? '');
     const name = `${doc.kind === 'credit' ? 'credit-note' : 'invoice'}-${doc.number.replace(/[^A-Za-z0-9._-]+/g, '-')}`;
-    const pdfBytes = invoicePdf(doc);
+    const pdfBytes = invoicePdf(doc, await logoForInvoice());
     const xmlText = ublOf(doc);
     if (!pdf) {
       pdf = await store.saveExtensionFile({ extension: '', order: order.id, name: `${name}.pdf`, type: 'application/pdf', buyer: true, bytes: pdfBytes });

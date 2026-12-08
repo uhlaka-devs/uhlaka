@@ -40,6 +40,7 @@ import {
 } from '../core/index.ts';
 import { wordsFor } from '../blocks/words.ts';
 import { isEmail, type Mailer } from './mail.ts';
+import { siteMailer } from './site-mail.ts';
 import { localShared, type Shared } from './shared.ts';
 import { isTalkPath, talk } from './conversations.ts';
 import type { Store } from './store.ts';
@@ -121,6 +122,8 @@ export function startForms(
     listen?: boolean;
     hostname?: string;
     mailer?: Mailer | null;
+    /** The platform's own way to send, used when neither the environment nor Settings → E-mail names a server: Cloudflare's Email Service. */
+    platformMailer?: Mailer | null;
     to?: string;
     from?: string;
     log?: (line: string) => void;
@@ -228,7 +231,7 @@ export function startForms(
     const message = await store.addMessage({ form: kept.name, page: back, name: from, email, body, consent, answers, files });
     const who = from ? (email ? `${from} <${email}>` : from) : email || 'A visitor';
     const attached = files.length ? `\n\n${files.length === 1 ? 'One file was sent with it' : `${files.length} files were sent with it`}, kept with the message under Messages in the admin: ${files.map((f) => f.name).join(', ')}.` : '';
-    tell(
+    await tell(
       message.id,
       { ...(email ? { replyTo: email } : {}), subject: `${site.name}: ${kept.title}${from ? `, from ${from}` : ''}`, text: `${who} wrote, through the form "${kept.title}" on ${site.url}${back}:\n\n${body}${attached}\n` },
       kept.to,
@@ -243,15 +246,21 @@ export function startForms(
     return new Response(null, { status: 303, headers: { location: `${home}${back}#${note}-${ok ? 'sent' : 'failed'}` } });
   }
 
-  /** Tells the owner by email, and the form's other addresses (ADR 0107 d5), when the site has a way to send one. What was sent is kept either way. */
-  function tell(id: string, mail: { replyTo?: string; subject: string; text: string }, more: string[] = []): void {
-    if (!options.mailer) return;
-    const from = options.from || options.to;
-    if (!from) return;
-    for (const to of [...new Set([...(options.to ? [options.to] : []), ...more])]) {
-      options
-        .mailer({ from, to, ...mail })
-        .catch((error: unknown) => log(`What was sent (${id}) was kept, but the email about it was not sent: ${error instanceof Error ? error.message : String(error)} (to ${to})`));
+  /**
+   * Tells the owner by email, and the form's other addresses (ADR 0107 d5), when the site has a way to send one. What was sent is kept either way.
+   * Sent the way the site sends all its mail: the environment's server, else the one in Settings → E-mail, else the platform's;
+   * to `UHLAKA_MAIL_TO`, else to each owner of the site.
+   */
+  async function tell(id: string, mail: { replyTo?: string; subject: string; text: string }, more: string[] = []): Promise<void> {
+    const failed = (to: string) => (error: unknown) => log(`What was sent (${id}) was kept, but the email about it was not sent: ${error instanceof Error ? error.message : String(error)}${to ? ` (to ${to})` : ''}`);
+    try {
+      const sending = await siteMailer(store, { mailer: options.mailer ?? null, from: options.from || options.to, platform: options.platformMailer ?? null });
+      if (!sending) return;
+      const owners = options.to ? [options.to] : (await store.users()).filter((user) => user.role === 'owner' && user.active && user.email).map((user) => user.email as string);
+      // Started, not waited for: the visitor's answer does not wait for a mail server.
+      for (const to of [...new Set([...owners, ...more])]) sending.mailer({ from: sending.from, to, ...mail }).catch(failed(to));
+    } catch (error) {
+      failed('')(error);
     }
   }
 
@@ -308,7 +317,7 @@ export function startForms(
     if (kept.spam) return answer(true);
     const state = kept.approved ? (judged === 'approve' ? 'It is shown already: an extension that checks comments approved it.' : 'It is shown already: an earlier comment from this address was approved.') : 'It waits for your approval, under Comments in the admin.';
     const what = parent ? `answered ${parent.name}'s comment` : 'commented';
-    tell(kept.id, { replyTo: email, subject: `${site.name}: ${parent ? 'a reply' : 'a comment'} from ${name}`, text: `${name} <${email}> ${what} on "${entry.title}", ${site.url}${at}:\n\n${body}\n\n${state}\n` });
+    await tell(kept.id, { replyTo: email, subject: `${site.name}: ${parent ? 'a reply' : 'a comment'} from ${name}`, text: `${name} <${email}> ${what} on "${entry.title}", ${site.url}${at}:\n\n${body}\n\n${state}\n` });
     return answer(true);
   }
 

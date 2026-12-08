@@ -130,6 +130,8 @@ export interface MailShown {
   ready: boolean;
   /** The site runs on Cloudflare, which closes port 25 (ADR 0116 d6). */
   cloudflare?: boolean;
+  /** Mail goes through Cloudflare's Email Service when no server is set here (ADR 0124 d3). */
+  platform?: boolean;
 }
 export interface MailTemplate {
   subject: string;

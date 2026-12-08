@@ -226,7 +226,8 @@ a reply names, `parent` on the reply. Tests: `test/conversations.test.ts`.
   a template string, which is `d`; the count never showed. It reads `[0-9]`.
 
 Not done here: a picture on a profile (the account has none yet), a notice
-when a question is answered, and the conversations' state in a content file.
+when a question is answered (done in ADR 0124 d6), and the conversations'
+state in a content file.
 
 ## Versions
 

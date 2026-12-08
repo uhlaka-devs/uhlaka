@@ -691,6 +691,7 @@ export const en = {
     tls: 'Encrypted (TLS)',
     plain: 'Plain, only for a server on this machine',
     port25: 'Cloudflare closes port 25: use 465 (TLS from the start) or 587 (STARTTLS), which your mail server also offers.',
+    platform: "Without a mail server here, the site sends through Cloudflare's Email Service. The sender's domain must be added to Email Service in your Cloudflare account.",
     user: 'User name',
     password: 'Password',
     passwordSet: 'A password is saved; leave this empty to keep it.',

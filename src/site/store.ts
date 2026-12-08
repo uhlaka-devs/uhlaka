@@ -3223,7 +3223,7 @@ export class Store {
   }
 
   /** Closes, opens, pins or unpins an entry's conversation, or marks its answer ('' for none) (ADR 0120 d3, d9). */
-  async setConversation(type: string, slug: string, change: { closed?: boolean; pinned?: boolean; answer?: string }): Promise<void> {
+  async setConversation(type: string, slug: string, change: { closed?: boolean; pinned?: boolean; answer?: string; by?: 'asker' | 'site' }): Promise<void> {
     if (!(await this.row('SELECT 1 AS found FROM entries WHERE type = ? AND slug = ?', [type, slug]))) throw new Error(`no entry "${slug}"`);
     if (!(await this.row('SELECT 1 AS found FROM conversations WHERE type = ? AND slug = ?', [type, slug]))) {
       await this.run('INSERT INTO conversations (type, slug, visitor, name, question, closed, pinned, answer, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [type, slug, '', '', 0, 0, 0, '', new Date().toISOString()]);
@@ -3235,6 +3235,8 @@ export class Store {
       const answer = change.answer ? await this.comment(change.answer) : null;
       if (change.answer && (!answer || !answer.approved || answer.type !== type || answer.entry !== slug)) throw new Error('the answer is a comment shown under this entry');
       await this.run('UPDATE conversations SET answer = ? WHERE type = ? AND slug = ?', [answer ? answer.id : '', type, slug]);
+      // A question answered is told (ADR 0124 d6): those who follow it hear of it; who marked it, the asker or the site, comes with it.
+      if (answer) this.emit('comment.answered', { id: answer.id, type, entry: slug, name: answer.name, by: change.by ?? 'site' });
     }
   }
 

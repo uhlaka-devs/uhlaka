@@ -28,7 +28,7 @@ export interface TalkDeps {
   /** Whether this key sent too much lately. */
   tooMany: (key: string) => Promise<boolean>;
   /** Tells the owner by e-mail. */
-  tell: (id: string, mail: { replyTo?: string; subject: string; text: string }) => void;
+  tell: (id: string, mail: { replyTo?: string; subject: string; text: string }) => Promise<void>;
   /** Asks the extensions that check what visitors write (ADR 0062 d3). */
   ask?: (question: 'comment.check', input: Record<string, unknown>) => Promise<string[]>;
 }
@@ -72,7 +72,7 @@ export async function talk(store: Store, path: string, fields: URLSearchParams, 
     if (!comment?.approved || field('reason').length > MAX_REASON || (await deps.tooMany(`report:${ip || 'unknown'}`))) return backTo(home, back, 'report-failed');
     const reporter = writer ? writer.id : `ip:${createHmac('sha256', 'uhlaka-report').update(ip || 'unknown').digest('hex').slice(0, 32)}`;
     await store.reportComment(comment.id, reporter, field('reason'));
-    deps.tell(`report-${comment.id}`, { subject: `${site.name}: a comment was reported`, text: `A visitor reported ${comment.name}'s comment:\n\n${comment.body}\n\n${field('reason') ? `Why: ${field('reason')}\n\n` : ''}It is shown first under Conversations in the admin.\n` });
+    await deps.tell(`report-${comment.id}`, { subject: `${site.name}: a comment was reported`, text: `A visitor reported ${comment.name}'s comment:\n\n${comment.body}\n\n${field('reason') ? `Why: ${field('reason')}\n\n` : ''}It is shown first under Conversations in the admin.\n` });
     return backTo(home, back, 'report-sent');
   }
 
@@ -120,7 +120,7 @@ export async function talk(store: Store, path: string, fields: URLSearchParams, 
   }
   // Only the asker marks the answer here; a moderator does it from the admin. Pressed again, it is no longer the answer.
   if (conversation.visitor !== writer.id) return backTo(home, back, 'answer-failed');
-  await store.setConversation(comment.type, comment.entry, { answer: conversation.answer === comment.id ? '' : comment.id });
+  await store.setConversation(comment.type, comment.entry, { answer: conversation.answer === comment.id ? '' : comment.id, by: 'asker' });
   return backTo(home, back, `comment-${comment.id}`);
 }
 
@@ -155,7 +155,7 @@ async function topic(store: Store, fields: URLSearchParams, site: Site, home: st
   const trusted = !answers.includes('spam') && !answers.includes('hold') && (answers.includes('approve') || (await store.visitorApprovedCount(writer.id)) >= (site.conversationTrust ?? 1));
   if (trusted) await store.publishEntry(type.id, slug).catch(() => {});
   const where = entryPath(typeIn(site, type, language || site.language), slug);
-  deps.tell(`topic-${type.id}/${slug}`, {
+  await deps.tell(`topic-${type.id}/${slug}`, {
     replyTo: writer.email,
     subject: `${site.name}: ${question ? 'a question' : 'a new conversation'} from ${writer.name}`,
     text: `${writer.name} <${writer.email}> started "${title}" in ${type.name}:\n\n${text}\n\n${trusted ? `It is shown already, at ${site.url}${where}.` : 'It waits for your approval, under Conversations in the admin.'}\n`,
@@ -240,6 +240,23 @@ export function conversationNotices(store: Store, deps: NoticeDeps): () => void 
       });
       // Who wrote it follows the conversation from now on (d5: on by default for what they wrote).
       if (comment.visitor && !comment.visitor.startsWith('@')) await store.setFollow(comment.visitor, `entry:${type.id}/${comment.entry}`, true);
+      return;
+    }
+    if (event.name === 'comment.answered') {
+      // A question answered (ADR 0124 d6): those who follow it, but not the asker who marked it.
+      const typeId = String(event.data.type);
+      const slug = String(event.data.entry);
+      const site = await store.site();
+      const type = contentTypes(site).find((t) => t.id === typeId);
+      const entry = type ? await store.publishedEntry(typeId, slug) : null;
+      const started = await store.conversation(typeId, slug);
+      if (!type || !entry || !started?.question) return;
+      const followers = (await store.followers([`entry:${typeId}/${slug}`])).filter((v) => !(event.data.by === 'asker' && v === started.visitor));
+      await tellFollowers(store, deps, site, followers, {
+        what: `entry:${typeId}/${slug}`,
+        title: (language) => wordsFor(language).noticeAnswered.replace('{title}', entry.title).replace('{name}', String(event.data.name ?? '')),
+        href: `${entryHref(site, type, slug)}#comment-${String(event.data.id)}`,
+      });
       return;
     }
     if (event.name === 'entry.published') {

@@ -1223,7 +1223,9 @@ export async function publishedSite(store: Store, served = false, targets?: Map<
   if (!theme) throw new Error('the theme is not published yet');
   const pages = await store.published();
   if (pages.length === 0) throw new Error('nothing is published yet');
-  if (!pages.some((p) => p.slug === '')) throw new Error('the home page is not published');
+  // A served site is drawn without its home page too: one page not published must not take every other off the site.
+  // A static host needs its index.html, so an export still stops.
+  if (!served && !pages.some((p) => p.slug === '')) throw new Error('the home page is not published');
   // Each form block is drawn with the form it names (ADR 0049), each extension's block with what it asks (ADR 0062 d6).
   // "My account" is in the menu only while visitor accounts are on (ADR 0064 d8).
   const accounts = ((await store.visitorSettings()) as { on?: unknown } | null)?.on === true;

@@ -14,7 +14,8 @@ import { invoiceDoc, ublOf } from '../src/parts/shop/invoice.ts';
 import { invoicePdf } from '../src/parts/shop/invoice-pdf.ts';
 import { NOTO_SANS_REGULAR } from '../src/parts/shop/invoice-fonts.ts';
 import type { Order } from '../src/parts/shop/pages.ts';
-import { readFace, subsetFace } from '../src/parts/shop/pdf.ts';
+import { pdfImageOf, readFace, subsetFace } from '../src/parts/shop/pdf.ts';
+import { deflateSync, inflateSync } from 'node:zlib';
 import { openShop, totalsOf } from '../src/parts/shop/shop.ts';
 import { importOrders } from '../src/parts/shop/transfer.ts';
 import { startRuntime } from '../src/site/runtime.ts';
@@ -226,6 +227,49 @@ describe('the PDF', () => {
     // The xref points at each object.
     const start = Number(/startxref\n(\d+)/.exec(text)?.[1]);
     expect(text.slice(start, start + 4)).toBe('xref');
+  });
+
+  test('the site’s logo at its head, its transparency kept apart (ADR 0124 d5)', async () => {
+    // A PNG of 3 × 4 pixels in RGBA, each row with another of PNG's filters, as a library writes it.
+    const pixels = Array.from({ length: 4 }, (_, row) => Array.from({ length: 3 }, (_, x) => [row * 60 + x, 200 - row * 30, x * 90, x === 2 ? 0 : 255]).flat());
+    const filtered: number[] = [];
+    pixels.forEach((row, r) => {
+      const filter = r % 5;
+      filtered.push(filter);
+      row.forEach((v, i) => {
+        const a = i >= 4 ? (row[i - 4] as number) : 0;
+        const b = r ? (pixels[r - 1]?.[i] as number) : 0;
+        const c = r && i >= 4 ? (pixels[r - 1]?.[i - 4] as number) : 0;
+        const p = a + b - c;
+        const paeth = Math.abs(p - a) <= Math.abs(p - b) && Math.abs(p - a) <= Math.abs(p - c) ? a : Math.abs(p - b) <= Math.abs(p - c) ? b : c;
+        filtered.push((v - [0, a, b, (a + b) >> 1, paeth][filter]! + 256) & 255);
+      });
+    });
+    const chunk = (kind: string, body: Uint8Array): Buffer => {
+      const head = Buffer.alloc(8);
+      head.writeUInt32BE(body.length);
+      head.write(kind, 4, 'latin1');
+      return Buffer.concat([head, body, Buffer.alloc(4)]);
+    };
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(3, 0);
+    ihdr.writeUInt32BE(4, 4);
+    ihdr[8] = 8;
+    ihdr[9] = 6;
+    const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(Buffer.from(filtered))), chunk('IEND', new Uint8Array(0))]);
+    const image = pdfImageOf(new Uint8Array(png));
+    expect(image).toMatchObject({ width: 3, height: 4 });
+    expect([...inflateSync(image?.rgb as Uint8Array)]).toEqual(pixels.flatMap((row) => row.filter((_, i) => i % 4 !== 3)));
+    expect([...inflateSync(image?.alpha as Uint8Array)]).toEqual(pixels.flatMap((row) => row.filter((_, i) => i % 4 === 3)));
+    // What a PDF cannot take as it is, or what is not a PNG, leaves the invoice without a logo.
+    expect(pdfImageOf(new Uint8Array([1, 2, 3]))).toBeNull();
+    const text = new TextDecoder('latin1').decode(invoicePdf(invoiceDoc(anOrder(), normalizeSeller(SELLER), made()), image));
+    expect(text).toContain('/XObject << /Im1');
+    expect(text).toContain('/SMask');
+    expect(text).toContain('/Im1 Do');
+    // A PNG Bun writes from it is read the same way.
+    const again = pdfImageOf(await new Bun.Image(new Uint8Array(png)).png().bytes());
+    expect(again).toMatchObject({ width: 3, height: 4 });
   });
 
   test('many lines go on to more pages, each numbered', () => {

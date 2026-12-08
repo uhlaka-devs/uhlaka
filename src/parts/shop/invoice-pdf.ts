@@ -7,7 +7,7 @@ import { countryName, moneyText } from '../../core/index.ts';
 import { wordsFor } from '../../blocks/words.ts';
 import type { InvoiceDoc } from './invoice.ts';
 import { NOTO_SANS_BOLD, NOTO_SANS_REGULAR } from './invoice-fonts.ts';
-import { type Face, Pdf, type PdfPage, readFace, type Rgb } from './pdf.ts';
+import { type Face, Pdf, type PdfImage, type PdfPage, readFace, type Rgb } from './pdf.ts';
 
 let faces: [Face, Face] | null = null;
 /** The faces, read the first time an invoice is drawn. */
@@ -26,8 +26,12 @@ const BOTTOM = 770;
 
 const fill = (words: string, values: Record<string, string | number>): string => words.replace(/\{(\w+)\}/g, (all, key: string) => (key in values ? String(values[key]) : all));
 
-/** The PDF of an invoice or a credit note. */
-export function invoicePdf(doc: InvoiceDoc): Uint8Array {
+/** The largest the site's logo is drawn at the invoice's head, in points. */
+const LOGO_W = 150;
+const LOGO_H = 48;
+
+/** The PDF of an invoice or a credit note; with the site's logo at its head when one is given (ADR 0124 d5). */
+export function invoicePdf(doc: InvoiceDoc, logo: PdfImage | null = null): Uint8Array {
   const said = wordsFor(doc.language);
   const language = doc.language || 'en';
   const credit = doc.kind === 'credit';
@@ -50,8 +54,13 @@ export function invoicePdf(doc: InvoiceDoc): Uint8Array {
   };
   let page = newPage();
 
-  // The head: who sells, and which invoice this is.
-  page.text(LEFT, 62, doc.seller.name, { size: 15, bold: true });
+  // The head: who sells, under the site's logo when there is one, and which invoice this is.
+  if (logo) {
+    const scale = Math.min(LOGO_W / logo.width, LOGO_H / logo.height);
+    const h = logo.height * scale;
+    page.image(LEFT, 34, logo.width * scale, h, logo);
+    page.text(LEFT, 34 + h + 20, doc.seller.name, { size: 13, bold: true });
+  } else page.text(LEFT, 62, doc.seller.name, { size: 15, bold: true });
   page.text(RIGHT, 60, title, { size: 20, bold: true, align: 'right' });
   const facts: [string, string][] = [
     [said.invoiceNumber, doc.number],

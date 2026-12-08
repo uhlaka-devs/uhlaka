@@ -366,6 +366,7 @@ export const EXTENSION_EVENTS = [
   'order.refunded',
   'invoice.made',
   'invoice.cancelled',
+  'comment.answered',
 ] as const;
 /** What visitor accounts tell (ADR 0064 d7): the visitor's id and levels, never their e-mail, password or session. */
 export const ACCOUNT_EVENTS: readonly ExtensionEventName[] = ['account.made', 'account.removed', 'member.changed'];
