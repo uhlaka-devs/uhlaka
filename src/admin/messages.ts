@@ -9,7 +9,7 @@ import { PATTERN_WORDS } from '../core/patterns.ts';
 import { applyPack, type Catalog, format, isPlural, type LanguagePack, type Message, type Plural } from '../core/language.ts';
 
 export const en = {
-  app: { pages: 'Pages', blocks: 'Add a block', blocksHint: 'Click to add, or drag onto the page.', blockSearch: 'Search for a block', noBlock: 'No block is called that.', tooDeep: 'Groups nest at most four deep; it cannot go there.', newPage: 'New page', pageTitle: 'Page title', create: 'Create', cancel: 'Cancel', home: 'Home page' },
+  app: { pages: 'Pages', blocks: 'Add a block', blocksHint: 'Click to add, or drag onto the page.', blockSearch: 'Search for a block', noBlock: 'No block is called that.', tooDeep: 'Groups nest at most four deep; it cannot go there.', newPage: 'New page', pageTitle: 'Page title', create: 'Create', cancel: 'Cancel', home: 'Home page', duplicate: 'Duplicate', duplicateHint: 'Make a copy of it, as a draft', copyTitle: '{title} (copy)' },
   nav: { pages: 'Pages', posts: 'Posts', media: 'Media', messages: 'Messages', comments: 'Conversations', settings: 'Settings', groups: { types: 'Content types', content: 'Content', design: 'Design', people: 'People and messages', shop: 'Shop', tools: 'Tools' }, label: 'Sections', back: 'All', forms: 'Forms', import: 'Import', export: 'Export', people: 'People', sections: 'Sections', layouts: 'Layouts', backups: 'Backups', stats: 'Statistics', seo: 'Search engines', me: 'Me', review: 'To review', orders: 'Orders', coupons: 'Coupons', viewSite: 'View site', newType: 'New type', typeFields: 'The fields of {type}' },
   door: {
     key: 'Open the address that the editor printed when it started; it carries the key to this editor.',

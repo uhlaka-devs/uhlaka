@@ -82,6 +82,11 @@ Rules that keep the site editable and good-looking:
   in `content-schema.json`. A block added from one, or pasted, gets new ids
   all the way down (`freshCopy`); a pasted style keeps only what the other
   block takes (`styleFor`).
+- **A page or entry duplicated** (ADR 0128): there is no route for it.
+  Read the page or entry, then save it under a new address, as a draft,
+  the way the admin does (`copyPage`, `copyEntry` in
+  `src/core/duplicate.ts`): new block ids, out of the menu, without its
+  translations, `seoTitle`, date, comments or product SKUs.
 - **Forms** are defined in `forms` and placed by a `form` block that names
   them. Every form asks for consent; the site has `contact` already. A field
   of kind `step` starts the next step (its label is the step's title); a

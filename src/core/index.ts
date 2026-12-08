@@ -14,6 +14,7 @@ export * from './structured.ts';
 export * from './content.ts';
 export * from './countries.ts';
 export * from './css.ts';
+export * from './duplicate.ts';
 export * from './embed.ts';
 export * from './fields.ts';
 export * from './multilingual.ts';

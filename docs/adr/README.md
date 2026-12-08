@@ -124,3 +124,4 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0120 — Conversations across the site, instead of a forum](0120-conversations-instead-of-a-forum.md)
 - [ADR 0122 — Invoices made by Uhlaka itself, in the European format, sent anywhere](0122-invoices-made-by-uhlaka-in-the-european-format.md)
 - [ADR 0124 — What the check before beta found: a site without its home page, Cloudflare's clock and mail, forms told by the site's mail, the logo on an invoice, a question answered](0124-what-the-beta-check-found.md)
+- [ADR 0128 — A page or an entry duplicated whole](0128-a-page-or-an-entry-duplicated.md)

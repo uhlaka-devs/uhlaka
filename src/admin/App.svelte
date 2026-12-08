@@ -28,6 +28,8 @@ import {
   shownBy,
   createBlock,
   duplicate,
+  copyEntry,
+  copyPage,
   findById,
   fits,
   freshCopy,
@@ -965,6 +967,23 @@ async function createPage(title: string, newKind: Kind, layout = '', start = 'em
   }
 }
 
+/** A whole page or entry copied (ADR 0128): a draft of its own at a free address, opened in the builder. */
+async function duplicatePage(slug: string, of: Kind): Promise<void> {
+  if (!site) return;
+  try {
+    // What is being written on it is saved first, so the copy has it.
+    if (page && page.slug === slug && kind === of) await save();
+    const { page: source } = await api.page(slug, of);
+    const title = say(t.app.copyTitle, { title: source.title || t.app.home });
+    const copy = of === 'page' ? copyPage(source as Page, title, site.pages.map((p) => p.slug)) : copyEntry(source as Post, title, (site.entries[of] ?? []).map((e) => e.slug));
+    const { pages, sections, posts, entries, templates } = await api.save(copy, true, of);
+    site = { ...site, pages, sections, posts, entries, templates };
+    await edit(copy.slug, of);
+  } catch (error) {
+    fail(error);
+  }
+}
+
 /** A page in another language (ADR 0032): its words written over the main page's, opened in the builder. */
 async function translatePage(slug: string, language: string, of: Kind = 'page'): Promise<void> {
   if (!site) return;
@@ -1469,7 +1488,7 @@ onMount(() => {
       <div class="content">
         {#if view === 'pages'}
           <div class="stack">
-            <ContentList kind="page" items={site.pages} site={site.site} adding={adding === 'page'} onadding={() => (adding = '')} onopen={(slug) => edit(slug, 'page')} layouts={site.site.layouts ?? READY_LAYOUTS} oncreate={(title, layout, start) => createPage(title, 'page', layout, start)} ontranslate={translatePage} />
+            <ContentList kind="page" items={site.pages} site={site.site} adding={adding === 'page'} onadding={() => (adding = '')} onopen={(slug) => edit(slug, 'page')} layouts={site.site.layouts ?? READY_LAYOUTS} oncreate={(title, layout, start) => createPage(title, 'page', layout, start)} ontranslate={translatePage} onduplicate={staff ? (slug) => duplicatePage(slug, 'page') : undefined} />
             <SiteCheck />
           </div>
         {:else if view === 'sections'}
@@ -1488,7 +1507,7 @@ onMount(() => {
           {@const listed = types.find((ty) => `list:${ty.id}` === view)}
           {#if listed}
             {#key listed.id}
-              <ContentList kind={listed.id} type={listed} adding={adding === listed.id} onadding={() => (adding = '')} items={listedOf(listed.id)} people={site.people} site={site.site} onopen={(slug) => edit(slug, listed.id)} oncreate={(title, _layout, _start, only) => createPage(title, listed.id, '', 'empty', only)} ontranslate={(slug, language) => translatePage(slug, language, listed.id)} />
+              <ContentList kind={listed.id} type={listed} adding={adding === listed.id} onadding={() => (adding = '')} items={listedOf(listed.id)} people={site.people} site={site.site} onopen={(slug) => edit(slug, listed.id)} oncreate={(title, _layout, _start, only) => createPage(title, listed.id, '', 'empty', only)} ontranslate={(slug, language) => translatePage(slug, language, listed.id)} onduplicate={(slug) => duplicatePage(slug, listed.id)} />
             {/key}
           {/if}
         {:else if view === 'media'}
@@ -2018,6 +2037,9 @@ onMount(() => {
         {/if}
         {#if !designing && !(type && translation)}
           {#key `${kind}/${page.slug}`}<Versions slug={page.slug} {kind} onrestore={(doc) => change(doc)} />{/key}
+        {/if}
+        {#if !designing && !sectioning && !translation && (type || (kind === 'page' && staff))}
+          <button type="button" onclick={() => page && duplicatePage(page.slug, kind)} title={t.app.duplicateHint} data-duplicate-page>{t.app.duplicate}</button>
         {/if}
         {#if (type || page.slug !== '') && !(contributor && info?.published)}
           {#if usedBy.length}<p class="hint" data-used-by>{say(t.ctypes.usedBy, { count: usedBy.length, titles: usedBy.join(', ') })}</p>{/if}
