@@ -1,6 +1,6 @@
 # ADR 0125 — A player from another service loads when the visitor asks
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-09: "da", to accepting it and merging)
 - **Date:** 2026-12-08
 - **Asked by:** David, 2026-12-08, thread "Check readiness for beta"
   ("acoperim acum tot … ce consideri tu ca ar mai trebui adaugat"): one of
