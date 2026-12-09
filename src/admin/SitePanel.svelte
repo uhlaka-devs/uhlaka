@@ -213,6 +213,11 @@ import NeedsServer from './NeedsServer.svelte';
     <input type="number" min="1" max="3650" value={site.keepMessages} onchange={(e) => set({ keepMessages: Number(e.currentTarget.value) })} data-site-keep />
   </label>
 {/if}
+<label class="check">
+  <input type="checkbox" checked={site.embedsAtOnce !== true} onchange={(e) => set({ embedsAtOnce: e.currentTarget.checked ? undefined : true })} data-site-embeds-ask />
+  <span>{t.site.embedsAsk}</span>
+</label>
+<small>{t.site.embedsAskHint}</small>
 
 <Visitors languages={[site.language, ...site.languages]} />
 

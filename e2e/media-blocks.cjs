@@ -146,6 +146,20 @@ const assert = (condition, message) => {
     await page.getByRole('button', { name: 'Publish' }).click();
     await page.getByText('Published', { exact: true }).waitFor();
 
+    // On the site, each player is a card until the visitor asks for it (ADR 0125 d1).
+    const visitor = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    const asked = [];
+    visitor.on('request', (r) => /youtube|openstreetmap/.test(r.url()) && asked.push(r.url()));
+    await visitor.goto(new URL('/', url).href);
+    await visitor.locator('.b-embed .embed-ask [data-embed-load]').waitFor();
+    assert((await visitor.locator('iframe').count()) === 0 && asked.length === 0, 'no player is loaded, and no service asked, before the visitor agrees');
+    assert((await visitor.locator('.b-embed .embed-ask').innerText()).includes('This comes from OpenStreetMap'), 'the card names the service and what loading it means');
+    if (shots) await visitor.locator('.b-embed').screenshot({ path: join(shots, 'site-embed-ask.png') });
+    await visitor.locator('.b-embed .embed-ask [data-embed-load]').click();
+    await visitor.locator('.b-embed .embed-map iframe').waitFor({ state: 'attached' });
+    assert((await visitor.locator('.b-embed iframe').getAttribute('sandbox')) === 'allow-scripts allow-same-origin allow-popups allow-presentation', 'Load puts the map in its place, in the same sandboxed frame');
+    await visitor.close();
+
     // The media screen: every kind, filtered by kind; a document a page uses is not deleted.
     await page.locator('[data-back]').click();
     await page.locator('[data-nav="media"]').click();
@@ -171,7 +185,7 @@ const assert = (condition, message) => {
   const pdfPath = /href="(\/media\/[a-f0-9]{32}\.pdf)"/.exec(home)?.[1];
   assert(pdfPath && readFileSync(join(out, pdfPath), 'utf8').startsWith('%PDF-'), 'the export carries the document the page links to');
   assert(home.includes('Meniul de vară') && home.includes('<th scope="col">') && home.includes('Closed') === false, 'the list of documents and the table are exported');
-  assert(home.includes('src="https://www.openstreetmap.org/export/embed.html?bbox=26.08,44.42,26.12,44.44&amp;layer=mapnik"'), 'the map is exported as its player');
+  assert(home.includes('data-embed-src="https://www.openstreetmap.org/export/embed.html?bbox=26.08,44.42,26.12,44.44&amp;layer=mapnik"') && home.includes('/assets/site.js'), 'the map is exported as a card that loads its player on Load');
   assert(/<audio class="audio" src="\/media\/[a-f0-9]{32}\.mp3"/.test(home), 'the sound is exported with the browser\'s player');
   rmSync(dir, { recursive: true, force: true });
   console.log('\nDocuments and the blocks that use them work end to end.');
