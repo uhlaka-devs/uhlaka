@@ -186,6 +186,8 @@ describe('a question', () => {
     expect(html).not.toContain('"@type":"BlogPosting"');
     // Ion's name leads to his profile; the asker's "Mark as the answer" is for her alone.
     expect(html).toContain(`href="/_/people/${publicId('v-ion')}"`);
+    // Beside it, his initial with his picture over it (ADR 0130); a page never says whether he gave one.
+    expect(html).toContain(`<span class="profile-picture" aria-hidden="true">I<img src="/_/people/${publicId('v-ion')}/picture"`);
     const mark = visitorMarks(`answer-${first.id}`, publicId('v-ana')).open;
     expect(html).toContain(mark);
     expect(showWho(html, { levels: [], now: new Date(), profile: publicId('v-ion') })).not.toContain('action="/_/answer"');

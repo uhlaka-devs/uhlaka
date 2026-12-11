@@ -153,6 +153,8 @@ export interface VisitorInfo {
   lastAt: string | null;
   invited: boolean;
   levels: string[];
+  /** Their public profile's id, when they gave a picture (ADR 0130): it is served at `/_/people/<id>/picture`. */
+  picture?: string;
 }
 export interface VisitorsShown {
   settings: VisitorSettings;
@@ -787,6 +789,7 @@ export const api = {
   setVisitors: (settings: Partial<VisitorSettings>) => call<VisitorsShown>('PUT', '/api/visitors', settings),
   inviteVisitor: (email: string, name: string, language: string) => call<VisitorsShown>('POST', '/api/visitors', { email, name, language }),
   removeVisitor: (id: string) => call<VisitorsShown>('DELETE', `/api/visitors?id=${encodeURIComponent(id)}`),
+  removeVisitorPicture: (id: string) => call<VisitorsShown>('DELETE', `/api/visitors/picture?id=${encodeURIComponent(id)}`),
   /** What a visitor has, as My account shows them (ADR 0089 d2): the shop's orders, an extension's sections. */
   visitorSections: (id: string, language: string) => call<{ sections: AccountSection[] }>('GET', `/api/visitors/sections?id=${encodeURIComponent(id)}&l=${encodeURIComponent(language)}`),
   visitorData: (id: string) => call<{ visitor: Omit<VisitorInfo, 'invited'> }>('GET', `/api/visitors/data?id=${encodeURIComponent(id)}`),

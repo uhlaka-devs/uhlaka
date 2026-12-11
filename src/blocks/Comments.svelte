@@ -18,7 +18,7 @@
  * once serves all of them, and never holds a visitor's name.
  */
 import type { ContentType, Post, ShownComment, Site } from '../core/index.ts';
-import { accountPath, entryPath, formsAddress, REACTION_EMOJI, REACTIONS, visitorMarks, whoMarks } from '../core/index.ts';
+import { accountPath, entryPath, formsAddress, initialOf, pictureHref, REACTION_EMOJI, REACTIONS, visitorMarks, whoMarks } from '../core/index.ts';
 import { dateText, wordsFor } from './words.ts';
 
 let { site, type, post }: { site: Site; type: ContentType; post: Post } = $props();
@@ -86,6 +86,8 @@ const badgeText = (badge: string): string => (badge === 'bought' ? words.badgeBo
 
 {#snippet one(c: ShownComment, top: boolean)}
   <p class="comment-by">
+    <!-- The writer's picture (ADR 0130): their initial, and over it the picture a visitor signed in gave; an empty one when they gave none. -->
+    <span class="profile-picture" aria-hidden="true">{initialOf(c.site ? site.name : c.name)}{#if c.by}<img src={pictureHref(c.by)} alt="" width="40" height="40" loading="lazy" />{/if}</span>
     {#if c.site}<strong>{site.name}</strong> <span class="comment-badge">{words.fromTheSite}</span>
     {:else if c.by}<strong><a href={`/_/people/${c.by}`}>{c.name}</a></strong>
     {:else}<strong>{c.name}</strong>{/if}

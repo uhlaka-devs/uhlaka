@@ -713,6 +713,8 @@ export const en = {
     hasNothing: 'Nothing yet: no order, no course.',
     remove: 'Delete',
     removeConfirm: 'Delete the account of {email}? They are told by email.',
+    removePicture: 'Remove the picture',
+    removePictureConfirm: 'Remove the picture of {email}? They may give another.',
     waiting: { one: '1 message waits to be sent.', other: '{count} messages wait to be sent.' } as Plural,
     failed: 'Messages that could not be sent',
     retry: 'Try again',

@@ -3423,6 +3423,36 @@ export class Store {
     return rows.map((r) => String(r.visitor)).find((v) => v !== SITE_WRITER && publicId(v) === id) ?? null;
   }
 
+  /** A visitor's picture (ADR 0130): the small square WebP kept beside their account, or null. */
+  async visitorPicture(visitor: string): Promise<{ bytes: Uint8Array; at: string } | null> {
+    if (!visitor || !(await this.hasTable('visitor_pictures'))) return null;
+    const row = await this.row<{ bytes: Uint8Array; updated_at: string }>('SELECT bytes, updated_at FROM visitor_pictures WHERE visitor_id = ?', [str(visitor, 64)]);
+    return row ? { bytes: new Uint8Array(row.bytes), at: String(row.updated_at) } : null;
+  }
+
+  /** The picture behind a public profile's id (ADR 0130), or null when that visitor gave none. */
+  async pictureOf(id: string): Promise<Uint8Array | null> {
+    if (!/^[0-9a-f]{16}$/.test(id) || !(await this.hasTable('visitor_pictures'))) return null;
+    const visitor = (await this.rows<Row>('SELECT visitor_id FROM visitor_pictures')).map((r) => String(r.visitor_id)).find((v) => publicId(v) === id);
+    return visitor ? ((await this.visitorPicture(visitor))?.bytes ?? null) : null;
+  }
+
+  /** Keeps a visitor's picture, already made small and square (ADR 0130); null takes it away. The accounts' tables must exist. */
+  async setVisitorPicture(visitor: string, bytes: Uint8Array | null): Promise<void> {
+    if (!(await this.hasTable('visitor_pictures'))) return;
+    if (!bytes) {
+      await this.run('DELETE FROM visitor_pictures WHERE visitor_id = ?', [str(visitor, 64)]);
+      return;
+    }
+    await this.run(this.dialect.upsert('visitor_pictures', ['visitor_id', 'bytes', 'updated_at'], ['visitor_id'], ['bytes', 'updated_at']), [str(visitor, 64), bytes, new Date().toISOString()]);
+  }
+
+  /** The visitors who gave a picture (ADR 0130), for the admin's list of accounts. */
+  async visitorsWithPictures(): Promise<Set<string>> {
+    if (!(await this.hasTable('visitor_pictures'))) return new Set();
+    return new Set((await this.rows<Row>('SELECT visitor_id FROM visitor_pictures')).map((r) => String(r.visitor_id)));
+  }
+
   /** What a visitor wrote that is shown (ADR 0120 d5): their topics and comments, newest first, for their profile. */
   async visitorPosts(visitor: string): Promise<{ topics: { type: string; slug: string }[]; comments: { id: string; type: string; entry: string; body: string; at: string; language?: string }[] }> {
     const topics = (await this.rows<Row>('SELECT c.type, c.slug FROM conversations c JOIN entries e ON e.type = c.type AND e.slug = c.slug WHERE c.visitor = ? AND e.published IS NOT NULL ORDER BY c.at DESC', [visitor])).map((r) => ({ type: String(r.type), slug: String(r.slug) }));
@@ -4655,6 +4685,7 @@ export class Store {
         await run('DELETE FROM visitor_sessions WHERE visitor_id NOT IN (SELECT id FROM visitors)');
         await run('DELETE FROM visitor_links WHERE visitor_id NOT IN (SELECT id FROM visitors)');
         if (optional.includes('visitor_levels')) await run('DELETE FROM visitor_levels WHERE visitor_id NOT IN (SELECT id FROM visitors)');
+        if (optional.includes('visitor_pictures')) await run('DELETE FROM visitor_pictures WHERE visitor_id NOT IN (SELECT id FROM visitors)');
       }
     });
     // Its rows are in the shape of the version it was made at: the same steps bring them forward.

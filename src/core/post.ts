@@ -78,6 +78,18 @@ export interface ShownComment {
   badges?: string[];
 }
 
+/**
+ * The letter drawn in a writer's circle when they have no picture (ADR 0130):
+ * the first letter of their name, as a capital; a question mark for none.
+ */
+export function initialOf(name: string): string {
+  const first = [...name.trim()].find((c) => /[\p{L}\p{N}]/u.test(c));
+  return first ? first.toLocaleUpperCase() : '?';
+}
+
+/** Where a writer's picture is served (ADR 0130), by their public profile's id: an empty picture when they gave none, so the letter under it shows. */
+export const pictureHref = (profile: string): string => `/_/people/${profile}/picture`;
+
 /** The reactions a visitor may give (ADR 0120 d6), by name; the site draws each as its emoji. */
 export const REACTIONS = ['like', 'love', 'celebrate', 'laugh', 'think'] as const;
 export type Reaction = (typeof REACTIONS)[number];

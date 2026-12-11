@@ -225,7 +225,7 @@ a reply names, `parent` on the reply. Tests: `test/conversations.test.ts`.
 - Found on the way: the site's script read the cart's count with `\d` inside
   a template string, which is `d`; the count never showed. It reads `[0-9]`.
 
-Not done here: a picture on a profile (the account has none yet), a notice
+Not done here: a picture on a profile (the account had none; done in ADR 0130), a notice
 when a question is answered (done in ADR 0124 d6), and the conversations'
 state in a content file.
 

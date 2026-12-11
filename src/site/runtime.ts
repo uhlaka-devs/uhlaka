@@ -21,7 +21,7 @@ import { type Batches, batches, type DrawPage, type ExtensionHostApi, extensionH
 import { routePage, sitePageFrame } from './route-page.ts';
 import { PREVIEW_PATH, previewPage, readPreviewToken } from './preview.ts';
 import { startForms } from './forms.ts';
-import { conversationNotices, isTalkPath, type NoticeDeps, NOTICES_COOKIE, noticesCookie, noticesSection, sendDigests, talkPage } from './conversations.ts';
+import { conversationNotices, isTalkPath, NO_PICTURE, type NoticeDeps, NOTICES_COOKIE, noticesCookie, noticesSection, sendDigests, talkPage } from './conversations.ts';
 import { localShared, type Shared } from './shared.ts';
 import { hitsOf, resultsPage, SEARCH_MAX_QUERY, SEARCH_RESULTS } from './search.ts';
 import { visits as countVisits, type Visits } from './stats.ts';
@@ -468,6 +468,10 @@ export function startRuntime(
     if (url.pathname === '/_/cart' || url.pathname === '/_/checkout' || url.pathname.startsWith('/_/order/')) return shop.fetch(request, url, shopDeps);
     // A visitor's account (ADR 0064 d1): not found while the accounts are off (d8).
     if (url.pathname === '/_/account' || url.pathname.startsWith('/_/account/')) return visitors.fetch(request, url, ip);
+    // A writer's picture (ADR 0130): an empty one while visitor accounts are off, so pages built before draw only the initial.
+    if (/^\/_\/people\/[0-9a-f]{16}\/picture$/.test(url.pathname) && !(await visitors.settings()).on) {
+      return new Response(NO_PICTURE, { headers: { 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=300', 'x-content-type-options': 'nosniff' } });
+    }
     // A writer's profile, and a visitor's notices (ADR 0120 d5): only while visitor accounts are on.
     if ((url.pathname.startsWith('/_/people/') || url.pathname.startsWith('/_/notices')) && (await visitors.settings()).on) {
       const answered = await talkPage(store, request, url, {

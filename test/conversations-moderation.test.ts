@@ -221,6 +221,8 @@ describe('profiles, badges, following and notices', () => {
     expect(profile).toContain('<title>Ion · Atelier</title>');
     expect(profile).toContain('Linseed oil.');
     expect(profile).not.toContain('ion@example.org');
+    // His initial, and his picture over it (ADR 0130).
+    expect(profile).toContain(`<span class="profile-picture profile-picture-large" aria-hidden="true">I<img src="/_/people/${publicId('v-ion')}/picture"`);
     expect((await get(`/_/people/${publicId('v-nobody')}`))?.status).toBe(404);
 
     expect((await get('/_/notices'))?.status).toBe(303);
