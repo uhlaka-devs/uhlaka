@@ -228,7 +228,7 @@ const FRAME_ONLY = ['name', 'url', 'logo', 'logoDark', 'background', 'action', '
 
 /** What a page's own part reads of the site's settings: everything the frame alone does not draw. */
 function bodySite(site: Site): Record<string, unknown> {
-  const rest: Record<string, unknown> = { ...site, pictures: { widths: site.pictures?.widths }, shop: site.shop ? { ...site.shop, stock: {} } : undefined, layouts: (site.layouts ?? []).map((l) => [l.id, l.width]) };
+  const rest: Record<string, unknown> = { ...site, pictures: { widths: site.pictures?.widths }, shop: site.shop ? { ...site.shop, stock: {}, reviews: undefined } : undefined, layouts: (site.layouts ?? []).map((l) => [l.id, l.width]) };
   for (const key of FRAME_ONLY) delete rest[key];
   // Only whether the site has an address: what it is, is a mark (ADR 0113 d2).
   rest.addressed = !!site.url;
@@ -454,7 +454,7 @@ export async function buildSite(
     ? hashed(
         BUILD_FORMAT,
         stamp,
-        { ...site, pictures: { widths: site.pictures?.widths }, shop: site.shop ? { ...site.shop, stock: {} } : undefined },
+        { ...site, pictures: { widths: site.pictures?.widths }, shop: site.shop ? { ...site.shop, stock: {}, reviews: undefined } : undefined },
         theme,
         languages.map((l) => [l.language, l.lists]),
         menu,
@@ -812,6 +812,8 @@ export async function buildSite(
       kind: out ? hashed(type, template, type.entry?.section ? (areasIn(language)[type.entry.section] ?? null) : null, linksPopup(template) ? popupPlaces(site) : null, type.schema ? (site.logo ?? null) : null) : '',
       byMain: new Map((published[type.id] ?? []).map((p) => [p.slug, p])),
       stock: site.shop && original.sells ? site.shop.stock : null,
+      // What buyers said of each product (ADR 0126 d1): in its own page's inputs, as its stock is, never in every page's.
+      reviews: site.shop && original.sells && original.reviews ? (site.shop.reviews ?? {}) : null,
     };
   };
   const setting = (language: string, typeId: string) => {
@@ -826,7 +828,7 @@ export async function buildSite(
   /** One entry's page, and its data beside it. */
   const drawEntry = async (language: string, typeId: string, post: Post): Promise<void> => {
     const { listable } = inLanguage(language);
-    const { inFrame, localMenu, here, type, original, template, kind, byMain, stock } = setting(language, typeId);
+    const { inFrame, localMenu, here, type, original, template, kind, byMain, stock, reviews } = setting(language, typeId);
     const from = byMain.get(post.of ?? post.slug) as Post;
     const path = entryPath(type, post.slug);
     const shown = site.languages.length ? entryAlternates(site, original, from, here, language) : [];
@@ -843,7 +845,7 @@ export async function buildSite(
     await page(
       path,
       () =>
-        hashed('entry', kind, language, postKey(post), shown, sold, sizesOf(pictures), readsOf(language, template ? [post.blocks, template] : [post.blocks], { type: original, post }), linksPopup(post.blocks) ? popupPlaces(site) : null),
+        hashed('entry', kind, language, postKey(post), shown, sold, reviews ? (reviews[`${original.id}/${from.slug}`] ?? null) : null, sizesOf(pictures), readsOf(language, template ? [post.blocks, template] : [post.blocks], { type: original, post }), linksPopup(post.blocks) ? popupPlaces(site) : null),
       () => renderPost(marked(inFrame), theme, post, localMenu, type, listable, template, shown),
       {
         frame: { language, layout: type.layout, lists: true },

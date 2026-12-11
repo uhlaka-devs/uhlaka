@@ -403,6 +403,23 @@ summary.faq-question{cursor:pointer}
 .buy-price small{display:block;font-size:.55em;font-weight:400;opacity:.75}
 .buy-said{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .buy-stock{margin:0}
+/* Reviews (ADR 0126 d1): stars as characters; the buyer's are five radio buttons, drawn as stars without script. */
+.stars{color:var(--t-color-primary);letter-spacing:.05em}
+.buy-rating{margin:0}.buy-rating a{color:inherit}
+.reviews-list{list-style:none;margin:var(--t-space-md) 0;padding:0;display:grid;gap:var(--t-space-md)}
+.review{padding-block-end:var(--t-space-md);border-bottom:1px solid var(--t-color-border)}
+.review-head{display:flex;flex-wrap:wrap;gap:.25em .6em;align-items:baseline;margin:0}
+.review-body{white-space:pre-line}
+.review-answer{margin:.5em 0 0;padding-inline-start:var(--t-space-sm);border-inline-start:3px solid var(--t-color-border)}
+.order-reviews{list-style:none;padding:0;display:grid;gap:var(--t-space-md)}
+.review-stars{border:0;padding:0;margin:0}
+.stars-input{display:inline-flex;flex-direction:row-reverse;gap:.1em;font-size:1.6em}
+.stars-input input{position:absolute;opacity:0;width:1px;height:1px}
+.stars-input label{cursor:pointer;color:var(--t-color-border)}
+.stars-input label span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.stars-input label::before{content:"★"}
+.stars-input input:checked~label,.stars-input label:hover,.stars-input label:hover~label{color:var(--t-color-primary)}
+.stars-input input:focus-visible+label{outline:2px solid var(--t-color-primary);outline-offset:2px}
 .buy label{display:grid;gap:.25em}
 .buy-quantity input{width:6em}
 /* A type's template (ADR 0088): the list's look and the entry's picture, chosen by the list's and the entry's own attributes. */

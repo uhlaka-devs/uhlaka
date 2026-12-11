@@ -66,6 +66,8 @@ import {
   mediaSources,
   isMediaName,
   MAX_BYTES,
+  fileLabel,
+  PRODUCT_FILE_ID,
   MEDIA_TYPES,
   mediaExt,
   type MediaKind,
@@ -1977,7 +1979,8 @@ export class Store {
         (await count('SELECT COUNT(DISTINCT comment) AS n FROM comment_reports')),
       review: await count("SELECT COUNT(*) AS n FROM entry_reviews WHERE state = 'waiting'"),
       // The shop's tables are there only once it was turned on (ADR 0065 d10).
-      orders: shop ? await count("SELECT COUNT(*) AS n FROM shop_orders WHERE state IN ('waiting', 'paid')").catch(() => 0) : 0,
+      // With the reviews waiting for approval (ADR 0126 d1), the shop's other work.
+      orders: shop ? (await count("SELECT COUNT(*) AS n FROM shop_orders WHERE state IN ('waiting', 'paid')").catch(() => 0)) + (await count("SELECT COUNT(*) AS n FROM shop_reviews WHERE state = 'waiting'").catch(() => 0)) : 0,
     };
   }
 
@@ -2665,6 +2668,41 @@ export class Store {
   }
 
   /**
+   * Keeps a file a product gives its buyers (ADR 0126 d2): where the
+   * library's files are kept and named as they are, by the hash of its bytes,
+   * but listed in the shop's own table, never in the library, so no page
+   * shows it and no address serves it. Any kind the library takes, at the
+   * same limits. The shop's tables must exist: the shop is on.
+   */
+  async addShopFile(bytes: Uint8Array, label: unknown = ''): Promise<{ id: string; label: string; size: number }> {
+    const ext = mediaExt(bytes);
+    if (!ext) throw new Error('not a file the shop takes: a document (PDF, Word, Excel, PowerPoint, OpenDocument, ZIP or EPUB), a picture, sound (MP3, M4A, OGG, WAV) or video (MP4, WebM)');
+    const kind = mediaKindOf(`x.${ext}`);
+    const max = MAX_BYTES[kind];
+    if (bytes.length > max) throw new Error(`${kind === 'image' ? 'a picture' : kind === 'document' ? 'a document' : kind === 'audio' ? 'a sound file' : 'a video'} is at most ${max / 1024 / 1024} MB`);
+    const name = `${new Bun.CryptoHasher('sha256').update(bytes).digest('hex').slice(0, 32)}.${ext}`;
+    const given = fileLabel(label) || name;
+    // The file first, then the row that names it.
+    await this.files.write(name, bytes);
+    await this.run(this.dialect.insertNew('shop_files', ['name', 'label', 'size', 'created_at']), [name, given, bytes.length, new Date().toISOString()]);
+    return { id: name, label: given, size: bytes.length };
+  }
+
+  /** A file a product gives (ADR 0126 d2), read only as it is sent; null when the shop keeps none by that name. */
+  async shopFileBlob(name: string): Promise<{ type: string; blob: Blob } | null> {
+    if (!PRODUCT_FILE_ID.test(name) || !(await this.hasTable('shop_files'))) return null;
+    if (!(await this.row<{ name: string }>('SELECT name FROM shop_files WHERE name = ?', [name]))) return null;
+    const blob = await this.files.read(name);
+    return blob ? { type: MEDIA_TYPES[name.split('.').pop() as MediaExt] ?? 'application/octet-stream', blob } : null;
+  }
+
+  /** The names of the files products give (ADR 0126 d2), kept where the library's are: moved, kept and backed up with them. */
+  private async shopFileNames(): Promise<string[]> {
+    if (!(await this.hasTable('shop_files'))) return [];
+    return (await this.rows<{ name: string }>('SELECT name FROM shop_files ORDER BY name')).map((r) => r.name);
+  }
+
+  /**
    * Sets the point of a picture that stays in sight when a page crops it
    * (ADR 0100 d4); null puts it back in the middle.
    */
@@ -2779,6 +2817,7 @@ export class Store {
     const names = [
       ...(await this.rows<{ name: string }>('SELECT name FROM media ORDER BY name')).map((r) => r.name),
       ...(await this.rows<{ name: string }>('SELECT name FROM media_variants ORDER BY name')).map((r) => r.name),
+      ...(await this.shopFileNames()),
     ];
     const there = await to.names();
     for (const [i, name] of names.entries()) {
@@ -2809,6 +2848,7 @@ export class Store {
     const named = new Set([
       ...(await this.rows<{ name: string }>('SELECT name FROM media')).map((r) => r.name),
       ...(await this.rows<{ name: string }>('SELECT name FROM media_variants')).map((r) => r.name),
+      ...(await this.shopFileNames()),
     ]);
     let removed = 0;
     for (const name of await this.files.names()) {
@@ -4530,9 +4570,10 @@ export class Store {
     const inDatabase = await this.hasColumn('media', 'bytes');
     for (const table of [...BACKUP_TABLES, ...optional]) {
       const key = TABLE_KEYS[table] as string[];
-      const withFile = (table === 'media' || table === 'media_variants') && !inDatabase;
+      // The files products give (ADR 0126 d2) are carried the same way.
+      const withFile = ((table === 'media' || table === 'media_variants') && !inDatabase) || table === 'shop_files';
       const order = key.map((column) => (column === 'key' ? this.dialect.key : column)).join(', ');
-      const step = table === 'media' || table === 'media_variants' || table === 'extension_files' || table === 'font_files' ? 20 : 500;
+      const step = table === 'media' || table === 'media_variants' || table === 'extension_files' || table === 'font_files' || table === 'shop_files' ? 20 : 500;
       for (let offset = 0; ; offset += step) {
         const rows = await this.rows(`SELECT * FROM ${table} ORDER BY ${order} LIMIT ${step} OFFSET ${offset}`);
         for (const row of rows) {
@@ -4598,7 +4639,7 @@ export class Store {
         if (!columns || !([...BACKUP_TABLES, ...optional] as readonly string[]).includes(table)) throw new Error(`a backup holds a table this program does not know: ${table}`);
         if (table === 'meta' && NOT_BACKED_UP_META.includes(String(row.key))) continue;
         // A file of the library goes to where files are kept, and its row without it (ADR 0100 d6).
-        if ((table === 'media' || table === 'media_variants') && row.bytes instanceof Uint8Array) {
+        if ((table === 'media' || table === 'media_variants' || table === 'shop_files') && row.bytes instanceof Uint8Array) {
           const { bytes, ...rest } = row;
           await this.files.write(String(row.name), bytes as Uint8Array);
           row = rest;

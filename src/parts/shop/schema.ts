@@ -30,6 +30,14 @@ const SQLITE: Record<string, string> = {
   // `invoice_id` the row of shop_invoices it answers; `data` the invoice as made, never changed (d4); `pdf` and `xml` its files' ids.
   shop_invoice_docs:
     'CREATE TABLE IF NOT EXISTS shop_invoice_docs (code TEXT PRIMARY KEY, invoice_id TEXT NOT NULL, series TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, pdf TEXT NOT NULL, xml TEXT NOT NULL, created_at TEXT NOT NULL)',
+  // A file a product gives its buyers (ADR 0126 d2): `name` is where it is kept, beside the library's files and named as they are, but never served at a public address.
+  shop_files: 'CREATE TABLE IF NOT EXISTS shop_files (name TEXT PRIMARY KEY, label TEXT NOT NULL, size INTEGER NOT NULL, created_at TEXT NOT NULL)',
+  // A buyer's link to one file of an order (ADR 0126 d4): `id` is in the link, under the order's own; `used` counts the downloads, up to `most`, until `until`.
+  shop_downloads:
+    'CREATE TABLE IF NOT EXISTS shop_downloads (id TEXT PRIMARY KEY, order_id TEXT NOT NULL, file TEXT NOT NULL, label TEXT NOT NULL, product TEXT NOT NULL, used INTEGER NOT NULL, most INTEGER NOT NULL, until_at TEXT NOT NULL, created_at TEXT NOT NULL)',
+  // A buyer's review of a product (ADR 0126 d1): one a product an order, so `id` is the hash of both; `state` is waiting or shown; `answer` the shop's.
+  shop_reviews:
+    'CREATE TABLE IF NOT EXISTS shop_reviews (id TEXT PRIMARY KEY, product TEXT NOT NULL, order_id TEXT NOT NULL, name TEXT NOT NULL, stars INTEGER NOT NULL, body TEXT NOT NULL, language TEXT NOT NULL, state TEXT NOT NULL, answer TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)',
 };
 
 const translate = (statement: string, kind: DatabaseKind): string => {
@@ -38,6 +46,7 @@ const translate = (statement: string, kind: DatabaseKind): string => {
     .replace(/\b(id|secret|visitor_id|code) TEXT\b/g, '$1 VARCHAR(64)')
     .replace(/\bid VARCHAR\(64\) PRIMARY KEY, order_id TEXT\b/g, 'id VARCHAR(80) PRIMARY KEY, order_id VARCHAR(64)')
     .replace(/\b(product|variant|email) TEXT\b/g, '$1 VARCHAR(255)')
+    .replace(/\bname TEXT PRIMARY KEY\b/g, 'name VARCHAR(64) PRIMARY KEY')
     .replace(/\b(state|language|kind|ends) TEXT\b/g, '$1 VARCHAR(20)')
     .replace(/\b(\w+_at) TEXT\b/g, '$1 VARCHAR(40)')
     .replace(/\b(total|value|minimum) INTEGER\b/g, '$1 BIGINT');
@@ -54,10 +63,11 @@ export const shopTable = (table: string): string | undefined => SQLITE[table];
 
 /**
  * The tables a backup holds once they exist (ADR 0065, PR c): what is left of
- * each product, the orders, the coupons, the invoices asked for (ADR 0081) and those the site made (ADR 0122). A cart is not in it: like a
+ * each product, the orders, the coupons, the invoices asked for (ADR 0081) and those the site made (ADR 0122),
+ * the files products give with their buyers' links to them and the reviews (ADR 0126). A cart is not in it: like a
  * session, it belongs to a browser, and is forgotten in 30 days anyway.
  */
-export const BACKED_UP_SHOP_TABLES = ['shop_stock', 'shop_orders', 'shop_coupons', 'shop_invoices', 'shop_invoice_docs'] as const;
+export const BACKED_UP_SHOP_TABLES = ['shop_stock', 'shop_orders', 'shop_coupons', 'shop_invoices', 'shop_invoice_docs', 'shop_files', 'shop_downloads', 'shop_reviews'] as const;
 
 /** The key of a stock's row: the hash of `type/slug#variant`, which may be longer than a key MySQL allows. */
 export const stockId = (product: string, variant: string): string => createHash('sha256').update(`${product}#${variant}`).digest('hex').slice(0, 40);

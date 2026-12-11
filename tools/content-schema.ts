@@ -270,6 +270,13 @@ export function contentSchema(): Schema {
           weight: { anyOf: [{ type: 'integer', minimum: 1, maximum: 1000000, description: 'In grams: 500 is half a kilogram.' }, { type: 'string', pattern: '^\\d{1,4}([.,]\\d{1,3})?$', description: 'In kilograms, as typed: "0.5" or "0,5".' }] },
           vat: { type: 'number', minimum: 0, maximum: 100, description: "One of the shop's rates; left out, the first." },
           counted: { type: 'boolean', description: "Its stock is counted: give it in `shop.stock`." },
+          delivered: { type: 'boolean', description: 'False for a product only downloaded or used (ADR 0126 d3): its buyers give no address and choose no delivery. Left out: it is sent.' },
+          files: {
+            type: 'array',
+            maxItems: 10,
+            description: 'What its buyers download once the order is paid (ADR 0126 d2): each names a file of `shop.files` by `id`; `variant` gives it only to the buyers of one combination.',
+            items: { type: 'object', required: ['id'], properties: { id: { type: 'string', pattern: '^[a-f0-9]{32}\\.[a-z0-9]{2,4}$' }, label: { type: 'string', maxLength: 120 }, size: { type: 'integer', minimum: 0 }, variant: { type: 'string' } } },
+          },
           options: {
             type: 'array',
             maxItems: MAX_PRODUCT_OPTIONS,
@@ -298,7 +305,13 @@ export function contentSchema(): Schema {
                 items: { type: 'object', required: ['name'], properties: { name: { type: 'string', maxLength: 80 }, price: ref('money'), free: { ...ref('money'), description: 'Free from this much.' }, pickup: { type: 'string', description: 'Picked up at this address.' } } },
               },
               terms: { type: 'string', description: 'The terms page, as /terms/.' },
+              downloads: { type: 'object', description: "How long a buyer's links to their files work (ADR 0126 d4).", properties: { days: { type: 'integer', minimum: 1, maximum: 365 }, times: { type: 'integer', minimum: 1, maximum: 100, description: 'Downloads of each file.' } } },
             },
+          },
+          files: {
+            type: 'array',
+            description: 'The files products give their buyers (ADR 0126 d2), carried in a complete export; brought only into a shop that is on.',
+            items: { type: 'object', required: ['name', 'data'], properties: { name: { type: 'string', description: 'The name a product\'s `files[].id` gives.' }, label: { type: 'string', maxLength: 120 }, data: { type: 'string', contentEncoding: 'base64' } } },
           },
           stock: {
             type: 'array',
@@ -357,6 +370,7 @@ export function contentSchema(): Schema {
           topics: { const: true, description: 'Visitors may start a conversation of their own (ADR 0120 d2), kept as an entry of this type. Only with `commentsBy`.' },
           topicCategories: { type: 'array', items: { type: 'string', maxLength: 60 }, maxItems: 20, description: 'With `topics` and `categories`: the categories a visitor files a topic under.' },
           sells: { type: 'boolean', description: 'Its entries are products, each with a `product` (ADR 0065 d1). Only while the shop is on.' },
+          reviews: { const: true, description: 'Buyers of a paid order may review its products, with 1 to 5 stars; the owner approves each before it is shown (ADR 0126 d1). Only with `sells`.' },
           trait: { type: 'string', pattern: '^[a-z][a-z0-9-]{1,39}/[a-z][a-z0-9_]{0,39}$', description: 'Brought by an extension (ADR 0089 d1): `<extension>/<trait>`, such as `courses/course`. Turning that extension on makes no second type with this trait.' },
           layout: { type: 'string', pattern: SLUG, description: 'The layout its pages are drawn in (ADR 0035); left out: the standard one.' },
           list: {

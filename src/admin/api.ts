@@ -5,7 +5,7 @@
  */
 import type { AccountSection, Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, ExtensionCollection, ExtensionTemplates, ExtensionType, Page, Post, ShopSettings, Site, Theme, OrderState, Coupon, Popup, FieldIssue, KeptPart } from '../core/index.ts';
 import { SECTION_KIND, SITE_PAGE_KIND } from '../core/index.ts';
-import type { Order } from '../parts/shop/pages.ts';
+import type { DownloadShown, Order } from '../parts/shop/pages.ts';
 import type { ViewDocument } from '../view/index.ts';
 import type { ExtensionOffer } from '../site/extensions.ts';
 import type { ImportPreview, ImportProgress } from '../site/server.ts';
@@ -82,6 +82,24 @@ export interface OrderFile {
 }
 
 /** An order as the Orders screen lists it (ADR 0065 d7). */
+/** A review as the Reviews screen lists it (ADR 0126 d1). */
+export interface ShopReview {
+  id: string;
+  /** `type/slug` */
+  product: string;
+  /** The order's number, and its id. */
+  order: number;
+  orderId: string;
+  name: string;
+  stars: number;
+  body: string;
+  language: string;
+  state: 'waiting' | 'shown';
+  answer: string;
+  at: string;
+  updated: string;
+}
+
 export interface OrderListed {
   id: string;
   number: number;
@@ -709,7 +727,14 @@ export const api = {
   stock: (kind: string, slug: string) => call<{ stock: Record<string, number> }>('GET', `/api/shop/stock?kind=${encodeURIComponent(kind)}&slug=${encodeURIComponent(slug)}`),
   setStock: (kind: string, slug: string, stock: Record<string, number | null>) => call<{ stock: Record<string, number> }>('PUT', '/api/shop/stock', { kind, slug, stock }),
   orders: (state = '') => call<{ orders: OrderListed[] }>('GET', `/api/shop/orders${state ? `?state=${encodeURIComponent(state)}` : ''}`),
-  order: (id: string) => call<{ order: Order; invoices: OrderInvoices }>('GET', `/api/shop/orders?id=${encodeURIComponent(id)}`),
+  order: (id: string) => call<{ order: Order; invoices: OrderInvoices; downloads: DownloadShown[]; owed: boolean }>('GET', `/api/shop/orders?id=${encodeURIComponent(id)}`),
+  /** New links to an order's files (ADR 0126 d4), sent to its buyer. */
+  newDownloads: (id: string) => call<{ downloads: DownloadShown[] }>('POST', '/api/shop/downloads', { id }),
+  /** A file a product gives its buyers (ADR 0126 d2): the body is the file itself. */
+  shopFile: (file: Blob, label: string) => send<{ file: { id: string; label: string; size: number } }>(`/api/shop/files?label=${encodeURIComponent(label)}`, file),
+  shopReviews: () => call<{ reviews: ShopReview[] }>('GET', '/api/shop/reviews'),
+  setShopReview: (id: string, change: { state?: 'waiting' | 'shown'; answer?: string }) => call<{ reviews: ShopReview[] }>('PUT', '/api/shop/reviews', { id, ...change }),
+  deleteShopReview: (id: string) => call<{ reviews: ShopReview[] }>('DELETE', `/api/shop/reviews?id=${encodeURIComponent(id)}`),
   /** Asks for the order's invoice now, or again (ADR 0081 d2). */
   invoice: (id: string) => call<{ said: string; invoices: OrderInvoices }>('POST', '/api/shop/invoice', { id }),
   setOrder: (id: string, change: { state?: OrderState; tracking?: string }) => call<{ order: Order }>('PUT', '/api/shop/orders', { id, ...change }),

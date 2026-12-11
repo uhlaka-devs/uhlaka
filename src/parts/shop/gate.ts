@@ -124,7 +124,9 @@ export function shopGate(store: Store): ShopGate {
       const now = await settings();
       if (!now.on) return null;
       const site = await store.site();
-      return { currency: site.business?.currency || 'RON', vat: now.vat, stock: await (await open()).stock() };
+      const shop = await open();
+      const reviews = site.types.some((t) => t.sells && t.reviews) ? await shop.reviews() : {};
+      return { currency: site.business?.currency || 'RON', vat: now.vat, stock: await shop.stock(), ...(Object.keys(reviews).length ? { reviews } : {}) };
     },
     async fetch(request, url, deps) {
       if (!(await settings()).on) return new Response('not found\n', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } });

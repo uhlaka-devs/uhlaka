@@ -1327,6 +1327,8 @@ export async function startEditor(
       }
     }
     if (url.pathname === '/api/fonts' || url.pathname.startsWith('/api/fonts/')) return fontsApi(request, url);
+    // A file a product gives its buyers (ADR 0126 d2): the body is the file itself.
+    if (url.pathname === '/api/shop/files') return shop.admin(request, url, me, {});
     const body = request.method === 'GET' || request.method === 'DELETE' ? {} : ((await request.json()) as Record<string, unknown>);
     // Which extension describes the library's pictures (ADR 0119), for the button in Media.
     if (url.pathname === '/api/media/describe' && request.method === 'GET') return json({ describer: (await describer(store))?.displayName ?? null });

@@ -156,6 +156,18 @@ const rates = (typed: string): number[] => typed.split(/[;,\s]+/).filter(Boolean
     <input type="email" value={settings.notify} onchange={(e) => save({ notify: e.currentTarget.value })} data-shop-notify />
     <small>{t.shop.notifyHint}</small>
   </label>
+  <h4>{t.shop.downloads}</h4>
+  <small>{t.shop.downloadsHint}</small>
+  <div class="pair">
+    <label class="field">
+      <span>{t.shop.downloadDays}</span>
+      <input type="number" min="1" max="365" value={settings.downloads.days} onchange={(e) => save({ downloads: { ...settings.downloads, days: Number(e.currentTarget.value) } })} data-shop-download-days />
+    </label>
+    <label class="field">
+      <span>{t.shop.downloadTimes}</span>
+      <input type="number" min="1" max="100" value={settings.downloads.times} onchange={(e) => save({ downloads: { ...settings.downloads, times: Number(e.currentTarget.value) } })} data-shop-download-times />
+    </label>
+  </div>
   <h4>{t.shop.invoices}</h4>
   <label class="field">
     <span>{t.shop.maker}</span>
@@ -214,6 +226,7 @@ const rates = (typed: string): number[] => typed.split(/[;,\s]+/).filter(Boolean
   .method { display: grid; grid-template-columns: 1fr 1fr; gap: 0 var(--sp-2); border-top: 1px solid var(--outline-variant); padding-top: var(--sp-1); margin-top: var(--sp-2); }
   .method .wide { grid-column: 1 / -1; }
   .numbering { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 0 var(--sp-2); }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0 var(--sp-2); }
   textarea { font: inherit; }
   .field { display: grid; gap: 0.15rem; font-size: var(--size-s); margin-top: var(--sp-2); }
   .check { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-1); }

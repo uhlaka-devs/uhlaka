@@ -8,6 +8,7 @@
 import { onMount } from 'svelte';
 import { moneyText, ORDER_STATES, type OrderState } from '../core/index.ts';
 import PlacedViews from './PlacedViews.svelte';
+import type { DownloadShown } from '../parts/shop/pages.ts';
 import { api, type ExtensionInfo, type Order, type OrderAction, type OrderFile, type OrderInvoices, type OrderListed } from './api.ts';
 import { adminLanguage, say, t } from './messages.ts';
 
@@ -33,6 +34,9 @@ let files = $state.raw<OrderFile[]>([]);
 let running = $state('');
 // Its invoices, made by the site itself (ADR 0122) or by the owner's invoicing app (ADR 0081 d2).
 let invoices = $state.raw<OrderInvoices | null>(null);
+// The buyer's links to the files they bought (ADR 0126 d4), and whether they get some once it is paid.
+let downloads = $state.raw<DownloadShown[]>([]);
+let owed = $state(false);
 
 const money = (n: number, currency: string): string => moneyText(n, currency, adminLanguage());
 const when = (iso: string): string => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -53,12 +57,20 @@ const list = (): Promise<void> =>
   });
 const show = (id: string): Promise<void> =>
   attempt(async () => {
-    ({ order: open, invoices } = await api.order(id));
+    ({ order: open, invoices, downloads, owed } = await api.order(id));
     chosen = open.state;
     tracking = open.data.tracking;
     note = '';
     ({ actions, files } = await api.orderExtensions(id, adminLanguage()));
   });
+const newDownloads = (): Promise<void> =>
+  attempt(async () => {
+    if (!open) return;
+    ({ downloads } = await api.newDownloads(open.id));
+    note = t.orders.downloadsGiven;
+  });
+const day = (iso: string): string => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
+
 const runOn = (action: OrderAction): Promise<void> =>
   attempt(async () => {
     if (!open) return;
@@ -192,6 +204,23 @@ onMount(() => void list());
     {/if}
     {#if note}<p role="status">{note}</p>{/if}
     {#key `${o.id}/${note}`}<PlacedViews {extensions} place="orders" context={{ order: o.id }} level={4} {onopen} />{/key}
+    {#if downloads.length || owed}
+      <h4>{t.orders.downloads}</h4>
+      {#if o.data.waived}<p class="hint" data-order-waived>{say(t.orders.waived, { date: when(o.data.waived) })}</p>{/if}
+      {#if downloads.length}
+        <ul class="files" data-order-downloads>
+          {#each downloads as d (d.id)}
+            <li>{d.label} <small>· {d.open ? say(t.orders.downloadUsed, { used: d.used, most: d.most, date: day(d.until) }) : t.orders.downloadEnded}</small></li>
+          {/each}
+        </ul>
+        {#if o.state !== 'cancelled' && o.state !== 'refunded'}
+          <button type="button" onclick={newDownloads} data-order-new-downloads>{t.orders.downloadsAgain}</button>
+          <small class="hint">{t.orders.downloadsAgainHint}</small>
+        {/if}
+      {:else}
+        <p class="hint">{t.orders.downloadsOwed}</p>
+      {/if}
+    {/if}
     {#if files.length}
       <h4>{t.orders.files}</h4>
       <ul class="files" data-order-files>

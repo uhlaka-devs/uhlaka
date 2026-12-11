@@ -31,6 +31,7 @@ const NAMES: Record<string, string> = {
   orderCancelled: t.mail.orderCancelled,
   orderNew: t.mail.orderNew,
   orderRenew: t.mail.orderRenew,
+  orderFiles: t.mail.orderFiles,
 };
 
 const take = (next: MailShown): void => {
