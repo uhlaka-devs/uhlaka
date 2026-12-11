@@ -113,7 +113,10 @@ const paidWith = (o: Order): string => (o.data.payment === 'transfer' ? t.orders
 const save = (): Promise<void> =>
   attempt(async () => {
     if (!open) return;
-    open = (await api.setOrder(open.id, { state: chosen, tracking })).order;
+    await api.setOrder(open.id, { state: chosen, tracking });
+    // Paid, it may have been given its links to download and been completed (ADR 0126 d2).
+    ({ order: open, invoices, downloads, owed } = await api.order(open.id));
+    chosen = open.state;
     note = t.orders.saved;
   });
 const back = (): void => {
