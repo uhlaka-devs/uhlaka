@@ -271,7 +271,10 @@ What Uhlaka is and what it does: [README.md](README.md),
   `invoice.made` / `invoice.cancelled` with the invoice whole, its XML and
   PDF in base64: to webhooks, and to an extension's action that declares
   `uses: ["orders"]` (one that does not is refused). Sending to a tax
-  authority (ANAF, Peppol, SdI) is an extension's work, never the program's.
+  authority (ANAF, Peppol, SdI) is an extension's work, never the program's. An extension that sends one on says where it is with
+  `host.invoices.sent(invoice, { place, state, reference, said, link })`
+  (`shop_invoice_sent`), shown on the order and in `invoices.csv`;
+  Romania's e-Factura is `efactura-ro` in `uhlaka-extensions`.
 - **Products to download and reviews** (ADR 0126): a product's `files`
   name files uploaded to `/api/shop/files` (`Store.addShopFile`), kept beside
   the library's files and named as they are, but listed only in `shop_files`:
