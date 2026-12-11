@@ -5,16 +5,14 @@
  */
 import type { AccountSection, Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, ExtensionCollection, ExtensionTemplates, ExtensionType, Page, Post, ShopSettings, Site, SiteStyle, OrderState, Coupon, Popup, FieldIssue, KeptPart } from '../core/index.ts';
 import { SECTION_KIND, SITE_PAGE_KIND } from '../core/index.ts';
-import type { Order } from '../parts/shop/pages.ts';
+import type { DownloadShown, Order } from '../parts/shop/pages.ts';
 import type { ViewDocument } from '../view/index.ts';
 import type { ExtensionOffer } from '../site/extensions.ts';
 import type { ImportPreview, ImportProgress } from '../site/server.ts';
 import type { BackupSettings, BackupsShown } from '../site/backup.ts';
 import type { SeoRow } from '../site/seo-table.ts';
-import type { SearchReport, SearchRow } from '../site/search-console.ts';
-export type { SearchReport, SearchRow, SeoRow };
+export type { SeoRow };
 /** Search Console as the admin shows it (ADR 0077 d3). */
-export type SearchConsoleState = { connected: false } | { connected: true; email: string; property: string; report?: SearchReport; error?: string };
 export type { BackupSettings, BackupsShown };
 import type { UploadProblem, UploadSettings, UploadShown, UploadStatus } from '../site/upload.ts';
 import type { HostSite } from '../site/hosts.ts';
@@ -25,6 +23,15 @@ import type { Comment, ExtensionStopped, Message, NotFound, Role, User } from '.
 import type { MetricsSnapshot, Waiting } from '../site/metrics.ts';
 import type { Health } from '../site/operator.ts';
 export type { Comment, Message, NotFound, Role, User };
+
+/** What Conversations in the admin shows (ADR 0120 d9). */
+export interface Moderation {
+  comments: Comment[];
+  topics: { type: string; slug: string; title: string; text: string; name: string; question: boolean; at: string }[];
+  reports: Record<string, { count: number; reasons: string[] }>;
+  conversations: Record<string, { question?: true; closed?: true; pinned?: true; answer?: string; by?: string }>;
+  trust: number;
+}
 
 /** The person signed in, as the admin is told. */
 export interface SharedStatus {
@@ -53,11 +60,35 @@ export interface OrderAction {
   label: string;
 }
 
-/** An order's invoices (ADR 0081 d2): whether they are on, who makes them, and each asked for. */
+/** An order's invoices (ADR 0081 d2): whether they are on, who makes them (ADR 0122 d1), and each asked for. */
 export interface OrderInvoices {
   when: 'off' | 'auto' | 'manual';
+  maker: 'uhlaka' | 'app';
   by: string;
-  list: { id: string; kind: 'invoice' | 'storno'; state: 'waiting' | 'making' | 'made' | 'failed'; series: string; number: string; link: string; file: string; said: string; createdAt: string }[];
+  list: {
+    id: string;
+    kind: 'invoice' | 'storno';
+    state: 'waiting' | 'making' | 'made' | 'failed';
+    series: string;
+    number: string;
+    link: string;
+    file: string;
+    said: string;
+    createdAt: string;
+    /** Where extensions sent it, and what came back (ADR 0122 d5). */
+    sent: InvoiceSent[];
+  }[];
+}
+
+/** Where an extension sent an invoice the site made, and what came back (ADR 0122 d5). */
+export interface InvoiceSent {
+  extension: string;
+  place: string;
+  state: 'sending' | 'sent' | 'accepted' | 'refused' | 'failed';
+  reference: string;
+  said: string;
+  link: string;
+  updatedAt: string;
 }
 
 /** A file an extension put on an order (ADR 0076 d4.4). */
@@ -72,6 +103,24 @@ export interface OrderFile {
 }
 
 /** An order as the Orders screen lists it (ADR 0065 d7). */
+/** A review as the Reviews screen lists it (ADR 0126 d1). */
+export interface ShopReview {
+  id: string;
+  /** `type/slug` */
+  product: string;
+  /** The order's number, and its id. */
+  order: number;
+  orderId: string;
+  name: string;
+  stars: number;
+  body: string;
+  language: string;
+  state: 'waiting' | 'shown';
+  answer: string;
+  at: string;
+  updated: string;
+}
+
 export interface OrderListed {
   id: string;
   number: number;
@@ -104,6 +153,8 @@ export interface VisitorInfo {
   lastAt: string | null;
   invited: boolean;
   levels: string[];
+  /** Their public profile's id, when they gave a picture (ADR 0130): it is served at `/_/people/<id>/picture`. */
+  picture?: string;
 }
 export interface VisitorsShown {
   settings: VisitorSettings;
@@ -120,6 +171,8 @@ export interface MailShown {
   ready: boolean;
   /** The site runs on Cloudflare, which closes port 25 (ADR 0116 d6). */
   cloudflare?: boolean;
+  /** Mail goes through Cloudflare's Email Service when no server is set here (ADR 0124 d3). */
+  platform?: boolean;
 }
 export interface MailTemplate {
   subject: string;
@@ -624,9 +677,6 @@ export const api = {
   setForms: (forms: Form[]) => call<FormsState>('PUT', '/api/forms', { forms }),
   redirects: () => call<{ redirects: Redirect[] }>('GET', '/api/redirects'),
   setRedirects: (redirects: Redirect[]) => call<{ redirects: Redirect[] }>('PUT', '/api/redirects', { redirects }),
-  searchConsole: (fresh = false) => call<SearchConsoleState>('GET', `/api/search-console${fresh ? '?fresh=1' : ''}`),
-  connectSearchConsole: (key: string, property: string) => call<SearchConsoleState>('PUT', '/api/search-console', { key, property }),
-  disconnectSearchConsole: () => call<SearchConsoleState>('DELETE', '/api/search-console'),
   seoRows: () => call<{ rows: SeoRow[] }>('GET', '/api/seo'),
   setSeo: (row: { type: string; slug: string; seoTitle: string; description: string }) => call<{ row: SeoRow }>('PUT', '/api/seo', row),
   notFound: () => call<{ notFound: NotFound[] }>('GET', '/api/not-found'),
@@ -693,11 +743,18 @@ export const api = {
   /** `products`: the names the shop would give its type of products, while it is off and no type sells (ADR 0089 d1). */
   shop: () => call<{ settings: ShopSettings; products: { name: string; singular: string } | null }>('GET', '/api/shop'),
   /** Turned on, `products` names the type of products it makes, when it makes one. */
-  setShop: (settings: Partial<ShopSettings> & { products?: { name: string; singular: string } }) => call<{ settings: ShopSettings }>('PUT', '/api/shop', settings),
+  setShop: (settings: Omit<Partial<ShopSettings>, 'seller'> & { seller?: Partial<ShopSettings['seller']>; products?: { name: string; singular: string } }) => call<{ settings: ShopSettings }>('PUT', '/api/shop', settings),
   stock: (kind: string, slug: string) => call<{ stock: Record<string, number> }>('GET', `/api/shop/stock?kind=${encodeURIComponent(kind)}&slug=${encodeURIComponent(slug)}`),
   setStock: (kind: string, slug: string, stock: Record<string, number | null>) => call<{ stock: Record<string, number> }>('PUT', '/api/shop/stock', { kind, slug, stock }),
   orders: (state = '') => call<{ orders: OrderListed[] }>('GET', `/api/shop/orders${state ? `?state=${encodeURIComponent(state)}` : ''}`),
-  order: (id: string) => call<{ order: Order; invoices: OrderInvoices }>('GET', `/api/shop/orders?id=${encodeURIComponent(id)}`),
+  order: (id: string) => call<{ order: Order; invoices: OrderInvoices; downloads: DownloadShown[]; owed: boolean }>('GET', `/api/shop/orders?id=${encodeURIComponent(id)}`),
+  /** New links to an order's files (ADR 0126 d4), sent to its buyer. */
+  newDownloads: (id: string) => call<{ downloads: DownloadShown[] }>('POST', '/api/shop/downloads', { id }),
+  /** A file a product gives its buyers (ADR 0126 d2): the body is the file itself. */
+  shopFile: (file: Blob, label: string) => send<{ file: { id: string; label: string; size: number } }>(`/api/shop/files?label=${encodeURIComponent(label)}`, file),
+  shopReviews: () => call<{ reviews: ShopReview[] }>('GET', '/api/shop/reviews'),
+  setShopReview: (id: string, change: { state?: 'waiting' | 'shown'; answer?: string }) => call<{ reviews: ShopReview[] }>('PUT', '/api/shop/reviews', { id, ...change }),
+  deleteShopReview: (id: string) => call<{ reviews: ShopReview[] }>('DELETE', `/api/shop/reviews?id=${encodeURIComponent(id)}`),
   /** Asks for the order's invoice now, or again (ADR 0081 d2). */
   invoice: (id: string) => call<{ said: string; invoices: OrderInvoices }>('POST', '/api/shop/invoice', { id }),
   setOrder: (id: string, change: { state?: OrderState; tracking?: string }) => call<{ order: Order }>('PUT', '/api/shop/orders', { id, ...change }),
@@ -722,9 +779,9 @@ export const api = {
   coupons: () => call<{ coupons: Coupon[] }>('GET', '/api/shop/coupons'),
   saveCoupon: (coupon: Record<string, unknown>) => call<{ coupon: Coupon; coupons: Coupon[] }>('PUT', '/api/shop/coupons', coupon),
   deleteCoupon: (code: string) => call<{ coupons: Coupon[] }>('DELETE', `/api/shop/coupons?code=${encodeURIComponent(code)}`),
-  /** The orders as a CSV file: fetched, because a link could not carry the key. */
-  async ordersFile(): Promise<Blob> {
-    const response = await fetch('/api/shop/orders.csv', { headers: who() });
+  /** The orders as a CSV file, or the invoices the site made with their files (ADR 0122 d4): fetched, because a link could not carry the key. */
+  async ordersFile(path: '/api/shop/orders.csv' | '/api/shop/invoices.zip' = '/api/shop/orders.csv'): Promise<Blob> {
+    const response = await fetch(path, { headers: who() });
     if (!response.ok) await answer(response);
     return response.blob();
   },
@@ -732,6 +789,7 @@ export const api = {
   setVisitors: (settings: Partial<VisitorSettings>) => call<VisitorsShown>('PUT', '/api/visitors', settings),
   inviteVisitor: (email: string, name: string, language: string) => call<VisitorsShown>('POST', '/api/visitors', { email, name, language }),
   removeVisitor: (id: string) => call<VisitorsShown>('DELETE', `/api/visitors?id=${encodeURIComponent(id)}`),
+  removeVisitorPicture: (id: string) => call<VisitorsShown>('DELETE', `/api/visitors/picture?id=${encodeURIComponent(id)}`),
   /** What a visitor has, as My account shows them (ADR 0089 d2): the shop's orders, an extension's sections. */
   visitorSections: (id: string, language: string) => call<{ sections: AccountSection[] }>('GET', `/api/visitors/sections?id=${encodeURIComponent(id)}&l=${encodeURIComponent(language)}`),
   visitorData: (id: string) => call<{ visitor: Omit<VisitorInfo, 'invited'> }>('GET', `/api/visitors/data?id=${encodeURIComponent(id)}`),
@@ -790,6 +848,9 @@ export const api = {
   lock: (slug: string, password: string) => call<{ locked: string[] }>('POST', '/api/locks', { slug, password }),
   unlock: (slug: string) => call<{ locked: string[] }>('DELETE', `/api/locks?slug=${encodeURIComponent(slug)}`),
   comments: () => call<{ comments: Comment[] }>('GET', '/api/comments'),
+  /** The moderation screen (ADR 0120 d9): comments, topics waiting, what was reported, each conversation's state. */
+  conversations: () => call<Moderation>('GET', '/api/conversations'),
+  moderate: (what: Record<string, unknown>) => call<Moderation & { made: Record<string, string> }>('POST', '/api/conversations', what),
   approveComment: (id: string) => call<{ comments: Comment[] }>('POST', `/api/comments?id=${encodeURIComponent(id)}`),
   removeComment: (id: string) => call<{ comments: Comment[] }>('DELETE', `/api/comments?id=${encodeURIComponent(id)}`),
   setMedia: (name: string, texts: { label?: string; alt?: string; focus?: { x: number; y: number } | null }) => call<{ item: MediaItem; media: MediaItem[] }>('PUT', `/api/media?name=${encodeURIComponent(name)}`, texts),

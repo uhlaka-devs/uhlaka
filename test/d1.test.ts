@@ -7,7 +7,7 @@
 import { describe, expect, test } from 'bun:test';
 import { postsType } from '../src/core/index.ts';
 import { SiteBuilder } from '../src/site/built.ts';
-import { d1Sql } from '../src/site/d1.ts';
+import { d1Request, d1Sql } from '../src/site/d1.ts';
 import { fakeD1 } from './fake-d1.ts';
 import { memoryFiles } from '../src/site/media-files.ts';
 import { Store } from '../src/site/store.ts';
@@ -63,6 +63,47 @@ describe('the store on D1 (ADR 0116 d2)', () => {
     // The same row saved again keeps its own value.
     await store.saveExtensionRow('club', 'members', { email: 'ion@example.com', name: 'Ion' }, kept.id, new Date(), ['email']);
     expect((await store.extensionRowBy('club', 'members', 'email', 'ion@example.com'))?.name).toBe('Ion');
+  });
+
+  test("a request reads a setting once, until it writes, and sees what it wrote", async () => {
+    const d1 = fakeD1();
+    const sql = d1Sql(d1);
+    await sql.unsafe('CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+    await sql.unsafe('INSERT INTO meta (key, value) VALUES (?, ?)', ['site', '"one"']);
+    const read = async () => (await sql.unsafe('SELECT value FROM meta WHERE key = ?', ['site']))[0]?.value;
+    await d1Request(async () => {
+      const before = d1.sent.trips;
+      expect(await read()).toBe('"one"');
+      expect(await read()).toBe('"one"');
+      expect(d1.sent.trips - before).toBe(1);
+      // A write forgets what was read, on its own or in a transaction.
+      await sql.unsafe('UPDATE meta SET value = ? WHERE key = ?', ['"two"', 'site']);
+      expect(await read()).toBe('"two"');
+      await sql.begin(async (tx) => {
+        await tx.unsafe('UPDATE meta SET value = ? WHERE key = ?', ['"three"', 'site']);
+      });
+      expect(await read()).toBe('"three"');
+      // What the caller does to the rows it got changes nothing kept.
+      const rows = await sql.unsafe('SELECT value FROM meta WHERE key = ?', ['site']);
+      (rows[0] as Record<string, unknown>).value = 'changed';
+      expect(await read()).toBe('"three"');
+    });
+    // Outside a request nothing is kept: another isolate's write is seen at once.
+    await sql.unsafe('UPDATE meta SET value = ? WHERE key = ?', ['"four"', 'site']);
+    const before = d1.sent.trips;
+    expect(await read()).toBe('"four"');
+    expect(await read()).toBe('"four"');
+    expect(d1.sent.trips - before).toBe(2);
+  });
+
+  test('a new isolate opens a site with its tables made in one batch, not one trip each (measured on Cloudflare)', async () => {
+    const d1 = fakeD1();
+    await Store.openD1(d1, memoryFiles());
+    const again = { ...d1.sent };
+    await Store.openD1(d1, memoryFiles());
+    // Every table and index checked in one batch; the rest are a few reads of what the site already is.
+    expect(d1.sent.batches - again.batches).toBe(1);
+    expect(d1.sent.trips - again.trips).toBeLessThan(20);
   });
 
   test('a site is drawn and found on D1, with no statement over its 100 values', async () => {

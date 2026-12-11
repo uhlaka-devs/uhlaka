@@ -28,6 +28,8 @@ import {
   shownBy,
   createBlock,
   duplicate,
+  copyEntry,
+  copyPage,
   findById,
   fits,
   freshCopy,
@@ -107,6 +109,7 @@ import Reviews from './Reviews.svelte';
 import Messages from './Messages.svelte';
 import Orders from './Orders.svelte';
 import Coupons from './Coupons.svelte';
+import ShopReviews from './ShopReviews.svelte';
 import Backups from './Backups.svelte';
 import StaticHost from './StaticHost.svelte';
 import UploadBar from './UploadBar.svelte';
@@ -121,7 +124,6 @@ import { adminLanguage, say, t } from './messages.ts';
 import { setPath } from './paths.ts';
 import SeoPanel from './SeoPanel.svelte';
 import SeoTable from './SeoTable.svelte';
-import SearchConsole from './SearchConsole.svelte';
 import SitePanel from './SitePanel.svelte';
 import StylePanel from './StylePanel.svelte';
 import WhoPanel from './WhoPanel.svelte';
@@ -162,7 +164,7 @@ const linkTargets = $derived.by((): LinkTarget[] => {
 });
 const fixed = $derived(translation !== null && !translation.split);
 /** Which section of the admin is showing: a list, or the builder with one page or post open. */
-let view = $state<'settings' | 'pages' | 'sections' | 'forms' | 'layouts' | 'media' | 'messages' | 'orders' | 'coupons' | 'backups' | 'stats' | 'seo' | 'comments' | 'people' | 'me' | 'review' | 'types' | 'import' | 'export' | 'deploy' | 'extensions' | 'edit' | `list:${string}` | `ext:${string}`>('pages');
+let view = $state<'settings' | 'pages' | 'sections' | 'forms' | 'layouts' | 'media' | 'messages' | 'orders' | 'coupons' | 'reviews' | 'backups' | 'stats' | 'seo' | 'comments' | 'people' | 'me' | 'review' | 'types' | 'import' | 'export' | 'deploy' | 'extensions' | 'edit' | `list:${string}` | `ext:${string}`>('pages');
 /** Put off until this time, on this device (ADR 0106 d6): the reminder to set up a second factor. */
 const LATER_KEY = 'uhlaka:second-factor-later';
 const LATER_DAYS = 7;
@@ -882,7 +884,7 @@ async function showTemplate(id: string): Promise<void> {
  * the one before, and a screen opens in a new tab. The key stays where it is.
  */
 const AT = 'at';
-const SCREENS = new Set(['pages', 'sections', 'forms', 'layouts', 'media', 'messages', 'orders', 'coupons', 'backups', 'stats', 'comments', 'people', 'me', 'review', 'types', 'import', 'export', 'deploy', 'extensions']);
+const SCREENS = new Set(['pages', 'sections', 'forms', 'layouts', 'media', 'messages', 'orders', 'coupons', 'reviews', 'backups', 'stats', 'comments', 'people', 'me', 'review', 'types', 'import', 'export', 'deploy', 'extensions']);
 /** A list asked to start a new page or entry at once (`#at=new/page`), until it has. */
 let adding = $state('');
 /** Set while an address is being followed, so following it does not write a new one. */
@@ -960,6 +962,23 @@ async function createPage(title: string, newKind: Kind, layout = '', start = 'em
     const { pages, sections, posts, entries, templates } = await api.save(fresh, true, newKind);
     site = { ...site, pages, sections, posts, entries, templates };
     await edit(slug, newKind);
+  } catch (error) {
+    fail(error);
+  }
+}
+
+/** A whole page or entry copied (ADR 0128): a draft of its own at a free address, opened in the builder. */
+async function duplicatePage(slug: string, of: Kind): Promise<void> {
+  if (!site) return;
+  try {
+    // What is being written on it is saved first, so the copy has it.
+    if (page && page.slug === slug && kind === of) await save();
+    const { page: source } = await api.page(slug, of);
+    const title = say(t.app.copyTitle, { title: source.title || t.app.home });
+    const copy = of === 'page' ? copyPage(source as Page, title, site.pages.map((p) => p.slug)) : copyEntry(source as Post, title, (site.entries[of] ?? []).map((e) => e.slug));
+    const { pages, sections, posts, entries, templates } = await api.save(copy, true, of);
+    site = { ...site, pages, sections, posts, entries, templates };
+    await edit(copy.slug, of);
   } catch (error) {
     fail(error);
   }
@@ -1420,6 +1439,9 @@ onMount(() => {
         {#if site.shop.on}
           <button type="button" aria-current={view === 'orders' ? 'page' : undefined} onclick={() => (view = 'orders')} data-nav="orders"><Icon name="shopping-cart" />{t.nav.orders}</button>
           <button type="button" aria-current={view === 'coupons' ? 'page' : undefined} onclick={() => (view = 'coupons')} data-nav="coupons"><Icon name="ticket-percent" />{t.nav.coupons}</button>
+          {#if site.site.types.some((ty) => ty.sells && ty.reviews)}
+            <button type="button" aria-current={view === 'reviews' ? 'page' : undefined} onclick={() => (view = 'reviews')} data-nav="reviews"><Icon name="star" />{t.nav.reviews}</button>
+          {/if}
         {/if}
         {#each shopScreens as { extension, doc } (`${extension.name}/${doc.id}`)}
           <!-- An extension's screen of the Shop (ADR 0114 d6): the bookings' calendar. -->
@@ -1469,7 +1491,7 @@ onMount(() => {
       <div class="content">
         {#if view === 'pages'}
           <div class="stack">
-            <ContentList kind="page" items={site.pages} site={site.site} adding={adding === 'page'} onadding={() => (adding = '')} onopen={(slug) => edit(slug, 'page')} layouts={site.site.layouts ?? READY_LAYOUTS} oncreate={(title, layout, start) => createPage(title, 'page', layout, start)} ontranslate={translatePage} />
+            <ContentList kind="page" items={site.pages} site={site.site} adding={adding === 'page'} onadding={() => (adding = '')} onopen={(slug) => edit(slug, 'page')} layouts={site.site.layouts ?? READY_LAYOUTS} oncreate={(title, layout, start) => createPage(title, 'page', layout, start)} ontranslate={translatePage} onduplicate={staff ? (slug) => duplicatePage(slug, 'page') : undefined} />
             <SiteCheck />
           </div>
         {:else if view === 'sections'}
@@ -1488,7 +1510,7 @@ onMount(() => {
           {@const listed = types.find((ty) => `list:${ty.id}` === view)}
           {#if listed}
             {#key listed.id}
-              <ContentList kind={listed.id} type={listed} adding={adding === listed.id} onadding={() => (adding = '')} items={listedOf(listed.id)} people={site.people} site={site.site} onopen={(slug) => edit(slug, listed.id)} oncreate={(title, _layout, _start, only) => createPage(title, listed.id, '', 'empty', only)} ontranslate={(slug, language) => translatePage(slug, language, listed.id)} />
+              <ContentList kind={listed.id} type={listed} adding={adding === listed.id} onadding={() => (adding = '')} items={listedOf(listed.id)} people={site.people} site={site.site} onopen={(slug) => edit(slug, listed.id)} oncreate={(title, _layout, _start, only) => createPage(title, listed.id, '', 'empty', only)} ontranslate={(slug, language) => translatePage(slug, language, listed.id)} onduplicate={(slug) => duplicatePage(slug, listed.id)} />
             {/key}
           {/if}
         {:else if view === 'media'}
@@ -1501,6 +1523,8 @@ onMount(() => {
           <Orders extensions={site.extensions} onopen={openExtensionView} />
         {:else if view === 'coupons'}
           <Coupons currency={site.site.business?.currency || 'RON'} />
+        {:else if view === 'reviews'}
+          <ShopReviews types={site.site.types} entries={site.entries} />
         {:else if view === 'deploy' && owner && upload?.reach === 'files'}
           <section class="screen" data-screen="deploy">
             <h1>{t.deploy.heading}</h1>
@@ -1512,11 +1536,10 @@ onMount(() => {
           <Backups alone={site.alone} staticSite={upload?.reach === 'files'} onchanged={reload} />
         {:else if view === 'stats'}
           <Stats onchange={(next) => site && (site = { ...site, extensions: next })} onopen={openExtensionView} />
-          <SearchConsole {owner} />
         {:else if view === 'seo'}
           <SeoTable extensions={site.extensions} onopen={(slug, kind) => edit(slug, kind)} />
         {:else if view === 'comments'}
-          <Comments site={site.site} entries={site.entries} />
+          <Comments site={site.site} entries={site.entries} pages={site.pages.filter((p) => !p.translated && languageOf(site!.site, p.slug) === site!.site.language)} />
         {:else if view === 'import'}
           <ImportScreen ondone={reload} />
         {:else if view === 'export'}
@@ -2018,6 +2041,9 @@ onMount(() => {
         {/if}
         {#if !designing && !(type && translation)}
           {#key `${kind}/${page.slug}`}<Versions slug={page.slug} {kind} onrestore={(doc) => change(doc)} />{/key}
+        {/if}
+        {#if !designing && !sectioning && !translation && (type || (kind === 'page' && staff))}
+          <button type="button" onclick={() => page && duplicatePage(page.slug, kind)} title={t.app.duplicateHint} data-duplicate-page>{t.app.duplicate}</button>
         {/if}
         {#if (type || page.slug !== '') && !(contributor && info?.published)}
           {#if usedBy.length}<p class="hint" data-used-by>{say(t.ctypes.usedBy, { count: usedBy.length, titles: usedBy.join(', ') })}</p>{/if}

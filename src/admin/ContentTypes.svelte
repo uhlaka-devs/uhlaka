@@ -8,6 +8,7 @@
 import { onMount } from 'svelte';
 import { type ContentType, contentTypes, ENTRY_SCHEMAS, type EntrySchema, type FieldMeaning, meaningsFor, languageName, READY_ENTRIES, READY_LISTS, prefixOf, type TypeTranslation, type Site, slugify, TYPE_FIELD_KINDS, type TypeField, type TypeFieldKind, GROUP_FIELD_KINDS, MAX_GROUP_FIELDS } from '../core/index.ts';
 import Audience from './Audience.svelte';
+import CommentWriters from './CommentWriters.svelte';
 import FieldRules from './FieldRules.svelte';
 import { say, t } from './messages.ts';
 import NeedsServer from './NeedsServer.svelte';
@@ -69,6 +70,11 @@ const start = (type?: ContentType): void => {
   editing = type?.id ?? '';
   draft = type ? { ...type, fields: type.fields.map((f) => ({ ...f })) } : blank();
 };
+/** A Community type, proposed (ADR 0120 d2): dated, with categories, replies from visitors signed in, topics they start. */
+const community = (): void => {
+  start();
+  patch({ name: t.ctypes.communityName, singular: t.ctypes.communitySingular, path: slugify(t.ctypes.communityName), dated: true, categories: true, comments: true, commentsBy: 'signed', topics: true, topicCategories: t.ctypes.topicCategoriesHint.split(',').map((one) => one.trim()) });
+};
 const patch = (change: Partial<ContentType>): void => {
   if (draft) draft = { ...draft, ...change };
 };
@@ -123,6 +129,8 @@ async function remove(): Promise<void> {
   <header>
     <h1>{t.ctypes.heading}</h1>
     {#if !draft}<button type="button" class="primary" onclick={() => start()} data-new-type>+ {t.ctypes.add}</button>{/if}
+    <!-- The site proposes a type for conversations visitors start (ADR 0120 d2); the owner names it and saves it like any other. -->
+    {#if !draft && !contentTypes(site).some((type) => type.topics)}<button type="button" onclick={community} title={t.ctypes.communityHint} data-new-community>+ {t.ctypes.community}</button>{/if}
   </header>
   {#if !draft}
     <p class="hint intro">{t.ctypes.intro}</p>
@@ -171,14 +179,18 @@ async function remove(): Promise<void> {
       <label class="check"><input type="checkbox" checked={draft.dated} onchange={(e) => patch({ dated: e.currentTarget.checked, feed: e.currentTarget.checked && (draft?.feed ?? false) })} data-type-dated /><span>{t.ctypes.dated}</span></label>
       <label class="check"><input type="checkbox" checked={draft.categories} onchange={(e) => patch({ categories: e.currentTarget.checked })} data-type-categories /><span>{t.ctypes.categories}</span></label>
       <label class="check" class:off={!draft.dated}><input type="checkbox" disabled={!draft.dated} checked={draft.feed} onchange={(e) => patch({ feed: e.currentTarget.checked })} /><span>{t.ctypes.feed}</span></label>
-      <label class="check"><input type="checkbox" checked={draft.comments === true} onchange={(e) => patch({ comments: e.currentTarget.checked ? true : undefined })} data-type-comments /><span>{t.ctypes.comments}</span></label>
-      {#if draft.comments === true}<NeedsServer what="comments" />{/if}
+      <label class="check"><input type="checkbox" checked={draft.comments === true} onchange={(e) => patch(e.currentTarget.checked ? { comments: true } : { comments: undefined, commentsBy: undefined, commentLevels: undefined, topics: undefined, topicCategories: undefined })} data-type-comments /><span>{t.ctypes.comments}</span></label>
+      {#if draft.comments === true}<CommentWriters by={draft.commentsBy} levels={draft.commentLevels} topics={draft.topics} topicCategories={draft.topicCategories} categories={draft.categories} change={(next) => patch(next)} /><NeedsServer what="comments" />{/if}
       {#if editing}{#key editing}<Audience kind="type" key={editing} />{/key}{/if}
 
 
       {#if shop || draft.sells}
-        <label class="check"><input type="checkbox" checked={draft.sells === true} onchange={(e) => patch(e.currentTarget.checked ? { sells: true, schema: 'product' } : { sells: undefined })} data-type-sells /><span>{t.shop.sells}</span></label>
+        <label class="check"><input type="checkbox" checked={draft.sells === true} onchange={(e) => patch(e.currentTarget.checked ? { sells: true, schema: 'product' } : { sells: undefined, reviews: undefined })} data-type-sells /><span>{t.shop.sells}</span></label>
         <small>{t.shop.sellsHint}</small>
+        {#if draft.sells}
+          <label class="check"><input type="checkbox" checked={draft.reviews === true} onchange={(e) => patch({ reviews: e.currentTarget.checked ? true : undefined })} data-type-reviews /><span>{t.shop.reviews}</span></label>
+          <small>{t.shop.reviewsHint}</small>
+        {/if}
       {/if}
       {#if !draft.sells}
       <label class="field">

@@ -18,6 +18,7 @@
  * forward by the same steps when it is put back.
  */
 import type { Database, Store } from './store.ts';
+import { visitorSchema } from '../parts/visitors/schema.ts';
 
 export interface Migration {
   /** The version the database is at once this step is done: 2, 3, … in order, none skipped. */
@@ -98,6 +99,34 @@ export const MIGRATIONS: readonly Migration[] = [
     up: async (db, store) => {
       if (!(await store.hasTable('mail_queue')) || (await store.hasColumn('mail_queue', 'unsubscribe'))) return;
       await db.run(`ALTER TABLE mail_queue ADD COLUMN unsubscribe ${db.kind === 'sqlite' ? 'TEXT' : 'VARCHAR(2000)'} NOT NULL DEFAULT ''`);
+    },
+  },
+  {
+    to: 12,
+    what: 'a comment may answer another and be written by a visitor signed in (ADR 0120 d1)',
+    // One new table, `comment_threads`, which the schema makes; the comments that were there answer nothing.
+    up: async () => {},
+  },
+  {
+    to: 13,
+    what: 'topics, questions, votes, reports, reactions, following and notices (ADR 0120 d2–d6)',
+    // New tables beside comments, which the schema makes; nothing that was there changes.
+    up: async () => {},
+  },
+  {
+    to: 14,
+    what: 'Search Console leaves the program for an extension: the key it kept is forgotten (ADR 0129)',
+    // A service account's private key is not left behind where nothing reads it; the owner gives it to the extension.
+    up: async (_db, store) => {
+      await store.forgetSearchConsole();
+    },
+  },
+  {
+    to: 15,
+    what: "a visitor's picture on their profile (ADR 0130)",
+    // One new table beside the visitors' own, made only where the accounts were ever turned on; nothing that was there changes.
+    up: async (db, store) => {
+      if (await store.hasTable('visitors')) await db.make(visitorSchema(db.kind));
     },
   },
 ];

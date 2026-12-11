@@ -70,7 +70,7 @@ export const cookieOf = (request: Request, name = SESSION_COOKIE): string => {
  */
 export function ownerOnly(method: string, path: string): boolean {
   if (path.startsWith('/api/import') || path.startsWith('/api/export/') || (path === '/api/messages' || path === '/api/messages/file') || path.startsWith('/api/users') || path.startsWith('/api/backups') || path.startsWith('/api/visitors') || path.startsWith('/api/mail') || path === '/api/upload' || path === '/api/upload/test' || path === '/api/upload/storage-test' || path === '/api/upload/sites' || path.startsWith('/api/media/storage') || path.startsWith('/api/webhooks')) return true;
-  return (path === '/api/style' || path === '/api/style/publish' || path === '/api/theme' || path === '/api/theme/publish' || path === '/api/site' || path === '/api/redirects' || path === '/api/not-found' || path === '/api/search-console' || path === '/api/forms' || path === '/api/performance' || path === '/api/keys/origins' || path.startsWith('/api/fonts')) && method !== 'GET';
+  return (path === '/api/style' || path === '/api/style/publish' || path === '/api/theme' || path === '/api/theme/publish' || path === '/api/site' || path === '/api/redirects' || path === '/api/not-found' || path === '/api/forms' || path === '/api/performance' || path === '/api/keys/origins' || path.startsWith('/api/fonts')) && method !== 'GET';
 }
 
 /** What the admin may know about the person signed in. */

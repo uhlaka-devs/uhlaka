@@ -39,7 +39,14 @@ Rules that keep the site editable and good-looking:
   invent token names. Each has light and dark colours and follows the
   visitor's device (`"shows": "visitor"`); leave that as it is.
 - **Pictures** are `{ "src": "https://…", "alt": "…" }`, or files carried in
-  `media`. Every picture says what it shows in `alt`.
+  `media`. Every picture says what it shows in `alt`. To crop or turn one,
+  upload the picture you made as a new one (`POST /api/v1/media`) and point
+  the page at it; the library's file is never changed in place (ADR 0127).
+- **Players from other services** (`video`, `audio` or `embed` with a
+  YouTube, Vimeo, Spotify, SoundCloud, Google Maps or OpenStreetMap address)
+  reach visitors as a card that loads the player when they press Load, so the
+  service sets nothing before they agree (ADR 0125). Leave `embedsAtOnce` out
+  of the settings unless the owner asks for players to load at once.
 - **Every page** gets a `description` (one or two sentences, for search
   engines) and `inMenu` when it belongs in the menu; `settings.menu: null` lets
   the site make the menu from those pages. `published` the same as `draft`
@@ -83,6 +90,11 @@ Rules that keep the site editable and good-looking:
   in `content-schema.json`. A block added from one, or pasted, gets new ids
   all the way down (`freshCopy`); a pasted style keeps only what the other
   block takes (`styleFor`).
+- **A page or entry duplicated** (ADR 0128): there is no route for it.
+  Read the page or entry, then save it under a new address, as a draft,
+  the way the admin does (`copyPage`, `copyEntry` in
+  `src/core/duplicate.ts`): new block ids, out of the menu, without its
+  translations, `seoTitle`, date, comments or product SKUs.
 - **Forms** are defined in `forms` and placed by a `form` block that names
   them. Every form asks for consent; the site has `contact` already. A field
   of kind `step` starts the next step (its label is the step's title); a
@@ -105,6 +117,25 @@ Rules that keep the site editable and good-looking:
   `settings.business` (drawn only while there is one). How the rest looks on a
   phone is the style's (`layout.header.phone`: `search` and `cart` `menu`,
   `logo` `smaller`, `button` `beside` or `hidden`); leave it to the style.
+- **A shop's products** (ADR 0065, ADR 0126): a product only downloaded or
+  used has `product.delivered: false`; its `files` name files carried in
+  `shop.files` (base64) and reach buyers only after payment. A type that
+  sells may set `reviews: true`; reviews themselves are written by buyers on
+  the site, never in a content file.
+- **Comments and who writes them** (ADR 0120 d1): a type with `comments: true`
+  may set `commentsBy` (`signed`, or `members` with `commentLevels`, the
+  member levels' ids); left out, anyone writes with a name and an e-mail.
+  Replies are one level deep; a content file's comment carries `id` when a
+  reply names it, and the reply carries `parent`.
+- **Conversations** (ADR 0120 d2–d6): a type whose writers are known
+  (`commentsBy`) may set `topics: true`, and with `categories: true` the
+  `topicCategories` a visitor files a topic under; a visitor's topic is an
+  entry of that type. The `community` block (`title`, `count` 1–50, `start`)
+  lists every conversation of the site, pinned first, then newest activity,
+  and offers the form to start one. Put it on a page of its own ("Community")
+  rather than writing a list by hand. Questions, votes, the answer, reports,
+  following and reactions are what visitors do on the site; a content file
+  holds none of them.
 - **A type's fields may have rules** (ADR 0109): `required`, `min` and `max`
   (characters, a number's value, a group's items), `format` (`email`,
   `phone`, `url`, `code`), `unique`, and `when: { field, is }` (shown only
@@ -169,7 +200,9 @@ What Uhlaka is and what it does: [README.md](README.md),
   only what they declared (ADR 0026, ADR 0041).
 - **Our extensions live in [`uhlaka-extensions`](https://github.com/uhlaka-devs/uhlaka-extensions)**
   (ADR 0096), signed and listed; only the statistics stay here, in
-  `extensions/stats/`. An extension imports nothing of the program, only its
+  `extensions/stats/`. A feature that holds a key to an outside service and only
+  talks to it is an extension, not the program's (ADR 0076 d1b, d6): Google
+  Search Console left the program for one (ADR 0129). An extension imports nothing of the program, only its
   own folder, the SDK ([`sdk/`](sdk/), MIT, `@uhlaka/sdk`) and packages
   (ADR 0095); `test/gates.test.ts` holds the statistics to that. A change to
   the extension format or the host here is followed by moving the submodule
@@ -209,6 +242,75 @@ What Uhlaka is and what it does: [README.md](README.md),
   (RFC 8058); that route must leave on a plain POST with no other values. A
   view may be placed in `people`, a screen in the People group. No tracker
   in a message, ever.
+- **Conversations** (ADR 0120): what a visitor does besides a comment posts
+  to `/_/topic`, `/_/vote`, `/_/answer`, `/_/report`, `/_/follow`, `/_/react`
+  (`src/site/conversations.ts`, reached through the form service, a plain
+  form each, no script). Their tables sit beside `comments` (schema 13):
+  `conversations` (who started a topic, question, closed, pinned, answer),
+  `comment_votes`, `comment_reports`, `reactions`, `follows`, `notices`,
+  `notice_settings`; a hidden comment is `approved = 2`, a reply by the site
+  has the writer `@site`. A page never holds a visitor's account id: a
+  writer is shown by `publicId` (`/_/people/<id>`), and the asker's "Mark as
+  the answer" is kept between `visitorMarks` that `showWho` passes only for
+  that profile. Everything a visitor did is in their data download and goes
+  with their account (`forgetVisitorConversations`). Those who follow are
+  told from the store's events (`conversationNotices`), the digest goes from
+  the runtime's chores through the mail queue, and the count in the header is
+  the cookie `uhlaka_notices` the site's script reads.
+- **A visitor's picture** (ADR 0130): given in My account
+  (`/_/account/picture`, a plain multipart form), made a 256×256 WebP by
+  `profilePicture` and kept in `visitor_pictures`, never in `media`. A page
+  draws the writer's initial (`initialOf`) and, for a visitor, the picture
+  at `pictureHref(publicId)` over it; that address answers an empty SVG when
+  there is none, so a built page never says who gave one. The owner removes
+  one with `DELETE /api/visitors/picture`. A content file holds no pictures
+  of visitors.
+- **Invoices made by the site** (ADR 0122): with Settings → Shop → Invoices
+  set to "Uhlaka makes them" (`maker: 'uhlaka'`), the shop numbers each
+  invoice itself (`shop_invoice_docs`, one row per number, `code` =
+  `<series>#<number>` so a number is given once) and keeps its data as made,
+  never changed; a refund makes a credit note. The data is built by
+  `invoiceDoc` (`src/parts/shop/invoice.ts`): each rate's VAT is the one the
+  buyer was shown, and what rounding leaves goes on the discount, the
+  delivery or the rate's last line. `ublOf` writes UBL 2.1 for EN 16931 and
+  Peppol BIS 3.0; `invoicePdf` draws the PDF with the program's own writer
+  (`src/parts/shop/pdf.ts`, no dependency; the typeface is
+  `invoice-fonts.ts`, made by `bun tools/invoice-fonts.ts`). Both files are
+  kept on the order (extension `''`, seen by the buyer). The site tells
+  `invoice.made` / `invoice.cancelled` with the invoice whole, its XML and
+  PDF in base64: to webhooks, and to an extension's action that declares
+  `uses: ["orders"]` (one that does not is refused). Sending to a tax
+  authority (ANAF, Peppol, SdI) is an extension's work, never the program's. An extension that sends one on says where it is with
+  `host.invoices.sent(invoice, { place, state, reference, said, link })`
+  (`shop_invoice_sent`), shown on the order and in `invoices.csv`;
+  Romania's e-Factura is `efactura-ro` in `uhlaka-extensions`.
+- **Products to download and reviews** (ADR 0126): a product's `files`
+  name files uploaded to `/api/shop/files` (`Store.addShopFile`), kept beside
+  the library's files and named as they are, but listed only in `shop_files`:
+  never add them to `media`, and never serve them but through
+  `/_/order/<secret>/download/<id>`, which counts each download in one
+  statement (`shop_downloads`). Links are given by `grant` when an order
+  becomes paid (`paidFor`: on delivery, only once completed), and again from
+  the Orders screen. `delivered: false` takes the delivery and the address
+  out of checkout; a cart with files requires the box `digital` (the right
+  to withdraw given up), kept as the order's `waived`. A review is one a
+  product an order (`shop_reviews`, `id` the hash of both), written only from
+  a paid order's page, shown once approved; what a product's page shows of
+  them is in `ShopShown.reviews` and in that entry's own build inputs, never
+  in every page's.
+- **A picture edited** (ADR 0127): cropping, turning and flipping are the
+  admin's, drawn on a canvas (`PictureEditor.svelte`, with the geometry in
+  `src/core/crop.ts`) and uploaded through the ordinary
+  `POST /api/v1/media`, so the server makes its sizes as for any picture.
+  Never change a library file in place: its name is its bytes' hash, and
+  pages name it. The result is a new picture, "<name> (edited)", with the
+  original's `alt`; only the field it was edited from takes it.
+- **Mail** goes one way for everything the site sends (`siteMailer` in
+  `src/site/site-mail.ts`): the environment's server, else Settings →
+  E-mail, else the platform's; a form's or a comment's notice goes to
+  `UHLAKA_MAIL_TO`, else to each owner (ADR 0124 d4). Never add a second way.
+- **A served site is drawn without its home page** (ADR 0124 d1); only the
+  static export needs one.
 - **Pictures described by an extension** (ADR 0119): an action
   `"on": "media"` (which must declare `"pictures": true`) is given
   `{ pictures: [{ src, name, alt }], language, site }`, at most twelve, and
@@ -243,13 +345,21 @@ What Uhlaka is and what it does: [README.md](README.md),
   test/worker-runtime.test.ts` runs it under `wrangler dev` and uses it (CI does). The store runs on D1
   through `src/site/d1.ts`: a transaction's writes go as one batch (a read
   inside it does not see them), and at most 100 values go in one statement
-  (`Database.paramsAtMost`). Code a served site reaches uses no Bun API that
+  (`Database.paramsAtMost`). Every statement on its own is a trip to D1
+  (tens of milliseconds from where the Worker runs), and a new isolate opens
+  the store before its first answer: add no statement to the store's opening
+  or to a page's path that a batch or one read could carry (`test/d1.test.ts`
+  counts the trips, `fakeD1().sent.trips`). Inside one request
+  (`d1Request`, which the Worker's `fetch` runs in) a setting read from
+  `meta` is kept until the request writes anything; reads that do not wait
+  for each other go in one `Promise.all`. Code a served site reaches uses no Bun API that
   `src/worker/bun.ts` does not give, no file system and no `import.meta.url`
   at load time; a server-only path stays behind the places that already tell
   a server from a static site. What differs on Cloudflare is given by the
   Worker through a few hooks, never by tests of where the code runs:
   `makePicturesWith` (the Images binding), `connectMailWith`
-  (`cloudflare:sockets`), `d1Shared` (what isolates share), `r2Shelf`
+  (`cloudflare:sockets`), `platformMailer` (Email Service's `send_email`
+  binding, used only when no mail server is set, ADR 0124 d3), `d1Shared` (what isolates share), `r2Shelf`
   (backups), `dynamicRunner` (each extension in a Dynamic Worker, with no
   network; the host's methods come from `extension-host.ts`), and a build's
   `budgetMs` (a build that stops keeps what it drew and the queue goes on

@@ -129,7 +129,16 @@ export function readContentFile(text: string): ContentFile {
       .map((p) => ({ key: String(p.key ?? ''), email: String(p.email ?? ''), name: String(p.name ?? ''), bio: String(p.bio ?? ''), picture: String(p.picture ?? '') })),
     comments: list<unknown>(raw.comments)
       .filter(isObject)
-      .map((c) => ({ type: String(c.type ?? ''), entry: String(c.entry ?? ''), name: String(c.name ?? ''), body: String(c.body ?? ''), at: String(c.at ?? ''), ...(typeof c.language === 'string' ? { language: c.language } : {}) })),
+      .map((c) => ({
+        type: String(c.type ?? ''),
+        entry: String(c.entry ?? ''),
+        name: String(c.name ?? ''),
+        body: String(c.body ?? ''),
+        at: String(c.at ?? ''),
+        ...(typeof c.language === 'string' ? { language: c.language } : {}),
+        ...(typeof c.id === 'string' && c.id ? { id: c.id.slice(0, 64) } : {}),
+        ...(typeof c.parent === 'string' && c.parent ? { parent: c.parent.slice(0, 64) } : {}),
+      })),
     media: list<unknown>(raw.media)
       .filter(isObject)
       .filter((m) => typeof m.data === 'string')
@@ -401,9 +410,14 @@ export async function runContentImport(store: Store, file: ContentFile, options:
     }
   }
   let comments = 0;
+  // A reply comes after the comment it answers, in the order the file keeps; it is kept under that comment's new id (ADR 0120 d1).
+  const keptIds = new Map<string, string>();
   for (const comment of file.comments) {
     if (!arrived.has(`${comment.type}/${comment.entry}`)) continue;
-    await store.keepShownComment(comment);
+    const parent = comment.parent ? keptIds.get(comment.parent) : undefined;
+    if (comment.parent && !parent) continue;
+    const id = await store.keepShownComment({ ...comment, ...(parent ? { parent } : { parent: undefined }) });
+    if (comment.id) keptIds.set(comment.id, id);
     comments++;
   }
 

@@ -235,3 +235,22 @@ test('a sitemap of more addresses than one may list is split, and names its part
 test('a word is folded as search keeps it', () => {
   expect(foldWord('Ștefan Mărul')).toBe('stefan marul');
 });
+
+test('a served site is drawn without its home page: the other pages stay on it', async () => {
+  const store = await Store.open(join(dir, 'no-home.db'));
+  await store.setSite({ name: 'Atelier', url: 'https://example.com', types: [postsType()] });
+  await store.setSiteStyle(plain);
+  await store.publishSiteStyle();
+  await store.savePage({ slug: '', title: 'Home', blocks: [text('Not yet.')] });
+  await store.savePage({ slug: 'about', title: 'About', blocks: [text('We make tables out of oak.')] });
+  await store.publish('about');
+  const builder = new SiteBuilder(store, { freshMs: 0 });
+  try {
+    await builder.build();
+    expect(await read(builder, 'about/index.html')).toContain('oak');
+    expect(await builder.file('index.html')).toBeNull();
+    expect(await builder.file('404.html')).not.toBeNull();
+  } finally {
+    await store.close();
+  }
+});

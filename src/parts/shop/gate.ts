@@ -4,7 +4,7 @@
  * admin's calls about it say only that it is off. Turned on, the shop is
  * loaded the first time it is needed, and makes its tables then.
  */
-import { type AccountSection, type ContentType, normalizeShopSettings, type ShopSettings, type ShopShown, slugify, str } from '../../core/index.ts';
+import { type AccountSection, type ContentType, normalizeShopSettings, sellerMissing, type ShopSettings, type ShopShown, slugify, str } from '../../core/index.ts';
 import { wordsFor } from '../../blocks/words.ts';
 import type { OrdersLent, Shop, ShopDeps } from './shop.ts';
 import type { Invoicer } from './pages.ts';
@@ -95,7 +95,15 @@ export function shopGate(store: Store): ShopGate {
         if (request.method === 'GET') return json({ settings: now, products: now.on ? null : await proposed() });
         if (request.method !== 'PUT') return json({ error: 'not found' }, 404);
         if (me.role !== 'owner') return json({ error: 'only the owner may do this' }, 403);
-        const asked = normalizeShopSettings({ ...now, ...body });
+        // The seller is changed field by field (ADR 0122 d2): what is not sent stays.
+        const sellerAsked = body.seller && typeof body.seller === 'object' ? (body.seller as Record<string, unknown>) : null;
+        const asked = normalizeShopSettings({ ...now, ...body, seller: { ...now.seller, ...(sellerAsked ?? {}) } });
+        if (sellerAsked && typeof sellerAsked.iban === 'string' && sellerAsked.iban.trim() && !asked.seller.iban) return json({ error: 'that is not an IBAN: check it and try again' }, 400);
+        if (sellerAsked && typeof sellerAsked.country === 'string' && sellerAsked.country.trim() && !asked.seller.country) return json({ error: 'that is not a country' }, 400);
+        // The site makes no invoice before it knows who sells (ADR 0122 d2): turning them on waits for the seller's details.
+        const turning = asked.invoices !== 'off' && asked.maker === 'uhlaka' && (now.invoices === 'off' || now.maker !== 'uhlaka');
+        const missing = sellerMissing(asked.seller, asked.vat);
+        if (turning && missing.length) return json({ error: `fill in the seller's details first: ${missing.join(', ')}`, missing }, 400);
         // Paying by transfer needs an account to pay into (ADR 0065 d6): an IBAN that is not one is said, not dropped.
         const transfer = body.transfer && typeof body.transfer === 'object' ? (body.transfer as Record<string, unknown>) : null;
         if (transfer?.on === true && !asked.transfer.on) return json({ error: 'that is not an IBAN: check it and try again' }, 400);
@@ -116,7 +124,9 @@ export function shopGate(store: Store): ShopGate {
       const now = await settings();
       if (!now.on) return null;
       const site = await store.site();
-      return { currency: site.business?.currency || 'RON', vat: now.vat, stock: await (await open()).stock() };
+      const shop = await open();
+      const reviews = site.types.some((t) => t.sells && t.reviews) ? await shop.reviews() : {};
+      return { currency: site.business?.currency || 'RON', vat: now.vat, stock: await shop.stock(), ...(Object.keys(reviews).length ? { reviews } : {}) };
     },
     async fetch(request, url, deps) {
       if (!(await settings()).on) return new Response('not found\n', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } });
@@ -137,6 +147,7 @@ export function shopGate(store: Store): ShopGate {
       tracking: (id, tracking) => lend((l) => l.tracking(id, tracking)),
       sent: (id, tracking) => lend((l) => l.sent(id, tracking)),
       completed: (id) => lend((l) => l.completed(id)),
+      invoiceSent: (extension, invoice, said) => lend((l) => l.invoiceSent(extension, invoice, said)),
     },
     loaded: () => loading !== null,
     invoiceBy(given) {

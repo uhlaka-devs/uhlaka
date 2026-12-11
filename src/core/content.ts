@@ -160,3 +160,10 @@ export interface DividerContent {
   look: '' | 'line' | 'space';
   size: '' | 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 }
+
+/** The Community block (ADR 0120 d2): how many conversations it lists, and whether it offers to start one. */
+export interface CommunityContent {
+  title: string;
+  count: number;
+  start: boolean;
+}

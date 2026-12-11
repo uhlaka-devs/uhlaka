@@ -12,7 +12,7 @@ export const BLOCK_GROUPS: { id: BlockGroupId; types: BlockType[] }[] = [
   { id: 'media', types: ['image', 'gallery', 'video', 'audio', 'files', 'embed'] },
   { id: 'ready', types: ['hero', 'services', 'pricing', 'testimonials', 'faq', 'contact'] },
   { id: 'forms', types: ['form', 'search'] },
-  { id: 'lists', types: ['entries', 'archive', 'entry'] },
+  { id: 'lists', types: ['entries', 'archive', 'entry', 'community'] },
   { id: 'layout', types: ['group', 'tabs', 'divider', 'section', 'own'] },
   // Only extensions' blocks (a Test, Mark as done): shown while one that is on has one (ADR 0089 d4).
   { id: 'learning', types: [] },
@@ -48,6 +48,7 @@ export const BLOCK_WORDS: Partial<Record<BlockType, string>> = {
   numbers: 'counter stats statistics figures contor cifre statistici',
   countdown: 'timer deadline offer launch numaratoare inversa oferta lansare',
   divider: 'separator spacer line space hr linie spatiu separator',
+  community: 'forum conversations topics questions discussions comunitate conversatii subiecte intrebari discutii',
 };
 
 /** Lower case, without the marks over letters: "Hartă" is found by "harta". */

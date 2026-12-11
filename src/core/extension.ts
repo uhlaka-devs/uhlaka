@@ -364,6 +364,9 @@ export const EXTENSION_EVENTS = [
   'order.paid',
   'order.sent',
   'order.refunded',
+  'invoice.made',
+  'invoice.cancelled',
+  'comment.answered',
 ] as const;
 /** What visitor accounts tell (ADR 0064 d7): the visitor's id and levels, never their e-mail, password or session. */
 export const ACCOUNT_EVENTS: readonly ExtensionEventName[] = ['account.made', 'account.removed', 'member.changed'];
@@ -371,6 +374,11 @@ export const ACCOUNT_EVENTS: readonly ExtensionEventName[] = ['account.made', 'a
 export const ORDER_EVENTS: readonly ExtensionEventName[] = ['order.made', 'order.paid', 'order.sent', 'order.refunded'];
 /** What the second format may listen to: the site's changes, not its visits. */
 const EVENTS_2: readonly string[] = EXTENSION_EVENTS.slice(0, 5);
+/**
+ * What the site tells of an invoice it made (ADR 0122 d5): the invoice whole,
+ * the buyer included, so only an action that reads orders may hear it.
+ */
+export const INVOICE_EVENTS: readonly ExtensionEventName[] = ['invoice.made', 'invoice.cancelled'];
 /**
  * Told in batches, every few seconds, as `{ event, items: [...] }` (ADR 0062 d2):
  * a visit does not wake an extension.
@@ -906,6 +914,10 @@ function serverParts(m: Record<string, unknown>, actions: ExtensionAction[], pro
       continue;
     }
     const action = own(e.action, `listening to ${on}`);
+    if (action && INVOICE_EVENTS.includes(on) && !actions.find((a) => a.name === action)?.uses.includes('orders')) {
+      problems.push(`listening to ${on} runs "${action}", which is told the buyer: it declares that it uses "orders"`);
+      continue;
+    }
     if (action && !events.some((x) => x.on === on && x.action === action)) events.push({ on, action });
   }
   return { routes, jobs, later, events };
@@ -1176,7 +1188,7 @@ export function extensionAsks(manifest: ExtensionManifest): {
     accounts: manifest.uses.includes('members') || manifest.uses.includes('mail') || manifest.events.some((e) => ACCOUNT_EVENTS.includes(e.on)),
     shop:
       manifest.uses.includes('orders') ||
-      manifest.events.some((e) => ORDER_EVENTS.includes(e.on)) ||
+      manifest.events.some((e) => ORDER_EVENTS.includes(e.on) || INVOICE_EVENTS.includes(e.on)) ||
       manifest.answers.some((a) => ([...CHECKOUT_QUESTIONS, ...INVOICE_QUESTIONS] as readonly string[]).includes(a.question)) ||
       manifest.actions.some((a) => a.on === 'order'),
     later: manifest.later.map(label),

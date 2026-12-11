@@ -133,6 +133,9 @@ const reId = (b: Block): Block => ({
   ...(b.children ? { children: b.children.map(reId) } : {}),
 });
 
+/** Copies of blocks, with new ids all the way down: a whole page's, when the page is copied (ADR 0128). */
+export const copyBlocks = (blocks: Block[]): Block[] => blocks.map(reId);
+
 /** A copy of a block, with new ids all the way down, placed right after it. */
 export function duplicate(blocks: Block[], id: string): Block[] {
   const block = findById(blocks, id);

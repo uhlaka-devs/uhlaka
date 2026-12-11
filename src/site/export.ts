@@ -39,6 +39,7 @@ import {
   pagePath,
   type Post,
   type ShownComment,
+  type Conversation,
   typeById,
   postExcerpt,
   postImageSources,
@@ -227,7 +228,7 @@ const FRAME_ONLY = ['name', 'url', 'logo', 'logoDark', 'background', 'action', '
 
 /** What a page's own part reads of the site's settings: everything the frame alone does not draw. */
 function bodySite(site: Site): Record<string, unknown> {
-  const rest: Record<string, unknown> = { ...site, pictures: { widths: site.pictures?.widths }, shop: site.shop ? { ...site.shop, stock: {} } : undefined, layouts: (site.layouts ?? []).map((l) => [l.id, l.width]) };
+  const rest: Record<string, unknown> = { ...site, pictures: { widths: site.pictures?.widths }, shop: site.shop ? { ...site.shop, stock: {}, reviews: undefined } : undefined, layouts: (site.layouts ?? []).map((l) => [l.id, l.width]) };
   for (const key of FRAME_ONLY) delete rest[key];
   // Only whether the site has an address: what it is, is a mark (ADR 0113 d2).
   rest.addressed = !!site.url;
@@ -283,6 +284,9 @@ function mediaOf(post: Post): string[] {
   return found;
 }
 
+/** What a Community block reads: every list of a type that takes comments, named once the site is known. */
+const CONVERSATION_LISTS = '*conversations';
+
 /** What a list of blocks reads of the lists of entries, worked out once for each list of blocks. */
 function readsIn(blocks: Block[]): Reads {
   let found = READS.get(blocks);
@@ -303,6 +307,8 @@ function listReads(blocks: Block[], into: Reads): void {
       if (block.content.related === true || (Array.isArray(block.content.where) && block.content.where.length) || block.content.order) into.whole.add(source);
       else into.top.set(source, Math.max(into.top.get(source) ?? 0, Number(block.content.count) || 0));
     } else if (block.type === 'archive') into.dates.add(String(block.content.source ?? ''));
+    // The Community block lists every conversation (ADR 0120 d2): each type that takes comments, whole.
+    else if (block.type === 'community') into.whole.add(CONVERSATION_LISTS);
     if (block.children) listReads(block.children, into);
   }
 }
@@ -346,6 +352,8 @@ export async function buildSite(
   out?: BuildOut,
   /** What else every file is drawn from: the program itself, for a build that is kept. */
   stamp = '',
+  /** Each entry's conversation (ADR 0120), by `type/entry`: who started it, a question, its answer, closed, pinned. */
+  talk: Record<string, Conversation> = {},
 ): Promise<Map<string, string | Uint8Array>> {
   const files = new Map<string, string | Uint8Array>();
   /** Every file of the site, drawn now or kept as it was. */
@@ -387,13 +395,14 @@ export async function buildSite(
   const dressed = (id: string, post: Post, language: string): Post => {
     const author = bylines[`${id}/${post.of ?? post.slug}`];
     const said = typeById(site, id)?.comments ? (comments[commentKey(id, post.of ?? post.slug, language === site.language ? '' : language)] ?? []) : null;
+    const conversation = said ? talk[`${id}/${post.of ?? post.slug}`] : undefined;
     const blocks = fillSections(post.blocks, sections, language);
     if (!author && !said && blocks === post.blocks) return post;
     // Sections are in what every file is drawn from (the frame): a change to one draws everything again.
-    const key = blocks === post.blocks ? JSON.stringify([author ?? null, said]) : '';
+    const key = blocks === post.blocks ? JSON.stringify([author ?? null, said, conversation ?? null]) : '';
     const kept = DRESSED.get(post);
     if (key && kept?.key === key) return kept.post;
-    const made = { ...post, blocks, ...(author ? { author } : {}), ...(said ? { comments: said } : {}) };
+    const made = { ...post, blocks, ...(author ? { author } : {}), ...(said ? { comments: said } : {}), ...(conversation ? { conversation } : {}) };
     if (key) DRESSED.set(post, { key, post: made });
     return made;
   };
@@ -445,7 +454,7 @@ export async function buildSite(
     ? hashed(
         BUILD_FORMAT,
         stamp,
-        { ...site, pictures: { widths: site.pictures?.widths }, shop: site.shop ? { ...site.shop, stock: {} } : undefined },
+        { ...site, pictures: { widths: site.pictures?.widths }, shop: site.shop ? { ...site.shop, stock: {}, reviews: undefined } : undefined },
         siteStyle,
         languages.map((l) => [l.language, l.lists]),
         menu,
@@ -539,6 +548,7 @@ export async function buildSite(
         said.push(['around', previous && [previous.slug, previous.title], next && [next.slug, next.title]]);
       }
     }
+    if (reads.whole.delete(CONVERSATION_LISTS)) for (const type of contentTypes(site)) if (type.comments) reads.whole.add(type.id);
     for (const id of reads.whole) said.push(['whole', id, listKey(language, id).whole]);
     for (const [id, count] of reads.top) {
       if (reads.whole.has(id)) continue;
@@ -802,6 +812,8 @@ export async function buildSite(
       kind: out ? hashed(type, template, type.entry?.section ? (areasIn(language)[type.entry.section] ?? null) : null, linksPopup(template) ? popupPlaces(site) : null, type.schema ? (site.logo ?? null) : null) : '',
       byMain: new Map((published[type.id] ?? []).map((p) => [p.slug, p])),
       stock: site.shop && original.sells ? site.shop.stock : null,
+      // What buyers said of each product (ADR 0126 d1): in its own page's inputs, as its stock is, never in every page's.
+      reviews: site.shop && original.sells && original.reviews ? (site.shop.reviews ?? {}) : null,
     };
   };
   const setting = (language: string, typeId: string) => {
@@ -816,7 +828,7 @@ export async function buildSite(
   /** One entry's page, and its data beside it. */
   const drawEntry = async (language: string, typeId: string, post: Post): Promise<void> => {
     const { listable } = inLanguage(language);
-    const { inFrame, localMenu, here, type, original, template, kind, byMain, stock } = setting(language, typeId);
+    const { inFrame, localMenu, here, type, original, template, kind, byMain, stock, reviews } = setting(language, typeId);
     const from = byMain.get(post.of ?? post.slug) as Post;
     const path = entryPath(type, post.slug);
     const shown = site.languages.length ? entryAlternates(site, original, from, here, language) : [];
@@ -833,7 +845,7 @@ export async function buildSite(
     await page(
       path,
       () =>
-        hashed('entry', kind, language, postKey(post), shown, sold, sizesOf(pictures), readsOf(language, template ? [post.blocks, template] : [post.blocks], { type: original, post }), linksPopup(post.blocks) ? popupPlaces(site) : null),
+        hashed('entry', kind, language, postKey(post), shown, sold, reviews ? (reviews[`${original.id}/${from.slug}`] ?? null) : null, sizesOf(pictures), readsOf(language, template ? [post.blocks, template] : [post.blocks], { type: original, post }), linksPopup(post.blocks) ? popupPlaces(site) : null),
       () => renderPost(marked(inFrame), siteStyle, post, localMenu, type, listable, template, shown),
       {
         frame: { language, layout: type.layout, lists: true },
@@ -1213,7 +1225,9 @@ export async function publishedSite(store: Store, served = false, targets?: Map<
   if (!siteStyle) throw new Error('the style is not published yet');
   const pages = await store.published();
   if (pages.length === 0) throw new Error('nothing is published yet');
-  if (!pages.some((p) => p.slug === '')) throw new Error('the home page is not published');
+  // A served site is drawn without its home page too: one page not published must not take every other off the site.
+  // A static host needs its index.html, so an export still stops.
+  if (!served && !pages.some((p) => p.slug === '')) throw new Error('the home page is not published');
   // Each form block is drawn with the form it names (ADR 0049), each extension's block with what it asks (ADR 0062 d6).
   // "My account" is in the menu only while visitor accounts are on (ADR 0064 d8).
   const accounts = ((await store.visitorSettings()) as { on?: unknown } | null)?.on === true;
@@ -1238,7 +1252,7 @@ export async function publishedSite(store: Store, served = false, targets?: Map<
     out && address
       ? { ...out, put: (path, body, inputs, target) => out.put(path, typeof body === 'string' ? (picturesFrom(new Map([[path, body]]), address, site.url).get(path) as string) : body, inputs, target) }
       : out;
-  const files = await buildSite(site, siteStyle, pages, media, entries, await store.redirects(), templates, await store.publishedSections(), await store.mediaSizes(), await store.shownComments(), locked, await store.bylines(), await timesOf(store, out), await store.audiences(), targets, (name) => store.fontFile(name), given, address ? `${stamp}\n${address('')}` : stamp);
+  const files = await buildSite(site, siteStyle, pages, media, entries, await store.redirects(), templates, await store.publishedSections(), await store.mediaSizes(), await store.shownComments(), locked, await store.bylines(), await timesOf(store, out), await store.audiences(), targets, (name) => store.fontFile(name), given, address ? `${stamp}\n${address('')}` : stamp, await store.conversations());
   return address && !out ? picturesFrom(files, address, site.url) : files;
 }
 

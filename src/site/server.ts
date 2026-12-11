@@ -47,6 +47,7 @@ import { API_V1, apiV1, PAUSED } from './api-v1.ts';
 import { type ApiKey, fillPreviewUrl, SCOPES, type Scope } from './api-keys.ts';
 import { apiRequest, MCP_PATH, mcpServer } from './mcp.ts';
 import { WEBHOOK_EVENTS, webhooks } from './webhooks.ts';
+import { moderate, moderation } from './conversations.ts';
 import { VERSION } from './version.ts';
 import { backTo, barHtml, barLinks, barWords, SIGN_OUT_PATH, withBar } from './admin-bar.ts';
 import { shopGate } from '../parts/shop/gate.ts';
@@ -65,11 +66,6 @@ import { describeNext, describePictures, describer } from './describe-media.ts';
 import { mediaStorage } from './media-storage.ts';
 import { indexNow } from './indexnow.ts';
 import { seoRows, setSeo } from './seo-table.ts';
-import { cleanSearchConsole, type SearchReport, searchReport } from './search-console.ts';
-
-/** Where the Search Console report is kept, and for how long: Google counts it again once a day. */
-const SEARCH_REPORT = 'searchconsole:report';
-const SEARCH_REPORT_MS = 60 * 60_000;
 
 
 /**
@@ -188,8 +184,10 @@ export interface EditorServer {
    * One look of the site's clock, now, and everything it starts, waited for:
    * Cloudflare's cron trigger calls it each minute (ADR 0116 d5), since a
    * Worker has no clock of its own. It also draws what a publication left.
+   * A request may look too (`'request'`), while a new cron trigger is not yet
+   * running: that look is not counted as the cron's in health.
    */
-  tick: () => Promise<void>;
+  tick: (by?: 'cron' | 'request') => Promise<void>;
   /** Draws what the site's current version needs, for as long as a build may: true when there is more (ADR 0116 d3). */
   draw: () => Promise<boolean>;
   /** Resolves once what this process started in the background has ended: a Worker keeps its invocation open until then. */
@@ -275,6 +273,8 @@ export async function startEditor(
     unsignedExtensions?: boolean;
     /** How the owner is told of a message or a comment (ADR 0019). */
     mailer?: Mailer | null;
+    /** The platform's own way to send, used when neither the environment nor Settings → E-mail names a server (ADR 0124 d3). */
+    platformMailer?: Mailer | null;
     to?: string;
     from?: string;
     log?: (line: string) => void;
@@ -294,8 +294,6 @@ export async function startEditor(
     uploadFetch?: Fetch;
     /** How long an upload by itself waits after a publish (ADR 0086 d4). */
     uploadDelayMs?: number;
-    /** How Google is asked for the Search Console report; the tests give their own. */
-    searchConsoleFetch?: (url: string, init: RequestInit) => Promise<Response>;
     /** How IndexNow is told; the tests give their own. */
     indexNowFetch?: (url: string, init: RequestInit) => Promise<Response>;
     /** How webhooks are sent (ADR 0102); tests answer them here. */
@@ -328,7 +326,7 @@ export async function startEditor(
   const fromEnvironment = options.valkey ?? '';
   const keptAt = { dir: options.cacheDir, log: options.log };
   const shared = switchable(options.shared ?? openShared(fromEnvironment || (await store.valkeyAddress()), keptAt));
-  const mailEnvironment = { mailer: options.mailer ?? null, from: options.from };
+  const mailEnvironment = { mailer: options.mailer ?? null, from: options.from, platform: options.platformMailer ?? null };
   const people = publicAddress
     ? accounts(store, publicAddress, shared, {
         // A sign-in from a new browser, told by email through the site's queue (ADR 0108 d1); nothing is queued without a mail server.
@@ -393,19 +391,12 @@ export async function startEditor(
   /** Every list the admin shows: the pages, and each content type's entries by the type's name. */
   /** Each type's own page (ADR 0015): whether it has one, and whether visitors see what is being worked on. */
   const templates = async (): Promise<Record<string, { custom: boolean; published: boolean; changed: boolean }>> => {
-    const out: Record<string, { custom: boolean; published: boolean; changed: boolean }> = {};
-    for (const type of contentTypes(await store.site())) {
-      const draft = await store.template(type.id);
-      const live = await store.publishedTemplate(type.id);
-      out[type.id] = { custom: draft !== null, published: live !== null || draft === null, changed: JSON.stringify(draft) !== JSON.stringify(live) };
-    }
+    const state = (draft: unknown, live: unknown) => ({ custom: draft !== null, published: live !== null || draft === null, changed: JSON.stringify(draft) !== JSON.stringify(live) });
+    // Asked all at once: on D1 each read is a trip, and none waits for another.
+    const types = await Promise.all(contentTypes(await store.site()).map(async (type) => [type.id, state(...(await Promise.all([store.template(type.id), store.publishedTemplate(type.id)])))] as const));
     // The pages of the site (ADR 0089 d5), as `site:<page>`: no type's name has a colon.
-    for (const id of SITE_PAGES) {
-      const draft = await store.sitePage(id);
-      const live = await store.publishedSitePage(id);
-      out[`${SITE_PAGE_KIND}${id}`] = { custom: draft !== null, published: live !== null || draft === null, changed: JSON.stringify(draft) !== JSON.stringify(live) };
-    }
-    return out;
+    const pages = await Promise.all(SITE_PAGES.map(async (id) => [`${SITE_PAGE_KIND}${id}`, state(...(await Promise.all([store.sitePage(id), store.publishedSitePage(id)])))] as const));
+    return Object.fromEntries([...types, ...pages]);
   };
   /** The forms, where each is shown, and how many messages each has (ADR 0049). */
   const formsState = async (): Promise<{ forms: Form[]; usedOn: Record<string, string[]>; counts: Record<string, number> }> => {
@@ -413,15 +404,19 @@ export async function startEditor(
     for (const m of await store.messages()) counts[m.form] = (counts[m.form] ?? 0) + 1;
     return { forms: await store.forms(), usedOn: Object.fromEntries(await store.formUses()), counts };
   };
-  const lists = async (): Promise<{ pages: Awaited<ReturnType<Store['pages']>>; sections: Awaited<ReturnType<Store['sections']>>; forms: { name: string; title: string }[]; posts: Listed; entries: Record<string, Listed>; templates: Awaited<ReturnType<typeof templates>> }> => ({
-    pages: await store.pages(),
-    sections: await store.sections(),
-    forms: (await store.forms()).map((f) => ({ name: f.name, title: f.title })),
-    // A site may have no posts (ADR 0025): it then lists none, rather than failing to open the admin.
-    posts: contentTypes(await store.site()).some((t) => t.id === POSTS_TYPE) ? await store.posts() : [],
-    entries: await allEntries(),
-    templates: await templates(),
-  });
+  const lists = async (): Promise<{ pages: Awaited<ReturnType<Store['pages']>>; sections: Awaited<ReturnType<Store['sections']>>; forms: { name: string; title: string }[]; posts: Listed; entries: Record<string, Listed>; templates: Awaited<ReturnType<typeof templates>> }> => {
+    // Asked all at once: on D1 each read is a trip, and none waits for another.
+    const [pages, sections, forms, posts, entries, kept] = await Promise.all([
+      store.pages(),
+      store.sections(),
+      store.forms(),
+      // A site may have no posts (ADR 0025): it then lists none, rather than failing to open the admin.
+      store.site().then((site) => (contentTypes(site).some((t) => t.id === POSTS_TYPE) ? store.posts() : [])),
+      allEntries(),
+      templates(),
+    ]);
+    return { pages, sections, forms: forms.map((f) => ({ name: f.name, title: f.title })), posts, entries, templates: kept };
+  };
   /** Blocks as the canvas draws them: each section block with its section's drafts, in the language (ADR 0033). */
   /** The site with what its layouts' sections hold (ADR 0035), from the drafts, in its language. */
   const framed = async (site?: Site): Promise<Site> => {
@@ -500,6 +495,7 @@ export async function startEditor(
     extensions,
     shared,
     mailer: options.mailer,
+    platformMailer: options.platformMailer,
     to: options.to,
     from: options.from,
     log: options.log,
@@ -983,32 +979,16 @@ export async function startEditor(
     }
   }
 
-  /** Search Console as the admin shows it: whom it reads as, and its report, kept an hour (ADR 0077 d3). */
-  async function searchConsoleState(fresh: boolean): Promise<{ connected: false } | { connected: true; email: string; property: string; report?: SearchReport; error?: string }> {
-    const settings = await store.searchConsole();
-    if (!settings) return { connected: false };
-    const shown = { connected: true as const, email: settings.clientEmail, property: settings.property };
-    const kept = fresh ? null : await shared.get(SEARCH_REPORT);
-    if (kept) return { ...shown, report: JSON.parse(kept) as SearchReport };
-    try {
-      const report = await searchReport(settings, { fetch: options.searchConsoleFetch });
-      await shared.set(SEARCH_REPORT, JSON.stringify(report), SEARCH_REPORT_MS);
-      return { ...shown, report };
-    } catch (error) {
-      return { ...shown, error: error instanceof Error ? error.message : String(error) };
-    }
-  }
-
   /**
    * Settings → E-mail (ADR 0064 d5): the site's mail server, the sender, a test
    * message, and the words of each message to visitors. UHLAKA_SMTP and
    * UHLAKA_MAIL_FROM are stronger, and the screen says so.
    */
   async function mailApi(request: Request, url: URL, me: User, body: Record<string, unknown>): Promise<Response> {
-    const environment = { mailer: options.mailer ?? null, from: options.from };
+    const environment = { mailer: options.mailer ?? null, from: options.from, platform: options.platformMailer ?? null };
     const described = async () => {
       const { password, ...saved } = normalizeMailSettings(await store.mailSettings());
-      return { settings: { ...saved, passwordSet: password !== '' }, fromEnvironment: { server: Boolean(options.mailer), from: Boolean(options.from) }, ready: (await siteMailer(store, environment)) !== null, ...(options.cloudflare ? { cloudflare: true } : {}) };
+      return { settings: { ...saved, passwordSet: password !== '' }, fromEnvironment: { server: Boolean(options.mailer), from: Boolean(options.from) }, ready: (await siteMailer(store, environment)) !== null, ...(options.cloudflare ? { cloudflare: true } : {}), ...(options.platformMailer ? { platform: true } : {}) };
     };
     const route = `${request.method} ${url.pathname}`;
     if (route === 'GET /api/mail') return json(await described());
@@ -1283,6 +1263,17 @@ export async function startEditor(
       if (request.method === 'GET' && email) return json({ messages: await store.messages(email), comments: await store.comments(email), keep });
       return json({ messages: await store.messages(), keep });
     }
+    if (url.pathname === '/api/conversations') {
+      // The moderation screen (ADR 0120 d9): an editor's work, as comments are.
+      if (request.method === 'GET') return json(await moderation(store));
+      if (request.method === 'POST') {
+        try {
+          return json(await moderate(store, (await request.json().catch(() => ({}))) as Record<string, unknown>));
+        } catch (error) {
+          return json({ error: error instanceof Error ? error.message : String(error) }, 400);
+        }
+      }
+    }
     if (url.pathname === '/api/comments') {
       // Moderating is an editor's work too: approve what may be shown, delete the rest (ADR 0040).
       const id = url.searchParams.get('id') ?? '';
@@ -1313,6 +1304,8 @@ export async function startEditor(
       }
     }
     if (url.pathname === '/api/fonts' || url.pathname.startsWith('/api/fonts/')) return fontsApi(request, url);
+    // A file a product gives its buyers (ADR 0126 d2): the body is the file itself.
+    if (url.pathname === '/api/shop/files') return shop.admin(request, url, me, {});
     const body = request.method === 'GET' || request.method === 'DELETE' ? {} : ((await request.json()) as Record<string, unknown>);
     // Which extension describes the library's pictures (ADR 0119), for the button in Media.
     if (url.pathname === '/api/media/describe' && request.method === 'GET') return json({ describer: (await describer(store))?.displayName ?? null });
@@ -1671,26 +1664,6 @@ export async function startEditor(
         return json({ redirects: await store.redirects() });
       case 'PUT /api/redirects':
         return json({ redirects: await store.setRedirects(body.redirects) });
-      // What people searched for on Google, and the pages they found (ADR 0077 d3).
-      case 'GET /api/search-console':
-        return json(await searchConsoleState(url.searchParams.get('fresh') === '1'));
-      case 'PUT /api/search-console': {
-        const cleaned = cleanSearchConsole(body, (await store.site()).url);
-        if ('problem' in cleaned) return json({ error: cleaned.problem }, 400);
-        // Kept only once Google answers with it, so a key that does not work is said at once.
-        try {
-          const report = await searchReport(cleaned.settings, { fetch: options.searchConsoleFetch });
-          await store.setSearchConsole(cleaned.settings);
-          await shared.set(SEARCH_REPORT, JSON.stringify(report), SEARCH_REPORT_MS);
-        } catch (error) {
-          return json({ error: error instanceof Error ? error.message : String(error) }, 400);
-        }
-        return json(await searchConsoleState(false));
-      }
-      case 'DELETE /api/search-console':
-        await store.setSearchConsole(null);
-        await shared.del(SEARCH_REPORT);
-        return json(await searchConsoleState(false));
       // Every page and entry with what it says to search engines, written in one table (ADR 0077 d2).
       case 'GET /api/seo':
         return json({ rows: await seoRows(store) });
@@ -2154,9 +2127,10 @@ export async function startEditor(
     fetch: handle,
     edgeKey: (request) => site.edgeKey(request),
     edgeSeen: (request, ip) => site.edgeSeen(request, ip),
-    tick: async () => {
+    tick: async (by = 'cron') => {
       await clock.tick();
-      if (options.cloudflare) await shared.set(CRON_LAST, JSON.stringify({ at: Date.now(), ok: clock.state().ok }), 24 * 60 * 60 * 1000).catch(() => {});
+      // Only the cron trigger tells health that it runs: a request that looked too says nothing of it.
+      if (options.cloudflare && by === 'cron') await shared.set(CRON_LAST, JSON.stringify({ at: Date.now(), ok: clock.state().ok }), 24 * 60 * 60 * 1000).catch(() => {});
       // What was published by the clock, or left by a request, is drawn now.
       await site.draw().catch((error: unknown) => (options.log ?? console.log)(`The site was not built: ${error instanceof Error ? error.message : String(error)}`));
     },

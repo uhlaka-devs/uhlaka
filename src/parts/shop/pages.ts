@@ -26,6 +26,10 @@ export interface CartLine {
   left: number | null;
   /** Bought again every so many months (ADR 0112 d1): one at a time. */
   renews?: number;
+  /** Something is sent for it (ADR 0126 d3); false for what is only downloaded or used. */
+  delivered: boolean;
+  /** How many files its buyer downloads once it is paid (ADR 0126 d2). */
+  files: number;
 }
 
 /** What an order costs, worked out the same way for the cart, checkout and the order kept. */
@@ -42,12 +46,15 @@ export interface Totals {
 
 /** An order as it is kept (ADR 0065 d7): the lines as they were bought, the buyer, and how it is paid and delivered. */
 export interface OrderData {
-  buyer: { name: string; email: string; phone: string; street: string; town: string; county: string; postcode: string; company: { name: string; taxCode: string; registration: string } | null };
+  /** `country`: two letters (ADR 0122 d6); orders placed before it have none. */
+  buyer: { name: string; email: string; phone: string; street: string; town: string; county: string; postcode: string; country?: string; company: { name: string; taxCode: string; registration: string } | null };
   /** `weight` is in grams, for one (ADR 0079 d6); orders placed before it have none. */
   /** `renews`: the months after which the line is bought again (ADR 0112 d1), for a product a trait marks so. */
   /** `detail`: what an extension's order says under the line's name (ADR 0114 d2): a booking's day and time. */
-  lines: { product: string; variant: string; name: string; sku: string; weight?: number; price: number; quantity: number; rate: number; renews?: number; detail?: string }[];
-  shipping: { id: string; name: string; price: number; pickup: string };
+  /** `delivered: false`: nothing is sent for it (ADR 0126 d3). */
+  lines: { product: string; variant: string; name: string; sku: string; weight?: number; price: number; quantity: number; rate: number; renews?: number; detail?: string; delivered?: false }[];
+  /** `rate`: the VAT rate delivery was taxed at (ADR 0122 d2); orders placed before it have none. */
+  shipping: { id: string; name: string; price: number; pickup: string; rate?: number };
   /** A renewal (ADR 0112 d2): the order it renews. */
   renews?: string;
   /**
@@ -67,6 +74,8 @@ export interface OrderData {
   note: string;
   tracking: string;
   history: { state: OrderState; at: string }[];
+  /** When the buyer asked for their files at once and agreed to lose the right to withdraw (ADR 0126 d5). */
+  waived?: string;
 }
 
 /** A way to pay at checkout: the shop's own, or one an extension offers (ADR 0076 d4.1). */
@@ -138,6 +147,28 @@ export const byExtension = (payment: string): boolean => payment.includes(':');
 export interface BuyerFile {
   id: string;
   name: string;
+}
+
+/** A buyer's link to a file they bought (ADR 0126 d4), as the order's page lists it. */
+export interface DownloadShown {
+  id: string;
+  label: string;
+  size: number;
+  used: number;
+  most: number;
+  /** When the link stops working. */
+  until: string;
+  /** It still works: time and downloads are left. */
+  open: boolean;
+}
+
+/** What the order's page offers to review (ADR 0126 d1): each product of a type that takes reviews, with the buyer's review when there is one. */
+export interface ReviewAsked {
+  product: string;
+  name: string;
+  /** The name a new review is shown under, to start with: the buyer's first name. */
+  suggested: string;
+  review: { stars: number; body: string; name: string; state: 'waiting' | 'shown' } | null;
 }
 
 export interface Order {
@@ -221,7 +252,12 @@ const addressOf = (buyer: OrderData['buyer']): string => [buyer.street, buyer.po
  * and still waiting, it offers to pay again (ADR 0076 d4.1); the files an
  * extension put on it for the buyer are listed (ADR 0076 d4.4).
  */
-export function orderPart(said: Words, order: Order, money: (n: number) => string, extra: { action?: string; files?: BuyerFile[]; path?: string; payments?: PaymentChoice[] } = {}): string {
+export function orderPart(
+  said: Words,
+  order: Order,
+  money: (n: number) => string,
+  extra: { action?: string; files?: BuyerFile[]; path?: string; payments?: PaymentChoice[]; downloads?: DownloadShown[]; later?: boolean; reviews?: ReviewAsked[]; query?: string } = {},
+): string {
   const { data } = order;
   const company = data.buyer.company;
   const waiting = order.state === 'waiting';
@@ -236,6 +272,17 @@ export function orderPart(said: Words, order: Order, money: (n: number) => strin
   const files = extra.files?.length
     ? `<h2>${escape(said.orderFiles)}</h2><ul data-order-files>${extra.files.map((f) => `<li><a href="${escape(`${extra.path ?? ''}/file/${f.id}`)}" download>${escape(f.name)}</a></li>`).join('')}</ul>`
     : '';
+  const downloads = extra.downloads?.length
+    ? `<h2>${escape(said.orderDownloads)}</h2><ul class="order-downloads" data-order-downloads>${extra.downloads
+        .map(
+          (d) =>
+            `<li data-download="${escape(d.id)}">${d.open ? `<a href="${escape(`${extra.path ?? ''}/download/${d.id}`)}" download>${escape(d.label)}</a>` : `<span>${escape(d.label)}</span>`}` +
+            ` <small>${escape(d.open ? said.orderDownloadLeft.replace('{left}', String(d.most - d.used)).replace('{most}', String(d.most)).replace('{date}', dayOf(d.until, order.language)) : said.orderDownloadEnded)}</small></li>`,
+        )
+        .join('')}</ul>`
+    : extra.later
+      ? `<h2>${escape(said.orderDownloads)}</h2><p data-order-downloads-later>${escape(said.orderDownloadsLater)}</p>`
+      : '';
   return (
     `<p class="lead" data-order-state="${order.state}">${escape(said.orderState)}: <strong>${escape(stateName(said, order.state))}</strong></p>` +
     `<p>${escape(said.orderDate)} ${escape(dayOf(order.createdAt, order.language))}</p>` +
@@ -244,6 +291,8 @@ export function orderPart(said: Words, order: Order, money: (n: number) => strin
       ? `<h2>${escape(said.orderPay)}</h2><p data-order-pay>${escape(payText(said, order, money))}</p>${payAgain}${choose}`
       : '') +
     files +
+    downloads +
+    reviewsPart(said, extra.reviews ?? [], `${extra.path ?? ''}/review${extra.query ?? ''}`) +
     linesPart(said, data.lines, money) +
     totalsPart(said, data.totals, money, data.shipping.id || data.shipping.name ? data.shipping.name : null, data.vat) +
     // Nothing delivered (a renewal, an order an extension made): only who it is for.
@@ -255,6 +304,42 @@ export function orderPart(said: Words, order: Order, money: (n: number) => strin
   );
 }
 
+/**
+ * What the buyer of a paid order may review (ADR 0126 d1): under each
+ * product, the review they wrote and whether it is shown, and a form to write
+ * or change it: stars as five choices, words, and the name it is shown under.
+ * No script: the stars are radio buttons the stylesheet draws as stars.
+ */
+export function reviewsPart(said: Words, asked: ReviewAsked[], action: string): string {
+  if (!asked.length) return '';
+  let n = 0;
+  const one = (a: ReviewAsked): string => {
+    const id = `review-${++n}`;
+    const r = a.review;
+    const stars = [5, 4, 3, 2, 1]
+      .map((s) => `<input type="radio" id="${id}-s${s}" name="stars" value="${s}"${r?.stars === s ? ' checked' : ''} required><label for="${id}-s${s}" title="${escape(starsText(said, s))}"><span>${escape(starsText(said, s))}</span></label>`)
+      .join('');
+    const form =
+      `<form class="form review-form" method="post" action="${escape(action)}" accept-charset="utf-8">` +
+      `<input type="hidden" name="product" value="${escape(a.product)}">` +
+      `<fieldset class="review-stars"><legend>${escape(said.reviewStars)}</legend><span class="stars-input">${stars}</span></fieldset>` +
+      `<p class="form-field"><label for="${id}-body">${escape(said.reviewText)}</label><textarea id="${id}-body" name="body" rows="4" maxlength="3000">${escape(r?.body ?? '')}</textarea></p>` +
+      `<p class="form-field"><label for="${id}-name">${escape(said.reviewName)}</label><input id="${id}-name" name="name" type="text" maxlength="60" value="${escape(r?.name ?? a.suggested)}" required></p>` +
+      `<p><button class="button" type="submit">${escape(said.reviewSend)}</button></p></form>`;
+    return (
+      `<li data-review-for="${escape(a.product)}"><strong>${escape(a.name)}</strong>` +
+      (r
+        ? `<p><span class="stars" role="img" aria-label="${escape(starsText(said, r.stars))}">${'★'.repeat(r.stars)}${'☆'.repeat(5 - r.stars)}</span> <small data-review-state="${r.state}">${escape(r.state === 'shown' ? said.reviewShown : said.reviewWaiting)}</small></p>${r.body ? `<p>${escape(r.body)}</p>` : ''}<details><summary>${escape(said.reviewChange)}</summary>${form}</details>`
+        : form) +
+      `</li>`
+    );
+  };
+  return `<h2>${escape(said.orderReviews)}</h2><ul class="order-reviews" data-order-reviews>${asked.map(one).join('')}</ul>`;
+}
+
+/** "4 out of 5 stars", in a language. */
+export const starsText = (said: Words, stars: number): string => said.reviewStarsOf.replace('{stars}', String(stars));
+
 /** An order as the text of its messages: `{order}` in their words. */
 export function orderText(order: Order): string {
   const said = wordsFor(order.language);
@@ -265,11 +350,13 @@ export function orderText(order: Order): string {
   out.push('', `${said.cartSubtotal}: ${money(data.totals.subtotal)}`);
   if (data.totals.discount) out.push(`${said.cartCouponOff.replace('{code}', data.totals.coupon ?? '')}: −${money(data.totals.discount)}`);
   // A renewal is not delivered (ADR 0112 d2): it has no way to deliver.
-  if (data.shipping.id || data.shipping.name) out.push(`${said.cartShipping} (${data.shipping.name}): ${data.totals.shipping ? money(data.totals.shipping) : said.cartShippingFree}`);
+  if (data.lines.some((l) => l.delivered !== false)) out.push(`${said.cartShipping} (${data.shipping.name}): ${data.totals.shipping ? money(data.totals.shipping) : said.cartShippingFree}`);
   out.push(`${said.cartTotal}: ${money(data.totals.total)}`);
   for (const [rate, amount] of data.totals.vat) out.push(`${said.cartVatOf.replace('{rate}', String(rate))}: ${money(amount)}`);
   out.push('', `${said.orderPay}: ${payText(said, order, money)}`);
-  out.push('', `${said.orderBuyer}: ${data.buyer.name}, ${data.shipping.pickup ? said.checkoutPickup.replace('{address}', data.shipping.pickup) : addressOf(data.buyer)}, ${data.buyer.phone}`);
+  // Nothing delivered (ADR 0126 d3): only who it is for.
+  if (data.lines.some((l) => l.delivered !== false)) out.push('', `${said.orderBuyer}: ${data.buyer.name}, ${data.shipping.pickup ? said.checkoutPickup.replace('{address}', data.shipping.pickup) : addressOf(data.buyer)}, ${data.buyer.phone}`);
+  else out.push('', `${said.orderBuyer}: ${data.buyer.name}, ${data.buyer.email}${data.buyer.phone ? `, ${data.buyer.phone}` : ''}`);
   if (data.buyer.company) out.push(`${said.orderCompany}: ${data.buyer.company.name}, ${data.buyer.company.taxCode}${data.buyer.company.registration ? `, ${data.buyer.company.registration}` : ''}`);
   if (data.note) out.push(`${said.orderNote}: ${data.note}`);
   return out.join('\n');
@@ -282,8 +369,23 @@ export type Typed = Record<string, string>;
 export function checkoutForm(
   said: Words,
   settings: ShopSettings,
-  options: { action: string; typed: Typed; bad: Set<string>; methods: ShippingMethod[]; money: (n: number) => string; subtotal: number; total: number; payments: PaymentChoice[] },
+  options: {
+    action: string;
+    typed: Typed;
+    bad: Set<string>;
+    methods: ShippingMethod[];
+    money: (n: number) => string;
+    subtotal: number;
+    total: number;
+    payments: PaymentChoice[];
+    countries?: { code: string; name: string }[];
+    /** Something in the cart is sent (ADR 0126 d3): without it, no way to deliver and no address are asked. */
+    delivered?: boolean;
+    /** Something in the cart is downloaded (ADR 0126 d5): the buyer asks for it at once and agrees to lose the right to withdraw. */
+    digital?: boolean;
+  },
 ): string {
+  const delivered = options.delivered !== false;
   const { typed, bad } = options;
   let n = 0;
   const field = (label: string, name: string, type: string, attrs = ''): string => {
@@ -310,12 +412,20 @@ export function checkoutForm(
     field(said.checkoutName, 'name', 'text', 'maxlength="120" autocomplete="name" required') +
     field(said.checkoutEmail, 'email', 'email', 'maxlength="254" autocomplete="email" required') +
     field(said.checkoutPhone, 'phone', 'tel', 'maxlength="30" autocomplete="tel" required') +
-    `<fieldset${bad.has('shipping') ? ' aria-invalid="true"' : ''}><legend>${escape(said.checkoutShipping)}</legend>${shipping}</fieldset>` +
-    `<h2>${escape(said.checkoutAddress)}</h2>` +
-    field(said.checkoutStreet, 'street', 'text', 'maxlength="200" autocomplete="street-address"') +
-    field(said.checkoutTown, 'town', 'text', 'maxlength="100" autocomplete="address-level2"') +
-    field(said.checkoutCounty, 'county', 'text', 'maxlength="100" autocomplete="address-level1"') +
-    field(said.checkoutPostcode, 'postcode', 'text', 'maxlength="20" autocomplete="postal-code"') +
+    (delivered
+      ? `<fieldset${bad.has('shipping') ? ' aria-invalid="true"' : ''}><legend>${escape(said.checkoutShipping)}</legend>${shipping}</fieldset>` +
+        `<h2>${escape(said.checkoutAddress)}</h2>` +
+        field(said.checkoutStreet, 'street', 'text', 'maxlength="200" autocomplete="street-address"') +
+        field(said.checkoutTown, 'town', 'text', 'maxlength="100" autocomplete="address-level2"') +
+        field(said.checkoutCounty, 'county', 'text', 'maxlength="100" autocomplete="address-level1"') +
+        field(said.checkoutPostcode, 'postcode', 'text', 'maxlength="20" autocomplete="postal-code"')
+      : `<p data-checkout-nothing-sent>${escape(said.checkoutNothingSent)}</p>`) +
+    // The buyer's country (ADR 0122 d6), the site's own first.
+    (options.countries?.length
+      ? `<p class="form-field"><label for="checkout-country">${escape(said.checkoutCountry)}</label><select id="checkout-country" name="country" autocomplete="country"${bad.has('country') ? ' aria-invalid="true"' : ''}>` +
+        options.countries.map((c) => `<option value="${c.code}"${typed.country === c.code ? ' selected' : ''}>${escape(c.name)}</option>`).join('') +
+        '</select></p>'
+      : '') +
     `<p class="form-field form-consent"><label><input type="checkbox" name="company" value="yes"${typed.company === 'yes' ? ' checked' : ''}> ${escape(said.checkoutCompany)}</label></p>` +
     field(said.checkoutCompanyName, 'companyName', 'text', 'maxlength="200" autocomplete="organization"') +
     field(said.checkoutTaxCode, 'taxCode', 'text', 'maxlength="30"') +
@@ -324,6 +434,9 @@ export function checkoutForm(
     `<p class="form-field"><label for="checkout-note">${escape(said.checkoutNote)}</label><textarea id="checkout-note" name="note" rows="3" maxlength="1000">${escape(typed.note ?? '')}</textarea></p>` +
     `<p class="form-field form-consent"><label><input type="checkbox" name="terms" value="yes" required${bad.has('terms') ? ' aria-invalid="true"' : ''}> ${escape(said.checkoutTerms)}</label>` +
     `${settings.terms ? ` <a href="${escape(settings.terms)}">${escape(said.checkoutTermsLink)}</a>` : ''}</p>` +
+    (options.digital
+      ? `<p class="form-field form-consent"><label><input type="checkbox" name="digital" value="yes" required${bad.has('digital') ? ' aria-invalid="true"' : ''} data-checkout-digital> ${escape(said.checkoutDigital)}</label></p>`
+      : '') +
     `<p><button class="button" type="submit">${escape(said.cartCheckout)}</button></p></form>`
   );
 }

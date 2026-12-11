@@ -155,12 +155,29 @@ export interface ContentType {
   layout?: string;
   /** Visitors may comment on its entries, and what the owner approves is shown under each (ADR 0040). */
   comments?: true;
+  /**
+   * Who may write there (ADR 0120 d1): absent, anyone, with a name and an
+   * e-mail; `signed`, visitors signed in; `members`, members of
+   * `commentLevels`. Only with `comments`.
+   */
+  commentsBy?: CommentWriters;
+  /** With `commentsBy: 'members'`: the levels' ids, any of which lets a visitor write. */
+  commentLevels?: string[];
+  /**
+   * Visitors may start a conversation of their own here (ADR 0120 d2): a
+   * topic, kept as an entry of the type. Only with `commentsBy`.
+   */
+  topics?: true;
+  /** The categories a visitor chooses a topic's from; none, and a topic has no category. */
+  topicCategories?: string[];
   /** Its name, address and words in the site's other languages (ADR 0054 d3). */
   translations?: Record<string, TypeTranslation>;
   /** What its entries are, said to search engines (ADR 0061 d3); absent: articles when dated, nothing more otherwise. */
   schema?: EntrySchema;
   /** Its entries are products the shop sells (ADR 0065 d1): said to search engines as products, priced by the shop. */
   sells?: true;
+  /** Buyers may review its products, with stars, and what the owner approves is shown on each (ADR 0126 d1). Only with `sells`. */
+  reviews?: true;
   /** Brought by an extension (ADR 0089 d1): `<extension>/<trait>`. The type is the owner's all the same; the mark says which extension's it is. */
   trait?: string;
   /** How its list looks (its template, ADR 0088); absent: one under another, every part of a card shown. */
@@ -371,6 +388,41 @@ function choicesOf(input: unknown): string[] {
 /** An extension's mark on a type: its name and the trait, `courses/course` (ADR 0089 d1). */
 const TRAIT = /^[a-z][a-z0-9-]{1,39}\/[a-z][a-z0-9_]{0,39}$/;
 
+/** Who may write under a type's entries, besides anyone (ADR 0120 d1). */
+export const COMMENT_WRITERS = ['signed', 'members'] as const;
+export type CommentWriters = (typeof COMMENT_WRITERS)[number];
+
+/** A type's `commentsBy` and `commentLevels`, cleaned: members with no level are visitors signed in. */
+function commentWriters(raw: Record<string, unknown>): { commentsBy?: CommentWriters; commentLevels?: string[] } {
+  if (raw.commentsBy === 'signed') return { commentsBy: 'signed' };
+  if (raw.commentsBy !== 'members') return {};
+  const levels = [...new Set((Array.isArray(raw.commentLevels) ? raw.commentLevels : []).map((l) => slugify(l)).filter(Boolean))].slice(0, 20);
+  return levels.length ? { commentsBy: 'members', commentLevels: levels } : { commentsBy: 'signed' };
+}
+
+/** At most this many categories a visitor chooses a topic's from. */
+export const MAX_TOPIC_CATEGORIES = 20;
+
+/** Whether visitors may start topics, and in which categories (ADR 0120 d2): only where those who write are known. */
+function topicsOf(raw: Record<string, unknown>, writers: { commentsBy?: CommentWriters }): { topics?: true; topicCategories?: string[] } {
+  if (raw.topics !== true || !writers.commentsBy) return {};
+  const seen = new Set<string>();
+  const categories: string[] = [];
+  for (const one of Array.isArray(raw.topicCategories) ? raw.topicCategories : []) {
+    const name = str(one, 60).replace(/\s+/g, ' ').trim();
+    if (!name || !slugify(name) || seen.has(slugify(name)) || categories.length >= MAX_TOPIC_CATEGORIES) continue;
+    seen.add(slugify(name));
+    categories.push(name);
+  }
+  return { topics: true, ...(categories.length && raw.categories === true ? { topicCategories: categories } : {}) };
+}
+
+/** Who writes, and whether they may start topics, for a type that takes comments. */
+function conversationOf(raw: Record<string, unknown>): Partial<ContentType> {
+  const writers = commentWriters(raw);
+  return { comments: true, ...writers, ...topicsOf(raw, writers) };
+}
+
 export function normalizeTypes(input: unknown): ContentType[] {
   const out: ContentType[] = [];
   const ids = new Set<string>(['page', 'post']);
@@ -393,14 +445,14 @@ export function normalizeTypes(input: unknown): ContentType[] {
       feed: raw.feed === true && raw.dated === true,
       fields: cleanFields(raw.fields),
       ...(slugify(raw.layout) ? { layout: slugify(raw.layout) } : {}),
-      ...(raw.comments === true ? { comments: true as const } : {}),
+      ...(raw.comments === true ? conversationOf(raw) : {}),
       ...cleanListTemplate(raw.list),
       ...cleanEntryExtras(raw.entry),
       ...(isObject(raw.translations) && Object.keys(raw.translations).length ? { translations: normalizeTypeTranslations(raw.translations) } : {}),
       ...(typeof raw.trait === 'string' && TRAIT.test(raw.trait) ? { trait: raw.trait } : {}),
       ...cleanTypeParts(raw.parts, raw.fields),
       // A type that sells is one of products (ADR 0065 d1).
-      ...(raw.sells === true ? { schema: 'product' as const, sells: true as const } : ENTRY_SCHEMAS.includes(raw.schema as EntrySchema) ? { schema: raw.schema as EntrySchema } : {}),
+      ...(raw.sells === true ? { schema: 'product' as const, sells: true as const, ...(raw.reviews === true ? { reviews: true as const } : {}) } : ENTRY_SCHEMAS.includes(raw.schema as EntrySchema) ? { schema: raw.schema as EntrySchema } : {}),
     });
     // A field means something only on a type whose entries are events or products, and each meaning once.
     const added = out[out.length - 1] as ContentType;

@@ -19,7 +19,18 @@ import {
   couponCode,
   couponOff,
   couponProblem,
+  countriesFor,
+  countryOf,
+  DISPLAY_NAME,
   entryPath,
+  fileLabel,
+  filesFor,
+  invoiceNumber,
+  type ProductReviews,
+  REVIEW_MAX,
+  REVIEWS_SHOWN,
+  UPLOAD_MAX_BYTES,
+  sellerMissing,
   renewsOf,
   isFinal,
   isObject,
@@ -44,11 +55,17 @@ import {
   type AccountSection,
   ACCOUNT_ROWS,
 } from '../../core/index.ts';
-import { wordsFor } from '../../blocks/words.ts';
+import { type Words, wordsFor } from '../../blocks/words.ts';
 import { openMailQueue } from '../../site/mail-queue.ts';
 import { normalizeTemplates, type OrderValues, renderTemplate, type TemplateName } from '../../site/site-mail.ts';
-import { byExtension, type CartLine, type ChargeAgain, type Invoicer, checkoutForm, dayOf, linesPart, type Order, type OrderData, orderPart, orderText, type PayAsk, type PaymentChoice, renewsText, type ShopProviders, stateName, type Totals, totalsPart, type Typed } from './pages.ts';
-import { asCoupon, shopSchema, stockId } from './schema.ts';
+import { byExtension, type CartLine, type ChargeAgain, type DownloadShown, type Invoicer, checkoutForm, dayOf, linesPart, type Order, type ReviewAsked, type OrderData, orderPart, orderText, type PayAsk, type PaymentChoice, renewsText, type ShopProviders, stateName, type Totals, totalsPart, type Typed } from './pages.ts';
+import { asCoupon, sentId, shopSchema, stockId } from './schema.ts';
+import { type InvoiceDoc, type InvoiceDocKind, invoiceDoc, ublOf } from './invoice.ts';
+import { invoicePdf } from './invoice-pdf.ts';
+import { mediaNameOf } from '../../core/index.ts';
+import { type PdfImage, pdfImageOf } from './pdf.ts';
+import { pngPicture } from '../../site/media-files.ts';
+import { zipFiles } from '../../site/zip.ts';
 import { escape, framed, type Notice } from '../../site/framed.ts';
 import { cleanEmail, type Database, type OrderEvent, type Store, type User } from '../../site/store.ts';
 import '../../site/languages.ts';
@@ -94,6 +111,56 @@ export interface InvoiceRow {
   due: string;
   createdAt: string;
 }
+/** How far an invoice an extension sends on has gone (ADR 0122 d5). */
+export const SENT_STATES = ['sending', 'sent', 'accepted', 'refused', 'failed'] as const;
+export type SentState = (typeof SENT_STATES)[number];
+
+/**
+ * Where an extension sent an invoice the site made, and what came back (ADR
+ * 0122 d5): "e-Factura (ANAF)", accepted, its upload index. One for each
+ * invoice and extension; the extension's newest word replaces its last.
+ */
+export interface InvoiceSent {
+  extension: string;
+  /** Where it went, in the extension's words: "e-Factura (ANAF)". */
+  place: string;
+  state: SentState;
+  /** What the other side numbered it by: the upload index ANAF gave. */
+  reference: string;
+  /** What came back, in words: a refusal's reasons. */
+  said: string;
+  /** A page where it can be seen there, `https://…`; '' for none. */
+  link: string;
+  updatedAt: string;
+}
+
+/** What an extension says of an invoice it sent on (ADR 0122 d5), before it is cleaned. */
+export interface SentAsked {
+  place?: unknown;
+  state?: unknown;
+  reference?: unknown;
+  said?: unknown;
+  link?: unknown;
+}
+
+const asSent = (r: Row): InvoiceSent => ({
+  extension: String(r.extension ?? ''),
+  place: String(r.place ?? ''),
+  state: SENT_STATES.find((x) => x === r.state) ?? 'failed',
+  reference: String(r.reference ?? ''),
+  said: String(r.said ?? ''),
+  link: String(r.link ?? ''),
+  updatedAt: String(r.updated_at ?? ''),
+});
+
+/** One line of words an extension gives: no control characters, no line breaks, at most `most` long. */
+const oneLine = (value: unknown, most: number): string =>
+  String(value ?? '')
+    .replace(/[\u0000-\u001F\u007F]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, most);
+
 const asInvoice = (r: Row): InvoiceRow => ({
   id: String(r.id),
   order: String(r.order_id),
@@ -132,6 +199,8 @@ export interface ShopDeps {
 export interface Shop {
   /** What is left of everything counted, by {@link stockKey}. */
   stock: () => Promise<Record<string, number>>;
+  /** What each product's page shows of its reviews (ADR 0126 d1), by `type/slug`. */
+  reviews: () => Promise<Record<string, ProductReviews>>;
   admin: (request: Request, url: URL, me: User, body: Record<string, unknown>) => Promise<Response>;
   /** `/_/cart`, `/_/checkout` and `/_/order/<secret>`. */
   fetch: (request: Request, url: URL, deps: ShopDeps) => Promise<Response>;
@@ -204,6 +273,13 @@ export interface OrdersLent {
   tracking: (id: string, tracking: string) => Promise<LentOrder>;
   sent: (id: string, tracking: string) => Promise<LentOrder>;
   completed: (id: string) => Promise<LentOrder>;
+  /**
+   * Where `extension` sent an invoice the site made, and what came back (ADR
+   * 0122 d5), shown on the order: `invoice` is the id `invoice.made` and
+   * `invoice.cancelled` carry. Said again, it replaces what the extension
+   * said before of that invoice.
+   */
+  invoiceSent: (extension: string, invoice: string, said: SentAsked) => Promise<InvoiceSent>;
 }
 
 /** Where an order is on its way: a courier moves it only forward (ADR 0079 d6). */
@@ -327,7 +403,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
   const resolve = async (site: Site, settings: ShopSettings, line: Kept): Promise<CartLine> => {
     const [typeId, ...rest] = line.product.split('/');
     const slug = rest.join('/');
-    const gone: CartLine = { ...line, name: line.product, href: '', sku: '', weight: 0, price: null, rate: 0, left: null };
+    const gone: CartLine = { ...line, name: line.product, href: '', sku: '', weight: 0, price: null, rate: 0, left: null, delivered: true, files: 0 };
     const type = site.types.find((t) => t.id === typeId && t.sells);
     const entry = type && slug ? await store.publishedEntry(type.id, slug).catch(() => null) : null;
     const product = entry?.product;
@@ -347,6 +423,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       price,
       rate: rateFor(product, settings.rates),
       left: counted === null ? null : Number(counted),
+      delivered: product.delivered,
+      files: filesFor(product, line.variant).length,
     };
   };
 
@@ -450,7 +528,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
   };
   const orderLink = (site: Site, url: URL | null, order: Order): string => `${baseOf(site, url)}/_/order/${order.secret}${order.language === site.language ? '' : `?l=${encodeURIComponent(order.language)}`}`;
   /** A message about an order, in the owner's words where they gave them, in the order's language. */
-  const tell = async (to: string, what: TemplateName, order: Order, link: string): Promise<void> => {
+  const tell = async (to: string, what: TemplateName, order: Order, link: string, more: OrderValues = {}): Promise<void> => {
     if (!to) return;
     const site = await store.site();
     const money = (n: number): string => moneyText(n, order.data.currency, order.language);
@@ -462,6 +540,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       total: money(order.data.totals.total),
       order: orderText(order),
       tracking: order.data.tracking,
+      ...more,
     };
     const message = renderTemplate(normalizeTemplates(await store.mailTemplates()), what, order.language, values);
     await mails.queue(to, `order-${what.slice(5).toLowerCase()}`, message);
@@ -526,6 +605,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     if (frame === null) return plain('nothing is published yet', 404);
     const currency = site.business?.currency || 'RON';
     const money = (n: number): string => moneyText(n, currency, language);
+    // The country a buyer is first offered (ADR 0122 d6): the seller's, or the business's.
+    const homeCountry = settings.seller.country || countryOf(site.business?.country);
     const secure = url.protocol === 'https:' || request.headers.get('x-forwarded-proto') === 'https';
     const cookie = (secret: string, seconds: number): string => `${CART_COOKIE}=${secret}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}${secure ? '; Secure' : ''}`;
     const draw = (title: string, inside: string, notice?: Notice, status = 200, headers: Record<string, string> = {}): Response =>
@@ -676,9 +757,11 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         };
         const notice: Notice | undefined = notices.length ? { text: notices.join(' '), failed: true } : NOTICES[url.searchParams.get('said') ?? ''];
         if (!lines.length) return draw(said.cart, `<p class="lead" data-cart-empty>${escape(said.cartEmpty)}</p><p><a href="/">${escape(said.cartBack)}</a></p>`, notice);
-        await ask(bought(lines), null);
-        const all = methodsAll();
-        const method = methodOf(cart?.shipping ?? '') ?? (all.length === 1 ? (all[0] as ShippingMethod) : null);
+        // Nothing to send (ADR 0126 d3): no way to deliver is chosen.
+        const sending = bought(lines).some((l) => l.delivered);
+        if (sending) await ask(bought(lines), null);
+        const all = sending ? methodsAll() : [];
+        const method = sending ? (methodOf(cart?.shipping ?? '') ?? (all.length === 1 ? (all[0] as ShippingMethod) : null)) : null;
         const totals = totalsOf(bought(lines), method, settings, coupon);
         const rows = lines
           .map(
@@ -710,26 +793,29 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         const { lines, coupon } = await current();
         const buying = bought(lines);
         if (!buying.length) return to('/_/cart');
-        const payments = await choicesFor(settings, language, deps.providers, true);
+        // What is only downloaded or used is not sent (ADR 0126 d3): no way to deliver, no address, nothing paid on delivery.
+        const sending = buying.some((l) => l.delivered);
+        const digital = buying.some((l) => l.files > 0);
+        const payments = await choicesFor(settings, language, deps.providers, sending);
         const address = post && fields.get('street') ? { street: field('street'), town: field('town'), county: field('county'), postcode: field('postcode') } : null;
-        await ask(buying, address);
-        if (!payments.length || !methodsAll().length) return draw(said.checkout, `<p class="lead" data-checkout-closed>${escape(said.checkoutClosed)}</p>`, undefined, 503);
+        if (sending) await ask(buying, address);
+        if (!payments.length || (sending && !methodsAll().length)) return draw(said.checkout, `<p class="lead" data-checkout-closed>${escape(said.checkoutClosed)}</p>`, undefined, 503);
         const me = await deps.visitor(request);
         if (settings.account && !me && (await deps.accounts())) {
           const back = `/_/checkout${query}`;
           return draw(said.checkout, `<p class="lead" data-checkout-sign-in>${escape(said.checkoutSignIn)}</p><p><a class="button" href="/_/account?back=${encodeURIComponent(back)}${language === site.language ? '' : `&amp;l=${encodeURIComponent(language)}`}">${escape(said.accountSignIn)}</a></p>`, undefined, 403);
         }
         const typed: Typed = post
-          ? Object.fromEntries(['name', 'email', 'phone', 'street', 'town', 'county', 'postcode', 'company', 'companyName', 'taxCode', 'registration', 'shipping', 'payment', 'note'].map((k) => [k, field(k, k === 'note' ? 1000 : 200)]))
-          : { name: me?.name ?? '', email: me?.email ?? '', shipping: methodOf(cart?.shipping ?? '')?.id ?? (methodsAll().length === 1 ? (methodsAll()[0]?.id ?? '') : ''), payment: payments.length === 1 ? (payments[0]?.id ?? '') : '' };
-        const method = methodOf(typed.shipping ?? '');
+          ? Object.fromEntries(['name', 'email', 'phone', 'street', 'town', 'county', 'postcode', 'country', 'company', 'companyName', 'taxCode', 'registration', 'shipping', 'payment', 'note'].map((k) => [k, field(k, k === 'note' ? 1000 : 200)]))
+          : { name: me?.name ?? '', email: me?.email ?? '', country: homeCountry, shipping: methodOf(cart?.shipping ?? '')?.id ?? (methodsAll().length === 1 ? (methodsAll()[0]?.id ?? '') : ''), payment: payments.length === 1 ? (payments[0]?.id ?? '') : '' };
+        const method = sending ? methodOf(typed.shipping ?? '') : null;
         const totals = totalsOf(buying, method, settings, coupon);
         const page = (notice?: Notice, bad = new Set<string>(), status = 200): Response =>
           draw(
             said.checkout,
             linesPart(said, buying.map((l) => ({ ...l, href: l.href })), money) +
               totalsPart(said, totals, money, method ? method.name : null, settings.vat) +
-              checkoutForm(said, settings, { action: `/_/checkout${query}`, typed, bad, methods: methodsAll(), money, subtotal: totals.subtotal, total: totals.total, payments }),
+              checkoutForm(said, settings, { action: `/_/checkout${query}`, typed, bad, methods: methodsAll(), money, subtotal: totals.subtotal, total: totals.total, payments, countries: countriesFor(language, homeCountry), delivered: sending, digital }),
             notice,
             status,
           );
@@ -740,12 +826,16 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         if (!typed.name) bad.add('name');
         if (!email) bad.add('email');
         if (!/^\+?[\d\s().-]{6,30}$/.test(typed.phone ?? '')) bad.add('phone');
-        if (!method) bad.add('shipping');
+        if (sending && !method) bad.add('shipping');
         const paying = payments.find((p) => p.id === typed.payment);
         if (!paying) bad.add('payment');
         if (method && !method.pickup) for (const k of ['street', 'town', 'county']) if (!typed[k]) bad.add(k);
+        // Files given at once (ADR 0126 d5): the buyer asks for them and agrees to lose the right to withdraw.
+        if (digital && fields.get('digital') !== 'yes') bad.add('digital');
         const company = typed.company === 'yes';
         if (company) for (const k of ['companyName', 'taxCode']) if (!typed[k]) bad.add(k);
+        const country = countryOf(typed.country);
+        if (typed.country && !country) bad.add('country');
         if (fields.get('terms') !== 'yes') bad.add('terms');
         if (bad.size) return page({ text: said.checkoutInvalid, failed: true }, bad, 400);
         // The buyer agrees to what they saw: a price or a delivery that changed since is shown again first.
@@ -760,7 +850,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           await giveCouponBack(totals.coupon);
           return page({ text: said.checkoutNoStock.replace('{name}', taken.short), failed: true }, new Set(), 409);
         }
-        const chosen = method as ShippingMethod;
+        const chosen: ShippingMethod = method ?? { id: '', name: '', price: 0, free: null, pickup: '' };
         const data: OrderData = {
           buyer: {
             name: typed.name as string,
@@ -770,10 +860,12 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
             town: chosen.pickup ? '' : (typed.town ?? ''),
             county: chosen.pickup ? '' : (typed.county ?? ''),
             postcode: chosen.pickup ? '' : (typed.postcode ?? ''),
+            ...(country ? { country } : {}),
             company: company ? { name: typed.companyName ?? '', taxCode: typed.taxCode ?? '', registration: typed.registration ?? '' } : null,
           },
-          lines: buying.map((l) => ({ product: l.product, variant: l.variant, name: l.name, sku: l.sku, weight: l.weight, price: l.price, quantity: l.quantity, rate: settings.vat ? l.rate : 0, ...(l.renews ? { renews: l.renews } : {}) })),
-          shipping: { id: chosen.id, name: chosen.name, price: totals.shipping, pickup: chosen.pickup },
+          lines: buying.map((l) => ({ product: l.product, variant: l.variant, name: l.name, sku: l.sku, weight: l.weight, price: l.price, quantity: l.quantity, rate: settings.vat ? l.rate : 0, ...(l.renews ? { renews: l.renews } : {}), ...(l.delivered ? {} : { delivered: false as const }) })),
+          // Delivery is taxed at the site's first rate (totalsOf): kept, since the rates may change. Nothing sent: no way to deliver.
+          shipping: method ? { id: chosen.id, name: chosen.name, price: totals.shipping, pickup: chosen.pickup, ...(settings.vat ? { rate: settings.rates[0] ?? 0 } : {}) } : { id: '', name: '', price: 0, pickup: '' },
           payment: (paying as PaymentChoice).id,
           ...(byExtension((paying as PaymentChoice).id) ? { paymentName: (paying as PaymentChoice).label } : {}),
           transfer: typed.payment === 'transfer' ? { holder: settings.transfer.holder, iban: settings.transfer.iban, bank: settings.transfer.bank } : null,
@@ -783,6 +875,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           note: typed.note ?? '',
           tracking: '',
           history: [],
+          ...(digital ? { waived: new Date().toISOString() } : {}),
         };
         // Paid by transfer or with an extension's way, it waits for the money; paid on delivery, it is prepared at once.
         const state: OrderState = data.payment === 'cod' ? 'preparing' : 'waiting';
@@ -799,9 +892,17 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         return to(`/_/order/${order.secret}`, 'placed', { 'set-cookie': [cookie('', 0), counted(0)] });
       }
       default: {
-        const [, asked, rest = ''] = /^\/_\/order\/([A-Za-z0-9_-]{20,100})(\/pay|\/file\/[A-Za-z0-9]{1,40})?$/.exec(route) ?? [];
-        const order = asked && (!post || rest === '/pay') ? await orderBy('secret', asked) : null;
-        if (!order || (post && rest !== '/pay') || (!post && rest === '/pay')) return draw(said.orderGone, `<p><a href="/">${escape(said.cartBack)}</a></p>`, undefined, 404);
+        const [, asked, rest = ''] = /^\/_\/order\/([A-Za-z0-9_-]{20,100})(\/pay|\/review|\/file\/[A-Za-z0-9]{1,40}|\/download\/[A-Za-z0-9_-]{16,40})?$/.exec(route) ?? [];
+        const posted = rest === '/pay' || rest === '/review';
+        const order = asked && post === posted ? await orderBy('secret', asked) : null;
+        if (!order) return draw(said.orderGone, `<p><a href="/">${escape(said.cartBack)}</a></p>`, undefined, 404);
+        // A file bought (ADR 0126 d4): counted, only while its link lasts and the order stands.
+        if (rest.startsWith('/download/')) return download(order, rest.slice(10), request, said, draw);
+        // A review of a product of this order (ADR 0126 d1).
+        if (rest === '/review') {
+          const done = await review(order, { product: field('product', 300), stars: field('stars', 2), body: (fields.get('body') ?? '').slice(0, REVIEW_MAX).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, ' ').trim(), name: field('name', 60) });
+          return to(`/_/order/${order.secret}`, done ? 'reviewed' : 'reviewbad');
+        }
         // An order an extension made (ADR 0114 d2): the way the buyer chose here, then paid as at checkout.
         if (rest === '/pay' && order.state === 'waiting' && order.data.payment === '') {
           const chosen = (await choicesFor(settings, language, deps.providers, false)).find((p) => p.id === field('payment', 120));
@@ -835,14 +936,25 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           });
         }
         const shown = (n: number): string => moneyText(n, order.data.currency, language);
-        const notices: Record<string, Notice> = { placed: { text: said.orderPlaced }, paying: { text: said.orderPaying }, payfailed: { text: said.orderPayFailed, failed: true } };
+        const notices: Record<string, Notice> = {
+          placed: { text: said.orderPlaced },
+          paying: { text: said.orderPaying },
+          payfailed: { text: said.orderPayFailed, failed: true },
+          reviewed: { text: said.orderReviewed },
+          reviewbad: { text: said.checkoutInvalid, failed: true },
+        };
         const path = `/_/order/${order.secret}`;
+        const given = await downloadsOf(order.id);
         return draw(
           said.order.replace('{number}', String(order.number)),
           orderPart(said, order, shown, {
             action: `${path}/pay${query}`,
             files: files.map((f) => ({ id: f.id, name: f.name })),
             path,
+            query,
+            downloads: given,
+            later: !given.length && !isFinal(order.state) && !paidFor(order) && (await filesOwed(order)),
+            reviews: await reviewsAsked(order, site),
             ...(order.state === 'waiting' && order.data.payment === '' ? { payments: await choicesFor(settings, language, deps.providers, false) } : {}),
           }),
           notices[url.searchParams.get('said') ?? ''],
@@ -911,6 +1023,156 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
   }
 
 
+  // Files to download (ADR 0126 d2, d4).
+  /** Whether an order was paid: by the buyer, or, paid on delivery, once it is completed. */
+  const paidFor = (order: Pick<Order, 'state' | 'data'>): boolean => (order.data.payment === 'cod' ? order.state === 'completed' : PAID_STATES.includes(order.state));
+  /** The files an order's products give now, each once, with the product it came with. */
+  const filesOf = async (order: Order): Promise<{ file: string; label: string; product: string }[]> => {
+    const out: { file: string; label: string; product: string }[] = [];
+    for (const line of order.data.lines) {
+      const [typeId, ...rest] = line.product.split('/');
+      const entry = typeId ? await store.publishedEntry(typeId, rest.join('/')).catch(() => null) : null;
+      for (const f of entry?.product ? filesFor(entry.product, line.variant) : []) if (!out.some((o) => o.file === f.id)) out.push({ file: f.id, label: f.label, product: line.product });
+    }
+    return out;
+  };
+  /** Whether an order's buyer will have files to download once it is paid. */
+  const filesOwed = async (order: Order): Promise<boolean> => (await filesOf(order)).length > 0;
+  /** A buyer's links to their files, as the order's page and the Orders screen show them. */
+  const downloadsOf = async (orderId: string): Promise<DownloadShown[]> => {
+    const now = new Date().toISOString();
+    return (await db.rows<Row>('SELECT * FROM shop_downloads WHERE order_id = ? ORDER BY created_at, label', [orderId])).map((r) => ({
+      id: String(r.id),
+      label: String(r.label),
+      size: 0,
+      used: Number(r.used),
+      most: Number(r.most),
+      until: String(r.until_at),
+      open: Number(r.used) < Number(r.most) && String(r.until_at) > now,
+    }));
+  };
+  /**
+   * Gives the buyer of a paid order a link to each file its products give
+   * (ADR 0126 d4): for as many days and downloads as Settings → Shop says,
+   * from now; and tells them, with the links. Given once; `fresh`, from the
+   * Orders screen, gives new links in place of the old ones, from the files
+   * the products give now. How many links were given.
+   */
+  async function grant(order: Order, fresh = false): Promise<number> {
+    if (!fresh && (await one('SELECT id FROM shop_downloads WHERE order_id = ?', [order.id]))) return 0;
+    const files = await filesOf(order);
+    if (!files.length) return 0;
+    const { downloads } = await settingsOf();
+    const now = new Date();
+    const until = new Date(now.getTime() + downloads.days * DAY).toISOString();
+    if (fresh) await db.run('DELETE FROM shop_downloads WHERE order_id = ?', [order.id]);
+    const site = await store.site();
+    const page = `${baseOf(site, null)}/_/order/${order.secret}`;
+    const lines: string[] = [];
+    for (const f of files) {
+      const id = newSecret().slice(0, 32);
+      await db.run('INSERT INTO shop_downloads (id, order_id, file, label, product, used, most, until_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [id, order.id, f.file, f.label, f.product, 0, downloads.times, until, now.toISOString()]);
+      lines.push(`${f.label}: ${page}/download/${id}`);
+    }
+    await tell(order.email, 'orderFiles', order, orderLink(site, null, order), { files: lines.join('\n') });
+    return files.length;
+  }
+  /**
+   * One download of a file bought (ADR 0126 d4): only while the order stands
+   * and was paid, before its link's last day, and while downloads are left,
+   * each taken in one statement so two at once never both take the last. The
+   * file is sent to keep, under the name the owner gave it.
+   */
+  async function download(order: Order, id: string, request: Request, said: Words, draw: (title: string, inside: string, notice?: Notice, status?: number) => Response): Promise<Response> {
+    const ended = (status: number): Response =>
+      draw(said.orderDownloads, `<p data-download-ended>${escape(said.orderDownloadEnded)}</p><p><a href="/_/order/${escape(order.secret)}">${escape(said.order.replace('{number}', String(order.number)))}</a></p>`, undefined, status);
+    if (isFinal(order.state) || !paidFor(order)) return ended(404);
+    const row = await one('SELECT * FROM shop_downloads WHERE id = ? AND order_id = ?', [id, order.id]);
+    const file = row ? await store.shopFileBlob(String(row.file)) : null;
+    if (!row || !file) return ended(404);
+    const label = String(row.label);
+    const ext = String(row.file).split('.').pop() ?? '';
+    const name = /\.[A-Za-z0-9]{2,5}$/.test(label) ? label : `${label}.${ext}`;
+    const headers = {
+      'content-type': 'application/octet-stream',
+      'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+      'content-length': String(file.blob.size),
+      'cache-control': 'private, no-store',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+    };
+    if (request.method === 'HEAD') return new Response(null, { headers });
+    if ((await db.changed('UPDATE shop_downloads SET used = used + 1 WHERE id = ? AND used < most AND until_at > ?', [id, new Date().toISOString()])) !== 1) return ended(410);
+    // A file of a bucket is sent as a stream, which Bun's response takes only so (as the library's are).
+    return new Response('presign' in file.blob ? file.blob.stream() : file.blob, { headers });
+  }
+
+  // Reviews (ADR 0126 d1).
+  const reviewId = (order: string, product: string): string => hashed(`${order}|${product}`).slice(0, 40);
+  /** What the buyer of a paid order may review: each of its products of a type that takes reviews, once, with the review they wrote. */
+  async function reviewsAsked(order: Order, site: Site): Promise<ReviewAsked[]> {
+    if (isFinal(order.state) || !paidFor(order)) return [];
+    const out: ReviewAsked[] = [];
+    // The name a review is shown under starts as the buyer's first name.
+    const suggested = order.data.buyer.name.split(/\s+/)[0] ?? '';
+    for (const line of order.data.lines) {
+      if (out.some((a) => a.product === line.product)) continue;
+      const [typeId] = line.product.split('/');
+      if (!site.types.some((t) => t.id === typeId && t.sells && t.reviews)) continue;
+      const row = await one('SELECT * FROM shop_reviews WHERE id = ?', [reviewId(order.id, line.product)]);
+      out.push({
+        product: line.product,
+        name: line.name,
+        suggested,
+        review: row ? { stars: Number(row.stars), body: String(row.body), name: String(row.name), state: row.state === 'shown' ? 'shown' : 'waiting' } : null,
+      });
+    }
+    return out;
+  }
+  /**
+   * Keeps a buyer's review (ADR 0126 d1): one a product an order, from 1 to 5
+   * stars, words if they want, under the name they give. A new one, or one
+   * changed, waits for the owner; a changed one leaves the product's page
+   * until it is approved again. False when it is not one.
+   */
+  async function review(order: Order, input: { product: string; stars: string; body: string; name: string }): Promise<boolean> {
+    const stars = Number(input.stars);
+    if (!Number.isInteger(stars) || stars < 1 || stars > 5 || !input.name) return false;
+    if (!(await reviewsAsked(order, await store.site())).some((a) => a.product === input.product)) return false;
+    const id = reviewId(order.id, input.product);
+    const before = await one('SELECT state FROM shop_reviews WHERE id = ?', [id]);
+    const now = new Date().toISOString();
+    await db.run(db.upsert('shop_reviews', ['id', 'product', 'order_id', 'name', 'stars', 'body', 'language', 'state', 'answer', 'created_at', 'updated_at'], ['id'], ['name', 'stars', 'body', 'state', 'updated_at']), [
+      id,
+      input.product,
+      order.id,
+      input.name,
+      stars,
+      input.body,
+      order.language,
+      'waiting',
+      '',
+      now,
+      now,
+    ]);
+    if (before?.state === 'shown') await store.touch();
+    return true;
+  }
+  /** What each product's page shows of its reviews (ADR 0126 d1): those approved, their count and average, the newest first. */
+  async function reviewsShown(): Promise<Record<string, ProductReviews>> {
+    const out: Record<string, ProductReviews> = {};
+    const sums: Record<string, number> = {};
+    for (const r of await db.rows<Row>("SELECT * FROM shop_reviews WHERE state = 'shown' ORDER BY created_at DESC, id")) {
+      const key = String(r.product);
+      const kept = (out[key] ??= { count: 0, average: 0, list: [] });
+      kept.count++;
+      sums[key] = (sums[key] ?? 0) + Number(r.stars);
+      if (kept.list.length < REVIEWS_SHOWN) kept.list.push({ id: String(r.id).slice(0, 12), name: String(r.name), stars: Number(r.stars), body: String(r.body), at: String(r.created_at), answer: String(r.answer) });
+    }
+    for (const [key, kept] of Object.entries(out)) kept.average = Math.round(((sums[key] ?? 0) / kept.count) * 10) / 10;
+    return out;
+  }
+
   /** Tells extensions what happened to an order (ADR 0065 d9): its id, number and total, never who bought it. */
   const told = (event: OrderEvent, order: Order): void => store.tell(event, { id: order.id, number: order.number, total: order.total, currency: order.data.currency });
 
@@ -952,9 +1214,15 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     const order = await orderBy('id', row.order);
     try {
       if (!order) throw new Error('there is no such order');
-      if (!invoicer) throw new Error('no extension that is on makes invoices');
       const of = row.kind === 'storno' ? await invoiceRow(row.order, 'invoice') : null;
       if (row.kind === 'storno' && of?.state !== 'made') throw new Error('the order has no invoice to cancel');
+      const settings = await settingsOf();
+      if (settings.maker === 'uhlaka') {
+        const own = await makeOwn(row, order, settings, of);
+        await db.run("UPDATE shop_invoices SET state = 'made', extension = '', series = ?, number = ?, link = '', file = ?, said = '', updated_at = ? WHERE id = ?", [own.series, own.number, own.pdf, new Date().toISOString(), row.id]);
+        return (await invoiceRow(row.order, row.kind)) ?? row;
+      }
+      if (!invoicer) throw new Error('no extension that is on makes invoices');
       const made = await invoicer.make(row.kind === 'storno' ? 'invoice.storno' : 'invoice.make', lentOrder(order), of ? { series: of.series, number: of.number } : undefined);
       let file = '';
       if (made.pdf) {
@@ -974,9 +1242,100 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     return (await invoiceRow(row.order, row.kind)) ?? row;
   }
 
+  /** The site's logo as the invoice's PDF draws it (ADR 0124 d5); null without one, or for one it cannot read (an SVG). */
+  async function logoForInvoice(): Promise<PdfImage | null> {
+    const name = mediaNameOf((await store.site()).logo?.src ?? '');
+    const file = name ? await store.mediaFile(name) : null;
+    const png = file ? await pngPicture(file.bytes, 600) : null;
+    return png ? pdfImageOf(png) : null;
+  }
+
+  /**
+   * An invoice the site makes itself (ADR 0122): numbered in its series with
+   * no gap, the number taken by writing the invoice under it (a number
+   * another process took first is tried again with the next), then drawn as
+   * a PDF and written in the European format, both kept on the order for the
+   * buyer, and told to webhooks and extensions. Asked again after a failure,
+   * it finds the invoice it made and draws only what is missing.
+   */
+  async function makeOwn(row: InvoiceRow, order: Order, settings: ShopSettings, of: InvoiceRow | null): Promise<{ series: string; number: string; pdf: string }> {
+    let kept = await one('SELECT * FROM shop_invoice_docs WHERE invoice_id = ?', [row.id]);
+    if (!kept) {
+      const seller = settings.seller;
+      const missing = sellerMissing(seller, order.data.vat);
+      if (missing.length) throw new Error(`the seller's details lack ${missing.join(', ')}: fill them in Settings → Shop → Invoices`);
+      const kind: InvoiceDocKind = row.kind === 'storno' ? 'credit' : 'invoice';
+      const series = kind === 'credit' && seller.creditSeries ? seller.creditSeries : seller.series;
+      const site = await store.site();
+      const said = wordsFor(order.language);
+      const paymentName = order.data.payment === 'transfer' ? said.checkoutTransfer : order.data.payment === 'cod' ? said.checkoutCod : (order.data.paymentName ?? '');
+      // The invoice a credit note cancels: one the site made, or one the owner's app made before.
+      let cancels: { number: string; issued: string } | undefined;
+      if (of) {
+        const first = await one('SELECT data FROM shop_invoice_docs WHERE invoice_id = ?', [of.id]);
+        const doc = first ? (JSON.parse(String(first.data)) as InvoiceDoc) : null;
+        cancels = doc ? { number: doc.number, issued: doc.issued } : { number: of.number.startsWith(of.series) ? of.number : `${of.series}${of.number}`, issued: of.createdAt.slice(0, 10) };
+      }
+      for (let tries = 0; tries < 20 && !kept; tries++) {
+        const last = Number((await one('SELECT MAX(seq) AS seq FROM shop_invoice_docs WHERE series = ?', [series]))?.seq ?? 0);
+        const seq = Math.max(last + 1, series === seller.series ? seller.next : 1);
+        const doc = invoiceDoc(order, seller, {
+          kind,
+          series,
+          seq,
+          number: invoiceNumber(series, seq, seller.digits),
+          at: new Date(),
+          paid: kind === 'invoice' && PAID_STATES.includes(order.state) && !(order.data.payment === 'cod' && order.state !== 'completed'),
+          paymentName,
+          ...(cancels ? { of: cancels } : {}),
+          fallbackCountry: seller.country || countryOf(site.business?.country),
+        });
+        try {
+          await db.run('INSERT INTO shop_invoice_docs (code, invoice_id, series, seq, data, pdf, xml, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [`${series}#${seq}`, row.id, series, seq, JSON.stringify(doc), '', '', new Date().toISOString()]);
+          kept = await one('SELECT * FROM shop_invoice_docs WHERE invoice_id = ?', [row.id]);
+        } catch {
+          // Another process took that number: the next one.
+        }
+      }
+      if (!kept) throw new Error('no number could be given: try again');
+    }
+    const doc = JSON.parse(String(kept.data)) as InvoiceDoc;
+    let pdf = String(kept.pdf ?? '');
+    let xmlFile = String(kept.xml ?? '');
+    const name = `${doc.kind === 'credit' ? 'credit-note' : 'invoice'}-${doc.number.replace(/[^A-Za-z0-9._-]+/g, '-')}`;
+    const pdfBytes = invoicePdf(doc, await logoForInvoice());
+    const xmlText = ublOf(doc);
+    if (!pdf) {
+      pdf = await store.saveExtensionFile({ extension: '', order: order.id, name: `${name}.pdf`, type: 'application/pdf', buyer: true, bytes: pdfBytes });
+      await db.run('UPDATE shop_invoice_docs SET pdf = ? WHERE code = ?', [pdf, String(kept.code)]);
+    }
+    if (!xmlFile) {
+      xmlFile = await store.saveExtensionFile({ extension: '', order: order.id, name: `${name}.xml`, type: 'application/xml', buyer: true, bytes: new TextEncoder().encode(xmlText) });
+      await db.run('UPDATE shop_invoice_docs SET xml = ? WHERE code = ?', [xmlFile, String(kept.code)]);
+    }
+    // Told once it is whole (ADR 0122 d5): to webhooks, and to extensions that read orders.
+    store.tell(doc.kind === 'credit' ? 'invoice.cancelled' : 'invoice.made', {
+      id: row.id,
+      order: order.id,
+      orderNumber: order.number,
+      kind: doc.kind,
+      number: doc.number,
+      issued: doc.issued,
+      total: doc.totals.total,
+      currency: doc.currency,
+      invoice: doc,
+      xml: Buffer.from(xmlText).toString('base64'),
+      pdf: Buffer.from(pdfBytes).toString('base64'),
+    });
+    return { series: doc.series, number: doc.number, pdf };
+  }
+
+  /** Whether invoices can be made now: by the site itself, or by an extension that is on. */
+  const canInvoice = async (): Promise<boolean> => (await settingsOf()).maker === 'uhlaka' || invoicerOf() !== null;
+
   /** What the clock does for invoices: asks for those due, and gives up on one left half made. */
   async function invoiceChores(now: Date): Promise<void> {
-    if (!invoicerOf()) return;
+    if (!(await canInvoice())) return;
     const at = now.toISOString();
     await db.run("UPDATE shop_invoices SET state = 'failed', said = ?, updated_at = ? WHERE state = 'making' AND updated_at <= ?", [
       'stopped while it was being made: look in the invoicing app before asking again',
@@ -996,7 +1355,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
   async function invoicesFor(order: Order, before: OrderState): Promise<void> {
     if (order.state === before) return;
     const when = (await settingsOf()).invoices;
-    if (when === 'off' || !invoicerOf()) return;
+    if (when === 'off' || !(await canInvoice())) return;
     let queued = false;
     if (when === 'auto' && (order.state === 'paid' || (order.data.payment === 'cod' && (order.state === 'sent' || order.state === 'completed')))) queued = await queueInvoice(order.id, 'invoice');
     if (order.state === 'refunded' && (await invoiceRow(order.id, 'invoice'))?.state === 'made') queued = (await queueInvoice(order.id, 'storno')) || queued;
@@ -1005,8 +1364,12 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
 
   /** The button on the order (ADR 0081 d2): asks for its invoice now, or again after it failed; one made is said. */
   async function invoiceNow(order: Order): Promise<{ invoices: InvoiceRow[]; said: string } | { error: string; status: number }> {
-    if ((await settingsOf()).invoices === 'off') return { error: 'invoices are off: turn them on in Settings → Shop', status: 409 };
-    if (!invoicerOf() || !(await invoicerOf()?.who())) return { error: 'no extension that is on makes invoices', status: 409 };
+    const settings = await settingsOf();
+    if (settings.invoices === 'off') return { error: 'invoices are off: turn them on in Settings → Shop', status: 409 };
+    if (settings.maker === 'uhlaka') {
+      const missing = sellerMissing(settings.seller, order.data.vat);
+      if (missing.length) return { error: `the seller's details lack ${missing.join(', ')}: fill them in Settings → Shop → Invoices`, status: 409 };
+    } else if (!invoicerOf() || !(await invoicerOf()?.who())) return { error: 'no extension that is on makes invoices', status: 409 };
     if (order.state === 'cancelled') return { error: 'a cancelled order is not invoiced', status: 409 };
     const kind: InvoiceKind = order.state === 'refunded' && (await invoiceRow(order.id, 'invoice'))?.state === 'made' ? 'storno' : 'invoice';
     let row = await invoiceRow(order.id, kind);
@@ -1051,15 +1414,23 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       const heard = event[state];
       if (heard) told(heard, next);
       await invoicesFor(next, order.state).catch(() => {});
+      // Paid at last (ADR 0126 d4): the buyer's files, with their links.
+      if (!paidFor(order) && paidFor(next) && !isFinal(next.state)) await grant(next).catch(() => 0);
+      // Nothing to send (ADR 0126 d3): an order paid is done.
+      if (state === 'paid' && next.data.lines.length && next.data.lines.every((l) => l.delivered === false)) {
+        const done = await change(next, { state: 'completed' }, url);
+        if (!('error' in done)) return done;
+      }
     }
     return { order: next };
   }
 
   /** What the Orders screen shows of an order's invoices (ADR 0081 d2): whether they are on, who makes them, and each asked for. */
-  async function invoicing(order: Order): Promise<{ when: ShopSettings['invoices']; by: string; list: InvoiceRow[] }> {
-    const when = (await settingsOf()).invoices;
-    const by = when === 'off' ? null : await invoicerOf()?.who().catch(() => null);
-    return { when, by: by?.title ?? '', list: await invoicesOf(order.id) };
+  async function invoicing(order: Order): Promise<{ when: ShopSettings['invoices']; maker: ShopSettings['maker']; by: string; list: (InvoiceRow & { sent: InvoiceSent[] })[] }> {
+    const { invoices: when, maker } = await settingsOf();
+    const by = when === 'off' || maker === 'uhlaka' ? null : await invoicerOf()?.who().catch(() => null);
+    const sent = await sentOf(order.id);
+    return { when, maker, by: maker === 'uhlaka' ? DISPLAY_NAME : (by?.title ?? ''), list: (await invoicesOf(order.id)).map((i) => ({ ...i, sent: sent[i.id] ?? [] })) };
   }
 
   /** An order as the admin lists it. */
@@ -1073,6 +1444,57 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
   };
 
   async function admin(request: Request, url: URL, me: User, body: Record<string, unknown>): Promise<Response> {
+    if (url.pathname === '/api/shop/invoices.zip') {
+      // The invoices the site made (ADR 0122 d4), for the accountant: a list, and each one's PDF and file.
+      const settings = await settingsOf();
+      if (!(me.role === 'owner' || (me.role === 'editor' && settings.editors))) return json({ error: 'only the owner handles orders' }, 403);
+      if (request.method !== 'GET') return json({ error: 'not found' }, 404);
+      const month = /^\d{4}-\d{2}$/.test(url.searchParams.get('month') ?? '') ? (url.searchParams.get('month') as string) : '';
+      const kept = await db.rows<Row>('SELECT * FROM shop_invoice_docs ORDER BY created_at, code');
+      const docs = kept.map((r) => ({ doc: JSON.parse(String(r.data)) as InvoiceDoc, invoice: String(r.invoice_id), pdf: String(r.pdf ?? ''), xml: String(r.xml ?? '') })).filter((d) => !month || d.doc.issued.startsWith(month));
+      // Where the extensions sent each (ADR 0122 d5): "e-Factura (ANAF): accepted 5012345678".
+      const sent = new Map<string, string>();
+      for (const r of await db.rows<Row>('SELECT * FROM shop_invoice_sent ORDER BY created_at')) {
+        const s = asSent(r);
+        const words = `${s.place}: ${s.state}${s.reference ? ` ${s.reference}` : ''}`;
+        sent.set(String(r.invoice_id), sent.has(String(r.invoice_id)) ? `${sent.get(String(r.invoice_id))}; ${words}` : words);
+      }
+      const files = new Map<string, string | Uint8Array>();
+      const head = ['number', 'kind', 'issued', 'due', 'cancels', 'order', 'buyer', 'company', 'tax code', 'country', 'without VAT', 'VAT', 'total', 'paid', 'currency', 'sent to'];
+      const lines = docs.map(({ doc, invoice }) =>
+        [
+          doc.number,
+          doc.kind,
+          doc.issued,
+          doc.due,
+          doc.of?.number ?? '',
+          doc.order.number,
+          doc.buyer.name,
+          doc.buyer.company?.name ?? '',
+          doc.buyer.company?.taxCode ?? '',
+          doc.buyer.country,
+          ((doc.kind === 'credit' ? -1 : 1) * doc.totals.taxable / 100).toFixed(2),
+          ((doc.kind === 'credit' ? -1 : 1) * doc.totals.vat / 100).toFixed(2),
+          ((doc.kind === 'credit' ? -1 : 1) * doc.totals.total / 100).toFixed(2),
+          (doc.totals.paid / 100).toFixed(2),
+          doc.currency,
+          sent.get(invoice) ?? '',
+        ]
+          .map(cell)
+          .join(','),
+      );
+      files.set('invoices.csv', `\ufeff${[head.join(','), ...lines].join('\r\n')}\r\n`);
+      for (const { doc, pdf, xml } of docs) {
+        const name = doc.number.replace(/[^A-Za-z0-9._-]+/g, '-');
+        for (const [fileId, ext] of [[pdf, 'pdf'], [xml, 'xml']] as const) {
+          const file = fileId ? await store.extensionFile(fileId) : null;
+          if (file) files.set(`${name}.${ext}`, file.bytes);
+        }
+      }
+      return new Response(zipFiles(files) as Uint8Array<ArrayBuffer>, {
+        headers: { 'content-type': 'application/zip', 'cache-control': 'no-store', 'content-disposition': `attachment; filename="invoices${month ? `-${month}` : ''}.zip"` },
+      });
+    }
     if (url.pathname === '/api/shop/orders' || url.pathname === '/api/shop/orders.csv') {
       const settings = await settingsOf();
       // The owner's, and the editors' when the owner allows it (ADR 0065 d7).
@@ -1125,7 +1547,34 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         return 'error' in changed ? json({ error: changed.error }, changed.status) : json(changed);
       }
       if (request.method !== 'GET') return json({ error: 'not found' }, 404);
-      return json({ order, invoices: await invoicing(order) });
+      return json({ order, invoices: await invoicing(order), downloads: await downloadsOf(order.id), owed: paidFor(order) ? false : await filesOwed(order) });
+    }
+    if (url.pathname === '/api/shop/downloads') {
+      // New links to a buyer's files (ADR 0126 d4): from the files the products give now, for a new period, sent to the buyer.
+      const settings = await settingsOf();
+      if (!(me.role === 'owner' || (me.role === 'editor' && settings.editors))) return json({ error: 'only the owner handles orders' }, 403);
+      if (request.method !== 'POST') return json({ error: 'not found' }, 404);
+      const order = await orderBy('id', String(body.id ?? ''));
+      if (!order) return json({ error: 'there is no such order' }, 404);
+      if (isFinal(order.state) || !paidFor(order)) return json({ error: 'files are given only for an order that was paid and stands' }, 409);
+      if (!(await grant(order, true))) return json({ error: 'the products of this order give no files now' }, 409);
+      return json({ downloads: await downloadsOf(order.id) });
+    }
+    if (url.pathname === '/api/shop/reviews') {
+      // Whoever handles the orders handles the reviews (ADR 0126 d1).
+      const settings = await settingsOf();
+      if (!(me.role === 'owner' || (me.role === 'editor' && settings.editors))) return json({ error: 'only the owner handles reviews' }, 403);
+      return reviewsApi(request, url, body);
+    }
+    if (url.pathname === '/api/shop/files') {
+      // A file a product gives its buyers (ADR 0126 d2): the body is the file itself, as for the library.
+      if (request.method !== 'POST') return json({ error: 'not found' }, 404);
+      if (Number(request.headers.get('content-length') ?? 0) > UPLOAD_MAX_BYTES) return json({ error: `the file is too large: at most ${UPLOAD_MAX_BYTES / 1024 / 1024} MB` }, 413);
+      try {
+        return json({ file: await store.addShopFile(new Uint8Array(await request.arrayBuffer()), url.searchParams.get('label') ?? '') });
+      } catch (error) {
+        return json({ error: error instanceof Error ? error.message : String(error) }, 400);
+      }
     }
     if (url.pathname === '/api/shop/invoice') {
       const settings = await settingsOf();
@@ -1144,6 +1593,54 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     }
     if (url.pathname !== '/api/shop/stock') return json({ error: 'not found' }, 404);
     return stockApi(request, url, body);
+  }
+
+  /** A review as the Reviews screen lists it (ADR 0126 d1): with the order it came from, by number. */
+  const listedReview = (r: Row, numbers: Map<string, number>) => ({
+    id: String(r.id),
+    product: String(r.product),
+    order: numbers.get(String(r.order_id)) ?? 0,
+    orderId: String(r.order_id),
+    name: String(r.name),
+    stars: Number(r.stars),
+    body: String(r.body),
+    language: String(r.language),
+    state: r.state === 'shown' ? 'shown' : 'waiting',
+    answer: String(r.answer),
+    at: String(r.created_at),
+    updated: String(r.updated_at),
+  });
+  /**
+   * The Reviews screen (ADR 0126 d1): GET lists them, those waiting first;
+   * PUT shows or hides one and sets the shop's answer; DELETE takes one away.
+   * A change to what a product's page shows builds it again.
+   */
+  async function reviewsApi(request: Request, url: URL, body: Record<string, unknown>): Promise<Response> {
+    const list = async (): Promise<Response> => {
+      const rows = await db.rows<Row>("SELECT * FROM shop_reviews ORDER BY CASE WHEN state = 'waiting' THEN 0 ELSE 1 END, updated_at DESC, id");
+      const numbers = new Map<string, number>();
+      for (const id of new Set(rows.map((r) => String(r.order_id)))) {
+        const n = await one('SELECT number FROM shop_orders WHERE id = ?', [id]);
+        if (n) numbers.set(id, Number(n.number));
+      }
+      return json({ reviews: rows.map((r) => listedReview(r, numbers)) });
+    };
+    if (request.method === 'GET') return list();
+    const id = String(url.searchParams.get('id') ?? body.id ?? '');
+    const row = id ? await one('SELECT * FROM shop_reviews WHERE id = ?', [id]) : null;
+    if (!row) return json({ error: 'there is no such review' }, 404);
+    if (request.method === 'DELETE') {
+      await db.run('DELETE FROM shop_reviews WHERE id = ?', [id]);
+      if (row.state === 'shown') await store.touch();
+      return list();
+    }
+    if (request.method !== 'PUT') return json({ error: 'not found' }, 404);
+    const state = body.state === 'shown' || body.state === 'waiting' ? body.state : String(row.state);
+    const answer = typeof body.answer === 'string' ? body.answer.slice(0, REVIEW_MAX).replace(/\r\n?/g, '\n').trim() : String(row.answer);
+    if (state === row.state && answer === row.answer) return list();
+    await db.run('UPDATE shop_reviews SET state = ?, answer = ? WHERE id = ?', [state, answer, id]);
+    if (state === 'shown' || row.state === 'shown') await store.touch();
+    return list();
   }
 
   const coupons = async (): Promise<Coupon[]> => (await db.rows<Row>('SELECT * FROM shop_coupons ORDER BY code')).map(asCoupon).filter((c): c is Coupon => c !== null);
@@ -1213,6 +1710,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
   }
 
   return {
+    reviews: reviewsShown,
     async stock() {
       const out: Record<string, number> = {};
       for (const row of await db.rows<Row>('SELECT product, variant, quantity FROM shop_stock')) {
@@ -1246,8 +1744,37 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           return number && !o.data.tracking && !isFinal(o.state) ? { tracking: number } : null;
         }),
       completed: (id) => changeFor(id, (o) => (onward(o, 'completed') ? { state: 'completed' } : null)),
+      invoiceSent,
     },
   };
+
+  /** Where an extension sent an invoice the site made, kept as {@link OrdersLent.invoiceSent} says. */
+  async function invoiceSent(extension: string, invoice: string, said: SentAsked): Promise<InvoiceSent> {
+    const id = String(invoice ?? '').slice(0, 200);
+    const row = id ? await one('SELECT * FROM shop_invoices WHERE id = ?', [id]) : null;
+    // Only an invoice the site made is told to extensions (ADR 0122 d5): one an app made was sent on by the app.
+    if (!row || !(await one('SELECT code FROM shop_invoice_docs WHERE invoice_id = ?', [id]))) throw new Error('there is no such invoice made by the site');
+    const state = SENT_STATES.find((x) => x === said.state);
+    if (!state) throw new Error(`an invoice sent on is ${SENT_STATES.join(', ')}`);
+    const place = oneLine(said.place, 80);
+    if (!place) throw new Error('say where the invoice was sent: "e-Factura (ANAF)"');
+    const link = oneLine(said.link, 500);
+    if (link && !/^https:\/\/[^\s/]+/i.test(link)) throw new Error('a link is an https:// address');
+    const at = new Date().toISOString();
+    const key = sentId(id, extension);
+    const values = [place, state, oneLine(said.reference, 120), oneLine(said.said, 1000), link, at];
+    const kept = await one('SELECT id FROM shop_invoice_sent WHERE id = ?', [key]);
+    if (kept) await db.run('UPDATE shop_invoice_sent SET place = ?, state = ?, reference = ?, said = ?, link = ?, updated_at = ? WHERE id = ?', [...values, key]);
+    else await db.run('INSERT INTO shop_invoice_sent (place, state, reference, said, link, updated_at, id, order_id, invoice_id, extension, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [...values, key, String(row.order_id), id, extension, at]);
+    return asSent((await one('SELECT * FROM shop_invoice_sent WHERE id = ?', [key])) as Row);
+  }
+
+  /** Where the extensions sent an order's invoices (ADR 0122 d5), by the invoice's id. */
+  async function sentOf(order: string): Promise<Record<string, InvoiceSent[]>> {
+    const by: Record<string, InvoiceSent[]> = {};
+    for (const r of await db.rows<Row>('SELECT * FROM shop_invoice_sent WHERE order_id = ? ORDER BY created_at', [order])) (by[String(r.invoice_id)] ??= []).push(asSent(r));
+    return by;
+  }
 
   /**
    * The ways to pay: the shop's own, then those the extensions offer (ADR

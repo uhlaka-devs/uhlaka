@@ -23,6 +23,8 @@ const own = $derived(product ? { ...priceOf(product), left: inStock(shop, produc
 /** The lowest a combination costs, said when they differ. */
 const lowest = $derived(offered.length ? Math.min(...offered.map((c) => paid(c) as number)) : null);
 const differ = $derived(new Set(offered.map((c) => paid(c))).size > 1);
+/** What buyers said of it (ADR 0126 d1): their stars beside the price, leading to the reviews. */
+const rated = $derived(shop.reviews?.[`${typeId}/${slug}`] ?? null);
 const any = $derived(product?.options.length ? offered.some((c) => c.left) : (own?.left ?? false));
 </script>
 
@@ -40,6 +42,7 @@ const any = $derived(product?.options.length ? offered.some((c) => c.left) : (ow
       {/if}
       {#if shop.vat}<small>{said.shopVat}</small>{/if}
     </p>
+    {#if rated}<p class="buy-rating"><a href="#reviews"><span class="stars" aria-hidden="true">{'★'.repeat(Math.round(rated.average))}{'☆'.repeat(5 - Math.round(rated.average))}</span> {said.reviewsAverage.replace('{average}', String(rated.average))} · {rated.count === 1 ? said.reviewsOne : said.reviewsCount.replace('{count}', String(rated.count))}</a></p>{/if}
     {#if product.counted}<p class="buy-stock" data-left={any ? '' : undefined}>{any ? said.shopInStock : said.shopOutOfStock}</p>{/if}
     {#if product.options.length}
       <label>{product.options.map((o) => o.name).join(VARIANT_JOIN)}

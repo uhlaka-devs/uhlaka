@@ -3,7 +3,7 @@
  * (ADR 0107 d8), in a real browser: the owner picks a block in the tree and
  * it is selected on the canvas; drags it in the tree to another place; copies
  * a block and pastes it; keeps one under a name and adds it back from
- * "Ready-made", under "Mine".
+ * "Ready-made", under "Mine". Then the whole page is duplicated (ADR 0128).
  *
  *   node e2e/page-tree.cjs [folder for screenshots]
  */
@@ -123,6 +123,27 @@ const blocks = [
     await page.locator('[data-ready-mine]').waitFor({ state: 'detached' });
     assert(true, 'a kept block is forgotten; the pages that used it keep their copy');
     if (shots) await page.screenshot({ path: join(shots, 'page-tree.png') });
+
+    // The whole page duplicated from the list of pages (ADR 0128): a draft of its own, opened in the builder.
+    await page.locator('[data-left-tab="tree"]').click();
+    const before = await order();
+    await page.locator('[data-back]').click();
+    await page.locator('button[data-duplicate="notes"]').click();
+    await page.locator('.builder:not([hidden])').waitFor();
+    await page.locator('[data-left-tab="tree"]').click();
+    await page.locator('[data-page-tree]').waitFor();
+    assert((await order()).join('|') === before.join('|'), 'a duplicated page has the same blocks');
+    await page.locator('[data-back]').click();
+    await page.locator('button[data-open="notes-copy"]').waitFor();
+    assert(/not published/i.test(await page.locator('[data-status-of="notes-copy"]').textContent()), 'the copy is listed as a draft');
+    assert((await page.locator('button[data-open="notes-copy"]').textContent()).trim() === 'Notes (copy)', 'the copy is named after the page');
+    // And from the builder, the page open is duplicated too.
+    await page.locator('button[data-open="notes-copy"]').click();
+    await page.locator('.builder:not([hidden])').waitFor();
+    await page.locator('[data-duplicate-page]').click();
+    await page.locator('[data-back]').click();
+    await page.locator('button[data-open="notes-copy-copy"]').waitFor();
+    assert(true, 'the page open in the builder is duplicated from its settings');
     assert(errors.length === 0, `no errors in the browser ${errors.join(' | ')}`);
   } catch (error) {
     if (shots) await browser.contexts()[0]?.pages()[0]?.screenshot({ path: join(shots, 'failure.png') }).catch(() => {});

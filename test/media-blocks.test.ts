@@ -19,6 +19,7 @@ import {
   localizeBlocks,
 } from '../src/core/index.ts';
 import { renderPage, renderParts } from '../src/site/document.ts';
+import { needsSiteScript } from '../src/site/site-script.ts';
 import plain from '../styles/plain.json';
 
 const siteStyle = parseSiteStyle(plain).siteStyle as SiteStyle;
@@ -27,6 +28,11 @@ const blocks = (list: unknown[]): Block[] => normalizeBlocks(list).blocks;
 const page = (list: unknown[]) => ({ slug: 'x', title: 'X', description: '', inMenu: false, blocks: blocks(list) });
 const shown = (list: unknown[]): string => {
   const html = renderPage(site, siteStyle, page(list), []);
+  return html.slice(html.indexOf('<main'), html.indexOf('</main>'));
+};
+const atOnce = normalizeSite({ name: 'S', embedsAtOnce: true });
+const shownAtOnce = (list: unknown[]): string => {
+  const html = renderPage(atOnce, siteStyle, page(list), []);
   return html.slice(html.indexOf('<main'), html.indexOf('</main>'));
 };
 const edited = (list: unknown[]): string => renderParts(site, siteStyle, page(list), [], true).body;
@@ -74,8 +80,24 @@ describe('players from other services', () => {
     }
   });
 
-  test('draws the player in a sandboxed frame on the site; an address it cannot show is a hint in the editor and nothing on the site', () => {
-    const html = shown([{ type: 'embed', content: { url: 'https://youtu.be/dQw4w9WgXcQ', title: 'Our workshop', caption: 'Five minutes in the workshop' } }]);
+  test('on the site, a card stands in the player\'s place until the visitor asks for it (ADR 0125 d1)', () => {
+    const html = renderPage(site, siteStyle, page([{ type: 'embed', content: { url: 'https://youtu.be/dQw4w9WgXcQ', title: 'Our workshop' } }]), []);
+    expect(html).not.toContain('<iframe');
+    expect(html).toContain('class="embed embed-video embed-ask" data-embed-src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ" data-embed-title="Our workshop"');
+    expect(html).toContain('This comes from YouTube. Loading it lets YouTube set cookies');
+    expect(html).toContain('>Open on YouTube</a>');
+    expect(html).toContain('/assets/site.js');
+    expect(needsSiteScript('<div data-embed-src="x">')).toBe(true);
+    // In the editor the owner sees the player itself.
+    expect(edited([{ type: 'embed', content: { url: 'https://youtu.be/dQw4w9WgXcQ' } }])).toContain('<iframe src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"');
+    // A site in Romanian asks in Romanian.
+    const ro = renderPage(normalizeSite({ name: 'S', language: 'ro' }), siteStyle, page([{ type: 'embed', content: { url: 'https://youtu.be/dQw4w9WgXcQ' } }]), []);
+    expect(normalizeSite({ name: 'S', embedsAtOnce: 'yes' }).embedsAtOnce).toBeUndefined();
+    expect(ro).toContain('Acesta vine de la YouTube');
+  });
+
+  test('draws the player in a sandboxed frame on a site that loads players at once; an address it cannot show is a hint in the editor and nothing on the site', () => {
+    const html = shownAtOnce([{ type: 'embed', content: { url: 'https://youtu.be/dQw4w9WgXcQ', title: 'Our workshop', caption: 'Five minutes in the workshop' } }]);
     expect(html).toContain('<iframe src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ" title="Our workshop" loading="lazy"');
     expect(html).toContain('sandbox="allow-scripts allow-same-origin allow-popups allow-presentation"');
     expect(html).toContain('class="embed embed-video"');
@@ -121,7 +143,7 @@ describe('a video and sound', () => {
     const own = shown([{ type: 'video', content: { video: { src: MP4 }, title: 'The workshop', poster: { src: PNG, alt: '' }, caption: 'Spring' } }]);
     expect(own).toContain(`<video class="video" src="${MP4}" poster="${PNG}" title="The workshop" controls="" preload="metadata" playsinline="">`);
     expect(own).toContain('<figcaption>Spring</figcaption>');
-    const elsewhere = shown([{ type: 'video', content: { video: { src: 'https://youtu.be/dQw4w9WgXcQ' } } }]);
+    const elsewhere = shownAtOnce([{ type: 'video', content: { video: { src: 'https://youtu.be/dQw4w9WgXcQ' } } }]);
     expect(elsewhere).toContain('src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"');
     expect(elsewhere).not.toContain('<video');
     expect(shown([{ type: 'video', content: {} }])).not.toContain('figure');
@@ -130,7 +152,7 @@ describe('a video and sound', () => {
 
   test('sound from the library has the browser\'s player; from Spotify, Spotify\'s', () => {
     expect(shown([{ type: 'audio', content: { audio: { src: MP3 }, title: 'Episode 1' } }])).toContain(`<audio class="audio" src="${MP3}" title="Episode 1" controls="" preload="metadata">`);
-    expect(shown([{ type: 'audio', content: { audio: { src: 'https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC' } } }])).toContain('class="embed embed-audio"');
+    expect(shownAtOnce([{ type: 'audio', content: { audio: { src: 'https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC' } } }])).toContain('class="embed embed-audio"');
     expect(edited([{ type: 'audio', content: {} }])).toContain('data-empty="audio"');
   });
 });

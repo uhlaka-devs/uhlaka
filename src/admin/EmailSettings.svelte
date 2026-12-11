@@ -31,6 +31,7 @@ const NAMES: Record<string, string> = {
   orderCancelled: t.mail.orderCancelled,
   orderNew: t.mail.orderNew,
   orderRenew: t.mail.orderRenew,
+  orderFiles: t.mail.orderFiles,
 };
 
 const take = (next: MailShown): void => {
@@ -100,6 +101,7 @@ const saveWords = (back = false) =>
       </label>
       <label class="field"><span>{t.mail.port}</span><input type="number" min="1" max="65535" bind:value={form.port} data-mail-port /></label>
     </div>
+    {#if shown.platform && !form.host}<small data-mail-platform>{t.mail.platform}</small>{/if}
     {#if shown.cloudflare && Number(form.port) === 25}<p class="bad" role="alert" data-mail-port-25>{t.mail.port25}</p>{/if}
     <label class="field"><span>{t.mail.user}</span><input type="text" autocomplete="off" bind:value={form.user} /></label>
     <label class="field"><span>{t.mail.password}</span><input type="password" autocomplete="new-password" bind:value={form.password} />

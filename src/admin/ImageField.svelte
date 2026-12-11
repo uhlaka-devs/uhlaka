@@ -3,11 +3,14 @@
  * One image field: upload a picture, pick one already uploaded, or point at
  * an address elsewhere. The words describing the picture belong to the place
  * it is used, so they are kept with the block, not with the file. A place
- * that has none is offered words from the file's name (ADR 0058 d2).
+ * that has none is offered words from the file's name (ADR 0058 d2). A
+ * picture of the library is cropped, turned or flipped here too (ADR 0127):
+ * the edited one is a new picture, and only this place takes it.
  */
-import { altFromName, type ImageValue } from '../core/index.ts';
+import { altFromName, canEditPicture, type ImageValue, mediaNameOf } from '../core/index.ts';
 import { api, type MediaItem, signedIn } from './api.ts';
 import { t } from './messages.ts';
+import PictureEditor from './PictureEditor.svelte';
 import { uploadImage } from './sizes.ts';
 
 let {
@@ -33,6 +36,22 @@ let fileInput: HTMLInputElement | undefined = $state();
 
 const src = $derived(value?.src ?? '');
 const alt = $derived(value?.alt ?? '');
+/** The library's file this place shows, when it can be edited; an address elsewhere cannot. */
+const stored = $derived(mediaNameOf(src));
+const canEdit = $derived(!!stored && canEditPicture(stored));
+let editing = $state(false);
+/** The picture's name in the library, which the edited one is named after. */
+let editLabel = $state('');
+
+async function startEdit(): Promise<void> {
+  problem = '';
+  try {
+    editLabel = (library ?? (await api.media()).media).find((m) => m.name === stored)?.label || (stored ?? '');
+    editing = true;
+  } catch (error) {
+    problem = error instanceof Error ? error.message : String(error);
+  }
+}
 /** The words a picture keeps, or else those its file's name gives; a library-only field keeps none. A picture described in the library brings its own words (ADR 0072 d3). */
 const offered = (name: string): string => (only || !named ? alt : alt || altFromName(name));
 
@@ -81,6 +100,7 @@ async function remove(name: string): Promise<void> {
   <div class="actions">
     <button type="button" onclick={() => fileInput?.click()} disabled={busy}>{busy ? t.media.uploading : t.media.upload}</button>
     <button type="button" onclick={toggleLibrary} aria-expanded={library !== null} data-media-library>{t.media.library}</button>
+    {#if canEdit}<button type="button" onclick={startEdit} data-image-edit>{t.media.edit}</button>{/if}
     {#if src}<button type="button" class="quiet" onclick={() => onchange({ src: '', alt })}>{t.inspector.remove}</button>{/if}
   </div>
   <input type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/avif" bind:this={fileInput} onchange={upload} hidden data-media-file />
@@ -100,6 +120,19 @@ async function remove(name: string): Promise<void> {
         {/each}
       </ul>
     {/if}
+  {/if}
+  {#if editing && stored}
+    <PictureEditor
+      {src}
+      label={editLabel}
+      {alt}
+      onsaved={(item, media) => {
+        editing = false;
+        if (library) library = media.filter((m) => m.kind === 'image');
+        onchange({ src: item.path, alt });
+      }}
+      onclose={() => (editing = false)}
+    />
   {/if}
   {#if !only}
     <label><span>{t.inspector.imageAlt}</span>

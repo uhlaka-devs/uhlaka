@@ -27,6 +27,16 @@ export const EMBED_ORIGINS = [
   'https://www.openstreetmap.org',
 ] as const;
 
+/** Each service's name, as a visitor reads it on the card asking to load its player (ADR 0125 d1). */
+export const EMBED_NAMES: Record<Embed['provider'], string> = {
+  youtube: 'YouTube',
+  vimeo: 'Vimeo',
+  spotify: 'Spotify',
+  soundcloud: 'SoundCloud',
+  'google-maps': 'Google Maps',
+  openstreetmap: 'OpenStreetMap',
+};
+
 /** The services as an author reads them. */
 export const EMBED_SERVICES = 'YouTube, Vimeo, Spotify, SoundCloud, Google Maps, OpenStreetMap';
 

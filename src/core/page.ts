@@ -65,6 +65,12 @@ export interface Site {
   footerSection?: string;
   /** A link to the top of the page at the end of the footer's line. */
   backToTop?: true;
+  /**
+   * Draw another service's player at once, as before ADR 0125 (d3). Absent: a
+   * page shows a card in its place, and the player loads only when the visitor
+   * asks for it, so the service sets nothing before they agree.
+   */
+  embedsAtOnce?: true;
   /** A section shown on the page for an address that does not exist, under its heading and a search field; absent: only those. */
   notFound?: string;
   /** A section shown under the results of a search. */
@@ -85,6 +91,11 @@ export interface Site {
   formsOutside?: string;
   /** How many days a message a visitor sent is kept before it is deleted (ADR 0019). */
   keepMessages: number;
+  /**
+   * How many posts of a visitor signed in the owner approves before the next
+   * are shown at once (ADR 0120 d9); absent, one, as ADR 0040 d3 says.
+   */
+  conversationTrust?: number;
   /** The site's other languages, after `language` (ADR 0024). Empty: the site has one. */
   languages: string[];
   /** What the header and footer say in each other language, by language. */
@@ -246,6 +257,7 @@ export function normalizeSite(input: unknown): Site {
     footer: str(raw.footer, 300).trim(),
     ...(slugify(raw.footerSection) ? { footerSection: slugify(raw.footerSection) } : {}),
     ...(raw.backToTop === true ? { backToTop: true as const } : {}),
+    ...(raw.embedsAtOnce === true ? { embedsAtOnce: true as const } : {}),
     ...(slugify(raw.notFound) ? { notFound: slugify(raw.notFound) } : {}),
     ...(slugify(raw.searchSection) ? { searchSection: slugify(raw.searchSection) } : {}),
     footerLinks: cleanFooterLinks(raw.footerLinks),
@@ -265,6 +277,7 @@ export function normalizeSite(input: unknown): Site {
     ...(raw.data === false ? { data: false as const } : {}),
     ...(raw.indexNow === true ? { indexNow: true as const } : {}),
     keepMessages: Number.isInteger(raw.keepMessages) && (raw.keepMessages as number) >= 1 && (raw.keepMessages as number) <= 3650 ? (raw.keepMessages as number) : KEEP_MESSAGES_DAYS,
+    ...(Number.isInteger(raw.conversationTrust) && (raw.conversationTrust as number) > 1 && (raw.conversationTrust as number) <= 20 ? { conversationTrust: raw.conversationTrust as number } : {}),
   };
 }
 

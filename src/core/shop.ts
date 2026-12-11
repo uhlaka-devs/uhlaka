@@ -7,6 +7,7 @@
  * Money is kept in the currency's smallest unit (bani, cents) as a whole
  * number, so that no sum is ever a fraction a computer rounds.
  */
+import { countryOf } from './countries.ts';
 import type { ContentType } from './types.ts';
 import { isObject, str } from './util.ts';
 
@@ -41,7 +42,27 @@ export interface Product {
   options: ProductOption[];
   /** By the combination's key (`M / Red`): only those that change something. */
   variants: Record<string, ProductVariant>;
+  /** Something is sent to the buyer (ADR 0126 d3); false for a product only downloaded or used, which asks no address. */
+  delivered: boolean;
+  /** What the buyer downloads once the order is paid (ADR 0126 d2): kept apart from the library, never at a public address. */
+  files: ProductFile[];
 }
+
+/** A file a product gives its buyer (ADR 0126 d2). */
+export interface ProductFile {
+  /** Its name where the shop keeps it: the hash of its bytes, as the library names files. */
+  id: string;
+  /** The name the buyer downloads it under. */
+  label: string;
+  size: number;
+  /** Only for the buyers of this combination (`M / Red`); '' for every buyer of the product. */
+  variant: string;
+}
+
+/** The most files one product gives. */
+export const MAX_PRODUCT_FILES = 10;
+/** A file's name where the shop keeps it. */
+export const PRODUCT_FILE_ID = /^[a-f0-9]{32}\.[a-z0-9]{2,4}$/;
 
 export const MAX_PRODUCT_OPTIONS = 3;
 export const MAX_VALUES = 20;
@@ -171,8 +192,37 @@ export function normalizeProduct(input: unknown): Product {
     counted: raw.counted === true,
     options,
     variants,
+    delivered: raw.delivered !== false,
+    files: cleanFiles(raw.files, keys),
   };
 }
+
+/** A product's files as kept: each named by where the shop keeps it, once, with a name to download it under. */
+function cleanFiles(raw: unknown, keys: Set<string>): ProductFile[] {
+  const out: ProductFile[] = [];
+  for (const given of Array.isArray(raw) ? raw : []) {
+    if (!isObject(given) || out.length >= MAX_PRODUCT_FILES) continue;
+    const id = str(given.id, 40);
+    if (!PRODUCT_FILE_ID.test(id) || out.some((f) => f.id === id)) continue;
+    const label = fileLabel(given.label) || id;
+    const size = Math.max(0, Math.floor(Number(given.size) || 0));
+    const variant = typeof given.variant === 'string' && keys.has(given.variant) ? given.variant : '';
+    out.push({ id, label, size, variant });
+  }
+  return out;
+}
+
+/** A name a file is downloaded under: no folder, nothing that ends a header, at most 120 characters. */
+export const fileLabel = (value: unknown): string =>
+  str(value, 400)
+    .replace(/[\u0000-\u001f\u007f"\\/]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120);
+
+/** The files a buyer of one combination is given: the product's own, and those of that combination. */
+export const filesFor = (product: Pick<Product, 'files'>, variant: string): ProductFile[] => product.files.filter((f) => !f.variant || f.variant === variant);
+
 
 /** A product with nothing given yet: what a new entry of a type that sells starts with. */
 export const emptyProduct = (): Product => normalizeProduct({});
@@ -249,10 +299,85 @@ export interface ShopSettings {
    * when paid on delivery); or only by the button on the order.
    */
   invoices: InvoicesWhen;
+  /**
+   * Who makes them (ADR 0122 d1): the site itself, numbered by it, in the
+   * European format; or the owner's invoicing app, through an extension
+   * (ADR 0081).
+   */
+  maker: InvoiceMaker;
+  /** Who sells, as each invoice made by the site names them (ADR 0122 d2), and its numbering (d3). */
+  seller: Seller;
+  /** How long a buyer's download links work from when they are given, and how many times each file is downloaded (ADR 0126 d4). */
+  downloads: { days: number; times: number };
 }
+
+/** What a buyer's links to their files allow at first (ADR 0126 d4): 30 days, 5 downloads of each file. */
+export const DOWNLOADS_DEFAULT = { days: 30, times: 5 } as const;
+export const DOWNLOAD_DAYS_MAX = 365;
+export const DOWNLOAD_TIMES_MAX = 100;
 
 export const INVOICES_WHEN = ['off', 'auto', 'manual'] as const;
 export type InvoicesWhen = (typeof INVOICES_WHEN)[number];
+export const INVOICE_MAKERS = ['uhlaka', 'app'] as const;
+export type InvoiceMaker = (typeof INVOICE_MAKERS)[number];
+
+/**
+ * The seller, filled once in Settings → Shop → Invoices (ADR 0122 d2), and
+ * how its invoices are numbered (d3). Copied onto each invoice when it is
+ * made, so that a later change does not rewrite one already issued.
+ */
+export interface Seller {
+  /** The legal name. */
+  name: string;
+  street: string;
+  town: string;
+  region: string;
+  postcode: string;
+  /** Two letters: `RO`. */
+  country: string;
+  /** The VAT number, with its country's letters (`RO12345678`); needed when the shop charges VAT. */
+  vatId: string;
+  /** The company's registration number (`J40/1234/2020`), or the tax code of one not registered for VAT. */
+  registration: string;
+  /** Where the buyer writes: an invoice in the European format names an electronic address for the seller. */
+  email: string;
+  phone: string;
+  iban: string;
+  bank: string;
+  /** The words the law of the owner's country asks for, printed at the foot of each invoice. */
+  footer: string;
+  /** The series of the invoices: letters and digits, `UH`. */
+  series: string;
+  /** The series of credit notes; '' for the invoices' own. */
+  creditSeries: string;
+  /** The number the next invoice takes, at least: a shop coming from another app goes on from its last. */
+  next: number;
+  /** How many digits a number is shown with: 4 gives `UH-0001`. */
+  digits: number;
+  /** The days a buyer has to pay an invoice not paid yet. */
+  dueDays: number;
+}
+
+export const SELLER_NONE: Seller = {
+  name: '',
+  street: '',
+  town: '',
+  region: '',
+  postcode: '',
+  country: '',
+  vatId: '',
+  registration: '',
+  email: '',
+  phone: '',
+  iban: '',
+  bank: '',
+  footer: '',
+  series: 'UH',
+  creditSeries: '',
+  next: 1,
+  digits: 4,
+  dueDays: 14,
+};
 
 export const MAX_SHIPPING = 10;
 
@@ -268,6 +393,9 @@ export const SHOP_OFF: ShopSettings = {
   editors: false,
   notify: '',
   invoices: 'off',
+  maker: 'uhlaka',
+  seller: SELLER_NONE,
+  downloads: { ...DOWNLOADS_DEFAULT },
 };
 
 /** An IBAN as people type it, in groups or not: `RO49 AAAA 1B31…` → `RO49AAAA1B31…`; '' for what is not one. */
@@ -312,6 +440,7 @@ export function normalizeShopSettings(input: unknown): ShopSettings {
   const transfer = isObject(raw.transfer) ? raw.transfer : {};
   const iban = ibanOf(transfer.iban);
   const notify = line(raw.notify, 254).toLowerCase();
+  const invoices: InvoicesWhen = (INVOICES_WHEN as readonly unknown[]).includes(raw.invoices) ? (raw.invoices as InvoicesWhen) : 'off';
   return {
     on: raw.on === true,
     vat: raw.vat !== false,
@@ -324,9 +453,67 @@ export function normalizeShopSettings(input: unknown): ShopSettings {
     account: raw.account === true,
     editors: raw.editors === true,
     notify: /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(notify) ? notify : '',
-    invoices: (INVOICES_WHEN as readonly unknown[]).includes(raw.invoices) ? (raw.invoices as InvoicesWhen) : 'off',
+    invoices,
+    // A shop whose invoices were on before Uhlaka made them (ADR 0081) keeps its app: they were the app's.
+    maker: (INVOICE_MAKERS as readonly unknown[]).includes(raw.maker) ? (raw.maker as InvoiceMaker) : invoices === 'off' ? 'uhlaka' : 'app',
+    seller: normalizeSeller(raw.seller),
+    downloads: {
+      days: whole(isObject(raw.downloads) ? raw.downloads.days : undefined, 1, DOWNLOAD_DAYS_MAX, DOWNLOADS_DEFAULT.days),
+      times: whole(isObject(raw.downloads) ? raw.downloads.times : undefined, 1, DOWNLOAD_TIMES_MAX, DOWNLOADS_DEFAULT.times),
+    },
   };
 }
+
+/** A series as an invoice may carry it: letters, digits and a dash, at most 12. */
+const seriesOf = (value: unknown, fallback: string): string => {
+  const typed = str(value, 40).toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12);
+  return typed || fallback;
+};
+const whole = (value: unknown, min: number, max: number, fallback: number): number => {
+  const n = Math.floor(Number(value));
+  return Number.isFinite(n) && n >= min && n <= max ? n : fallback;
+};
+
+/** The seller as kept: each field cleaned, the country a code, the numbering in bounds. */
+export function normalizeSeller(input: unknown): Seller {
+  const raw = isObject(input) ? input : {};
+  const email = line(raw.email, 254).toLowerCase();
+  return {
+    name: line(raw.name, 200),
+    street: line(raw.street, 200),
+    town: line(raw.town, 100),
+    region: line(raw.region, 100),
+    postcode: line(raw.postcode, 20),
+    country: countryOf(raw.country),
+    vatId: str(raw.vatId, 40).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20),
+    registration: line(raw.registration, 60),
+    email: /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email) ? email : '',
+    phone: line(raw.phone, 40),
+    iban: ibanOf(raw.iban),
+    bank: line(raw.bank, 120),
+    footer: str(raw.footer, 600).replace(/\r\n?/g, '\n').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim(),
+    series: seriesOf(raw.series, SELLER_NONE.series),
+    creditSeries: str(raw.creditSeries, 40).trim() ? seriesOf(raw.creditSeries, '') : '',
+    next: whole(raw.next, 1, 999_999_999, 1),
+    digits: whole(raw.digits, 1, 9, SELLER_NONE.digits),
+    dueDays: whole(raw.dueDays, 0, 365, SELLER_NONE.dueDays),
+  };
+}
+
+/**
+ * What the seller still lacks before the site may make an invoice
+ * (ADR 0122 d2): the legal name, the address, the country and an e-mail,
+ * and, when the shop charges VAT, the VAT number. Empty: ready.
+ */
+export function sellerMissing(seller: Seller, vat: boolean): (keyof Seller)[] {
+  const missing: (keyof Seller)[] = [];
+  for (const key of ['name', 'street', 'town', 'country', 'email'] as const) if (!seller[key]) missing.push(key);
+  if (vat && !seller.vatId) missing.push('vatId');
+  return missing;
+}
+
+/** An invoice's number as printed: the series, a dash, the number with its digits. */
+export const invoiceNumber = (series: string, seq: number, digits: number): string => `${series}-${String(seq).padStart(digits, '0')}`;
 
 /** What a shipping method costs an order of this much: nothing above its sum, or when picked up for free. */
 export const shippingCost = (method: ShippingMethod, subtotal: number): number => (method.free !== null && subtotal >= method.free ? 0 : method.price);
@@ -351,7 +538,35 @@ export interface ShopShown {
   vat: boolean;
   /** By {@link stockKey}: only products whose stock is counted. Absent: none left. */
   stock: Record<string, number>;
+  /** What buyers said of each product, by `type/slug` (ADR 0126 d1): only what the owner approved; absent, none. */
+  reviews?: Record<string, ProductReviews>;
 }
+
+/** A review as a product's page shows it (ADR 0126 d1). */
+export interface ShownReview {
+  id: string;
+  name: string;
+  /** From 1 to 5. */
+  stars: number;
+  body: string;
+  at: string;
+  /** The shop's answer, shown under it; '' for none. */
+  answer: string;
+}
+
+/** What a product's page says of its reviews: how many, their average, and the newest of them. */
+export interface ProductReviews {
+  count: number;
+  /** One decimal: 4.5. */
+  average: number;
+  list: ShownReview[];
+}
+
+/** The most reviews a product's page shows, the newest first; its count and average are of all of them. */
+export const REVIEWS_SHOWN = 50;
+/** The most a review says, and its answer. */
+export const REVIEW_MAX = 3000;
+
 
 /** Whether one combination of a product can be bought, as the site was built. */
 export function inStock(shop: ShopShown, product: Product, key: string): boolean {

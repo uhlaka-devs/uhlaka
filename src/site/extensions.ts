@@ -544,7 +544,7 @@ export function extensionHost(
         return work.remove(collectionOf(args[0], true).name, String(args[1]));
       case 'site': {
         const site = await store.site();
-        return { name: site.name, language: site.language, languages: site.languages };
+        return { name: site.name, language: site.language, languages: site.languages, url: site.url };
       }
       case 'fetch': {
         const url = new URL(String(args[0]));
@@ -633,6 +633,12 @@ export function extensionHost(
         const id = String(args[0] ?? '');
         if (method === 'orders.tracking' || method === 'orders.sent') return lent[method.slice(7) as 'tracking' | 'sent'](id, String(args[1] ?? ''));
         return lent[method.slice(7) as 'get' | 'paid' | 'refunded' | 'completed'](id);
+      }
+      case 'invoices.sent': {
+        // Where it sent an invoice the site made, and what came back (ADR 0122 d5): shown on the order.
+        if (!action.uses.includes('orders')) throw new Error(`the action "${action.name}" did not declare that it uses "orders"`);
+        const { shopGate } = await import('../parts/shop/gate.ts');
+        return shopGate(store).lent.invoiceSent(name, String(args[0] ?? ''), isObject(args[1]) ? (args[1] as Record<string, unknown>) : {});
       }
       case 'mail.send': {
         // E-mail to one visitor, declared (ADR 0064 d7): never to an address the extension gives.

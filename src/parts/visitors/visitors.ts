@@ -9,11 +9,12 @@
  * site's clock sends, so no request waits for a mail server.
  */
 import { createHash } from 'node:crypto';
-import { type AccountSection, type Audience, languageName, mayView, NAME, type Site } from '../../core/index.ts';
+import { type AccountSection, type Audience, initialOf, languageName, mayView, NAME, type Site } from '../../core/index.ts';
+import { profilePicture } from '../../site/media-files.ts';
 import { openMailQueue } from '../../site/mail-queue.ts';
 import { sectionHtml } from '../../site/visitor-parts.ts';
 import { normalizeTemplates, renderTemplate, siteMailer, type TemplateName } from '../../site/site-mail.ts';
-import { cleanEmail, PASSWORD_MIN, type Database, type Store, type User } from '../../site/store.ts';
+import { cleanEmail, PASSWORD_MIN, publicId, type Database, type Store, type User } from '../../site/store.ts';
 import { type Notice, escape, framed, parts } from './pages.ts';
 import { type AccountsLent, normalizeVisitorSettings, type VisitorDeps, type Visitors, type VisitorSettings } from './gate.ts';
 import { visitorSchema } from './schema.ts';
@@ -32,6 +33,10 @@ const TRIES_MS = 15 * 60_000;
 const MAILS_PER_ADDRESS = 3;
 const MAILS_PER_VISITOR = 10;
 const HOUR = 3_600_000;
+/** A picture as it comes, at most (ADR 0130): what a phone's photo weighs; it is kept far smaller. */
+export const PICTURE_MAX = 5 * 1024 * 1024;
+/** Pictures one visitor may send in an hour: enough to try a few, too few to keep the server busy. */
+const PICTURES_PER_HOUR = 20;
 /** Messages extensions may send one visitor in an hour (ADR 0064 d7). */
 const LENT_MAILS_PER_VISITOR = 10;
 
@@ -125,7 +130,9 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
     await db.run('DELETE FROM visitor_levels WHERE visitor_id = ?', [id]);
     await db.run('DELETE FROM visitor_sessions WHERE visitor_id = ?', [id]);
     await db.run('DELETE FROM visitor_links WHERE visitor_id = ?', [id]);
+    await store.setVisitorPicture(id, null);
     await db.run('DELETE FROM visitors WHERE id = ?', [id]);
+    await deps.forget?.(id);
     // An account never confirmed was never told as made.
     if (was?.confirmedAt) store.tell('account.removed', { id, levels: was.levels });
   };
@@ -233,17 +240,32 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
     const me = await sessionVisitor(secret);
     const post = request.method === 'POST';
     let fields = new URLSearchParams();
+    /** A picture sent from My account (ADR 0130), the one form that carries a file; or the ask to take it away. */
+    let sent: { bytes: Uint8Array | null; remove: boolean } | null = null;
     if (post) {
       // A form of another site cannot send here (the cookie is SameSite=Lax), and a browser that says where a form came from is believed.
       const origin = request.headers.get('origin');
       if (request.headers.get('sec-fetch-site') === 'cross-site' || (origin && origin !== 'null' && new URL(origin).host !== url.host)) return plain('a form of another site', 403);
-      if (Number(request.headers.get('content-length') ?? 0) > 16_384) return plain('too large', 413);
-      fields = new URLSearchParams((await request.text()).slice(0, 16_384));
+      if (route === '/_/account/picture') {
+        sent = { bytes: null, remove: false };
+        const length = Number(request.headers.get('content-length') ?? 0);
+        // A browser says how long the form is; one that says nothing is read, and its file still held to the limit.
+        if (me && length <= PICTURE_MAX + 65_536 && (request.headers.get('content-type') ?? '').startsWith('multipart/form-data')) {
+          const given = await request.formData().catch(() => null);
+          const file = given?.get('picture');
+          sent = { bytes: file instanceof Blob && file.size > 0 && file.size <= PICTURE_MAX ? new Uint8Array(await file.arrayBuffer()) : null, remove: given?.get('remove') === 'yes' };
+          const asked = given?.get('l');
+          if (typeof asked === 'string') fields.set('l', asked.slice(0, 20));
+        }
+      } else {
+        if (Number(request.headers.get('content-length') ?? 0) > 16_384) return plain('too large', 413);
+        fields = new URLSearchParams((await request.text()).slice(0, 16_384));
+      }
     } else if (request.method !== 'GET' && request.method !== 'HEAD') return plain('not found', 404);
     const field = (name: string, max = 500): string => (fields.get(name) ?? '').slice(0, max);
     const language = languageOf(site, url.searchParams.get('l') ?? field('l'), me);
     const query = language === site.language ? '' : `?l=${encodeURIComponent(language)}`;
-    const { said, form, name, email, password, consent, link: linkTo } = parts(language, query);
+    const { said, at, form, name, email, password, consent, link: linkTo } = parts(language, query);
     const frame = await deps.frame(language);
     if (frame === null) return plain('nothing is published yet', 404);
     const draw = (title: string, inside: string, notice?: Notice, status = 200, headers: Record<string, string> = {}): Response =>
@@ -270,6 +292,8 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
       password: said.accountPasswordChanged,
       out: said.accountSignedOut,
       deleted: said.accountDeleted,
+      picture: said.accountPictureSaved,
+      unpictured: said.accountPictureRemoved,
     };
     const shownNotice = (): Notice | undefined => {
       const words = NOTICES[url.searchParams.get('said') ?? ''];
@@ -306,6 +330,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
           said.account,
           `<p class="lead">${escape(said.accountHello.replace('{name}', visitor.name || visitor.email))}</p>` +
             form('/profile', name(visitor.name) + email(visitor.email), said.accountSave) +
+            (await picturePart(visitor)) +
             levelsPart(visitor) +
             sections +
             `<h2>${escape(said.accountChangePassword)}</h2>` +
@@ -317,6 +342,28 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
           notice,
         ),
         status,
+      );
+    };
+    /**
+     * The visitor's picture (ADR 0130): the one they gave, or their initial;
+     * a form that sends a file, and one that takes the picture away. Plain
+     * forms: the server cuts and shrinks it.
+     */
+    const picturePart = async (visitor: Visitor): Promise<string> => {
+      const kept = await store.visitorPicture(visitor.id);
+      const shown = kept
+        ? `<img class="profile-picture" src="${at('/picture')}${query ? '&amp;' : '?'}v=${encodeURIComponent(kept.at)}" alt="" width="96" height="96">`
+        : `<span class="profile-picture" aria-hidden="true">${escape(initialOf(visitor.name || visitor.email))}</span>`;
+      const hidden = language === site.language ? '' : `<input type="hidden" name="l" value="${escape(language)}">`;
+      return (
+        `<h2>${escape(said.accountPicture)}</h2>` +
+        `<div class="account-picture" data-account-picture>${shown}<p>${escape(kept ? said.accountPictureHint : `${said.accountPictureNone} ${said.accountPictureHint}`)}</p></div>` +
+        `<form class="form" method="post" action="${at('/picture')}" enctype="multipart/form-data" accept-charset="utf-8">${hidden}` +
+        `<p class="form-field"><label for="account-picture-file">${escape(said.accountPictureFile)}</label><input id="account-picture-file" name="picture" type="file" accept="image/png,image/jpeg,image/webp,image/gif" required></p>` +
+        `<p><button class="button" type="submit">${escape(said.accountPictureSave)}</button></p></form>` +
+        (kept
+          ? `<form class="form" method="post" action="${at('/picture')}" enctype="multipart/form-data">${hidden}<input type="hidden" name="remove" value="yes"><p><button class="button quiet" type="submit">${escape(said.accountPictureRemove)}</button></p></form>`
+          : '')
       );
     };
     /** A section of My account (ADR 0089 d6), drawn by the site from its rows. */
@@ -449,9 +496,29 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         await shared.del(`visitor-tries:${hashed(spent.visitor.email)}`);
         return signIn(spent.visitor, '', isInvite ? 'confirmed' : 'password');
       }
+      case '/_/account/picture': {
+        if (!me) return to('/_/account');
+        if (!post) {
+          // Their own picture, for My account: theirs only, never kept by a cache.
+          const kept = await store.visitorPicture(me.id);
+          return kept ? new Response(kept.bytes as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'image/webp', 'cache-control': 'private, max-age=3600' } }) : plain('not found', 404);
+        }
+        if (sent?.remove) {
+          await store.setVisitorPicture(me.id, null);
+          return to('/_/account', 'unpictured');
+        }
+        if ((await shared.hit(`visitor-picture:${me.id}`, HOUR)) > PICTURES_PER_HOUR) return accountPage(me, { text: said.accountTooMany, failed: true }, 429);
+        const made = sent?.bytes ? await profilePicture(sent.bytes) : null;
+        if (!made) return accountPage(me, { text: said.accountPictureBad, failed: true }, 400);
+        await store.setVisitorPicture(me.id, made);
+        return to('/_/account', 'picture');
+      }
       case '/_/account/data': {
         if (!me) return to('/_/account');
-        const { password: _hidden, invited: _invited, ...mine } = me;
+        const { password: _hidden, invited: _invited, ...account } = me;
+        // Their picture, as it is kept (ADR 0130).
+        const picture = await store.visitorPicture(me.id);
+        const mine = picture ? { ...account, picture: `data:image/webp;base64,${Buffer.from(picture.bytes).toString('base64')}` } : account;
         // With what each extension keeps of them: their courses, their bookings (ADR 0089 step 6).
         const kept = (await deps.data?.(me.id)) ?? {};
         return new Response(JSON.stringify(Object.keys(kept).length ? { ...mine, extensions: kept } : mine, null, 2), {
@@ -516,7 +583,13 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
     visitors: await (async () => {
       const held = new Map<string, string[]>();
       for (const r of await db.rows<Row>('SELECT visitor_id, level FROM visitor_levels ORDER BY level')) held.set(String(r.visitor_id), [...(held.get(String(r.visitor_id)) ?? []), String(r.level)]);
-      return (await db.rows<Row>('SELECT * FROM visitors ORDER BY created_at DESC, email')).map((r) => ({ ...asVisitor(r), levels: held.get(String(r.id)) ?? [] }));
+      const pictured = await store.visitorsWithPictures();
+      // Whether each gave a picture, and where it is served (ADR 0130), so the owner sees it and may take it away.
+      return (await db.rows<Row>('SELECT * FROM visitors ORDER BY created_at DESC, email')).map((r) => ({
+        ...asVisitor(r),
+        levels: held.get(String(r.id)) ?? [],
+        ...(pictured.has(String(r.id)) ? { picture: publicId(String(r.id)) } : {}),
+      }));
     })(),
     waiting: await mails.waiting(),
     failed: await mails.failed(),
@@ -569,11 +642,20 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         await remove(visitor.id);
         return json(await listed());
       }
+      case 'DELETE /api/visitors/picture': {
+        // A picture the owner finds unfit (ADR 0130): taken away; the visitor may give another.
+        const visitor = await byId(id);
+        if (!visitor) return json({ error: 'nobody has that account' }, 404);
+        await store.setVisitorPicture(visitor.id, null);
+        return json(await listed());
+      }
       case 'GET /api/visitors/data': {
         // What a visitor may download themselves, for the owner to give them (ADR 0064 d6).
         const visitor = await byId(id);
         if (!visitor) return json({ error: 'nobody has that account' }, 404);
-        const { password: _hidden, invited: _invited, ...data } = visitor;
+        const { password: _hidden, invited: _invited, ...account } = visitor;
+        const picture = await store.visitorPicture(visitor.id);
+        const data = picture ? { ...account, picture: `data:image/webp;base64,${Buffer.from(picture.bytes).toString('base64')}` } : account;
         const kept = (await deps.data?.(visitor.id)) ?? {};
         return json({ visitor: Object.keys(kept).length ? { ...data, extensions: kept } : data, language: languageName(visitor.language) });
       }

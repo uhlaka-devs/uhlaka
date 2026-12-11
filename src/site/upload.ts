@@ -23,10 +23,13 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { exportedFiles } from './export.ts';
 import type { Store, User } from './store.ts';
 import { HIDDEN } from './backup.ts';
-import { CLOUDFLARE_FILE_MAX, cloudflareHost, GITHUB_BRANCH, githubHost, type HostSite } from './hosts.ts';
+import { cloudflareHost, GITHUB_BRANCH, githubHost, type HostSite } from './hosts.ts';
 import { TYPES } from './runtime.ts';
 import { isUntrusted, REMOTE_PROTOCOLS, remoteHost, type RemoteProtocol } from './remote.ts';
 import { normalizeStorage, STORAGE_PREFIX, type StorageSettings } from './media-files.ts';
+
+/** The most Cloudflare Pages takes in one file (ADR 0086 d9 offers a storage of its own beyond it). Kept here, not with the hosts, which load after this module. */
+export const CLOUDFLARE_FILE_MAX = 25 * 1024 * 1024;
 
 export { normalizeStorage, STORAGE_PREFIX, type StorageSettings };
 

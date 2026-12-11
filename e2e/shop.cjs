@@ -4,7 +4,8 @@
  * price, variants and stock, published, and its page offering "Add to cart";
  * the ways to pay and deliver set; a visitor filling a cart and placing an
  * order with a coupon made in Coupons; the owner handling it in Orders;
- * another type marked as selling.
+ * another type marked as selling; a product to download, bought, downloaded
+ * and reviewed, the review shown and answered in Reviews.
  *
  *   node e2e/shop.cjs [folder for screenshots]
  */
@@ -180,6 +181,38 @@ const PORT = 4431;
     await page.locator('[data-shop-editors]').check();
     if (shots) await page.screenshot({ path: join(shots, 'shop-ways.png') });
 
+    // Invoices made by Uhlaka itself (ADR 0122): the seller filled once, before they are turned on.
+    assert((await page.locator('[data-shop-maker]').inputValue()) === 'uhlaka', 'a new shop lets Uhlaka make its invoices');
+    await page.locator('[data-shop-seller-missing]').waitFor();
+    const refused = page.waitForResponse((r) => r.url().endsWith('/api/shop') && r.request().method() === 'PUT' && (r.request().postData() ?? '').includes('"invoices"'));
+    await page.locator('[data-shop-invoices]').selectOption('auto');
+    assert((await refused).status() === 400, 'invoices are not turned on before the seller is filled in');
+    await page.getByRole('alert').waitFor();
+    for (const [key, value] of [['name', 'Atelier SRL'], ['street', 'Str. Lungă 12'], ['town', 'Brașov'], ['email', 'invoices@example.com'], ['vatId', 'RO12345678']]) {
+      await page.locator(`[data-seller="${key}"]`).fill(value);
+      const kept = page.waitForResponse((r) => r.url().endsWith('/api/shop') && r.request().method() === 'PUT');
+      await page.locator(`[data-seller="${key}"]`).blur();
+      await kept;
+    }
+    let sellerSaved = page.waitForResponse((r) => r.url().endsWith('/api/shop') && r.request().method() === 'PUT');
+    await page.locator('[data-seller="country"]').selectOption('RO');
+    await sellerSaved;
+    await page.locator('[data-seller="next"]').fill('42');
+    sellerSaved = page.waitForResponse((r) => r.url().endsWith('/api/shop') && r.request().method() === 'PUT');
+    await page.locator('[data-seller="next"]').blur();
+    await sellerSaved;
+    await page.locator('[data-shop-seller-missing]').waitFor({ state: 'detached' });
+    await page.locator('[data-shop-seller]', { hasText: 'UH-0042' }).waitFor();
+    assert(true, 'the seller is saved field by field, and the next number is shown as it will be printed');
+    await page.locator('[data-shop-invoices]').selectOption('auto');
+    await page.locator('[data-shop-invoices]').selectOption('off');
+    await page.locator('[data-shop-maker]').selectOption('app');
+    await page.locator('[data-shop-no-app]').waitFor();
+    await page.locator('[data-shop-maker]').selectOption('uhlaka');
+    await page.locator('[data-shop-seller]').waitFor();
+    assert(true, 'invoices are turned on once the seller is known; choosing the app says none is on yet');
+    if (shots) await page.screenshot({ path: join(shots, 'shop-invoices.png'), fullPage: true });
+
     // Coupons (ADR 0065 d8): one made, changed, and another made and deleted.
     await page.evaluate(() => history.replaceState(null, "", location.href.replace(/[#&]at=[^&#]*/, ""))); // opened again at its first screen, not the one it was on
     await page.reload();
@@ -288,7 +321,7 @@ const PORT = 4431;
     const offered = await (await page.request.post(site('/api/extensions/offer'), { headers: { 'x-uhlaka-token': token }, data: invoicer })).json();
     await page.request.post(site(`/api/extensions/install?sha256=${offered.offer.sha256}`), { headers: { 'x-uhlaka-token': token }, data: invoicer });
     // Invoices only by the button on the order (ADR 0081 d2).
-    await page.request.put(site('/api/shop'), { headers: { 'x-uhlaka-token': token }, data: { invoices: 'manual' } });
+    await page.request.put(site('/api/shop'), { headers: { 'x-uhlaka-token': token }, data: { invoices: 'manual', maker: 'app' } });
 
     // An extension's screens in their places (ADR 0089 d2): its settings with the shop's delivery, its shipments on the order they are of.
     const headers = { 'x-uhlaka-token': token };
@@ -324,6 +357,9 @@ const PORT = 4431;
     const download = page.waitForEvent('download');
     await page.locator('[data-orders-csv]').click();
     assert((await download).suggestedFilename() === 'orders.csv', 'the orders are downloaded as CSV');
+    const invoicesZip = page.waitForEvent('download');
+    await page.locator('[data-invoices-zip]').click();
+    assert((await invoicesZip).suggestedFilename() === 'invoices.zip', 'the invoices the site made are downloaded, for the accountant');
     await page.locator('[data-orders-filter]').selectOption('paid');
     await page.locator('[data-orders-none]').waitFor();
     await page.locator('[data-orders-filter]').selectOption('');
@@ -351,7 +387,7 @@ const PORT = 4431;
     await page.locator('select[data-order-state]').selectOption('sent');
     await page.locator('[data-order-tracking]').fill('AWB 123');
     await page.locator('[data-order-save]').click();
-    await page.getByRole('status').waitFor();
+    await page.getByRole('status').filter({ hasText: 'Saved.' }).waitFor();
     if (shots) await page.screenshot({ path: join(shots, 'shop-orders.png') });
     await page.locator('select[data-order-state]').selectOption('cancelled');
     await page.locator('[data-order-save]').click();
@@ -387,6 +423,118 @@ const PORT = 4431;
     await page.locator('[data-type-save]').click();
     await page.locator('[data-nav="courses"]').waitFor();
     assert(true, 'another type sells');
+
+    // A product to download, and reviews by those who bought (ADR 0126).
+    await page.locator('[data-nav="types"]').click();
+    await page.locator('[data-type="products"] button.open').click();
+    await page.locator('[data-type-reviews]').check();
+    await page.locator('[data-type-save]').click();
+    await page.locator('[data-type="products"]').waitFor();
+    assert(true, 'the products type takes reviews');
+    await page.locator('[data-nav="settings"]').click();
+    await page.locator('[data-shop-download-days]').fill('10');
+    const daysSaved = page.waitForResponse((r) => r.url().endsWith('/api/shop') && r.request().method() === 'PUT');
+    await page.locator('[data-shop-download-days]').blur();
+    await daysSaved;
+    await page.locator('[data-shop-download-times]').fill('3');
+    const timesSaved = page.waitForResponse((r) => r.url().endsWith('/api/shop') && r.request().method() === 'PUT');
+    await page.locator('[data-shop-download-times]').blur();
+    assert((await (await timesSaved).json()).settings.downloads.times === 3, 'how long and how often a file may be downloaded are saved');
+    await page.locator('[data-nav="products"]').click();
+    await page.locator('[data-new="products"]').click();
+    await page.getByPlaceholder('Page title').fill('Guide');
+    await page.getByRole('button', { name: 'Create' }).click();
+    await canvas.locator('article.post h1').waitFor();
+    await page.locator('[data-product-price]').fill('15');
+    await page.locator('[data-product-price]').blur();
+    await saved();
+    await page.locator('[data-product-not-delivered]').check();
+    await saved();
+    await page.locator('[data-product-add-file]').setInputFiles([
+      { name: 'guide.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 the guide') },
+      { name: 'extra.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 extra') },
+    ]);
+    await page.locator('[data-product-file]').nth(1).waitFor();
+    await page.locator('[data-product-file]').first().locator('input[type="text"]').fill('The guide');
+    await page.locator('[data-product-file]').first().locator('input[type="text"]').blur();
+    await saved();
+    await page.locator('[data-product-file]').nth(1).getByRole('button').click();
+    await page.locator('[data-product-file]').nth(1).waitFor({ state: 'detached' });
+    await saved();
+    assert(true, 'a product is not sent, and its file is uploaded, named, and another taken away');
+    if (shots) await page.screenshot({ path: join(shots, 'shop-download-product.png') });
+    await page.getByRole('button', { name: 'Publish' }).click();
+    await page.getByText('Published', { exact: true }).waitFor();
+    await page.locator('[data-back]').click();
+
+    const reader = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await reader.goto(site('/products/guide/'));
+    await reader.locator('.buy button[type="submit"]').click();
+    await reader.locator('.cart-lines').waitFor();
+    assert((await reader.locator('#cart-shipping').count()) === 0, 'a cart with nothing to send asks no way to deliver');
+    await reader.locator('[data-cart-checkout]').click();
+    await reader.locator('form.checkout').waitFor();
+    assert((await reader.locator('input[name="street"]').count()) === 0, 'nor an address');
+    await reader.locator('input[name="name"]').fill('Ion Pop');
+    await reader.locator('input[name="email"]').fill('ion@example.com');
+    await reader.locator('input[name="phone"]').fill('0722000001');
+    await reader.locator('input[name="payment"][value="transfer"]').check();
+    await reader.locator('input[name="terms"]').check();
+    await reader.locator('[data-checkout-digital]').check();
+    await reader.locator('form.checkout button[type="submit"]').click();
+    await reader.locator('[data-order-state="waiting"]').waitFor();
+    const readerOrder = reader.url();
+    assert(true, 'the product to download is ordered');
+
+    await page.evaluate(() => history.replaceState(null, "", location.href.replace(/[#&]at=[^&#]*/, ""))); // opened again at its first screen, not the one it was on
+    await page.reload();
+    await page.locator('[data-nav="orders"]').click();
+    await page.locator('[data-order-open="2"]').click();
+    await page.locator('select[data-order-state]').selectOption('paid');
+    await page.locator('[data-order-save]').click();
+    await page.locator('[data-order-downloads]').waitFor();
+    assert((await page.locator('[data-order-waived]').count()) === 1, 'paid, the order has its link to download, and says the buyer waived withdrawal');
+    const fresh = page.waitForResponse((r) => r.url().endsWith('/api/shop/downloads') && r.request().method() === 'POST');
+    await page.locator('[data-order-new-downloads]').click();
+    assert((await fresh).ok(), 'new links are given');
+    if (shots) await page.screenshot({ path: join(shots, 'shop-order-downloads.png') });
+    await page.locator('[data-orders-back]').click();
+
+    await reader.goto(readerOrder);
+    const link = reader.locator('[data-download] a').first();
+    await link.waitFor();
+    const file = await reader.request.get(new URL(await link.getAttribute('href'), readerOrder).href);
+    assert(file.ok() && (await file.text()).includes('the guide'), 'the buyer downloads the file from the order');
+    await reader.locator('[data-review-for] label[for$="-s4"]').first().click();
+    await reader.locator('[data-review-for] textarea[name="body"]').first().fill('Clear and useful.');
+    await reader.locator('[data-review-for] form button[type="submit"]').first().click();
+    await reader.locator('[data-review-for] [data-review-state="waiting"]').waitFor();
+    assert(true, 'the buyer reviews what they bought, and it waits to be shown');
+    await reader.close();
+
+    await page.evaluate(() => history.replaceState(null, "", location.href.replace(/[#&]at=[^&#]*/, ""))); // opened again at its first screen, not the one it was on
+    await page.reload();
+    await page.locator('[data-nav="reviews"]').click();
+    const review = page.locator('[data-review]').first();
+    await review.waitFor();
+    await review.locator('[data-review-show]').click();
+    await page.locator('[data-review][data-review-state="shown"]').waitFor();
+    await page.locator('[data-review-answer]').first().fill('Thank you!');
+    await page.locator('[data-review-save-answer]').first().click();
+    await page.locator('[data-review-save-answer]').waitFor({ state: 'detached' });
+    // The page is drawn again in the background: read until it is.
+    let shown = '';
+    for (let i = 0; i < 50 && !(shown.includes('Clear and useful.') && shown.includes('Thank you!')); i++) {
+      if (i) await page.waitForTimeout(200);
+      shown = await (await page.request.get(site('/products/guide/'))).text();
+    }
+    assert(shown.includes('Clear and useful.') && shown.includes('Thank you!'), 'shown, the review and its answer are on the product page');
+    if (shots) await page.screenshot({ path: join(shots, 'shop-reviews.png') });
+    await page.locator('[data-review-hide]').first().click();
+    await page.locator('[data-review][data-review-state="waiting"]').waitFor();
+    await page.locator('[data-review-remove]').first().click();
+    await page.locator('[data-reviews-none]').waitFor();
+    assert(true, 'a review is hidden again, then deleted');
 
     // An extension's screen of the Shop (ADR 0114 d6): listed in the Shop group of the menu, opened there.
     const booker = join(dir, 'booker.uhlaka-extension');

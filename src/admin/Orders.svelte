@@ -8,6 +8,7 @@
 import { onMount } from 'svelte';
 import { moneyText, ORDER_STATES, type OrderState } from '../core/index.ts';
 import PlacedViews from './PlacedViews.svelte';
+import type { DownloadShown } from '../parts/shop/pages.ts';
 import { api, type ExtensionInfo, type Order, type OrderAction, type OrderFile, type OrderInvoices, type OrderListed } from './api.ts';
 import { adminLanguage, say, t } from './messages.ts';
 
@@ -31,8 +32,11 @@ let note = $state('');
 let actions = $state.raw<OrderAction[]>([]);
 let files = $state.raw<OrderFile[]>([]);
 let running = $state('');
-// Its invoices, made by the owner's invoicing app (ADR 0081 d2).
+// Its invoices, made by the site itself (ADR 0122) or by the owner's invoicing app (ADR 0081 d2).
 let invoices = $state.raw<OrderInvoices | null>(null);
+// The buyer's links to the files they bought (ADR 0126 d4), and whether they get some once it is paid.
+let downloads = $state.raw<DownloadShown[]>([]);
+let owed = $state(false);
 
 const money = (n: number, currency: string): string => moneyText(n, currency, adminLanguage());
 const when = (iso: string): string => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -53,12 +57,20 @@ const list = (): Promise<void> =>
   });
 const show = (id: string): Promise<void> =>
   attempt(async () => {
-    ({ order: open, invoices } = await api.order(id));
+    ({ order: open, invoices, downloads, owed } = await api.order(id));
     chosen = open.state;
     tracking = open.data.tracking;
     note = '';
     ({ actions, files } = await api.orderExtensions(id, adminLanguage()));
   });
+const newDownloads = (): Promise<void> =>
+  attempt(async () => {
+    if (!open) return;
+    ({ downloads } = await api.newDownloads(open.id));
+    note = t.orders.downloadsGiven;
+  });
+const day = (iso: string): string => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
+
 const runOn = (action: OrderAction): Promise<void> =>
   attempt(async () => {
     if (!open) return;
@@ -101,7 +113,10 @@ const paidWith = (o: Order): string => (o.data.payment === 'transfer' ? t.orders
 const save = (): Promise<void> =>
   attempt(async () => {
     if (!open) return;
-    open = (await api.setOrder(open.id, { state: chosen, tracking })).order;
+    await api.setOrder(open.id, { state: chosen, tracking });
+    // Paid, it may have been given its links to download and been completed (ADR 0126 d2).
+    ({ order: open, invoices, downloads, owed } = await api.order(open.id));
+    chosen = open.state;
     note = t.orders.saved;
   });
 const back = (): void => {
@@ -109,11 +124,11 @@ const back = (): void => {
   void list();
 };
 
-async function csv(): Promise<void> {
+async function csv(path: '/api/shop/orders.csv' | '/api/shop/invoices.zip' = '/api/shop/orders.csv'): Promise<void> {
   await attempt(async () => {
     const link = document.createElement('a');
-    link.href = URL.createObjectURL(await api.ordersFile());
-    link.download = 'orders.csv';
+    link.href = URL.createObjectURL(await api.ordersFile(path));
+    link.download = path.split('/').pop() as string;
     link.click();
     URL.revokeObjectURL(link.href);
   });
@@ -180,7 +195,10 @@ onMount(() => void list());
           <ul class="files" data-order-invoices>
             {#each invoices.list as i (i.id)}
               <li data-order-invoice={i.kind}>
-                {t.orders.invoiceKinds[i.kind]} {i.series}{i.number} · {t.orders.invoiceStates[i.state]}{#if i.link} · <a href={i.link} target="_blank" rel="noopener noreferrer">{t.orders.openInApp}</a>{/if}{#if i.state !== 'made' && i.said}<br /><small class="bad">{i.said}</small>{/if}
+                {t.orders.invoiceKinds[i.kind]} {i.number.startsWith(i.series) ? i.number : `${i.series}${i.number}`} · {t.orders.invoiceStates[i.state]}{#if i.link} · <a href={i.link} target="_blank" rel="noopener noreferrer">{t.orders.openInApp}</a>{/if}{#if i.state !== 'made' && i.said}<br /><small class="bad">{i.said}</small>{/if}
+                {#each i.sent ?? [] as s (s.extension)}
+                  <br /><small data-order-invoice-sent={s.state} class:bad={s.state === 'refused' || s.state === 'failed'}>{s.place}: {t.orders.sentStates[s.state]}{#if s.reference} · {say(t.orders.sentReference, { reference: s.reference })}{/if}{#if s.link} · <a href={s.link} target="_blank" rel="noopener noreferrer">{t.orders.sentOpen}</a>{/if}{#if s.said}<br />{s.said}{/if}</small>
+                {/each}
               </li>
             {/each}
           </ul>
@@ -192,6 +210,23 @@ onMount(() => void list());
     {/if}
     {#if note}<p role="status">{note}</p>{/if}
     {#key `${o.id}/${note}`}<PlacedViews {extensions} place="orders" context={{ order: o.id }} level={4} {onopen} />{/key}
+    {#if downloads.length || owed}
+      <h4>{t.orders.downloads}</h4>
+      {#if o.data.waived}<p class="hint" data-order-waived>{say(t.orders.waived, { date: when(o.data.waived) })}</p>{/if}
+      {#if downloads.length}
+        <ul class="files" data-order-downloads>
+          {#each downloads as d (d.id)}
+            <li>{d.label} <small>· {d.open ? say(t.orders.downloadUsed, { used: d.used, most: d.most, date: day(d.until) }) : t.orders.downloadEnded}</small></li>
+          {/each}
+        </ul>
+        {#if o.state !== 'cancelled' && o.state !== 'refunded'}
+          <button type="button" onclick={newDownloads} data-order-new-downloads>{t.orders.downloadsAgain}</button>
+          <small class="hint">{t.orders.downloadsAgainHint}</small>
+        {/if}
+      {:else}
+        <p class="hint">{t.orders.downloadsOwed}</p>
+      {/if}
+    {/if}
     {#if files.length}
       <h4>{t.orders.files}</h4>
       <ul class="files" data-order-files>
@@ -209,7 +244,8 @@ onMount(() => void list());
         <option value="">{t.orders.all}</option>
         {#each ORDER_STATES as s (s)}<option value={s}>{stateName(s)}</option>{/each}
       </select>
-      <button type="button" onclick={csv} data-orders-csv>{t.orders.csv}</button>
+      <button type="button" onclick={() => csv()} data-orders-csv>{t.orders.csv}</button>
+      <button type="button" onclick={() => csv('/api/shop/invoices.zip')} data-invoices-zip>{t.orders.invoicesZip}</button>
     </div>
     {#if orders && !orders.length}
       <p data-orders-none>{t.orders.none}</p>
