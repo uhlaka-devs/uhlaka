@@ -1,6 +1,6 @@
 # ADR 0126 — Reviews by those who bought, and products to download
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-11: "da", to accepting it and merging)
 - **Date:** 2026-12-11
 - **Asked by:** David, 2026-12-08, thread "Check readiness for beta"
   ("acoperim acum tot … ce consideri tu ca ar mai trebui adaugat"): two of
