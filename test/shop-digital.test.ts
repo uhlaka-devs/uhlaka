@@ -15,7 +15,7 @@ import type { Mail } from '../src/site/mail.ts';
 import { startRuntime } from '../src/site/runtime.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-digital-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -25,8 +25,8 @@ const ID = /^[a-f0-9]{32}\.pdf$/;
 
 async function site(name: string): Promise<Store> {
   const store = await Store.open(join(dir, `${name}.db`));
-  await store.setTheme(plain);
-  await store.publishTheme();
+  await store.setSiteStyle(plain);
+  await store.publishSiteStyle();
   await store.setSite({ name: 'Atelier', url: 'https://example.com', language: 'en' });
   await store.savePage({ slug: '', title: 'Home', blocks: [text('Welcome.')] });
   await store.publish('');

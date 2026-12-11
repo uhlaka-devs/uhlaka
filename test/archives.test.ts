@@ -19,13 +19,13 @@ import {
   normalizePost,
   normalizeSite,
   normalizeTypes,
-  parseTheme,
+  parseSiteStyle,
   periodName,
   periodsOf,
   type Post,
   postsType,
   RESERVED_SLUGS,
-  type Theme,
+  type SiteStyle,
   typeAuthorPath,
   typeIn,
 } from '../src/core/index.ts';
@@ -35,12 +35,12 @@ import { DEMO_PAGES, DEMO_SITE } from '../src/site/demo.ts';
 import { renderPage } from '../src/site/document.ts';
 import { buildSite } from '../src/site/export.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-archives-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
 
-const theme = parseTheme(plain).theme as Theme;
+const siteStyle = parseSiteStyle(plain).siteStyle as SiteStyle;
 const blog = { ...postsType(), translations: { ro: { name: 'Jurnal', singular: 'Articol', path: 'jurnal' } } };
 const news = { id: 'news', name: 'News', singular: 'Story', path: 'news', dated: true, categories: false, feed: false, fields: [] };
 const team = { id: 'team', name: 'Team', singular: 'Person', path: 'team', dated: false, categories: false, feed: false, fields: [] };
@@ -63,7 +63,7 @@ const published = {
 const bylines: Record<string, Byline> = { 'posts/oak': ana, 'posts/pine': ana, 'posts/ash': ion, 'news/opening': ana, 'team/maria': ana };
 const PICTURE = new Uint8Array([1]);
 const pages = DEMO_PAGES.map((p) => ({ ...p, description: '', inMenu: true })) as never;
-const build = () => buildSite(site, theme, pages, (name) => (name === PIC ? PICTURE : null), published, [], {}, [], {}, {}, {}, bylines);
+const build = () => buildSite(site, siteStyle, pages, (name) => (name === PIC ? PICTURE : null), published, [], {}, [], {}, {}, {}, bylines);
 const text = (files: Map<string, string | Uint8Array>, path: string): string => String(files.get(path) ?? '');
 
 describe('the addresses', () => {
@@ -196,7 +196,7 @@ describe('the built site', async () => {
   });
 
   test('an old address may lead to a period\'s list, which is not in the sitemap', async () => {
-    const moved = await buildSite(site, theme, pages, () => PICTURE, published, [{ from: '/2026/11/', to: '/blog/2026/11/' }], {}, [], {}, {}, {}, bylines);
+    const moved = await buildSite(site, siteStyle, pages, () => PICTURE, published, [{ from: '/2026/11/', to: '/blog/2026/11/' }], {}, [], {}, {}, {}, bylines);
     expect(text(moved, '2026/11/index.html')).toContain('url=/blog/2026/11/');
   });
 });
@@ -206,18 +206,18 @@ describe('the archive block', () => {
   const page = (content: Record<string, unknown>) => ({ slug: 'x', title: 'X', description: '', inMenu: false, blocks: [{ id: 'b_arch', type: 'archive' as const, content }] });
 
   test('lists a dated type\'s months with how many each holds, or its years', () => {
-    const months = renderPage(site, theme, page({ title: 'Archive', source: 'posts', years: false }), [], lists);
+    const months = renderPage(site, siteStyle, page({ title: 'Archive', source: 'posts', years: false }), [], lists);
     expect(months).toContain('<h2>Archive</h2>');
     expect(months).toContain('<li><a href="/blog/2026/11/">November 2026</a> (2)</li>');
     expect(months).toContain('<li><a href="/blog/2025/02/">February 2025</a> (1)</li>');
-    const years = renderPage(site, theme, page({ title: '', source: 'posts', years: true }), [], lists);
+    const years = renderPage(site, siteStyle, page({ title: '', source: 'posts', years: true }), [], lists);
     expect(years).toContain('<li><a href="/blog/2026/">2026</a> (2)</li>');
     expect(years).not.toContain('<h2>');
   });
 
   test('of a type without dates, or one the page has nothing of, shows nothing', () => {
-    expect(renderPage(site, theme, page({ title: '', source: 'team', years: false }), [], lists)).not.toContain('archive-list');
-    expect(renderPage(site, theme, page({ title: '', source: 'gone', years: false }), [], lists)).not.toContain('archive-list');
+    expect(renderPage(site, siteStyle, page({ title: '', source: 'team', years: false }), [], lists)).not.toContain('archive-list');
+    expect(renderPage(site, siteStyle, page({ title: '', source: 'gone', years: false }), [], lists)).not.toContain('archive-list');
   });
 });
 

@@ -25,7 +25,7 @@ import {
   trialAddress,
   uploads,
 } from '../src/site/upload.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-storage-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -38,8 +38,8 @@ let made = 0;
 async function site(): Promise<{ store: Store; image: string }> {
   const store = await Store.open(join(dir, `site-${++made}.db`));
   await store.setSite({ name: 'Atelier Ana', language: 'ro', url: 'https://atelier-ana.ro' });
-  await store.setTheme(plain);
-  await store.publishTheme();
+  await store.setSiteStyle(plain);
+  await store.publishSiteStyle();
   const image = await store.addMedia(PNG, 'pixel.png');
   await store.publish((await store.savePage({ slug: '', title: 'Acasă', blocks: [{ id: 'i', type: 'image', content: { image: { src: image.path, alt: 'Un punct' } } }] })).slug);
   return { store, image: image.path };

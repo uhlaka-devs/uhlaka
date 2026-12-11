@@ -12,7 +12,7 @@ import { postsType } from '../src/core/index.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
 import { cleanEvents, cleanHookUrl, KEPT_DAYS, RETRY_AFTER_MS, signature, TRIES, webhooks } from '../src/site/webhooks.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const PUBLIC = 'https://cms.example.com';
 const PASSWORD = 'a long enough password';
@@ -141,8 +141,8 @@ describe('webhooks, from the admin', () => {
     dir = await mkdtemp(join(tmpdir(), 'uhlaka-hooks-'));
     store = await Store.open(join(dir, 'site.db'));
     await store.setSite({ name: 'S', url: 'https://example.com', types: [postsType()] });
-    await store.setTheme(plain);
-    await store.publishTheme();
+    await store.setSiteStyle(plain);
+    await store.publishSiteStyle();
     got = [];
     editor = await startEditor(store, {
       listen: false,

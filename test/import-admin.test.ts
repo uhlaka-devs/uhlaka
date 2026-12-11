@@ -4,7 +4,7 @@ import { IMPORT_MAX_BYTES, runImport } from '../src/import/run.ts';
 import { planImport } from '../src/import/wxr.ts';
 import { type EditorServer, type ImportPreview, type ImportProgress, startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 import { postsType } from '../src/core/index.ts';
 
 const WXR = await Bun.file(new URL('./fixtures/wordpress.xml', import.meta.url)).text();
@@ -21,8 +21,8 @@ describe('an import from the admin (ADR 0012)', () => {
   beforeEach(async () => {
     store = await Store.open(':memory:');
     await store.setSite({ ...DEMO_SITE, types: [postsType()] });
-    await store.setTheme(plain);
-    await store.publishTheme();
+    await store.setSiteStyle(plain);
+    await store.publishSiteStyle();
     for (const page of DEMO_PAGES) await store.publish((await store.savePage(page)).slug);
     gate = Promise.resolve();
     fetched.length = 0;
@@ -114,7 +114,7 @@ describe('an import from the admin (ADR 0012)', () => {
 describe('a content type the site cannot take', () => {
   test('is left out with its entries and named; the rest still comes', async () => {
     const store = await Store.open(':memory:');
-    await store.setTheme(plain);
+    await store.setSiteStyle(plain);
     await store.savePage({ slug: 'product', title: 'Product', description: '', inMenu: true, blocks: [] });
     const report = await runImport(store, planImport(WXR, '2026-11-17', { types: ['product'] }), { fetchImage: null, fresh: false });
     expect(report.entries).toBe(0);

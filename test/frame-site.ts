@@ -7,7 +7,7 @@
  */
 import { postsType } from '../src/core/index.ts';
 import { Store } from '../src/site/store.ts';
-import studio from '../themes/studio.json';
+import studio from '../styles/studio.json';
 
 const TABLES = ['meta', 'pages', 'sections', 'entries', 'versions', 'built_files', 'built_state', 'search_docs'];
 
@@ -42,8 +42,8 @@ export async function frameSite(address: string): Promise<Store> {
     footerLinks: [{ label: 'Privacy', href: '/about/' }],
     translations: { ro: { footer: 'Din stejar', action: null, footerLinks: [] } },
   });
-  await store.setTheme(studio);
-  await store.publishTheme();
+  await store.setSiteStyle(studio);
+  await store.publishSiteStyle();
   await store.saveSection({ slug: 'latest', title: 'Latest', blocks: [{ id: 'b_side', type: 'entries', content: { title: 'Latest', source: 'posts', count: 3 } }] });
   await store.publishSection('latest');
   await store.saveSection({ slug: 'news', title: 'News', blocks: [text('Our news letter.')], popup: { where: 'all', when: 'button', often: 'always', look: 'box' } });

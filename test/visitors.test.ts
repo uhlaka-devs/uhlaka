@@ -14,7 +14,7 @@ import { startEditor } from '../src/site/server.ts';
 import { renderTemplate } from '../src/site/site-mail.ts';
 import { Store } from '../src/site/store.ts';
 import { VISITOR_TABLES } from '../src/parts/visitors/schema.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-visitors-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -22,8 +22,8 @@ const text = (body: string) => ({ id: `b_${Math.random().toString(36).slice(2, 1
 
 async function site(name: string, languages: string[] = []): Promise<Store> {
   const store = await Store.open(join(dir, `${name}.db`));
-  await store.setTheme(plain);
-  await store.publishTheme();
+  await store.setSiteStyle(plain);
+  await store.publishSiteStyle();
   await store.setSite({ name: 'Atelier', url: 'https://example.com', languages });
   await store.savePage({ slug: '', title: 'Home', blocks: [text('Welcome.')] });
   await store.publish('');

@@ -3,25 +3,25 @@
  * The footer, whole (ADR 0082 d3): its words and links, and how it is laid
  * out and coloured. Opened by a click on the footer.
  */
-import { type BlockStyle, FOOTER_ARRANGEMENTS, languageName, type LinkValue, type Site, type SiteText, type Theme } from '../core/index.ts';
+import { type BlockStyle, FOOTER_ARRANGEMENTS, languageName, type LinkValue, type Site, type SiteText, type SiteStyle } from '../core/index.ts';
 import { say, t } from './messages.ts';
 import StyleEditor from './StyleEditor.svelte';
 import type { SectionInfo } from './api.ts';
-import { tryTheme } from './themeEdit.ts';
+import { trySiteStyle } from './siteStyleEdit.ts';
 
 let {
   site,
-  theme,
+  siteStyle,
   sections = [],
   onsite,
-  ontheme,
+  onsitestyle,
 }: {
   site: Site;
-  theme: Theme;
+  siteStyle: SiteStyle;
   /** The sections the footer may show above its line (ADR 0085 d7). */
   sections?: SectionInfo[];
   onsite: (site: Site) => void;
-  ontheme: (theme: Theme) => void;
+  onsitestyle: (siteStyle: SiteStyle) => void;
 } = $props();
 
 const set = (patch: Partial<Site>): void => onsite({ ...site, ...patch });
@@ -39,10 +39,10 @@ const own = (language: string): SiteText => site.translations[language] ?? { foo
 const setOwn = (language: string, patch: Partial<SiteText>): void => set({ translations: { ...site.translations, [language]: { ...own(language), ...patch } } });
 
 let problem = $state('');
-function apply(mutate: (draft: Theme) => void): void {
-  const tried = tryTheme(theme, mutate, t.style.invalid);
+function apply(mutate: (draft: SiteStyle) => void): void {
+  const tried = trySiteStyle(siteStyle, mutate, t.style.invalid);
   problem = tried.problem;
-  if (tried.theme) ontheme(tried.theme);
+  if (tried.siteStyle) onsitestyle(tried.siteStyle);
 }
 const setStyle = (style: BlockStyle): void =>
   apply((d) => {
@@ -92,7 +92,7 @@ const setStyle = (style: BlockStyle): void =>
 </label>
 {#if site.backToTop}
   <label class="field"><span>{t.site.toTop}</span>
-    <select value={theme.layout.footer.toTop ?? 'line'} onchange={(e) => { const where = e.currentTarget.value; apply((d) => { if (where === 'floating') d.layout.footer.toTop = 'floating'; else delete d.layout.footer.toTop; }); }} data-layout-to-top>
+    <select value={siteStyle.layout.footer.toTop ?? 'line'} onchange={(e) => { const where = e.currentTarget.value; apply((d) => { if (where === 'floating') d.layout.footer.toTop = 'floating'; else delete d.layout.footer.toTop; }); }} data-layout-to-top>
       <option value="line">{t.site.toTopLine}</option>
       <option value="floating">{t.site.toTopFloating}</option>
     </select>
@@ -112,8 +112,8 @@ const setStyle = (style: BlockStyle): void =>
   <legend>{t.layout.arrangement}</legend>
   <div class="choices">
     {#each FOOTER_ARRANGEMENTS as name (name)}
-      <label class="choice" class:on={theme.layout.footer.arrangement === name}>
-        <input type="radio" name="footer-arrangement" value={name} checked={theme.layout.footer.arrangement === name} onchange={() => apply((d) => { d.layout.footer.arrangement = name; })} data-layout-footer={name} />
+      <label class="choice" class:on={siteStyle.layout.footer.arrangement === name}>
+        <input type="radio" name="footer-arrangement" value={name} checked={siteStyle.layout.footer.arrangement === name} onchange={() => apply((d) => { d.layout.footer.arrangement = name; })} data-layout-footer={name} />
         <span>{t.layout.arrangements[name] ?? name}</span>
       </label>
     {/each}
@@ -123,7 +123,7 @@ const setStyle = (style: BlockStyle): void =>
 <details>
   <summary>{t.look.footerColours}</summary>
   <div data-layout-style="footer">
-    <StyleEditor style={theme.layout.footer.style} {theme} onstyle={setStyle} defaultLabel={t.theme.unset} />
+    <StyleEditor style={siteStyle.layout.footer.style} {siteStyle} onstyle={setStyle} defaultLabel={t.siteStyle.unset} />
   </div>
 </details>
 

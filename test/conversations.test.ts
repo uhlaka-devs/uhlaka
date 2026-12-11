@@ -18,7 +18,7 @@ import { MIGRATIONS, SCHEMA_VERSION } from '../src/site/migrations.ts';
 import { startRuntime } from '../src/site/runtime.ts';
 import { Store } from '../src/site/store.ts';
 import { exportContent } from '../src/site/transfer.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-conversations-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -29,8 +29,8 @@ type Writers = { commentsBy?: 'signed' | 'members'; commentLevels?: string[] };
 /** A site with a blog that takes comments from those `writers` names, and one published post. */
 async function site(name: string, writers: Writers = {}): Promise<Store> {
   const store = await Store.open(join(dir, `${name}.db`));
-  await store.setTheme(plain);
-  await store.publishTheme();
+  await store.setSiteStyle(plain);
+  await store.publishSiteStyle();
   await store.setSite({ name: 'Atelier', url: SITE, forms: '', types: [{ ...postsType(), comments: true, ...writers }] });
   await store.savePage({ slug: '', title: 'Home', blocks: [] });
   await store.publish('');

@@ -7,7 +7,7 @@
  * to list it, and no cache keeps it.
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { contentTypes, fillSections, languageOf, prefixOf, siteIn, themeCss, typeIn, type Page, type Post, type Site, type Theme } from '../core/index.ts';
+import { contentTypes, fillSections, languageOf, prefixOf, siteIn, siteStyleCss, typeIn, type Page, type Post, type Site, type SiteStyle } from '../core/index.ts';
 import type { EntryLists } from '../blocks/editing.ts';
 import { wordsFor } from '../blocks/words.ts';
 import './languages.ts';
@@ -54,10 +54,10 @@ export function readPreviewToken(secret: string, token: string, now = new Date()
 /**
  * The draft a link opens, drawn as visitors would see it once published:
  * its blocks in `frame`, the site's page for a missing address in the draft's
- * language, under the published theme. Null when it is no longer there.
- * Under the published theme; on a site with nothing published, alone.
+ * language, under the published style. Null when it is no longer there.
+ * Under the published style; on a site with nothing published, alone.
  */
-export async function previewPage(store: Store, opened: Previewed, frameFor: (language: string) => string | null, theme: Theme): Promise<string | null> {
+export async function previewPage(store: Store, opened: Previewed, frameFor: (language: string) => string | null, siteStyle: SiteStyle): Promise<string | null> {
   const site: Site = { ...(await store.site()), formDefs: await store.formsByName(), extensionBlocks: await store.extensionBlocks() };
   // Blocks that list entries show what is published, as they will.
   const lists: EntryLists = {};
@@ -70,7 +70,7 @@ export async function previewPage(store: Store, opened: Previewed, frameFor: (la
     const language = found.language;
     const page: Page = found;
     const blocks = fillSections(page.blocks, sections, language);
-    drawn = { ...renderParts(siteIn(site, language), theme, { ...page, blocks }, [], false, lists), title: page.title, language };
+    drawn = { ...renderParts(siteIn(site, language), siteStyle, { ...page, blocks }, [], false, lists), title: page.title, language };
   } else {
     const type = contentTypes(site).find((t) => t.id === opened.kind);
     if (!type) return null;
@@ -80,13 +80,13 @@ export async function previewPage(store: Store, opened: Previewed, frameFor: (la
     const local = language === site.language ? type : typeIn(site, type, language);
     const template = await store.template(type.id);
     const post = { ...found.post, blocks: fillSections(found.post.blocks, sections, language) };
-    drawn = { ...renderPostParts(siteIn(site, language), theme, post, [], false, local, lists, template && fillSections(template, sections, language)), title: post.title, language };
+    drawn = { ...renderPostParts(siteIn(site, language), siteStyle, post, [], false, local, lists, template && fillSections(template, sections, language)), title: post.title, language };
   }
-  // A site with nothing published yet has no frame: the page is drawn alone, in the theme.
+  // A site with nothing published yet has no frame: the page is drawn alone, in the style.
   const frame =
     frameFor(drawn.language === site.language ? '' : prefixOf(drawn.language)) ??
     frameFor('') ??
-    `<!doctype html>\n<html lang="${escape(drawn.language)}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title></title>\n<style>${themeCss(theme)}</style>\n</head>\n<body>\n<main></main>\n</body>\n</html>\n`;
+    `<!doctype html>\n<html lang="${escape(drawn.language)}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title></title>\n<style>${siteStyleCss(siteStyle)}</style>\n</head>\n<body>\n<main></main>\n</body>\n</html>\n`;
   const main = /<main[^>]*>([\s\S]*)<\/main>/.exec(drawn.body)?.[1] ?? '';
   const note = `<p class="preview-note" role="status">${escape(wordsFor(drawn.language).previewNote)}</p>`;
   return frame

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { DEMO_PAGES, DEMO_SITE } from '../src/site/demo.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 import { postsType } from '../src/core/index.ts';
 
 let dir: string;
@@ -17,8 +17,8 @@ beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'uhlaka-'));
   store = await Store.open(join(dir, 'site.db'));
   await store.setSite({ ...DEMO_SITE, types: [postsType()] });
-  await store.setTheme(plain);
-  await store.publishTheme();
+  await store.setSiteStyle(plain);
+  await store.publishSiteStyle();
   for (const page of DEMO_PAGES) await store.publish((await store.savePage(page)).slug);
   editor = await startEditor(store, { listen: false });
 });
@@ -128,11 +128,17 @@ describe('the editing API', () => {
     expect(await store.draft('')).not.toBeNull();
   });
 
-  test('an invalid theme is refused with the reason, and the theme stays', async () => {
-    const response = await call('/api/theme', { method: 'PUT', body: { theme: { ...plain, name: '' } } });
+  test('an invalid style is refused with the reason, and the style stays', async () => {
+    const response = await call('/api/style', { method: 'PUT', body: { style: { ...plain, name: '' } } });
     expect(response.status).toBe(400);
     expect(((await response.json()) as { error: string }).error).toContain('name');
-    expect((await store.theme())!.name).toBe('Plain');
+    expect((await store.siteStyle())!.name).toBe('Plain');
+  });
+
+  test('the address and the word it had before (ADR 0121) still set the style', async () => {
+    const response = await call('/api/theme', { method: 'PUT', body: { theme: { ...plain, name: 'Plain, by its old name' } } });
+    expect(response.status).toBe(200);
+    expect((await store.siteStyle())!.name).toBe('Plain, by its old name');
   });
 });
 

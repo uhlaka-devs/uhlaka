@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type Block, checkAnswers, fileName, type Form, FORM_FILE_MAX_BYTES, formSteps, looksLike, messagesCsv, normalizeBlocks, normalizeForm, normalizeSite, parseTheme, type Theme } from '../src/core/index.ts';
+import { type Block, checkAnswers, fileName, type Form, FORM_FILE_MAX_BYTES, formSteps, looksLike, messagesCsv, normalizeBlocks, normalizeForm, normalizeSite, parseSiteStyle, type SiteStyle } from '../src/core/index.ts';
 import { wordsFor } from '../src/blocks/words.ts';
 import { renderPage } from '../src/site/document.ts';
 import { startForms } from '../src/site/forms.ts';
@@ -18,9 +18,9 @@ import '../src/site/languages.ts';
 import { startEditor } from '../src/site/server.ts';
 import { needsSiteScript, SITE_SCRIPT } from '../src/site/site-script.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
-const theme = parseTheme(plain).theme as Theme;
+const siteStyle = parseSiteStyle(plain).siteStyle as SiteStyle;
 const en = wordsFor('en');
 const main = (html: string): string => html.slice(html.indexOf('<main'), html.indexOf('</main>'));
 
@@ -138,7 +138,7 @@ describe('the Form block with steps, conditions and files', () => {
 
   test('draws each step as a fieldset and a waiting field without required, for the script; files as multipart', () => {
     const site = { ...normalizeSite({ name: 'S', url: 'https://example.com' }), formDefs: { booking: booking() } };
-    const html = renderPage(site, theme, page, []);
+    const html = renderPage(site, siteStyle, page, []);
     const form = main(html);
     expect(form).toContain('enctype="multipart/form-data"');
     expect(form).toContain('data-steps="2"');
@@ -156,12 +156,12 @@ describe('the Form block with steps, conditions and files', () => {
     expect(SITE_SCRIPT).toContain('form-step-nav');
     // A form without any of it needs no script.
     const plainForm = { ...site, formDefs: { booking: normalizeForm({ name: 'booking', fields: [{ id: 'x', kind: 'text', label: 'X' }] }, en) as Form } };
-    expect(renderPage(plainForm, theme, page, [])).not.toContain('/assets/site.js');
+    expect(renderPage(plainForm, siteStyle, page, [])).not.toContain('/assets/site.js');
   });
 
   test('to an outside form service, no file field is drawn, and it comes back to the page chosen', () => {
     const site = { ...normalizeSite({ name: 'S', url: 'https://example.com', formsOutside: 'https://formspree.io/f/abc' }), formDefs: { booking: booking() } };
-    const form = main(renderPage(site, theme, page, []));
+    const form = main(renderPage(site, siteStyle, page, []));
     expect(form).not.toContain('type="file"');
     expect(form).not.toContain('enctype=');
     expect(form).toContain('name="_next" value="https://example.com/thanks/"');

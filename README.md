@@ -29,12 +29,13 @@ it apart is how, and the difference is in the details.
 - **You edit the page itself.** No form next to a preview: you click on the
   text and type, drag blocks where you want them, and see the page as it will
   be on a phone, a tablet or a wide screen.
-- **Free to change the look, without breaking the theme.** A block's content
-  and its style are kept apart. A style either follows the theme or is your
-  own, and your own can always be reset.
-- **A theme is a document, not code.** You make one in the theme builder
-  (colours, typefaces, spacing, how each block looks), save it as a file and
-  share it.
+- **Free to change the look, without breaking the style.** A block's content
+  and its look are kept apart. A block's look either follows the site's style
+  or is your own, and your own can always be reset.
+- **A style, not a theme.** A site's look is one style: a document, not code.
+  You shape it in Design (colours, typefaces, spacing, how each block looks),
+  save it as a file and share it. Nothing to install, nothing to break
+  ([Styles, not themes](https://uhlaka.org/docs/styles-not-themes/), ADR 0121).
 - **Everything works from the start.** Forms, comments, search and pages behind
   a password are answered by the site itself, with nothing to set up. Pages are
   built again only when something changes, so they load as fast as plain files.
@@ -54,9 +55,9 @@ it apart is how, and the difference is in the details.
   from YouTube, Vimeo, Spotify, SoundCloud, Google Maps and OpenStreetMap,
   made from the address you paste.
 - A header, a footer and menus (with sub-menus and wide menus), from the site's
-  settings and the theme.
+  settings and the style.
 - Sections written once and shown on many pages.
-- Light and dark: every theme Uhlaka ships has both, and a site follows what
+- Light and dark: every style Uhlaka ships has both, and a site follows what
   the visitor's phone or computer is set to, with a sun or a moon in the header
   to turn it. That switch is the one small script a site carries, from the site
   itself; it keeps the choice only in the visitor's browser.
@@ -146,7 +147,7 @@ it apart is how, and the difference is in the details.
   categories, with links rewritten and old addresses still working. You see
   what would come over before anything is written.
 - Take the content of a Uhlaka site to another in one file, from Export to
-  Import: pages, entries, sections, forms, pictures, the theme and settings.
+  Import: pages, entries, sections, forms, pictures, the style and settings.
 
 Part by part, with what is still missing: [docs/status.md](docs/status.md).
 
@@ -234,7 +235,7 @@ rest, where each idea goes.
 
 A website needs the same. Visitors see the words and the pictures;
 underneath, a frame keeps every page in its place, every heading in its
-order, every colour in its theme. You fill it, move things around, start
+order, every colour in its style. You fill it, move things around, start
 again: the frame holds. Our logo says it: a **U** that holds an **H**.
 
 And because the frame is a plan, not code, anyone can read it. You edit it on
@@ -246,7 +247,7 @@ one structure, and neither can break it.
 ## Licence
 
 The core is [AGPL-3.0-or-later](LICENSE) ([ADR 0020](docs/adr/0020-licence-agpl.md)).
-Themes, language packs, the SDK and our own extensions are MIT; your themes, extensions and
+Styles, language packs, the SDK and our own extensions are MIT; your styles, extensions and
 the sites you build may carry any licence. Contributions come under a simple
 [CLA](CLA.md).
 

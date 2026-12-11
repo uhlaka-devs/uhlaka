@@ -3,13 +3,13 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type ContentType, contentTypes, normalizePost, normalizeSite, normalizeTypes, parseTheme, type Post, postsType, resolveMenu, type Theme } from '../src/core/index.ts';
+import { type ContentType, contentTypes, normalizePost, normalizeSite, normalizeTypes, parseSiteStyle, type Post, postsType, resolveMenu, type SiteStyle } from '../src/core/index.ts';
 import { buildSite } from '../src/site/export.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
-const theme = parseTheme(plain).theme as Theme;
+const siteStyle = parseSiteStyle(plain).siteStyle as SiteStyle;
 const PROJECTS = {
   name: 'Projects',
   singular: 'Project',
@@ -205,7 +205,7 @@ describe('the exported site', () => {
   const attic = entry(projects, { title: 'An attic' });
   const events = site.types[1] as ContentType;
   const fair = entry(events, { title: 'Spring fair', date: '2026-04-01' });
-  const build = (entries: Record<string, Post[]>, of = site) => buildSite(of, theme, [home], () => null, entries);
+  const build = (entries: Record<string, Post[]>, of = site) => buildSite(of, siteStyle, [home], () => null, entries);
 
   test('each type has a list, a page for every entry, and its categories, under its own address', async () => {
     const files = await build({ projects: [kitchen, attic], events: [fair] });
@@ -262,7 +262,7 @@ describe('the editing API', () => {
   beforeEach(async () => {
     store = await Store.open(':memory:');
     await store.setSite(site);
-    await store.setTheme(plain);
+    await store.setSiteStyle(plain);
     await store.savePage(home);
     editor = await startEditor(store, { listen: false });
   });

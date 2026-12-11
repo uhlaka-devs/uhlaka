@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { cleanEntryExtras, cleanListTemplate, listed, normalizePost, normalizeTypes, type Post, sectionsOf } from '../src/core/index.ts';
 import { publishedSite } from '../src/site/export.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-documentation-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -48,8 +48,8 @@ describe('in sections (d2, d3)', () => {
   test('the published site: the list on one page in sections, each entry with the others beside it and its contents', async () => {
     const one = await Store.open(join(dir, 'docs.db'));
     try {
-      await one.setTheme(plain);
-      await one.publishTheme();
+      await one.setSiteStyle(plain);
+      await one.publishSiteStyle();
       await one.setSite({ name: 'Manual', types: [{ id: 'docs', name: 'Documentation', singular: 'Guide', path: 'docs', categories: true, list: { look: 'sections' }, entry: { nav: true, contents: true, nextPrev: true } }] });
       await one.savePage({ slug: '', title: 'Home', blocks: [] });
       await one.publish('');

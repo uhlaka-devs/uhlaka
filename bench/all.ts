@@ -50,7 +50,7 @@ export function table(all: Result[]): string {
     ['An article added, until every list it moves is drawn again', (r) => ms(r.addAllMs)],
     ['The site renamed, until visitors see it', (r) => ms(r.siteRenamedMs)],
     ['A link added to the menu, until visitors see it', (r) => ms(r.menuChangedMs)],
-    ['The whole site drawn again (a new program, a width of the theme)', (r) => ms(r.wholeAgainMs)],
+    ['The whole site drawn again (a new program, a width of the style)', (r) => ms(r.wholeAgainMs)],
     ['A page served, p50 / p95 / p99', (r) => `${ms(r.pageP50Ms)} / ${ms(r.pageP95Ms)} / ${ms(r.pageP99Ms)}`],
     ['A search, p50 / p95 / p99', (r) => `${ms(r.searchP50Ms)} / ${ms(r.searchP95Ms)} / ${ms(r.searchP99Ms)}`],
     [`Pages served over HTTP, ${all[0]?.httpAtOnce ?? 32} visitors at once, per second`, (r) => Number(r.httpPerSecond).toLocaleString('en')],

@@ -80,7 +80,7 @@ function site(env: Env, asked: string): Promise<EditorServer> {
     const store = await Store.openD1(env.DB, r2Files(env.MEDIA));
     // Cloudflare's own module, asked for here so the program's tests load this file without it.
     const { RpcTarget } = env.LOADER ? await import('cloudflare:workers') : { RpcTarget: null };
-    // A new site starts as on a server: the theme published, the sample pages as drafts (ADR 0107).
+    // A new site starts as on a server: the style published, the sample pages as drafts (ADR 0107).
     await fill(store, 'served', 'sample');
     const server = await startEditor(store, {
       listen: false,

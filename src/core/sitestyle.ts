@@ -1,8 +1,8 @@
 /**
- * A theme is a data document (ADR 0001 d8): tokens, the default style of each
+ * A style is a data document (ADR 0001 d8): tokens, the default style of each
  * block type with its named variants, and how the header and footer are laid
  * out (ADR 0006). It holds no code and no CSS text.
- * The theme builder edits this document; `themeCss` in `css.ts` turns it into
+ * The style builder edits this document; `siteStyleCss` in `css.ts` turns it into
  * a stylesheet.
  */
 import { BLOCK_TYPES, type BlockType, isBlockType } from './blocks.ts';
@@ -19,18 +19,20 @@ import {
 import { fromOldName } from './name.ts';
 import { type Issue, isObject, str } from './util.ts';
 
-export const THEME_SPEC = 'uhlaka.theme/1';
+export const STYLE_SPEC = 'uhlaka.style/1';
+/** What a style said it was before it was called a style (ADR 0121): still read, written as `STYLE_SPEC`. */
+export const OLD_STYLE_SPECS: readonly string[] = ['uhlaka.theme/1', 'thecms.theme/1'];
 
 export type Tokens = Record<TokenGroup, Record<string, string>>;
 
-export interface BlockTheme {
+export interface BlockSiteStyle {
   style?: BlockStyle;
   variants?: Record<string, BlockStyle>;
 }
 
 /**
  * How the parts of the header, and of the footer, sit beside each other. A
- * closed list: a theme picks one by name, and `css.ts` knows what each means.
+ * closed list: a style picks one by name, and `css.ts` knows what each means.
  */
 export const HEADER_ARRANGEMENTS = ['inline', 'centered', 'stacked', 'menu-centre', 'logo-centre'] as const;
 export const FOOTER_ARRANGEMENTS = ['inline', 'centered'] as const;
@@ -91,7 +93,7 @@ export const PHONE_BUTTON = ['menu', 'beside', 'hidden'] as const;
 export const MOTION_APPEAR = ['none', 'fade', 'rise'] as const;
 export const MOTION_HOVER = ['none', 'lift', 'zoom'] as const;
 
-export interface ThemeLayout {
+export interface SiteStyleLayout {
   header: {
     arrangement: HeaderArrangement;
     /** Stays at the top of the screen while the page scrolls. */
@@ -129,7 +131,7 @@ export const LAYOUT_PARTS = ['header', 'footer', 'menu', 'bar', 'text', 'button'
 /** The parts that have a style of their own. */
 const STYLED_PARTS = ['header', 'footer', 'menu', 'bar'] as const;
 
-export const DEFAULT_LAYOUT: ThemeLayout = { header: { arrangement: 'inline', sticky: false }, footer: { arrangement: 'inline' }, menu: {}, bar: {}, text: {}, button: {}, field: {}, motion: {}, page: {}, shop: {} };
+export const DEFAULT_LAYOUT: SiteStyleLayout = { header: { arrangement: 'inline', sticky: false }, footer: { arrangement: 'inline' }, menu: {}, bar: {}, text: {}, button: {}, field: {}, motion: {}, page: {}, shop: {} };
 
 /** Light or dark: what a palette is made for (ADR 0074). */
 export const SCHEMES = ['light', 'dark'] as const;
@@ -142,32 +144,32 @@ export type Scheme = (typeof SCHEMES)[number];
 export const SHOWS = ['light', 'dark', 'visitor'] as const;
 export type Shows = (typeof SHOWS)[number];
 
-/** The colours of the theme's other scheme: only tokens the theme has; one left out keeps its value. */
+/** The colours of the style's other scheme: only tokens the style has; one left out keeps its value. */
 export interface Palette {
   color: Record<string, string>;
 }
 
-export interface Theme {
-  spec: typeof THEME_SPEC;
+export interface SiteStyle {
+  spec: typeof STYLE_SPEC;
   name: string;
-  /** What the theme's own colours (`tokens.color`) are made for. Absent: light. */
+  /** What the style's own colours (`tokens.color`) are made for. Absent: light. */
   scheme?: 'dark';
   tokens: Tokens;
-  /** The colours for the dark, on a theme whose own are light (ADR 0074 d1). */
+  /** The colours for the dark, on a style whose own are light (ADR 0074 d1). */
   dark?: Palette;
-  /** The colours for the light, on a theme whose own are dark. */
+  /** The colours for the light, on a style whose own are dark. */
   light?: Palette;
-  /** What the site shows. Absent: the theme's own scheme, as before ADR 0074. */
+  /** What the site shows. Absent: the style's own scheme, as before ADR 0074. */
   shows?: Shows;
-  blocks: Partial<Record<BlockType, BlockTheme>>;
-  /** Always present once parsed; a theme file written before ADR 0006 gets the default. */
-  layout: ThemeLayout;
+  blocks: Partial<Record<BlockType, BlockSiteStyle>>;
+  /** Always present once parsed; a style file written before ADR 0006 gets the default. */
+  layout: SiteStyleLayout;
 }
 
 /**
- * Tokens every theme defines. A block bound to one of these looks right under
- * any theme; a theme may add its own, and a reference to a token the current
- * theme lacks falls back to the theme's default for that block.
+ * Tokens every style defines. A block bound to one of these looks right under
+ * any style; a style may add its own, and a reference to a token the current
+ * style lacks falls back to the style's default for that block.
  */
 export const REQUIRED_TOKENS: Record<TokenGroup, readonly string[]> = {
   color: ['background', 'surface', 'text', 'muted', 'border', 'primary', 'on-primary'],
@@ -181,23 +183,23 @@ export const REQUIRED_TOKENS: Record<TokenGroup, readonly string[]> = {
 const MAX_TOKENS = 64;
 const MAX_VARIANTS = 12;
 
-/** Is the token this style value names one the theme has? */
-export function hasToken(theme: Theme, group: TokenGroup, name: string): boolean {
-  return Object.hasOwn(theme.tokens[group], name);
+/** Is the token this style value names one the style has? */
+export function hasToken(siteStyle: SiteStyle, group: TokenGroup, name: string): boolean {
+  return Object.hasOwn(siteStyle.tokens[group], name);
 }
 
-function checkStyleTokens(theme: Theme, style: BlockStyle, path: string, issues: Issue[]): void {
+function checkStyleTokens(siteStyle: SiteStyle, style: BlockStyle, path: string, issues: Issue[]): void {
   for (const [prop, value] of Object.entries(style) as [StyleProp, BlockStyle[StyleProp]][]) {
     if (!value || !('token' in value)) continue;
     const group = STYLE_PROPS[prop].kind as TokenGroup;
-    if (!hasToken(theme, group, value.token)) {
-      issues.push({ path: `${path}.${prop}`, message: `no ${group} token "${value.token}" in this theme` });
+    if (!hasToken(siteStyle, group, value.token)) {
+      issues.push({ path: `${path}.${prop}`, message: `no ${group} token "${value.token}" in this style` });
     }
   }
 }
 
 /**
- * The ready-made styles that were renamed, by their old name. A theme made
+ * The ready-made styles that were renamed, by their old name. A style made
  * before the rename, kept by a site, in a backup or in a downloaded file, is
  * read under the new name, so the gallery still knows it as that style
  * (ADR 0068 d4: Atelier is Blueprint since 2026-11-30).
@@ -206,17 +208,17 @@ const RENAMED_STYLES: ReadonlyMap<string, string> = new Map([['Atelier', 'Bluepr
 const styleNow = (name: string): string => RENAMED_STYLES.get(name) ?? name;
 
 /**
- * Untrusted input as a theme. Unlike a block's style, a theme is all or
- * nothing: any issue means the document is refused (`theme` is null), because
- * a half-applied theme is a site that looks broken with no visible reason.
+ * Untrusted input as a style. Unlike a block's style, a style is all or
+ * nothing: any issue means the document is refused (`style` is null), because
+ * a half-applied style is a site that looks broken with no visible reason.
  */
-export function parseTheme(input: unknown): { theme: Theme | null; issues: Issue[] } {
+export function parseSiteStyle(input: unknown): { siteStyle: SiteStyle | null; issues: Issue[] } {
   const issues: Issue[] = [];
-  if (!isObject(input)) return { theme: null, issues: [{ path: '', message: 'a theme is an object' }] };
-  if (fromOldName(input.spec) !== THEME_SPEC) issues.push({ path: 'spec', message: `expected "${THEME_SPEC}"` });
+  if (!isObject(input)) return { siteStyle: null, issues: [{ path: '', message: 'a style is an object' }] };
+  if (fromOldName(input.spec) !== STYLE_SPEC && !OLD_STYLE_SPECS.includes(String(input.spec))) issues.push({ path: 'spec', message: `expected "${STYLE_SPEC}"` });
 
   const name = styleNow(str(input.name, 80).trim());
-  if (!name) issues.push({ path: 'name', message: 'a theme has a name' });
+  if (!name) issues.push({ path: 'name', message: 'a style has a name' });
 
   const tokens = Object.fromEntries(TOKEN_GROUPS.map((g) => [g, {}])) as Tokens;
   const rawTokens = isObject(input.tokens) ? input.tokens : {};
@@ -237,13 +239,13 @@ export function parseTheme(input: unknown): { theme: Theme | null; issues: Issue
     }
     for (const required of REQUIRED_TOKENS[group]) {
       if (!Object.hasOwn(tokens[group], required)) {
-        issues.push({ path: `tokens.${group}.${required}`, message: 'every theme defines this token' });
+        issues.push({ path: `tokens.${group}.${required}`, message: 'every style defines this token' });
       }
     }
   }
 
-  const theme: Theme = { spec: THEME_SPEC, name, tokens, blocks: {}, layout: structuredClone(DEFAULT_LAYOUT) };
-  parseSchemes(input, theme, issues);
+  const siteStyle: SiteStyle = { spec: STYLE_SPEC, name, tokens, blocks: {}, layout: structuredClone(DEFAULT_LAYOUT) };
+  parseSchemes(input, siteStyle, issues);
   const rawBlocks = isObject(input.blocks) ? input.blocks : {};
   for (const [type, raw] of Object.entries(rawBlocks)) {
     const at = `blocks.${type}`;
@@ -252,14 +254,14 @@ export function parseTheme(input: unknown): { theme: Theme | null; issues: Issue
       continue;
     }
     if (!isObject(raw)) {
-      issues.push({ path: at, message: 'a block theme is an object' });
+      issues.push({ path: at, message: 'a block\'s look in a style is an object' });
       continue;
     }
-    const entry: BlockTheme = {};
+    const entry: BlockSiteStyle = {};
     if (raw.style !== undefined) {
       const { style, issues: found } = normalizeStyle(raw.style, `${at}.style`);
       issues.push(...found);
-      checkStyleTokens(theme, style, `${at}.style`, issues);
+      checkStyleTokens(siteStyle, style, `${at}.style`, issues);
       entry.style = style;
     }
     if (raw.variants !== undefined) {
@@ -274,11 +276,11 @@ export function parseTheme(input: unknown): { theme: Theme | null; issues: Issue
         }
         const { style, issues: found } = normalizeStyle(rawStyle, vAt);
         issues.push(...found);
-        checkStyleTokens(theme, style, vAt, issues);
+        checkStyleTokens(siteStyle, style, vAt, issues);
         entry.variants[variant] = style;
       }
     }
-    theme.blocks[type] = entry;
+    siteStyle.blocks[type] = entry;
   }
 
   if (input.layout !== undefined && !isObject(input.layout)) issues.push({ path: 'layout', message: 'a layout is an object' });
@@ -296,18 +298,18 @@ export function parseTheme(input: unknown): { theme: Theme | null; issues: Issue
     }
     const allowed: readonly string[] = part === 'header' ? HEADER_ARRANGEMENTS : part === 'footer' ? FOOTER_ARRANGEMENTS : [];
     if (raw.arrangement !== undefined) {
-      if ((part === 'header' || part === 'footer') && typeof raw.arrangement === 'string' && allowed.includes(raw.arrangement)) theme.layout[part].arrangement = raw.arrangement as never;
+      if ((part === 'header' || part === 'footer') && typeof raw.arrangement === 'string' && allowed.includes(raw.arrangement)) siteStyle.layout[part].arrangement = raw.arrangement as never;
       else issues.push({ path: `${at}.arrangement`, message: allowed.length ? `one of: ${allowed.join(', ')}` : `the ${part} has no arrangement` });
     }
     if (part === 'header') {
       if (raw.sticky !== undefined) {
-        if (typeof raw.sticky === 'boolean') theme.layout.header.sticky = raw.sticky;
+        if (typeof raw.sticky === 'boolean') siteStyle.layout.header.sticky = raw.sticky;
         else issues.push({ path: `${at}.sticky`, message: 'true or false' });
       }
       for (const flag of ['over', 'shrink'] as const) {
         if (raw[flag] === undefined) continue;
         if (typeof raw[flag] !== 'boolean') issues.push({ path: `${at}.${flag}`, message: 'true or false' });
-        else if (raw[flag]) theme.layout.header[flag] = true;
+        else if (raw[flag]) siteStyle.layout.header[flag] = true;
       }
       if (raw.phone !== undefined) {
         // Each list's first value is how a header looked on a phone before ADR 0118, and is kept as an absence.
@@ -320,17 +322,17 @@ export function parseTheme(input: unknown): { theme: Theme | null; issues: Issue
           if (pick(PHONE_LOGO, raw.phone.logo, `${at}.phone.logo`, issues)) phone.logo = 'smaller';
           const button = pick(PHONE_BUTTON, raw.phone.button, `${at}.phone.button`, issues);
           if (button) phone.button = button as 'beside' | 'hidden';
-          if (Object.keys(phone).length) theme.layout.header.phone = phone;
+          if (Object.keys(phone).length) siteStyle.layout.header.phone = phone;
         }
       }
     } else if (part === 'footer') {
       const toTop = pick(TO_TOP, raw.toTop, `${at}.toTop`, issues);
-      if (toTop === 'floating') theme.layout.footer.toTop = toTop;
+      if (toTop === 'floating') siteStyle.layout.footer.toTop = toTop;
     } else if (part === 'text' || part === 'button' || part === 'field') {
-      parseLook(part, raw, theme, issues);
+      parseLook(part, raw, siteStyle, issues);
       continue;
     } else if (part === 'motion' || part === 'page' || part === 'shop') {
-      parseFinish(part, raw, theme, issues);
+      parseFinish(part, raw, siteStyle, issues);
       continue;
     } else if (part === 'menu') {
       for (const [key, allowedValues] of [['current', MENU_CURRENT], ['phone', MENU_PHONE]] as const) {
@@ -338,19 +340,19 @@ export function parseTheme(input: unknown): { theme: Theme | null; issues: Issue
         if (value === undefined) continue;
         if (typeof value === 'string' && (allowedValues as readonly string[]).includes(value)) {
           // The first of each list is how a menu looked before ADR 0085, and is kept as an absence.
-          if (value !== allowedValues[0]) (theme.layout.menu as Record<string, string>)[key] = value;
+          if (value !== allowedValues[0]) (siteStyle.layout.menu as Record<string, string>)[key] = value;
         } else issues.push({ path: `${at}.${key}`, message: `one of: ${allowedValues.join(', ')}` });
       }
     }
     if (raw.style !== undefined) {
       const { style, issues: found } = normalizeStyle(raw.style, `${at}.style`);
       issues.push(...found);
-      checkStyleTokens(theme, style, `${at}.style`, issues);
-      if (Object.keys(style).length) theme.layout[part as (typeof STYLED_PARTS)[number]].style = style;
+      checkStyleTokens(siteStyle, style, `${at}.style`, issues);
+      if (Object.keys(style).length) siteStyle.layout[part as (typeof STYLED_PARTS)[number]].style = style;
     }
   }
 
-  return issues.length ? { theme: null, issues } : { theme, issues };
+  return issues.length ? { siteStyle: null, issues } : { siteStyle, issues };
 }
 
 /** One of a list, the first kept as an absence (how it looked before); anything else is reported. */
@@ -370,53 +372,53 @@ function flag(raw: Record<string, unknown>, key: string, at: string, issues: Iss
 }
 
 /** The finishing of a style (ADR 0085 d8): motion, the page's box, the shop's products. */
-function parseFinish(part: 'motion' | 'page' | 'shop', raw: Record<string, unknown>, theme: Theme, issues: Issue[]): void {
+function parseFinish(part: 'motion' | 'page' | 'shop', raw: Record<string, unknown>, siteStyle: SiteStyle, issues: Issue[]): void {
   const at = `layout.${part}`;
   const keys = { motion: ['appear', 'hover'], page: ['boxed', 'background', 'stickySide'], shop: ['badge', 'zoom', 'bar'] }[part];
   for (const key of Object.keys(raw)) if (!keys.includes(key)) issues.push({ path: `${at}.${key}`, message: `one of: ${keys.join(', ')}` });
   if (part === 'motion') {
     const appear = pick(MOTION_APPEAR, raw.appear, `${at}.appear`, issues);
     const hover = pick(MOTION_HOVER, raw.hover, `${at}.hover`, issues);
-    if (appear) theme.layout.motion.appear = appear as 'fade' | 'rise';
-    if (hover) theme.layout.motion.hover = hover as 'lift' | 'zoom';
+    if (appear) siteStyle.layout.motion.appear = appear as 'fade' | 'rise';
+    if (hover) siteStyle.layout.motion.hover = hover as 'lift' | 'zoom';
     return;
   }
   if (part === 'page') {
-    const page = theme.layout.page;
+    const page = siteStyle.layout.page;
     if (flag(raw, 'boxed', at, issues)) page.boxed = true;
     if (flag(raw, 'stickySide', at, issues)) page.stickySide = true;
     if (raw.background !== undefined) {
-      if (typeof raw.background === 'string' && hasToken(theme, 'color', raw.background)) page.background = raw.background;
-      else issues.push({ path: `${at}.background`, message: 'a colour of this theme' });
+      if (typeof raw.background === 'string' && hasToken(siteStyle, 'color', raw.background)) page.background = raw.background;
+      else issues.push({ path: `${at}.background`, message: 'a colour of this style' });
     }
     return;
   }
-  for (const key of keys as ('badge' | 'zoom' | 'bar')[]) if (flag(raw, key, at, issues)) theme.layout.shop[key] = true;
+  for (const key of keys as ('badge' | 'zoom' | 'bar')[]) if (flag(raw, key, at, issues)) siteStyle.layout.shop[key] = true;
 }
 
 /** The text, button and field looks of a style (ADR 0085 d5). */
-function parseLook(part: 'text' | 'button' | 'field', raw: Record<string, unknown>, theme: Theme, issues: Issue[]): void {
+function parseLook(part: 'text' | 'button' | 'field', raw: Record<string, unknown>, siteStyle: SiteStyle, issues: Issue[]): void {
   const at = `layout.${part}`;
   if (part === 'field') {
     for (const key of Object.keys(raw)) if (key !== 'look') issues.push({ path: `${at}.${key}`, message: 'a field has only a look' });
     const look = pick(FIELD_LOOKS, raw.look, `${at}.look`, issues);
-    if (look) theme.layout.field.look = look as 'underline' | 'filled';
+    if (look) siteStyle.layout.field.look = look as 'underline' | 'filled';
     return;
   }
   if (part === 'button') {
     for (const key of Object.keys(raw)) if (key !== 'look' && key !== 'hover') issues.push({ path: `${at}.${key}`, message: 'a button has a look and a hover colour' });
     const look = pick(BUTTON_LOOKS, raw.look, `${at}.look`, issues);
-    if (look) theme.layout.button.look = look as 'outline' | 'text';
+    if (look) siteStyle.layout.button.look = look as 'outline' | 'text';
     if (raw.hover !== undefined) {
-      if (typeof raw.hover === 'string' && hasToken(theme, 'color', raw.hover)) theme.layout.button.hover = raw.hover;
-      else issues.push({ path: `${at}.hover`, message: 'a colour of this theme' });
+      if (typeof raw.hover === 'string' && hasToken(siteStyle, 'color', raw.hover)) siteStyle.layout.button.hover = raw.hover;
+      else issues.push({ path: `${at}.hover`, message: 'a colour of this style' });
     }
     return;
   }
   for (const key of Object.keys(raw)) {
     if (key === 'phone') {
       const phone = pick(TEXT_PHONE, raw.phone, `${at}.phone`, issues);
-      if (phone) theme.layout.text.phone = phone as 'smaller' | 'much-smaller';
+      if (phone) siteStyle.layout.text.phone = phone as 'smaller' | 'much-smaller';
       continue;
     }
     if (!(TEXT_PARTS as readonly string[]).includes(key)) {
@@ -440,42 +442,42 @@ function parseLook(part: 'text' | 'button' | 'field', raw: Record<string, unknow
       else if (given !== 'none') issues.push({ path: where, message: 'upper or none' });
     }
     for (const k of Object.keys(look) as (keyof TextLook)[]) if (look[k] === undefined) delete look[k];
-    if (Object.keys(look).length) theme.layout.text[textPart] = look;
+    if (Object.keys(look).length) siteStyle.layout.text[textPart] = look;
   }
 }
 
-/** The scheme a theme's own colours are made for. */
-export const ownScheme = (theme: Theme): Scheme => theme.scheme ?? 'light';
+/** The scheme a style's own colours are made for. */
+export const ownScheme = (siteStyle: SiteStyle): Scheme => siteStyle.scheme ?? 'light';
 /** The scheme its second palette is for. */
-export const otherScheme = (theme: Theme): Scheme => (ownScheme(theme) === 'light' ? 'dark' : 'light');
-/** The second palette's colours, when the theme has one. */
-export const otherPalette = (theme: Theme): Record<string, string> | undefined => theme[otherScheme(theme)]?.color;
+export const otherScheme = (siteStyle: SiteStyle): Scheme => (ownScheme(siteStyle) === 'light' ? 'dark' : 'light');
+/** The second palette's colours, when the style has one. */
+export const otherPalette = (siteStyle: SiteStyle): Record<string, string> | undefined => siteStyle[otherScheme(siteStyle)]?.color;
 
-/** What the site shows under this theme: what the owner chose, if the theme can show it, and otherwise its own scheme. */
-export function shownBy(theme: Theme): Shows {
-  const shows = theme.shows ?? ownScheme(theme);
-  return shows === ownScheme(theme) || otherPalette(theme) ? shows : ownScheme(theme);
+/** What the site shows under this style: what the owner chose, if the style can show it, and otherwise its own scheme. */
+export function shownBy(siteStyle: SiteStyle): Shows {
+  const shows = siteStyle.shows ?? ownScheme(siteStyle);
+  return shows === ownScheme(siteStyle) || otherPalette(siteStyle) ? shows : ownScheme(siteStyle);
 }
 
 /** Does the site carry the switch between light and dark (ADR 0074 d4)? Only while it follows the visitor. */
-export const hasSchemeSwitch = (theme: Theme): boolean => shownBy(theme) === 'visitor';
+export const hasSchemeSwitch = (siteStyle: SiteStyle): boolean => shownBy(siteStyle) === 'visitor';
 
-/** A theme's colours in one scheme: its own, or its own with the second palette over them. */
-export function colorsFor(theme: Theme, scheme: Scheme): Record<string, string> {
-  return scheme === ownScheme(theme) ? { ...theme.tokens.color } : { ...theme.tokens.color, ...otherPalette(theme) };
+/** A style's colours in one scheme: its own, or its own with the second palette over them. */
+export function colorsFor(siteStyle: SiteStyle, scheme: Scheme): Record<string, string> {
+  return scheme === ownScheme(siteStyle) ? { ...siteStyle.tokens.color } : { ...siteStyle.tokens.color, ...otherPalette(siteStyle) };
 }
 
-/** The scheme of the theme's colours, its second palette, and what the site shows (ADR 0074 d1, d2). */
-function parseSchemes(input: Record<string, unknown>, theme: Theme, issues: Issue[]): void {
+/** The scheme of the style's colours, its second palette, and what the site shows (ADR 0074 d1, d2). */
+function parseSchemes(input: Record<string, unknown>, siteStyle: SiteStyle, issues: Issue[]): void {
   if (input.scheme !== undefined) {
-    if (input.scheme === 'dark') theme.scheme = 'dark';
+    if (input.scheme === 'dark') siteStyle.scheme = 'dark';
     else if (input.scheme !== 'light') issues.push({ path: 'scheme', message: 'light or dark' });
   }
   for (const scheme of SCHEMES) {
     const raw = input[scheme];
     if (raw === undefined) continue;
-    if (scheme === ownScheme(theme)) {
-      issues.push({ path: scheme, message: `the theme's own colours are ${scheme}: they are its tokens` });
+    if (scheme === ownScheme(siteStyle)) {
+      issues.push({ path: scheme, message: `the style's own colours are ${scheme}: they are its tokens` });
       continue;
     }
     if (!isObject(raw)) {
@@ -490,20 +492,20 @@ function parseSchemes(input: Record<string, unknown>, theme: Theme, issues: Issu
     const palette: Record<string, string> = {};
     for (const [token, value] of entries.slice(0, MAX_TOKENS)) {
       const at = `${scheme}.color.${token}`;
-      if (!Object.hasOwn(theme.tokens.color, token)) issues.push({ path: at, message: 'not a colour token of this theme' });
+      if (!Object.hasOwn(siteStyle.tokens.color, token)) issues.push({ path: at, message: 'not a colour token of this style' });
       else if (!isFreeValue('color', value)) issues.push({ path: at, message: 'not a color value' });
       else palette[token] = value;
     }
-    theme[scheme] = { color: palette };
+    siteStyle[scheme] = { color: palette };
   }
   if (input.shows !== undefined) {
     if (typeof input.shows !== 'string' || !(SHOWS as readonly string[]).includes(input.shows)) issues.push({ path: 'shows', message: `one of: ${SHOWS.join(', ')}` });
-    else if (input.shows !== ownScheme(theme) && !otherPalette(theme)) issues.push({ path: 'shows', message: `needs the colours for the ${otherScheme(theme)} ("${otherScheme(theme)}")` });
-    else if (input.shows !== ownScheme(theme)) theme.shows = input.shows as Shows;
+    else if (input.shows !== ownScheme(siteStyle) && !otherPalette(siteStyle)) issues.push({ path: 'shows', message: `needs the colours for the ${otherScheme(siteStyle)} ("${otherScheme(siteStyle)}")` });
+    else if (input.shows !== ownScheme(siteStyle)) siteStyle.shows = input.shows as Shows;
   }
 }
 
-/** The variants a block of this type may wear under this theme. */
-export function variantsOf(theme: Theme, type: BlockType): string[] {
-  return Object.keys(theme.blocks[type]?.variants ?? {});
+/** The variants a block of this type may wear under this style. */
+export function variantsOf(siteStyle: SiteStyle, type: BlockType): string[] {
+  return Object.keys(siteStyle.blocks[type]?.variants ?? {});
 }

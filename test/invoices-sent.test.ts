@@ -14,7 +14,7 @@ import { startRuntime } from '../src/site/runtime.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
 import { inflateRawSync } from 'node:zlib';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-invoices-sent-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -66,8 +66,8 @@ const PACKAGE = JSON.stringify({ format: EXTENSION_FORMAT, manifest, code: CODE 
 describe('an invoice sent on by an extension', () => {
   test('said by the extension, shown on the order, replaced by its newer word, and in the accountant’s list', async () => {
     const store = await Store.open(join(dir, 'sent.db'));
-    await store.setTheme(plain);
-    await store.publishTheme();
+    await store.setSiteStyle(plain);
+    await store.publishSiteStyle();
     await store.setSite({ name: 'Atelier', url: 'https://example.com', language: 'en', languages: [] });
     await store.savePage({ slug: '', title: 'Home', blocks: [] });
     await store.publish('');

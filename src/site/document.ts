@@ -43,7 +43,7 @@ import {
   postDescription,
   resolveMenu,
   type Site,
-  type Theme,
+  type SiteStyle,
   languageOf,
   entrySchemaData,
   faqData,
@@ -84,14 +84,14 @@ const withAlternates = (alternates: Alternate[]) => new Map<string, unknown>([[A
  */
 const clean = (html: string): string => html.replace(/<!--(\[-?\d*|\]|)-->/g, '');
 
-/** The site as a page draws it under this theme: with the switch between light and dark when the theme follows the visitor (ADR 0074 d4). */
-export const withScheme = (site: Site, theme: Theme): Site => {
+/** The site as a page draws it under this style: with the switch between light and dark when the style follows the visitor (ADR 0074 d4). */
+export const withScheme = (site: Site, siteStyle: SiteStyle): Site => {
   const { schemeSwitch: _was, ...rest } = site;
-  return hasSchemeSwitch(theme) ? { ...rest, schemeSwitch: true } : rest;
+  return hasSchemeSwitch(siteStyle) ? { ...rest, schemeSwitch: true } : rest;
 };
 
 // Generated only from checked values (`blocksCss`); `</style` cannot occur in it.
-const own = (blocks: Block[], theme: Theme): string => blocksCss(blocks, theme);
+const own = (blocks: Block[], siteStyle: SiteStyle): string => blocksCss(blocks, siteStyle);
 
 /**
  * A page's markup and the styles its blocks set for themselves. With
@@ -99,7 +99,7 @@ const own = (blocks: Block[], theme: Theme): string => blocksCss(blocks, theme);
  */
 export function renderParts(
   site: Site,
-  theme: Theme,
+  siteStyle: SiteStyle,
   page: Page,
   menu: MenuItem[],
   editing = false,
@@ -108,16 +108,16 @@ export function renderParts(
   /** What a page of the site holds in its own part (ADR 0089 d5): the runtime's mark, or the builder's example. */
   ownPart?: string,
 ): { body: string; css: string } {
-  site = withScheme(site, theme);
+  site = withScheme(site, siteStyle);
   const context = withAlternates(alternates);
   if (ownPart !== undefined) context.set(OWN, ownPart);
-  return { body: clean(render(Layout, { props: { site, page, menu, editing, lists }, context }).body), css: own(page.blocks, theme) + (page.over === true && !theme.layout.header.over && page.blocks[0]?.type === 'hero' ? pageOverCss(theme) : '') };
+  return { body: clean(render(Layout, { props: { site, page, menu, editing, lists }, context }).body), css: own(page.blocks, siteStyle) + (page.over === true && !siteStyle.layout.header.over && page.blocks[0]?.type === 'hero' ? pageOverCss(siteStyle) : '') };
 }
 
 /** The same for an entry of a content type; a blog post when no type is named. */
 export function renderPostParts(
   site: Site,
-  theme: Theme,
+  siteStyle: SiteStyle,
   post: Post,
   menu: MenuItem[],
   editing = false,
@@ -129,10 +129,10 @@ export function renderPostParts(
   designing = false,
   alternates: Alternate[] = [],
 ): { body: string; css: string } {
-  site = withScheme(site, theme);
+  site = withScheme(site, siteStyle);
   return {
     body: clean(render(PostLayout, { props: { site, post, menu, editing, type, lists, template, designing, crumbs: crumbsOf(site, entryTrail(wordsFor(site.language).home, type, post)) }, context: withAlternates(alternates) }).body),
-    css: own([...(template ?? []), ...post.blocks], theme),
+    css: own([...(template ?? []), ...post.blocks], siteStyle),
   };
 }
 
@@ -188,8 +188,8 @@ function iconType(src: string): string {
  * what a section that lists entries may list; a list of entries draws its
  * frame without them, as it always has.
  */
-export function renderFrame(site: Site, theme: Theme, menu: MenuItem[], lists: EntryLists, layout: string, alternates: Alternate[]): string {
-  site = withScheme(site, theme);
+export function renderFrame(site: Site, siteStyle: SiteStyle, menu: MenuItem[], lists: EntryLists, layout: string, alternates: Alternate[]): string {
+  site = withScheme(site, siteStyle);
   const body = clean(render(FrameLayout, { props: { site, menu, lists, layout }, context: withAlternates(alternates) }).body);
   return documentHtml(site, { title: '', shareTitle: '', description: '', path: '/', type: 'website' }, body, '');
 }
@@ -254,9 +254,9 @@ function documentHtml(site: Site, head: Head, body: string, css: string): string
   return `<!doctype html>\n<html lang="${esc(site.language)}">\n<head>\n${lines.join('\n')}\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
 }
 
-export function renderPage(site: Site, theme: Theme, page: Page, menu: MenuItem[], lists: EntryLists = {}, alternates: Alternate[] = []): string {
-  site = withScheme(site, theme);
-  const { body, css } = renderParts(site, theme, page, menu, false, lists, alternates);
+export function renderPage(site: Site, siteStyle: SiteStyle, page: Page, menu: MenuItem[], lists: EntryLists = {}, alternates: Alternate[] = []): string {
+  site = withScheme(site, siteStyle);
+  const { body, css } = renderParts(site, siteStyle, page, menu, false, lists, alternates);
   return documentHtml(
     site,
     {
@@ -286,7 +286,7 @@ const feedOf = (site: Site, type: ContentType): string => (site.url && type.feed
 
 export function renderPost(
   site: Site,
-  theme: Theme,
+  siteStyle: SiteStyle,
   post: Post,
   menu: MenuItem[],
   type: ContentType = postsType(),
@@ -294,8 +294,8 @@ export function renderPost(
   template: Block[] | null = null,
   alternates: Alternate[] = [],
 ): string {
-  site = withScheme(site, theme);
-  const { body, css } = renderPostParts(site, theme, post, menu, false, type, lists, template, false, alternates);
+  site = withScheme(site, siteStyle);
+  const { body, css } = renderPostParts(site, siteStyle, post, menu, false, type, lists, template, false, alternates);
   const trail = breadcrumbData(site.url, entryTrail(wordsFor(site.language).home, type, post));
   // An event or a product, and the questions the entry answers (ADR 0061 d1, d3).
   const own = entrySchemaData(site, type, post, `${site.url}${entryPath(type, post.slug)}`, postDescription(post));

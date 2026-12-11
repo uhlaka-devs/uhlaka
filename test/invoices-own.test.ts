@@ -22,7 +22,7 @@ import { startRuntime } from '../src/site/runtime.ts';
 import { startEditor } from '../src/site/server.ts';
 import { type SiteEvent, Store } from '../src/site/store.ts';
 import { WEBHOOK_EVENTS } from '../src/site/webhooks.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-own-invoices-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -428,8 +428,8 @@ describe('invoices the shop makes', () => {
 describe('the admin and checkout', () => {
   test('turning invoices on waits for the seller; the order says Uhlaka makes them; the buyer chooses a country', async () => {
     const store = await Store.open(join(dir, 'admin.db'));
-    await store.setTheme(plain);
-    await store.publishTheme();
+    await store.setSiteStyle(plain);
+    await store.publishSiteStyle();
     await store.setSite({ name: 'Atelier', url: 'https://example.com', language: 'en', languages: [], business: { country: 'DE' } });
     await store.savePage({ slug: '', title: 'Home', blocks: [] });
     await store.publish('');

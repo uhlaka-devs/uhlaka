@@ -1,7 +1,7 @@
 /**
  * The site's menu as a document (ADR 0008): a short tree of items the owner
- * arranges. What it holds is content, like the logo: it stays when the theme
- * changes. How it is drawn is the theme's.
+ * arranges. What it holds is content, like the logo: it stays when the style
+ * changes. How it is drawn is the style's.
  *
  * An item points at a page or the blog by name, not by address. So its label
  * can follow the page's title, and an item whose page is gone is left out of

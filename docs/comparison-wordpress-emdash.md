@@ -40,8 +40,8 @@ point-and-click site builder.
 
 **Uhlaka** is Svelte 5 on Bun, GPL-3.0-or-later, on SQLite, Postgres or MySQL.
 Pages are block trees saved as data, edited visually on the real page. A block
-keeps content and style apart, and style binds to theme tokens. A theme is a
-data document with a visual builder and contains no code. The site is
+keeps content and look apart, and a block's look binds to the style's tokens. The
+site's style (what WordPress calls a theme, ADR 0121) is a data document with a visual builder and contains no code. The site is
 published as static files. Content types are made in the admin, and a WordPress
 export comes over with a plan shown first, images, links rewritten, old
 addresses kept alive and a report of what did not come.
@@ -54,7 +54,7 @@ These are worth protecting. None of the other two has all of them.
 |---|---|---|---|
 | Visual editing on the real page, for non-developers | yes | yes | inline text editing; no site builder |
 | Content and style kept apart, style bound to tokens | yes, by rule (ADR 0001 d7) | partly: `theme.json` presets, but free values and custom CSS live in the block | not a CMS concern; styling is in Astro code |
-| A theme is data, built visually, with no code | yes | block themes are mostly data, but PHP is still allowed | no: a theme is an Astro project |
+| The look (a theme; in Uhlaka a style) is data, built visually, with no code | yes | block themes are mostly data, but PHP is still allowed | no: a theme is an Astro project |
 | Published as static files, any host, nothing to break into | yes, the main path | no (plugins exist) | no: rendered on request (Live Collections) |
 | Raw HTML and CSS refused in core | yes | no: 7.0 adds per-block custom CSS and an HTML block with JS | Portable Text, so mostly yes |
 | WordPress import that shows its plan first and reports what it drops | yes | n/a | wizard, no plan-first report described |
@@ -165,8 +165,8 @@ Read at `zveltio-devs/zveltio` on 2026-11-19, read-only.
 That fits Zveltio, which is an application platform: its users build their own
 front ends over their data, so many clients are the point. **Uhlaka is
 different in one way that changes the answer.** Its visitors receive static
-HTML and CSS. The markup of a block is the same under every theme (ADR 0006
-d3), and the theme is a stylesheet made from tokens. For a visitor the site is
+HTML and CSS. The markup of a block is the same under every style (ADR 0006
+d3), and the style is a stylesheet made from tokens. For a visitor the site is
 already framework-agnostic: no Svelte reaches the browser.
 
 ### Where a framework could matter
@@ -190,7 +190,7 @@ already framework-agnostic: no Svelte reaches the browser.
 
 | Level | What it is | Cost | Gives |
 |---|---|---|---|
-| **A. Content as files** | The export writes, next to each page's HTML, its document as JSON, plus an index per content type and the theme's CSS. Same rules: only what is published. | Small. No server, no API to keep stable beyond the document format, which `src/core` already defines and validates. | Any framework can read the site at build time, from any static host. Headless use, and the open export of P2, almost free. |
+| **A. Content as files** | The export writes, next to each page's HTML, its document as JSON, plus an index per content type and the style's CSS. Same rules: only what is published. | Small. No server, no API to keep stable beyond the document format, which `src/core` already defines and validates. | Any framework can read the site at build time, from any static host. Headless use, and the open export of P2, almost free. |
 | **B. One documented API, and the admin uses only it** | The `/api/` routes become the public, versioned API (read and write, behind the accounts of P0). `src/admin/api.ts` becomes a small typed client over it, published as a pure TypeScript package with no framework. The admin, the CLI and later the MCP server of ADR 0014 all use it; no route exists only for the admin. | Medium, and mostly work P0 forces anyway: once there are accounts, every route needs authentication, permissions and a stable shape. Adds a promise to keep: versioning and deprecation. | Whatever the admin can do, an integration or an agent can do, through the same checks. Bugs in the API show up in our own admin first. |
 | **C. Zveltio's model** | The SDK above plus `@uhlaka/react` and `@uhlaka/vue`, block components per framework, real-time and offline. | Large and permanent: each block type × each framework, a contract test per renderer, two more packages to release, and a visual editor that cannot show those renderers. | Developers who want our blocks inside their React or Vue app. Today nobody is asking. |
 
@@ -205,7 +205,7 @@ already framework-agnostic: no Svelte reaches the browser.
 - **A goes with the open export (P2, item 12)**, moved earlier if a first user
   wants a headless site.
 - **For other frameworks, publish the contract, not the components.** A
-  fixture set (block JSON in, expected HTML out) and the theme's CSS let anyone
+  fixture set (block JSON in, expected HTML out) and the style's CSS let anyone
   write a React or Vue renderer and prove it matches. If one is ever official,
   it is held by the same contract test as ours. Until then, a framework app can
   insert the block HTML the API or the export gives, which is safe because the
@@ -216,7 +216,7 @@ already framework-agnostic: no Svelte reaches the browser.
 
 ## What Uhlaka should not take
 
-- **Code in themes** (EmDash's Astro themes, WordPress's PHP). Themes as data is
+- **Code in themes** (EmDash's Astro themes, WordPress's PHP). Styles as data (themes without code) is
   uhlaka's best idea.
 - **Per-block custom CSS and an HTML block with script** (WordPress 7.0). ADR
   0001 d7 refuses them in core for a security reason, and that still holds.
@@ -234,11 +234,11 @@ already framework-agnostic: no Svelte reaches the browser.
   site, and show the banner only when a module or an embed adds something that
   needs it. This is a stronger EU default than "cookie consent included".
 - **Accessibility as a gate, not a hope.** The European Accessibility Act
-  applies since June 2025. Check contrast in the theme builder (already named in
+  applies since June 2025. Check contrast in the style builder (already named in
   ADR 0004), require alt text or an explicit "decorative" on every image, keep a
   heading order, and run an automated WCAG 2.2 AA check in the end-to-end test.
 - **Performance budgets on the export.** A page over a size or with layout
-  shift fails the build, so a theme cannot make the site slow without someone
+  shift fails the build, so a style cannot make the site slow without someone
   noticing.
 - **A say over AI crawlers.** A machine-readable opt-out of text and data
   mining (the EU copyright directive, Article 4) and an `llms.txt`, both set in
@@ -263,7 +263,7 @@ ADR 0001 d4 needs.
    link of ADR 0001 d9. Everything else in this list assumes it. With it,
    **one documented API that the admin uses and nothing else bypasses**
    (level B above).
-2. **Revisions and restore** for pages, entries and the theme; autosave.
+2. **Revisions and restore** for pages, entries and the style; autosave.
 3. **Publishing as a pipeline**: incremental export, scheduled publishing, and
    at least two targets (a folder and S3-compatible storage).
 4. **Responsive images and self-hosted fonts**, because they decide the first
@@ -290,7 +290,7 @@ ADR 0001 d4 needs.
     common Gutenberg blocks.
 12. An open site export that imports back; the JSON next to the HTML (level A
     above), and the block fixtures that let others write a renderer.
-13. Dark mode and values per screen size in the theme.
+13. Dark mode and values per screen size in the style.
 14. Performance budgets on the export, and the AI-crawler settings.
 15. Editor notes, a command palette, an audit log (the last as a module).
 

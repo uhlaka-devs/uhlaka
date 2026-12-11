@@ -1,7 +1,7 @@
 /**
  * Search on the site (ADR 0042). The runtime reads the pages it serves, the
  * same files an export writes, and answers `/_/search?q=` with a page of the
- * site's own: its header, its menu, its theme, and what matches. No script,
+ * site's own: its header, its menu, its style, and what matches. No script,
  * no service elsewhere, nothing sent anywhere.
  */
 import { wordsFor } from '../blocks/words.ts';

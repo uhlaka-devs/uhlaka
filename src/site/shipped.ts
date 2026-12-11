@@ -1,12 +1,12 @@
 /**
- * What ships inside the program: the themes, the language packs, the CSS
+ * What ships inside the program: the styles, the language packs, the CSS
  * every page starts from. Imported, not read from a folder, so the single
  * executable (`tools/build.ts`) carries them. A test holds these lists to the
  * folders, so a file added there is not forgotten here.
  */
-import plain from '../../themes/plain.json';
-import studio from '../../themes/studio.json';
-import blueprint from '../../themes/blueprint.json';
+import plain from '../../styles/plain.json';
+import studio from '../../styles/studio.json';
+import blueprint from '../../styles/blueprint.json';
 import ro from '../../languages/ro.json';
 import baseCss from '../blocks/base.css' with { type: 'text' };
 import adminTokens from '../admin/tokens.css' with { type: 'text' };
@@ -16,13 +16,13 @@ import { FONT_FILES } from './shipped-fonts.ts';
 import adminIcon from '../../brand/uhlaka-icon-16.svg' with { type: 'text' };
 import statsPackage from '../../extensions/stats/stats.uhlaka-extension' with { type: 'text' };
 
-/** The themes in `themes/`, by file name. */
-export const SHIPPED_THEMES: Record<string, unknown> = { 'blueprint.json': blueprint, 'plain.json': plain, 'studio.json': studio };
+/** The styles in `styles/`, by file name. */
+export const SHIPPED_STYLES: Record<string, unknown> = { 'blueprint.json': blueprint, 'plain.json': plain, 'studio.json': studio };
 /** The language packs in `languages/`, by file name. */
 export const SHIPPED_LANGUAGES: Record<string, unknown> = { 'ro.json': ro };
 /** Uhlaka's tab icon, the logo's 16 px drawing (ADR 0080 d3, d4). */
 export const ADMIN_ICON: string = adminIcon;
-/** The structure every page's CSS starts with; the theme's comes after it. */
+/** The structure every page's CSS starts with; the style's comes after it. */
 export const BASE_CSS: string = baseCss;
 /** The admin's design tokens (ADR 0084): every colour, size and duration of the admin, in one file. */
 export const ADMIN_TOKENS: string = adminTokens;
@@ -48,8 +48,8 @@ export const shippedFont = (name: string): Promise<Uint8Array> | null => {
   if (!bytes) read.set(name, (bytes = readFile(path)));
   return bytes;
 };
-/** The theme a new site starts with. */
-export const DEFAULT_THEME: unknown = plain;
+/** The style a new site starts with. */
+export const DEFAULT_STYLE: unknown = plain;
 /**
  * The statistics, packed (ADR 0062 d8): an extension the program carries, so
  * that the Statistics screen installs it with one button. A test holds it to

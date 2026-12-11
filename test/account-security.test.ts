@@ -14,7 +14,7 @@ import { type EditorServer, startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
 import { stepAt, totpCode } from '../src/site/totp.ts';
 import { coseToSpki, readCbor, verifyAssertion, verifyRegistration } from '../src/site/webauthn.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-security-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -155,7 +155,8 @@ describe('the activity log, said in a line', () => {
     expect(describeCall('POST', at('/api/v1/types/posts/entry/publish'), { slug: 'hello' })).toEqual({ action: 'entry.published', target: 'posts/hello' });
     expect(describeCall('DELETE', at('/api/page?kind=posts&slug=old'), null)).toEqual({ action: 'entry.removed', target: 'posts/old' });
     expect(describeCall('POST', at('/api/publish'), { kind: 'page', slug: 'home' })).toEqual({ action: 'page.published', target: 'home' });
-    expect(describeCall('POST', at('/api/theme/publish'), null)).toEqual({ action: 'theme.published', target: '' });
+    expect(describeCall('POST', at('/api/style/publish'), null)).toEqual({ action: 'style.published', target: '' });
+    expect(describeCall('POST', at('/api/theme/publish'), null)).toEqual({ action: 'style.published', target: '' });
     expect(describeCall('POST', at('/api/users'), { email: 'ion@example.com', role: 'editor' })).toEqual({ action: 'people.done', target: 'ion@example.com' });
     expect(describeCall('DELETE', at('/api/extensions/forum'), null)).toEqual({ action: 'extensions.removed', target: 'forum' });
   });
@@ -202,7 +203,7 @@ describe('the served admin', () => {
     siteDir = await mkdtemp(join(dir, 'served-'));
     store = await Store.open(join(siteDir, 'site.db'));
     await store.setSite({ name: 'Atelier', types: [postsType()] });
-    await store.setTheme(plain);
+    await store.setSiteStyle(plain);
     editor = await startEditor(store, { listen: false, public: `${PUBLIC}/` });
   });
   afterEach(async () => {
@@ -349,7 +350,7 @@ describe('the served admin', () => {
   test('the site check names an owner who signs in with a password alone', async () => {
     const { cookie } = await ana();
     await store.addUser({ email: 'ion@example.com', role: 'editor', password: PASSWORD });
-    await store.publishTheme();
+    await store.publishSiteStyle();
     await store.savePage({ slug: '', title: 'Home', blocks: [] });
     await call('POST', '/api/publish', { slug: '' }, cookie);
     expect(((await call('GET', '/api/check', undefined, cookie)).data.check as { secondFactor?: string[] }).secondFactor).toEqual(['Ana']);

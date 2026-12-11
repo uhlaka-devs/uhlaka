@@ -5,7 +5,7 @@
  */
 import { normalizePost, postsType } from '../src/core/index.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const WORDS = 'oak kitchen garden river stone light bread market window harbour winter letter school bridge music field coffee paper village summer'.split(' ');
 const word = (n: number): string => WORDS[n % WORDS.length] as string;
@@ -36,8 +36,8 @@ export function benchPost(i: number, edit = 0): string {
 export async function makeBenchSite(address: string, count: number): Promise<Store> {
   const store = await Store.open(address);
   await store.setSite({ name: 'Bench', url: 'https://bench.example', types: [postsType()] });
-  await store.setTheme(plain);
-  await store.publishTheme();
+  await store.setSiteStyle(plain);
+  await store.publishSiteStyle();
   for (const slug of ['', 'about']) {
     await store.savePage({ slug, title: slug ? 'About' : 'Home', blocks: [{ id: 'b_l', type: 'entries', content: { title: 'Latest', source: 'posts', count: 5, more: 'All' } }] });
     await store.publish(slug);

@@ -12,7 +12,7 @@ import { type Block, linkSuggestions, linksIn, normalizeBlocks, normalizeTypes }
 import { SCHEMA_VERSION } from '../src/site/migrations.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-seo-tools-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -49,8 +49,8 @@ describe('links a page could add (ADR 0077 d1)', () => {
 describe('every title and description in one table (ADR 0077 d2)', () => {
   test('read, written, and published again when nothing else waited', async () => {
     const store = await Store.open(join(dir, 'table.db'));
-    await store.setTheme(plain);
-    await store.publishTheme();
+    await store.setSiteStyle(plain);
+    await store.publishSiteStyle();
     await store.setSite({ name: 'Atelier', url: 'https://example.com', types: normalizeTypes([{ name: 'Events', fields: [] }]) });
     const type = (await store.site()).types[0]?.id as string;
     await store.savePage({ slug: 'about', title: 'About', blocks: [text('We make tables.')] });

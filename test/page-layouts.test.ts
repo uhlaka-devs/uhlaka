@@ -7,16 +7,16 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { layoutAreas, layoutOf, layoutSections, MAX_LAYOUTS, normalizeLayouts, normalizePage, normalizeSite, normalizeTypes, parseTheme, READY_LAYOUTS, STANDARD, type Theme, translatedPage, withAreas } from '../src/core/index.ts';
+import { layoutAreas, layoutOf, layoutSections, MAX_LAYOUTS, normalizeLayouts, normalizePage, normalizeSite, normalizeTypes, parseSiteStyle, READY_LAYOUTS, STANDARD, type SiteStyle, translatedPage, withAreas } from '../src/core/index.ts';
 import { renderPage } from '../src/site/document.ts';
 import { publishedSite } from '../src/site/export.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-page-layouts-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
-const theme = parseTheme(plain).theme as Theme;
+const siteStyle = parseSiteStyle(plain).siteStyle as SiteStyle;
 
 describe('a layout', () => {
   test('is a few closed choices, cleaned; a site has the ready ones until it changes them, and always a standard one', () => {
@@ -59,7 +59,7 @@ describe('a layout', () => {
       [section],
       'ro',
     );
-    const page = (layout?: string) => renderPage(site, theme, normalizePage({ slug: 'x', title: 'X', layout, blocks: [{ id: 'b_t', type: 'text', content: {} }] }).page, []);
+    const page = (layout?: string) => renderPage(site, siteStyle, normalizePage({ slug: 'x', title: 'X', layout, blocks: [{ id: 'b_t', type: 'text', content: {} }] }).page, []);
     const standard = page();
     expect(standard).toContain('class="site-header"');
     expect(standard).toContain('Made by hand');
@@ -95,8 +95,8 @@ describe('the store, the editor and the export', () => {
       return { status: response.status, data: (await response.json()) as Record<string, any> };
     };
     try {
-      await store.setTheme(plain);
-      await store.publishTheme();
+      await store.setSiteStyle(plain);
+      await store.publishSiteStyle();
       const types = [{ id: 'posts', name: 'Blog', singular: 'Post', path: 'blog', dated: true, layout: 'shop' }];
       const shop = { id: 'shop', name: 'Shop', sidebar: 'right', side: 'offer' };
       expect((await call('PUT', '/api/site', { site: { name: 'Atelier', types, layouts: [shop] } })).data.error).toBeUndefined();

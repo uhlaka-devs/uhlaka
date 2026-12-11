@@ -1,14 +1,14 @@
 import { describe, expect, test } from 'bun:test';
-import { DESIGN_PARTS, readyMade, sameTheme, tryTheme } from '../src/admin/themeEdit.ts';
-import { parseTheme, type Theme } from '../src/core/index.ts';
-import blueprint from '../themes/blueprint.json';
-import plain from '../themes/plain.json';
-import studio from '../themes/studio.json';
+import { DESIGN_PARTS, readyMade, sameSiteStyle, trySiteStyle } from '../src/admin/siteStyleEdit.ts';
+import { parseSiteStyle, type SiteStyle } from '../src/core/index.ts';
+import blueprint from '../styles/blueprint.json';
+import plain from '../styles/plain.json';
+import studio from '../styles/studio.json';
 
-const parsed = (raw: unknown): Theme => {
-  const { theme } = parseTheme(raw);
-  if (!theme) throw new Error('not a theme');
-  return theme;
+const parsed = (raw: unknown): SiteStyle => {
+  const { siteStyle } = parseSiteStyle(raw);
+  if (!siteStyle) throw new Error('not a style');
+  return siteStyle;
 };
 const ready = [blueprint, plain, studio].map(parsed);
 
@@ -20,8 +20,8 @@ describe('Design (ADR 0082)', () => {
   test('a ready-made style is known as itself, whatever the order of its keys', () => {
     const reversed = (v: unknown): unknown =>
       Array.isArray(v) ? v.map(reversed) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).reverse().map(([k, x]) => [k, reversed(x)])) : v;
-    const shuffled = reversed(ready[1]) as Theme;
-    expect(sameTheme(shuffled, ready[1] as Theme)).toBe(true);
+    const shuffled = reversed(ready[1]) as SiteStyle;
+    expect(sameSiteStyle(shuffled, ready[1] as SiteStyle)).toBe(true);
     expect(readyMade(shuffled, ready)?.name).toBe('Plain');
   });
 
@@ -34,18 +34,18 @@ describe('Design (ADR 0082)', () => {
   });
 
   test('a style changed by hand, or renamed, is no longer the ready-made one: choosing another asks first', () => {
-    const sticky = tryTheme(ready[1] as Theme, (d) => { d.layout.header.sticky = !d.layout.header.sticky; }, 'invalid');
+    const sticky = trySiteStyle(ready[1] as SiteStyle, (d) => { d.layout.header.sticky = !d.layout.header.sticky; }, 'invalid');
     expect(sticky.problem).toBe('');
-    expect(readyMade(sticky.theme as Theme, ready)).toBeNull();
-    const renamed = tryTheme(ready[0] as Theme, (d) => { d.name = 'Mine'; }, 'invalid');
-    expect(readyMade(renamed.theme as Theme, ready)).toBeNull();
+    expect(readyMade(sticky.siteStyle as SiteStyle, ready)).toBeNull();
+    const renamed = trySiteStyle(ready[0] as SiteStyle, (d) => { d.name = 'Mine'; }, 'invalid');
+    expect(readyMade(renamed.siteStyle as SiteStyle, ready)).toBeNull();
   });
 
   test('a change that would leave the style invalid is not made, and says why', () => {
-    const bad = tryTheme(ready[0] as Theme, (d) => { d.tokens.color.primary = 'url(https://evil.example)'; }, 'invalid');
-    expect(bad.theme).toBeNull();
+    const bad = trySiteStyle(ready[0] as SiteStyle, (d) => { d.tokens.color.primary = 'url(https://evil.example)'; }, 'invalid');
+    expect(bad.siteStyle).toBeNull();
     expect(bad.problem).toContain('primary');
-    const untouched = ready[0] as Theme;
+    const untouched = ready[0] as SiteStyle;
     expect(untouched.tokens.color.primary).toBe('#2337a8');
   });
 });

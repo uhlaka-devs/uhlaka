@@ -7,7 +7,7 @@ import { paragraphs } from '../src/core/index.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
 import { type EdgeCache, throughEdge } from '../src/worker/edge.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-edge-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -24,8 +24,8 @@ function memoryCache(): EdgeCache & { kept: Map<string, Response> } {
 describe('pages in Cloudflare\'s cache (ADR 0117 d9)', () => {
   test('kept by the live generation; a publish is seen at once; a page of someone signed in, the API or a query is never kept', async () => {
     const store = await Store.open(join(dir, 'site.db'));
-    await store.setTheme(plain);
-    await store.publishTheme();
+    await store.setSiteStyle(plain);
+    await store.publishSiteStyle();
     await store.setSite({ name: 'Atelier', url: 'https://example.com', language: 'en' });
     await store.savePage({ slug: '', title: 'Home', blocks: [] });
     await store.savePage({ slug: 'about', title: 'About', blocks: [{ id: 't1', type: 'text', content: { body: paragraphs('First words.') } }] });

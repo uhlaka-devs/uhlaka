@@ -1,11 +1,11 @@
 /** ADR 0107 d1: ready-made parts of a page, and ready-made pages to start from. */
 import { describe, expect, test } from 'bun:test';
-import { type Block, exampleWordsIn, MAX_DEPTH, placeholderWords, normalizePage, normalizeSite, PAGE_STARTS, PATTERN_GROUPS, PATTERN_WORDS, PATTERNS, pageStartBlocks, parseTheme, patternBlocks, READY_LAYOUTS, samplePages, type Theme, withoutIds } from '../src/core/index.ts';
+import { type Block, exampleWordsIn, MAX_DEPTH, placeholderWords, normalizePage, normalizeSite, PAGE_STARTS, PATTERN_GROUPS, PATTERN_WORDS, PATTERNS, pageStartBlocks, parseSiteStyle, patternBlocks, READY_LAYOUTS, samplePages, type SiteStyle, withoutIds } from '../src/core/index.ts';
 import { en } from '../src/admin/messages.ts';
 import { renderParts } from '../src/site/document.ts';
-import blueprint from '../themes/blueprint.json';
-import plain from '../themes/plain.json';
-import studio from '../themes/studio.json';
+import blueprint from '../styles/blueprint.json';
+import plain from '../styles/plain.json';
+import studio from '../styles/studio.json';
 import roPack from '../languages/ro.json';
 
 const ro = roPack as unknown as Record<string, string>;
@@ -54,15 +54,15 @@ describe('ready-made parts', () => {
   test('each draws under every shipped style, with its words and without a picture it was not given', () => {
     const site = normalizeSite({ name: 'S' });
     for (const raw of [plain, studio, blueprint]) {
-      const theme = parseTheme(raw).theme as Theme;
+      const siteStyle = parseSiteStyle(raw).siteStyle as SiteStyle;
       for (const pattern of PATTERNS) {
         const page = normalizePage({ title: 'T', blocks: patternBlocks(pattern.id) }).page;
-        const { body } = renderParts(site, theme, page, []);
+        const { body } = renderParts(site, siteStyle, page, []);
         expect(body.length).toBeGreaterThan(0);
         expect(body).not.toContain('<img src=""');
       }
     }
-    const site2 = renderParts(normalizeSite({ name: 'S' }), parseTheme(plain).theme as Theme, normalizePage({ title: 'T', blocks: patternBlocks('hero') }).page, []).body;
+    const site2 = renderParts(normalizeSite({ name: 'S' }), parseSiteStyle(plain).siteStyle as SiteStyle, normalizePage({ title: 'T', blocks: patternBlocks('hero') }).page, []).body;
     expect(site2).toContain(PATTERN_WORDS.heroTitle);
   });
 });

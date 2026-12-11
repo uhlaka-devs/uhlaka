@@ -19,7 +19,7 @@ import { exportSite } from '../src/site/export.ts';
 import { databaseKind, shownAddress, Store, VERSIONS_KEPT } from '../src/site/store.ts';
 import type { Mail } from '../src/site/mail.ts';
 import { startRuntime } from '../src/site/runtime.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='), (c) => c.charCodeAt(0));
 const WXR = await Bun.file(new URL('./fixtures/wordpress.xml', import.meta.url)).text();
@@ -51,18 +51,18 @@ for (const [name, address] of databases) {
       for (const table of ['meta', 'pages', 'entries', 'media', 'messages', 'users', 'sessions', 'links', 'extensions', 'extension_rows', 'versions', 'visitors', 'visitor_sessions', 'visitor_links', 'mail_queue']) await old.rawForTests(`DROP TABLE IF EXISTS ${table}`);
       await old.close();
       store = await Store.open(address);
-      await store.setTheme(plain);
-      await store.publishTheme();
+      await store.setSiteStyle(plain);
+      await store.publishSiteStyle();
     });
 
-    test('settings, theme and redirects are kept, and saving twice replaces', async () => {
+    test('settings, style and redirects are kept, and saving twice replaces', async () => {
       expect(await store.isEmpty()).toBe(true);
       await store.setSite({ name: 'Atelier Nord', language: 'ro' });
       expect(await store.isEmpty()).toBe(false);
       await store.setSite({ name: 'Atelier Sud ăîșțâ 🌲', language: 'ro' });
       expect((await store.site()).name).toBe('Atelier Sud ăîșțâ 🌲');
-      expect((await store.theme())?.name).toBe('Plain');
-      expect(await store.themeChanged()).toBe(false);
+      expect((await store.siteStyle())?.name).toBe('Plain');
+      expect(await store.siteStyleChanged()).toBe(false);
       await store.setRedirects([{ from: '/old/', to: '/' }]);
       expect(await store.redirects()).toEqual([{ from: '/old/', to: '/' }]);
     });

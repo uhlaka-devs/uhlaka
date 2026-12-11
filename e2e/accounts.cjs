@@ -105,11 +105,11 @@ const PASSWORD = 'a long enough password';
     await welcome.locator('[data-password]').fill(PASSWORD);
     await welcome.locator('button[type="submit"]').click();
     await editor.locator('[data-nav="pages"]').waitFor();
-    for (const hidden of ['messages', 'settings', 'theme', 'types', 'import', 'people'])
+    for (const hidden of ['messages', 'settings', 'style', 'types', 'import', 'people'])
       assert((await editor.locator(`[data-nav="${hidden}"]`).count()) === 0, `an editor does not see ${hidden}`);
     await editor.locator('[data-open]').first().click();
     await editor.locator('.builder:not([hidden])').waitFor();
-    assert((await editor.locator('[data-design-mode], [data-nav="settings"], [data-nav="theme"]').count()) === 0, 'an editor has no site or theme buttons in the builder');
+    assert((await editor.locator('[data-design-mode], [data-nav="settings"], [data-nav="style"]').count()) === 0, 'an editor has no site or style buttons in the builder');
     await editor.frameLocator('iframe').locator('h1').first().waitFor();
     assert(true, 'an editor opens a page in the builder');
 

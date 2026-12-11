@@ -20,7 +20,7 @@ import { SHIPPED_STATS } from '../src/site/shipped.ts';
 import { localShared } from '../src/site/shared.ts';
 import { counted, dayIn, deviceOf, isZone, sourceOf, visits, zoneFor } from '../src/site/stats.ts';
 import { STATS, Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 import { packExtension } from '../tools/pack-extension.ts';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-stats-'));
@@ -60,8 +60,8 @@ async function install(store: Store): Promise<void> {
 
 async function site(file: string): Promise<Store> {
   const store = await Store.open(join(dir, file));
-  await store.setTheme(plain);
-  await store.publishTheme();
+  await store.setSiteStyle(plain);
+  await store.publishSiteStyle();
   await store.setSite({ name: 'Atelier', url: 'https://site.example' });
   await store.savePage({ slug: '', title: 'Home', blocks: [] });
   await store.publish('');
@@ -234,8 +234,8 @@ describe('counted as the site is served', () => {
     const runtime = startRuntime(store, { listen: false, log: () => {}, now: () => clock, shared });
     const get = (path: string, headers: Record<string, string> = {}, ip = '10.0.0.1') => runtime.fetch(visit(path, headers), ip);
     try {
-      await store.setTheme(plain);
-      await store.publishTheme();
+      await store.setSiteStyle(plain);
+      await store.publishSiteStyle();
       await store.setSite({ name: 'Atelier', url: 'https://site.example' });
       await store.savePage({ slug: '', title: 'Home', blocks: [] });
       await store.publish('');
@@ -304,8 +304,8 @@ describe('counted as the site is served', () => {
     let clock = Date.parse('2026-11-21T10:00:00Z');
     const runtime = startRuntime(store, { listen: false, log: () => {}, now: () => clock });
     try {
-      await store.setTheme(plain);
-      await store.publishTheme();
+      await store.setSiteStyle(plain);
+      await store.publishSiteStyle();
       await store.savePage({ slug: '', title: 'Home', blocks: [] });
       await store.publish('');
       await store.savePage({ slug: 'secret', title: 'Secret', blocks: [] });

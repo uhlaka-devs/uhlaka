@@ -8,7 +8,7 @@
  * (ADR 0064 d6), and even then without anything to sign in with; so are the
  * shop's orders, which name their buyers (ADR 0065).
  */
-import { type Audience, type ContentType, type Focus, type Form, type Layout, type Level, mediaNameOf, normalizeShopSettings, type Redirect, type Site, SITE_PAGES, type SitePage, slugify, type Theme } from '../core/index.ts';
+import { type Audience, type ContentType, type Focus, type Form, type Layout, type Level, mediaNameOf, normalizeShopSettings, type Redirect, type Site, SITE_PAGES, type SitePage, slugify, type SiteStyle } from '../core/index.ts';
 import type { Store } from './store.ts';
 import { normalizeVisitorSettings } from '../parts/visitors/gate.ts';
 import type { ContentVisitor } from '../parts/visitors/transfer.ts';
@@ -90,9 +90,9 @@ export interface ContentFile {
   from: { name: string; url: string; language: string; languages: string[] };
   /** The site's layouts (ADR 0035), always: a page or a type names one. Absent: the ready ones. */
   layouts?: Layout[];
-  /** With `design`: the site's settings, menu included, its theme and its old addresses. */
+  /** With `design`: the site's settings, menu included, its style and its old addresses. */
   settings?: Site;
-  theme?: { draft: Theme | null; published: Theme | null };
+  style?: { draft: SiteStyle | null; published: SiteStyle | null };
   /** With `design`: the pages of the site the owner designed (ADR 0089 d5), the cart, checkout, an order and My account. */
   sitePages?: Partial<Record<SitePage, { draft: unknown; published: unknown }>>;
   redirects?: Redirect[];
@@ -194,7 +194,7 @@ export async function exportContent(store: Store, asked: string[] = [], now = ne
   };
   if (parts.includes('design')) {
     file.settings = site;
-    file.theme = { draft: await store.theme(), published: await store.publishedTheme() };
+    file.style = { draft: await store.siteStyle(), published: await store.publishedSiteStyle() };
     const designed: NonNullable<ContentFile['sitePages']> = {};
     for (const id of SITE_PAGES) {
       const draft = await store.sitePage(id);

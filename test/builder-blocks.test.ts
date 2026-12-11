@@ -5,22 +5,22 @@
  * countdown brings the site's one small script.
  */
 import { describe, expect, test } from 'bun:test';
-import { BLOCK_TYPES, type Block, blocksCss, countFreeValues, createBlock, normalizeBlocks, normalizeSite, ownValueCount, parseTheme, resetToTheme, SITE_ICON_NAMES, type Theme, withoutOwnValues } from '../src/core/index.ts';
+import { BLOCK_TYPES, type Block, blocksCss, countFreeValues, createBlock, normalizeBlocks, normalizeSite, ownValueCount, parseSiteStyle, resetToSiteStyle, SITE_ICON_NAMES, type SiteStyle, withoutOwnValues } from '../src/core/index.ts';
 import { renderPage, renderParts } from '../src/site/document.ts';
 import { SITE_SCRIPT, SITE_SCRIPT_PATH } from '../src/site/site-script.ts';
 import { BLOCK_GROUPS } from '../src/admin/blockGroups.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
-const theme = parseTheme(plain).theme as Theme;
+const siteStyle = parseSiteStyle(plain).siteStyle as SiteStyle;
 const site = normalizeSite({ name: 'S' });
 const blocks = (list: unknown[]): Block[] => normalizeBlocks(list).blocks;
 const page = (list: unknown[]) => ({ slug: 'x', title: 'X', description: '', inMenu: false, blocks: blocks(list) });
-const html = (list: unknown[]): string => renderPage(site, theme, page(list), []);
+const html = (list: unknown[]): string => renderPage(site, siteStyle, page(list), []);
 const shown = (list: unknown[]): string => {
   const all = html(list);
   return all.slice(all.indexOf('<main'), all.indexOf('</main>'));
 };
-const edited = (list: unknown[]): string => renderParts(site, theme, page(list), [], true).body;
+const edited = (list: unknown[]): string => renderParts(site, siteStyle, page(list), [], true).body;
 const later = new Date(Date.now() + 3 * 86_400_000).toISOString();
 const before = new Date(Date.now() - 86_400_000).toISOString();
 
@@ -127,7 +127,7 @@ describe('a countdown', () => {
 });
 
 describe('a divider', () => {
-  test('is a line or only space, its room a theme token', () => {
+  test('is a line or only space, its room a style token', () => {
     expect(shown([{ type: 'divider', content: { look: 'line', size: 'lg' } }])).toContain('<hr class="divider" data-size="lg"');
     expect(shown([{ type: 'divider', content: { look: 'space', size: 'huge' } }])).toContain('<div class="divider" data-size="md" aria-hidden="true">');
   });
@@ -154,7 +154,7 @@ describe('values for a phone (ADR 0107 d3)', () => {
 
   test('are drawn under the one phone width, after the block\'s own', () => {
     const [block] = blocks([{ type: 'text', content: {}, style: { paddingBlock: { token: 'xl' }, phone: { paddingBlock: { token: 'sm' }, textAlign: { value: 'center' } } } }]);
-    const css = blocksCss([block as Block], theme);
+    const css = blocksCss([block as Block], siteStyle);
     expect(css).toContain(`[data-b="${block?.id}"][data-b][data-b]{padding-block:var(--t-space-xl)}`);
     expect(css).toContain(`@media (max-width:48rem){[data-b="${block?.id}"][data-b][data-b]{padding-block:var(--t-space-sm);text-align:center}}`);
   });
@@ -164,6 +164,6 @@ describe('values for a phone (ADR 0107 d3)', () => {
     expect(ownValueCount(style)).toBe(1);
     expect(countFreeValues(blocks([{ type: 'text', content: {}, style }]))).toBe(1);
     expect(withoutOwnValues(style)).toEqual({ paddingBlock: { token: 'xl' }, phone: { fontSize: { token: 'sm' } } });
-    expect(resetToTheme(blocks([{ type: 'text', content: {}, style: { phone: { gap: { value: '1rem' } } } }]))[0]?.style).toBeUndefined();
+    expect(resetToSiteStyle(blocks([{ type: 'text', content: {}, style: { phone: { gap: { value: '1rem' } } } }]))[0]?.style).toBeUndefined();
   });
 });

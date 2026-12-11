@@ -2,19 +2,19 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { categoriesOf, isDate, newestFirst, normalizePost, normalizeSite, paginate, parseTheme, type Post, postExcerpt, postsType, type Theme } from '../src/core/index.ts';
+import { categoriesOf, isDate, newestFirst, normalizePost, normalizeSite, paginate, parseSiteStyle, type Post, postExcerpt, postsType, type SiteStyle } from '../src/core/index.ts';
 import { DEMO_PAGES, DEMO_SITE } from '../src/site/demo.ts';
 import { renderPost } from '../src/site/document.ts';
 import { buildSite, exportSite } from '../src/site/export.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 /** The page without its data for search engines: the one script element, which no browser runs (ADR 0030). */
 // Data for search engines, and the switch of colours (ADR 0074 d4): the scripts a page may carry.
 const withoutData = (html: string): string => html.replace(/<script type="application\/ld\+json">[^<]*<\/script>/g, '').replace('<script src="/assets/scheme.js"></script>', '');
 
-const theme = parseTheme(plain).theme as Theme;
+const siteStyle = parseSiteStyle(plain).siteStyle as SiteStyle;
 // A new site has no type (ADR 0093): these tests give it a blog of their own.
 const BLOG_SITE = { ...DEMO_SITE, types: [postsType()] };
 const SAMPLE_POST = { slug: 'a-table-for-twelve', title: 'A table for twelve', date: '2026-10-02', categories: ['Projects'], blocks: [] };
@@ -76,13 +76,13 @@ describe('the blog as files', () => {
   const many = Array.from({ length: 23 }, (_, i) => post({ slug: `post-${String(i + 1).padStart(2, '0')}`, title: `Post ${i + 1}`, date: `2026-01-${String(i + 1).padStart(2, '0')}`, categories: i < 12 ? ['Old'] : ['New'] }));
 
   test('a site with no posts has no blog: no pages, no menu entry, no feed', async () => {
-    const files = await buildSite(site, theme, pages);
+    const files = await buildSite(site, siteStyle, pages);
     expect([...files.keys()].filter((path) => path.startsWith('blog'))).toEqual([]);
     expect(text(files, 'index.html')).not.toContain('href="/blog/"');
   });
 
   test('the list is cut into pages that lead to each other', async () => {
-    const files = await buildSite(site, theme, pages, () => null, many);
+    const files = await buildSite(site, siteStyle, pages, () => null, many);
     const first = text(files, 'blog/index.html');
     const second = text(files, 'blog/page/2/index.html');
     const third = text(files, 'blog/page/3/index.html');
@@ -102,7 +102,7 @@ describe('the blog as files', () => {
 
   test('a tag has its list, its pages and its place in the feed; a post links to its tags', async () => {
     const tagged = [post({ slug: 'a', title: 'A', categories: ['News'], tags: ['Oak', 'Kitchen'] }), post({ slug: 'b', title: 'B', date: '2026-03-05', tags: ['oak'] })];
-    const files = await buildSite(site, theme, pages, () => null, tagged);
+    const files = await buildSite(site, siteStyle, pages, () => null, tagged);
     const oak = text(files, 'blog/tag/oak/index.html');
     // Spelled as the newest post spells it, as a category is.
     expect(oak).toContain('<h1>#oak</h1>');
@@ -114,7 +114,7 @@ describe('the blog as files', () => {
   });
 
   test('the sitemap and the feed name every address in full; the feed stops at thirty', async () => {
-    const files = await buildSite(site, theme, pages, () => null, [...many, ...Array.from({ length: 10 }, (_, i) => post({ slug: `extra-${i}`, date: '2025-01-01' }))]);
+    const files = await buildSite(site, siteStyle, pages, () => null, [...many, ...Array.from({ length: 10 }, (_, i) => post({ slug: `extra-${i}`, date: '2025-01-01' }))]);
     const sitemap = text(files, 'sitemap.xml');
     for (const path of ['/blog/', '/blog/page/2/', '/blog/post-01/', '/blog/category/new/']) expect(sitemap).toContain(`<loc>https://example.com${path}</loc>`);
     const feed = text(files, 'blog/feed.xml');
@@ -124,14 +124,14 @@ describe('the blog as files', () => {
   });
 
   test('without the site\'s address there is no feed, and no page points at one', async () => {
-    const files = await buildSite({ ...site, url: '' }, theme, pages, () => null, many);
+    const files = await buildSite({ ...site, url: '' }, siteStyle, pages, () => null, many);
     expect(files.has('blog/feed.xml')).toBe(false);
     expect(text(files, 'blog/index.html')).not.toContain('atom');
   });
 
   test('what an author wrote is text everywhere it lands: the page, its head, the list, the feed', async () => {
     const evil = post({ title: '<script>alert(1)</script> & "co"', excerpt: '</summary><x>', categories: ['<b>Tag</b>'] });
-    const files = await buildSite(site, theme, pages, () => null, [evil]);
+    const files = await buildSite(site, siteStyle, pages, () => null, [evil]);
     for (const [path, contents] of files) {
       // The site's data (ADR 0057 d3) holds the words as words; the HTML it carries is escaped like the page.
       const shown = path.endsWith('.json') ? JSON.stringify(JSON.parse(contents as string).html ?? '') : contents;
@@ -142,7 +142,7 @@ describe('the blog as files', () => {
   });
 
   test('a post page: an article with its date in the site\'s language, and a picture for link previews', async () => {
-    const html = renderPost({ ...site, language: 'ro' }, theme, post({ cover: { src: '/media/c.png', alt: 'Cover' }, categories: ['Știri'] }), []);
+    const html = renderPost({ ...site, language: 'ro' }, siteStyle, post({ cover: { src: '/media/c.png', alt: 'Cover' }, categories: ['Știri'] }), []);
     expect(html).toContain('<time datetime="2026-03-04">4 martie 2026</time>');
     expect(html).toContain('<a href="/blog/category/stiri/">Știri</a>');
     expect(html).toContain('<meta property="og:type" content="article">');
@@ -165,8 +165,8 @@ describe('posts in the store and the editor', () => {
     dir = await mkdtemp(join(tmpdir(), 'uhlaka-'));
     store = await Store.open(join(dir, 'site.db'));
     await store.setSite(BLOG_SITE);
-    await store.setTheme(plain);
-    await store.publishTheme();
+    await store.setSiteStyle(plain);
+    await store.publishSiteStyle();
     for (const page of DEMO_PAGES) await store.publish((await store.savePage(page)).slug);
     editor = await startEditor(store, { listen: false });
   });

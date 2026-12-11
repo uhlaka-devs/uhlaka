@@ -12,7 +12,7 @@ import { main } from '../src/site/cli.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
 import { cleanEmail, passwordProblem, Store } from '../src/site/store.ts';
 import { writeStart } from '../src/site/start.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 import { PATTERN_WORDS, postsType } from '../src/core/index.ts';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-accounts-'));
@@ -112,7 +112,7 @@ test('an address, a password and a public address are checked before they are ke
   expect(cookieOf(new Request('http://x/', { headers: { cookie: 'a=1; uhlaka_session=abc=; b=2' } }))).toBe('abc=');
   expect(cookieOf(new Request('http://x/'))).toBe('');
   expect(ownerOnly('GET', '/api/users')).toBe(true);
-  expect(ownerOnly('GET', '/api/theme')).toBe(false);
+  expect(ownerOnly('GET', '/api/style')).toBe(false);
   expect(ownerOnly('PUT', '/api/site')).toBe(true);
   expect(ownerOnly('PUT', '/api/page')).toBe(false);
 });
@@ -141,7 +141,7 @@ describe('the served editor', () => {
     siteDir = await mkdtemp(join(tmpdir(), 'uhlaka-served-'));
     store = await Store.open(join(siteDir, 'site.db'));
     await store.setSite({ name: 'S', types: [postsType()] });
-    await store.setTheme(plain);
+    await store.setSiteStyle(plain);
     editor = await startEditor(store, { listen: false, public: `${PUBLIC}/` });
   });
   afterEach(async () => {
@@ -235,11 +235,11 @@ describe('the served editor', () => {
     const page = { slug: 'about', title: 'About', description: '', inMenu: true, blocks: [] };
     expect((await call('PUT', '/api/page', { page, create: true, kind: 'page' }, editorCookie)).status).toBe(200);
     expect((await call('POST', '/api/publish', { slug: 'about', kind: 'page' }, editorCookie)).status).toBe(200);
-    expect((await call('GET', '/api/theme', undefined, editorCookie)).status).not.toBe(403);
+    expect((await call('GET', '/api/style', undefined, editorCookie)).status).not.toBe(403);
     for (const [method, path, body] of [
       ['PUT', '/api/site', { site: { name: 'Mine' } }],
-      ['PUT', '/api/theme', { theme: plain }],
-      ['POST', '/api/theme/publish', {}],
+      ['PUT', '/api/style', { siteStyle: plain }],
+      ['POST', '/api/style/publish', {}],
       ['GET', '/api/users', undefined],
       ['GET', '/api/messages', undefined],
       ['GET', '/api/import', undefined],

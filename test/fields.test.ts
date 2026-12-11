@@ -17,18 +17,18 @@ import {
   normalizePost,
   normalizeSite,
   normalizeTypes,
-  parseTheme,
+  parseSiteStyle,
   type Post,
   queryEntries,
-  type Theme,
+  type SiteStyle,
   typeById,
 } from '../src/core/index.ts';
 import { buildSite } from '../src/site/export.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
-const theme = parseTheme(plain).theme as Theme;
+const siteStyle = parseSiteStyle(plain).siteStyle as SiteStyle;
 const EVENTS = {
   name: 'Events',
   singular: 'Event',
@@ -168,7 +168,7 @@ describe('a list kept and ordered by a field', () => {
     const types = [{ ...EVENTS, list: { where: [{ field: 'kind', op: 'is', value: 'Talk' }], order: { field: 'day' } } }];
     const listed = normalizeSite({ name: 'S', url: 'https://example.com', types });
     const blocks = normalizeBlocks([{ type: 'entries', content: { title: 'Dearest', source: 'events', count: 2, more: '', where: [{ field: 'price', op: 'set' }], order: 'price', desc: true } }]).blocks;
-    const files = await buildSite(listed, theme, [{ slug: '', title: 'Home', description: '', inMenu: true, blocks }], () => null, { events: all });
+    const files = await buildSite(listed, siteStyle, [{ slug: '', title: 'Home', description: '', inMenu: true, blocks }], () => null, { events: all });
     const home = files.get('index.html') as string;
     expect(home.indexOf('/events/gig/')).toBeLessThan(home.indexOf('/events/talk/'));
     expect(home).not.toContain('/events/open/');
@@ -181,7 +181,7 @@ describe('a list kept and ordered by a field', () => {
 
   test('an entry draws its group\'s items and leaves out a field not in play', async () => {
     const shown = entry({ title: 'Talk', slug: 'talk', fields: { kind: 'Talk', code: 'T', band: 'Hidden band', sessions: [{ room: 'Hall A', seats: 40 }, { room: '' }] } });
-    const files = await buildSite(site, theme, [{ slug: '', title: 'Home', description: '', inMenu: true, blocks: [] }], () => null, { events: [shown] });
+    const files = await buildSite(site, siteStyle, [{ slug: '', title: 'Home', description: '', inMenu: true, blocks: [] }], () => null, { events: [shown] });
     const page = files.get('events/talk/index.html') as string;
     expect(page).toContain('class="entry-group"');
     expect(page).toContain('Hall A');
@@ -199,7 +199,7 @@ describe('the site keeps the rules and the table of field values', () => {
   beforeEach(async () => {
     store = await Store.open(':memory:');
     await store.setSite({ name: 'S', url: 'https://example.com', types: [EVENTS] });
-    await store.setTheme(plain);
+    await store.setSiteStyle(plain);
     editor = await startEditor(store, { listen: false });
   });
   afterEach(async () => {

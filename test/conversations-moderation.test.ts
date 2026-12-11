@@ -14,7 +14,7 @@ import { type CommentWriter, startForms } from '../src/site/forms.ts';
 import { badgesOf, publicId, Store } from '../src/site/store.ts';
 import { startRuntime } from '../src/site/runtime.ts';
 import type { Mail } from '../src/site/mail.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-moderation-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -23,8 +23,8 @@ const COMMUNITY: Partial<ContentType> = { id: 'community', name: 'Community', si
 
 async function site(name: string) {
   const store = await Store.open(join(dir, `${name}.db`));
-  await store.setTheme(plain);
-  await store.publishTheme();
+  await store.setSiteStyle(plain);
+  await store.publishSiteStyle();
   await store.setSite({ name: 'Atelier', url: SITE, forms: '', types: [COMMUNITY] });
   await store.savePage({ slug: '', title: 'Home', blocks: [] });
   await store.publish('');

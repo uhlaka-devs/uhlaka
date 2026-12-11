@@ -4,21 +4,21 @@
  * box, the colour and the picture around it; under "More settings" the motion
  * as the page scrolls and under the pointer, and a sidebar that stays in view.
  */
-import { MOTION_APPEAR, MOTION_HOVER, type Site, type Theme } from '../core/index.ts';
+import { MOTION_APPEAR, MOTION_HOVER, type Site, type SiteStyle } from '../core/index.ts';
 import ImageField from './ImageField.svelte';
 import { t } from './messages.ts';
-import { tryTheme } from './themeEdit.ts';
+import { trySiteStyle } from './siteStyleEdit.ts';
 
-let { site, theme, onsite, ontheme }: { site: Site; theme: Theme; onsite: (site: Site) => void; ontheme: (theme: Theme) => void } = $props();
+let { site, siteStyle, onsite, onsitestyle }: { site: Site; siteStyle: SiteStyle; onsite: (site: Site) => void; onsitestyle: (siteStyle: SiteStyle) => void } = $props();
 
 let problem = $state('');
-function apply(mutate: (draft: Theme) => void): void {
-  const tried = tryTheme(theme, mutate, t.style.invalid);
+function apply(mutate: (draft: SiteStyle) => void): void {
+  const tried = trySiteStyle(siteStyle, mutate, t.style.invalid);
   problem = tried.problem;
-  if (tried.theme) ontheme(tried.theme);
+  if (tried.siteStyle) onsitestyle(tried.siteStyle);
 }
-const page = $derived(theme.layout.page);
-const motion = $derived(theme.layout.motion);
+const page = $derived(siteStyle.layout.page);
+const motion = $derived(siteStyle.layout.motion);
 const setPage = (key: 'boxed' | 'stickySide', on: boolean): void =>
   apply((d) => {
     if (on) d.layout.page[key] = true;
@@ -51,7 +51,7 @@ const setPicture = (src: string, alt: string): void => {
       <span>{t.pageLook.around}</span>
       <select value={page.background ?? ''} onchange={(e) => setAround(e.currentTarget.value)} data-page-around>
         <option value="">{t.look.colours.surface ?? 'surface'}</option>
-        {#each Object.keys(theme.tokens.color).filter((n) => n !== 'surface') as name (name)}<option value={name}>{t.look.colours[name] ?? name}</option>{/each}
+        {#each Object.keys(siteStyle.tokens.color).filter((n) => n !== 'surface') as name (name)}<option value={name}>{t.look.colours[name] ?? name}</option>{/each}
       </select>
     </label>
     <ImageField label={t.pageLook.picture} value={site.background ?? null} named={false} onchange={(image) => setPicture(image.src, image.alt)} />

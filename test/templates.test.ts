@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { type Block, type ContentType, createBlock, defaultTemplate, normalizeBlocks, normalizePost, normalizeSite, parseTheme, type Post, postsType, type Theme } from '../src/core/index.ts';
+import { type Block, type ContentType, createBlock, defaultTemplate, normalizeBlocks, normalizePost, normalizeSite, parseSiteStyle, type Post, postsType, type SiteStyle } from '../src/core/index.ts';
 import { renderPage, renderPost, renderPostParts } from '../src/site/document.ts';
 import { buildSite, exportSite } from '../src/site/export.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const theme = parseTheme(plain).theme as Theme;
+const siteStyle = parseSiteStyle(plain).siteStyle as SiteStyle;
 const site = normalizeSite({ name: 'S', types: [{ name: 'Projects', fields: [{ label: 'Client', kind: 'text' }] }, postsType()] });
 const projects = site.types[0] as ContentType;
 const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='), (c) => c.charCodeAt(0));
@@ -34,7 +34,7 @@ describe('a part of the entry', () => {
 
   test("a type's page puts the entry's parts where it says, with any block around them", () => {
     const template = blocks([{ type: 'hero', content: { title: 'Our work' } }, part('field:client'), part('title'), part('body'), { type: 'contact', content: { title: 'Want one?' } }]);
-    const html = bodyOf(renderPost(site, theme, oak, [], projects, {}, template));
+    const html = bodyOf(renderPost(site, siteStyle, oak, [], projects, {}, template));
     const order = ['Our work', 'The Popescu family', '<h1>Oak kitchen</h1>', 'Built in six weeks.', 'Want one?'].map((s) => html.indexOf(s));
     expect(order.every((at) => at > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
@@ -42,23 +42,23 @@ describe('a part of the entry', () => {
   });
 
   test('without a page of its own, an entry is drawn exactly as before', () => {
-    expect(renderPost(site, theme, oak, [], projects, {}, null)).toBe(renderPost(site, theme, oak, [], projects, {}));
-    expect(bodyOf(renderPost(site, theme, oak, [], projects))).toContain('<header class="b post-head">');
+    expect(renderPost(site, siteStyle, oak, [], projects, {}, null)).toBe(renderPost(site, siteStyle, oak, [], projects, {}));
+    expect(bodyOf(renderPost(site, siteStyle, oak, [], projects))).toContain('<header class="b post-head">');
   });
 
   test('draws nothing on an ordinary page, nor inside the entry it shows', () => {
     const page = { slug: 'x', title: 'X', description: '', inMenu: false, blocks: blocks([part('title'), part('body')]) };
-    expect(bodyOf(renderPage(site, theme, page, []))).not.toMatch(/<h1>|entry-body/);
+    expect(bodyOf(renderPage(site, siteStyle, page, []))).not.toMatch(/<h1>|entry-body/);
     // An entry that holds a part of itself does not hold itself forever.
     const loop = normalizePost({ slug: 'loop', title: 'Loop', blocks: [part('body'), part('title'), paragraph('Once.')] }, '2026-01-01', projects).post;
-    const html = bodyOf(renderPost(site, theme, loop, [], projects, {}, blocks([part('body')])));
+    const html = bodyOf(renderPost(site, siteStyle, loop, [], projects, {}, blocks([part('body')])));
     expect(html.match(/Once\./g)).toHaveLength(1);
     expect(html).not.toContain('<h1>Loop</h1>');
   });
 
   test("a field the entry left empty is not drawn, and what was typed is text", () => {
     const empty = normalizePost({ slug: 'e', title: '<b>bold</b>', blocks: [] }, '2026-01-01', projects).post;
-    const html = bodyOf(renderPost(site, theme, empty, [], projects, {}, blocks([part('field:client'), part('title')])));
+    const html = bodyOf(renderPost(site, siteStyle, empty, [], projects, {}, blocks([part('field:client'), part('title')])));
     expect(html).toContain('<h1>&lt;b>bold&lt;/b></h1>');
     expect(html).not.toContain('<p></p>');
   });
@@ -68,7 +68,7 @@ describe('in the editor', () => {
   const template = blocks([{ type: 'hero', content: { title: 'Our work' } }, part('body')]);
 
   test("typing into an entry: the type's page around it cannot be selected or typed into", () => {
-    const { body } = renderPostParts(site, theme, oak, [], true, projects, {}, template);
+    const { body } = renderPostParts(site, siteStyle, oak, [], true, projects, {}, template);
     const frozen = body.slice(body.indexOf('data-frozen'), body.indexOf('data-live'));
     const live = body.slice(body.indexOf('data-live'));
     expect(frozen).toContain('Our work');
@@ -78,7 +78,7 @@ describe('in the editor', () => {
   });
 
   test("designing the type's page: the example entry inside it cannot be typed into", () => {
-    const { body } = renderPostParts(site, theme, oak, [], true, projects, {}, template, true);
+    const { body } = renderPostParts(site, siteStyle, oak, [], true, projects, {}, template, true);
     expect(body).toContain('data-type="hero"');
     expect(body).toContain('data-type="entry"');
     const example = body.slice(body.indexOf('data-frozen'));
@@ -89,7 +89,7 @@ describe('in the editor', () => {
 
   test("a block's own style on the type's page reaches the page", () => {
     const styled = blocks([{ type: 'hero', content: { title: 'Styled' }, style: { paddingBlock: { value: '7rem' } } }, part('body')]);
-    expect(renderPostParts(site, theme, oak, [], false, projects, {}, styled).css).toContain(`[data-b="${styled[0]?.id}"]`);
+    expect(renderPostParts(site, siteStyle, oak, [], false, projects, {}, styled).css).toContain(`[data-b="${styled[0]?.id}"]`);
   });
 });
 
@@ -111,8 +111,8 @@ describe("a type's page in the store, the export and the editing API", () => {
     dir = await mkdtemp(join(tmpdir(), 'uhlaka-tpl-'));
     store = await Store.open(join(dir, 'site.db'));
     await store.setSite(site);
-    await store.setTheme(plain);
-    await store.publishTheme();
+    await store.setSiteStyle(plain);
+    await store.publishSiteStyle();
     await store.publish((await store.savePage({ slug: '', title: 'Home', blocks: [] })).slug);
     await store.publishEntry('projects', (await store.saveEntry('projects', oak)).slug);
     editor = await startEditor(store, { listen: false });
@@ -181,7 +181,7 @@ describe("a type's page in the store, the export and the editing API", () => {
 });
 
 test('a site exported with no pages of its own for its types is unchanged by them', async () => {
-  const withNone = await buildSite(site, theme, [{ slug: '', title: 'Home', description: '', inMenu: true, blocks: [] }], () => null, { projects: [oak] });
-  const withNulls = await buildSite(site, theme, [{ slug: '', title: 'Home', description: '', inMenu: true, blocks: [] }], () => null, { projects: [oak] }, [], { projects: null, posts: null });
+  const withNone = await buildSite(site, siteStyle, [{ slug: '', title: 'Home', description: '', inMenu: true, blocks: [] }], () => null, { projects: [oak] });
+  const withNulls = await buildSite(site, siteStyle, [{ slug: '', title: 'Home', description: '', inMenu: true, blocks: [] }], () => null, { projects: [oak] }, [], { projects: null, posts: null });
   expect([...withNulls.entries()]).toEqual([...withNone.entries()]);
 });

@@ -15,7 +15,7 @@ import { type CommentWriter, startForms } from '../src/site/forms.ts';
 import { cleanFollow } from '../src/site/conversations.ts';
 import { MIGRATIONS } from '../src/site/migrations.ts';
 import { publicId, Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-topics-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -26,8 +26,8 @@ const COMMUNITY: Partial<ContentType> = { id: 'community', name: 'Community', si
 /** A site with a Community type and a page that lists it. */
 async function site(name: string, more: Record<string, unknown> = {}): Promise<Store> {
   const store = await Store.open(join(dir, `${name}.db`));
-  await store.setTheme(plain);
-  await store.publishTheme();
+  await store.setSiteStyle(plain);
+  await store.publishSiteStyle();
   await store.setSite({ name: 'Atelier', url: SITE, forms: '', types: [COMMUNITY], ...more });
   await store.savePage({ slug: '', title: 'Home', blocks: [{ id: 'b_community00001', type: 'community', content: { title: 'Talk', count: 20, start: true } }] });
   await store.publish('');

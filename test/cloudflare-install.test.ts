@@ -13,7 +13,14 @@ import { makeKey } from '../src/site/signature.ts';
 import { releaseLine, SIGNATURE_FILE, signRelease } from '../src/site/update.ts';
 
 const root = await mkdtemp(join(tmpdir(), 'uhlaka-cloudflare-install-'));
-afterAll(() => rm(root, { recursive: true, force: true }));
+// A machine signed in to Cloudflare (CLOUDFLARE_ACCOUNT_ID in its environment) would choose the account itself;
+// these tests answer as Cloudflare would, so the environment's account is put aside while they run.
+const ambient = process.env.CLOUDFLARE_ACCOUNT_ID;
+delete process.env.CLOUDFLARE_ACCOUNT_ID;
+afterAll(async () => {
+  if (ambient !== undefined) process.env.CLOUDFLARE_ACCOUNT_ID = ambient;
+  await rm(root, { recursive: true, force: true });
+});
 
 const UUID = '0b8f6c1e-1d2a-4c3b-9e8f-123456789abc';
 const files = async () => new Map([['worker.js', new TextEncoder().encode('export default {}')], ['assets/font.woff2', new Uint8Array([1, 2])]]);

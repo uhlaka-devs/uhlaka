@@ -17,7 +17,7 @@ import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
 import { exportContent } from '../src/site/transfer.ts';
 import { VISITOR_TABLES } from '../src/parts/visitors/schema.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 import { postsType } from '../src/core/index.ts';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-members-'));
@@ -30,8 +30,8 @@ const LEVELS = [
 
 async function site(name: string, languages: string[] = []): Promise<Store> {
   const store = await Store.open(join(dir, `${name}.db`));
-  await store.setTheme(plain);
-  await store.publishTheme();
+  await store.setSiteStyle(plain);
+  await store.publishSiteStyle();
   await store.setSite({ name: 'Atelier', url: 'https://example.com', forms: '/_', languages, types: [postsType()] });
   await store.savePage({ slug: '', title: 'Home', blocks: [createBlock('search'), text('Welcome.')] });
   await store.publish('');

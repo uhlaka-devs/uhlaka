@@ -9,7 +9,7 @@
 import { PATTERN_WORDS, samplePages, withoutIds } from '../core/index.ts';
 import { DEMO_PAGES, DEMO_SITE } from './demo.ts';
 import { packFor } from './languages.ts';
-import { DEFAULT_THEME } from './shipped.ts';
+import { DEFAULT_STYLE } from './shipped.ts';
 import type { Store } from './store.ts';
 
 export const STARTS = ['sample', 'empty'] as const;
@@ -84,7 +84,7 @@ export async function fill(store: Store, mode: 'served' | 'files' = 'served', st
   if (!(await store.isEmpty())) return null;
   // Upload's defaults, written here: the upload module (and what it loads) stays out of a process that never uploads.
   await store.setUploadSettings({ reach: mode, host: null, auto: true, storage: null });
-  await store.setTheme(DEFAULT_THEME);
-  await store.publishTheme();
+  await store.setSiteStyle(DEFAULT_STYLE);
+  await store.publishSiteStyle();
   return writeStart(store, start);
 }

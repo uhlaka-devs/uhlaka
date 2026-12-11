@@ -9,7 +9,7 @@ post of the H, as the frame holds the structure.
 | `uhlaka.svg` | The logo: the mark on its black tile. The main one. |
 | `uhlaka-mark.svg` | The mark alone, for a dark background. |
 | `uhlaka-icon-16.svg` | A separate drawing for 16 px (a browser tab): only the U and the H, in strokes of 2 px, because the parallel lines run together that small. |
-| `uhlaka-blueprint.svg`, `uhlaka-blueprint-mark.svg`, `uhlaka-blueprint-icon-16.svg` | The same three in the Blueprint colours, for uhlaka.org and next to the Blueprint theme. |
+| `uhlaka-blueprint.svg`, `uhlaka-blueprint-mark.svg`, `uhlaka-blueprint-icon-16.svg` | The same three in the Blueprint colours, for uhlaka.org and next to the Blueprint style. |
 
 ## Colours
 
@@ -33,7 +33,7 @@ square ends. Next to the name, the name is set in Bricolage Grotesque 800
 ## A reserved mark
 
 The name Uhlaka and this logo are the project's mark. They are **not** under
-the AGPL that covers the code, nor the MIT that covers themes and language
+the AGPL that covers the code, nor the MIT that covers styles and language
 packs ([ADR 0080 d5](../docs/adr/0080-the-logo.md)).
 
 - **You may** use them to talk about Uhlaka: in an article, a talk, a

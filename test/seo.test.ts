@@ -10,9 +10,9 @@ import {
   normalizePage,
   normalizePost,
   normalizeSite,
-  parseTheme,
+  parseSiteStyle,
   postsType,
-  type Theme,
+  type SiteStyle,
   translatedPage,
 } from '../src/core/index.ts';
 import { planImport } from '../src/import/wxr.ts';
@@ -21,9 +21,9 @@ import { renderBlogList, renderPage, renderPost } from '../src/site/document.ts'
 import { buildSite } from '../src/site/export.ts';
 import { searchIndex } from '../src/site/search.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
-const theme = parseTheme(plain).theme as Theme;
+const siteStyle = parseSiteStyle(plain).siteStyle as SiteStyle;
 const site = normalizeSite({ name: 'Atelier', language: 'en', url: 'https://example.com', types: [postsType()] });
 const page = (input: Record<string, unknown>) => normalizePage({ inMenu: true, blocks: [], ...input }).page;
 const post = (input: Record<string, unknown>) => normalizePost({ date: '2026-03-04', blocks: [], ...input }).post;
@@ -50,31 +50,31 @@ describe('what a page or an entry says besides its title (d1)', () => {
   });
 
   test('a title for search engines is the whole title, of the tab and of the preview', () => {
-    const html = head(renderPage(site, theme, page({ slug: 'about', title: 'About', seoTitle: 'Oak & ash, made to last' }), []));
+    const html = head(renderPage(site, siteStyle, page({ slug: 'about', title: 'About', seoTitle: 'Oak & ash, made to last' }), []));
     expect(html).toContain('<title>Oak &amp; ash, made to last</title>');
     expect(html).toContain('<meta property="og:title" content="Oak &amp; ash, made to last">');
-    expect(head(renderPage(site, theme, page({ slug: 'about', title: 'About' }), []))).toContain('<title>About · Atelier</title>');
-    const entry = head(renderPost(site, theme, post({ slug: 'oak', title: 'Oak', seoTitle: 'Why oak lasts' }), []));
+    expect(head(renderPage(site, siteStyle, page({ slug: 'about', title: 'About' }), []))).toContain('<title>About · Atelier</title>');
+    const entry = head(renderPost(site, siteStyle, post({ slug: 'oak', title: 'Oak', seoTitle: 'Why oak lasts' }), []));
     expect(entry).toContain('<title>Why oak lasts</title>');
   });
 
   test("the picture of a preview: the page's, then the cover, then the site's (d2)", () => {
     const shared = normalizeSite({ ...site, shareImage: { src: '/media/site.jpg', alt: '' } });
-    expect(head(renderPage(shared, theme, page({ slug: 'a', title: 'A' }), []))).toContain('<meta property="og:image" content="https://example.com/media/site.jpg">');
-    expect(head(renderPage(shared, theme, page({ slug: 'a', title: 'A', shareImage: { src: 'https://cdn.example/a.jpg', alt: '' } }), []))).toContain('content="https://cdn.example/a.jpg"');
+    expect(head(renderPage(shared, siteStyle, page({ slug: 'a', title: 'A' }), []))).toContain('<meta property="og:image" content="https://example.com/media/site.jpg">');
+    expect(head(renderPage(shared, siteStyle, page({ slug: 'a', title: 'A', shareImage: { src: 'https://cdn.example/a.jpg', alt: '' } }), []))).toContain('content="https://cdn.example/a.jpg"');
     const cover = { src: '/media/cover.jpg', alt: '' };
-    expect(head(renderPost(shared, theme, post({ slug: 'o', title: 'O', cover }), []))).toContain('content="https://example.com/media/cover.jpg"');
-    expect(head(renderPost(shared, theme, post({ slug: 'o', title: 'O', cover, shareImage: { src: '/media/share.jpg', alt: '' } }), []))).toContain('content="https://example.com/media/share.jpg"');
-    expect(head(renderPage(shared, theme, page({ slug: 'a', title: 'A' }), []))).toContain('<meta name="twitter:card" content="summary_large_image">');
-    const none = head(renderPage(site, theme, page({ slug: 'a', title: 'A' }), []));
+    expect(head(renderPost(shared, siteStyle, post({ slug: 'o', title: 'O', cover }), []))).toContain('content="https://example.com/media/cover.jpg"');
+    expect(head(renderPost(shared, siteStyle, post({ slug: 'o', title: 'O', cover, shareImage: { src: '/media/share.jpg', alt: '' } }), []))).toContain('content="https://example.com/media/share.jpg"');
+    expect(head(renderPage(shared, siteStyle, page({ slug: 'a', title: 'A' }), []))).toContain('<meta name="twitter:card" content="summary_large_image">');
+    const none = head(renderPage(site, siteStyle, page({ slug: 'a', title: 'A' }), []));
     expect(none).toContain('<meta name="twitter:card" content="summary">');
     expect(none).not.toContain('og:image');
   });
 
   test('a hidden page tells search engines so (d3)', () => {
-    expect(head(renderPage(site, theme, page({ slug: 'a', title: 'A', noindex: true }), []))).toContain('<meta name="robots" content="noindex">');
-    expect(head(renderPost(site, theme, post({ slug: 'o', title: 'O', noindex: true }), []))).toContain('<meta name="robots" content="noindex">');
-    expect(head(renderPage(site, theme, page({ slug: 'a', title: 'A' }), []))).not.toContain('noindex');
+    expect(head(renderPage(site, siteStyle, page({ slug: 'a', title: 'A', noindex: true }), []))).toContain('<meta name="robots" content="noindex">');
+    expect(head(renderPost(site, siteStyle, post({ slug: 'o', title: 'O', noindex: true }), []))).toContain('<meta name="robots" content="noindex">');
+    expect(head(renderPage(site, siteStyle, page({ slug: 'a', title: 'A' }), []))).not.toContain('noindex');
   });
 });
 
@@ -102,13 +102,13 @@ describe('breadcrumbs (d4)', () => {
 
   test('shown above the entry and said to search engines; turned off, only said', () => {
     const entry = post({ slug: 'oak', title: 'Oak', categories: ['Wood'] });
-    const shown = renderPost(site, theme, entry, []);
+    const shown = renderPost(site, siteStyle, entry, []);
     expect(shown).toContain('<nav class="b crumbs" aria-label="Where you are">');
     expect(shown).toContain('<a href="/blog/category/wood/">Wood</a>');
     expect(shown).toContain('<span aria-current="page">Oak</span>');
     const crumbs = graphOf(shown).find((d) => d['@type'] === 'BreadcrumbList') as { itemListElement: { item: string }[] };
     expect(crumbs.itemListElement.map((i) => i.item)).toEqual(['https://example.com/', 'https://example.com/blog/', 'https://example.com/blog/category/wood/', 'https://example.com/blog/oak/']);
-    const off = renderPost(normalizeSite({ ...site, breadcrumbs: false }), theme, entry, []);
+    const off = renderPost(normalizeSite({ ...site, breadcrumbs: false }), siteStyle, entry, []);
     expect(off).not.toContain('class="b crumbs"');
     expect(graphOf(off).some((d) => d['@type'] === 'BreadcrumbList')).toBe(true);
     const list = renderBlogList(site, { heading: 'Wood', path: '/blog/category/wood/', posts: [entry] }, []);
@@ -118,14 +118,14 @@ describe('breadcrumbs (d4)', () => {
   });
 
   test('a page has none', () => {
-    expect(renderPage(site, theme, page({ slug: 'about', title: 'About' }), [])).not.toContain('crumbs');
+    expect(renderPage(site, siteStyle, page({ slug: 'about', title: 'About' }), [])).not.toContain('crumbs');
   });
 });
 
 describe('hidden everywhere (d3)', () => {
   test('not in the sitemap, not found by search; still published', async () => {
     const pages = [page({ slug: '', title: 'Home' }), page({ slug: 'thanks', title: 'Thanks for your order', noindex: true, blocks: [{ id: 'b_1', type: 'text', content: { body: [{ type: 'paragraph', children: [{ text: 'thanks' }] }] } }] })];
-    const files = await buildSite(site, theme, pages, () => null, [post({ slug: 'draftish', title: 'Draftish', noindex: true }), post({ slug: 'oak', title: 'Oak' })]);
+    const files = await buildSite(site, siteStyle, pages, () => null, [post({ slug: 'draftish', title: 'Draftish', noindex: true }), post({ slug: 'oak', title: 'Oak' })]);
     const sitemap = files.get('sitemap.xml') as string;
     expect(sitemap).not.toContain('/thanks/');
     expect(sitemap).not.toContain('/draftish/');
@@ -198,7 +198,7 @@ describe('the picture for sharing is a picture the site uses', () => {
     expect(await store.mediaUsedBy(one.name)).toEqual(['Home']);
     expect(await store.mediaUsedBy(two.name)).toEqual(['the picture for sharing, in Settings']);
     const pages = [page({ slug: '', title: 'Home', shareImage: { src: one.path, alt: '' } })];
-    const files = await buildSite(await store.site(), theme, pages, async (name) => (await store.mediaFile(name))?.bytes ?? null);
+    const files = await buildSite(await store.site(), siteStyle, pages, async (name) => (await store.mediaFile(name))?.bytes ?? null);
     expect(files.has(one.path.slice(1))).toBe(true);
     expect(files.has(two.path.slice(1))).toBe(true);
   });

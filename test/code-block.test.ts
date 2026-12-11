@@ -1,16 +1,16 @@
 /** A block of code (ADR 0067): kept as written, drawn as written, imported from `<pre>`. */
 import { describe, expect, test } from 'bun:test';
-import { type Block, blocksText, CODE_MAX, codeLanguage, describeBlocks, normalizeBlocks, normalizeSite, parseTheme, type Theme, wordsFrom } from '../src/core/index.ts';
+import { type Block, blocksText, CODE_MAX, codeLanguage, describeBlocks, normalizeBlocks, normalizeSite, parseSiteStyle, type SiteStyle, wordsFrom } from '../src/core/index.ts';
 import { type ContentContext, htmlToBlocks } from '../src/import/content.ts';
 import { renderPage, renderParts } from '../src/site/document.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
-const theme = parseTheme(plain).theme as Theme;
+const siteStyle = parseSiteStyle(plain).siteStyle as SiteStyle;
 const site = normalizeSite({ name: 'S' });
 const blocks = (list: unknown[]): Block[] => normalizeBlocks(list).blocks;
 const page = (list: unknown[]) => ({ slug: 'x', title: 'X', description: '', inMenu: false, blocks: blocks(list) });
 const shown = (list: unknown[]): string => {
-  const html = renderPage(site, theme, page(list), []);
+  const html = renderPage(site, siteStyle, page(list), []);
   return html.slice(html.indexOf('<main'), html.indexOf('</main>'));
 };
 const lost: string[] = [];
@@ -38,7 +38,7 @@ describe('a code block', () => {
   });
 
   test('can be typed on the page, line by line', () => {
-    const body = renderParts(site, theme, page([{ type: 'code', content: { code: 'ls' } }]), [], true).body;
+    const body = renderParts(site, siteStyle, page([{ type: 'code', content: { code: 'ls' } }]), [], true).body;
     expect(body).toMatch(/<code[^>]*data-edit="code"[^>]*data-multiline="1"/);
   });
 

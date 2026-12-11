@@ -7,14 +7,14 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { charsOf, cleanFontFace, facesUsed, type FontFace, fontFacesCss, fontSlug, fontStack, isFontName, isSiteFont, normalizeStyle, parseTheme, rangeIntervals, siteFontFamily } from '../src/core/index.ts';
+import { charsOf, cleanFontFace, facesUsed, type FontFace, fontFacesCss, fontSlug, fontStack, isFontName, isSiteFont, normalizeStyle, parseSiteStyle, rangeIntervals, siteFontFamily } from '../src/core/index.ts';
 import { publishedSite } from '../src/site/export.ts';
 import { downloadGoogle, GOOGLE_CATALOGUE_DATE, GOOGLE_FAMILIES, googleCssUrl, googleFamily, googleFamilyBySlug, isWoff2, parseGoogleCss } from '../src/site/google-fonts.ts';
 import { startEditor } from '../src/site/server.ts';
 import { SHIPPED_FACES, shippedFont } from '../src/site/shipped.ts';
 import { Store } from '../src/site/store.ts';
 import { catalogueRows, CARRIED, fileName, makeFonts, shippedFontsModule, withoutCommon } from '../tools/fonts.ts';
-import blueprint from '../themes/blueprint.json';
+import blueprint from '../styles/blueprint.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-typefaces-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -76,8 +76,8 @@ describe('the names a style gives a typeface', () => {
     expect(isSiteFont('inter')).toBe(false);
     expect(normalizeStyle({ fontFamily: { value: 'google:lora' } }).style).toEqual({ fontFamily: { value: 'google:lora' } });
     expect(normalizeStyle({ fontFamily: { value: 'Comic Sans' } }).issues).toHaveLength(1);
-    const theme = parseTheme({ ...blueprint, tokens: { ...blueprint.tokens, font: { heading: 'google:lora', body: 'own:brand' } } });
-    expect(theme.theme?.tokens.font).toEqual({ heading: 'google:lora', body: 'own:brand' });
+    const siteStyle = parseSiteStyle({ ...blueprint, tokens: { ...blueprint.tokens, font: { heading: 'google:lora', body: 'own:brand' } } });
+    expect(siteStyle.siteStyle?.tokens.font).toEqual({ heading: 'google:lora', body: 'own:brand' });
   });
 
   test('each name as CSS: the face first, then the other scripts, then the device', () => {
@@ -180,8 +180,8 @@ describe('Google Fonts', () => {
 describe('the site’s own fonts', () => {
   test('kept, served, carried by the export, taken away with their files', async () => {
     const store = await Store.open(join(dir, 'own.db'));
-    await store.setTheme({ ...blueprint, tokens: { ...blueprint.tokens, font: { heading: 'google:lora', body: 'own:brand' } } });
-    await store.publishTheme();
+    await store.setSiteStyle({ ...blueprint, tokens: { ...blueprint.tokens, font: { heading: 'google:lora', body: 'own:brand' } } });
+    await store.publishSiteStyle();
     await store.setSite({ name: 'Atelier' });
     await store.savePage({ slug: '', title: 'Acasă', blocks: [] });
     await store.publish('');

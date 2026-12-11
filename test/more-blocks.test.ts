@@ -3,19 +3,19 @@
  * slice: a gallery, questions and answers, testimonials and prices.
  */
 import { describe, expect, test } from 'bun:test';
-import { type Block, blocksText, imageSources, normalizeBlocks, normalizeSite, parseTheme, type Theme } from '../src/core/index.ts';
+import { type Block, blocksText, imageSources, normalizeBlocks, normalizeSite, parseSiteStyle, type SiteStyle } from '../src/core/index.ts';
 import { renderPage, renderParts } from '../src/site/document.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
-const theme = parseTheme(plain).theme as Theme;
+const siteStyle = parseSiteStyle(plain).siteStyle as SiteStyle;
 const site = normalizeSite({ name: 'S' });
 const blocks = (list: unknown[]): Block[] => normalizeBlocks(list).blocks;
 const page = (list: unknown[]) => ({ slug: 'x', title: 'X', description: '', inMenu: false, blocks: blocks(list) });
 const shown = (list: unknown[]): string => {
-  const html = renderPage(site, theme, page(list), []);
+  const html = renderPage(site, siteStyle, page(list), []);
   return html.slice(html.indexOf('<main'), html.indexOf('</main>'));
 };
-const edited = (list: unknown[]): string => renderParts(site, theme, page(list), [], true).body;
+const edited = (list: unknown[]): string => renderParts(site, siteStyle, page(list), [], true).body;
 const attack = '<img src=x onerror=alert(1)>';
 
 describe('a gallery', () => {

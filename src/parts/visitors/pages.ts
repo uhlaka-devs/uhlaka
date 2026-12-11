@@ -1,6 +1,6 @@
 /**
  * The pages of a visitor's account (ADR 0064 d1), in the site's own frame,
- * header and footer, with its theme, in the visitor's language, and without
+ * header and footer, with its style, in the visitor's language, and without
  * script: each is a form the browser sends by itself.
  */
 import { type Words, wordsFor } from '../../blocks/words.ts';

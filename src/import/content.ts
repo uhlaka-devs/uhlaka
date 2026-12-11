@@ -3,7 +3,7 @@
  *
  * The converter reads meaning and leaves appearance behind: a heading stays a
  * heading, a link a link, an image an image. Classes, inline styles, fonts and
- * layouts are not brought over, because here they belong to the theme. What
+ * layouts are not brought over, because here they belong to the style. What
  * has no block to become (a form, a script, an embedded player) is left out
  * and named through `lost`, so the owner is told instead of finding out.
  */

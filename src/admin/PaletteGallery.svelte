@@ -6,31 +6,31 @@
  * can also be made from one colour the owner picks.
  */
 import { untrack } from 'svelte';
-import { applyPalette, type ColorPalette, paletteFrom, paletteInUse, PALETTES, parseTheme, type Theme } from '../core/index.ts';
+import { applyPalette, type ColorPalette, paletteFrom, paletteInUse, PALETTES, parseSiteStyle, type SiteStyle } from '../core/index.ts';
 import { say, t } from './messages.ts';
 
-let { theme, onchange }: { theme: Theme; onchange: (theme: Theme) => void } = $props();
+let { siteStyle, onchange }: { siteStyle: SiteStyle; onchange: (siteStyle: SiteStyle) => void } = $props();
 
-const inUse = $derived(paletteInUse(theme));
+const inUse = $derived(paletteInUse(siteStyle));
 /** The style as it was before the last palette, to bring its colours back. */
-let before = $state.raw<Theme | null>(null);
+let before = $state.raw<SiteStyle | null>(null);
 let applied = $state('');
 /** The colour to make a palette from: the style's main colour, to start with. */
-let own = $state(untrack(() => (/^#[0-9a-f]{6}$/i.test(theme.tokens.color.primary ?? '') ? (theme.tokens.color.primary as string) : '#2563eb')));
+let own = $state(untrack(() => (/^#[0-9a-f]{6}$/i.test(siteStyle.tokens.color.primary ?? '') ? (siteStyle.tokens.color.primary as string) : '#2563eb')));
 
 /** `name` is the palette's; none for one made from the owner's colour. */
 function use(palette: Pick<ColorPalette, 'light' | 'dark'>, name: string | null): void {
   // Checked like any change to the style (ADR 0004 d2): a style left invalid is never handed on.
-  const { theme: next } = parseTheme(applyPalette(theme, palette));
+  const { siteStyle: next } = parseSiteStyle(applyPalette(siteStyle, palette));
   if (!next) return;
-  before ??= theme;
+  before ??= siteStyle;
   applied = name === null ? t.palettes.appliedOwn : say(t.palettes.applied, { name });
   onchange(next);
 }
 
 function undo(): void {
   if (!before) return;
-  const next = structuredClone(theme);
+  const next = structuredClone(siteStyle);
   next.tokens.color = { ...before.tokens.color };
   delete next.light;
   delete next.dark;

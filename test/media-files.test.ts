@@ -17,7 +17,7 @@ import { diskFiles, type MediaFiles, mediaFolder, memoryFiles, s3Files } from '.
 import { SCHEMA_VERSION } from '../src/site/migrations.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 import { solidPng } from './fixtures/pictures.ts';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-media-files-'));
@@ -146,8 +146,8 @@ describe('an S3 storage (d2)', () => {
   test('every file moves there and back, and the pages point their pictures at its public address', async () => {
     const store = await Store.open(join(dir, 's3.db'));
     try {
-      await store.setTheme(plain);
-      await store.publishTheme();
+      await store.setSiteStyle(plain);
+      await store.publishSiteStyle();
       await store.setSite({ name: 'Atelier', url: 'https://atelier.example' });
       const picture = await store.addMedia(solidPng(1000, 500, 5), 'hero.png');
       const pdf = await store.addMedia(PDF, 'menu.pdf');

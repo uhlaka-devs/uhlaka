@@ -35,7 +35,7 @@ import { main } from '../src/site/cli.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
 import { SCHEMA_VERSION } from '../src/site/migrations.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='), (c) => c.charCodeAt(0));
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-backup-'));
@@ -53,8 +53,8 @@ async function fresh(address: string): Promise<Store> {
   await old.close();
   const store = await Store.open(address);
   await store.setSite({ name: 'Atelier ăîșț 🌲', language: 'ro' });
-  await store.setTheme(plain);
-  await store.publishTheme();
+  await store.setSiteStyle(plain);
+  await store.publishSiteStyle();
   await store.publish((await store.savePage({ slug: 'despre', title: 'Despre noi', blocks: [] })).slug);
   await store.addMedia(PNG, 'logo.png');
   await store.addMessage({ form: 'contact', page: '/despre/', name: 'Ana', email: 'ana@example.com', body: 'Bună!', consent: 'Da' });

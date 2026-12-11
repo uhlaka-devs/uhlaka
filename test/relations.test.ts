@@ -11,12 +11,12 @@ import {
   normalizePost,
   normalizeSite,
   normalizeTypes,
-  parseTheme,
+  parseSiteStyle,
   placesRelated,
   type Post,
   postsType,
   relatedIn,
-  type Theme,
+  type SiteStyle,
   typeById,
   unlinked,
 } from '../src/core/index.ts';
@@ -24,9 +24,9 @@ import { buildSite } from '../src/site/export.ts';
 import { renderPost } from '../src/site/document.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
-const theme = parseTheme(plain).theme as Theme;
+const siteStyle = parseSiteStyle(plain).siteStyle as SiteStyle;
 const TYPES = [
   {
     name: 'Projects',
@@ -152,25 +152,25 @@ describe('drawn on the site', () => {
   const body = (html: string): string => html.slice(html.indexOf('<body'));
 
   test('an entry shows its fields and the entries it links to; one linked to shows who links to it', () => {
-    const html = body(renderPost(site, theme, kitchen, [], projects, lists));
+    const html = body(renderPost(site, siteStyle, kitchen, [], projects, lists));
     expect(html).toContain('<dt>Area</dt>');
     expect(html).toMatch(/<dd>12\.5<\/dd>|<dd>12,5<\/dd>/);
     expect(html).toContain('<dd>Yes</dd>');
     expect(html).toContain('<dd>Sold</dd>');
     expect(html).toMatch(/<a href="\/clients\/acme\/"><img src="\/media\/acme\.png"[^>]*> <span>Acme<\/span><\/a>|<a href="\/clients\/acme\/"><img src="\/media\/acme\.png"[^>]*><span>Acme<\/span><\/a>/);
     expect(html).toContain('data-related="projects/like_it"');
-    const client = body(renderPost(site, theme, acme, [], clients, lists));
+    const client = body(renderPost(site, siteStyle, acme, [], clients, lists));
     expect(client).toContain('<h2>Projects · Client</h2>');
     expect(client).toContain('<h2>Projects · Partners</h2>');
     expect(client).toContain('<h2>Notes</h2>');
     expect(client).toContain('href="/notes/memo/"');
-    expect(body(renderPost(site, theme, bath, [], projects, lists))).toContain('<dd>No</dd>');
+    expect(body(renderPost(site, siteStyle, bath, [], projects, lists))).toContain('<dd>No</dd>');
   });
 
   test('a file field is a link to the file; the site\'s language says yes or no', () => {
     const ro = normalizeSite({ ...site, language: 'ro' });
     const sheet = entry(projects, { title: 'S', fields: { sheet: { src: '/media/0123456789abcdef0123456789abcdef.pdf', label: 'Fișa' }, available: true } });
-    const html = body(renderPost(ro, theme, sheet, [], projects, {}));
+    const html = body(renderPost(ro, siteStyle, sheet, [], projects, {}));
     expect(html).toContain('<a href="/media/0123456789abcdef0123456789abcdef.pdf" class="entry-file">Fișa</a>');
     expect(html).toContain('<dd>Da</dd>');
   });
@@ -183,29 +183,29 @@ describe('drawn on the site', () => {
       { type: 'entry', content: { part: 'field:available' } },
       { type: 'entry', content: { part: 'field:sheet' } },
     ]).blocks;
-    const html = body(renderPost(site, theme, kitchen, [], projects, lists, page));
+    const html = body(renderPost(site, siteStyle, kitchen, [], projects, lists, page));
     expect(html.match(/data-related=/g)).toHaveLength(1);
     expect(html).toContain('<div class="entry-related" data-related="projects/like_it">');
     expect(html).toContain('<ul class="entry-links">');
     expect(html).toMatch(/<p>12[.,]5<\/p>/);
     expect(html).toContain('<p>Yes</p>');
-    const none = body(renderPost(site, theme, entry(projects, { title: 'None' }), [], projects, lists, page));
+    const none = body(renderPost(site, siteStyle, entry(projects, { title: 'None' }), [], projects, lists, page));
     expect(none).not.toContain('entry-links');
   });
 
   test('a block that lists entries may list only those linked to the entry shown', () => {
     const listing = (related: boolean): Block[] => normalizeBlocks([{ type: 'entries', content: { title: 'Linked', source: 'clients', count: 5, more: '', related } }]).blocks;
-    const linked = body(renderPost(site, theme, bath, [], projects, lists, listing(true)));
+    const linked = body(renderPost(site, siteStyle, bath, [], projects, lists, listing(true)));
     expect(linked).toContain('/clients/zeta/');
     expect(linked).not.toContain('/clients/acme/');
-    const all = body(renderPost(site, theme, bath, [], projects, lists, listing(false)));
+    const all = body(renderPost(site, siteStyle, bath, [], projects, lists, listing(false)));
     expect(all).toContain('/clients/acme/');
   });
 
   test('the export draws both sides from what is published, and takes a file field\'s file along', async () => {
     const withSheet = { ...kitchen, fields: { ...kitchen.fields, sheet: { src: '/media/0123456789abcdef0123456789abcdef.pdf', label: 'Sheet' } } };
     const media = (name: string) => (name === '0123456789abcdef0123456789abcdef.pdf' || name === 'acme.png' ? new Uint8Array([1]) : null);
-    const files = await buildSite(site, theme, [{ slug: '', title: 'Home', description: '', inMenu: true, blocks: [] }], media, { projects: [withSheet], clients: [acme] });
+    const files = await buildSite(site, siteStyle, [{ slug: '', title: 'Home', description: '', inMenu: true, blocks: [] }], media, { projects: [withSheet], clients: [acme] });
     expect(files.has('media/0123456789abcdef0123456789abcdef.pdf')).toBe(true);
     expect(files.get('clients/acme/index.html') as string).toContain('href="/projects/kitchen/"');
     // Zeta is not published: the kitchen does not lead to it.
@@ -221,7 +221,7 @@ describe('the store and the editor keep links whole', () => {
   beforeEach(async () => {
     store = await Store.open(':memory:');
     await store.setSite(site);
-    await store.setTheme(plain);
+    await store.setSiteStyle(plain);
     await store.savePage({ slug: '', title: 'Home', description: '', inMenu: true, blocks: [] });
     editor = await startEditor(store, { listen: false });
   });

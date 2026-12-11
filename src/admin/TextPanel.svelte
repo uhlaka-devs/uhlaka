@@ -4,23 +4,23 @@
  * form's fields look under the style. Headings and buttons first; the rest
  * under "More settings". Every choice is a name from a closed list.
  */
-import { BUTTON_LOOKS, FIELD_LOOKS, TEXT_KEYS, TEXT_LINES, TEXT_PARTS, TEXT_PHONE, TEXT_SPACINGS, TEXT_WEIGHTS, type TextLook, type TextPart, type Theme } from '../core/index.ts';
+import { BUTTON_LOOKS, FIELD_LOOKS, TEXT_KEYS, TEXT_LINES, TEXT_PARTS, TEXT_PHONE, TEXT_SPACINGS, TEXT_WEIGHTS, type TextLook, type TextPart, type SiteStyle } from '../core/index.ts';
 import { t } from './messages.ts';
-import { tryTheme } from './themeEdit.ts';
+import { trySiteStyle } from './siteStyleEdit.ts';
 import Typefaces from './Typefaces.svelte';
 
-let { theme, ontheme }: { theme: Theme; ontheme: (theme: Theme) => void } = $props();
+let { siteStyle, onsitestyle }: { siteStyle: SiteStyle; onsitestyle: (siteStyle: SiteStyle) => void } = $props();
 
 let problem = $state('');
-function apply(mutate: (draft: Theme) => void): void {
-  const tried = tryTheme(theme, mutate, t.style.invalid);
+function apply(mutate: (draft: SiteStyle) => void): void {
+  const tried = trySiteStyle(siteStyle, mutate, t.style.invalid);
   problem = tried.problem;
-  if (tried.theme) ontheme(tried.theme);
+  if (tried.siteStyle) onsitestyle(tried.siteStyle);
 }
 
 const OPTIONS: Record<keyof TextLook, readonly string[]> = { weight: TEXT_WEIGHTS, line: TEXT_LINES, spacing: TEXT_SPACINGS, case: ['none', 'upper'] };
 /** What a kind of text has; absent is how it looked before: normal, and no capitals. */
-const valueOf = (part: TextPart, key: keyof TextLook): string => theme.layout.text[part]?.[key] ?? (key === 'case' ? 'none' : 'normal');
+const valueOf = (part: TextPart, key: keyof TextLook): string => siteStyle.layout.text[part]?.[key] ?? (key === 'case' ? 'none' : 'normal');
 
 /** One look of one kind of text; the value of before is kept as an absence. */
 const setText = (part: TextPart, key: keyof TextLook, value: string): void =>
@@ -69,7 +69,7 @@ const setField = (value: string): void =>
   {/each}
 {/snippet}
 
-<Typefaces {theme} {apply} />
+<Typefaces {siteStyle} {apply} />
 
 <h3>{t.text.parts.heading}</h3>
 {@render look('heading', ['weight', 'case'])}
@@ -78,8 +78,8 @@ const setField = (value: string): void =>
   <legend>{t.text.buttons}</legend>
   <div class="choices">
     {#each BUTTON_LOOKS as name (name)}
-      <label class="choice" class:on={(theme.layout.button.look ?? 'filled') === name}>
-        <input type="radio" name="button-look" value={name} checked={(theme.layout.button.look ?? 'filled') === name} onchange={() => setButton('look', name)} data-button={name} />
+      <label class="choice" class:on={(siteStyle.layout.button.look ?? 'filled') === name}>
+        <input type="radio" name="button-look" value={name} checked={(siteStyle.layout.button.look ?? 'filled') === name} onchange={() => setButton('look', name)} data-button={name} />
         <span class="pic {name}" aria-hidden="true">Aa</span>
         <span>{t.text.buttonLooks[name]}</span>
       </label>
@@ -92,7 +92,7 @@ const setField = (value: string): void =>
   {@render look('heading', ['line', 'spacing'])}
   <label class="field">
     <span>{t.text.phone}</span>
-    <select value={theme.layout.text.phone ?? TEXT_PHONE[0]} onchange={(e) => setPhone(e.currentTarget.value)} data-text-phone>
+    <select value={siteStyle.layout.text.phone ?? TEXT_PHONE[0]} onchange={(e) => setPhone(e.currentTarget.value)} data-text-phone>
       {#each TEXT_PHONE as name (name)}<option value={name}>{t.text.phones[name]}</option>{/each}
     </select>
   </label>
@@ -102,15 +102,15 @@ const setField = (value: string): void =>
   {/each}
   <label class="field">
     <span>{t.text.hover}</span>
-    <select value={theme.layout.button.hover ?? ''} onchange={(e) => setButton('hover', e.currentTarget.value)} data-button-hover>
+    <select value={siteStyle.layout.button.hover ?? ''} onchange={(e) => setButton('hover', e.currentTarget.value)} data-button-hover>
       <option value="">{t.text.noHover}</option>
-      {#each Object.keys(theme.tokens.color) as name (name)}<option value={name}>{t.look.colours[name] ?? name}</option>{/each}
+      {#each Object.keys(siteStyle.tokens.color) as name (name)}<option value={name}>{t.look.colours[name] ?? name}</option>{/each}
     </select>
   </label>
   <h3>{t.text.fields}</h3>
   <label class="field">
     <span>{t.text.fieldLook}</span>
-    <select value={theme.layout.field.look ?? FIELD_LOOKS[0]} onchange={(e) => setField(e.currentTarget.value)} data-field-look>
+    <select value={siteStyle.layout.field.look ?? FIELD_LOOKS[0]} onchange={(e) => setField(e.currentTarget.value)} data-field-look>
       {#each FIELD_LOOKS as name (name)}<option value={name}>{t.text.fieldLooks[name]}</option>{/each}
     </select>
   </label>

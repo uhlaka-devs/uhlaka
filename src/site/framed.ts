@@ -1,6 +1,6 @@
 /**
  * A page the runtime draws itself (ADR 0064 d1, ADR 0065 d4): the site's own
- * frame, header and footer, with its theme, its main part replaced, kept from
+ * frame, header and footer, with its style, its main part replaced, kept from
  * search engines.
  */
 

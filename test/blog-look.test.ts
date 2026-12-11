@@ -3,15 +3,15 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cleanEntryExtras, type ContentType, entryContents, neighbours, normalizePage, normalizeSite, normalizeTypes, parseTheme, type Post, readingMinutes, type Theme, themeCss, withAreas } from '../src/core/index.ts';
+import { cleanEntryExtras, type ContentType, entryContents, neighbours, normalizePage, normalizeSite, normalizeTypes, parseSiteStyle, type Post, readingMinutes, type SiteStyle, siteStyleCss, withAreas } from '../src/core/index.ts';
 import { renderBlogList, renderParts, renderPost } from '../src/site/document.ts';
 import { publishedSite } from '../src/site/export.ts';
 import { resultsPage } from '../src/site/search.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
-const withLayout = (layout: Record<string, unknown>) => parseTheme({ ...plain, layout });
-const css = (layout: Record<string, unknown>): string => themeCss(withLayout(layout).theme as Theme);
+const withLayout = (layout: Record<string, unknown>) => parseSiteStyle({ ...plain, layout });
+const css = (layout: Record<string, unknown>): string => siteStyleCss(withLayout(layout).siteStyle as SiteStyle);
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-blog-look-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
 
@@ -38,7 +38,7 @@ describe("a type's template (ADR 0088)", () => {
     const html = renderBlogList(site, { heading: 'Work', path: '/work/', posts }, [], kind);
     expect(html).toContain('class="b blog" data-look="grid" data-hide="meta excerpt" data-excerpt="short" data-more=""');
     expect(renderBlogList(site, { heading: 'Blog', path: '/blog/', posts }, [])).toContain('<section class="b blog">');
-    const entry = renderPost(site, parseTheme(plain).theme as Theme, posts[0] as Post, [], kind);
+    const entry = renderPost(site, parseSiteStyle(plain).siteStyle as SiteStyle, posts[0] as Post, [], kind);
     expect(entry).toContain('<article class="post" data-cover="above">');
     const base = await Bun.file(new URL('../src/blocks/base.css', import.meta.url)).text();
     for (const rule of ['.blog:is([data-look=grid],[data-look=cards]) .posts{grid-template-columns', '.blog[data-look=side] .post-card.has-picture>.post-picture{grid-column:1', '.blog[data-look=cards] .post-card{', '.blog[data-hide~=picture] .post-card>.post-picture', '.blog[data-excerpt=short] .post-excerpt{', '.blog[data-more] .post-more{display:block}', '.post[data-cover=above] .post-head .post-cover{order:-1', '.post[data-cover=none] .post-head .post-cover{display:none}', '.post[data-cover=behind] .post-head:has(.post-cover)::before']) expect(base).toContain(rule);
@@ -66,36 +66,36 @@ describe('the footer in columns and "Back to top"', () => {
     expect(normalizeSite({ name: 'S', backToTop: 'yes', footerSection: '' })).not.toContainKeys(['backToTop', 'footerSection']);
     const cols = normalizePage({ slug: 'footer-cols', title: 'Footer', blocks: [{ type: 'text', content: { body: [{ type: 'paragraph', children: [{ text: 'Open every day' }] }] } }] }).page;
     const page = normalizePage({ title: 'T', blocks: [] }).page;
-    const { body } = renderParts(withAreas(site, [cols], 'en'), parseTheme(plain).theme as Theme, page, []);
+    const { body } = renderParts(withAreas(site, [cols], 'en'), parseSiteStyle(plain).siteStyle as SiteStyle, page, []);
     const footer = /<footer[\s\S]*<\/footer>/.exec(body)?.[0] ?? '';
     expect(footer).toContain('class="footer-area"');
     expect(footer.indexOf('Open every day')).toBeLessThan(footer.indexOf('class="site-in"'));
     expect(footer).toContain('<a class="to-top" href="#top"><span class="to-top-words">Back to top</span>');
-    const before = renderParts(normalizeSite({ name: 'S' }), parseTheme(plain).theme as Theme, page, []).body;
+    const before = renderParts(normalizeSite({ name: 'S' }), parseSiteStyle(plain).siteStyle as SiteStyle, page, []).body;
     expect(before).not.toContain('footer-area');
     expect(before).not.toContain('to-top');
   });
 });
 
 describe('"Back to top" floating in the corner (ADR 0085 d8)', () => {
-  const withFooter = (footer: Record<string, unknown>) => parseTheme({ ...plain, layout: { footer } });
+  const withFooter = (footer: Record<string, unknown>) => parseSiteStyle({ ...plain, layout: { footer } });
   test('a choice of the style, kept only when floating, anything else reported', () => {
-    expect(withFooter({ arrangement: 'inline', toTop: 'floating' }).theme?.layout.footer.toTop).toBe('floating');
-    expect(withFooter({ arrangement: 'inline', toTop: 'line' }).theme?.layout.footer).not.toContainKey('toTop');
+    expect(withFooter({ arrangement: 'inline', toTop: 'floating' }).siteStyle?.layout.footer.toTop).toBe('floating');
+    expect(withFooter({ arrangement: 'inline', toTop: 'line' }).siteStyle?.layout.footer).not.toContainKey('toTop');
     expect(withFooter({ arrangement: 'inline', toTop: 'corner' }).issues.map((i) => i.path)).toContain('layout.footer.toTop');
   });
   test('drawn as a round button in the corner, shown once the page is scrolled where the browser can', () => {
-    const css = themeCss(withFooter({ arrangement: 'inline', toTop: 'floating' }).theme as Theme);
+    const css = siteStyleCss(withFooter({ arrangement: 'inline', toTop: 'floating' }).siteStyle as SiteStyle);
     expect(css).toContain('.site-footer .to-top{position:fixed');
     expect(css).toContain('@supports (animation-timeline:scroll()){@media (prefers-reduced-motion:no-preference){.site-footer .to-top{animation:uh-to-top');
     expect(css).toContain('.to-top-words{position:absolute');
-    expect(themeCss(parseTheme(plain).theme as Theme)).not.toContain('uh-to-top');
+    expect(siteStyleCss(parseSiteStyle(plain).siteStyle as SiteStyle)).not.toContain('uh-to-top');
   });
 });
 
 describe('less room between bands on a phone', () => {
   test('the two largest spaces at three fifths under the phone width, the others as they are', () => {
-    const css = themeCss(parseTheme(plain).theme as Theme);
+    const css = siteStyleCss(parseSiteStyle(plain).siteStyle as SiteStyle);
     expect(css).toMatch(/@media \(max-width:48rem\)\{:root\{--t-space-lg:calc\([^)]+ \* \.6\);--t-space-xl:calc\([^)]+ \* \.6\)\}\}/);
     expect(css).not.toContain('--t-space-md:calc(');
   });
@@ -104,8 +104,8 @@ describe('less room between bands on a phone', () => {
 describe('the page for a missing address and the search results (ADR 0085 d7)', () => {
   async function store(name: string, settings: Record<string, unknown>): Promise<Store> {
     const one = await Store.open(join(dir, `${name}.db`));
-    await one.setTheme(plain);
-    await one.publishTheme();
+    await one.setSiteStyle(plain);
+    await one.publishSiteStyle();
     await one.setSite({ name: 'Atelier', ...settings });
     await one.savePage({ slug: '', title: 'Home', blocks: [] });
     await one.publish('');
@@ -160,7 +160,7 @@ describe("what an entry shows besides its words, as its type says (ADR 0085 d7)"
   const typeWith = (entry: Record<string, unknown> | undefined) => normalizeTypes([{ id: 'posts', name: 'Blog', singular: 'Post', path: 'blog', dated: true, entry }])[0] as ContentType;
   const draw = (entry: Record<string, unknown> | undefined, url = 'https://example.com', slug = 'middle') => {
     const type = typeWith(entry);
-    return renderPost(normalizeSite({ name: 'S', url }), parseTheme(plain).theme as Theme, entries.find((e) => e.slug === slug) as Post, [], type, { posts: { type, entries } });
+    return renderPost(normalizeSite({ name: 'S', url }), parseSiteStyle(plain).siteStyle as SiteStyle, entries.find((e) => e.slug === slug) as Post, [], type, { posts: { type, entries } });
   };
 
   test('read from the type: only what differs from before is kept', () => {

@@ -18,7 +18,7 @@ import { Store } from '../src/site/store.ts';
 import { exportContent } from '../src/site/transfer.ts';
 import { ownExample } from '../src/site/site-pages.ts';
 import { readContentFile, runContentImport } from '../src/import/uhlaka.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-site-pages-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -27,8 +27,8 @@ const own = (): Block => ({ id: `b_${Math.random().toString(36).slice(2, 10)}`, 
 
 async function site(name: string): Promise<Store> {
   const store = await Store.open(join(dir, `${name}.db`));
-  await store.setTheme(plain);
-  await store.publishTheme();
+  await store.setSiteStyle(plain);
+  await store.publishSiteStyle();
   await store.setSite({ name: 'Atelier', url: 'https://example.com', language: 'en' });
   await store.savePage({ slug: '', title: 'Home', blocks: [text('Welcome.')] });
   await store.publish('');

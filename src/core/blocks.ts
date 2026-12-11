@@ -139,7 +139,7 @@ export const TABS_MAX = 8;
 export const FEATURES_LOOKS = ['2', '3', '4', 'list'] as const;
 /** A divider: a line, or only space. */
 export const DIVIDER_LOOKS = ['line', 'space'] as const;
-/** A divider's room, from the theme's space tokens. */
+/** A divider's room, from the style's space tokens. */
 export const DIVIDER_SIZES = ['xs', 'sm', 'md', 'lg', 'xl'] as const;
 /** What a countdown does once it ends: goes away, or says its line. */
 export const COUNTDOWN_ENDS = ['hide', 'text'] as const;
@@ -202,7 +202,7 @@ export const BLOCKS = {
   },
   /**
    * A block an installed extension adds (ADR 0062 d6): a form drawn with the
-   * theme and posted to the extension. It names the block and may say a few
+   * style and posted to the extension. It names the block and may say a few
    * words above it.
    */
   extension: {
@@ -417,7 +417,7 @@ export const BLOCKS = {
     fields: { title: text(200), until: { kind: 'moment' }, end: { kind: 'choice', options: COUNTDOWN_ENDS }, ended: text(200) },
     create: () => ({ title: 'The offer ends soon', end: 'hide' }),
   },
-  /** A divider (ADR 0107 d2): a line, or only space, its room from the theme's space tokens. */
+  /** A divider (ADR 0107 d2): a line, or only space, its room from the style's space tokens. */
   divider: {
     fields: { look: { kind: 'choice', options: DIVIDER_LOOKS }, size: { kind: 'choice', options: DIVIDER_SIZES } },
     create: () => ({ look: 'line', size: 'md' }),
@@ -500,9 +500,9 @@ export interface Block {
   type: BlockType;
   /** What the block says. Never a colour, a size or markup. */
   content: Record<string, unknown>;
-  /** How this block departs from the theme. Left out when empty. */
+  /** How this block departs from the style. Left out when empty. */
   style?: BlockStyle;
-  /** One of the theme's named variants for this type. */
+  /** One of the style's named variants for this type. */
   variant?: string;
   /** Only on a container. */
   children?: Block[];

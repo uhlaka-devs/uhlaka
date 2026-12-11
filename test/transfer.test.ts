@@ -15,7 +15,7 @@ import { type EditorServer, type ImportPreview, type ImportProgress, startEditor
 import { Store } from '../src/site/store.ts';
 import { CONTENT_FORMAT, contentFileName, type ContentFile, exportContent } from '../src/site/transfer.ts';
 import { zipFiles } from '../src/site/zip.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 import { solidPng } from './fixtures/pictures.ts';
 
 const be32 = (n: number): number[] => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
@@ -60,9 +60,9 @@ async function fullSite(store: Store): Promise<void> {
     menu: [{ label: 'About', href: '/about/' }],
     types: [postsType(), { id: 'projects', name: 'Projects', singular: 'Project', path: 'work', comments: true, fields: [{ key: 'client', label: 'Client', type: 'text' }] }],
   });
-  await store.setTheme(plain);
-  await store.publishTheme();
-  await store.setTheme({ ...plain, name: 'Plain, being changed' });
+  await store.setSiteStyle(plain);
+  await store.publishSiteStyle();
+  await store.setSiteStyle({ ...plain, name: 'Plain, being changed' });
   const picture = await store.addMedia(solidPng(1000, 500), 'workshop.png');
   await store.setMediaFocus(picture.name, { x: 20, y: 30 });
   await store.addMedia(png(10, 10, 7), 'unused.png');
@@ -115,8 +115,8 @@ describe('the content in one file (ADR 0057 d1)', () => {
     expect(file.sections?.map((s) => s.slug)).toEqual(['footer-note']);
     expect(file.forms?.map((f) => f.name)).toEqual(['contact', 'quote']);
     expect(file.settings?.menu).toMatchObject([{ label: 'About' }]);
-    expect(file.theme?.published?.name).toBe('Plain');
-    expect(file.theme?.draft?.name).toBe('Plain, being changed');
+    expect(file.style?.published?.name).toBe('Plain');
+    expect(file.style?.draft?.name).toBe('Plain, being changed');
     expect(file.redirects).toEqual([{ from: '/old-about/', to: '/about/' }]);
     const projects = file.types.find((t) => t.type.id === 'projects');
     expect(projects?.template.published).toHaveLength(1);
@@ -166,6 +166,13 @@ describe('the content in one file (ADR 0057 d1)', () => {
     expect(two.notes.join(' ')).toContain('2 pages were behind a password there');
   });
 
+  test('a file made before styles were called so gives its `theme` as its style (ADR 0121)', () => {
+    const old = readContentFile(JSON.stringify({ format: CONTENT_FORMAT, theme: { draft: null, published: { ...plain, spec: 'uhlaka.theme/1' } } }));
+    expect(old.style?.published?.name).toBe('Plain');
+    expect(old.style?.draft).toBeNull();
+    expect('theme' in old).toBe(false);
+  });
+
   test('brought into a new site, it is the same site visitors saw', async () => {
     const file = readContentFile(JSON.stringify(await exportContent(store)));
     const other = await Store.open(':memory:');
@@ -192,7 +199,7 @@ describe('the content in one file (ADR 0057 d1)', () => {
       expect(String(after.get('work/bridge/index.html'))).toContain('Beautiful');
       // What was being written comes as it was, apart from what visitors see.
       expect((await other.draft('about'))?.title).toBe('About us');
-      expect((await other.theme())?.name).toBe('Plain, being changed');
+      expect((await other.siteStyle())?.name).toBe('Plain, being changed');
       expect((await other.scheduled()).map((s) => s.slug)).toEqual(['soon']);
       expect((await other.users()).map((u) => [u.email, u.role, u.active, u.bio])).toEqual([['ana@example.com', 'author', false, 'Makes chairs.']]);
       expect((await other.comments()).map((c) => [c.name, c.email, c.approved])).toEqual([['Ion', '', true]]);
@@ -301,7 +308,7 @@ describe('the content in one file (ADR 0057 d1)', () => {
       const broken: ContentFile = {
         ...file,
         settings: { ...(await store.site()), types: [{ id: 'x', name: 'X', singular: 'X', path: 'taken' }] } as never,
-        theme: { draft: { nope: true } as never, published: null },
+        style: { draft: { nope: true } as never, published: null },
         layouts: [{ id: 'wide', name: 'Wide' } as never],
         pages: [{ slug: '', draft: { blocks: [] }, published: null }],
         sections: [{ slug: 'bad', draft: { title: '' }, published: null }],
@@ -314,7 +321,7 @@ describe('the content in one file (ADR 0057 d1)', () => {
       const bad = await runContentImport(other, broken, { fresh: true });
       const notes = bad.notes.join(' ');
       expect(notes).toContain('The old site\'s settings were not taken: a page already lives at "/taken/"');
-      expect(notes).toContain("The old site's theme was not taken");
+      expect(notes).toContain("The old site's style was not taken");
       expect(notes).toContain('the page "" (a page has a title)');
       expect(notes).toContain('the section "bad" (a section has a title)');
       expect(notes).toContain('(Projects: an entry has a title)');

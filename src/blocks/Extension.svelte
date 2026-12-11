@@ -1,7 +1,7 @@
 <script lang="ts">
 /**
  * A block an installed extension adds (ADR 0062 d6): a form, drawn as the
- * site draws its own, with the theme and no script, and posted to the
+ * site draws its own, with the style and no script, and posted to the
  * extension's route. The extension answers with a page drawn in the site's
  * layout, or the visitor is sent back here, to `#…-sent` or `#…-failed`,
  * and the stylesheet shows the matching words (ADR 0019).

@@ -19,7 +19,7 @@ import { startRuntime } from '../src/site/runtime.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
 import { checkViews } from '../src/view/index.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-booking-host-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -95,8 +95,8 @@ async function told(store: Store, sent: Mail[]): Promise<void> {
 
 async function site(name: string) {
   const store = await Store.open(join(dir, `${name}.db`));
-  await store.setTheme(plain);
-  await store.publishTheme();
+  await store.setSiteStyle(plain);
+  await store.publishSiteStyle();
   await store.setSite({ name: 'Salon', url: 'https://example.com', language: 'en', languages: [] });
   await store.savePage({ slug: '', title: 'Home', blocks: [text('Welcome.')] });
   await store.publish('');

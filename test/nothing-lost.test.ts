@@ -17,7 +17,7 @@ import { startRuntime } from '../src/site/runtime.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
 import { VERSION } from '../src/site/version.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-nothing-lost-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -124,8 +124,8 @@ describe('two people on one page, in the served editor', () => {
     siteDir = await mkdtemp(join(tmpdir(), 'uhlaka-together-'));
     store = await Store.open(join(siteDir, 'site.db'));
     await store.setSite({ name: 'S', url: 'https://example.com', types: [postsType()] });
-    await store.setTheme(plain);
-    await store.publishTheme();
+    await store.setSiteStyle(plain);
+    await store.publishSiteStyle();
     editor = await startEditor(store, { listen: false, public: PUBLIC });
     for (const [who, role, name] of [
       ['ana', 'editor', 'Ana'],

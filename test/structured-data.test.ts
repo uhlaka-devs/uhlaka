@@ -10,13 +10,13 @@ import {
   normalizeSite,
   normalizeTypes,
   organizationData,
-  parseTheme,
-  type Theme,
+  parseSiteStyle,
+  type SiteStyle,
 } from '../src/core/index.ts';
 import { renderPage, renderPost } from '../src/site/document.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
-const theme = parseTheme(plain).theme as Theme;
+const siteStyle = parseSiteStyle(plain).siteStyle as SiteStyle;
 const site = normalizeSite({ name: 'Atelier', url: 'https://example.com', logo: { src: '/media/logo.png', alt: '' } });
 /** The schema.org data a page says, as objects. */
 const data = (html: string): Record<string, unknown>[] => {
@@ -62,7 +62,7 @@ describe('the business as a place people come to (ADR 0061 d2)', () => {
     });
     expect(organizationData({ ...site, business: { city: 'Cluj' } })['@type']).toBe('LocalBusiness');
     expect(organizationData({ ...site, business: { currency: 'RON' } })['@type']).toBe('Organization');
-    const home = renderPage({ ...site, business: { kind: 'Store', city: 'Cluj' } }, theme, normalizePage({ slug: '', title: 'Home', blocks: [] }).page, []);
+    const home = renderPage({ ...site, business: { kind: 'Store', city: 'Cluj' } }, siteStyle, normalizePage({ slug: '', title: 'Home', blocks: [] }).page, []);
     expect(ofType(home, 'Store')).toMatchObject({ address: { addressLocality: 'Cluj' } });
   });
 });
@@ -73,15 +73,15 @@ describe('the questions a page answers (ADR 0061 d1)', () => {
   test('a page or an entry with questions and answers says them', () => {
     expect(faqData(faq)).toEqual({ '@type': 'FAQPage', mainEntity: [{ '@type': 'Question', name: 'Do you deliver?', acceptedAnswer: { '@type': 'Answer', text: 'Yes, in Cluj.' } }] });
     expect(faqData([])).toBeNull();
-    const page = renderPage(site, theme, normalizePage({ slug: 'help', title: 'Help', blocks: faq }).page, []);
+    const page = renderPage(site, siteStyle, normalizePage({ slug: 'help', title: 'Help', blocks: faq }).page, []);
     expect(ofType(page, 'FAQPage')).toBeDefined();
-    const post = renderPost(site, theme, normalizePost({ slug: 'a', title: 'A', date: '2026-11-01', blocks: faq }).post, []);
+    const post = renderPost(site, siteStyle, normalizePost({ slug: 'a', title: 'A', date: '2026-11-01', blocks: faq }).post, []);
     expect(ofType(post, 'FAQPage')).toBeDefined();
     expect(ofType(post, 'BlogPosting')).toBeDefined();
   });
 
   test('a page without them says nothing more', () => {
-    expect(renderPage(site, theme, normalizePage({ slug: 'about', title: 'About', blocks: [] }).page, [])).not.toContain('ld+json');
+    expect(renderPage(site, siteStyle, normalizePage({ slug: 'about', title: 'About', blocks: [] }).page, [])).not.toContain('ld+json');
   });
 });
 
@@ -124,7 +124,7 @@ describe('events and products (ADR 0061 d3)', () => {
 
   test('an event says when, where and what a ticket costs, instead of an article', () => {
     const post = normalizePost({ slug: 'fair', title: 'Wood fair', date: '2026-11-01', fields: { starts: '2026-12-05', ends: '2026-12-06', where: 'Cluj, Piața Unirii', ticket: 20 } }, undefined, events).post;
-    const html = renderPost(shop, theme, post, [], events);
+    const html = renderPost(shop, siteStyle, post, [], events);
     expect(ofType(html, 'BlogPosting')).toBeUndefined();
     expect(ofType(html, 'Event')).toMatchObject({
       name: 'Wood fair',
@@ -136,13 +136,13 @@ describe('events and products (ADR 0061 d3)', () => {
       offers: { '@type': 'Offer', price: 20, priceCurrency: 'RON' },
     });
     expect(ofType(html, 'Organization')).toBeDefined();
-    const unstarted = renderPost(shop, theme, { ...post, fields: { ...post.fields, starts: '' } }, [], events);
+    const unstarted = renderPost(shop, siteStyle, { ...post, fields: { ...post.fields, starts: '' } }, [], events);
     expect(ofType(unstarted, 'Event')).toBeUndefined();
   });
 
   test('a product says its price, code, brand and whether it is in stock', () => {
     const post = normalizePost({ slug: 'oak-table', title: 'Oak table', cover: { src: '/media/t.jpg', alt: '' }, fields: { price: 3200, code: 'OT-1', brand: 'Atelier', [products?.fields[3]?.key ?? '']: false } }, undefined, products).post;
-    const html = renderPost(shop, theme, post, [], products);
+    const html = renderPost(shop, siteStyle, post, [], products);
     expect(ofType(html, 'Product')).toMatchObject({
       name: 'Oak table',
       image: 'https://example.com/media/t.jpg',
@@ -151,6 +151,6 @@ describe('events and products (ADR 0061 d3)', () => {
     });
     expect(JSON.stringify(ofType(html, 'Product'))).toContain('OutOfStock');
     // Without a currency in Settings, no price is said.
-    expect(ofType(renderPost(normalizeSite({ ...shop, business: undefined }), theme, post, [], products), 'Product')).not.toHaveProperty('offers');
+    expect(ofType(renderPost(normalizeSite({ ...shop, business: undefined }), siteStyle, post, [], products), 'Product')).not.toHaveProperty('offers');
   });
 });

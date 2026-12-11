@@ -6,25 +6,25 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createBlock, normalizeSite, parseTheme, type Theme } from '../src/core/index.ts';
+import { createBlock, normalizeSite, parseSiteStyle, type SiteStyle } from '../src/core/index.ts';
 import { renderPage } from '../src/site/document.ts';
 import { FRESH_MS, startRuntime } from '../src/site/runtime.ts';
 import { search, searchIndex } from '../src/site/search.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 import { postsType } from '../src/core/index.ts';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-search-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
-const theme = parseTheme(plain).theme as Theme;
+const siteStyle = parseSiteStyle(plain).siteStyle as SiteStyle;
 const main = (html: string): string => html.slice(html.indexOf('<main'), html.indexOf('</main>'));
 const text = (body: string) => ({ id: `b_${Math.random().toString(36).slice(2, 10)}`, type: 'text', content: { body: [{ type: 'paragraph', children: [{ text: body }] }] } });
 
 describe('the search field', () => {
   test('asks the site\'s own server, whatever form service is set', () => {
     const page = { slug: 'find', title: 'Find', description: '', inMenu: true, blocks: [createBlock('search')] };
-    expect(main(renderPage(normalizeSite({ name: 'S', forms: 'https://forms.example.com' }), theme, page, []))).toContain('action="/_/search"');
-    const html = main(renderPage(normalizeSite({ name: 'S', language: 'ro', forms: '/_' }), theme, page, []));
+    expect(main(renderPage(normalizeSite({ name: 'S', forms: 'https://forms.example.com' }), siteStyle, page, []))).toContain('action="/_/search"');
+    const html = main(renderPage(normalizeSite({ name: 'S', language: 'ro', forms: '/_' }), siteStyle, page, []));
     expect(html).toContain('action="/_/search"');
     expect(html).toContain('method="get"');
     expect(html).toContain('name="q"');
@@ -66,8 +66,8 @@ describe('on the runtime', () => {
     const get = (path: string, init: RequestInit = {}) => runtime.fetch(new Request(`http://site.local${path}`, init), '1.1.1.1');
     try {
       expect((await get('/_/search?q=oak')).status).toBe(404);
-      await store.setTheme(plain);
-      await store.publishTheme();
+      await store.setSiteStyle(plain);
+      await store.publishSiteStyle();
       await store.setSite({ name: 'Atelier', url: 'https://example.com', forms: '/_', types: [postsType()] });
       await store.savePage({ slug: '', title: 'Home', blocks: [createBlock('search'), text('Welcome to the workshop.')] });
       await store.publish('');

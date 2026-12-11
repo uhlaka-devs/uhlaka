@@ -25,7 +25,7 @@ import {
   type HostSettings,
   uploads,
 } from '../src/site/upload.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-upload-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -36,8 +36,8 @@ async function site(): Promise<{ store: Store; path: string }> {
   const path = join(dir, `site-${++made}.db`);
   const store = await Store.open(path);
   await store.setSite({ name: 'Atelier Ana', language: 'ro', url: 'https://atelier-ana.ro' });
-  await store.setTheme(plain);
-  await store.publishTheme();
+  await store.setSiteStyle(plain);
+  await store.publishSiteStyle();
   await store.publish((await store.savePage({ slug: '', title: 'Acasă', blocks: [{ id: 'a', type: 'text', content: { text: 'Bun venit' } }] })).slug);
   await store.publish((await store.savePage({ slug: 'despre', title: 'Despre', blocks: [] })).slug);
   return { store, path };

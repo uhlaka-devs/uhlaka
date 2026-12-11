@@ -17,7 +17,7 @@ import { startRuntime } from '../src/site/runtime.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store, type User } from '../src/site/store.ts';
 import { VISITOR_TABLES } from '../src/parts/visitors/schema.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-accounts-ext-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -69,8 +69,8 @@ const OWNER = { id: 'owner', role: 'owner' } as unknown as User;
 
 async function site(name: string): Promise<Store> {
   const store = await Store.open(join(dir, `${name}.db`));
-  await store.setTheme(plain);
-  await store.publishTheme();
+  await store.setSiteStyle(plain);
+  await store.publishSiteStyle();
   await store.setSite({ name: 'Atelier', url: 'https://example.com', forms: '/_', languages: ['ro'] });
   await store.savePage({ slug: '', title: 'Home', blocks: [] });
   await store.publish('');

@@ -19,7 +19,7 @@ import { startEditor } from '../src/site/server.ts';
 import { publicId, Store } from '../src/site/store.ts';
 import { BACKED_UP_VISITOR_TABLES, visitorSchema } from '../src/parts/visitors/schema.ts';
 import { solidPng } from './fixtures/pictures.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-picture-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -27,8 +27,8 @@ const SITE = 'https://example.com';
 
 async function site(name: string): Promise<Store> {
   const store = await Store.open(join(dir, `${name}.db`));
-  await store.setTheme(plain);
-  await store.publishTheme();
+  await store.setSiteStyle(plain);
+  await store.publishSiteStyle();
   await store.setSite({ name: 'Atelier', url: SITE, forms: '', types: [{ id: 'posts', name: 'Posts', singular: 'Post', path: 'blog', dated: true, comments: true, commentsBy: 'signed' }] });
   await store.savePage({ slug: '', title: 'Home', blocks: [] });
   await store.publish('');

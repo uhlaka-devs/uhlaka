@@ -12,7 +12,7 @@ import { postsType } from '../src/core/index.ts';
 import { publishedSite } from '../src/site/export.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
 import { cleanRole, Store, writesAll } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-authors-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -134,7 +134,7 @@ describe('the served editor, for an author and a contributor', () => {
     siteDir = await mkdtemp(join(tmpdir(), 'uhlaka-authors-served-'));
     store = await Store.open(join(siteDir, 'site.db'));
     await store.setSite({ name: 'S', url: 'https://example.com', types: [postsType(), { id: 'projects', name: 'Projects', singular: 'Project' }] });
-    await store.setTheme(plain);
+    await store.setSiteStyle(plain);
     editor = await startEditor(store, { listen: false, public: PUBLIC });
     for (const [who, role] of [
       ['owner', 'owner'],
@@ -231,7 +231,7 @@ describe('the served editor, for an author and a contributor', () => {
   });
 
   test('an editor names an entry’s author; each person sets their own name and words; the site shows them', async () => {
-    await store.publishTheme();
+    await store.publishSiteStyle();
     await store.publish((await store.savePage({ slug: '', title: 'Home', blocks: [] })).slug);
     await call('ana', 'PUT', '/api/page', { page: { ...entry('oak', 'Oak'), date: '2026-11-20' }, kind: 'post', create: true });
     await call('ana', 'POST', '/api/publish', { slug: 'oak', kind: 'post' });

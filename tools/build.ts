@@ -1,7 +1,7 @@
 /**
  * The program as one executable file a platform, with nothing to install
  * beside it: the runtime, the code, the Svelte components compiled, the admin
- * built for the browser, the themes and the language packs (`bun build
+ * built for the browser, the styles and the language packs (`bun build
  * --compile`). The release workflow runs it for every platform; the install
  * scripts download what it makes.
  *

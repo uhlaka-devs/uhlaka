@@ -5,7 +5,7 @@ building a site **with** Uhlaka, and working **on** Uhlaka's code.
 
 ## Building a site with Uhlaka
 
-Do not write HTML. A Uhlaka site is data: pages made of blocks, a theme, a
+Do not write HTML. A Uhlaka site is data: pages made of blocks, a style, a
 menu, forms. Write that data as one content file, import it, and the owner gets
 a site they can edit on the page from the first day.
 
@@ -15,7 +15,7 @@ a site they can edit on the page from the first day.
    a whole site: settings, three pages, a form and a post.
 2. **Import it into a new site:** `uhlaka import site.db site.uhlaka.json`
    (from the sources: `bun run cms import …`). A new site takes the file's
-   settings and theme too; a site that already has pages keeps its own and only
+   settings and style too; a site that already has pages keeps its own and only
    gains what it lacks. Read what the command prints: anything it could not
    take is listed there. Import into a file that does not exist yet, not into
    one `uhlaka init` made: `init` (and `uhlaka` in a new folder) starts a site
@@ -31,10 +31,11 @@ Rules that keep the site editable and good-looking:
 - **Words, not looks.** A block's `content` holds what it says: never a
   colour, a size or markup. Rich text is a list of nodes (`paragraph`,
   `heading` 2–4, `quote`, `list`), with `bold`, `italic`, `code` and links on
-  spans. The look is the theme's: leave `style` out; pick a theme's `variant`
-  if one fits.
-- **A theme is a document.** To give the site one, copy a file from
-  [`themes/`](themes/) into `theme.published` (Blueprint, Studio, Plain). Do not
+  spans. The look is the site's style: leave a block's `style` out;
+  pick a `variant` of the style if one fits.
+- **A style is a document** (ADR 0121: Uhlaka has no themes). To give the
+  site one, copy a file from [`styles/`](styles/) into `style.published`
+  (Blueprint, Studio, Plain). A file that says `theme` is still read. Do not
   invent token names. Each has light and dark colours and follows the
   visitor's device (`"shows": "visitor"`); leave that as it is.
 - **Pictures** are `{ "src": "https://…", "alt": "…" }`, or files carried in
@@ -375,5 +376,5 @@ What Uhlaka is and what it does: [README.md](README.md),
 - **Before you push:** `bun run check` (types, then every test). Development
   setup: [docs/development.md](docs/development.md). Contributions fall under
   [CLA.md](CLA.md).
-- **Licence:** the core is AGPL-3.0-or-later; themes, language packs and the
+- **Licence:** the core is AGPL-3.0-or-later; styles, language packs and the
   SDK are MIT (ADR 0020).

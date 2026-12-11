@@ -19,9 +19,9 @@ import {
   normalizeRichText,
   normalizeSite,
   paragraphs,
-  parseTheme,
+  parseSiteStyle,
   postDescription,
-  type Theme,
+  type SiteStyle,
   verificationCode,
 } from '../src/core/index.ts';
 import { type ContentContext, htmlToBlocks } from '../src/import/content.ts';
@@ -29,10 +29,10 @@ import { checkSeo } from '../src/site/check.ts';
 import { DEMO_PAGES, DEMO_SITE } from '../src/site/demo.ts';
 import { buildSite, robotsFile } from '../src/site/export.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 import { postsType } from '../src/core/index.ts';
 
-const theme = parseTheme(plain).theme as Theme;
+const siteStyle = parseSiteStyle(plain).siteStyle as SiteStyle;
 const site = normalizeSite({ ...DEMO_SITE, url: 'https://example.com', types: [postsType()] });
 const block = (type: string, content: Record<string, unknown>) => normalizeBlocks([{ type, content, children: [] }]).blocks[0] as Block;
 
@@ -94,7 +94,7 @@ describe('proving the site is the owner\'s, and robots.txt (ADR 0058 d4, d5)', (
   });
 
   test('the codes are on the home page only', async () => {
-    const files = await buildSite({ ...site, verify: { google: 'g1', bing: 'b2' } }, theme, DEMO_PAGES.map((p) => normalizePage(p).page));
+    const files = await buildSite({ ...site, verify: { google: 'g1', bing: 'b2' } }, siteStyle, DEMO_PAGES.map((p) => normalizePage(p).page));
     const home = String(files.get('index.html'));
     expect(home).toContain('<meta name="google-site-verification" content="g1">');
     expect(home).toContain('<meta name="msvalidate.01" content="b2">');
@@ -139,7 +139,7 @@ describe('the sitemap says when a page changed and what it shows (ADR 0058 d3)',
     ];
     const post = normalizePost({ slug: 'news', title: 'News', date: '2026-11-01', cover: { src: '/media/cover.jpg', alt: '' }, blocks: [] }).post;
     const media = async (name: string) => (name === 'cake.jpg' || name === 'cover.jpg' ? new Uint8Array([1]) : null);
-    const files = await buildSite(site, theme, pages, media, [post], [], {}, [], {}, {}, {}, {}, {
+    const files = await buildSite(site, siteStyle, pages, media, [post], [], {}, [], {}, {}, {}, {}, {
       pages: { '': '2026-11-20T10:00:00.000Z' },
       entries: { 'posts/news': '2026-11-21T08:00:00.000Z' },
     });
@@ -152,7 +152,7 @@ describe('the sitemap says when a page changed and what it shows (ADR 0058 d3)',
   });
 
   test('without pictures the sitemap names no picture namespace', async () => {
-    const files = await buildSite(site, theme, [{ slug: '', title: 'Home', description: '', inMenu: true, blocks: [] }]);
+    const files = await buildSite(site, siteStyle, [{ slug: '', title: 'Home', description: '', inMenu: true, blocks: [] }]);
     expect(String(files.get('sitemap.xml'))).toBe('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>https://example.com/</loc></url>\n</urlset>\n');
   });
 
@@ -182,7 +182,7 @@ describe('links search engines do not follow (ADR 0058 d6)', () => {
     expect(html).toContain('<a href="https://ad.example" rel="nofollow">paid</a>');
     expect(html).toContain('<a href="/x/">ours</a>');
     const button = block('buttons', { items: [{ action: { label: 'Buy', href: 'https://ad.example', nofollow: true } }] });
-    const files = await buildSite(site, theme, [{ slug: '', title: 'Home', description: '', inMenu: true, blocks: [button] }]);
+    const files = await buildSite(site, siteStyle, [{ slug: '', title: 'Home', description: '', inMenu: true, blocks: [button] }]);
     expect(String(files.get('index.html'))).toMatch(/<a class="button" href="https:\/\/ad.example" rel="nofollow">/);
   });
 

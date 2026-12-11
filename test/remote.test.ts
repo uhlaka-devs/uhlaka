@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { remoteHost, remotePath, serverOf } from '../src/site/remote.ts';
 import { Store, type User } from '../src/site/store.ts';
 import { type HostSettings, normalizeUploadSettings, planUpload, SENT_FILE, uploads } from '../src/site/upload.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 import { fakeFtp, fakeSftp } from './fixtures/remote-servers.ts';
 
 const account = (patch: Partial<HostSettings>): HostSettings => ({
@@ -178,8 +178,8 @@ describe('the admin, with an account on a server', () => {
     closing.push(sftp.close, ftps.close);
     try {
       await store.setSite({ name: 'Atelier Ana', language: 'ro', url: 'https://atelier-ana.ro' });
-      await store.setTheme(plain);
-      await store.publishTheme();
+      await store.setSiteStyle(plain);
+      await store.publishSiteStyle();
       await store.publish((await store.savePage({ slug: '', title: 'Acasă', blocks: [] })).slug);
       await store.setUploadSettings({ reach: 'files', host: null, auto: false });
       const sender = uploads(store, { log: () => {} });

@@ -14,7 +14,7 @@ import { publishedSite } from '../src/site/export.ts';
 import { startRuntime } from '../src/site/runtime.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-entry-languages-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -118,8 +118,8 @@ describe('an entry in another language', () => {
 /** A site in English and Romanian, its blog with three posts, two of them in Romanian. */
 async function open(name: string): Promise<Store> {
   const store = await Store.open(join(dir, `${name}.db`));
-  await store.setTheme(plain);
-  await store.publishTheme();
+  await store.setSiteStyle(plain);
+  await store.publishSiteStyle();
   await store.setSite({ name: 'Atelier', url: URL_, forms: '/_', languages: ['ro'], types: [blog] });
   await store.savePage({ slug: '', title: 'Home', blocks: [{ type: 'search', content: { title: '', placeholder: '', button: 'Go' } }, { type: 'entries', content: { title: 'Latest', source: 'posts', count: 3, more: 'All' } }] });
   await store.publish('');

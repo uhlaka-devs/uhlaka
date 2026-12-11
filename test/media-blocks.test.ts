@@ -12,30 +12,30 @@ import {
   mediaSources,
   normalizeBlocks,
   normalizeSite,
-  parseTheme,
+  parseSiteStyle,
   TABLE_MAX_COLUMNS,
   TABLE_MAX_ROWS,
-  type Theme,
+  type SiteStyle,
   localizeBlocks,
 } from '../src/core/index.ts';
 import { renderPage, renderParts } from '../src/site/document.ts';
 import { needsSiteScript } from '../src/site/site-script.ts';
-import plain from '../themes/plain.json';
+import plain from '../styles/plain.json';
 
-const theme = parseTheme(plain).theme as Theme;
+const siteStyle = parseSiteStyle(plain).siteStyle as SiteStyle;
 const site = normalizeSite({ name: 'S' });
 const blocks = (list: unknown[]): Block[] => normalizeBlocks(list).blocks;
 const page = (list: unknown[]) => ({ slug: 'x', title: 'X', description: '', inMenu: false, blocks: blocks(list) });
 const shown = (list: unknown[]): string => {
-  const html = renderPage(site, theme, page(list), []);
+  const html = renderPage(site, siteStyle, page(list), []);
   return html.slice(html.indexOf('<main'), html.indexOf('</main>'));
 };
 const atOnce = normalizeSite({ name: 'S', embedsAtOnce: true });
 const shownAtOnce = (list: unknown[]): string => {
-  const html = renderPage(atOnce, theme, page(list), []);
+  const html = renderPage(atOnce, siteStyle, page(list), []);
   return html.slice(html.indexOf('<main'), html.indexOf('</main>'));
 };
-const edited = (list: unknown[]): string => renderParts(site, theme, page(list), [], true).body;
+const edited = (list: unknown[]): string => renderParts(site, siteStyle, page(list), [], true).body;
 const attack = '<img src=x onerror=alert(1)>';
 const PDF = `/media/${'a'.repeat(32)}.pdf`;
 const MP4 = `/media/${'b'.repeat(32)}.mp4`;
@@ -81,7 +81,7 @@ describe('players from other services', () => {
   });
 
   test('on the site, a card stands in the player\'s place until the visitor asks for it (ADR 0125 d1)', () => {
-    const html = renderPage(site, theme, page([{ type: 'embed', content: { url: 'https://youtu.be/dQw4w9WgXcQ', title: 'Our workshop' } }]), []);
+    const html = renderPage(site, siteStyle, page([{ type: 'embed', content: { url: 'https://youtu.be/dQw4w9WgXcQ', title: 'Our workshop' } }]), []);
     expect(html).not.toContain('<iframe');
     expect(html).toContain('class="embed embed-video embed-ask" data-embed-src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ" data-embed-title="Our workshop"');
     expect(html).toContain('This comes from YouTube. Loading it lets YouTube set cookies');
@@ -91,7 +91,7 @@ describe('players from other services', () => {
     // In the editor the owner sees the player itself.
     expect(edited([{ type: 'embed', content: { url: 'https://youtu.be/dQw4w9WgXcQ' } }])).toContain('<iframe src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"');
     // A site in Romanian asks in Romanian.
-    const ro = renderPage(normalizeSite({ name: 'S', language: 'ro' }), theme, page([{ type: 'embed', content: { url: 'https://youtu.be/dQw4w9WgXcQ' } }]), []);
+    const ro = renderPage(normalizeSite({ name: 'S', language: 'ro' }), siteStyle, page([{ type: 'embed', content: { url: 'https://youtu.be/dQw4w9WgXcQ' } }]), []);
     expect(normalizeSite({ name: 'S', embedsAtOnce: 'yes' }).embedsAtOnce).toBeUndefined();
     expect(ro).toContain('Acesta vine de la YouTube');
   });

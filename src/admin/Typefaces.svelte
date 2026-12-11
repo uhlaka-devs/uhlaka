@@ -6,12 +6,12 @@
  * owner bought, uploaded as a `.woff2`. Every one is served by the site.
  */
 import { onMount } from 'svelte';
-import { FONT_STACKS, fontStack, type Theme } from '../core/index.ts';
+import { FONT_STACKS, fontStack, type SiteStyle } from '../core/index.ts';
 import { api, type GoogleFamily, type SiteFont } from './api.ts';
 import { say, t } from './messages.ts';
-import { FACES_CSS } from './themeEdit.ts';
+import { FACES_CSS } from './siteStyleEdit.ts';
 
-let { theme, apply }: { theme: Theme; apply: (mutate: (draft: Theme) => void) => void } = $props();
+let { siteStyle, apply }: { siteStyle: SiteStyle; apply: (mutate: (draft: SiteStyle) => void) => void } = $props();
 
 const ROLES = ['heading', 'body'] as const;
 let fonts = $state<SiteFont[]>([]);
@@ -28,7 +28,7 @@ let file = $state<File | null>(null);
 /** Raised when the site's faces change, so the samples' stylesheet is asked for again. */
 let version = $state(0);
 
-const current = (role: 'heading' | 'body'): string => theme.tokens.font[role] ?? theme.tokens.font.body ?? 'system';
+const current = (role: 'heading' | 'body'): string => siteStyle.tokens.font[role] ?? siteStyle.tokens.font.body ?? 'system';
 const choose = (role: 'heading' | 'body', value: string): void =>
   apply((d) => {
     d.tokens.font[role] = value;

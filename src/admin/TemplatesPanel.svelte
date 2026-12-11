@@ -33,16 +33,16 @@ import {
   type SitePage,
   STANDARD,
   type Site,
-  type Theme,
+  type SiteStyle,
 } from '../core/index.ts';
 import type { SectionInfo } from './api.ts';
 import { layoutName } from './layouts.ts';
 import { t } from './messages.ts';
-import { tryTheme } from './themeEdit.ts';
+import { trySiteStyle } from './siteStyleEdit.ts';
 
 let {
   site,
-  theme,
+  siteStyle,
   sections = [],
   shop = false,
   accounts = false,
@@ -50,13 +50,13 @@ let {
   custom = {},
   brought = [],
   onsite,
-  ontheme,
+  onsitestyle,
   onpage,
   onsitepage,
   ontype,
 }: {
   site: Site;
-  theme: Theme;
+  siteStyle: SiteStyle;
   sections?: SectionInfo[];
   /** Whether the shop is on: a selling type's products' look is then offered (ADR 0085 d8). */
   shop?: boolean;
@@ -69,7 +69,7 @@ let {
   /** The ready-made templates the extensions that are on bring for their types (ADR 0090 d5). */
   brought?: BroughtReady[];
   onsite: (site: Site) => void;
-  ontheme: (theme: Theme) => void;
+  onsitestyle: (siteStyle: SiteStyle) => void;
   /** Opens a type's own page in the builder. */
   onpage: (id: string) => void;
   /** Opens a page of the site the program draws in the builder (ADR 0089 d5). */
@@ -174,8 +174,8 @@ const setLayout = (id: string): void =>
     else d.layout = id;
   });
 const setShop = (key: 'badge' | 'zoom' | 'bar', on: boolean): void => {
-  const tried = tryTheme(
-    theme,
+  const tried = trySiteStyle(
+    siteStyle,
     (d) => {
       if (on) d.layout.shop[key] = true;
       else delete d.layout.shop[key];
@@ -183,7 +183,7 @@ const setShop = (key: 'badge' | 'zoom' | 'bar', on: boolean): void => {
     t.style.invalid,
   );
   problem = tried.problem;
-  if (tried.theme) ontheme(tried.theme);
+  if (tried.siteStyle) onsitestyle(tried.siteStyle);
 };
 /** A section's slug, or none: the site's own choice. */
 const setSection = (key: 'notFound' | 'searchSection', slug: string): void => {
@@ -266,7 +266,7 @@ const ownPages = $derived(SITE_PAGES.filter((id) => (id === 'account' ? accounts
     {#if sells}
       <h3>{t.templates.shop}</h3>
       <label class="check">
-        <input type="checkbox" checked={theme.layout.shop.badge === true} onchange={(e) => setShop('badge', e.currentTarget.checked)} data-shop-look="badge" />
+        <input type="checkbox" checked={siteStyle.layout.shop.badge === true} onchange={(e) => setShop('badge', e.currentTarget.checked)} data-shop-look="badge" />
         <span>{t.templates.shopLooks.badge}</span>
       </label>
     {/if}
@@ -311,7 +311,7 @@ const ownPages = $derived(SITE_PAGES.filter((id) => (id === 'account' ? accounts
       <h3>{t.templates.shop}</h3>
       {#each ['zoom', 'bar'] as const as key (key)}
         <label class="check">
-          <input type="checkbox" checked={theme.layout.shop[key] === true} onchange={(e) => setShop(key, e.currentTarget.checked)} data-shop-look={key} />
+          <input type="checkbox" checked={siteStyle.layout.shop[key] === true} onchange={(e) => setShop(key, e.currentTarget.checked)} data-shop-look={key} />
           <span>{t.templates.shopLooks[key]}</span>
         </label>
       {/each}
@@ -359,7 +359,7 @@ const ownPages = $derived(SITE_PAGES.filter((id) => (id === 'account' ? accounts
 {/snippet}
 
 {#snippet readyMade(all: readonly (ReadyList | ReadyEntry)[])}
-  {@const c = theme.tokens.color}
+  {@const c = siteStyle.tokens.color}
   {@const theirs = tab === 'list' ? (extra?.list ?? []) : (extra?.entry ?? [])}
   <section class="ready" data-ready-made={tab} aria-labelledby="ready-heading">
     <div class="ready-head">

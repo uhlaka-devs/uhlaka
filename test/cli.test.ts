@@ -92,16 +92,16 @@ describe('the command line', () => {
     }
   });
 
-  test('theme sets and publishes a theme from a file', async () => {
+  test('style sets and publishes a style from a file', async () => {
     const db = join(dir, 'site.db');
     await run('init', db, '--start=demo');
-    await run('theme', db, join(import.meta.dir, '..', 'themes', 'studio.json'));
-    expect(said.join('\n')).toMatch(/^Theme is now ".+"\.$/);
+    await run('style', db, join(import.meta.dir, '..', 'styles', 'studio.json'));
+    expect(said.join('\n')).toMatch(/^Style is now ".+"\.$/);
   });
 
   test('a site that does not exist is not opened, and nothing is created', async () => {
     const db = join(dir, 'none.db');
-    for (const args of [['edit', db], ['forms', db], ['export', db, join(dir, 'out')], ['theme', db, 'x.json']]) await expect(run(...args)).rejects.toThrow('does not exist');
+    for (const args of [['edit', db], ['forms', db], ['export', db, join(dir, 'out')], ['style', db, 'x.json'], ['theme', db, 'x.json']]) await expect(run(...args)).rejects.toThrow('does not exist');
     await expect(run('import', db, join(dir, 'none.xml'))).rejects.toThrow('does not exist');
     expect(existsSync(db)).toBe(false);
   });
