@@ -196,6 +196,9 @@ onMount(() => void list());
             {#each invoices.list as i (i.id)}
               <li data-order-invoice={i.kind}>
                 {t.orders.invoiceKinds[i.kind]} {i.number.startsWith(i.series) ? i.number : `${i.series}${i.number}`} · {t.orders.invoiceStates[i.state]}{#if i.link} · <a href={i.link} target="_blank" rel="noopener noreferrer">{t.orders.openInApp}</a>{/if}{#if i.state !== 'made' && i.said}<br /><small class="bad">{i.said}</small>{/if}
+                {#each i.sent ?? [] as s (s.extension)}
+                  <br /><small data-order-invoice-sent={s.state} class:bad={s.state === 'refused' || s.state === 'failed'}>{s.place}: {t.orders.sentStates[s.state]}{#if s.reference} · {say(t.orders.sentReference, { reference: s.reference })}{/if}{#if s.link} · <a href={s.link} target="_blank" rel="noopener noreferrer">{t.orders.sentOpen}</a>{/if}{#if s.said}<br />{s.said}{/if}</small>
+                {/each}
               </li>
             {/each}
           </ul>

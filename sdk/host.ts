@@ -52,8 +52,12 @@ export interface ExtensionHost {
    * the answer's body is its bytes in base64 (ADR 0079 d6): a label's PDF.
    */
   fetch(url: string, init?: { method?: string; headers?: Record<string, string>; body?: string; as?: 'text' | 'base64' }): Promise<{ status: number; headers: Record<string, string>; body: string }>;
-  /** The site's name and languages. */
-  site(): Promise<{ name: string; language: string; languages: string[] }>;
+  /**
+   * The site's name and languages, and its address (`https://example.com`,
+   * no slash at the end; '' until the owner sets it in Settings → Site): a
+   * route of the extension is at `<url>/_/x/<name>/<path>`.
+   */
+  site(): Promise<{ name: string; language: string; languages: string[]; url: string }>;
   /**
    * A picture of the site's library, by its address (`/media/…`), for an
    * action that declared `pictures` (ADR 0059 d3): its type and its bytes in
@@ -142,6 +146,34 @@ export interface ExtensionHost {
     sent(id: string, tracking: string): Promise<Record<string, unknown>>;
     completed(id: string): Promise<Record<string, unknown>>;
   };
+  /**
+   * The invoices the site makes (ADR 0122 d5), for an action that declared
+   * `orders`: where the extension sent one on, and what came back, shown on
+   * the order beside the invoice and in the accountant's list. `invoice` is
+   * the `id` that `invoice.made` and `invoice.cancelled` carry. Said again,
+   * it replaces what the extension said before of that invoice.
+   */
+  invoices: {
+    sent(invoice: string, said: InvoiceSent): Promise<InvoiceSent & { extension: string; updatedAt: string }>;
+  };
+}
+
+/** Where an extension sent an invoice, and what came back (ADR 0122 d5). */
+export interface InvoiceSent {
+  /** Where it went, in a few words: "e-Factura (ANAF)". At most 80 characters. */
+  place: string;
+  /**
+   * `sending` while it goes; `sent` once taken and waiting for an answer;
+   * `accepted` or `refused` by the other side; `failed` when it could not be
+   * sent and the extension has stopped trying.
+   */
+  state: 'sending' | 'sent' | 'accepted' | 'refused' | 'failed';
+  /** What the other side numbered it by: the upload index ANAF gave. */
+  reference?: string;
+  /** What came back, in words: a refusal's reasons. At most 1000 characters. */
+  said?: string;
+  /** A page where it can be seen there: an `https://` address. */
+  link?: string;
 }
 
 /** An entry of a type that carries one of the extension's traits, as `host.entries` gives it. */

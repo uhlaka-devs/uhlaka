@@ -38,6 +38,10 @@ const SQLITE: Record<string, string> = {
   // A buyer's review of a product (ADR 0126 d1): one a product an order, so `id` is the hash of both; `state` is waiting or shown; `answer` the shop's.
   shop_reviews:
     'CREATE TABLE IF NOT EXISTS shop_reviews (id TEXT PRIMARY KEY, product TEXT NOT NULL, order_id TEXT NOT NULL, name TEXT NOT NULL, stars INTEGER NOT NULL, body TEXT NOT NULL, language TEXT NOT NULL, state TEXT NOT NULL, answer TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)',
+  // Where an extension sent an invoice the site made, and what came back (ADR 0122 d5): one row an invoice and
+  // an extension, the newest word replacing the last; `id` the hash of `<invoice>|<extension>`.
+  shop_invoice_sent:
+    'CREATE TABLE IF NOT EXISTS shop_invoice_sent (id TEXT PRIMARY KEY, order_id TEXT NOT NULL, invoice_id TEXT NOT NULL, extension TEXT NOT NULL, place TEXT NOT NULL, state TEXT NOT NULL, reference TEXT NOT NULL, said TEXT NOT NULL, link TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)',
 };
 
 const translate = (statement: string, kind: DatabaseKind): string => {
@@ -64,13 +68,17 @@ export const shopTable = (table: string): string | undefined => SQLITE[table];
 /**
  * The tables a backup holds once they exist (ADR 0065, PR c): what is left of
  * each product, the orders, the coupons, the invoices asked for (ADR 0081) and those the site made (ADR 0122),
- * the files products give with their buyers' links to them and the reviews (ADR 0126). A cart is not in it: like a
+ * the files products give with their buyers' links to them, the reviews (ADR 0126), and where extensions sent the
+ * invoices (ADR 0122 d5). A cart is not in it: like a
  * session, it belongs to a browser, and is forgotten in 30 days anyway.
  */
-export const BACKED_UP_SHOP_TABLES = ['shop_stock', 'shop_orders', 'shop_coupons', 'shop_invoices', 'shop_invoice_docs', 'shop_files', 'shop_downloads', 'shop_reviews'] as const;
+export const BACKED_UP_SHOP_TABLES = ['shop_stock', 'shop_orders', 'shop_coupons', 'shop_invoices', 'shop_invoice_docs', 'shop_files', 'shop_downloads', 'shop_reviews', 'shop_invoice_sent'] as const;
 
 /** The key of a stock's row: the hash of `type/slug#variant`, which may be longer than a key MySQL allows. */
 export const stockId = (product: string, variant: string): string => createHash('sha256').update(`${product}#${variant}`).digest('hex').slice(0, 40);
+
+/** The key of where an extension sent an invoice (ADR 0122 d5): the hash of `<invoice>|<extension>`. */
+export const sentId = (invoice: string, extension: string): string => createHash('sha256').update(`${invoice}|${extension}`).digest('hex').slice(0, 40);
 
 /** A coupon as kept: its numbers as numbers, whichever database gave them (PostgreSQL gives a BIGINT as text). */
 export const asCoupon = (row: Record<string, unknown>): Coupon | null => {
