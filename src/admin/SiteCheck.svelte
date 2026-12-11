@@ -8,11 +8,15 @@ import { languageName, LONG_TITLE } from '../core/index.ts';
 import { say, t } from './messages.ts';
 
 type Check = Awaited<ReturnType<typeof api.check>>['check'];
+/** Whether the site has no accessibility statement yet, and how to start one (ADR 0132 d5): offered, never made alone. */
+let { statement = false, onstatement }: { statement?: boolean; onstatement?: () => void } = $props();
 let check = $state.raw<Check | null>(null);
 let problem = $state('');
 let working = $state(false);
 
 const pages = (list: string[]): string => list.join(', ');
+/** What the owner wrote that makes a page harder to use (ADR 0132 d4), by problem. */
+const ACCESS = { skipped: t.check.accessSkipped, vague: t.check.accessVague, empty: t.check.accessEmpty, contrast: t.check.accessContrast };
 
 async function run(): Promise<void> {
   working = true;
@@ -32,8 +36,11 @@ async function run(): Promise<void> {
   <h2>{t.check.heading}</h2>
   <button type="button" onclick={run} disabled={working} data-check-run>{working ? t.check.working : t.check.run}</button>
   {#if problem}<p class="bad" role="alert">{problem}</p>{/if}
+  {#if statement && onstatement}
+    <p class="hint" data-check-statement>{t.check.statement} <button type="button" class="text" onclick={onstatement} data-check-statement-make>{t.check.statementMake}</button></p>
+  {/if}
   {#if check}
-    {#if check.broken.length === 0 && check.unnamed.length === 0 && !check.untranslated?.length && !check.redirects?.length && !check.seo?.length && !check.secondFactor?.length}
+    {#if check.broken.length === 0 && check.unnamed.length === 0 && !check.untranslated?.length && !check.redirects?.length && !check.seo?.length && !check.access?.length && !check.secondFactor?.length}
       <p class="good" data-check-fine>{t.check.fine}</p>
     {/if}
     {#if check.broken.length}
@@ -65,6 +72,14 @@ async function run(): Promise<void> {
       <ul data-check-seo>
         {#each check.seo as s (`${s.problem}${s.pages.join()}`)}
           <li data-seo-problem={s.problem}>{#if s.problem !== 'hidden' && s.problem !== 'blocked'}<small>{pages(s.pages)}:</small> {/if}{say(s.problem === 'long' ? t.check.seoLong : s.problem === 'duplicate' ? t.check.seoDuplicate : s.problem === 'blocked' ? t.check.seoBlocked : t.check.seoHidden, { title: s.title ?? '', count: String(LONG_TITLE) })}</li>
+        {/each}
+      </ul>
+    {/if}
+    {#if check.access?.length}
+      <p>{t.check.access}</p>
+      <ul data-check-access>
+        {#each check.access as a (`${a.problem}${a.text ?? ''}${a.pages.join()}`)}
+          <li data-access-problem={a.problem}><small>{pages(a.pages)}:</small> {say(ACCESS[a.problem], { text: a.text ?? '' })}</li>
         {/each}
       </ul>
     {/if}

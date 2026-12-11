@@ -77,7 +77,7 @@ jobs:
         env:
           UHLAKA_COVERAGE: coverage
         run: |
-          npm install --no-save --no-package-lock playwright
+          npm install --no-save --no-package-lock playwright axe-core
           npx playwright install --with-deps chromium
           node e2e/editor.cjs
           node e2e/import.cjs
@@ -124,6 +124,7 @@ jobs:
           node e2e/who-sees.cjs
           node e2e/filled-from.cjs
           node e2e/conversations.cjs
+          node e2e/accessibility.cjs
       # The whole source tree, both kinds of test together. Below the floor, or a file no test measures, fails the build.
       - name: Coverage
         shell: bash

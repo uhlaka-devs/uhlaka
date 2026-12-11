@@ -8,7 +8,7 @@
 import type { Block, EntriesContent } from '../core/index.ts';
 import { cleanListWhere, entryPath, listPath, postExcerpt, queryEntries, relatedIn } from '../core/index.ts';
 import { getEntry, getLists, isEditing, marker, picture } from './editing.ts';
-import { dateText, slideNames, wordsFor } from './words.ts';
+import { dateText, slideAttributes, wordsFor } from './words.ts';
 
 let { block }: { block: Block } = $props();
 const c = $derived(block.content as unknown as EntriesContent);
@@ -28,7 +28,7 @@ const shown = $derived(pool.slice(0, c.count));
 
 {#if c.title || editing}<h2 data-edit={mark('title')}>{c.title}</h2>{/if}
 {#if list && shown.length}
-  <ul class={['cards entries', c.slide && !editing && 'slides']} style={c.slide && !editing ? slideNames(slideLanguage) : undefined}>
+  <ul class={['cards entries', c.slide && !editing && 'slides']} {...slideAttributes(c.slide && !editing, slideLanguage, c.title)}>
     {#each shown as entry (entry.slug)}
       <li class="card entry-card">
         {#if entry.cover}{@const pa = pic(entry.cover.src, 'card')}<a href={entryPath(list.type, entry.slug)} tabindex="-1" aria-hidden="true"><img src={entry.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} style={pa.style} alt="" loading="lazy" decoding="async" /></a>{/if}

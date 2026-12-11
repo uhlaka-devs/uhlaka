@@ -2,7 +2,7 @@
 /** Pictures in a grid, each with its own caption. A picture not chosen yet is a place to choose one in the editor, and nothing on the site. */
 import type { Block, GalleryContent } from '../core/index.ts';
 import { getLists, isEditing, marker, picture } from './editing.ts';
-import { slideNames } from './words.ts';
+import { slideAttributes } from './words.ts';
 
 let { block }: { block: Block } = $props();
 const c = $derived(block.content as unknown as GalleryContent);
@@ -15,7 +15,7 @@ const slideLanguage = getLists().language;
 {#if c.title || editing}<h2 data-edit={mark('title')}>{c.title}</h2>{/if}
 {#if c.intro || editing}<p class="lead" data-edit={mark('intro')} data-multiline={mark('1')}>{c.intro}</p>{/if}
 {#if c.images.some((item) => item.image) || editing}
-  <ul class={['gallery', c.slide && !editing && 'slides']} style={c.slide && !editing ? slideNames(slideLanguage) : undefined}>
+  <ul class={['gallery', c.slide && !editing && 'slides']} {...slideAttributes(c.slide && !editing, slideLanguage, c.title)}>
     {#each c.images as item, i}
       {#if item.image}{@const pa = pic(item.image.src, 'card')}
         <li>

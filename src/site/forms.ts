@@ -150,10 +150,12 @@ export function startForms(
     if (Number(request.headers.get('content-length') ?? 0) > most) return new Response('too large\n', { status: 413 });
 
     const site = await store.site();
-    const home = site.url ? new URL(site.url).origin : '';
     // A browser says which page a form came from. One from another site is not this site's visitor.
     const origin = request.headers.get('origin');
-    if (home && origin && origin !== 'null' && origin !== home) return new Response('not a form of this site\n', { status: 403 });
+    if (site.url && origin && origin !== 'null' && origin !== new URL(site.url).origin) return new Response('not a form of this site\n', { status: 403 });
+    // Back to the page the visitor wrote on: at the site's address, or, while it has none, where the browser says the page was,
+    // so a visitor is never left on a page of plain words, without a title or a language (ADR 0132).
+    const home = site.url ? new URL(site.url).origin : origin && origin !== 'null' && /^https?:\/\/[^/]+$/.test(origin) ? origin : '';
 
     const fields = new URLSearchParams();
     const sent = new Map<string, File[]>();

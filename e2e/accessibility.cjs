@@ -1,0 +1,412 @@
+/**
+ * What the site draws, checked against WCAG 2.1 AA (ADR 0132): a site with
+ * every block, every ready-made part, a form with every kind of field, a
+ * pop-up, a blog with comments, a community, visitor accounts and the shop
+ * (e2e/fixtures/everything.ts), visited as a visitor in each ready-made style,
+ * in light and in dark, wide and 320 pixels wide. Every page and every state
+ * a visitor reaches (a cart full, checkout and its errors, the order, an
+ * account signed in, a form's errors, a pop-up and the menu open) is run
+ * through axe-core with the rules of WCAG 2.0 and 2.1, A and AA: any finding
+ * fails (d1). Then what a machine cannot find, by pressing keys (d2): the
+ * skip link, the focus seen on everything reached by Tab, the pop-up and the
+ * menu opened and closed from the keyboard, a carousel moved by the arrows,
+ * nothing wider than the screen at 320 pixels, nothing moving for a visitor
+ * who asked for less. Last, the admin's main screens, reported only (d6).
+ *
+ *   node e2e/accessibility.cjs [folder for screenshots]
+ */
+const { chromium } = require('playwright');
+const coverage = require('./coverage.cjs');
+const { spawn, execFileSync } = require('node:child_process');
+const { mkdtempSync, readFileSync, rmSync } = require('node:fs');
+const net = require('node:net');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+
+const root = join(__dirname, '..');
+const cli = (...args) => execFileSync('bun', ['src/site/cli.ts', ...args], { cwd: root, encoding: 'utf8' });
+const assert = (condition, message) => {
+  if (!condition) throw new Error(`FAILED: ${message}`);
+  console.log(`ok  ${message}`);
+};
+const PORT = 4491;
+const SMTP = 2591;
+const AXE = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
+/** The rules of WCAG 2.0 and 2.1, levels A and AA (ADR 0132 d1). */
+const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
+const STYLES = ['plain', 'blueprint', 'studio'];
+
+/** A mail server on this machine that keeps what it is given, as e2e/visitors.cjs. */
+function mailServer(mails) {
+  const server = net.createServer((socket) => {
+    let data = false;
+    let text = '';
+    socket.on('error', () => {});
+    socket.write('220 test\r\n');
+    socket.on('data', (chunk) => {
+      for (const line of chunk.toString().split('\r\n')) {
+        if (data) {
+          if (line === '.') {
+            data = false;
+            const [head, body = ''] = text.split('\r\n\r\n');
+            mails.push({ head, text: Buffer.from(body.replace(/\s+/g, ''), 'base64').toString('utf8') });
+            text = '';
+            socket.write('250 kept\r\n');
+          } else text += `${line}\r\n`;
+        } else if (/^EHLO/i.test(line)) socket.write('250 test\r\n');
+        else if (/^(MAIL|RCPT)/i.test(line)) socket.write('250 ok\r\n');
+        else if (/^DATA/i.test(line)) {
+          data = true;
+          socket.write('354 go\r\n');
+        } else if (/^QUIT/i.test(line)) socket.end('221 bye\r\n');
+      }
+    });
+  });
+  server.listen(SMTP, '127.0.0.1');
+  return server;
+}
+
+(async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'uhlaka-e2e-a11y-'));
+  const db = join(dir, 'site.db');
+  const shots = process.argv[2];
+  const mails = [];
+  const smtp = mailServer(mails);
+  cli('init', db, '--start=demo');
+  execFileSync('bun', ['e2e/fixtures/everything.ts', db, String(SMTP)], { cwd: root, encoding: 'utf8' });
+
+  const server = spawn('bun', ['src/site/cli.ts', 'edit', db, String(PORT)], { cwd: root, env: { ...process.env, UHLAKA_SMTP: '', UHLAKA_MAIL_FROM: '' } });
+  const url = await new Promise((resolve, reject) => {
+    let out = '';
+    server.stdout.on('data', (chunk) => {
+      out += chunk;
+      const found = out.match(/http:\/\/127\.0\.0\.1:\d+\/admin\/#token=\w+/);
+      if (found) resolve(found[0]);
+    });
+    server.stderr.on('data', (chunk) => process.stderr.write(chunk));
+    server.on('exit', () => reject(new Error('the editor stopped')));
+  });
+  const site = (path) => new URL(path, url).href;
+  const token = new URL(url).hash.replace('#token=', '');
+  const api = async (method, path, body) => {
+    const response = await fetch(site(path), { method, headers: { 'x-uhlaka-token': token, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    if (!response.ok) throw new Error(`${method} ${path}: ${response.status} ${await response.text()}`);
+    return response.json();
+  };
+  const waitForMail = async (count) => {
+    for (let i = 0; i < 80 && mails.length < count; i++) await new Promise((r) => setTimeout(r, 250));
+    return mails[count - 1];
+  };
+
+  const browser = await coverage.launch(chromium, 'accessibility');
+  /** Every finding, by rule and page, with where it was seen. */
+  const found = new Map();
+  const errors = [];
+  /** axe-core on what the page shows now; the page's own CSP is passed by, since axe is put in by the test. */
+  const check = async (page, what) => {
+    await page.evaluate(AXE);
+    const result = await page.evaluate((tags) => window.axe.run(document, { runOnly: { type: 'tag', values: tags }, resultTypes: ['violations'] }), WCAG);
+    for (const v of result.violations) {
+      const key = `${v.id} on ${what}`;
+      if (!found.has(key)) console.log(`found  ${v.id} on ${what} (${page.__as})`);
+      if (!found.has(key)) found.set(key, { rule: v.id, impact: v.impact, help: v.help, nodes: v.nodes.slice(0, 3).map((n) => `${n.target.join(' ')}: ${n.failureSummary?.split('\n')[1]?.trim() ?? ''}`), seen: [] });
+      found.get(key).seen.push(page.__as);
+    }
+    return result.violations.length;
+  };
+  // Read with less motion asked for: a block caught half-way through appearing is not a colour of the site. What moves is checked below (d2).
+  const open = async (as, options = {}) => {
+    const context = await browser.newContext({ bypassCSP: true, reducedMotion: 'reduce', viewport: { width: as.width, height: 800 }, colorScheme: as.scheme, deviceScaleFactor: shots ? 2 : 1, ...options });
+    const page = await context.newPage();
+    page.__as = `${as.style}, ${as.scheme}, ${as.width}px`;
+    page.on('pageerror', (e) => errors.push(String(e)));
+    return page;
+  };
+
+  const PAGES = [
+    '/',
+    '/about/',
+    '/contact/',
+    '/everything/',
+    '/ready-made/',
+    '/community/',
+    '/blog/',
+    '/blog/a-table-for-twelve/',
+    '/products/',
+    '/products/oak-stool/',
+    '/products/plans-for-a-table/',
+    '/_/cart',
+    '/_/account',
+    '/_/account/signup',
+    '/_/account/forgot',
+    '/_/search?q=oak',
+    '/_/search?q=nothing+like+this',
+    '/nothing-here/',
+  ];
+
+  try {
+    let visitors = 0;
+    for (const style of STYLES) {
+      await api('PUT', '/api/style', { style: JSON.parse(readFileSync(join(root, 'styles', `${style}.json`), 'utf8')) });
+      await api('POST', '/api/style/publish', {});
+      for (const [scheme, width] of [
+        ['light', 1280],
+        ['dark', 1280],
+        ['light', 320],
+        ['dark', 320],
+      ]) {
+        const as = { style, scheme, width };
+        // Every page as it is first seen.
+        const page = await open(as);
+        for (const path of PAGES) {
+          await page.goto(site(path));
+          await check(page, path);
+          // 1.4.10: at 320 pixels nothing needs a sideways scroll.
+          if (width === 320) {
+            const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+            if (wide > 0) found.set(`reflow on ${path}`, { rule: 'reflow (1.4.10)', impact: 'serious', help: `the page is ${wide}px wider than the screen`, nodes: [], seen: [page.__as] });
+          }
+        }
+
+        // The pop-up, open.
+        await page.goto(site('/everything/'));
+        // Opened from the keyboard, as d2 asks; the mouse stays away, so nothing is drawn hovered.
+        await page.mouse.move(0, 0);
+        await page.locator('.hero [popovertarget="popup-offer"]').focus();
+        await page.keyboard.press('Enter');
+        await page.locator('#popup-offer:popover-open').waitFor();
+        await check(page, 'a pop-up open');
+        await page.keyboard.press('Escape');
+
+        // The menu, open on a phone.
+        if (width === 320) {
+          await page.locator('label.menu-button').click();
+          await check(page, 'the menu open on a phone');
+        }
+
+        // A form's errors, as the server answers them (the browser's own checks put aside).
+        await page.goto(site('/everything/'));
+        await Promise.all([
+          page.waitForNavigation(),
+          page.locator('.b-form form.form').first().evaluate((form) => {
+            form.noValidate = true;
+            form.requestSubmit();
+          }),
+        ]);
+        await check(page, 'a form sent with its errors');
+
+        // A comment form, and a post with a comment.
+        await page.goto(site('/blog/a-table-for-twelve/'));
+        await check(page, 'a post with a comment');
+
+        // The cart, full; checkout; its errors; the order.
+        await page.goto(site('/products/oak-stool/'));
+        await page.locator('form.buy select[name="variant"]').selectOption('45 cm');
+        await page.locator('form.buy button[type="submit"]').click();
+        await page.waitForURL(/\/_\/cart/);
+        await check(page, 'the cart with a product');
+        await page.goto(site('/products/plans-for-a-table/'));
+        await page.locator('form.buy button[type="submit"]').click();
+        await page.waitForURL(/\/_\/cart/);
+        await page.goto(site('/_/checkout'));
+        await check(page, 'checkout');
+        await Promise.all([
+          page.waitForNavigation(),
+          page.locator('form.checkout').evaluate((form) => {
+            form.noValidate = true;
+            form.requestSubmit();
+          }),
+        ]);
+        await check(page, 'checkout sent with its errors');
+        await page.goto(site('/_/checkout'));
+        const form = page.locator('form.checkout');
+        await form.locator('input[name="name"]').fill('Ana Pop');
+        await form.locator('input[name="email"]').fill('ana@example.com');
+        await form.locator('input[name="phone"]').fill('0722 000 000');
+        await form.locator('input[name="shipping"][value="m2"]').check();
+        await form.locator('input[name="payment"]').first().check();
+        for (const box of await form.locator('input[type="checkbox"][required]').all()) await box.check();
+        await Promise.all([page.waitForURL(/\/_\/order\//), form.locator('button[type="submit"]').click()]);
+        await check(page, 'the order placed');
+
+        // A visitor's account: made and confirmed the first time, signed in after.
+        const email = 'ana@example.com';
+        if (!visitors++) {
+          await page.goto(site('/_/account/signup'));
+          await page.locator('input[name="name"]').fill('Ana');
+          await page.locator('input[name="email"]').fill(email);
+          await page.locator('input[name="password"]').fill('long enough pass');
+          await page.locator('input[name="consent"]').check();
+          await Promise.all([page.waitForNavigation(), page.locator('main button[type="submit"]').click()]);
+          await check(page, 'an account made, waiting for its address');
+          let confirm;
+          for (let i = 0; i < 480 && !confirm; i++) {
+            confirm = mails.find((m) => m.head.includes(`To: ${email}`) && /\/_\/account\/link\?k=/.test(m.text));
+            if (!confirm) await new Promise((r) => setTimeout(r, 250));
+          }
+          assert(!!confirm, 'the confirmation reaches the visitor');
+          await page.goto(site(/https?:\/\/\S+\/_\/account\/link\?k=\S+/.exec(confirm.text)[0].replace(/^https?:\/\/[^/]+/, '')));
+          await check(page, 'an address confirmed');
+          await Promise.all([page.waitForNavigation(), page.locator('main button[type="submit"]').click()]);
+        } else {
+          await page.goto(site('/_/account'));
+          await page.locator('input[name="email"]').fill(email);
+          await page.locator('input[name="current"]').fill('long enough pass');
+          await Promise.all([page.waitForNavigation(), page.locator('main button[type="submit"]').click()]);
+        }
+        await check(page, 'My account');
+        await page.goto(site('/community/'));
+        await check(page, 'the community, signed in');
+        await page.context().close();
+
+        // Signing in, with a wrong password.
+        const other = await open(as);
+        await other.goto(site('/_/account'));
+        await other.locator('input[name="email"]').fill(email);
+        await other.locator('input[name="current"]').fill('not the password');
+        await Promise.all([other.waitForNavigation(), other.locator('main button[type="submit"]').click()]);
+        await check(other, 'signing in refused');
+        await other.context().close();
+      }
+      console.log(`ok  ${style}: every page and state checked, light and dark, wide and on a phone`);
+    }
+    await waitForMail(0);
+
+    // What a machine cannot find (d2), by pressing keys as a visitor does, in the last style checked.
+    {
+      const as = { style: STYLES[STYLES.length - 1], scheme: 'light', width: 1280 };
+      const page = await open(as);
+      await page.goto(site('/everything/'));
+      await page.keyboard.press('Tab');
+      const skip = await page.evaluate(() => {
+        const el = document.activeElement;
+        const box = el.getBoundingClientRect();
+        return { link: el.matches('a.skip-link'), seen: box.top >= 0 && box.bottom <= innerHeight && box.width > 1, href: el.getAttribute('href') };
+      });
+      assert(skip.link && skip.seen && skip.href === '#main', 'the first Tab reaches "Skip to content", and it is seen once it has the focus');
+      await page.keyboard.press('Enter');
+      assert(await page.evaluate(() => document.activeElement === document.querySelector('main')), 'and it takes the focus to the page\'s main part');
+
+      // Everything Tab reaches shows where the focus is (2.4.7), in the order it is read.
+      await page.goto(site('/everything/'));
+      const unseen = [];
+      let stops = 0;
+      for (let i = 0; i < 120; i++) {
+        await page.keyboard.press('Tab');
+        const at = await page.evaluate(() => {
+          const el = document.activeElement;
+          if (!el || el === document.body) return null;
+          const style = getComputedStyle(el);
+          let ring = (style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0) || style.boxShadow !== 'none';
+          // A carousel that has the focus but is not focused itself: one of its dots has it, ringed by the stylesheet.
+          if (el.matches('.slides') && !el.matches(':focus-visible')) ring = [...document.styleSheets].some((sheet) => [...sheet.cssRules].some((rule) => rule.cssText.includes('::scroll-marker:focus-visible')));
+          // A control drawn by its label (the menu's checkbox) shows the focus on the label.
+          const label = el.id ? document.querySelector(`label[for="${el.id}"]`) : null;
+          const labelRing = label ? getComputedStyle(label).outlineStyle !== 'none' : false;
+          return { what: `${el.tagName.toLowerCase()}${el.getAttribute('type') ? `[type=${el.getAttribute('type')}]` : ''}${el.getAttribute('name') ? `[name=${el.getAttribute('name')}]` : ''}${el.className && typeof el.className === 'string' ? `.${el.className.split(' ')[0]}` : ''} "${(el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 30)}"`, seen: ring || labelRing, inFooter: !!el.closest('footer') };
+        });
+        if (!at) break;
+        stops += 1;
+        if (!at.seen) unseen.push(at.what);
+        if (at.inFooter) break;
+      }
+      assert(stops > 20 && unseen.length === 0, `every one of the ${stops} places Tab reaches shows the focus (${unseen.slice(0, 5).join('; ')})`);
+
+      // A pop-up: opened from the keyboard, the focus moves into it, Escape closes it and gives the focus back.
+      await page.locator('.hero [popovertarget="popup-offer"]').focus();
+      await page.keyboard.press('Enter');
+      await page.locator('#popup-offer:popover-open').waitFor();
+      assert(await page.waitForFunction(() => document.querySelector('#popup-offer').contains(document.activeElement), null, { timeout: 3000 }).then(() => true, () => false), 'a pop-up opened from the keyboard takes the focus');
+      await page.keyboard.press('Escape');
+      assert(await page.waitForFunction(() => !document.querySelector('#popup-offer:popover-open') && document.activeElement?.matches('[popovertarget="popup-offer"]'), null, { timeout: 3000 }).then(() => true, () => false), 'Escape closes it and gives the focus back to its button');
+
+      // A carousel: reached by Tab, moved by the arrow keys, never by itself.
+      const slides = page.locator('.gallery.slides');
+      await slides.focus();
+      const before = await slides.evaluate((el) => el.scrollLeft);
+      await page.keyboard.press('ArrowRight');
+      await page.waitForTimeout(400);
+      assert((await slides.evaluate((el) => el.scrollLeft)) > before, 'a carousel takes the focus and moves with the arrow keys');
+      assert((await slides.getAttribute('aria-label')) === 'Our work, one by one', 'and is named by its title');
+      await page.context().close();
+    }
+
+    // The menu on a phone, opened and closed from the keyboard.
+    {
+      const page = await open({ style: STYLES[STYLES.length - 1], scheme: 'light', width: 320 });
+      await page.goto(site('/'));
+      await page.locator('#site-menu').focus();
+      await page.keyboard.press('Space');
+      assert(await page.locator('.site-nav nav a').first().isVisible(), 'on a phone, Space on the menu button opens the menu');
+      await page.keyboard.press('Tab');
+      assert(await page.evaluate(() => !!document.activeElement?.closest('.site-nav')), 'and the next Tab is in it');
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Space');
+      assert(!(await page.locator('.site-nav nav a').first().isVisible()), 'Shift+Tab and Space close it again');
+      await page.context().close();
+    }
+
+    // Less motion asked for: nothing moves, on a page with every block.
+    {
+      const page = await open({ style: STYLES[STYLES.length - 1], scheme: 'light', width: 1280 });
+      await page.goto(site('/everything/'));
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight / 2));
+      await page.waitForTimeout(300);
+      // The header filling in with its colour over a hero (uh-fill) is a colour, not a motion: it stays, so the header can be read.
+      const moving = await page.evaluate(() => document.getAnimations().filter((a) => a.animationName !== 'uh-fill').map((a) => `${a.animationName ?? a.constructor.name} on ${a.effect?.target?.className ?? ''}`));
+      assert(moving.length === 0, `for a visitor who asked for less motion, nothing on the page moves (${moving.slice(0, 5).join('; ')})`);
+      await page.context().close();
+    }
+
+    // The admin's main screens (d6): reported, not failing, until beta 1.
+    const adminFound = new Map();
+    const screens = [];
+    {
+      const page = await browser.newPage({ bypassCSP: true, reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } });
+      await page.goto(url);
+      await page.locator('[data-nav="pages"]').first().waitFor();
+      for (const screen of ['pages', 'media', 'settings', 'products', 'orders', 'people']) {
+        const nav = page.locator(`[data-nav="${screen}"]`);
+        if (!(await nav.count())) continue;
+        await nav.first().click();
+        await page.waitForTimeout(500);
+        screens.push(screen);
+        await page.evaluate(AXE);
+        const result = await page.evaluate((tags) => window.axe.run(document, { runOnly: { type: 'tag', values: tags }, resultTypes: ['violations'] }), WCAG);
+        for (const v of result.violations) adminFound.set(v.id, [...(adminFound.get(v.id) ?? []), `${screen} (${v.nodes.length})`]);
+      }
+      await page.close();
+    }
+    assert(screens.length >= 5, `the admin's screens are read: ${screens.join(', ')}`);
+    // The site check's Accessibility part (d4) and the statement it offers (d5), from the owner's side.
+    {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      await page.goto(url);
+      await page.locator('[data-nav="pages"]').first().click();
+      await page.locator('[data-check-run]').click();
+      await page.locator('[data-check-access]').waitFor();
+      const problems = await page.locator('[data-check-access] [data-access-problem]').evaluateAll((items) => items.map((li) => `${li.dataset.accessProblem}: ${li.textContent}`));
+      assert(['skipped', 'vague', 'contrast'].every((p) => problems.some((line) => line.startsWith(`${p}:`) && line.includes('/owner-mistakes/'))), `the site check lists a level skipped, a link that says only "here" and a block's pale colours (${problems.join(' | ')})`);
+      await page.locator('[data-check-statement-make]').click();
+      await page.locator('iframe').waitFor();
+      const saved = await api('GET', '/api/state');
+      assert((saved.pages ?? []).some((p) => p.slug === 'accessibility'), 'Start an accessibility statement makes the page, as a draft, and opens it');
+      await page.close();
+    }
+    console.log(`\nThe admin, reported until beta 1 (ADR 0132 d6): ${adminFound.size ? [...adminFound].map(([rule, at]) => `${rule} on ${at.join(', ')}`).join('; ') : 'nothing found'}`);
+    if (process.env.GITHUB_STEP_SUMMARY && adminFound.size) require('node:fs').appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Accessibility of the admin (ADR 0132 d6)\n\n${[...adminFound].map(([rule, at]) => `- \`${rule}\` on ${at.join(', ')}`).join('\n')}\n`);
+
+    const list = [...found.values()];
+    for (const f of list) console.log(`\n${f.rule} (${f.impact}): ${f.help}\n  on ${[...found].find(([, v]) => v === f)[0].split(' on ')[1]}, ${f.seen.length}x (${[...new Set(f.seen)].slice(0, 4).join('; ')})\n  ${f.nodes.join('\n  ')}`);
+    assert(list.length === 0, `no page or state breaks a rule of WCAG 2.1 A or AA (${list.length} found)`);
+    assert(errors.length === 0, `no script error (${errors.slice(0, 3).join('; ')})`);
+  } finally {
+    await browser.close();
+    server.kill();
+    smtp.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+})().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

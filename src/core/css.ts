@@ -280,7 +280,8 @@ export function siteStyleCss(siteStyle: SiteStyle, options: { preview?: boolean 
   if (wide) css += `${WIDE}{${wide}}\n`;
   if (header.over) css += overCss(siteStyle);
   if (header.sticky && header.shrink) {
-    css += `${SCROLLED}{.site-header{animation:uh-shrink linear both;animation-timeline:scroll();animation-range:0 6rem}.site-header .site-logo{animation:uh-shrink-logo linear both;animation-timeline:scroll();animation-range:0 6rem}}\n`;
+    // Getting smaller as the page scrolls moves: not for a visitor who asked for less motion (ADR 0132 d2).
+    css += `${MOVES}{${SCROLLED}{.site-header{animation:uh-shrink linear both;animation-timeline:scroll();animation-range:0 6rem}.site-header .site-logo{animation:uh-shrink-logo linear both;animation-timeline:scroll();animation-range:0 6rem}}}\n`;
     css += '@keyframes uh-shrink{to{padding-block:var(--t-space-xs)}}@keyframes uh-shrink-logo{to{height:1.75rem}}\n';
   }
   css += rule('.site-footer', join(FOOTER_LAYOUT[footer.arrangement], declarations(footer.style, siteStyle)));
@@ -356,12 +357,14 @@ function overCss(siteStyle: SiteStyle, on = siteStyle.layout.header.over === tru
   // Only where the header is one known height: on a phone its parts may take two rows, and it keeps its background, as most styles do there.
   if (!header.sticky) return `${WIDE}{${roomVar}\n${colours}${OVER}{${lies};${clear}}\n${heroRoom}}\n`;
   // Getting smaller is a second animation of the same header: named here too, or this rule, which wins, would drop it.
-  const fill = header.shrink
-    ? 'animation:uh-fill linear both,uh-shrink linear both;animation-timeline:scroll(),scroll();animation-range:0 var(--over-room),0 6rem'
-    : 'animation:uh-fill linear both;animation-timeline:scroll();animation-range:0 var(--over-room)';
+  // Filling in is a colour, kept for everyone so the header stays readable; getting smaller moves, so only where less motion is not asked for (ADR 0132 d2).
+  const fill = 'animation:uh-fill linear both;animation-timeline:scroll();animation-range:0 var(--over-room)';
+  const fillAndShrink = header.shrink
+    ? `${MOVES}{${OVER}{animation:uh-fill linear both,uh-shrink linear both;animation-timeline:scroll(),scroll();animation-range:0 var(--over-room),0 6rem}}\n`
+    : '';
   const filled = `background-color:${colorOf({ color: header.style?.background }) || 'var(--t-color-background)'};color:${colorOf(header.style) || 'var(--t-color-text)'}`;
   return (
-    `${WIDE}{${SCROLLED}{${roomVar}\n${colours}${OVER}{${lies};${fill}}\n${heroRoom}}}\n` +
+    `${WIDE}{${SCROLLED}{${roomVar}\n${colours}${OVER}{${lies};${fill}}\n${fillAndShrink}${heroRoom}}}\n` +
     `@keyframes uh-fill{from{${clear}}to{${filled}}}\n`
   );
 }

@@ -18,6 +18,7 @@ import {
   periodsOf,
   typeAuthorPath,
   type Block,
+  blockContrast,
   categoriesOf,
   type ContentType,
   contentTypes,
@@ -89,7 +90,7 @@ import { ADDRESS_MARK, NAME_MARK, SPLIT } from '../blocks/split.ts';
 import { allMarks, encodePart, type Frame, frameFrom, framePath, joined as joinedPage, marksIn, type PagePart, partFrom } from './frame.ts';
 import { SCHEME_SCRIPT, SCHEME_SCRIPT_PATH } from './scheme.ts';
 import { SITE_SCRIPT, SITE_SCRIPT_PATH } from './site-script.ts';
-import { checkRedirects, checkSeo, checkSite, describeCheck, type SiteCheck, serverOnly } from './check.ts';
+import { type AccessProblem, checkAccess, checkRedirects, checkSeo, checkSite, describeCheck, type SiteCheck, serverOnly } from './check.ts';
 import { BASE_CSS, SHIPPED_FACES, shippedFont } from './shipped.ts';
 import { shopGate } from '../parts/shop/gate.ts';
 import { STATS, type Store } from './store.ts';
@@ -1202,7 +1203,26 @@ export async function fullCheck(store: Store, files: Map<string, string | Uint8A
     redirects: checkRedirects(files, await store.redirects()),
     server: serverOnly(files, { formsElsewhere: site.forms !== '' || !!site.formsOutside, commentsElsewhere: site.forms !== '', routes, stats: (await store.extension(STATS))?.enabled === true, visitorLanguage: following(site) }),
     seo: checkSeo(files),
+    access: [...checkAccess(files), ...(await colourProblems(store))],
   };
+}
+
+/** The published pages with a block whose own colours read under 4.5 : 1 (ADR 0132 d4), the lowest ratio first. */
+async function colourProblems(store: Store): Promise<AccessProblem[]> {
+  const siteStyle = await store.publishedSiteStyle();
+  if (!siteStyle) return [];
+  const found: AccessProblem[] = [];
+  const lowest = (blocks: readonly Block[]): number | null =>
+    blocks.reduce<number | null>((low, block) => {
+      const own = blockContrast(block.style, siteStyle);
+      const inside = lowest(block.children ?? []);
+      return [low, own, inside].reduce<number | null>((a, b) => (b === null ? a : a === null ? b : Math.min(a, b)), null);
+    }, null);
+  for (const page of await store.published()) {
+    const ratio = lowest(page.blocks);
+    if (ratio !== null) found.push({ problem: 'contrast', pages: [page.slug ? `/${page.slug}/` : '/'], text: String(ratio) });
+  }
+  return found.sort((a, b) => Number(a.text) - Number(b.text));
 }
 
 /**

@@ -145,12 +145,14 @@ describe('a comment', () => {
     }
   });
 
-  test('without a site address, the visitor is told in a line', async () => {
+  test('without a site address, the visitor goes back where the browser came from, or is told in a line (ADR 0132)', async () => {
     const store = await site('bare');
     await store.setSite({ name: 'Atelier', forms: 'https://forms.example.com', types: [{ ...postsType(), comments: true }] });
     const forms = startForms(store, { listen: false, log: () => {} });
     try {
-      const sent = await forms.fetch(post(good()), '3.3.3.3');
+      const back = await forms.fetch(post(good()), '3.3.3.3');
+      expect([back.status, back.headers.get('location')]).toEqual([303, `${SITE}/blog/oak/#comment-sent`]);
+      const sent = await forms.fetch(post(good(), 'null'), '3.3.3.4');
       expect([sent.status, await sent.text()]).toEqual([200, 'Sent.\n']);
     } finally {
       await store.close();

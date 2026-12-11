@@ -70,11 +70,25 @@ export const PATTERN_WORDS = {
   contactTitle: 'Get in touch',
   contactText: 'Write to us, call, or come by. We answer within a day.',
   formTitle: 'Write to us',
+  // An accessibility statement (ADR 0132 d5): what the program does, in words an owner may publish as they are.
+  a11yTitle: 'Accessibility',
+  a11yIntro: 'We want everyone to be able to use this site, whatever they read it with: a screen, a screen reader, a keyboard alone, a phone or a magnifier.',
+  a11yDoesTitle: 'What this site does',
+  a11yDoes1: 'Every page can be used with a keyboard alone, and the first key press offers to skip straight to the content.',
+  a11yDoes2: 'Pictures say what they show, for those who cannot see them.',
+  a11yDoes3: 'Text stands out from its background, in light and in dark colours.',
+  a11yDoes4: 'Pages fit any screen, from a phone to a wide one, and still work when the text is made larger.',
+  a11yDoes5: 'Nothing moves for visitors who asked their device for less motion.',
+  a11yDoes6: 'Forms say what each field is for, and what went wrong when something did.',
+  a11yStandard: 'This site aims to meet the Web Content Accessibility Guidelines (WCAG) 2.1 at level AA, the standard the European Accessibility Act points to through EN 301 549.',
+  a11yKnownTitle: 'What is not accessible yet',
+  a11yKnown: 'We know of no part of this site that is hard to use. If you find one, tell us below: we will answer and fix it.',
   // The titles of the sample pages a new site may start with.
   homePage: 'Home',
   aboutPage: 'About',
   servicesPage: 'Services',
   contactPage: 'Contact',
+  accessibilityPage: 'Accessibility',
 };
 
 export type PatternWords = Record<keyof typeof PATTERN_WORDS, string>;
@@ -213,6 +227,21 @@ export const PATTERNS: readonly Pattern[] = [
     group: 'contact',
     blocks: (w) => [group('1-1', [{ type: 'contact', content: { title: w.contactTitle, text: w.contactText } }, { type: 'form', content: { form: 'contact', title: w.formTitle } }])],
   },
+  {
+    id: 'accessibility',
+    group: 'about',
+    blocks: (w) => [
+      text(
+        heading(w.a11yTitle),
+        ...paragraphs(w.a11yIntro),
+        heading(w.a11yDoesTitle, 3),
+        { type: 'list', ordered: false, items: [w.a11yDoes1, w.a11yDoes2, w.a11yDoes3, w.a11yDoes4, w.a11yDoes5, w.a11yDoes6].map((line) => [{ text: line }]) },
+        ...paragraphs(w.a11yStandard),
+        heading(w.a11yKnownTitle, 3),
+        ...paragraphs(w.a11yKnown),
+      ),
+    ],
+  },
 ];
 
 /** A ready-made page: the parts it is made of, and the layout it asks for, if not the page's own choice. */
@@ -230,6 +259,8 @@ export const PAGE_STARTS: readonly PageStart[] = [
   { id: 'services', patterns: ['services-three', 'prices-three', 'questions', 'action-band'] },
   { id: 'contact', patterns: ['contact-form', 'questions'] },
   { id: 'landing', patterns: ['hero', 'services-three', 'testimonials-three', 'prices-three', 'questions', 'action-band'], layout: 'landing' },
+  // An accessibility statement (ADR 0132 d5): what the program does, then where to write.
+  { id: 'accessibility', patterns: ['accessibility', 'contact-form'] },
 ];
 
 /** The words given, over the English: a pack that leaves one out says it in English. */
@@ -253,7 +284,7 @@ export function pageStartBlocks(id: string, words?: Partial<Record<string, strin
  * Example words that a real page may well keep as they are (a "Prices" title,
  * a "Get in touch" button): left out of the check before publishing.
  */
-const KEEPABLE = new Set(['heroEyebrow', 'plan1', 'plan2', 'plan3', 'planButton', 'price1', 'price2', 'price3', 'period', 'pricesTitle', 'aboutTitle', 'teamTitle', 'workTitle', 'actionTitle', 'contactTitle', 'formTitle', 'mainButton', 'otherButton', 'questionsTitle', 'quotesTitle', 'servicesTitle', 'homePage', 'aboutPage', 'servicesPage', 'contactPage']);
+const KEEPABLE = new Set(['a11yTitle', 'a11yIntro', 'a11yDoesTitle', 'a11yDoes1', 'a11yDoes2', 'a11yDoes3', 'a11yDoes4', 'a11yDoes5', 'a11yDoes6', 'a11yStandard', 'a11yKnownTitle', 'a11yKnown', 'accessibilityPage', 'heroEyebrow', 'plan1', 'plan2', 'plan3', 'planButton', 'price1', 'price2', 'price3', 'period', 'pricesTitle', 'aboutTitle', 'teamTitle', 'workTitle', 'actionTitle', 'contactTitle', 'formTitle', 'mainButton', 'otherButton', 'questionsTitle', 'quotesTitle', 'servicesTitle', 'homePage', 'aboutPage', 'servicesPage', 'contactPage']);
 
 /** The example words, in the words given (English for what they leave out), that a page should not be published with. */
 export const placeholderWords = (words: Partial<Record<string, string>> = {}): string[] =>

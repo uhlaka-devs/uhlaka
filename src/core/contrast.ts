@@ -163,3 +163,28 @@ export function proposePalette(siteStyle: SiteStyle): { palette: Record<string, 
   palette.link = readableOn(link, background, toDark);
   return { palette, ...(own.link === undefined && own.primary ? { link: own.primary } : {}) };
 }
+
+/**
+ * How readable a block's own colours are (ADR 0132 d4): its text on its
+ * background and its buttons' words on their colour, each side the style's
+ * own where the block leaves it, in each scheme the style has. The lowest
+ * ratio, rounded down to one decimal, when it is under 4.5 : 1; null when the
+ * block sets no colour of its own or it reads well.
+ */
+export function blockContrast(style: BlockStyle | undefined, siteStyle: SiteStyle): number | null {
+  if (!style || !(style.color || style.background || style.buttonColor || style.buttonBackground)) return null;
+  const schemes: Scheme[] = otherPalette(siteStyle) ? [ownScheme(siteStyle), otherScheme(siteStyle)] : [ownScheme(siteStyle)];
+  let lowest: number | null = null;
+  for (const scheme of schemes) {
+    const colors = colorsFor(siteStyle, scheme);
+    const of = (value: BlockStyle[keyof BlockStyle], token: string): string | undefined => (value && 'value' in value ? value.value : value && 'token' in value ? colors[value.token] : colors[token]);
+    const pairs: [string | undefined, string | undefined][] = [];
+    if (style.color || style.background) pairs.push([of(style.color, 'text'), of(style.background, 'background')]);
+    if (style.buttonColor || style.buttonBackground) pairs.push([of(style.buttonColor, 'on-primary'), of(style.buttonBackground, 'primary')]);
+    for (const [text, on] of pairs) {
+      const ratio = contrast(text, on);
+      if (ratio !== null && ratio < MIN_CONTRAST && (lowest === null || ratio < lowest)) lowest = ratio;
+    }
+  }
+  return lowest === null ? null : Math.floor(lowest * 10) / 10;
+}

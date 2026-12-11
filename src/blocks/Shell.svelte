@@ -118,6 +118,7 @@ const footerArea = $derived(frame.footer ? area(site.footerSection ?? '') : null
 <!-- Shown only while the style puts the page in a box (ADR 0085 d8). -->
 <div class="site-backdrop" aria-hidden="true"><img src={site.background.src} srcset={pa.srcset} sizes="100vw" style={pa.style} alt="" decoding="async" /></div>
 {/if}
+<a class="skip-link" href="#main">{words.skipToContent}</a>
 {#if bar && bar.children.length}
 <div class="site-bar" data-site={mark('header')}><BlockView block={bar} /></div>
 {/if}
@@ -211,12 +212,12 @@ const footerArea = $derived(frame.footer ? area(site.footerSection ?? '') : null
 <div class="layout layout-{frame.width}" class:layout-side={frame.sidebar !== 'none'} data-layout={frame.id} data-sidebar={frame.sidebar}>
   {#if top}<div class="layout-top" data-area="top"><BlockView block={top} /></div>{/if}
   {#if frame.sidebar === 'none'}
-    <main>
+    <main id="main" tabindex="-1">
       {#if !!split}{@html MAIN_MARK}{/if}{@render children()}{#if !!split && !framing}{@html MAIN_END}{/if}
     </main>
   {:else}
     <div class="layout-body">
-      <main>
+      <main id="main" tabindex="-1">
         {#if !!split}{@html MAIN_MARK}{/if}{@render children()}{#if !!split && !framing}{@html MAIN_END}{/if}
       </main>
       <aside class="layout-aside" data-area="side">{#if side}<BlockView block={side} />{/if}</aside>

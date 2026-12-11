@@ -24,6 +24,8 @@ export interface SiteCheck {
   server?: ServerOnly[];
   /** What would hurt the site in search engines (ADR 0050 d5): said, not stopped. */
   seo?: SeoProblem[];
+  /** What makes a page harder to use without seeing it or without a mouse, from what the owner wrote (ADR 0132 d4): said, not stopped. */
+  access?: AccessProblem[];
   /** The owners who sign in with a password alone (ADR 0106 d6), by name: said, not stopped. Only on a served admin. */
   secondFactor?: string[];
 }
@@ -35,6 +37,21 @@ export interface SeoProblem {
   pages: string[];
   /** The title, for the first two. */
   title?: string;
+}
+
+/**
+ * What the owner wrote that makes a page harder to use (ADR 0132 d4): a
+ * heading level skipped, a link that says only
+ * "here" or "more", a link with no words at all, a block whose colours read
+ * under 4.5 : 1. The program's own markup is held to WCAG 2.1 AA by its
+ * tests; these are the owner's to fix, and nothing is stopped for them.
+ */
+export interface AccessProblem {
+  problem: 'skipped' | 'vague' | 'empty' | 'contrast';
+  /** The pages, by address. */
+  pages: string[];
+  /** The link's words, the levels skipped ("h2 → h4"), or the ratio of the colours ("2.9"). */
+  text?: string;
 }
 
 export type ServerOnly = 'forms' | 'comments' | 'search' | 'locked' | 'members' | 'who' | 'extensions' | 'stats' | 'language';
@@ -133,6 +150,48 @@ export function checkSite(files: Map<string, string | Uint8Array>): SiteCheck {
   };
 }
 
+/** Words a link should never say alone: they tell a screen reader's list of links nothing. English first, then the other interface languages. */
+const VAGUE = new Set(['here', 'click here', 'click', 'more', 'read more', 'learn more', 'this', 'link', 'this link', 'aici', 'click aici', 'apasă aici', 'mai mult', 'citește mai mult', 'află mai mult', 'ici', 'cliquez ici', 'en savoir plus', 'aquí', 'haz clic aquí', 'leer más', 'más', 'aqui', 'clique aqui', 'saiba mais', 'leia mais', 'qui', 'clicca qui', 'scopri di più', 'leggi di più']);
+const MAIN = /<main[^>]*>([\s\S]*?)<\/main>/;
+const HEADING = /<h([1-6])\b/g;
+const ANCHOR = /<a\b([^>]*)>([\s\S]*?)<\/a>/g;
+const words = (html: string): string => unescape(html.replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
+
+/**
+ * What the owner wrote that makes a page harder to use (ADR 0132 d4), read
+ * from the `<main>` of each page as an export writes it: headings, and the
+ * words of links. Old addresses and the later pages of a list are left out.
+ */
+export function checkAccess(files: Map<string, string | Uint8Array>): AccessProblem[] {
+  const found = new Map<string, Set<string>>();
+  for (const [file, contents] of files) {
+    if (!file.endsWith('.html') || typeof contents !== 'string' || contents.includes('http-equiv="refresh"')) continue;
+    const page = addressOf(file);
+    if (/\/page\/\d+\/$/.test(page)) continue;
+    const main = MAIN.exec(contents)?.[1] ?? '';
+    if (!main.trim()) continue;
+    const levels = [...main.matchAll(HEADING)].map((m) => Number(m[1]));
+    let last = 1;
+    for (const level of levels) {
+      if (level > last + 1) add(found, `skipped\nh${last} → h${level}`, page);
+      last = level;
+    }
+    for (const [, attributes = '', inside = ''] of main.matchAll(ANCHOR)) {
+      if (/\saria-(label|labelledby)="[^"]+"/.test(attributes) || /\saria-hidden="true"/.test(attributes)) continue;
+      const said = words(inside);
+      const alt = [...inside.matchAll(/<img\b[^>]*\salt="([^"]+)"/g)].map((m) => m[1]).join(' ').trim();
+      if (!said && !alt) add(found, 'empty\n', page);
+      else if (said && VAGUE.has(said.toLowerCase().replace(/[.…:!»›→]+$/u, '').trim())) add(found, `vague\n${said}`, page);
+    }
+  }
+  return [...found]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, at]) => {
+      const [problem, text] = key.split('\n') as [AccessProblem['problem'], string];
+      return { problem, pages: [...at].sort(), ...(text ? { text } : {}) };
+    });
+}
+
 const TITLE = /<title>([^<]*)<\/title>/;
 const LANG = /<html lang="([^"]*)"/;
 
@@ -215,6 +274,13 @@ const SAID: Record<RedirectProblem['problem'], string> = {
   shadowed: 'is never followed: a page lives at the old address',
 };
 
+const ACCESS: Record<AccessProblem['problem'], string> = {
+  skipped: 'skips a heading level ({text}); go one level down at a time',
+  vague: 'has a link that says only "{text}"; say where it leads',
+  empty: 'has a link with no words, and no picture that says where it leads',
+  contrast: 'has a block whose own colours read at {text} : 1; text needs 4.5 : 1',
+};
+
 const SEO: Record<SeoProblem['problem'], string> = {
   long: `the title "{title}" is longer than ${LONG_TITLE} letters; search engines cut it`,
   duplicate: 'share the title "{title}"; give each its own',
@@ -232,6 +298,7 @@ export function describeCheck(check: SiteCheck): { problems: string[]; warnings:
       ...(check.redirects ?? []).map((r) => `the redirect from ${r.from} to ${r.to} ${SAID[r.problem]}`),
       ...(check.server ?? []).map((what) => `on a static host, ${STATIC[what]}`),
       ...(check.seo ?? []).map((s) => `${pages(s.pages)}: ${SEO[s.problem].replace('{title}', () => s.title ?? '')}`),
+      ...(check.access ?? []).map((a) => `${pages(a.pages)} ${ACCESS[a.problem].replace('{text}', () => a.text ?? '')}`),
       ...(check.untranslated ?? []).map((u) => `/${u.slug}/ shows ${u.missing === 1 ? '1 text' : `${u.missing} texts`} in the main language, not translated into ${u.language}`),
     ],
   };
