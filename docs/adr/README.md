@@ -129,3 +129,4 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0127 — A picture cropped, turned and flipped, into a new one](0127-a-picture-cropped-and-turned.md)
 - [ADR 0128 — A page or an entry duplicated whole](0128-a-page-or-an-entry-duplicated.md)
 - [ADR 0129 — Google Search Console becomes an extension](0129-search-console-becomes-an-extension.md)
+- [ADR 0130 — A visitor's picture on their profile](0130-a-visitors-picture.md)

@@ -18,6 +18,8 @@ const SQLITE: Record<string, string> = {
   visitor_sessions: 'CREATE TABLE IF NOT EXISTS visitor_sessions (id TEXT PRIMARY KEY, visitor_id TEXT NOT NULL, expires_at TEXT NOT NULL)',
   // A one-time link sent by e-mail: to confirm an address, choose a new password, take up an invitation or a new address (`data`).
   visitor_links: 'CREATE TABLE IF NOT EXISTS visitor_links (id TEXT PRIMARY KEY, kind TEXT NOT NULL, visitor_id TEXT NOT NULL, data TEXT NOT NULL, expires_at TEXT NOT NULL)',
+  // A visitor's picture (ADR 0130): one small square WebP the server made, kept beside the account and never in the library.
+  visitor_pictures: 'CREATE TABLE IF NOT EXISTS visitor_pictures (visitor_id TEXT PRIMARY KEY, bytes BLOB NOT NULL, updated_at TEXT NOT NULL)',
 };
 
 /** Longer texts on MySQL; on Postgres and MySQL a key is never TEXT. */
@@ -30,7 +32,8 @@ const translate = (statement: string, kind: DatabaseKind): string => {
     .replace(/\blevel TEXT\b/g, 'level VARCHAR(40)')
     .replace(/\b(\w+_at) TEXT\b/g, '$1 VARCHAR(40)')
     .replace(/\bwhat TEXT\b/g, 'what VARCHAR(40)')
-    .replace(/\bto_address TEXT\b/g, 'to_address VARCHAR(255)');
+    .replace(/\bto_address TEXT\b/g, 'to_address VARCHAR(255)')
+    .replace(/\bbytes BLOB\b/g, kind === 'mysql' ? 'bytes MEDIUMBLOB' : 'bytes BYTEA');
   return kind === 'mysql' ? `${out.replace(/\bbody TEXT\b/g, 'body LONGTEXT')} ${MYSQL}` : out;
 };
 
@@ -43,9 +46,9 @@ export const visitorSchema = (kind: DatabaseKind): string[] => Object.values(SQL
 export const visitorTable = (table: string): string | undefined => SQLITE[table];
 
 /**
- * The tables a backup holds once they exist (ADR 0064 d6): the visitors and
- * the levels they hold.
+ * The tables a backup holds once they exist (ADR 0064 d6): the visitors, the
+ * levels they hold and their pictures (ADR 0130).
  * Sessions and links are not in it, as for the admin's accounts; neither is
  * what waits to be sent.
  */
-export const BACKED_UP_VISITOR_TABLES = ['visitors', 'visitor_levels'] as const;
+export const BACKED_UP_VISITOR_TABLES = ['visitors', 'visitor_levels', 'visitor_pictures'] as const;

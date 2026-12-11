@@ -15,7 +15,7 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, rename, rm } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { canVary, MEDIA_TYPES, type MediaExt, wantedWidths } from '../core/index.ts';
+import { canVary, imageExt, MEDIA_TYPES, type MediaExt, wantedWidths } from '../core/index.ts';
 
 /**
  * The storage the site's files go to when the host is too small for them (ADR 0086 d9; ADR 0100 d2):
@@ -351,6 +351,24 @@ export async function pngPicture(bytes: Uint8Array, width: number): Promise<Uint
 export async function squarePicture(bytes: Uint8Array, side: number): Promise<Uint8Array | null> {
   try {
     return await pictures.square(bytes, side);
+  } catch {
+    return null;
+  }
+}
+
+/** How wide and high a visitor's picture is kept (ADR 0130): enough for a profile, light beside a comment. */
+export const PROFILE_SIDE = 256;
+
+/**
+ * A visitor's picture (ADR 0130): any picture the library reads, cut square
+ * from its middle, made {@link PROFILE_SIDE} pixels wide and drawn again as a
+ * WebP, so nothing of the file that came (where it was taken, its camera)
+ * is kept. Null when it is not a picture or cannot be read.
+ */
+export async function profilePicture(bytes: Uint8Array): Promise<Uint8Array | null> {
+  if (!imageExt(bytes)) return null;
+  try {
+    return await pictures.webp(await pictures.square(bytes, PROFILE_SIDE), PROFILE_SIDE);
   } catch {
     return null;
   }

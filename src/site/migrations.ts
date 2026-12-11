@@ -18,6 +18,7 @@
  * forward by the same steps when it is put back.
  */
 import type { Database, Store } from './store.ts';
+import { visitorSchema } from '../parts/visitors/schema.ts';
 
 export interface Migration {
   /** The version the database is at once this step is done: 2, 3, … in order, none skipped. */
@@ -118,6 +119,14 @@ export const MIGRATIONS: readonly Migration[] = [
     // A service account's private key is not left behind where nothing reads it; the owner gives it to the extension.
     up: async (_db, store) => {
       await store.forgetSearchConsole();
+    },
+  },
+  {
+    to: 15,
+    what: "a visitor's picture on their profile (ADR 0130)",
+    // One new table beside the visitors' own, made only where the accounts were ever turned on; nothing that was there changes.
+    up: async (db, store) => {
+      if (await store.hasTable('visitors')) await db.make(visitorSchema(db.kind));
     },
   },
 ];

@@ -129,6 +129,7 @@ async function download(id: string, address: string): Promise<void> {
       <ul class="list" data-visitors-list>
         {#each shown.visitors as v (v.id)}
           <li data-visitor={v.email}>
+            {#if v.picture}<img class="face" src={`/_/people/${v.picture}/picture`} alt="" width="40" height="40" data-visitor-picture />{/if}
             <span class="grow">
               <strong>{v.name || v.email}</strong>
               {#if v.name}<small>{v.email}</small>{/if}
@@ -160,6 +161,7 @@ async function download(id: string, address: string): Promise<void> {
                 </details>
               {/if}
             </span>
+            {#if v.picture}<button type="button" class="quiet" onclick={() => confirm(say(t.visitors.removePictureConfirm, { email: v.email })) && load(() => api.removeVisitorPicture(v.id))} data-visitor-picture-remove>{t.visitors.removePicture}</button>{/if}
             <button type="button" class="quiet" onclick={() => download(v.id, v.email)}>{t.visitors.download}</button>
             <button type="button" class="quiet" onclick={() => confirm(say(t.visitors.removeConfirm, { email: v.email })) && load(() => api.removeVisitor(v.id))} data-visitor-remove>{t.visitors.remove}</button>
           </li>
@@ -201,6 +203,7 @@ async function download(id: string, address: string): Promise<void> {
 
 <style>
   h3 { margin: var(--sp-4) 0 var(--sp-2); font-size: var(--size-m); }
+  .face { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; flex: none; }
   h4 { margin: var(--sp-3) 0 var(--sp-1); font-size: var(--size-s); }
   .field { display: grid; gap: 0.15rem; font-size: var(--size-s); margin-top: var(--sp-2); }
   .check { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-1); }

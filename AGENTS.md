@@ -256,6 +256,14 @@ What Uhlaka is and what it does: [README.md](README.md),
   told from the store's events (`conversationNotices`), the digest goes from
   the runtime's chores through the mail queue, and the count in the header is
   the cookie `uhlaka_notices` the site's script reads.
+- **A visitor's picture** (ADR 0130): given in My account
+  (`/_/account/picture`, a plain multipart form), made a 256×256 WebP by
+  `profilePicture` and kept in `visitor_pictures`, never in `media`. A page
+  draws the writer's initial (`initialOf`) and, for a visitor, the picture
+  at `pictureHref(publicId)` over it; that address answers an empty SVG when
+  there is none, so a built page never says who gave one. The owner removes
+  one with `DELETE /api/visitors/picture`. A content file holds no pictures
+  of visitors.
 - **Invoices made by the site** (ADR 0122): with Settings → Shop → Invoices
   set to "Uhlaka makes them" (`maker: 'uhlaka'`), the shop numbers each
   invoice itself (`shop_invoice_docs`, one row per number, `code` =

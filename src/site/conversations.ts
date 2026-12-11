@@ -10,7 +10,7 @@
  * runtime from their session: a page never holds who they are.
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { type AccountSection, type ContentType, contentTypes, entryPath, paragraphs, REACTIONS, slugify, type Site, typeIn } from '../core/index.ts';
+import { type AccountSection, type ContentType, contentTypes, entryPath, initialOf, paragraphs, pictureHref, REACTIONS, slugify, type Site, typeIn } from '../core/index.ts';
 import { wordsFor } from '../blocks/words.ts';
 import { type CommentWriter, MAX_COMMENT, mayComment } from './forms.ts';
 import { badgesOf, type NoticeMail, NOTICE_MAILS, publicId, SITE_WRITER, type SiteEvent, type Store } from './store.ts';
@@ -457,11 +457,26 @@ export const NOTICES_COOKIE = 'uhlaka_notices';
 /** The cookie that says the count, for a visitor signed in. */
 export const noticesCookie = (count: number, secure: boolean): string => `${NOTICES_COOKIE}=${Math.min(count, 99)}; Path=/; Max-Age=${count ? 30 * 86400 : 0}; SameSite=Lax${secure ? '; Secure' : ''}`;
 
+/** What `/_/people/<id>/picture` gives for a writer who gave no picture (ADR 0130): nothing to see, so the letter drawn under it shows. */
+export const NO_PICTURE = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>';
+/** How long a browser keeps a writer's picture: a new one is seen within minutes, and a page of many comments asks once. */
+const PICTURE_SECONDS = 300;
+
 /**
- * `/_/people/<id>`, `/_/notices` and `/_/notices/off`: drawn in the site's
- * frame, kept by no cache; null for any other address.
+ * `/_/people/<id>`, `/_/people/<id>/picture`, `/_/notices` and
+ * `/_/notices/off`: the pages drawn in the site's frame, kept by no cache;
+ * null for any other address.
  */
 export async function talkPage(store: Store, request: Request, url: URL, deps: TalkPageDeps): Promise<Response | null> {
+  const picture = /^\/_\/people\/([0-9a-f]{16})\/picture$/.exec(url.pathname);
+  if (picture) {
+    // A writer's picture (ADR 0130), by their profile's id; the same answer whether or not the id is anyone's.
+    const bytes = await store.pictureOf(picture[1] as string);
+    const headers = { 'cache-control': `public, max-age=${PICTURE_SECONDS}`, 'x-content-type-options': 'nosniff' };
+    return bytes
+      ? new Response(bytes as Uint8Array<ArrayBuffer>, { headers: { ...headers, 'content-type': 'image/webp' } })
+      : new Response(NO_PICTURE, { headers: { ...headers, 'content-type': 'image/svg+xml' } });
+  }
   const profile = /^\/_\/people\/([0-9a-f]{16})$/.exec(url.pathname);
   if (!profile && url.pathname !== '/_/notices' && url.pathname !== '/_/notices/off') return null;
   const site = await store.site();
@@ -493,7 +508,9 @@ export async function talkPage(store: Store, request: Request, url: URL, deps: T
     const comments = (await Promise.all(posts.comments.slice(0, 50).map(async (c) => ({ c, on: await titleOf(c.type, c.entry) })))).filter((one) => one.on !== null);
     const list = (rows: string[]): string => (rows.length ? `<ul class="account-rows">${rows.join('')}</ul>` : `<p>${escape(words.profileNone)}</p>`);
     const badgeText = (badge: string): string => (badge === 'moderator' ? words.badgeModerator : badge.slice(7));
+    const face = `<span class="profile-picture profile-picture-large" aria-hidden="true">${escape(initialOf(member.name))}<img src="${pictureHref(profile[1] as string)}" alt="" width="96" height="96"></span>`;
     const inside =
+      face +
       (marks.length ? `<p class="comment-tools" data-profile-badges>${marks.map((b) => `<span class="comment-badge">${escape(badgeText(b))}</span>`).join(' ')}</p>` : '') +
       `<h2>${escape(words.profileTopics)}</h2>${list(topics.map((t) => `<li><a href="${escape(t.href)}">${escape(t.title)}</a></li>`))}` +
       `<h2>${escape(words.profileComments)}</h2>${list(comments.map(({ c, on }) => `<li><a href="${escape(`${on?.href}#comment-${c.id}`)}">${escape(on?.title ?? '')}</a> · <span class="account-state">${escape(c.body.slice(0, 140))}${c.body.length > 140 ? '…' : ''}</span></li>`))}`;

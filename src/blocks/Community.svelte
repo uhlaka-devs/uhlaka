@@ -9,7 +9,7 @@
  * sign in for everyone else: the page holds no visitor's name.
  */
 import type { CommunityContent, ContentType, Post, ShownComment } from '../core/index.ts';
-import { accountPath, contentTypes, entryPath, whoMarks } from '../core/index.ts';
+import { accountPath, contentTypes, entryPath, initialOf, pictureHref, whoMarks } from '../core/index.ts';
 import { getLists, getSite, isEditing, marker } from './editing.ts';
 import { dateText, wordsFor } from './words.ts';
 import type { Block } from '../core/index.ts';
@@ -103,7 +103,7 @@ const writers = (type: ContentType) => (type.commentsBy === 'members' ? { people
             {#if conversation?.question}<span class="community-mark">{talk.answered ? words.answeredMark : words.questionMark}</span>{/if}
             {#if conversation?.closed}<span class="community-mark">{words.communityClosed}</span>{/if}
             <span>{talk.post.categories[0] ?? talk.type.name}</span>
-            {#if conversation?.by}<span>{words.communityStartedBy.replace('{name}', conversation.by)}</span>{/if}
+            {#if conversation?.by}<span class="community-by">{#if conversation.visitor}<span class="profile-picture" aria-hidden="true">{initialOf(conversation.by)}<img src={pictureHref(conversation.visitor)} alt="" width="40" height="40" loading="lazy" /></span>{/if}{words.communityStartedBy.replace('{name}', conversation.by)}</span>{/if}
             <span>{words.communityReplies.replace('{n}', String(talk.replies))}</span>
             <time datetime={talk.last}>{dateText(talk.last.slice(0, 10), language)}</time>
           </p>
