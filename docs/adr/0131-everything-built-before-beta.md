@@ -42,7 +42,9 @@ From the review of 2026-12-11:
   passkeys and a one-time code by e-mail, as the admin has; Google, Apple,
   Microsoft and Facebook ready-made; any other provider through OpenID
   Connect. Each site uses its owner's own app at each provider, never a
-  service of Uhlaka's.
+  service of Uhlaka's. Each is an option the owner turns on or leaves off
+  (David, 2026-12-11: "le punem ca si optiuni si fiecare isi alege ce
+  vrea").
 - A "coming soon" and maintenance page.
 - Interface translations beyond Romanian.
 - A picture replaced everywhere it is used; brightness and filters (ADR 0127
