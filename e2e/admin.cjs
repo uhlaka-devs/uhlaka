@@ -237,6 +237,54 @@ function png(width, height) {
     await page.locator('[data-media-item]', { hasText: 'Workshop sample' }).waitFor();
     assert(true, 'a file is renamed and a picture described from its details');
     if (shots) await page.screenshot({ path: join(shots, 'media-details.png') });
+    // Cropped and turned (ADR 0127): a new picture beside the original, which stays as it was.
+    await details.locator('[data-media-edit]').click();
+    const editor = page.locator('[data-picture-editor]');
+    await editor.locator('[data-edit-crop]').waitFor();
+    // With a pointer: a corner dragged in, then the frame dragged; turned and flipped every way; then all undone.
+    await editor.locator('[data-edit-turn="left"]').click();
+    await editor.locator('[data-edit-flip="y"]').click();
+    await editor.locator('[data-edit-flip="x"]').click();
+    const handle = await editor.locator('[data-edit-corner="se"]').boundingBox();
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(handle.x - 120, handle.y - 160, { steps: 4 });
+    await page.mouse.up();
+    const frame = await editor.locator('[data-edit-crop]').boundingBox();
+    await page.mouse.move(frame.x + frame.width / 2, frame.y + frame.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(frame.x + frame.width / 2 + 40, frame.y + frame.height / 2 + 40, { steps: 4 });
+    await page.mouse.up();
+    assert(!(await editor.locator('[data-edit-size]').innerText()).includes('48 × 64 px'), 'a corner dragged makes the part kept smaller, and the frame moves');
+    await editor.locator('[data-edit-again]').click();
+    await editor.locator('[data-edit-size]', { hasText: '64 × 48 px' }).waitFor();
+    assert(await editor.locator('[data-edit-save]').isDisabled(), 'Start again goes back to the picture as it was');
+    await page.keyboard.press('Escape');
+    await editor.waitFor({ state: 'detached' });
+    assert(true, 'Escape closes the editor without saving');
+    await details.locator('[data-media-edit]').click();
+    await editor.locator('[data-edit-crop]').waitFor();
+    assert(await editor.locator('[data-edit-save]').isDisabled(), 'nothing to save before the picture is changed');
+    await editor.locator('[data-edit-turn="right"]').click();
+    await editor.locator('[data-edit-size]', { hasText: '48 × 64 px' }).waitFor();
+    await editor.locator('[data-edit-shape="square"]').click();
+    await editor.locator('[data-edit-size]', { hasText: '48 × 48 px' }).waitFor();
+    // The frame is moved with the keyboard too, and Shift with the arrows makes it smaller.
+    await editor.locator('[data-edit-shape="free"]').click();
+    await editor.locator('[data-edit-crop]').focus();
+    await page.keyboard.press('Shift+ArrowLeft');
+    await editor.locator('[data-edit-size]', { hasText: '47 × 48 px' }).waitFor();
+    await page.keyboard.press('Shift+ArrowRight');
+    await editor.locator('[data-edit-size]', { hasText: '48 × 48 px' }).waitFor();
+    assert(true, 'a picture is turned and cropped to a shape, by pointer or keyboard, and the new size is shown');
+    if (shots) await page.screenshot({ path: join(shots, 'media-edit.png') });
+    await editor.locator('[data-edit-save]').click();
+    await editor.waitFor({ state: 'detached' });
+    await page.locator('[data-media-item]', { hasText: 'Workshop sample (edited)' }).waitFor();
+    await details.locator('[data-media-label]').waitFor();
+    assert((await details.locator('[data-media-label]').inputValue()) === 'Workshop sample (edited)' && (await details.innerText()).includes('48 × 48 px'), 'the edited picture is a new one, named after the original, and its details open');
+    assert((await details.locator('[data-media-alt]').inputValue()) === 'A grey sample of the workshop', 'it keeps the words the original is offered with');
+    assert((await page.locator('[data-media-item]', { hasText: 'Workshop sample' }).count()) === 2, 'the original stays in the library');
     await page.locator('[data-nav="pages"]').click();
     // Before publishing: the site is read for links that lead nowhere and pictures with no words.
     await page.locator('[data-check-run]').click();
@@ -328,6 +376,16 @@ function png(width, height) {
     await poster.locator('[data-media-file]').setInputFiles({ name: 'poster.png', mimeType: 'image/png', buffer: png(32, 32) });
     await saved();
     assert(true, 'an image field takes one from the library or a new upload, and says when the library cannot be read');
+    // Edited from the field itself (ADR 0127): the place takes the new picture, the library keeps both.
+    const before = await poster.locator('img.preview').getAttribute('src');
+    await poster.locator('[data-image-edit]').click();
+    const fieldEditor = page.locator('[data-picture-editor]');
+    await fieldEditor.locator('[data-edit-flip="x"]').click();
+    await fieldEditor.locator('[data-edit-save]').click();
+    await fieldEditor.waitFor({ state: 'detached' });
+    await page.waitForFunction((was) => document.querySelector('[data-entry-field="poster"] img.preview')?.getAttribute('src') !== was, before);
+    await saved();
+    assert(true, 'a picture is edited from the field that shows it, and the field takes the new one');
     await page.getByRole('button', { name: 'Publish' }).click();
     await saved();
     await page.getByText('Published', { exact: true }).waitFor();

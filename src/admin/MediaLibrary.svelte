@@ -6,11 +6,14 @@
  * opens its details beside the list (ADR 0072): its name, the words a picture
  * is offered with, what it is, its address, and where it is used; for a
  * picture, the point that stays in sight when a page crops it (ADR 0100 d4).
- * The owner also chooses where the files are kept (ADR 0100 d2).
+ * The owner also chooses where the files are kept (ADR 0100 d2). A picture
+ * is cropped, turned or flipped into a new one beside it (ADR 0127).
  */
 import { onMount } from 'svelte';
+import { canEditPicture } from '../core/index.ts';
 import { api, type MediaItem, signedIn } from './api.ts';
 import MediaStorage from './MediaStorage.svelte';
+import PictureEditor from './PictureEditor.svelte';
 import { say, t } from './messages.ts';
 import { ACCEPT_FILES, uploadFile } from './sizes.ts';
 
@@ -102,6 +105,15 @@ async function show(item: MediaItem): Promise<void> {
   } catch {
     usedBy = null;
   }
+}
+
+/** The picture open in the editor (ADR 0127); the edited one opens in the details once saved. */
+let editing = $state<MediaItem | null>(null);
+
+function edited(item: MediaItem, media: MediaItem[]): void {
+  editing = null;
+  items = media;
+  void show(item);
 }
 
 async function save(): Promise<void> {
@@ -225,6 +237,9 @@ onMount(() => {
               <div class="crops" aria-hidden="true">
                 {#each ['wide', 'square', 'tall'] as shape (shape)}<img class={shape} src={chosen.path} alt="" style="object-position:{focus.x}% {focus.y}%" />{/each}
               </div>
+              {#if canEditPicture(chosen.name)}
+                <p class="row"><button type="button" onclick={() => (editing = chosen)} data-media-edit>{t.media.edit}</button></p>
+              {/if}
               <p class="row">
                 <button type="button" onclick={() => saveFocus(focus)} disabled={!focusChanged} data-media-focus-save>{t.media.focusSave}</button>
                 {#if chosen.focus}<button type="button" class="quiet" onclick={() => saveFocus(null)} data-media-focus-reset>{t.media.focusReset}</button>{/if}
@@ -289,6 +304,7 @@ onMount(() => {
       {/if}
     </div>
   {/if}
+  {#if editing}<PictureEditor src={editing.path} label={editing.label || editing.name} alt={editing.alt} onsaved={edited} onclose={() => (editing = null)} />{/if}
   {#if owner}<MediaStorage onmoved={() => attempt(api.media)} />{/if}
 </section>
 
