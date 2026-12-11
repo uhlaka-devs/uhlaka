@@ -175,6 +175,9 @@ export function workersPlan(subscriptions: unknown): 'paid' | 'free' | 'unknown'
   return paid ? 'paid' : 'free';
 }
 
+/** What wrangler says while a queue just made is not yet in Cloudflare's lists. */
+const QUEUE_NOT_LISTED = /queue "?[a-z0-9-]+"? does not exist|queue name '?[a-z0-9-]+'? is already taken|\[code: 11009\]/i;
+
 const PLAN_NEEDED =
   'Uhlaka on Cloudflare needs the Workers Paid plan ($5 a month): on the free plan a request has 10 ms of CPU, too little to draw a page or check a password. ' +
   'Choose it in Cloudflare\'s dashboard (Workers & Pages → Plans), then run this again. A site that must stay free can be a static site on Cloudflare Pages instead (uhlaka export).';
@@ -185,7 +188,7 @@ const PLAN_NEEDED =
  */
 export async function cloudflare(
   name: string,
-  options: { run?: Run; say?: (line: string) => void; fetch?: typeof fetch; files?: () => Promise<Map<string, Uint8Array>>; account?: string; domain?: string; root?: string; skipPlanCheck?: boolean } = {},
+  options: { run?: Run; say?: (line: string) => void; fetch?: typeof fetch; files?: () => Promise<Map<string, Uint8Array>>; account?: string; domain?: string; root?: string; skipPlanCheck?: boolean; wait?: (ms: number) => Promise<void> } = {},
 ): Promise<CloudflareSite> {
   const run = options.run ?? wranglerRun;
   const say = options.say ?? console.log;
@@ -238,9 +241,17 @@ export async function cloudflare(
   const secrets = join(folder, 'secrets.json');
   await Bun.write(secrets, JSON.stringify({ UHLAKA_SETUP: setup }));
   say(kept ? `Sending ${VERSION} to ${site}…` : `Sending the site ${site} to Cloudflare…`);
-  const sent = await run(['deploy', '--secrets-file', secrets], { cwd: worker, env });
+  let sent = await run(['deploy', '--secrets-file', secrets], { cwd: worker, env });
+  // A queue just made is not yet in Cloudflare's lists for a while (seen on a real account, 2026-12-11): wrangler then calls it missing, or tries to make it again and is told the name is taken. Sent again once Cloudflare lists it.
+  const wait = options.wait ?? ((ms: number) => Bun.sleep(ms));
+  for (let tries = 0; !sent.ok && QUEUE_NOT_LISTED.test(sent.out) && tries < 6; tries++) {
+    say(`Cloudflare does not list the queue ${queue} yet; sending again in a moment…`);
+    await wait(15_000);
+    sent = await run(['deploy', '--secrets-file', secrets], { cwd: worker, env });
+  }
   await rm(secrets, { force: true });
   if (!sent.ok) {
+    if (QUEUE_NOT_LISTED.test(sent.out)) throw new Error(`Cloudflare still does not list the queue ${queue}; run this again in a few minutes. Cloudflare said: ${lastLines(sent.out)}`);
     if (/plan|paid|cpu.?limit|worker.?loader|not entitled|unauthorized to use/i.test(sent.out)) throw new Error(`${PLAN_NEEDED}\n\nCloudflare said: ${lastLines(sent.out)}`);
     throw new Error(`Cloudflare did not take the site: ${lastLines(sent.out)}`);
   }
