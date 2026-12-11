@@ -214,4 +214,12 @@ describe('drawing a screen', () => {
     expect(readActionResult([1])).toEqual({ kind: 'values', value: [1] });
     expect(readActionResult(null)).toEqual({ kind: 'values', value: null });
   });
+
+  test('reads words for the owner, and a page they may open: only https', () => {
+    expect(readActionResult({ say: 'Give ANAF this address:\n https://example.com/_/x/efactura-ro/anaf' })).toEqual({ kind: 'say', text: 'Give ANAF this address: https://example.com/_/x/efactura-ro/anaf', open: '' });
+    expect(readActionResult({ say: 'Sign in with your certificate.', open: 'https://logincert.anaf.ro/anaf-oauth2/v1/authorize?client_id=a' })).toEqual({ kind: 'say', text: 'Sign in with your certificate.', open: 'https://logincert.anaf.ro/anaf-oauth2/v1/authorize?client_id=a' });
+    expect(readActionResult({ say: 'x', open: 'javascript:alert(1)' })).toEqual({ kind: 'say', text: 'x', open: '' });
+    expect(readActionResult({ open: 'http://example.com/' })).toEqual({ kind: 'values', value: { open: 'http://example.com/' } });
+    expect(readActionResult({ say: 'x', other: 1 })).toEqual({ kind: 'values', value: { say: 'x', other: 1 } });
+  });
 });

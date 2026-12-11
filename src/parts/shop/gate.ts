@@ -147,6 +147,7 @@ export function shopGate(store: Store): ShopGate {
       tracking: (id, tracking) => lend((l) => l.tracking(id, tracking)),
       sent: (id, tracking) => lend((l) => l.sent(id, tracking)),
       completed: (id) => lend((l) => l.completed(id)),
+      invoiceSent: (extension, invoice, said) => lend((l) => l.invoiceSent(extension, invoice, said)),
     },
     loaded: () => loading !== null,
     invoiceBy(given) {

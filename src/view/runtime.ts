@@ -115,15 +115,34 @@ export function rowWrites(docs: readonly ViewDocument[], collection: string): { 
 }
 
 /** What an action's answer asks of the screen. */
-export type ActionResult = { kind: 'reveal'; text: string } | { kind: 'navigate'; view: string } | { kind: 'values'; value: unknown };
+export type ActionResult = { kind: 'reveal'; text: string } | { kind: 'navigate'; view: string } | { kind: 'say'; text: string; open: string } | { kind: 'values'; value: unknown };
 
-/** An answer `{reveal}` is shown once (a key); `{view}` opens that view; anything else is values. */
+/** A page an answer offers to open: an `https://` address, nothing else. */
+const openable = (value: unknown): string => {
+  if (typeof value !== 'string' || value.length > 2000) return '';
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password ? url.href : '';
+  } catch {
+    return '';
+  }
+};
+
+/**
+ * An answer `{reveal}` is shown once (a key); `{view}` opens that view;
+ * `{say}` is words shown to the owner, and with `{open}` a link to an
+ * `https://` page they open themselves (ADR 0122, the e-Factura extension:
+ * signing in at a tax authority); anything else is values.
+ */
 export function readActionResult(value: unknown): ActionResult {
   if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
     const keys = Object.keys(value);
     const v = value as Record<string, unknown>;
     if (keys.length === 1 && typeof v.reveal === 'string') return { kind: 'reveal', text: v.reveal };
     if (keys.length === 1 && typeof v.view === 'string') return { kind: 'navigate', view: v.view };
+    const said = typeof v.say === 'string' ? v.say.replace(/\s+/g, ' ').trim().slice(0, 500) : '';
+    const open = openable(v.open);
+    if ((said || open) && keys.every((k) => k === 'say' || k === 'open')) return { kind: 'say', text: said, open };
   }
   return { kind: 'values', value };
 }

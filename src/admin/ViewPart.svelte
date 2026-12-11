@@ -24,6 +24,8 @@ let rows = $state.raw<Record<string, unknown>[]>([]);
 let problem = $state('');
 let notice = $state('');
 let revealed = $state('');
+// A page an action's answer offers (`{ open }`): a link the owner follows, never opened by itself.
+let opened = $state('');
 /** The row being written: a new one (id null), or one being changed. */
 let draft = $state<{ id: string | null; row: Record<string, unknown> } | null>(null);
 /** A button waiting for its answers or its confirmation, on the row it is on. */
@@ -110,6 +112,7 @@ function press(button: Button, row: Record<string, unknown> | null): void {
 async function run(button: Pick<ActionButton, 'action' | 'input'>, row: Record<string, unknown> | null, answers: Record<string, string>): Promise<void> {
   working = true;
   revealed = '';
+  opened = '';
   const input = { ...resolveInput(button.input, row, context), ...answers };
   try {
     await attempt(async () => {
@@ -117,8 +120,9 @@ async function run(button: Pick<ActionButton, 'action' | 'input'>, row: Record<s
       pending = null;
       if (result.kind === 'navigate') return onnavigate(result.view);
       if (result.kind === 'reveal') revealed = result.text;
+      opened = result.kind === 'say' ? result.open : '';
       await load();
-      notice = result.kind === 'values' ? t.ext.done : '';
+      notice = result.kind === 'values' ? t.ext.done : result.kind === 'say' ? result.text : '';
     });
   } finally {
     working = false;
@@ -198,6 +202,7 @@ onMount(() => {
   {#if problem}<p class="bad" role="alert">{problem}</p>{/if}
   {#if notice}<p class="good" role="status">{notice}</p>{/if}
   {#if revealed}<div class="reveal" data-reveal><p>{t.ext.reveal}</p><code>{revealed}</code></div>{/if}
+  {#if opened}<p data-opened><a href={opened} target="_blank" rel="noopener noreferrer">{t.ext.openPage}</a></p>{/if}
   {#if view.actions?.length}<div class="row toolbar">{@render buttons(view.actions, null)}</div>{/if}
 
   {#if view.type === 'tabs'}

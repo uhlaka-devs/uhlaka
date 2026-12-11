@@ -82,8 +82,8 @@ describe('the test host', () => {
       members: [ana],
       levels: [{ id: 'gold', name: 'Gold' }],
     });
-    expect(await host.site()).toEqual({ name: 'Oak', language: 'en', languages: ['ro'] });
-    expect(await testHost().host.site()).toEqual({ name: 'A site', language: 'en', languages: [] });
+    expect(await host.site()).toEqual({ name: 'Oak', language: 'en', languages: ['ro'], url: 'https://example.com' });
+    expect(await testHost().host.site()).toEqual({ name: 'A site', language: 'en', languages: [], url: 'https://example.com' });
     expect(await host.picture('/media/a.webp')).toEqual({ type: 'image/webp', data: 'AA==' });
     expect(await host.picture('/media/none.webp')).toBeNull();
     expect((await host.published()).map((p) => p.address)).toEqual(['/about']);

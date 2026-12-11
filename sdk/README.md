@@ -5,11 +5,14 @@ What an extension needs of Uhlaka, and nothing of the program
 Under the MIT licence ([LICENSE](LICENSE), [ADR 0020](../docs/adr/0020-licence-agpl.md)),
 so an extension may use it whatever its own licence.
 
-- **`ExtensionHost`**, the type of the host every action is given, and
-  `Member`, a visitor as `host.members` reads them.
+- **`ExtensionHost`**, the type of the host every action is given,
+  `Member`, a visitor as `host.members` reads them, and `InvoiceSent`, what
+  an extension says with `host.invoices.sent` of an invoice it sent on
+  (ADR 0122 d5): where, in what state, under what reference.
 - **`testHost(options)`**, a host kept in memory for an extension's tests:
   its collections, the work it queues, the files it puts on orders, the orders
-  it moves, the mail it sends and the calls it makes, answered by the test. It
+  it moves, the mail it sends, what it said of invoices (`sent`, by the
+  invoice's id) and the calls it makes, answered by the test. It
   does not check what the manifest declared; the program does, when the
   extension is installed.
 
@@ -36,7 +39,7 @@ await actions.sync({}, host);
   work it queues (`host.later`) and the files it keeps (`host.files`) are kept
   together when it answers, and dropped together when it throws, stops or
   does not answer in time. It reads its own writes as it goes. Mail, members,
-  orders and `host.fetch` happen when asked and are not undone: call them
+  orders, `host.invoices.sent` and `host.fetch` happen when asked and are not undone: call them
   last. `testHost` writes at once; it does not drop anything when an action
   throws.
 - **Four calls at once**, 100 waiting; one more is refused as busy.

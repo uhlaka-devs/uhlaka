@@ -65,7 +65,30 @@ export interface OrderInvoices {
   when: 'off' | 'auto' | 'manual';
   maker: 'uhlaka' | 'app';
   by: string;
-  list: { id: string; kind: 'invoice' | 'storno'; state: 'waiting' | 'making' | 'made' | 'failed'; series: string; number: string; link: string; file: string; said: string; createdAt: string }[];
+  list: {
+    id: string;
+    kind: 'invoice' | 'storno';
+    state: 'waiting' | 'making' | 'made' | 'failed';
+    series: string;
+    number: string;
+    link: string;
+    file: string;
+    said: string;
+    createdAt: string;
+    /** Where extensions sent it, and what came back (ADR 0122 d5). */
+    sent: InvoiceSent[];
+  }[];
+}
+
+/** Where an extension sent an invoice the site made, and what came back (ADR 0122 d5). */
+export interface InvoiceSent {
+  extension: string;
+  place: string;
+  state: 'sending' | 'sent' | 'accepted' | 'refused' | 'failed';
+  reference: string;
+  said: string;
+  link: string;
+  updatedAt: string;
 }
 
 /** A file an extension put on an order (ADR 0076 d4.4). */

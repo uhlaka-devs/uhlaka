@@ -50,5 +50,8 @@ export function hostWith(asked: (method: string, args: unknown[]) => Promise<unk
       sent: (id, tracking) => ask('orders.sent', id, tracking),
       completed: (id) => ask('orders.completed', id),
     },
+    invoices: {
+      sent: (invoice, said) => ask('invoices.sent', invoice, said),
+    },
   };
 }
