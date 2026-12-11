@@ -114,6 +114,11 @@ Rules that keep the site editable and good-looking:
   `settings.business` (drawn only while there is one). How the rest looks on a
   phone is the style's (`layout.header.phone`: `search` and `cart` `menu`,
   `logo` `smaller`, `button` `beside` or `hidden`); leave it to the style.
+- **A shop's products** (ADR 0065, ADR 0126): a product only downloaded or
+  used has `product.delivered: false`; its `files` name files carried in
+  `shop.files` (base64) and reach buyers only after payment. A type that
+  sells may set `reviews: true`; reviews themselves are written by buyers on
+  the site, never in a content file.
 - **Comments and who writes them** (ADR 0120 d1): a type with `comments: true`
   may set `commentsBy` (`signed`, or `members` with `commentLevels`, the
   member levels' ids); left out, anyone writes with a name and an e-mail.
@@ -263,6 +268,20 @@ What Uhlaka is and what it does: [README.md](README.md),
   PDF in base64: to webhooks, and to an extension's action that declares
   `uses: ["orders"]` (one that does not is refused). Sending to a tax
   authority (ANAF, Peppol, SdI) is an extension's work, never the program's.
+- **Products to download and reviews** (ADR 0126): a product's `files`
+  name files uploaded to `/api/shop/files` (`Store.addShopFile`), kept beside
+  the library's files and named as they are, but listed only in `shop_files`:
+  never add them to `media`, and never serve them but through
+  `/_/order/<secret>/download/<id>`, which counts each download in one
+  statement (`shop_downloads`). Links are given by `grant` when an order
+  becomes paid (`paidFor`: on delivery, only once completed), and again from
+  the Orders screen. `delivered: false` takes the delivery and the address
+  out of checkout; a cart with files requires the box `digital` (the right
+  to withdraw given up), kept as the order's `waived`. A review is one a
+  product an order (`shop_reviews`, `id` the hash of both), written only from
+  a paid order's page, shown once approved; what a product's page shows of
+  them is in `ShopShown.reviews` and in that entry's own build inputs, never
+  in every page's.
 - **Mail** goes one way for everything the site sends (`siteMailer` in
   `src/site/site-mail.ts`): the environment's server, else Settings →
   E-mail, else the platform's; a form's or a comment's notice goes to

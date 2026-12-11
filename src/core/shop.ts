@@ -42,7 +42,27 @@ export interface Product {
   options: ProductOption[];
   /** By the combination's key (`M / Red`): only those that change something. */
   variants: Record<string, ProductVariant>;
+  /** Something is sent to the buyer (ADR 0126 d3); false for a product only downloaded or used, which asks no address. */
+  delivered: boolean;
+  /** What the buyer downloads once the order is paid (ADR 0126 d2): kept apart from the library, never at a public address. */
+  files: ProductFile[];
 }
+
+/** A file a product gives its buyer (ADR 0126 d2). */
+export interface ProductFile {
+  /** Its name where the shop keeps it: the hash of its bytes, as the library names files. */
+  id: string;
+  /** The name the buyer downloads it under. */
+  label: string;
+  size: number;
+  /** Only for the buyers of this combination (`M / Red`); '' for every buyer of the product. */
+  variant: string;
+}
+
+/** The most files one product gives. */
+export const MAX_PRODUCT_FILES = 10;
+/** A file's name where the shop keeps it. */
+export const PRODUCT_FILE_ID = /^[a-f0-9]{32}\.[a-z0-9]{2,4}$/;
 
 export const MAX_PRODUCT_OPTIONS = 3;
 export const MAX_VALUES = 20;
@@ -172,8 +192,37 @@ export function normalizeProduct(input: unknown): Product {
     counted: raw.counted === true,
     options,
     variants,
+    delivered: raw.delivered !== false,
+    files: cleanFiles(raw.files, keys),
   };
 }
+
+/** A product's files as kept: each named by where the shop keeps it, once, with a name to download it under. */
+function cleanFiles(raw: unknown, keys: Set<string>): ProductFile[] {
+  const out: ProductFile[] = [];
+  for (const given of Array.isArray(raw) ? raw : []) {
+    if (!isObject(given) || out.length >= MAX_PRODUCT_FILES) continue;
+    const id = str(given.id, 40);
+    if (!PRODUCT_FILE_ID.test(id) || out.some((f) => f.id === id)) continue;
+    const label = fileLabel(given.label) || id;
+    const size = Math.max(0, Math.floor(Number(given.size) || 0));
+    const variant = typeof given.variant === 'string' && keys.has(given.variant) ? given.variant : '';
+    out.push({ id, label, size, variant });
+  }
+  return out;
+}
+
+/** A name a file is downloaded under: no folder, nothing that ends a header, at most 120 characters. */
+export const fileLabel = (value: unknown): string =>
+  str(value, 400)
+    .replace(/[\u0000-\u001f\u007f"\\/]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120);
+
+/** The files a buyer of one combination is given: the product's own, and those of that combination. */
+export const filesFor = (product: Pick<Product, 'files'>, variant: string): ProductFile[] => product.files.filter((f) => !f.variant || f.variant === variant);
+
 
 /** A product with nothing given yet: what a new entry of a type that sells starts with. */
 export const emptyProduct = (): Product => normalizeProduct({});
@@ -258,7 +307,14 @@ export interface ShopSettings {
   maker: InvoiceMaker;
   /** Who sells, as each invoice made by the site names them (ADR 0122 d2), and its numbering (d3). */
   seller: Seller;
+  /** How long a buyer's download links work from when they are given, and how many times each file is downloaded (ADR 0126 d4). */
+  downloads: { days: number; times: number };
 }
+
+/** What a buyer's links to their files allow at first (ADR 0126 d4): 30 days, 5 downloads of each file. */
+export const DOWNLOADS_DEFAULT = { days: 30, times: 5 } as const;
+export const DOWNLOAD_DAYS_MAX = 365;
+export const DOWNLOAD_TIMES_MAX = 100;
 
 export const INVOICES_WHEN = ['off', 'auto', 'manual'] as const;
 export type InvoicesWhen = (typeof INVOICES_WHEN)[number];
@@ -339,6 +395,7 @@ export const SHOP_OFF: ShopSettings = {
   invoices: 'off',
   maker: 'uhlaka',
   seller: SELLER_NONE,
+  downloads: { ...DOWNLOADS_DEFAULT },
 };
 
 /** An IBAN as people type it, in groups or not: `RO49 AAAA 1B31…` → `RO49AAAA1B31…`; '' for what is not one. */
@@ -400,6 +457,10 @@ export function normalizeShopSettings(input: unknown): ShopSettings {
     // A shop whose invoices were on before Uhlaka made them (ADR 0081) keeps its app: they were the app's.
     maker: (INVOICE_MAKERS as readonly unknown[]).includes(raw.maker) ? (raw.maker as InvoiceMaker) : invoices === 'off' ? 'uhlaka' : 'app',
     seller: normalizeSeller(raw.seller),
+    downloads: {
+      days: whole(isObject(raw.downloads) ? raw.downloads.days : undefined, 1, DOWNLOAD_DAYS_MAX, DOWNLOADS_DEFAULT.days),
+      times: whole(isObject(raw.downloads) ? raw.downloads.times : undefined, 1, DOWNLOAD_TIMES_MAX, DOWNLOADS_DEFAULT.times),
+    },
   };
 }
 
@@ -477,7 +538,35 @@ export interface ShopShown {
   vat: boolean;
   /** By {@link stockKey}: only products whose stock is counted. Absent: none left. */
   stock: Record<string, number>;
+  /** What buyers said of each product, by `type/slug` (ADR 0126 d1): only what the owner approved; absent, none. */
+  reviews?: Record<string, ProductReviews>;
 }
+
+/** A review as a product's page shows it (ADR 0126 d1). */
+export interface ShownReview {
+  id: string;
+  name: string;
+  /** From 1 to 5. */
+  stars: number;
+  body: string;
+  at: string;
+  /** The shop's answer, shown under it; '' for none. */
+  answer: string;
+}
+
+/** What a product's page says of its reviews: how many, their average, and the newest of them. */
+export interface ProductReviews {
+  count: number;
+  /** One decimal: 4.5. */
+  average: number;
+  list: ShownReview[];
+}
+
+/** The most reviews a product's page shows, the newest first; its count and average are of all of them. */
+export const REVIEWS_SHOWN = 50;
+/** The most a review says, and its answer. */
+export const REVIEW_MAX = 3000;
+
 
 /** Whether one combination of a product can be bought, as the site was built. */
 export function inStock(shop: ShopShown, product: Product, key: string): boolean {

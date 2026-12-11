@@ -23,7 +23,13 @@ import {
   countryOf,
   DISPLAY_NAME,
   entryPath,
+  fileLabel,
+  filesFor,
   invoiceNumber,
+  type ProductReviews,
+  REVIEW_MAX,
+  REVIEWS_SHOWN,
+  UPLOAD_MAX_BYTES,
   sellerMissing,
   renewsOf,
   isFinal,
@@ -49,10 +55,10 @@ import {
   type AccountSection,
   ACCOUNT_ROWS,
 } from '../../core/index.ts';
-import { wordsFor } from '../../blocks/words.ts';
+import { type Words, wordsFor } from '../../blocks/words.ts';
 import { openMailQueue } from '../../site/mail-queue.ts';
 import { normalizeTemplates, type OrderValues, renderTemplate, type TemplateName } from '../../site/site-mail.ts';
-import { byExtension, type CartLine, type ChargeAgain, type Invoicer, checkoutForm, dayOf, linesPart, type Order, type OrderData, orderPart, orderText, type PayAsk, type PaymentChoice, renewsText, type ShopProviders, stateName, type Totals, totalsPart, type Typed } from './pages.ts';
+import { byExtension, type CartLine, type ChargeAgain, type DownloadShown, type Invoicer, checkoutForm, dayOf, linesPart, type Order, type ReviewAsked, type OrderData, orderPart, orderText, type PayAsk, type PaymentChoice, renewsText, type ShopProviders, stateName, type Totals, totalsPart, type Typed } from './pages.ts';
 import { asCoupon, shopSchema, stockId } from './schema.ts';
 import { type InvoiceDoc, type InvoiceDocKind, invoiceDoc, ublOf } from './invoice.ts';
 import { invoicePdf } from './invoice-pdf.ts';
@@ -143,6 +149,8 @@ export interface ShopDeps {
 export interface Shop {
   /** What is left of everything counted, by {@link stockKey}. */
   stock: () => Promise<Record<string, number>>;
+  /** What each product's page shows of its reviews (ADR 0126 d1), by `type/slug`. */
+  reviews: () => Promise<Record<string, ProductReviews>>;
   admin: (request: Request, url: URL, me: User, body: Record<string, unknown>) => Promise<Response>;
   /** `/_/cart`, `/_/checkout` and `/_/order/<secret>`. */
   fetch: (request: Request, url: URL, deps: ShopDeps) => Promise<Response>;
@@ -338,7 +346,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
   const resolve = async (site: Site, settings: ShopSettings, line: Kept): Promise<CartLine> => {
     const [typeId, ...rest] = line.product.split('/');
     const slug = rest.join('/');
-    const gone: CartLine = { ...line, name: line.product, href: '', sku: '', weight: 0, price: null, rate: 0, left: null };
+    const gone: CartLine = { ...line, name: line.product, href: '', sku: '', weight: 0, price: null, rate: 0, left: null, delivered: true, files: 0 };
     const type = site.types.find((t) => t.id === typeId && t.sells);
     const entry = type && slug ? await store.publishedEntry(type.id, slug).catch(() => null) : null;
     const product = entry?.product;
@@ -358,6 +366,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       price,
       rate: rateFor(product, settings.rates),
       left: counted === null ? null : Number(counted),
+      delivered: product.delivered,
+      files: filesFor(product, line.variant).length,
     };
   };
 
@@ -461,7 +471,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
   };
   const orderLink = (site: Site, url: URL | null, order: Order): string => `${baseOf(site, url)}/_/order/${order.secret}${order.language === site.language ? '' : `?l=${encodeURIComponent(order.language)}`}`;
   /** A message about an order, in the owner's words where they gave them, in the order's language. */
-  const tell = async (to: string, what: TemplateName, order: Order, link: string): Promise<void> => {
+  const tell = async (to: string, what: TemplateName, order: Order, link: string, more: OrderValues = {}): Promise<void> => {
     if (!to) return;
     const site = await store.site();
     const money = (n: number): string => moneyText(n, order.data.currency, order.language);
@@ -473,6 +483,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       total: money(order.data.totals.total),
       order: orderText(order),
       tracking: order.data.tracking,
+      ...more,
     };
     const message = renderTemplate(normalizeTemplates(await store.mailTemplates()), what, order.language, values);
     await mails.queue(to, `order-${what.slice(5).toLowerCase()}`, message);
@@ -689,9 +700,11 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         };
         const notice: Notice | undefined = notices.length ? { text: notices.join(' '), failed: true } : NOTICES[url.searchParams.get('said') ?? ''];
         if (!lines.length) return draw(said.cart, `<p class="lead" data-cart-empty>${escape(said.cartEmpty)}</p><p><a href="/">${escape(said.cartBack)}</a></p>`, notice);
-        await ask(bought(lines), null);
-        const all = methodsAll();
-        const method = methodOf(cart?.shipping ?? '') ?? (all.length === 1 ? (all[0] as ShippingMethod) : null);
+        // Nothing to send (ADR 0126 d3): no way to deliver is chosen.
+        const sending = bought(lines).some((l) => l.delivered);
+        if (sending) await ask(bought(lines), null);
+        const all = sending ? methodsAll() : [];
+        const method = sending ? (methodOf(cart?.shipping ?? '') ?? (all.length === 1 ? (all[0] as ShippingMethod) : null)) : null;
         const totals = totalsOf(bought(lines), method, settings, coupon);
         const rows = lines
           .map(
@@ -723,10 +736,13 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         const { lines, coupon } = await current();
         const buying = bought(lines);
         if (!buying.length) return to('/_/cart');
-        const payments = await choicesFor(settings, language, deps.providers, true);
+        // What is only downloaded or used is not sent (ADR 0126 d3): no way to deliver, no address, nothing paid on delivery.
+        const sending = buying.some((l) => l.delivered);
+        const digital = buying.some((l) => l.files > 0);
+        const payments = await choicesFor(settings, language, deps.providers, sending);
         const address = post && fields.get('street') ? { street: field('street'), town: field('town'), county: field('county'), postcode: field('postcode') } : null;
-        await ask(buying, address);
-        if (!payments.length || !methodsAll().length) return draw(said.checkout, `<p class="lead" data-checkout-closed>${escape(said.checkoutClosed)}</p>`, undefined, 503);
+        if (sending) await ask(buying, address);
+        if (!payments.length || (sending && !methodsAll().length)) return draw(said.checkout, `<p class="lead" data-checkout-closed>${escape(said.checkoutClosed)}</p>`, undefined, 503);
         const me = await deps.visitor(request);
         if (settings.account && !me && (await deps.accounts())) {
           const back = `/_/checkout${query}`;
@@ -735,14 +751,14 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         const typed: Typed = post
           ? Object.fromEntries(['name', 'email', 'phone', 'street', 'town', 'county', 'postcode', 'country', 'company', 'companyName', 'taxCode', 'registration', 'shipping', 'payment', 'note'].map((k) => [k, field(k, k === 'note' ? 1000 : 200)]))
           : { name: me?.name ?? '', email: me?.email ?? '', country: homeCountry, shipping: methodOf(cart?.shipping ?? '')?.id ?? (methodsAll().length === 1 ? (methodsAll()[0]?.id ?? '') : ''), payment: payments.length === 1 ? (payments[0]?.id ?? '') : '' };
-        const method = methodOf(typed.shipping ?? '');
+        const method = sending ? methodOf(typed.shipping ?? '') : null;
         const totals = totalsOf(buying, method, settings, coupon);
         const page = (notice?: Notice, bad = new Set<string>(), status = 200): Response =>
           draw(
             said.checkout,
             linesPart(said, buying.map((l) => ({ ...l, href: l.href })), money) +
               totalsPart(said, totals, money, method ? method.name : null, settings.vat) +
-              checkoutForm(said, settings, { action: `/_/checkout${query}`, typed, bad, methods: methodsAll(), money, subtotal: totals.subtotal, total: totals.total, payments, countries: countriesFor(language, homeCountry) }),
+              checkoutForm(said, settings, { action: `/_/checkout${query}`, typed, bad, methods: methodsAll(), money, subtotal: totals.subtotal, total: totals.total, payments, countries: countriesFor(language, homeCountry), delivered: sending, digital }),
             notice,
             status,
           );
@@ -753,10 +769,12 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         if (!typed.name) bad.add('name');
         if (!email) bad.add('email');
         if (!/^\+?[\d\s().-]{6,30}$/.test(typed.phone ?? '')) bad.add('phone');
-        if (!method) bad.add('shipping');
+        if (sending && !method) bad.add('shipping');
         const paying = payments.find((p) => p.id === typed.payment);
         if (!paying) bad.add('payment');
         if (method && !method.pickup) for (const k of ['street', 'town', 'county']) if (!typed[k]) bad.add(k);
+        // Files given at once (ADR 0126 d5): the buyer asks for them and agrees to lose the right to withdraw.
+        if (digital && fields.get('digital') !== 'yes') bad.add('digital');
         const company = typed.company === 'yes';
         if (company) for (const k of ['companyName', 'taxCode']) if (!typed[k]) bad.add(k);
         const country = countryOf(typed.country);
@@ -775,7 +793,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           await giveCouponBack(totals.coupon);
           return page({ text: said.checkoutNoStock.replace('{name}', taken.short), failed: true }, new Set(), 409);
         }
-        const chosen = method as ShippingMethod;
+        const chosen: ShippingMethod = method ?? { id: '', name: '', price: 0, free: null, pickup: '' };
         const data: OrderData = {
           buyer: {
             name: typed.name as string,
@@ -788,9 +806,9 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
             ...(country ? { country } : {}),
             company: company ? { name: typed.companyName ?? '', taxCode: typed.taxCode ?? '', registration: typed.registration ?? '' } : null,
           },
-          lines: buying.map((l) => ({ product: l.product, variant: l.variant, name: l.name, sku: l.sku, weight: l.weight, price: l.price, quantity: l.quantity, rate: settings.vat ? l.rate : 0, ...(l.renews ? { renews: l.renews } : {}) })),
-          // Delivery is taxed at the site's first rate (totalsOf): kept, since the rates may change.
-          shipping: { id: chosen.id, name: chosen.name, price: totals.shipping, pickup: chosen.pickup, ...(settings.vat ? { rate: settings.rates[0] ?? 0 } : {}) },
+          lines: buying.map((l) => ({ product: l.product, variant: l.variant, name: l.name, sku: l.sku, weight: l.weight, price: l.price, quantity: l.quantity, rate: settings.vat ? l.rate : 0, ...(l.renews ? { renews: l.renews } : {}), ...(l.delivered ? {} : { delivered: false as const }) })),
+          // Delivery is taxed at the site's first rate (totalsOf): kept, since the rates may change. Nothing sent: no way to deliver.
+          shipping: method ? { id: chosen.id, name: chosen.name, price: totals.shipping, pickup: chosen.pickup, ...(settings.vat ? { rate: settings.rates[0] ?? 0 } : {}) } : { id: '', name: '', price: 0, pickup: '' },
           payment: (paying as PaymentChoice).id,
           ...(byExtension((paying as PaymentChoice).id) ? { paymentName: (paying as PaymentChoice).label } : {}),
           transfer: typed.payment === 'transfer' ? { holder: settings.transfer.holder, iban: settings.transfer.iban, bank: settings.transfer.bank } : null,
@@ -800,6 +818,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           note: typed.note ?? '',
           tracking: '',
           history: [],
+          ...(digital ? { waived: new Date().toISOString() } : {}),
         };
         // Paid by transfer or with an extension's way, it waits for the money; paid on delivery, it is prepared at once.
         const state: OrderState = data.payment === 'cod' ? 'preparing' : 'waiting';
@@ -816,9 +835,17 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         return to(`/_/order/${order.secret}`, 'placed', { 'set-cookie': [cookie('', 0), counted(0)] });
       }
       default: {
-        const [, asked, rest = ''] = /^\/_\/order\/([A-Za-z0-9_-]{20,100})(\/pay|\/file\/[A-Za-z0-9]{1,40})?$/.exec(route) ?? [];
-        const order = asked && (!post || rest === '/pay') ? await orderBy('secret', asked) : null;
-        if (!order || (post && rest !== '/pay') || (!post && rest === '/pay')) return draw(said.orderGone, `<p><a href="/">${escape(said.cartBack)}</a></p>`, undefined, 404);
+        const [, asked, rest = ''] = /^\/_\/order\/([A-Za-z0-9_-]{20,100})(\/pay|\/review|\/file\/[A-Za-z0-9]{1,40}|\/download\/[A-Za-z0-9_-]{16,40})?$/.exec(route) ?? [];
+        const posted = rest === '/pay' || rest === '/review';
+        const order = asked && post === posted ? await orderBy('secret', asked) : null;
+        if (!order) return draw(said.orderGone, `<p><a href="/">${escape(said.cartBack)}</a></p>`, undefined, 404);
+        // A file bought (ADR 0126 d4): counted, only while its link lasts and the order stands.
+        if (rest.startsWith('/download/')) return download(order, rest.slice(10), request, said, draw);
+        // A review of a product of this order (ADR 0126 d1).
+        if (rest === '/review') {
+          const done = await review(order, { product: field('product', 300), stars: field('stars', 2), body: (fields.get('body') ?? '').slice(0, REVIEW_MAX).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, ' ').trim(), name: field('name', 60) });
+          return to(`/_/order/${order.secret}`, done ? 'reviewed' : 'reviewbad');
+        }
         // An order an extension made (ADR 0114 d2): the way the buyer chose here, then paid as at checkout.
         if (rest === '/pay' && order.state === 'waiting' && order.data.payment === '') {
           const chosen = (await choicesFor(settings, language, deps.providers, false)).find((p) => p.id === field('payment', 120));
@@ -852,14 +879,25 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           });
         }
         const shown = (n: number): string => moneyText(n, order.data.currency, language);
-        const notices: Record<string, Notice> = { placed: { text: said.orderPlaced }, paying: { text: said.orderPaying }, payfailed: { text: said.orderPayFailed, failed: true } };
+        const notices: Record<string, Notice> = {
+          placed: { text: said.orderPlaced },
+          paying: { text: said.orderPaying },
+          payfailed: { text: said.orderPayFailed, failed: true },
+          reviewed: { text: said.orderReviewed },
+          reviewbad: { text: said.checkoutInvalid, failed: true },
+        };
         const path = `/_/order/${order.secret}`;
+        const given = await downloadsOf(order.id);
         return draw(
           said.order.replace('{number}', String(order.number)),
           orderPart(said, order, shown, {
             action: `${path}/pay${query}`,
             files: files.map((f) => ({ id: f.id, name: f.name })),
             path,
+            query,
+            downloads: given,
+            later: !given.length && !isFinal(order.state) && !paidFor(order) && (await filesOwed(order)),
+            reviews: await reviewsAsked(order, site),
             ...(order.state === 'waiting' && order.data.payment === '' ? { payments: await choicesFor(settings, language, deps.providers, false) } : {}),
           }),
           notices[url.searchParams.get('said') ?? ''],
@@ -927,6 +965,156 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     };
   }
 
+
+  // Files to download (ADR 0126 d2, d4).
+  /** Whether an order was paid: by the buyer, or, paid on delivery, once it is completed. */
+  const paidFor = (order: Pick<Order, 'state' | 'data'>): boolean => (order.data.payment === 'cod' ? order.state === 'completed' : PAID_STATES.includes(order.state));
+  /** The files an order's products give now, each once, with the product it came with. */
+  const filesOf = async (order: Order): Promise<{ file: string; label: string; product: string }[]> => {
+    const out: { file: string; label: string; product: string }[] = [];
+    for (const line of order.data.lines) {
+      const [typeId, ...rest] = line.product.split('/');
+      const entry = typeId ? await store.publishedEntry(typeId, rest.join('/')).catch(() => null) : null;
+      for (const f of entry?.product ? filesFor(entry.product, line.variant) : []) if (!out.some((o) => o.file === f.id)) out.push({ file: f.id, label: f.label, product: line.product });
+    }
+    return out;
+  };
+  /** Whether an order's buyer will have files to download once it is paid. */
+  const filesOwed = async (order: Order): Promise<boolean> => (await filesOf(order)).length > 0;
+  /** A buyer's links to their files, as the order's page and the Orders screen show them. */
+  const downloadsOf = async (orderId: string): Promise<DownloadShown[]> => {
+    const now = new Date().toISOString();
+    return (await db.rows<Row>('SELECT * FROM shop_downloads WHERE order_id = ? ORDER BY created_at, label', [orderId])).map((r) => ({
+      id: String(r.id),
+      label: String(r.label),
+      size: 0,
+      used: Number(r.used),
+      most: Number(r.most),
+      until: String(r.until_at),
+      open: Number(r.used) < Number(r.most) && String(r.until_at) > now,
+    }));
+  };
+  /**
+   * Gives the buyer of a paid order a link to each file its products give
+   * (ADR 0126 d4): for as many days and downloads as Settings → Shop says,
+   * from now; and tells them, with the links. Given once; `fresh`, from the
+   * Orders screen, gives new links in place of the old ones, from the files
+   * the products give now. How many links were given.
+   */
+  async function grant(order: Order, fresh = false): Promise<number> {
+    if (!fresh && (await one('SELECT id FROM shop_downloads WHERE order_id = ?', [order.id]))) return 0;
+    const files = await filesOf(order);
+    if (!files.length) return 0;
+    const { downloads } = await settingsOf();
+    const now = new Date();
+    const until = new Date(now.getTime() + downloads.days * DAY).toISOString();
+    if (fresh) await db.run('DELETE FROM shop_downloads WHERE order_id = ?', [order.id]);
+    const site = await store.site();
+    const page = `${baseOf(site, null)}/_/order/${order.secret}`;
+    const lines: string[] = [];
+    for (const f of files) {
+      const id = newSecret().slice(0, 32);
+      await db.run('INSERT INTO shop_downloads (id, order_id, file, label, product, used, most, until_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [id, order.id, f.file, f.label, f.product, 0, downloads.times, until, now.toISOString()]);
+      lines.push(`${f.label}: ${page}/download/${id}`);
+    }
+    await tell(order.email, 'orderFiles', order, orderLink(site, null, order), { files: lines.join('\n') });
+    return files.length;
+  }
+  /**
+   * One download of a file bought (ADR 0126 d4): only while the order stands
+   * and was paid, before its link's last day, and while downloads are left,
+   * each taken in one statement so two at once never both take the last. The
+   * file is sent to keep, under the name the owner gave it.
+   */
+  async function download(order: Order, id: string, request: Request, said: Words, draw: (title: string, inside: string, notice?: Notice, status?: number) => Response): Promise<Response> {
+    const ended = (status: number): Response =>
+      draw(said.orderDownloads, `<p data-download-ended>${escape(said.orderDownloadEnded)}</p><p><a href="/_/order/${escape(order.secret)}">${escape(said.order.replace('{number}', String(order.number)))}</a></p>`, undefined, status);
+    if (isFinal(order.state) || !paidFor(order)) return ended(404);
+    const row = await one('SELECT * FROM shop_downloads WHERE id = ? AND order_id = ?', [id, order.id]);
+    const file = row ? await store.shopFileBlob(String(row.file)) : null;
+    if (!row || !file) return ended(404);
+    const label = String(row.label);
+    const ext = String(row.file).split('.').pop() ?? '';
+    const name = /\.[A-Za-z0-9]{2,5}$/.test(label) ? label : `${label}.${ext}`;
+    const headers = {
+      'content-type': 'application/octet-stream',
+      'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+      'content-length': String(file.blob.size),
+      'cache-control': 'private, no-store',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+    };
+    if (request.method === 'HEAD') return new Response(null, { headers });
+    if ((await db.changed('UPDATE shop_downloads SET used = used + 1 WHERE id = ? AND used < most AND until_at > ?', [id, new Date().toISOString()])) !== 1) return ended(410);
+    // A file of a bucket is sent as a stream, which Bun's response takes only so (as the library's are).
+    return new Response('presign' in file.blob ? file.blob.stream() : file.blob, { headers });
+  }
+
+  // Reviews (ADR 0126 d1).
+  const reviewId = (order: string, product: string): string => hashed(`${order}|${product}`).slice(0, 40);
+  /** What the buyer of a paid order may review: each of its products of a type that takes reviews, once, with the review they wrote. */
+  async function reviewsAsked(order: Order, site: Site): Promise<ReviewAsked[]> {
+    if (isFinal(order.state) || !paidFor(order)) return [];
+    const out: ReviewAsked[] = [];
+    // The name a review is shown under starts as the buyer's first name.
+    const suggested = order.data.buyer.name.split(/\s+/)[0] ?? '';
+    for (const line of order.data.lines) {
+      if (out.some((a) => a.product === line.product)) continue;
+      const [typeId] = line.product.split('/');
+      if (!site.types.some((t) => t.id === typeId && t.sells && t.reviews)) continue;
+      const row = await one('SELECT * FROM shop_reviews WHERE id = ?', [reviewId(order.id, line.product)]);
+      out.push({
+        product: line.product,
+        name: line.name,
+        suggested,
+        review: row ? { stars: Number(row.stars), body: String(row.body), name: String(row.name), state: row.state === 'shown' ? 'shown' : 'waiting' } : null,
+      });
+    }
+    return out;
+  }
+  /**
+   * Keeps a buyer's review (ADR 0126 d1): one a product an order, from 1 to 5
+   * stars, words if they want, under the name they give. A new one, or one
+   * changed, waits for the owner; a changed one leaves the product's page
+   * until it is approved again. False when it is not one.
+   */
+  async function review(order: Order, input: { product: string; stars: string; body: string; name: string }): Promise<boolean> {
+    const stars = Number(input.stars);
+    if (!Number.isInteger(stars) || stars < 1 || stars > 5 || !input.name) return false;
+    if (!(await reviewsAsked(order, await store.site())).some((a) => a.product === input.product)) return false;
+    const id = reviewId(order.id, input.product);
+    const before = await one('SELECT state FROM shop_reviews WHERE id = ?', [id]);
+    const now = new Date().toISOString();
+    await db.run(db.upsert('shop_reviews', ['id', 'product', 'order_id', 'name', 'stars', 'body', 'language', 'state', 'answer', 'created_at', 'updated_at'], ['id'], ['name', 'stars', 'body', 'state', 'updated_at']), [
+      id,
+      input.product,
+      order.id,
+      input.name,
+      stars,
+      input.body,
+      order.language,
+      'waiting',
+      '',
+      now,
+      now,
+    ]);
+    if (before?.state === 'shown') await store.touch();
+    return true;
+  }
+  /** What each product's page shows of its reviews (ADR 0126 d1): those approved, their count and average, the newest first. */
+  async function reviewsShown(): Promise<Record<string, ProductReviews>> {
+    const out: Record<string, ProductReviews> = {};
+    const sums: Record<string, number> = {};
+    for (const r of await db.rows<Row>("SELECT * FROM shop_reviews WHERE state = 'shown' ORDER BY created_at DESC, id")) {
+      const key = String(r.product);
+      const kept = (out[key] ??= { count: 0, average: 0, list: [] });
+      kept.count++;
+      sums[key] = (sums[key] ?? 0) + Number(r.stars);
+      if (kept.list.length < REVIEWS_SHOWN) kept.list.push({ id: String(r.id).slice(0, 12), name: String(r.name), stars: Number(r.stars), body: String(r.body), at: String(r.created_at), answer: String(r.answer) });
+    }
+    for (const [key, kept] of Object.entries(out)) kept.average = Math.round(((sums[key] ?? 0) / kept.count) * 10) / 10;
+    return out;
+  }
 
   /** Tells extensions what happened to an order (ADR 0065 d9): its id, number and total, never who bought it. */
   const told = (event: OrderEvent, order: Order): void => store.tell(event, { id: order.id, number: order.number, total: order.total, currency: order.data.currency });
@@ -1169,6 +1357,13 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       const heard = event[state];
       if (heard) told(heard, next);
       await invoicesFor(next, order.state).catch(() => {});
+      // Paid at last (ADR 0126 d4): the buyer's files, with their links.
+      if (!paidFor(order) && paidFor(next) && !isFinal(next.state)) await grant(next).catch(() => 0);
+      // Nothing to send (ADR 0126 d3): an order paid is done.
+      if (state === 'paid' && next.data.lines.length && next.data.lines.every((l) => l.delivered === false)) {
+        const done = await change(next, { state: 'completed' }, url);
+        if (!('error' in done)) return done;
+      }
     }
     return { order: next };
   }
@@ -1286,7 +1481,34 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         return 'error' in changed ? json({ error: changed.error }, changed.status) : json(changed);
       }
       if (request.method !== 'GET') return json({ error: 'not found' }, 404);
-      return json({ order, invoices: await invoicing(order) });
+      return json({ order, invoices: await invoicing(order), downloads: await downloadsOf(order.id), owed: paidFor(order) ? false : await filesOwed(order) });
+    }
+    if (url.pathname === '/api/shop/downloads') {
+      // New links to a buyer's files (ADR 0126 d4): from the files the products give now, for a new period, sent to the buyer.
+      const settings = await settingsOf();
+      if (!(me.role === 'owner' || (me.role === 'editor' && settings.editors))) return json({ error: 'only the owner handles orders' }, 403);
+      if (request.method !== 'POST') return json({ error: 'not found' }, 404);
+      const order = await orderBy('id', String(body.id ?? ''));
+      if (!order) return json({ error: 'there is no such order' }, 404);
+      if (isFinal(order.state) || !paidFor(order)) return json({ error: 'files are given only for an order that was paid and stands' }, 409);
+      if (!(await grant(order, true))) return json({ error: 'the products of this order give no files now' }, 409);
+      return json({ downloads: await downloadsOf(order.id) });
+    }
+    if (url.pathname === '/api/shop/reviews') {
+      // Whoever handles the orders handles the reviews (ADR 0126 d1).
+      const settings = await settingsOf();
+      if (!(me.role === 'owner' || (me.role === 'editor' && settings.editors))) return json({ error: 'only the owner handles reviews' }, 403);
+      return reviewsApi(request, url, body);
+    }
+    if (url.pathname === '/api/shop/files') {
+      // A file a product gives its buyers (ADR 0126 d2): the body is the file itself, as for the library.
+      if (request.method !== 'POST') return json({ error: 'not found' }, 404);
+      if (Number(request.headers.get('content-length') ?? 0) > UPLOAD_MAX_BYTES) return json({ error: `the file is too large: at most ${UPLOAD_MAX_BYTES / 1024 / 1024} MB` }, 413);
+      try {
+        return json({ file: await store.addShopFile(new Uint8Array(await request.arrayBuffer()), url.searchParams.get('label') ?? '') });
+      } catch (error) {
+        return json({ error: error instanceof Error ? error.message : String(error) }, 400);
+      }
     }
     if (url.pathname === '/api/shop/invoice') {
       const settings = await settingsOf();
@@ -1305,6 +1527,54 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     }
     if (url.pathname !== '/api/shop/stock') return json({ error: 'not found' }, 404);
     return stockApi(request, url, body);
+  }
+
+  /** A review as the Reviews screen lists it (ADR 0126 d1): with the order it came from, by number. */
+  const listedReview = (r: Row, numbers: Map<string, number>) => ({
+    id: String(r.id),
+    product: String(r.product),
+    order: numbers.get(String(r.order_id)) ?? 0,
+    orderId: String(r.order_id),
+    name: String(r.name),
+    stars: Number(r.stars),
+    body: String(r.body),
+    language: String(r.language),
+    state: r.state === 'shown' ? 'shown' : 'waiting',
+    answer: String(r.answer),
+    at: String(r.created_at),
+    updated: String(r.updated_at),
+  });
+  /**
+   * The Reviews screen (ADR 0126 d1): GET lists them, those waiting first;
+   * PUT shows or hides one and sets the shop's answer; DELETE takes one away.
+   * A change to what a product's page shows builds it again.
+   */
+  async function reviewsApi(request: Request, url: URL, body: Record<string, unknown>): Promise<Response> {
+    const list = async (): Promise<Response> => {
+      const rows = await db.rows<Row>("SELECT * FROM shop_reviews ORDER BY CASE WHEN state = 'waiting' THEN 0 ELSE 1 END, updated_at DESC, id");
+      const numbers = new Map<string, number>();
+      for (const id of new Set(rows.map((r) => String(r.order_id)))) {
+        const n = await one('SELECT number FROM shop_orders WHERE id = ?', [id]);
+        if (n) numbers.set(id, Number(n.number));
+      }
+      return json({ reviews: rows.map((r) => listedReview(r, numbers)) });
+    };
+    if (request.method === 'GET') return list();
+    const id = String(url.searchParams.get('id') ?? body.id ?? '');
+    const row = id ? await one('SELECT * FROM shop_reviews WHERE id = ?', [id]) : null;
+    if (!row) return json({ error: 'there is no such review' }, 404);
+    if (request.method === 'DELETE') {
+      await db.run('DELETE FROM shop_reviews WHERE id = ?', [id]);
+      if (row.state === 'shown') await store.touch();
+      return list();
+    }
+    if (request.method !== 'PUT') return json({ error: 'not found' }, 404);
+    const state = body.state === 'shown' || body.state === 'waiting' ? body.state : String(row.state);
+    const answer = typeof body.answer === 'string' ? body.answer.slice(0, REVIEW_MAX).replace(/\r\n?/g, '\n').trim() : String(row.answer);
+    if (state === row.state && answer === row.answer) return list();
+    await db.run('UPDATE shop_reviews SET state = ?, answer = ? WHERE id = ?', [state, answer, id]);
+    if (state === 'shown' || row.state === 'shown') await store.touch();
+    return list();
   }
 
   const coupons = async (): Promise<Coupon[]> => (await db.rows<Row>('SELECT * FROM shop_coupons ORDER BY code')).map(asCoupon).filter((c): c is Coupon => c !== null);
@@ -1374,6 +1644,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
   }
 
   return {
+    reviews: reviewsShown,
     async stock() {
       const out: Record<string, number> = {};
       for (const row of await db.rows<Row>('SELECT product, variant, quantity FROM shop_stock')) {

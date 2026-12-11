@@ -185,8 +185,12 @@ async function remove(): Promise<void> {
 
 
       {#if shop || draft.sells}
-        <label class="check"><input type="checkbox" checked={draft.sells === true} onchange={(e) => patch(e.currentTarget.checked ? { sells: true, schema: 'product' } : { sells: undefined })} data-type-sells /><span>{t.shop.sells}</span></label>
+        <label class="check"><input type="checkbox" checked={draft.sells === true} onchange={(e) => patch(e.currentTarget.checked ? { sells: true, schema: 'product' } : { sells: undefined, reviews: undefined })} data-type-sells /><span>{t.shop.sells}</span></label>
         <small>{t.shop.sellsHint}</small>
+        {#if draft.sells}
+          <label class="check"><input type="checkbox" checked={draft.reviews === true} onchange={(e) => patch({ reviews: e.currentTarget.checked ? true : undefined })} data-type-reviews /><span>{t.shop.reviews}</span></label>
+          <small>{t.shop.reviewsHint}</small>
+        {/if}
       {/if}
       {#if !draft.sells}
       <label class="field">

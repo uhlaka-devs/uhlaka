@@ -92,7 +92,7 @@ describe('money and products', () => {
     expect(paid(priceOf(p, 'S / Red'))).toBe(9000);
     // A product with no price yet, or of a type whose rate is gone, still reads.
     const empty = normalizeProduct('nothing');
-    expect(empty).toEqual({ price: null, sale: null, sku: '', weight: null, vat: null, counted: false, options: [], variants: {} });
+    expect(empty).toEqual({ price: null, sale: null, sku: '', weight: null, vat: null, counted: false, options: [], variants: {}, delivered: true, files: [] });
     expect(rateFor(empty, [19, 9])).toBe(19);
     expect(rateFor(p, [21, 11])).toBe(11);
     expect(rateFor(p, [21])).toBe(21);

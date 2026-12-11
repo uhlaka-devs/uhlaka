@@ -2,9 +2,11 @@
 /**
  * What the shop adds to an entry of a type that sells (ADR 0065 d2): its
  * price, sale price, code, weight, VAT rate and variants, written and published with
- * the entry; and its stock, which is not content and is saved at once.
+ * the entry; and its stock, which is not content and is saved at once. A
+ * product only downloaded or used sends nothing, and gives its buyers files
+ * (ADR 0126 d2, d3): uploaded to the shop, never to the library.
  */
-import { combinations, emptyProduct, moneyOf, type Product, type ProductOption, type ProductVariant, type ShopSettings, typedMoney, typedWeight, weightOf, MAX_PRODUCT_OPTIONS } from '../core/index.ts';
+import { combinations, emptyProduct, MAX_PRODUCT_FILES, moneyOf, type Product, type ProductFile, type ProductOption, type ProductVariant, type ShopSettings, typedMoney, typedWeight, weightOf, MAX_PRODUCT_OPTIONS } from '../core/index.ts';
 import { api } from './api.ts';
 import { say, t } from './messages.ts';
 
@@ -31,6 +33,28 @@ $effect(() => {
     .then((answer) => (stock = Object.fromEntries(Object.entries(answer.stock).map(([k, v]) => [k, String(v)]))))
     .catch(() => (stock = {}));
 });
+/** The files the product gives (ADR 0126 d2): each uploaded at once, kept with the entry when it is saved. */
+let uploading = $state(false);
+const setFile = (i: number, patch: Partial<ProductFile>): void => set({ files: p.files.map((f, j) => (j === i ? { ...f, ...patch } : f)) });
+async function addFiles(list: FileList | null): Promise<void> {
+  if (!list?.length) return;
+  uploading = true;
+  try {
+    let files = [...p.files];
+    for (const file of [...list].slice(0, MAX_PRODUCT_FILES - files.length)) {
+      const { file: kept } = await api.shopFile(file, file.name);
+      if (!files.some((f) => f.id === kept.id)) files = [...files, { ...kept, variant: '' }];
+    }
+    set({ files });
+    problem = '';
+  } catch (error) {
+    problem = error instanceof Error ? error.message : String(error);
+  } finally {
+    uploading = false;
+  }
+}
+const sizeText = (bytes: number): string => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
+
 async function saveStock(): Promise<void> {
   try {
     const given = Object.fromEntries((keys.length ? keys : ['']).map((k) => [k, stock[k]?.trim() ? Number(stock[k]) : null]));
@@ -65,6 +89,8 @@ async function saveStock(): Promise<void> {
   </div>
   <label class="field"><span>{t.shop.weight}</span><input type="text" inputmode="decimal" value={typedWeight(p.weight)} onchange={(e) => set({ weight: kilos(e.currentTarget.value) })} data-product-weight /></label>
   <small>{t.shop.weightHint}</small>
+  <label class="check"><input type="checkbox" checked={!p.delivered} onchange={(e) => set({ delivered: !e.currentTarget.checked })} data-product-not-delivered /><span>{t.shop.delivered}</span></label>
+  {#if !p.delivered}<small>{t.shop.deliveredHint}</small>{/if}
 
   <h4>{t.shop.options}</h4>
   <small>{t.shop.optionsHint}</small>
@@ -106,6 +132,28 @@ async function saveStock(): Promise<void> {
       <small>{saved ? '✓ ' : ''}{t.shop.stockSaved}</small>
     </div>
   {/if}
+
+  <h4>{t.shop.files}</h4>
+  <small>{say(t.shop.filesHint, { days: shop.downloads.days, times: shop.downloads.times })}</small>
+  {#each p.files as file, i (file.id)}
+    <div class="two" data-product-file={file.id}>
+      <input type="text" maxlength="120" value={file.label} aria-label={t.shop.fileName} title={t.shop.fileName} onchange={(e) => setFile(i, { label: e.currentTarget.value.trim() || file.label })} />
+      {#if keys.length}
+        <select value={file.variant} aria-label={t.shop.fileFor} onchange={(e) => setFile(i, { variant: e.currentTarget.value })}>
+          <option value="">{t.shop.fileForAll}</option>
+          {#each keys as key (key)}<option value={key}>{key}</option>{/each}
+        </select>
+      {/if}
+      <small class="size">{sizeText(file.size)}</small>
+      <button type="button" class="quiet" aria-label={t.shop.fileRemove} title={t.shop.fileRemove} onclick={() => set({ files: p.files.filter((_, j) => j !== i) })}>×</button>
+    </div>
+  {/each}
+  {#if p.files.length < MAX_PRODUCT_FILES}
+    <label class="upload">
+      <input type="file" multiple disabled={uploading} onchange={(e) => { void addFiles(e.currentTarget.files); e.currentTarget.value = ''; }} data-product-add-file />
+      <span>{uploading ? t.shop.fileUploading : t.shop.fileAdd}</span>
+    </label>
+  {/if}
   {#if problem}<p class="bad" role="alert">{problem}</p>{/if}
 </fieldset>
 
@@ -126,4 +174,6 @@ async function saveStock(): Promise<void> {
   .two input, .two select { width: 100%; box-sizing: border-box; }
   .row { display: flex; gap: var(--sp-2); align-items: center; }
   .bad { color: var(--error); }
+  .size { flex: none !important; color: var(--on-surface-variant); }
+  .upload { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--size-s); }
 </style>

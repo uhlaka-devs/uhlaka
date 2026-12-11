@@ -176,6 +176,8 @@ export interface ContentType {
   schema?: EntrySchema;
   /** Its entries are products the shop sells (ADR 0065 d1): said to search engines as products, priced by the shop. */
   sells?: true;
+  /** Buyers may review its products, with stars, and what the owner approves is shown on each (ADR 0126 d1). Only with `sells`. */
+  reviews?: true;
   /** Brought by an extension (ADR 0089 d1): `<extension>/<trait>`. The type is the owner's all the same; the mark says which extension's it is. */
   trait?: string;
   /** How its list looks (its template, ADR 0088); absent: one under another, every part of a card shown. */
@@ -450,7 +452,7 @@ export function normalizeTypes(input: unknown): ContentType[] {
       ...(typeof raw.trait === 'string' && TRAIT.test(raw.trait) ? { trait: raw.trait } : {}),
       ...cleanTypeParts(raw.parts, raw.fields),
       // A type that sells is one of products (ADR 0065 d1).
-      ...(raw.sells === true ? { schema: 'product' as const, sells: true as const } : ENTRY_SCHEMAS.includes(raw.schema as EntrySchema) ? { schema: raw.schema as EntrySchema } : {}),
+      ...(raw.sells === true ? { schema: 'product' as const, sells: true as const, ...(raw.reviews === true ? { reviews: true as const } : {}) } : ENTRY_SCHEMAS.includes(raw.schema as EntrySchema) ? { schema: raw.schema as EntrySchema } : {}),
     });
     // A field means something only on a type whose entries are events or products, and each meaning once.
     const added = out[out.length - 1] as ContentType;

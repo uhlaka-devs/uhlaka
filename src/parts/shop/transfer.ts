@@ -17,6 +17,8 @@ export interface ContentShop {
   /** What is left of each product counted, by `type/slug` and combination ('' for the product itself). */
   stock: { product: string; variant: string; quantity: number }[];
   coupons: Coupon[];
+  /** The files products give their buyers (ADR 0126 d2), each by its name, in base64; a file of a site from before them has none. */
+  files?: { name: string; label: string; data: string }[];
 }
 
 /** An order as the content file holds it: its number, state and what was bought, without the buyer's secret link. */
@@ -40,7 +42,14 @@ export async function exportShop(store: Store): Promise<ContentShop> {
   const db = store.database();
   const stock = (await db.rows<Row>('SELECT product, variant, quantity FROM shop_stock ORDER BY product, variant')).map((r) => ({ product: String(r.product), variant: String(r.variant), quantity: Number(r.quantity) }));
   const coupons = (await db.rows<Row>('SELECT * FROM shop_coupons ORDER BY code')).map(asCoupon).filter((c): c is Coupon => c !== null);
-  return { settings, stock, coupons };
+  const files: NonNullable<ContentShop['files']> = [];
+  if (await store.hasTable('shop_files')) {
+    for (const r of await db.rows<Row>('SELECT name, label FROM shop_files ORDER BY name')) {
+      const kept = await store.shopFileBlob(String(r.name));
+      if (kept) files.push({ name: String(r.name), label: String(r.label), data: Buffer.from(await kept.blob.arrayBuffer()).toString('base64') });
+    }
+  }
+  return { settings, stock, coupons, ...(files.length ? { files } : {}) };
 }
 
 /** Every order, the first first; none when the shop was never turned on. */
@@ -117,6 +126,15 @@ export async function importShop(store: Store, shop: ContentShop, fresh: boolean
       new Date().toISOString(),
     ]);
     coupons++;
+  }
+  // The files products give (ADR 0126 d2): kept under the name of their bytes, so a product names the same file here.
+  for (const f of Array.isArray(shop.files) ? shop.files.slice(0, 1000) : []) {
+    if (!f || typeof f.data !== 'string') continue;
+    try {
+      await store.addShopFile(new Uint8Array(Buffer.from(f.data, 'base64')), f.label);
+    } catch {
+      // A file the shop does not take is left behind; the product's link to it gives nothing.
+    }
   }
   // A product that comes in stock, or runs out, is said on its page once the site is built again.
   if (stock) await store.touch();

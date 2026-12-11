@@ -11,6 +11,7 @@ import EntryFields from './EntryFields.svelte';
 import { type EntryLists, setEntry } from './editing.ts';
 import BlockView from './BlockView.svelte';
 import Buy from './Buy.svelte';
+import ProductReviews from './ProductReviews.svelte';
 import Breadcrumbs from './Breadcrumbs.svelte';
 import Comments from './Comments.svelte';
 import Frozen from './Frozen.svelte';
@@ -110,6 +111,7 @@ setEntry({ post, type: type ?? postsType(), language: site.language, editing: ed
   {:else}
     {@render entry()}
   {/if}
+  {#if kind.sells && kind.reviews && site.shop?.reviews?.[`${kind.id}/${post.of ?? post.slug}`] && !editing}<ProductReviews reviews={site.shop.reviews[`${kind.id}/${post.of ?? post.slug}`] as NonNullable<typeof site.shop.reviews>[string]} language={site.language} />{/if}
   {#if kind.comments && !editing}<Comments {site} type={kind} {post} />{/if}
   {#if forBar && site.shop}
     <!-- Shown once the Buy part has scrolled away, while the style keeps "Add to cart" in view (ADR 0085 d8). -->

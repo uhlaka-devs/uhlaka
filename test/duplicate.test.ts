@@ -81,7 +81,7 @@ describe('copyEntry', () => {
     seoTitle: 'Oak table',
     translations: { de: { slug: 'eichentisch' } as never },
     comments: [{ id: 'c1', name: 'A', body: 'Nice', at: '2026-01-03T00:00:00Z' }],
-    product: { price: 10000, sale: null, sku: 'OAK-1', weight: 20000, vat: 21, counted: true, options: [{ name: 'Size', values: ['S', 'L'] }], variants: { L: { price: 12000, sale: null, sku: 'OAK-1-L', weight: null } } },
+    product: { price: 10000, sale: null, sku: 'OAK-1', weight: 20000, vat: 21, counted: true, options: [{ name: 'Size', values: ['S', 'L'] }], variants: { L: { price: 12000, sale: null, sku: 'OAK-1-L', weight: null } }, delivered: true, files: [] },
     blocks: [{ id: 'b_9', type: 'text', content: { text: 'Made by hand' } }] as never,
   } as Post;
   const copy = copyEntry(entry, 'Oak table (copy)', ['oak-table']);

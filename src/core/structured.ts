@@ -126,6 +126,7 @@ export function entrySchemaData(site: Site, type: ContentType, post: Post, url: 
     const keys = product.options.length ? combinations(product.options) : [''];
     const sold = keys.map((key) => ({ ...priceOf(product, key), left: inStock(site.shop as ShopShown, product, stockKey(type.id, slug, key)) })).filter((c) => c.price !== null);
     const prices = sold.map((c) => (paid(c) as number) / 100);
+    const rated = site.shop.reviews?.[`${type.id}/${slug}`];
     const availability = `https://schema.org/${sold.some((c) => c.left) ? 'InStock' : 'OutOfStock'}`;
     const offers = !prices.length
       ? {}
@@ -141,6 +142,19 @@ export function entrySchemaData(site: Site, type: ContentType, post: Post, url: 
       ...(product.sku ? { sku: product.sku } : {}),
       ...(typeof brand === 'string' ? { brand: { '@type': 'Brand', name: brand } } : {}),
       ...offers,
+      // What buyers said, as the page shows it (ADR 0126 d1): only reviews the owner approved.
+      ...(type.reviews && rated
+        ? {
+            aggregateRating: { '@type': 'AggregateRating', ratingValue: rated.average, reviewCount: rated.count, bestRating: 5, worstRating: 1 },
+            review: rated.list.slice(0, 10).map((r) => ({
+              '@type': 'Review',
+              author: { '@type': 'Person', name: r.name },
+              datePublished: r.at.slice(0, 10),
+              reviewRating: { '@type': 'Rating', ratingValue: r.stars, bestRating: 5, worstRating: 1 },
+              ...(r.body ? { reviewBody: r.body } : {}),
+            })),
+          }
+        : {}),
     };
   }
   const sku = meant(type, post, 'sku');
