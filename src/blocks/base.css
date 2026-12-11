@@ -62,8 +62,12 @@ img{max-width:100%;height:auto;display:block}
 .site-cart-count[hidden]{display:none}
 .site-search form{position:absolute;z-index:7;top:calc(100% + var(--t-space-xs));inset-inline-end:0;display:flex;gap:var(--t-space-xs);width:min(22rem,calc(100vw - 2 * var(--t-space-md)));padding:var(--t-space-sm);background-color:var(--t-color-surface);color:var(--t-color-text);border:1px solid var(--t-color-border);border-radius:var(--t-radius-md)}
 .site-search button{font:inherit;border:0;cursor:pointer}
-.site-search input{flex:1;min-width:0;font:inherit;padding:.45em .7em;border:1px solid var(--t-color-border);border-radius:var(--t-radius-sm);background-color:var(--t-color-background);color:var(--t-color-text)}
+.site-search input{flex:1;min-width:0;font:inherit;padding:.45em .7em;border:1px solid var(--t-color-muted);border-radius:var(--t-radius-sm);background-color:var(--t-color-background);color:var(--t-color-text)}
 .site-hide{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* The first thing the Tab key reaches (ADR 0132 d2): hidden until it has the focus, then over the top of the page. */
+.skip-link{position:absolute;inset-block-start:var(--t-space-xs);inset-inline-start:var(--t-space-xs);z-index:100;padding:var(--t-space-xs) var(--t-space-sm);border-radius:var(--t-radius-sm);background:var(--t-color-background);color:var(--t-color-text);outline:2px solid var(--t-color-link,var(--t-color-primary));translate:0 -200%}
+.skip-link:focus{translate:none}
+main:focus{outline:0}
 /* The bar above the header: a section, in small type (ADR 0085 d3). */
 .site-bar{--b-width:var(--t-width-wide);font-size:var(--t-size-sm);background-color:var(--t-color-surface);color:var(--t-color-muted);border-bottom:1px solid var(--t-color-border)}
 .site-bar .b{--b-width:var(--t-width-wide);--b-gap:var(--t-space-sm);padding-block:0}
@@ -181,8 +185,9 @@ img{max-width:100%;height:auto;display:block}
 .form p{margin:0}
 .form-field{display:grid;gap:.3em}
 .form-field label{font-weight:600}
-.form input[type=text],.form input[type=password],.form input[type=email],.form input[type=tel],.form input[type=number],.form input[type=date],.form select,.form textarea{font:inherit;color:inherit;background:var(--t-color-background);border:1px solid var(--t-color-border);border-radius:var(--t-radius-sm);padding:.6em .75em;width:100%}
-.form input:focus-visible,.form select:focus-visible,.form textarea:focus-visible{outline:2px solid var(--t-color-link,var(--t-color-primary));outline-offset:1px}
+/* A field's edge in the style's muted colour, which the style's check holds to 4.5:1 on its background, so a field is seen at 3:1 or more (WCAG 1.4.11, ADR 0132 d3). */
+.form input[type=text],.form input[type=password],.form input[type=email],.form input[type=tel],.form input[type=number],.form input[type=date],.form select,.form textarea{font:inherit;color:inherit;background:var(--t-color-background);border:1px solid var(--t-color-muted);border-radius:var(--t-radius-sm);padding:.6em .75em;width:100%}
+.form input:focus-visible,.form input[type=date]:focus-within,.form select:focus-visible,.form textarea:focus-visible{outline:2px solid var(--t-color-link,var(--t-color-primary));outline-offset:1px}
 .form fieldset{border:0;margin:0;padding:0;display:grid;gap:.3em}
 .form legend{font-weight:600;padding:0;margin-bottom:.2em}
 .form-choice{display:flex;gap:.5em;align-items:baseline;font-weight:400}
@@ -207,7 +212,7 @@ img{max-width:100%;height:auto;display:block}
 .b-comments{--b-width:var(--t-width-narrow)}
 
 .search-form{display:flex;flex-wrap:wrap;gap:var(--t-space-xs);margin-top:var(--t-space-sm)}
-.search-form input{flex:1 1 14rem;font:inherit;color:inherit;background:var(--t-color-background);border:1px solid var(--t-color-border);border-radius:var(--t-radius-sm);padding:.6em .75em}
+.search-form input{flex:1 1 14rem;font:inherit;color:inherit;background:var(--t-color-background);border:1px solid var(--t-color-muted);border-radius:var(--t-radius-sm);padding:.6em .75em}
 .search-form button{font:inherit;border:0;cursor:pointer}
 .search-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .b-search{--b-width:var(--t-width-narrow)}
@@ -415,11 +420,11 @@ summary.faq-question{cursor:pointer}
 .review-stars{border:0;padding:0;margin:0}
 .stars-input{display:inline-flex;flex-direction:row-reverse;gap:.1em;font-size:1.6em}
 .stars-input input{position:absolute;opacity:0;width:1px;height:1px}
-.stars-input label{cursor:pointer;color:var(--t-color-border)}
+.stars-input label{cursor:pointer;color:var(--t-color-muted)}
 .stars-input label span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .stars-input label::before{content:"★"}
 .stars-input input:checked~label,.stars-input label:hover,.stars-input label:hover~label{color:var(--t-color-primary)}
-.stars-input input:focus-visible+label{outline:2px solid var(--t-color-primary);outline-offset:2px}
+.stars-input input:focus-visible+label{outline:2px solid var(--t-color-link,var(--t-color-primary));outline-offset:2px}
 .buy label{display:grid;gap:.25em}
 .buy-quantity input{width:6em}
 /* A type's template (ADR 0088): the list's look and the entry's picture, chosen by the list's and the entry's own attributes. */
@@ -545,10 +550,12 @@ div.divider{block-size:calc(2 * var(--d))}
 /* One by one, sliding: a gallery, testimonials or entries scrolled sideways, each snapping in place; arrows and dots where the browser draws them by CSS. No script, never moving by itself. */
 .slides{display:grid;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:100%;overflow-x:auto;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scrollbar-width:thin;scroll-marker-group:after;anchor-name:--slides}
 .slides>li{scroll-snap-align:start}
+.slides:focus-visible{outline:2px solid var(--t-color-link,var(--t-color-primary));outline-offset:4px}
 @media (prefers-reduced-motion:no-preference){.slides{scroll-behavior:smooth}}
 .slides::scroll-marker-group{display:flex;justify-content:center;gap:var(--t-space-xs);margin-top:var(--t-space-sm)}
 .slides>li::scroll-marker{content:'';width:.6rem;height:.6rem;border-radius:50%;background:var(--t-color-border)}
 .slides>li::scroll-marker:target-current{background:var(--t-color-link,var(--t-color-primary))}
+.slides>li::scroll-marker:focus-visible{outline:2px solid var(--t-color-link,var(--t-color-primary));outline-offset:2px}
 .slides::scroll-button(*){border:1px solid var(--t-color-border);border-radius:50%;background:var(--t-color-background);color:inherit;width:2.5rem;height:2.5rem;cursor:pointer;position:absolute;position-anchor:--slides;top:anchor(center);translate:0 -50%}
 .slides::scroll-button(*):disabled{opacity:.4;cursor:default}
 .slides::scroll-button(left){content:'‹'/var(--slide-previous,'Previous');left:anchor(left)}

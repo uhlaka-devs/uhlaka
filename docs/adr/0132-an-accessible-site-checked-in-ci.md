@@ -1,6 +1,9 @@
 # ADR 0132 — What the site draws is accessible, and CI checks it
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-11: "da", to the four choices as
+  proposed: everything the site draws checked in CI and any finding fails;
+  the owner warned, never stopped; a ready-made statement offered; the
+  admin reported until beta 1)
 - **Date:** 2026-12-11
 - **Asked by:** ADR 0131 d2 ("An accessibility check of what the site draws,
   WCAG 2.1 AA, in CI"), step 2 of the plan of 2026-12-11 (David: "continua
@@ -56,43 +59,74 @@ line saying why.
 axe-core finds about a third of what WCAG asks. The same test also checks,
 by pressing keys as a visitor does:
 
-- the first Tab reaches "Skip to content", and it goes to the page's main;
-- every link, button and field is reached by Tab, in the order it is read,
-  and shows where the focus is (2.4.7);
-- the menu on a phone, a pop-up, the search and the cart panel open and
-  close from the keyboard, keep the focus inside while open, close on
-  Escape and give the focus back (2.1.2);
-- tabs and a carousel move with the arrow keys and a carousel stops when
-  asked (2.2.2);
-- a form's errors are said to a screen reader and the focus goes to the
-  first one (3.3.1);
-- nothing moves for a visitor who asked their device for less motion;
-- at 320 pixels and at 200 % text nothing needs a sideways scroll (1.4.10,
-  1.4.4).
+- the first Tab reaches "Skip to content", seen once it has the focus, and
+  it takes the focus to the page's main part (2.4.1);
+- every place Tab reaches on a page with every block shows where the focus
+  is (2.4.7);
+- a pop-up opens from the keyboard, takes the focus, closes on Escape and
+  gives the focus back to its button (2.1.1, 2.1.2); it is the browser's own
+  popover, not a modal, so the focus is not held inside it;
+- the menu on a phone opens and closes from the keyboard (its button is a
+  checkbox, so the menu works without a script);
+- a carousel is reached by Tab, is named by its title, moves with the arrow
+  keys and never by itself (2.1.1, 2.2.2);
+- a form's errors are said where the browser checks them, and a form the
+  server refuses comes back to its page with the words of the failure, never
+  to a bare page without a title or a language (3.3.1);
+- nothing moves for a visitor who asked their device for less motion (2.3.3
+  is AAA, but the program already promised it, ADR 0085 d8);
+- at 320 pixels wide no page needs a sideways scroll (1.4.10).
+
+The colour check of d1 is read with less motion asked for, so a block caught
+half-way through appearing is not taken for a colour of the site.
 
 ### d3. The fixes are made in the same piece of work
 
-What d1 and d2 find in the program is fixed before this ADR's code merges,
-in the site's markup and in the three styles. A style (or a palette an owner
-makes) is still held to 4.5:1 by ADR 0074 d5; d1 adds the 3:1 of borders of
-fields and of focus.
+What d1 and d2 found in the program is fixed before this ADR's code merges:
+
+- **Skip to content**, the first link of every page, to `<main id="main">`.
+- **Every page has a first heading.** A hero's title is it; a page without
+  one is given its title as a heading only screen readers say, so a page
+  started from "About us" (whose first heading is a level 2) is still named.
+- **A carousel** is in the keyboard's order, named by its title ("Slides"
+  without one), and shows the focus, on itself and on its dots.
+- **A date field** shows the focus like the other fields.
+- **A field's edge** is drawn in the style's muted colour, which ADR 0074 d5
+  already holds to 4.5:1, instead of the border colour (about 1.2:1 in the
+  three styles): WCAG 1.4.11 asks 3:1 to find a field. The same for the
+  search boxes and a review's stars.
+- **A header that gets smaller** as the page scrolls does so only where less
+  motion is not asked for; over a hero, it still fills in with its colour,
+  so it can be read.
+- **A form refused on a site with no address yet** goes back to its page
+  with the words of the failure, where the browser came from, instead of a
+  page of plain text with no title or language.
+
+A style (or a palette an owner makes) is still held to 4.5:1 by ADR 0074 d5.
 
 ### d4. What the owner writes is pointed out, never refused
 
-The admin's **Site check** gains an "Accessibility" part listing, by page:
-a picture without words (unless marked as decoration), a heading level
-skipped or a page without a first heading, a link or button whose text is
-only "here" or "click", a video without captions marked, and a colour the
-owner chose for a block below 4.5:1. The editor shows the same beside the
-block. Publishing is never stopped for it.
+The admin's **Site check** ("Check the site" under Pages) gains an
+"Accessibility" part listing, by page: a heading level skipped, a link
+whose words are only "here", "click here", "read more" and the like (in the
+six interface languages), a link with no words at all, and a block whose own
+colours read under 4.5:1 (its text on its background, its buttons' words on
+their colour, in each scheme). A picture without words was already listed.
+The command line's export says the same, as warnings. Publishing is never
+stopped for it. What no machine can tell (captions of a video, a document
+that should also be words on the page, a colour carrying the meaning alone)
+is said in the guide.
 
 ### d5. An accessibility statement, ready-made
 
-The Act asks a shop to say how it meets the requirements. Settings offer a
-ready-made page "Accessibility" with what the program meets (from this
-ADR), a place for what the owner knows does not, and how to write to them;
-the owner edits and publishes it like any page. It is offered, not made
-alone.
+The Act asks a shop to say how it meets the requirements. A new page may
+start from "Accessibility statement", and the Site check offers "Start an
+accessibility statement" while the site has none. The page holds what the
+program does (from this ADR), the standard it aims at, a place for what the
+owner knows is not accessible yet, and the contact details with the form. Its
+words may be published as they are (the check of example words lets them
+by); the owner edits and publishes it like any page, and links it in the
+footer. It is offered, never made alone.
 
 ### d6. The admin
 

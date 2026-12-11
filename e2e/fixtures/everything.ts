@@ -1,0 +1,142 @@
+/**
+ * A site that draws everything a visitor can be shown (ADR 0132 d1), for the
+ * accessibility check: every ready-made part and every block of the content
+ * schema but an extension's, a form with every kind of field, a pop-up, a
+ * blog with comments and a community, visitor accounts, and the shop with a
+ * product in two sizes, one to download, a coupon and two ways to deliver.
+ * Run: `bun e2e/fixtures/everything.ts site.db <smtp port>` on a site
+ * `uhlaka init --start=demo` made; the site's mail goes to that port on this machine.
+ */
+import { BLOCKS, paragraphs, PATTERNS, patternBlocks, postsType } from '../../src/core/index.ts';
+import { startEditor } from '../../src/site/server.ts';
+import { Store } from '../../src/site/store.ts';
+import { solidPng } from '../../test/fixtures/pictures.ts';
+
+const store = await Store.open(String(process.argv[2]));
+const editor = await startEditor(store, { listen: false, log: () => {} });
+const call = async (method: string, path: string, body?: unknown): Promise<unknown> => {
+  const response = await editor.fetch(
+    new Request(`http://127.0.0.1:4321${path}`, { method, headers: { host: '127.0.0.1:4321', 'x-uhlaka-token': editor.token, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }),
+  );
+  if (!response.ok) throw new Error(`${method} ${path}: ${response.status} ${await response.text()}`);
+  return response.json().catch(() => null);
+};
+
+try {
+  const picture = async (tag: number, alt: string) => ({ src: (await store.addMedia(solidPng(1200, 800, tag), `picture-${tag}.png`, true)).path, alt });
+  const pictures = await Promise.all([1, 2, 3, 4].map((n) => picture(n, `Oak table number ${n}, in the workshop`)));
+  const [first, second] = pictures as [{ src: string; alt: string }, { src: string; alt: string }];
+
+  // A blog whose posts take comments from anyone, and a type for conversations, written by those signed in.
+  await store.setSite({
+    ...(await store.site()),
+    types: [
+      { ...postsType(), comments: true },
+      { ...postsType(), id: 'questions', name: 'Questions', single: 'Question', slug: 'questions', comments: true, commentsBy: 'signed', topics: true },
+    ],
+  });
+  await store.publishPost(
+    (
+      await store.savePost({
+        slug: 'a-table-for-twelve',
+        title: 'A table for twelve',
+        date: '2026-10-02',
+        categories: ['Projects'],
+        excerpt: 'Three metres of oak, carried up four floors in two pieces.',
+        cover: first,
+        blocks: [{ type: 'text', content: { body: paragraphs('The brief was short: a table the whole family fits around.') } }],
+      })
+    ).slug,
+  );
+  const comment = await store.addComment({ type: 'posts', entry: 'a-table-for-twelve', name: 'Ana', email: 'ana@example.com', body: 'Beautiful work.', consent: 'yes' });
+  await store.approveComment(comment.id);
+
+  // A form with every kind of field, in two steps.
+  await store.setForms([
+    ...(await store.forms()),
+    {
+      name: 'everything',
+      title: 'Everything',
+      fields: [
+        { id: 's1', kind: 'step', label: 'About you' },
+        { id: 'name', kind: 'text', label: 'Name', required: true },
+        { id: 'email', kind: 'email', label: 'Email', required: true },
+        { id: 'phone', kind: 'phone', label: 'Phone' },
+        { id: 'guests', kind: 'number', label: 'Guests' },
+        { id: 'day', kind: 'date', label: 'Day' },
+        { id: 's2', kind: 'step', label: 'What you need' },
+        { id: 'room', kind: 'select', label: 'Room', options: ['Garden', 'Hall'] },
+        { id: 'for', kind: 'radio', label: 'For', options: ['Dinner', 'Event'], required: true },
+        { id: 'extras', kind: 'checkboxes', label: 'Extras', options: ['Flowers', 'Music'] },
+        { id: 'plan', kind: 'file', label: 'The plan', accept: ['pictures', 'pdf'], most: 2 },
+        { id: 'note', kind: 'textarea', label: 'Anything else' },
+      ],
+    },
+  ]);
+
+  // A pop-up opened by a button.
+  await store.saveSection({ slug: 'offer', title: 'Our offer', blocks: [{ type: 'text', content: { body: paragraphs('Ten percent off your first table.') } }], popup: { where: 'all', when: 'button', often: 'always', look: 'box' } });
+  await store.publishSection('offer');
+
+  // Every block of the content schema, filled the way an owner fills it.
+  const filled: Record<string, Record<string, unknown>> = {
+    hero: { eyebrow: 'Since 1998', title: 'Every block', subtitle: 'One page with each block the site draws.', image: second, action: { label: 'See the offer', href: '#popup-offer' }, secondaryAction: { label: 'Write to us', href: '/contact/' } },
+    image: { image: first, caption: 'The workshop in the morning.' },
+    form: { form: 'everything', title: 'Book a visit', intro: 'Tell us what you need.' },
+    contact: { title: 'Get in touch', text: 'We answer within a day.', email: 'hello@example.com', phone: '+40 722 000 000', address: 'Str. Lemnului 1, Cluj' },
+    buttons: { items: [{ action: { label: 'Get in touch', href: '/contact/' } }, { action: { label: 'See our work', href: '/about/' } }] },
+    embed: { url: 'https://www.openstreetmap.org/?mlat=46.77&mlon=23.59#map=16/46.77/23.59', title: 'Where we are' },
+    video: { video: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', title: 'How a table is made' },
+    audio: { audio: 'https://soundcloud.com/forss/flickermood', title: 'The workshop, heard' },
+    gallery: { title: 'Our work', images: pictures.map((image) => ({ image, caption: image.alt })) },
+    countdown: { title: 'The offer ends soon', until: { at: '2099-01-01T00:00:00Z', zone: 'Europe/Bucharest' }, end: 'hide' },
+    community: { title: 'Community', count: 10, start: true },
+    entries: { title: 'Latest posts', source: 'posts', count: 3, more: 'See all', related: false },
+    section: { section: 'offer' },
+  };
+  const skip = new Set(['extension', 'own', 'entry', 'section']);
+  const every = Object.entries(BLOCKS)
+    .filter(([type]) => !skip.has(type))
+    .map(([type, def]) => {
+      const children = 'children' in def && def.children ? def.children() : type === 'group' ? [{ type: 'text', content: { body: paragraphs('A group of two columns.') } }, { type: 'image', content: { image: second } }] : undefined;
+      return { type, content: { ...def.create(), ...(filled[type] ?? {}), ...(type === 'group' ? { columns: '1-1' } : {}) }, ...(children ? { children } : {}) };
+    });
+  // The same, sliding: a carousel of pictures, testimonials and entries.
+  every.push({ type: 'gallery', content: { ...filled.gallery, title: 'Our work, one by one', slide: true } });
+  every.push({ type: 'testimonials', content: { ...BLOCKS.testimonials.create(), slide: true } });
+  await store.savePage({ slug: 'everything', title: 'Every block', description: 'Every block the site draws.', blocks: every, inMenu: true });
+  await store.publish('everything');
+
+  // Every ready-made part, as an owner adds them, on a page of its own.
+  await store.savePage({ slug: 'ready-made', title: 'Ready-made parts', description: 'Every ready-made part.', blocks: PATTERNS.flatMap((p) => patternBlocks(p.id)), inMenu: true });
+  await store.publish('ready-made');
+
+  // A community page for the conversations.
+  await store.savePage({ slug: 'community', title: 'Community', description: 'Questions and answers.', blocks: [{ type: 'community', content: filled.community }] });
+  await store.publish('community');
+
+  // Visitor accounts, open to all, which needs a mail server.
+  await call('PUT', '/api/mail', { host: '127.0.0.1', security: 'plain', port: Number(process.argv[3] ?? 2525), from: 'site@example.com' });
+  await call('PUT', '/api/visitors', { on: true, signup: 'open', privacy: '/about/' });
+
+  // The shop: a product in two sizes, one to download, two ways to deliver, two to pay, a coupon.
+  await call('PUT', '/api/shop', { on: true });
+  await store.saveEntry('products', { title: 'Oak stool', excerpt: 'A stool for the kitchen.', cover: first, product: { price: '250', sale: '220', options: [{ name: 'Height', values: ['45 cm', '65 cm'] }], counted: true, sku: 'STOOL', vat: 21 } });
+  await store.saveEntry('products', { title: 'Plans for a table', excerpt: 'Drawings to build it yourself.', product: { price: '40', delivered: false } });
+  for (const slug of ['oak-stool', 'plans-for-a-table']) await store.publishEntry('products', slug);
+  await call('PUT', '/api/shop/stock', { kind: 'products', slug: 'oak-stool', stock: { '45 cm': 500, '65 cm': 0 } });
+  await call('PUT', '/api/shop', {
+    on: true,
+    transfer: { on: true, holder: 'Atelier SRL', iban: 'RO49AAAA1B31007593840000', bank: 'Banca' },
+    cod: true,
+    shipping: [
+      { name: 'Courier', price: '20', free: '500' },
+      { name: 'Pick up', price: '0', pickup: 'Str. Lemnului 1, Cluj' },
+    ],
+    terms: '/about/',
+  });
+  await call('PUT', '/api/shop/coupons', { code: 'WELCOME', kind: 'percent', value: '10' });
+} finally {
+  editor.stop();
+  await store.close();
+}

@@ -10,6 +10,7 @@ export const en = {
   mainMenu: 'Main',
   menu: 'Menu',
   menuClose: 'Close the menu',
+  skipToContent: 'Skip to content',
   popupClose: 'Close',
   embedAsk: 'This comes from {service}. Loading it lets {service} set cookies and see that you visited this page.',
   embedLoad: 'Load it',
@@ -412,6 +413,7 @@ export const en = {
   mailOrderFilesText: 'Hello {name},\n\nThe files you bought with order {number} are ready to download:\n\n{files}\n\nThey are also on your order\'s page:\n\n{link}',
   slidePrevious: 'Previous',
   slideNext: 'Next',
+  slides: 'Slides',
   countdownUntil: 'Until {date}',
   countdownDays: 'days',
   countdownHours: 'hours',
@@ -442,6 +444,15 @@ export const slideNames = (language: string): string => {
   const words = wordsFor(language);
   return `--slide-previous:${JSON.stringify(words.slidePrevious)};--slide-next:${JSON.stringify(words.slideNext)}`;
 };
+
+/**
+ * What a carousel carries (ADR 0107 d2, ADR 0132 d2): its arrows' names, a
+ * place in the keyboard's order so the arrow keys scroll it, and a name a
+ * screen reader says, the block's title or "Slides". Nothing while editing
+ * or when it does not slide.
+ */
+export const slideAttributes = (slide: boolean | undefined, language: string, title: string | undefined): Record<string, string | number> =>
+  slide ? { style: slideNames(language), tabindex: 0, 'aria-label': title?.trim() || wordsFor(language).slides } : {};
 
 /** A moment, written the way the site's language writes a day and an hour, in the zone it was chosen in (ADR 0107 d2). */
 export function momentText(at: string, zone: string, language: string): string {

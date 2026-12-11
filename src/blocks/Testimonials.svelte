@@ -2,7 +2,7 @@
 /** What clients said, in their words, with who said it. */
 import type { Block, TestimonialsContent } from '../core/index.ts';
 import { getLists, isEditing, marker, picture } from './editing.ts';
-import { slideNames } from './words.ts';
+import { slideAttributes } from './words.ts';
 
 let { block }: { block: Block } = $props();
 const c = $derived(block.content as unknown as TestimonialsContent);
@@ -13,7 +13,7 @@ const slideLanguage = getLists().language;
 </script>
 
 {#if c.title || editing}<h2 data-edit={mark('title')}>{c.title}</h2>{/if}
-<ul class={['cards quotes', c.slide && !editing && 'slides']} style={c.slide && !editing ? slideNames(slideLanguage) : undefined}>
+<ul class={['cards quotes', c.slide && !editing && 'slides']} {...slideAttributes(c.slide && !editing, slideLanguage, c.title)}>
   {#each c.items as item, i}
     {#if item.quote || editing}
       <li class="card">

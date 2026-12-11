@@ -1492,7 +1492,7 @@ onMount(() => {
         {#if view === 'pages'}
           <div class="stack">
             <ContentList kind="page" items={site.pages} site={site.site} adding={adding === 'page'} onadding={() => (adding = '')} onopen={(slug) => edit(slug, 'page')} layouts={site.site.layouts ?? READY_LAYOUTS} oncreate={(title, layout, start) => createPage(title, 'page', layout, start)} ontranslate={translatePage} onduplicate={staff ? (slug) => duplicatePage(slug, 'page') : undefined} />
-            <SiteCheck />
+            <SiteCheck statement={!site.pages.some((p) => p.slug === slugify(t.patterns.words.accessibilityPage ?? ''))} onstatement={() => createPage(t.patterns.words.accessibilityPage ?? '', 'page', '', 'accessibility')} />
           </div>
         {:else if view === 'sections'}
           <Sections sections={site.sections} site={site.site} onopen={(slug) => edit(slug, SECTION_KIND)} oncreate={(title) => createPage(title, SECTION_KIND)} ontranslate={(slug, language) => translatePage(slug, language, SECTION_KIND)} />

@@ -42,6 +42,16 @@ Rules that keep the site editable and good-looking:
   `media`. Every picture says what it shows in `alt`. To crop or turn one,
   upload the picture you made as a new one (`POST /api/v1/media`) and point
   the page at it; the library's file is never changed in place (ADR 0127).
+- **Accessible words** (ADR 0132 d4): a page's first heading is its hero's
+  title (a page without a hero is named by its title, for screen readers
+  only); go down one heading level at a time (rich text's `heading` 2, then
+  3, then 4), write a link's words as where it leads
+  (never "here", "click here" or "read more"), and give a block's own text
+  and background colours only when they read at 4.5 : 1 or better. The site
+  check lists what breaks these; nothing is refused for it. A shop in the EU
+  publishes an accessibility statement: start the page from the page start
+  `accessibility` (`pageStartBlocks('accessibility')`) and link it in the
+  footer.
 - **Players from other services** (`video`, `audio` or `embed` with a
   YouTube, Vimeo, Spotify, SoundCloud, Google Maps or OpenStreetMap address)
   reach visitors as a card that loads the player when they press Load, so the
@@ -369,6 +379,19 @@ What Uhlaka is and what it does: [README.md](README.md),
   anyone's own must carry `Set-Cookie`, `Vary` or `private`/`no-store`, or
   `edgeKey` in `runtime.ts` must refuse its address, or it is served to
   everyone.
+- **Accessibility is gated** (ADR 0132): `e2e/accessibility.cjs` builds a
+  site with everything a visitor can be shown (`e2e/fixtures/everything.ts`)
+  and runs axe-core with the rules of WCAG 2.0 and 2.1, A and AA, on every
+  page and state, in each ready-made style, light and dark, wide and 320
+  pixels wide; any finding fails CI, and there is no list of findings let
+  through. It also presses keys: the skip link (`#main`), a visible focus on
+  everything Tab reaches, a pop-up, a carousel and the phone menu by keyboard,
+  nothing moving with less motion asked for. A new block, a change to a
+  style, the shop's or the account's pages, or a new state a visitor reaches
+  is added to the fixture or the test. Run it with `npm install --no-save
+  --no-package-lock playwright axe-core` then `node e2e/accessibility.cjs`.
+  Motion goes under `@media (prefers-reduced-motion:no-preference)`; a
+  focus is never hidden without a ring in its place.
 - **Speed is gated** (ADR 0099 d7, ADR 0111): CI runs `bun bench/publish.ts
   20000 --gate` on every pull request; a change past the limits in
   `bench/publish.ts` fails. A release measures `bun run bench` again and
