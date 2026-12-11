@@ -6,15 +6,13 @@
  */
 import { onMount } from 'svelte';
 import { LONG_TITLE } from '../core/index.ts';
-import { api, type ExtensionInfo, type SearchRow, type SeoRow } from './api.ts';
+import { api, type ExtensionInfo, type SeoRow } from './api.ts';
 import { say, t } from './messages.ts';
 
 let { extensions, onopen }: { extensions: ExtensionInfo[]; onopen: (slug: string, kind: string) => void } = $props();
 
 let rows = $state<SeoRow[] | null>(null);
 let missingOnly = $state(false);
-/** What Google counted for each page, by its path, when Search Console is connected (ADR 0077 d3). */
-let found = $state<Map<string, SearchRow>>(new Map());
 let problem = $state('');
 /** What the AI is writing: which, how far along, and whether it was asked to stop. */
 let writing = $state<{ what: 'title' | 'describe'; done: number; of: number; stop: boolean } | null>(null);
@@ -28,8 +26,6 @@ const writer = (action: 'title' | 'describe'): ExtensionInfo | undefined => exte
 onMount(async () => {
   try {
     rows = (await api.seoRows()).rows;
-    const console = await api.searchConsole().catch(() => null);
-    if (console?.connected && console.report) found = new Map(console.report.pages.map((p) => [p.key.replace(/^https?:\/\/[^/]+/, '') || '/', p]));
   } catch (error) {
     problem = error instanceof Error ? error.message : String(error);
   }
@@ -91,7 +87,6 @@ async function fill(what: 'title' | 'describe'): Promise<void> {
               <td>
                 <button type="button" class="link" onclick={() => onopen(row.slug, row.type || 'page')}>{row.title}</button>
                 <small><code>{row.path}</code>{#if row.noindex} · {t.seoTable.hidden}{/if}{#if !row.published} · {t.seoTable.draft}{/if}</small>
-                {#if found.get(row.path)}{@const google = found.get(row.path) as SearchRow}<small data-seo-google>{say(t.seoTable.google, { clicks: google.clicks, position: google.position })}</small>{/if}
               </td>
               <td>
                 <input type="text" maxlength="120" placeholder={row.title} value={row.seoTitle} onchange={(e) => save(row, { seoTitle: e.currentTarget.value })} data-seo-row-title />

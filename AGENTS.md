@@ -199,7 +199,9 @@ What Uhlaka is and what it does: [README.md](README.md),
   only what they declared (ADR 0026, ADR 0041).
 - **Our extensions live in [`uhlaka-extensions`](https://github.com/uhlaka-devs/uhlaka-extensions)**
   (ADR 0096), signed and listed; only the statistics stay here, in
-  `extensions/stats/`. An extension imports nothing of the program, only its
+  `extensions/stats/`. A feature that holds a key to an outside service and only
+  talks to it is an extension, not the program's (ADR 0076 d1b, d6): Google
+  Search Console left the program for one (ADR 0129). An extension imports nothing of the program, only its
   own folder, the SDK ([`sdk/`](sdk/), MIT, `@uhlaka/sdk`) and packages
   (ADR 0095); `test/gates.test.ts` holds the statistics to that. A change to
   the extension format or the host here is followed by moving the submodule
