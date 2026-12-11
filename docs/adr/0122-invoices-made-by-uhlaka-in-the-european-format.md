@@ -287,3 +287,34 @@ extension"), proposed to David in Romanian the same day.
   chosen. Tested against ANAF answered as its documentation describes it;
   **not yet tried with a real certificate**.
 
+## Reviewed 2026-12-11: the invoices stay in the shop's part
+
+David asked whether invoices belong in the program at all, since a site with
+no shop never needs them ("si e corect sa o avem in nucleu? utilizatorii care
+nu vor avea un magazin nu vor avea nevoie de ea"). The cost of moving them
+was measured, and David chose to keep them where they are (2026-12-11).
+
+- **What they cost a site with no shop.** Nothing at run time: they live in
+  the shop's part (`src/parts/shop/`, ADR 0076 d6), loaded only when the shop
+  is on. On disk, about 1,050 lines of code (`invoice.ts`, `invoice-pdf.ts`,
+  `pdf.ts`) and the cut-down Noto Sans (`invoice-fonts.ts`, 231 KB): about
+  0.3 MB of a program of about 136 MB, 0.2%.
+- **The numbering is not the reason.** The number is not given in the
+  order's transaction: it is the unique key `<series>#<number>` of
+  `shop_invoice_docs`, taken when the invoice is written (d3, as built). An
+  extension could hold the same with a unique field and one transaction per
+  action (ADR 0076 d4.5, ADR 0110 d3; `extension_unique` has a primary key on
+  D1 too). ADR 0129 said otherwise; this corrects it.
+- **Why they stay.** Moving them to an extension "Invoices" (as an invoicing
+  app, ADR 0081) would take out about 2,900 lines and add to the program: the
+  UBL file and the invoice's data in the answer to `invoice.make`, and
+  `invoice.made` said by the program for an invoice an extension made (or
+  e-Factura would depend on another extension, which ADR 0076 does not
+  allow); and it would move the invoices already made. In exchange, a shop
+  would need one more extension before its first invoice, which goes against
+  a beginner's simplicity, and on Linux where extensions with code are
+  refused (ADR 0076 d7) the shop would have no invoices. Invoices hold no key
+  and talk to no one (sending them to a tax system already is an
+  extension), so ADR 0076 d1b keeps them as part of how the shop's data is
+  kept. Moving only the PDF and its typeface was also weighed and dropped:
+  two places to keep for 0.2%, and no PDF without the extension.
