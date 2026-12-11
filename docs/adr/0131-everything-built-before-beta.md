@@ -38,8 +38,12 @@ From the review of 2026-12-11:
 - Abandoned carts; low-stock and back-in-stock e-mails; partial refunds;
   shipping by country or zone; more than one currency; gift cards; a
   wishlist.
-- Sign-in with Google or Apple for visitors; a "coming soon" and maintenance
-  page.
+- More ways for a visitor to sign in (today only an e-mail and a password):
+  passkeys and a one-time code by e-mail, as the admin has; Google, Apple,
+  Microsoft and Facebook ready-made; any other provider through OpenID
+  Connect. Each site uses its owner's own app at each provider, never a
+  service of Uhlaka's.
+- A "coming soon" and maintenance page.
 - Interface translations beyond Romanian.
 - A picture replaced everywhere it is used; brightness and filters (ADR 0127
   "Not done").
