@@ -34,7 +34,10 @@ const QUIET = new Set(['/api/editing', '/api/render', '/api/check', '/api/import
 /** Calls written by `accounts.ts` itself, with more to say than the call does. */
 const WRITTEN_ELSEWHERE = ['/api/me/two-factor', '/api/me/passkeys', '/api/me/sessions', '/api/users/two-factor', '/api/users/sign-out', '/api/users/second-factor', '/api/keys/pause'];
 
-/** The areas the admin has words for; anything else is shown by its address. */
+/**
+ * The areas the admin has words for; anything else is shown by its address.
+ * `search-console` names only lines written before it became an extension (ADR 0129).
+ */
 export const AREAS = ['page', 'entry', 'section', 'template', 'media', 'settings', 'theme', 'fonts', 'forms', 'redirects', 'seo', 'search-console', 'messages', 'comments', 'schedule', 'translation', 'review', 'shop', 'visitors', 'audiences', 'mail', 'performance', 'upload', 'backups', 'import', 'export', 'extensions', 'keys', 'webhooks', 'people', 'profile'] as const;
 export const VERBS = ['saved', 'published', 'removed', 'done'] as const;
 
@@ -46,7 +49,6 @@ const AREA_OF: [string, string][] = [
   ['/api/redirects', 'redirects'],
   ['/api/not-found', 'redirects'],
   ['/api/seo', 'seo'],
-  ['/api/search-console', 'search-console'],
   ['/api/messages', 'messages'],
   ['/api/comments', 'comments'],
   ['/api/conversations', 'comments'],

@@ -66,11 +66,6 @@ import { describeNext, describePictures, describer } from './describe-media.ts';
 import { mediaStorage } from './media-storage.ts';
 import { indexNow } from './indexnow.ts';
 import { seoRows, setSeo } from './seo-table.ts';
-import { cleanSearchConsole, type SearchReport, searchReport } from './search-console.ts';
-
-/** Where the Search Console report is kept, and for how long: Google counts it again once a day. */
-const SEARCH_REPORT = 'searchconsole:report';
-const SEARCH_REPORT_MS = 60 * 60_000;
 
 
 /**
@@ -299,8 +294,6 @@ export async function startEditor(
     uploadFetch?: Fetch;
     /** How long an upload by itself waits after a publish (ADR 0086 d4). */
     uploadDelayMs?: number;
-    /** How Google is asked for the Search Console report; the tests give their own. */
-    searchConsoleFetch?: (url: string, init: RequestInit) => Promise<Response>;
     /** How IndexNow is told; the tests give their own. */
     indexNowFetch?: (url: string, init: RequestInit) => Promise<Response>;
     /** How webhooks are sent (ADR 0102); tests answer them here. */
@@ -983,22 +976,6 @@ export async function startEditor(
       if ((await store.entryAuthor(type.id, slug)) !== me.id) return no('this entry is someone else\'s');
       if (me.role === 'contributor' && (await store.entryPublished(type.id, slug))) return no('this entry is published; an editor changes it now');
       return null;
-    }
-  }
-
-  /** Search Console as the admin shows it: whom it reads as, and its report, kept an hour (ADR 0077 d3). */
-  async function searchConsoleState(fresh: boolean): Promise<{ connected: false } | { connected: true; email: string; property: string; report?: SearchReport; error?: string }> {
-    const settings = await store.searchConsole();
-    if (!settings) return { connected: false };
-    const shown = { connected: true as const, email: settings.clientEmail, property: settings.property };
-    const kept = fresh ? null : await shared.get(SEARCH_REPORT);
-    if (kept) return { ...shown, report: JSON.parse(kept) as SearchReport };
-    try {
-      const report = await searchReport(settings, { fetch: options.searchConsoleFetch });
-      await shared.set(SEARCH_REPORT, JSON.stringify(report), SEARCH_REPORT_MS);
-      return { ...shown, report };
-    } catch (error) {
-      return { ...shown, error: error instanceof Error ? error.message : String(error) };
     }
   }
 
@@ -1687,26 +1664,6 @@ export async function startEditor(
         return json({ redirects: await store.redirects() });
       case 'PUT /api/redirects':
         return json({ redirects: await store.setRedirects(body.redirects) });
-      // What people searched for on Google, and the pages they found (ADR 0077 d3).
-      case 'GET /api/search-console':
-        return json(await searchConsoleState(url.searchParams.get('fresh') === '1'));
-      case 'PUT /api/search-console': {
-        const cleaned = cleanSearchConsole(body, (await store.site()).url);
-        if ('problem' in cleaned) return json({ error: cleaned.problem }, 400);
-        // Kept only once Google answers with it, so a key that does not work is said at once.
-        try {
-          const report = await searchReport(cleaned.settings, { fetch: options.searchConsoleFetch });
-          await store.setSearchConsole(cleaned.settings);
-          await shared.set(SEARCH_REPORT, JSON.stringify(report), SEARCH_REPORT_MS);
-        } catch (error) {
-          return json({ error: error instanceof Error ? error.message : String(error) }, 400);
-        }
-        return json(await searchConsoleState(false));
-      }
-      case 'DELETE /api/search-console':
-        await store.setSearchConsole(null);
-        await shared.del(SEARCH_REPORT);
-        return json(await searchConsoleState(false));
       // Every page and entry with what it says to search engines, written in one table (ADR 0077 d2).
       case 'GET /api/seo':
         return json({ rows: await seoRows(store) });

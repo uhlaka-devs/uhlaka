@@ -1,6 +1,6 @@
 # ADR 0077 — Tools for a large site: links to add, every title in one table, Search Console
 
-- **Status:** Accepted (owner, 2026-11-22: "Da, toate, în ordinea asta", on the five SEO stages of ADR 0058; this is the fifth and last)
+- **Status:** Accepted (owner, 2026-11-22: "Da, toate, în ordinea asta", on the five SEO stages of ADR 0058; this is the fifth and last); d3 moved to an extension by ADR 0129 (proposed 2026-12-11)
 - **Date:** 2026-11-27
 - **Builds on:** ADR 0050 (search and sharing), ADR 0058, ADR 0059 (AI for search engines), ADR 0053 (statistics)
 
@@ -38,6 +38,10 @@ ones for the whole site, one page after another, those hidden from search
 engines left out, and can be stopped.
 
 ### d3. Google Search Console
+
+*Moved out of the program by ADR 0129: the extension `search-console` does
+this now, as a tab of Statistics, and the table of d2 no longer shows Google's
+clicks.*
 
 Beside the statistics, Search Console shows what people searched for when
 Google showed the site, and the pages they found, over the last 28 days Google

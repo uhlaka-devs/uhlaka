@@ -1,14 +1,15 @@
 /**
  * Tools for a large site (ADR 0077): links a page could add, every page's
- * title and description in one table, and Google Search Console.
+ * title and description in one table. Google Search Console left the program
+ * for an extension (ADR 0129): an older site forgets the key it kept.
  */
 import { afterAll, describe, expect, test } from 'bun:test';
-import { generateKeyPairSync } from 'node:crypto';
+import { Database } from 'bun:sqlite';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Block, linkSuggestions, linksIn, normalizeBlocks, normalizeTypes } from '../src/core/index.ts';
-import { cleanSearchConsole, searchReport } from '../src/site/search-console.ts';
+import { SCHEMA_VERSION } from '../src/site/migrations.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
 import plain from '../themes/plain.json';
@@ -90,77 +91,29 @@ describe('every title and description in one table (ADR 0077 d2)', () => {
   });
 });
 
-describe('Google Search Console (ADR 0077 d3)', () => {
-  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-  const key = JSON.stringify({ type: 'service_account', client_email: 'reader@project.iam.gserviceaccount.com', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) });
-
-  test('a service account key and a property, or why not', () => {
-    expect(cleanSearchConsole({ key, property: '' }, 'https://example.com')).toMatchObject({ settings: { clientEmail: 'reader@project.iam.gserviceaccount.com', property: 'https://example.com/' } });
-    expect(cleanSearchConsole({ key: JSON.parse(key), property: 'sc-domain:example.com' }, '')).toMatchObject({ settings: { property: 'sc-domain:example.com' } });
-    expect(cleanSearchConsole({ key: 'not json' }, 'https://example.com')).toHaveProperty('problem');
-    expect(cleanSearchConsole({ key: '{"type":"user"}' }, 'https://example.com')).toHaveProperty('problem');
-    expect(cleanSearchConsole({ key }, '')).toHaveProperty('problem');
-    expect(cleanSearchConsole(null, '')).toHaveProperty('problem');
-  });
-
-  /** Google, as far as the site asks it: a token for a signed JWT, then each report. */
-  const google = (asked: { url: string; body: string; auth?: string }[], fail = '') => async (url: string, init: RequestInit): Promise<Response> => {
-    asked.push({ url, body: String(init.body), auth: (init.headers as Record<string, string>).authorization });
-    if (url.includes('oauth2')) return fail === 'token' ? Response.json({ error: 'invalid_grant', error_description: 'Invalid JWT Signature.' }, { status: 400 }) : Response.json({ access_token: 'tok' });
-    if (fail === 'report') return Response.json({ error: { message: 'User does not have sufficient permission' } }, { status: 403 });
-    const dimension = (JSON.parse(String(init.body)) as { dimensions: string[] }).dimensions[0];
-    return Response.json({ rows: [{ keys: [dimension === 'query' ? 'oak table' : 'https://example.com/about/'], clicks: 12, impressions: 340, ctr: 0.0353, position: 4.26 }] });
-  };
-
-  test('what people searched for and the pages they found, over 28 days Google has counted', async () => {
-    const asked: { url: string; body: string; auth?: string }[] = [];
-    const settings = (cleanSearchConsole({ key }, 'https://example.com') as { settings: Parameters<typeof searchReport>[0] }).settings;
-    const report = await searchReport(settings, { fetch: google(asked), now: Date.UTC(2026, 10, 22) });
-    expect(report).toEqual({
-      from: '2026-10-23',
-      to: '2026-11-19',
-      queries: [{ key: 'oak table', clicks: 12, impressions: 340, ctr: 0.0353, position: 4.3 }],
-      pages: [{ key: 'https://example.com/about/', clicks: 12, impressions: 340, ctr: 0.0353, position: 4.3 }],
-    });
-    const assertion = new URLSearchParams(asked[0]?.body).get('assertion') as string;
-    expect(assertion.split('.')).toHaveLength(3);
-    expect(JSON.parse(Buffer.from(assertion.split('.')[1] as string, 'base64url').toString())).toMatchObject({ iss: 'reader@project.iam.gserviceaccount.com', scope: 'https://www.googleapis.com/auth/webmasters.readonly' });
-    expect(asked[1]?.url).toBe('https://www.googleapis.com/webmasters/v3/sites/https%3A%2F%2Fexample.com%2F/searchAnalytics/query');
-    expect(asked[1]?.auth).toBe('Bearer tok');
-    await expect(searchReport(settings, { fetch: google([], 'token') })).rejects.toThrow('Invalid JWT Signature.');
-    await expect(searchReport(settings, { fetch: google([], 'report') })).rejects.toThrow('sufficient permission');
-  });
-
-  test('the owner connects it once it works; the staff read it, kept an hour', async () => {
-    const store = await Store.open(join(dir, 'console.db'));
-    await store.setSite({ name: 'Atelier', url: 'https://example.com' });
-    let fail = 'token';
-    const asked: { url: string; body: string }[] = [];
-    const editor = await startEditor(store, { listen: false, log: () => {}, searchConsoleFetch: (url, init) => google(asked, fail)(url, init) });
-    const call = (method: string, body?: unknown, query = '') =>
-      editor.fetch(new Request(`http://127.0.0.1:4321/api/search-console${query}`, { method, headers: { host: '127.0.0.1:4321', 'x-uhlaka-token': editor.token, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined }));
+describe('Google Search Console, an extension now (ADR 0129)', () => {
+  test('an older site forgets the key it kept, and the admin no longer answers for it', async () => {
+    const site = join(dir, 'console.db');
+    {
+      // A site as the program left it while Search Console was its own (ADR 0077 d3), at version 13.
+      const store = await Store.open(site);
+      await store.setSite({ name: 'Atelier', url: 'https://example.com' });
+      await store.rawForTests("INSERT INTO meta (key, value) VALUES ('searchconsole', ?)", [JSON.stringify({ clientEmail: 'reader@project.iam.gserviceaccount.com', privateKey: '-----BEGIN PRIVATE KEY-----', property: 'https://example.com/' })]);
+      await store.rawForTests("UPDATE meta SET value = '13' WHERE key = 'schema'");
+      await store.close();
+    }
+    const store = await Store.open(site, { beforeMigrating: async () => {} });
+    const editor = await startEditor(store, { listen: false, log: () => {} });
     try {
-      expect(await (await call('GET')).json()).toEqual({ connected: false });
-      expect((await call('PUT', { key: 'no' })).status).toBe(400);
-      const refused = await call('PUT', { key });
-      expect(refused.status).toBe(400);
-      expect(((await refused.json()) as { error: string }).error).toContain('Invalid JWT Signature.');
-      expect(await store.searchConsole()).toBeNull();
-
-      fail = '';
-      const connected = (await (await call('PUT', { key, property: '' })).json()) as { connected: boolean; email: string; report: { queries: unknown[] } };
-      expect(connected).toMatchObject({ connected: true, email: 'reader@project.iam.gserviceaccount.com', property: 'https://example.com/' });
-      expect(connected.report.queries).toHaveLength(1);
-      const before = asked.length;
-      expect(((await (await call('GET')).json()) as { report: unknown }).report).toBeDefined();
-      expect(asked.length).toBe(before);
-      fail = 'report';
-      expect(((await (await call('GET', undefined, '?fresh=1')).json()) as { error: string }).error).toContain('sufficient permission');
-      expect(await (await call('DELETE')).json()).toEqual({ connected: false });
-      expect(await store.searchConsole()).toBeNull();
+      const asked = await editor.fetch(new Request('http://127.0.0.1:4321/api/search-console', { headers: { host: '127.0.0.1:4321', 'x-uhlaka-token': editor.token } }));
+      expect(asked.status).toBe(404);
     } finally {
       editor.stop();
       await store.close();
     }
+    const db = new Database(site, { readonly: true });
+    expect(db.query("SELECT value FROM meta WHERE key = 'searchconsole'").all()).toEqual([]);
+    expect(db.query("SELECT value FROM meta WHERE key = 'schema'").get()).toEqual({ value: String(SCHEMA_VERSION) });
+    db.close();
   });
 });

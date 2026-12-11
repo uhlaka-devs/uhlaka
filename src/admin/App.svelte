@@ -124,7 +124,6 @@ import { adminLanguage, say, t } from './messages.ts';
 import { setPath } from './paths.ts';
 import SeoPanel from './SeoPanel.svelte';
 import SeoTable from './SeoTable.svelte';
-import SearchConsole from './SearchConsole.svelte';
 import SitePanel from './SitePanel.svelte';
 import StylePanel from './StylePanel.svelte';
 import WhoPanel from './WhoPanel.svelte';
@@ -1537,7 +1536,6 @@ onMount(() => {
           <Backups alone={site.alone} staticSite={upload?.reach === 'files'} onchanged={reload} />
         {:else if view === 'stats'}
           <Stats onchange={(next) => site && (site = { ...site, extensions: next })} onopen={openExtensionView} />
-          <SearchConsole {owner} />
         {:else if view === 'seo'}
           <SeoTable extensions={site.extensions} onopen={(slug, kind) => edit(slug, kind)} />
         {:else if view === 'comments'}

@@ -112,6 +112,14 @@ export const MIGRATIONS: readonly Migration[] = [
     // New tables beside comments, which the schema makes; nothing that was there changes.
     up: async () => {},
   },
+  {
+    to: 14,
+    what: 'Search Console leaves the program for an extension: the key it kept is forgotten (ADR 0129)',
+    // A service account's private key is not left behind where nothing reads it; the owner gives it to the extension.
+    up: async (_db, store) => {
+      await store.forgetSearchConsole();
+    },
+  },
 ];
 
 /** The newest version this program knows: what a new database is stamped with. */
