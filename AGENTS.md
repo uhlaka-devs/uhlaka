@@ -38,7 +38,9 @@ Rules that keep the site editable and good-looking:
   invent token names. Each has light and dark colours and follows the
   visitor's device (`"shows": "visitor"`); leave that as it is.
 - **Pictures** are `{ "src": "https://…", "alt": "…" }`, or files carried in
-  `media`. Every picture says what it shows in `alt`.
+  `media`. Every picture says what it shows in `alt`. To crop or turn one,
+  upload the picture you made as a new one (`POST /api/v1/media`) and point
+  the page at it; the library's file is never changed in place (ADR 0127).
 - **Players from other services** (`video`, `audio` or `embed` with a
   YouTube, Vimeo, Spotify, SoundCloud, Google Maps or OpenStreetMap address)
   reach visitors as a card that loads the player when they press Load, so the
@@ -282,6 +284,13 @@ What Uhlaka is and what it does: [README.md](README.md),
   a paid order's page, shown once approved; what a product's page shows of
   them is in `ShopShown.reviews` and in that entry's own build inputs, never
   in every page's.
+- **A picture edited** (ADR 0127): cropping, turning and flipping are the
+  admin's, drawn on a canvas (`PictureEditor.svelte`, with the geometry in
+  `src/core/crop.ts`) and uploaded through the ordinary
+  `POST /api/v1/media`, so the server makes its sizes as for any picture.
+  Never change a library file in place: its name is its bytes' hash, and
+  pages name it. The result is a new picture, "<name> (edited)", with the
+  original's `alt`; only the field it was edited from takes it.
 - **Mail** goes one way for everything the site sends (`siteMailer` in
   `src/site/site-mail.ts`): the environment's server, else Settings →
   E-mail, else the platform's; a form's or a comment's notice goes to
