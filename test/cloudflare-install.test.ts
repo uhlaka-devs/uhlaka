@@ -19,7 +19,7 @@ const UUID = '0b8f6c1e-1d2a-4c3b-9e8f-123456789abc';
 const files = async () => new Map([['worker.js', new TextEncoder().encode('export default {}')], ['assets/font.woff2', new Uint8Array([1, 2])]]);
 
 /** Cloudflare's tool as it answers, keeping what it was asked. */
-function fakeWrangler(options: { signedIn?: boolean; accounts?: { id: string; name: string }[]; deploy?: { ok: boolean; out: string } } = {}) {
+function fakeWrangler(options: { signedIn?: boolean; accounts?: { id: string; name: string }[]; deploy?: { ok: boolean; out: string }; deploys?: { ok: boolean; out: string }[] } = {}) {
   let signedIn = options.signedIn ?? false;
   const asked: string[] = [];
   const seen: { secrets?: string; settings?: Record<string, unknown> } = {};
@@ -38,6 +38,8 @@ function fakeWrangler(options: { signedIn?: boolean; accounts?: { id: string; na
     if (first === 'deploy') {
       seen.secrets = await Bun.file(args[2] as string).text();
       seen.settings = (await Bun.file(join(given.cwd as string, 'wrangler.json')).json()) as Record<string, unknown>;
+      const next = options.deploys?.shift();
+      if (next) return next;
       return options.deploy ?? { ok: true, out: 'Uploaded shop\nDeployed shop triggers\n  https://shop.elena.workers.dev\n  schedule: * * * * *' };
     }
     return { ok: true, out: '' };
@@ -89,6 +91,24 @@ describe('uhlaka cloudflare (ADR 0116 d9)', () => {
     const wrangler = fakeWrangler({ signedIn: true, deploy: { ok: false, out: 'X [ERROR] A request to the Cloudflare API failed: CPU limits are not supported for the Free plan [code: 100328]' } });
     const unread = (async () => new Response('', { status: 403 })) as unknown as typeof fetch;
     await expect(cloudflare('unread', { run: wrangler.run, fetch: unread, files, root, say: () => {} })).rejects.toThrow('needs the Workers Paid plan');
+  });
+
+  test("a queue Cloudflare does not list yet is waited for, then the Worker is sent again (seen on a real account)", async () => {
+    const lagging = [
+      { ok: false, out: "X [ERROR] A request to the Cloudflare API (/accounts/acc1/queues) failed.\nQueue name 'lag-draw' is already taken. Please use a different name and try again. [code: 11009]" },
+      { ok: false, out: 'X [ERROR] Queue "lag-draw" does not exist. To create it, run: wrangler queues create lag-draw' },
+    ];
+    const wrangler = fakeWrangler({ signedIn: true, deploys: [...lagging] });
+    const waited: number[] = [];
+    const own = await mkdtemp(join(tmpdir(), 'uhlaka-cloudflare-lag-'));
+    const made = await cloudflare('shop', { run: wrangler.run, fetch: paid, files, root: own, wait: async (ms) => void waited.push(ms), say: () => {} });
+    expect(wrangler.asked.filter((a) => a.startsWith('deploy'))).toHaveLength(3);
+    expect(waited).toHaveLength(2);
+    expect(made.url).toBe('https://shop.elena.workers.dev');
+    // Never listed: said plainly, not as a plan to choose.
+    const never = fakeWrangler({ signedIn: true, deploy: lagging[1] });
+    await expect(cloudflare('unread', { run: never.run, fetch: paid, files, root: own, wait: async () => {}, say: () => {} })).rejects.toThrow('still does not list the queue unread-draw');
+    await rm(own, { recursive: true, force: true });
   });
 
   test('with several accounts, it asks which', async () => {
