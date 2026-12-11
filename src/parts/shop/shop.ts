@@ -59,7 +59,7 @@ import { type Words, wordsFor } from '../../blocks/words.ts';
 import { openMailQueue } from '../../site/mail-queue.ts';
 import { normalizeTemplates, type OrderValues, renderTemplate, type TemplateName } from '../../site/site-mail.ts';
 import { byExtension, type CartLine, type ChargeAgain, type DownloadShown, type Invoicer, checkoutForm, dayOf, linesPart, type Order, type ReviewAsked, type OrderData, orderPart, orderText, type PayAsk, type PaymentChoice, renewsText, type ShopProviders, stateName, type Totals, totalsPart, type Typed } from './pages.ts';
-import { asCoupon, shopSchema, stockId } from './schema.ts';
+import { asCoupon, sentId, shopSchema, stockId } from './schema.ts';
 import { type InvoiceDoc, type InvoiceDocKind, invoiceDoc, ublOf } from './invoice.ts';
 import { invoicePdf } from './invoice-pdf.ts';
 import { mediaNameOf } from '../../core/index.ts';
@@ -111,6 +111,56 @@ export interface InvoiceRow {
   due: string;
   createdAt: string;
 }
+/** How far an invoice an extension sends on has gone (ADR 0122 d5). */
+export const SENT_STATES = ['sending', 'sent', 'accepted', 'refused', 'failed'] as const;
+export type SentState = (typeof SENT_STATES)[number];
+
+/**
+ * Where an extension sent an invoice the site made, and what came back (ADR
+ * 0122 d5): "e-Factura (ANAF)", accepted, its upload index. One for each
+ * invoice and extension; the extension's newest word replaces its last.
+ */
+export interface InvoiceSent {
+  extension: string;
+  /** Where it went, in the extension's words: "e-Factura (ANAF)". */
+  place: string;
+  state: SentState;
+  /** What the other side numbered it by: the upload index ANAF gave. */
+  reference: string;
+  /** What came back, in words: a refusal's reasons. */
+  said: string;
+  /** A page where it can be seen there, `https://…`; '' for none. */
+  link: string;
+  updatedAt: string;
+}
+
+/** What an extension says of an invoice it sent on (ADR 0122 d5), before it is cleaned. */
+export interface SentAsked {
+  place?: unknown;
+  state?: unknown;
+  reference?: unknown;
+  said?: unknown;
+  link?: unknown;
+}
+
+const asSent = (r: Row): InvoiceSent => ({
+  extension: String(r.extension ?? ''),
+  place: String(r.place ?? ''),
+  state: SENT_STATES.find((x) => x === r.state) ?? 'failed',
+  reference: String(r.reference ?? ''),
+  said: String(r.said ?? ''),
+  link: String(r.link ?? ''),
+  updatedAt: String(r.updated_at ?? ''),
+});
+
+/** One line of words an extension gives: no control characters, no line breaks, at most `most` long. */
+const oneLine = (value: unknown, most: number): string =>
+  String(value ?? '')
+    .replace(/[\u0000-\u001F\u007F]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, most);
+
 const asInvoice = (r: Row): InvoiceRow => ({
   id: String(r.id),
   order: String(r.order_id),
@@ -223,6 +273,13 @@ export interface OrdersLent {
   tracking: (id: string, tracking: string) => Promise<LentOrder>;
   sent: (id: string, tracking: string) => Promise<LentOrder>;
   completed: (id: string) => Promise<LentOrder>;
+  /**
+   * Where `extension` sent an invoice the site made, and what came back (ADR
+   * 0122 d5), shown on the order: `invoice` is the id `invoice.made` and
+   * `invoice.cancelled` carry. Said again, it replaces what the extension
+   * said before of that invoice.
+   */
+  invoiceSent: (extension: string, invoice: string, said: SentAsked) => Promise<InvoiceSent>;
 }
 
 /** Where an order is on its way: a courier moves it only forward (ADR 0079 d6). */
@@ -1369,10 +1426,11 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
   }
 
   /** What the Orders screen shows of an order's invoices (ADR 0081 d2): whether they are on, who makes them, and each asked for. */
-  async function invoicing(order: Order): Promise<{ when: ShopSettings['invoices']; maker: ShopSettings['maker']; by: string; list: InvoiceRow[] }> {
+  async function invoicing(order: Order): Promise<{ when: ShopSettings['invoices']; maker: ShopSettings['maker']; by: string; list: (InvoiceRow & { sent: InvoiceSent[] })[] }> {
     const { invoices: when, maker } = await settingsOf();
     const by = when === 'off' || maker === 'uhlaka' ? null : await invoicerOf()?.who().catch(() => null);
-    return { when, maker, by: maker === 'uhlaka' ? DISPLAY_NAME : (by?.title ?? ''), list: await invoicesOf(order.id) };
+    const sent = await sentOf(order.id);
+    return { when, maker, by: maker === 'uhlaka' ? DISPLAY_NAME : (by?.title ?? ''), list: (await invoicesOf(order.id)).map((i) => ({ ...i, sent: sent[i.id] ?? [] })) };
   }
 
   /** An order as the admin lists it. */
@@ -1393,10 +1451,17 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       if (request.method !== 'GET') return json({ error: 'not found' }, 404);
       const month = /^\d{4}-\d{2}$/.test(url.searchParams.get('month') ?? '') ? (url.searchParams.get('month') as string) : '';
       const kept = await db.rows<Row>('SELECT * FROM shop_invoice_docs ORDER BY created_at, code');
-      const docs = kept.map((r) => ({ doc: JSON.parse(String(r.data)) as InvoiceDoc, pdf: String(r.pdf ?? ''), xml: String(r.xml ?? '') })).filter((d) => !month || d.doc.issued.startsWith(month));
+      const docs = kept.map((r) => ({ doc: JSON.parse(String(r.data)) as InvoiceDoc, invoice: String(r.invoice_id), pdf: String(r.pdf ?? ''), xml: String(r.xml ?? '') })).filter((d) => !month || d.doc.issued.startsWith(month));
+      // Where the extensions sent each (ADR 0122 d5): "e-Factura (ANAF): accepted 5012345678".
+      const sent = new Map<string, string>();
+      for (const r of await db.rows<Row>('SELECT * FROM shop_invoice_sent ORDER BY created_at')) {
+        const s = asSent(r);
+        const words = `${s.place}: ${s.state}${s.reference ? ` ${s.reference}` : ''}`;
+        sent.set(String(r.invoice_id), sent.has(String(r.invoice_id)) ? `${sent.get(String(r.invoice_id))}; ${words}` : words);
+      }
       const files = new Map<string, string | Uint8Array>();
-      const head = ['number', 'kind', 'issued', 'due', 'cancels', 'order', 'buyer', 'company', 'tax code', 'country', 'without VAT', 'VAT', 'total', 'paid', 'currency'];
-      const lines = docs.map(({ doc }) =>
+      const head = ['number', 'kind', 'issued', 'due', 'cancels', 'order', 'buyer', 'company', 'tax code', 'country', 'without VAT', 'VAT', 'total', 'paid', 'currency', 'sent to'];
+      const lines = docs.map(({ doc, invoice }) =>
         [
           doc.number,
           doc.kind,
@@ -1413,6 +1478,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           ((doc.kind === 'credit' ? -1 : 1) * doc.totals.total / 100).toFixed(2),
           (doc.totals.paid / 100).toFixed(2),
           doc.currency,
+          sent.get(invoice) ?? '',
         ]
           .map(cell)
           .join(','),
@@ -1678,8 +1744,37 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           return number && !o.data.tracking && !isFinal(o.state) ? { tracking: number } : null;
         }),
       completed: (id) => changeFor(id, (o) => (onward(o, 'completed') ? { state: 'completed' } : null)),
+      invoiceSent,
     },
   };
+
+  /** Where an extension sent an invoice the site made, kept as {@link OrdersLent.invoiceSent} says. */
+  async function invoiceSent(extension: string, invoice: string, said: SentAsked): Promise<InvoiceSent> {
+    const id = String(invoice ?? '').slice(0, 200);
+    const row = id ? await one('SELECT * FROM shop_invoices WHERE id = ?', [id]) : null;
+    // Only an invoice the site made is told to extensions (ADR 0122 d5): one an app made was sent on by the app.
+    if (!row || !(await one('SELECT code FROM shop_invoice_docs WHERE invoice_id = ?', [id]))) throw new Error('there is no such invoice made by the site');
+    const state = SENT_STATES.find((x) => x === said.state);
+    if (!state) throw new Error(`an invoice sent on is ${SENT_STATES.join(', ')}`);
+    const place = oneLine(said.place, 80);
+    if (!place) throw new Error('say where the invoice was sent: "e-Factura (ANAF)"');
+    const link = oneLine(said.link, 500);
+    if (link && !/^https:\/\/[^\s/]+/i.test(link)) throw new Error('a link is an https:// address');
+    const at = new Date().toISOString();
+    const key = sentId(id, extension);
+    const values = [place, state, oneLine(said.reference, 120), oneLine(said.said, 1000), link, at];
+    const kept = await one('SELECT id FROM shop_invoice_sent WHERE id = ?', [key]);
+    if (kept) await db.run('UPDATE shop_invoice_sent SET place = ?, state = ?, reference = ?, said = ?, link = ?, updated_at = ? WHERE id = ?', [...values, key]);
+    else await db.run('INSERT INTO shop_invoice_sent (place, state, reference, said, link, updated_at, id, order_id, invoice_id, extension, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [...values, key, String(row.order_id), id, extension, at]);
+    return asSent((await one('SELECT * FROM shop_invoice_sent WHERE id = ?', [key])) as Row);
+  }
+
+  /** Where the extensions sent an order's invoices (ADR 0122 d5), by the invoice's id. */
+  async function sentOf(order: string): Promise<Record<string, InvoiceSent[]>> {
+    const by: Record<string, InvoiceSent[]> = {};
+    for (const r of await db.rows<Row>('SELECT * FROM shop_invoice_sent WHERE order_id = ? ORDER BY created_at', [order])) (by[String(r.invoice_id)] ??= []).push(asSent(r));
+    return by;
+  }
 
   /**
    * The ways to pay: the shop's own, then those the extensions offer (ADR

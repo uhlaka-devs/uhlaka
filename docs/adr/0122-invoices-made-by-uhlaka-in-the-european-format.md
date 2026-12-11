@@ -245,10 +245,47 @@ seller copied onto each invoice, the unit codes of UN/ECE Recommendation 20.
   hears them only from an action that declares `uses: ["orders"]`, since the
   invoice names the buyer. **Not yet:** an extension's answer (where it sent
   the invoice, the index ANAF gave) shown on the order; it comes with the
-  e-Factura extension, the first to need it.
+  e-Factura extension, the first to need it (below).
 - **For the accountant** (d4): Orders → **Download the invoices**, a zip
   with `invoices.csv` and each invoice's PDF and XML (`?month=YYYY-MM` for
   one month).
+
+## As built: an extension's answer on the order, and e-Factura (2026-12-11)
+
+d5's last part and d8, built together (thread "Build the e-Factura
+extension"), proposed to David in Romanian the same day.
+
+- **The answer** (d5): an action that uses `orders` calls
+  `host.invoices.sent(invoice, { place, state, reference?, said?, link? })`,
+  `invoice` being the `id` that `invoice.made` and `invoice.cancelled` carry.
+  `state` is `sending`, `sent`, `accepted`, `refused` or `failed`; `place`
+  is where it went in a few words ("e-Factura (ANAF)"), `reference` what the
+  other side numbered it by (ANAF's upload index), `said` its words (a
+  refusal's reasons), `link` an `https://` page. Only an invoice the site
+  made takes one. Kept in `shop_invoice_sent` (one row an invoice and an
+  extension, the newest word replacing the last; made with the shop's
+  tables, no schema step; in backups). The order shows it under the
+  invoice; the accountant's `invoices.csv` gains the column "sent to".
+- **Two small additions extensions needed**: `host.site()` gives the site's
+  address (`url`), so an extension can name its own route to a service
+  that sends the browser back; and an action may answer a screen with
+  `{ say, open }`: words for the owner, and an `https://` page they open
+  themselves (never opened by the admin on its own), within
+  `uhlaka.view/1`.
+- **e-Factura (Romania)** (d8), `efactura-ro` in `uhlaka-extensions`: hears
+  both events and writes the invoice again under CIUS-RO 1.0.1 from the
+  invoice's data (not from the program's XML): the county by ISO 3166-2,
+  Bucharest's sector as the town, a person by a CNP of thirteen zeros, no
+  Peppol profile or electronic address. Uploads to `uploadb2c` for a person,
+  `upload` for a company, `extern=DA` abroad, `standard=CN` for a credit
+  note; asks `stareMesaj` until `ok` or `nok`, then keeps ANAF's ZIP on the
+  order for the owner. The owner registers an OAuth application in SPV,
+  gives its client id and secret, and signs in once with the certificate
+  (the extension's route `anaf` takes the code back, checked against a
+  state the owner's button made, used once, 15 minutes); the tokens are
+  renewed daily a month before they end. ANAF's test environment can be
+  chosen. Tested against ANAF answered as its documentation describes it;
+  **not yet tried with a real certificate**.
 
 ## Reviewed 2026-12-11: the invoices stay in the shop's part
 

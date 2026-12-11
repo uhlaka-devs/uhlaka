@@ -10,7 +10,7 @@
  *
  * Part of Uhlaka's SDK, under the MIT licence (ADR 0020).
  */
-import type { ExtensionHost, Member } from './host.ts';
+import type { ExtensionHost, InvoiceSent, Member } from './host.ts';
 
 type Row = Record<string, unknown>;
 
@@ -34,7 +34,7 @@ export interface TestHostOptions {
   members?: Member[];
   levels?: { id: string; name: string }[];
   /** The site's name and languages. */
-  site?: { name: string; language: string; languages: string[] };
+  site?: { name: string; language: string; languages: string[]; url?: string };
   /** The published pages and entries. */
   published?: Awaited<ReturnType<ExtensionHost['published']>>;
   /** The entries of the types with its traits, by trait (`lesson`), for `host.entries`. */
@@ -72,6 +72,8 @@ export function testHost(options: TestHostOptions = {}) {
   const mail: { id: string; message: string; values?: { link?: string; name?: string; entry?: string; unsubscribe?: string } }[] = [];
   const orders = options.orders ?? [];
   const members = options.members ?? [];
+  /** What the extension said of the invoices it sent on (ADR 0122 d5), by the invoice's id. */
+  const sent: Record<string, InvoiceSent & { extension: string; updatedAt: string }> = {};
   let n = 0;
 
   const of = (c: string): Row[] => (rows[c] ??= []);
@@ -149,7 +151,7 @@ export function testHost(options: TestHostOptions = {}) {
       const body = init?.as === 'base64' ? (a.base64 ?? btoa(JSON.stringify(a.body))) : typeof a.body === 'string' ? a.body : JSON.stringify(a.body);
       return { status: a.status ?? 200, headers: {}, body };
     },
-    site: async () => options.site ?? { name: 'A site', language: 'en', languages: [] },
+    site: async () => ({ url: 'https://example.com', ...(options.site ?? { name: 'A site', language: 'en', languages: [] }) }),
     picture: async (src) => options.pictures?.[src] ?? null,
     published: async () => options.published ?? [],
     entries: async (trait) => options.entries?.[trait] ?? [],
@@ -196,6 +198,9 @@ export function testHost(options: TestHostOptions = {}) {
       sent: async (id, tracking) => move(id, `sent ${id} ${tracking}`, { state: 'sent', tracking }),
       completed: async (id) => move(id, `completed ${id}`, { state: 'completed' }),
     },
+    invoices: {
+      sent: async (invoice, said) => (sent[invoice] = { ...said, extension: 'test', updatedAt: new Date().toISOString() }),
+    },
   };
-  return { host, rows, calls, later, files, moved, mail, orders, members };
+  return { host, rows, calls, later, files, moved, mail, orders, members, sent };
 }
