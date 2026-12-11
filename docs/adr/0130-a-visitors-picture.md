@@ -1,6 +1,6 @@
 # ADR 0130 — A visitor's picture on their profile
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-11: "da", to the proposal and to merging)
 - **Date:** 2026-12-11
 - **Asked by:** David, 2026-12-11, project chat ("da, te rog"), to start the
   next step before beta: a picture on a visitor's profile (ADR 0120 d5, left
