@@ -378,6 +378,21 @@ function mailServer(mails) {
       await page.close();
     }
     assert(screens.length >= 5, `the admin's screens are read: ${screens.join(', ')}`);
+    // The site check's Accessibility part (d4) and the statement it offers (d5), from the owner's side.
+    {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      await page.goto(url);
+      await page.locator('[data-nav="pages"]').first().click();
+      await page.locator('[data-check-run]').click();
+      await page.locator('[data-check-access]').waitFor();
+      const problems = await page.locator('[data-check-access] [data-access-problem]').evaluateAll((items) => items.map((li) => `${li.dataset.accessProblem}: ${li.textContent}`));
+      assert(['skipped', 'vague', 'contrast'].every((p) => problems.some((line) => line.startsWith(`${p}:`) && line.includes('/owner-mistakes/'))), `the site check lists a level skipped, a link that says only "here" and a block's pale colours (${problems.join(' | ')})`);
+      await page.locator('[data-check-statement-make]').click();
+      await page.locator('iframe').waitFor();
+      const saved = await api('GET', '/api/state');
+      assert((saved.pages ?? []).some((p) => p.slug === 'accessibility'), 'Start an accessibility statement makes the page, as a draft, and opens it');
+      await page.close();
+    }
     console.log(`\nThe admin, reported until beta 1 (ADR 0132 d6): ${adminFound.size ? [...adminFound].map(([rule, at]) => `${rule} on ${at.join(', ')}`).join('; ') : 'nothing found'}`);
     if (process.env.GITHUB_STEP_SUMMARY && adminFound.size) require('node:fs').appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Accessibility of the admin (ADR 0132 d6)\n\n${[...adminFound].map(([rule, at]) => `- \`${rule}\` on ${at.join(', ')}`).join('\n')}\n`);
 

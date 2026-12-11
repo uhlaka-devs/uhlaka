@@ -111,6 +111,18 @@ try {
   await store.savePage({ slug: 'ready-made', title: 'Ready-made parts', description: 'Every ready-made part.', blocks: PATTERNS.flatMap((p) => patternBlocks(p.id)), inMenu: true });
   await store.publish('ready-made');
 
+  // What an owner may get wrong, for the site check's Accessibility part (ADR 0132 d4): kept out of the pages the browser test reads.
+  await store.savePage({
+    slug: 'owner-mistakes',
+    title: 'Owner mistakes',
+    description: 'What the site check points out.',
+    blocks: [
+      { type: 'hero', content: { title: 'Owner mistakes' } },
+      { type: 'text', content: { body: [{ type: 'heading', level: 4, children: [{ text: 'Too deep' }] }, { type: 'paragraph', children: [{ text: 'Our prices are ' }, { text: 'here', href: '/about/' }] }] }, style: { color: { value: '#cccccc' }, background: { value: '#ffffff' } } },
+    ],
+  });
+  await store.publish('owner-mistakes');
+
   // A community page for the conversations.
   await store.savePage({ slug: 'community', title: 'Community', description: 'Questions and answers.', blocks: [{ type: 'community', content: filled.community }] });
   await store.publish('community');
