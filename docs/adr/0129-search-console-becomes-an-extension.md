@@ -1,6 +1,6 @@
 # ADR 0129 — Google Search Console becomes an extension
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-11: "da", to accepting it and merging)
 - **Date:** 2026-12-11
 - **Asked by:** David, 2026-12-11, thread "Decide which features move to
   extensions" ("crezi ca ar trebui mutat ceva din functionalitati in

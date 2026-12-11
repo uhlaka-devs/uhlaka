@@ -1,6 +1,6 @@
 # ADR 0077 — Tools for a large site: links to add, every title in one table, Search Console
 
-- **Status:** Accepted (owner, 2026-11-22: "Da, toate, în ordinea asta", on the five SEO stages of ADR 0058; this is the fifth and last); d3 moved to an extension by ADR 0129 (proposed 2026-12-11)
+- **Status:** Accepted (owner, 2026-11-22: "Da, toate, în ordinea asta", on the five SEO stages of ADR 0058; this is the fifth and last); d3 moved to an extension by ADR 0129 (accepted 2026-12-11)
 - **Date:** 2026-11-27
 - **Builds on:** ADR 0050 (search and sharing), ADR 0058, ADR 0059 (AI for search engines), ADR 0053 (statistics)
 
