@@ -1,6 +1,6 @@
 # ADR 0131 — Everything is built before beta; beta only tests and fixes
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-11: "accept adr-ul")
 - **Date:** 2026-12-11
 - **Asked by:** David, 2026-12-11, thread "Review gaps before beta 1", after
   the review listed items "after beta": "nu prea as lasa dupa beta nimic.
@@ -46,7 +46,10 @@ From the review of 2026-12-11:
   (David, 2026-12-11: "le punem ca si optiuni si fiecare isi alege ce
   vrea").
 - A "coming soon" and maintenance page.
-- Interface translations beyond Romanian.
+- Interface translations: French, Spanish, Portuguese (Brazil's too), and
+  Italian, beside English and Romanian (David, 2026-12-11: "nu vad
+  necesitatea pentru altele … le putem adauga ulterior"). Others later, as
+  language packs.
 - A picture replaced everywhere it is used; brightness and filters (ADR 0127
   "Not done").
 
