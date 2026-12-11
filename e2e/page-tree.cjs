@@ -141,6 +141,8 @@ const blocks = [
     await page.locator('button[data-open="notes-copy"]').click();
     await page.locator('.builder:not([hidden])').waitFor();
     await page.locator('[data-duplicate-page]').click();
+    // The copy is saved, then opened in the builder; going back before that is reopened over the list.
+    await page.waitForFunction(() => location.hash.includes('edit/page/notes-copy-copy'));
     await page.locator('[data-back]').click();
     await page.locator('button[data-open="notes-copy-copy"]').waitFor();
     assert(true, 'the page open in the builder is duplicated from its settings');
