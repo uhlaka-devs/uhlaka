@@ -24,7 +24,7 @@ newsletter, courses, AI and the statistics' totals already are.
 Of what is still in the program, everything holds by one of the three, or was
 decided to stay by David: conversations (ADR 0120), reviews and products to
 download (they hang on the shop's orders, ADR 0126), the shop's own invoices
-(ADR 0122, numbered in the order's transaction; nothing runs while the shop is
+(ADR 0122, reviewed 2026-12-11: no key held, nothing runs while the shop is
 off), the import from WordPress and the static deploy (they must work in the
 desktop app, where extensions with server code are refused, ADR 0076 d7).
 
