@@ -8,6 +8,12 @@ import plain from '../../styles/plain.json';
 import studio from '../../styles/studio.json';
 import blueprint from '../../styles/blueprint.json';
 import ro from '../../languages/ro.json';
+import siteRestaurant from '../../sites/restaurant.uhlaka.json';
+import siteClinic from '../../sites/clinic.uhlaka.json';
+import siteOffice from '../../sites/office.uhlaka.json';
+import siteShop from '../../sites/shop.uhlaka.json';
+import siteSalon from '../../sites/salon.uhlaka.json';
+import sitePortfolio from '../../sites/portfolio.uhlaka.json';
 import baseCss from '../blocks/base.css' with { type: 'text' };
 import adminTokens from '../admin/tokens.css' with { type: 'text' };
 import { cleanFontFace, type FontFace } from '../core/index.ts';
@@ -18,6 +24,15 @@ import statsPackage from '../../extensions/stats/stats.uhlaka-extension' with { 
 
 /** The styles in `styles/`, by file name. */
 export const SHIPPED_STYLES: Record<string, unknown> = { 'blueprint.json': blueprint, 'plain.json': plain, 'studio.json': studio };
+/** The ready-made sites in `sites/` (ADR 0123), by file name, in the order they are offered. */
+export const SHIPPED_SITES: Record<string, unknown> = {
+  'restaurant.uhlaka.json': siteRestaurant,
+  'clinic.uhlaka.json': siteClinic,
+  'office.uhlaka.json': siteOffice,
+  'shop.uhlaka.json': siteShop,
+  'salon.uhlaka.json': siteSalon,
+  'portfolio.uhlaka.json': sitePortfolio,
+};
 /** The language packs in `languages/`, by file name. */
 export const SHIPPED_LANGUAGES: Record<string, unknown> = { 'ro.json': ro };
 /** Uhlaka's tab icon, the logo's 16 px drawing (ADR 0080 d3, d4). */

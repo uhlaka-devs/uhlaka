@@ -1,0 +1,145 @@
+import { describe, expect, test } from 'bun:test';
+import { cleanReadyHead, moveLinks, readyWordsIn, roomFor, tellReady } from '../src/core/index.ts';
+import { applyReadySite, hasNothingOwn, NeedsExtension, readyCards, readyPicture, shippedReadySites } from '../src/site/ready-sites.ts';
+import { fill } from '../src/site/start.ts';
+import { Store } from '../src/site/store.ts';
+import { SHIPPED_SITES } from '../src/site/shipped.ts';
+import { readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+
+const LANGUAGES = ['ro', 'fr', 'es', 'pt', 'it'];
+const newSite = async (language = 'en'): Promise<Store> => {
+  const store = await Store.open(':memory:');
+  await fill(store, 'served', 'sample');
+  if (language !== 'en') await store.setSite({ ...(await store.site()), language });
+  return store;
+};
+
+describe('the ready-made sites the program carries (ADR 0123)', () => {
+  test('six, each a content file with its card, in the order they are offered', async () => {
+    expect(Object.keys(SHIPPED_SITES).sort()).toEqual((await readdir(join(import.meta.dir, '..', 'sites'))).filter((f) => f.endsWith('.uhlaka.json')).sort());
+    expect(shippedReadySites().map((s) => s.head.id)).toEqual(['restaurant', 'clinic', 'office', 'shop', 'salon', 'portfolio']);
+    for (const { head, file } of shippedReadySites()) {
+      expect(head.line.length).toBeGreaterThan(20);
+      expect(file.pages?.length).toBeGreaterThanOrEqual(3);
+      expect(file.pages?.every((p) => p.published === null)).toBe(true);
+      expect(file.style?.published).toBeTruthy();
+    }
+  });
+
+  test('every picture is in the file, small, and says what it shows; at most 400 KB a site (q4)', () => {
+    for (const { head, file } of shippedReadySites()) {
+      const named = new Set(file.media.map((m) => m.name));
+      const bytes = file.media.reduce((sum, m) => sum + Buffer.from(m.data, 'base64').length, 0);
+      expect(bytes).toBeLessThanOrEqual(400 * 1024);
+      if (head.picture) expect(named.has(head.picture)).toBe(true);
+      const look = (v: unknown): void => {
+        if (Array.isArray(v)) v.forEach(look);
+        else if (v && typeof v === 'object') {
+          const o = v as Record<string, unknown>;
+          if (typeof o.src === 'string' && o.src.startsWith('/media/')) {
+            expect(named.has(o.src.slice(7))).toBe(true);
+            expect(String(o.alt ?? '').length).toBeGreaterThan(5);
+          }
+          Object.values(o).forEach(look);
+        }
+      };
+      look(file.pages);
+      look(file.types);
+    }
+  });
+
+  test('every word a person reads is told in each of the interface languages', () => {
+    for (const { head, file } of shippedReadySites()) {
+      const words = readyWordsIn({ name: head.name, line: head.line, pages: file.pages, forms: file.forms, types: file.types, settings: file.settings });
+      const asked = [...words, head.name, head.line];
+      for (const language of LANGUAGES) {
+        const missing = asked.filter((w) => !head.words[language]?.[w]);
+        expect({ site: head.id, language, missing }).toEqual({ site: head.id, language, missing: [] });
+      }
+    }
+  });
+});
+
+describe('the words of a ready-made site', () => {
+  const head = cleanReadyHead({ id: 'Café', name: 'Café', words: { ro: { 'Book a table': 'Rezervă o masă', Menu: 'Meniu' }, en: { x: 'y' }, 'bad language': { a: 'b' } } });
+
+  test('the head is cleaned: an id, only real languages, no English among them', () => {
+    expect(head?.id).toBe('cafe');
+    expect(Object.keys(head?.words ?? {})).toEqual(['ro']);
+    expect(cleanReadyHead({ name: 'No id' })).toBeNull();
+  });
+
+  test('words are told; names a program reads are not', () => {
+    const told = tellReady({ title: 'Menu', slug: 'Menu', action: { label: 'Book a table', href: '/book/' }, style: { name: 'Menu' } }, head?.words.ro ?? {});
+    expect(told).toEqual({ title: 'Meniu', slug: 'Menu', action: { label: 'Rezervă o masă', href: '/book/' }, style: { name: 'Menu' } });
+  });
+
+  test('a page whose address is taken gets another, and links follow it', () => {
+    const moves = roomFor(['', 'menu', 'book'], new Set(['', 'menu', 'menu-2']));
+    expect([...moves]).toEqual([['', 'home-2'], ['menu', 'menu-3']]);
+    expect(moveLinks({ a: { href: '/menu/#fish' }, b: { href: '/' }, c: { href: '/book/' } }, moves)).toEqual({ a: { href: '/menu-3/#fish' }, b: { href: '/home-2/' }, c: { href: '/book/' } });
+  });
+});
+
+describe('applying one', () => {
+  test('a new site with its sample pages takes it whole, in its language, as drafts', async () => {
+    const store = await newSite('ro');
+    await store.setSite({ ...(await store.site()), name: 'La Mama' });
+    expect(await hasNothingOwn(store)).toBe(true);
+    const report = await applyReadySite(store, 'restaurant', 'new');
+    const site = await store.site();
+    expect(site.name).toBe('La Mama');
+    expect(site.language).toBe('ro');
+    const pages = await store.pages();
+    expect(pages.map((p) => p.slug).sort()).toEqual(['', 'book', 'menu']);
+    expect(pages.every((p) => !p.published)).toBe(true);
+    expect((await store.draft('menu'))?.title).toBe('Meniu');
+    expect(report.pages).toBe(3);
+    expect((await store.forms()).some((f) => f.name === 'table')).toBe(true);
+    expect(await store.publishedSiteStyle()).toBeTruthy();
+  });
+
+  test('a site with its own pages is refused the whole site, and takes its pages beside its own', async () => {
+    const store = await newSite();
+    await store.savePage({ slug: 'menu', title: 'Our own menu', inMenu: true, blocks: [] });
+    await store.publish('menu');
+    expect(await hasNothingOwn(store)).toBe(false);
+    await expect(applyReadySite(store, 'restaurant', 'new')).rejects.toThrow('pages of its own');
+    let backups = 0;
+    const report = await applyReadySite(store, 'restaurant', 'pages', { backup: async () => `before-ready-site-${++backups}` });
+    expect(report.backup).toBe('before-ready-site-1');
+    expect((await store.draft('menu'))?.title).toBe('Our own menu');
+    expect((await store.draft('menu-2'))?.title).toBe('Menu');
+    expect(JSON.stringify((await store.draft('home-2'))?.blocks)).toContain('/menu-2/');
+    expect(report.notes.join(' ')).toContain('another address');
+  });
+
+  test('only its style: nothing else changes, and the style waits to be published', async () => {
+    const store = await newSite();
+    const before = await store.pages();
+    const published = await store.publishedSiteStyle();
+    await applyReadySite(store, 'portfolio', 'style');
+    expect(await store.pages()).toEqual(before);
+    expect(await store.publishedSiteStyle()).toEqual(published);
+    expect(await store.siteStyleChanged()).toBe(true);
+  });
+
+  test('one that needs an extension that is not on is refused, unless asked to go without (q6)', async () => {
+    const store = await newSite();
+    await expect(applyReadySite(store, 'salon', 'new')).rejects.toBeInstanceOf(NeedsExtension);
+    const report = await applyReadySite(store, 'salon', 'new', { without: true });
+    expect(report.left).toEqual(['bookings']);
+    const cards = await readyCards(store, 'en');
+    expect(cards.find((c) => c.id === 'salon')?.needs).toEqual([{ name: 'bookings', on: false, installed: false, displayName: 'bookings' }]);
+  });
+
+  test('a card is in the language asked for, and its picture is served', async () => {
+    const store = await newSite();
+    const cards = await readyCards(store, 'ro');
+    expect(cards).toHaveLength(6);
+    expect(cards[0]?.name).toBe(shippedReadySites()[0]?.head.words.ro?.[shippedReadySites()[0]?.head.name ?? '']);
+    const picture = await readyPicture(store, 'restaurant');
+    expect(picture?.type).toBe('image/webp');
+  });
+});
