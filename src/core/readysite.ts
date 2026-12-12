@@ -74,7 +74,7 @@ export function readyWordsFor(head: Pick<ReadySiteHead, 'words'>, language: stri
 const UNTOLD = new Set(['type', 'slug', 'id', 'src', 'href', 'form', 'source', 'variant', 'layout', 'icon', 'block', 'kind', 'name', 'path', 'trait', 'zone', 'at', 'columns', 'data', 'format', 'program', 'madeAt', 'parts', 'language', 'languages', 'url', 'until', 'currency', 'sku', 'country', 'look', 'email', 'phone', 'schema']);
 /** A content type's `name` and a price plan's are words a person reads, unlike a form's or a person's `name`. */
 const untold = (key: string, within: Record<string, unknown> | null): boolean => UNTOLD.has(key) && !(key === 'name' && within !== null && ('singular' in within || 'price' in within));
-const WHOLE = new Set(['style', 'from', 'who', 'ready', 'media']);
+const WHOLE = new Set('style who from ready media'.split(' '));
 
 /** A copy of a value with each of its words told in the words given; what they do not have stays in English. */
 export function tellReady<T>(value: T, words: Record<string, string>): T {
