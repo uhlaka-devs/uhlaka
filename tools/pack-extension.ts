@@ -4,7 +4,9 @@
  *   bun tools/pack-extension.ts <folder> [out-folder] [--key <key-file>]
  *
  * The folder holds `manifest.json` and, when it has actions, `index.ts`,
- * which exports `actions`. The code is bundled into one module: nothing is
+ * which exports `actions`. The ready-made sites and styles the manifest names
+ * by file (`"sites": ["sites/salon.uhlaka.json"]`, `"styles": [...]`) are
+ * carried whole in the package's manifest (ADR 0123 p3, p4). The code is bundled into one module: nothing is
  * installed beside it. The package is checked as Uhlaka will check it.
  *
  * With `--key`, a file made by `tools/extension-key.ts`, the package is signed
@@ -23,7 +25,11 @@ export function nextBreaking(min: string): string {
 }
 
 export async function packExtension(folder: string, out = folder, keyFile?: string): Promise<{ file: string; sha256: string }> {
-  const read = await Bun.file(join(folder, 'manifest.json')).json();
+  const given = await Bun.file(join(folder, 'manifest.json')).json();
+  // Its ready-made sites and styles are named by file and carried whole, so the signature covers them (ADR 0123 p3, p4).
+  const carried = async (key: 'sites' | 'styles') => (Array.isArray(given[key]) ? await Promise.all(given[key].map((one: unknown) => (typeof one === 'string' ? Bun.file(join(folder, one)).json() : one))) : undefined);
+  const [sites, styles] = [await carried('sites'), await carried('styles')];
+  const read = { ...given, ...(sites ? { sites } : {}), ...(styles ? { styles } : {}) };
   const manifest = read.uhlakaMaxVersion ? read : { ...read, uhlakaMaxVersion: nextBreaking(String(read.uhlakaMinVersion ?? '0.0.0')) };
   const entry = join(folder, 'index.ts');
   let code = '';

@@ -1,10 +1,12 @@
 import { describe, expect, test } from 'bun:test';
-import { cleanReadyHead, moveLinks, readyWordsIn, roomFor, tellReady } from '../src/core/index.ts';
+import { cleanReadyHead, EXTENSION_FORMAT, moveLinks, parseExtension, readyWordsIn, roomFor, tellReady } from '../src/core/index.ts';
 import { applyReadySite, hasNothingOwn, readyExamples, NeedsExtension, readyCards, readyPicture, shippedReadySites } from '../src/site/ready-sites.ts';
 import { fill } from '../src/site/start.ts';
 import { Store } from '../src/site/store.ts';
 import { SHIPPED_SITES } from '../src/site/shipped.ts';
 import { readdir } from 'node:fs/promises';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const LANGUAGES = ['ro', 'fr', 'es', 'pt', 'it'];
@@ -194,6 +196,54 @@ describe('the check before publishing (ADR 0123 p2)', () => {
       expect((await publish('')).status).toBe(200);
     } finally {
       editor.stop();
+    }
+  });
+});
+
+describe('ready-made sites and styles an extension brings (ADR 0123 p3, p4)', () => {
+  const site = (id: string) => ({ ...(SHIPPED_SITES['office.uhlaka.json'] as Record<string, unknown>), ready: { ...((SHIPPED_SITES['office.uhlaka.json'] as { ready: Record<string, unknown> }).ready), id, name: `Office ${id}` } });
+  const style = (name: string) => ({ ...(JSON.parse(readFileSync(join(import.meta.dir, '..', 'styles', 'plain.json'), 'utf8')) as Record<string, unknown>), name });
+  const pkg = (manifest: Record<string, unknown>) => ({ format: EXTENSION_FORMAT, code: '', manifest: { name: 'school', displayName: 'School', version: '1.0.0', ...manifest } });
+
+  test('the manifest carries them whole, checked: at most six sites, each a content file with a ready part, and styles a style reads', () => {
+    const { pkg: ok } = parseExtension(pkg({ sites: [site('school')], styles: [style('Chalk')] }));
+    expect(ok?.manifest.sites).toHaveLength(1);
+    expect(ok?.manifest.styles?.[0]?.name).toBe('Chalk');
+    expect(parseExtension(pkg({})).pkg?.manifest).not.toHaveProperty('sites');
+    expect(parseExtension(pkg({ sites: Array.from({ length: 7 }, (_, i) => site(`s${i}`)) })).problems.join(' ')).toContain('at most 6');
+    expect(parseExtension(pkg({ sites: [{ pages: [] }] })).problems.join(' ')).toContain('"ready" part');
+    expect(parseExtension(pkg({ sites: [site('a'), site('a')] })).problems.join(' ')).toContain('twice');
+    expect(parseExtension(pkg({ styles: [{ name: 'Nothing' }] })).problems.join(' ')).toContain('not a style');
+  });
+
+  test('an extension that is on offers its sites beside the program\'s, with its name; off, it offers none', async () => {
+    const store = await newSite();
+    await store.installExtension(pkg({ sites: [site('school'), site('restaurant')] }), 'a'.repeat(64));
+    await store.enableExtension('school', true);
+    const cards = await readyCards(store, 'en');
+    expect(cards.map((c) => c.id)).toEqual(['restaurant', 'clinic', 'office', 'shop', 'salon', 'portfolio', 'school']);
+    expect(cards.at(-1)?.extension).toBe('School');
+    const report = await applyReadySite(store, 'school', 'new');
+    expect(report.pages).toBeGreaterThanOrEqual(3);
+    await store.enableExtension('school', false);
+    expect((await readyCards(store, 'en')).map((c) => c.id)).not.toContain('school');
+  });
+
+  test('the packer carries the files the manifest names', async () => {
+    const { packExtension } = await import('../tools/pack-extension.ts');
+    const folder = mkdtempSync(join(tmpdir(), 'uhlaka-pack-ready-'));
+    try {
+      mkdirSync(join(folder, 'sites'));
+      mkdirSync(join(folder, 'styles'));
+      writeFileSync(join(folder, 'sites', 'school.uhlaka.json'), JSON.stringify(site('school')));
+      writeFileSync(join(folder, 'styles', 'chalk.json'), JSON.stringify(style('Chalk')));
+      writeFileSync(join(folder, 'manifest.json'), JSON.stringify(pkg({ sites: ['sites/school.uhlaka.json'], styles: ['styles/chalk.json'] }).manifest));
+      const { file } = await packExtension(folder);
+      const { pkg: packed } = parseExtension(JSON.parse(readFileSync(file, 'utf8')));
+      expect(cleanReadyHead(packed?.manifest.sites?.[0]?.ready)?.id).toBe('school');
+      expect(packed?.manifest.styles?.[0]?.name).toBe('Chalk');
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
     }
   });
 });

@@ -31,7 +31,7 @@ const ADMIN_PATHS = new Set(['/admin', '/preview']);
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compile } from 'svelte/compiler';
-import { exampleWordsIn, prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, parseSiteStyle, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss, fontSlug, defaultSitePage, isSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage, withOwnPart, FieldRulesError } from '../core/index.ts';
+import { exampleWordsIn, prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_PACKAGE_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, parseSiteStyle, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss, fontSlug, defaultSitePage, isSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage, withOwnPart, FieldRulesError } from '../core/index.ts';
 import type { EntryLists } from '../blocks/editing.ts';
 import { type FetchImage, fetchImage as fetchOverNetwork, IMPORT_MAX_BYTES, type ImportReport, runImport } from '../import/run.ts';
 import { type ImportPlan, planImport } from '../import/wxr.ts';
@@ -573,7 +573,12 @@ export async function startEditor(
     site: await store.site(),
     siteStyle: await siteStyle(),
     siteStyleChanged: await store.siteStyleChanged(),
-    siteStyles,
+    ...(await (async () => {
+      // The ready-made styles of the extensions that are on, beside the program's, with the name of the one that brought each (ADR 0123 p4).
+      const brought = (await store.extensions()).filter((e) => e.enabled).flatMap((e) => (e.manifest.styles ?? []).map((style) => ({ style, from: e.manifest.displayName })));
+      const more = brought.filter((b, i) => !siteStyles.some((s) => s.name === b.style.name) && brought.findIndex((o) => o.style.name === b.style.name) === i);
+      return { siteStyles: [...siteStyles, ...more.map((b) => b.style)], siteStylesFrom: Object.fromEntries(more.map((b) => [b.style.name, b.from])) };
+    })()),
     languages: languages(),
     me: shown(me),
     // Who may be named an entry's author, and whose name a list shows (ADR 0055 d2).
@@ -806,7 +811,7 @@ export async function startEditor(
     if (name === 'offer' || name === 'install') {
       if (!owner) return refused;
       if (request.method !== 'POST') return json({ error: 'not found' }, 404);
-      if (Number(request.headers.get('content-length') ?? 0) > EXTENSION_MAX_BYTES) return json({ error: 'an extension is at most 5 MB' }, 413);
+      if (Number(request.headers.get('content-length') ?? 0) > EXTENSION_PACKAGE_MAX_BYTES) return json({ error: 'an extension is at most 14 MB' }, 413);
       const text = await request.text();
       if (name === 'offer') return json({ offer: await extensions.offer(text) });
       await extensions.install(text, url.searchParams.get('sha256') ?? '');

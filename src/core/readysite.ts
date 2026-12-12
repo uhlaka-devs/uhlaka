@@ -26,7 +26,7 @@ export interface ReadySiteHead {
 }
 
 /** What a ready-made site may hold (ADR 0123 p3): six an extension, 8 MB in all, a picture at most 400 KB a site. */
-export const READY_SITE_LIMITS = { perExtension: 6, extensionBytes: 8 * 1024 * 1024, siteBytes: 1024 * 1024, languages: 24, words: 1500, needs: 4 } as const;
+export const READY_SITE_LIMITS = { perExtension: 6, extensionBytes: 8 * 1024 * 1024, languages: 24, words: 1500, needs: 4 } as const;
 
 const LANGUAGE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
 

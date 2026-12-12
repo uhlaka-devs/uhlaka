@@ -13,12 +13,15 @@ import { FACES_CSS, readyMade } from './siteStyleEdit.ts';
 let {
   siteStyle,
   ready,
+  from = {},
   onchoose,
   ondownload,
 }: {
   siteStyle: SiteStyle;
   /** The styles that ship (`styles/`). */
   ready: SiteStyle[];
+  /** The ready-made styles an extension brought, by name: the extension's (ADR 0123 p4). */
+  from?: Record<string, string>;
   onchoose: (siteStyle: SiteStyle) => void;
   /** Keeps the style as it is now, as a file. */
   ondownload: () => void;
@@ -74,6 +77,7 @@ function choose(style: SiteStyle): void {
       </span>
       <span class="name">
         {style.name}
+        {#if from[style.name]}<small data-style-from>{say(t.ready.fromExtension, { name: from[style.name] ?? "" })}</small>{/if}
         {#if current}<small>{untouched ? t.look.inUse : t.look.inUseChanged}</small>{/if}
       </span>
     </button>

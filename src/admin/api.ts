@@ -391,6 +391,8 @@ export interface State {
   /** The style being worked on differs from the published one. */
   siteStyleChanged: boolean;
   siteStyles: SiteStyle[];
+  /** The ready-made styles an extension brought, by name: the extension's (ADR 0123 p4). */
+  siteStylesFrom?: Record<string, string>;
   /** English, and every language pack the installation has (ADR 0021). */
   languages: LanguageInfo[];
   me: Me;

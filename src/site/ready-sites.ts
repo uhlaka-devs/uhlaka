@@ -79,8 +79,9 @@ export async function readySites(store: Store): Promise<ReadySite[]> {
   const brought: ReadySite[] = [];
   for (const extension of await store.extensions()) {
     if (!extension.enabled) continue;
-    for (const text of (extension as { sites?: string[] }).sites ?? []) {
-      const site = readReadySite(text, extension.manifest.name);
+    // Checked again as a content file: a site that is not one is left out, never applied half.
+    for (const raw of extension.manifest.sites ?? []) {
+      const site = readReadySite(JSON.stringify(raw), extension.manifest.name);
       if (site && !brought.some((s) => s.head.id === site.head.id)) brought.push(site);
     }
   }
@@ -90,7 +91,8 @@ export async function readySites(store: Store): Promise<ReadySite[]> {
 /** A ready-made site as a card shows it: its name and sentence in a language, and what it needs, and whether that is on here. */
 export async function readyCards(store: Store, language: string) {
   const on = new Map((await store.extensions()).map((e) => [e.manifest.name, { on: e.enabled, name: e.manifest.displayName }]));
-  return (await readySites(store)).map(({ head, extension }) => {
+  return (await readySites(store)).map(({ head, extension: from }) => {
+    const extension = from ? (on.get(from)?.name ?? from) : '';
     const words = readyWordsFor(head, language);
     return {
       id: head.id,

@@ -22,6 +22,7 @@ let {
   site,
   siteStyle,
   ready,
+  readyFrom = {},
   changed,
   pages,
   lists,
@@ -45,6 +46,8 @@ let {
   site: Site;
   siteStyle: SiteStyle;
   ready: SiteStyle[];
+  /** The ready-made styles an extension brought, by name: the extension's (ADR 0123 p4). */
+  readyFrom?: Record<string, string>;
   /** The style differs from the one visitors see. */
   changed: boolean;
   pages: PageInfo[];
@@ -92,7 +95,7 @@ let {
 <div role="tabpanel" data-design={part}>
   {#if part === 'style'}
     <p class="hint" data-panel-intro="style">{t.look.styleIntro}</p>
-    <SiteStyleBuilder {siteStyle} onchange={onsitestyle} {handPicked} {ready} {onchoose} />
+    <SiteStyleBuilder {siteStyle} onchange={onsitestyle} {handPicked} {ready} {readyFrom} {onchoose} />
     <PagePanel {site} {siteStyle} {onsite} {onsitestyle} />
   {:else if part === 'text'}
     <TextPanel {siteStyle} {onsitestyle} />

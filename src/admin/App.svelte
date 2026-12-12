@@ -1693,6 +1693,7 @@ onMount(() => {
           site={site.site}
           siteStyle={site.siteStyle}
           ready={site.siteStyles}
+          readyFrom={site.siteStylesFrom ?? {}}
           changed={site.siteStyleChanged}
           pages={pagesIn(site.site, site.site.language, site.pages)}
           lists={menuLists}
