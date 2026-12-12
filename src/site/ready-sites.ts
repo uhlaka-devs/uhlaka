@@ -11,7 +11,7 @@
  *   a page whose address is taken comes under another, the menu is left as
  *   it is. A backup is made first (q3).
  */
-import { cleanReadyHead, isObject, moveLinks, PATTERN_WORDS, type ReadySiteHead, readyWordsFor, roomFor, samplePages, tellReady, withoutIds } from '../core/index.ts';
+import { cleanReadyHead, isObject, moveLinks, PATTERN_WORDS, type ReadySiteHead, readyWordsFor, readyWordsIn, roomFor, samplePages, tellReady, withoutIds } from '../core/index.ts';
 import { readContentFile, runContentImport } from '../import/uhlaka.ts';
 import type { ImportReport } from '../import/run.ts';
 import { sampleWords } from './start.ts';
@@ -51,6 +51,27 @@ export function shippedReadySites(): ReadySite[] {
     return site ? [site] : [];
   });
   return shipped;
+}
+
+/** Shorter than this, a word of a ready-made site ("Menu", "Book a table") is as likely the owner's own: only sentences stop publishing. */
+export const EXAMPLE_LENGTH = 40;
+const examplesOf = new WeakMap<ReadySite, string[]>();
+/**
+ * The example sentences of ready-made sites' pages, in English and in every
+ * language each carries, for the check before publishing (ADR 0123 p2): a
+ * page that still holds one is not published, as with the ready-made parts'
+ * words (ADR 0107 d1). Names, addresses and short labels are left out.
+ */
+export function readyExamples(sites: readonly ReadySite[]): string[] {
+  return sites.flatMap((site) => {
+    let found = examplesOf.get(site);
+    if (!found) {
+      const english = readyWordsIn(site.file.pages ?? []).filter((w) => w.trim().length >= EXAMPLE_LENGTH);
+      found = [...english, ...Object.values(site.head.words).flatMap((told) => english.map((w) => told[w] ?? '').filter((w) => w.trim().length >= EXAMPLE_LENGTH))];
+      examplesOf.set(site, found);
+    }
+    return found;
+  });
 }
 
 /** Every ready-made site this site may use: the program's, then those of its extensions that are on. */

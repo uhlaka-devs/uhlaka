@@ -2288,6 +2288,7 @@ export const en = {
     hint: 'Click to add it to the page as a copy that is yours to change. Something that must stay the same on many pages is a section.',
     startFrom: 'Start from',
     examplesLeft: 'This page still has example words from a ready-made part: "{words}". Replace them with your own, or delete them, then publish.',
+    examplesLeftSite: 'This page still has example words from the ready-made site: "{words}". Replace them with your own, or delete them, then publish.',
     groups: { top: 'Top of a page', about: 'About', services: 'Services', prices: 'Prices', team: 'Team', testimonials: 'Testimonials', questions: 'Questions', work: 'Our work', action: 'Call to action', contact: 'Contact' } as Record<string, string>,
     names: { hero: 'Headline with two buttons', 'about-picture': 'A picture beside the text', 'about-text': 'A title and a few paragraphs', 'services-three': 'Three services', 'services-four': 'Four services', 'prices-three': 'Three plans', 'team-three': 'Three people', 'testimonials-three': 'Three clients', questions: 'Four questions', 'work-gallery': 'A gallery', 'action-band': 'A title and a button', 'action-columns': 'Text beside two buttons', 'contact-form': 'Address beside the form', accessibility: 'An accessibility statement' } as Record<string, string>,
     pages: { empty: 'An empty page', home: 'A home page', about: 'About us', services: 'Services and prices', contact: 'Contact', landing: 'A landing page', accessibility: 'Accessibility statement' } as Record<string, string>,

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { cleanReadyHead, moveLinks, readyWordsIn, roomFor, tellReady } from '../src/core/index.ts';
-import { applyReadySite, hasNothingOwn, NeedsExtension, readyCards, readyPicture, shippedReadySites } from '../src/site/ready-sites.ts';
+import { applyReadySite, hasNothingOwn, readyExamples, NeedsExtension, readyCards, readyPicture, shippedReadySites } from '../src/site/ready-sites.ts';
 import { fill } from '../src/site/start.ts';
 import { Store } from '../src/site/store.ts';
 import { SHIPPED_SITES } from '../src/site/shipped.ts';
@@ -161,3 +161,39 @@ describe('choosing one when the site is made (q2)', () => {
   });
 });
 
+
+describe('the check before publishing (ADR 0123 p2)', () => {
+  test('a ready-made site\'s example sentences are known in every language it carries; short labels are not', () => {
+    const examples = new Set(readyExamples(shippedReadySites()));
+    const restaurant = shippedReadySites().find((s) => s.head.id === 'restaurant')!.head;
+    const sentence = 'A family kitchen by the river, with a short menu that changes with the season.';
+    expect(examples.has(sentence)).toBe(true);
+    for (const language of LANGUAGES) expect(examples.has(restaurant.words[language]![sentence]!)).toBe(true);
+    expect(examples.has('Book a table')).toBe(false);
+    expect(examples.has('Trattoria del Ponte')).toBe(false);
+  });
+
+  test('a page taken from one is not published until its example sentences are replaced, in the site\'s language too', async () => {
+    const { startEditor } = await import('../src/site/server.ts');
+    const store = await newSite('fr');
+    await applyReadySite(store, 'restaurant', 'new');
+    const editor = await startEditor(store, { listen: false });
+    try {
+      const publish = async (slug: string) => {
+        const response = await editor.fetch(new Request('http://127.0.0.1:4321/api/publish', { method: 'POST', headers: { host: '127.0.0.1:4321', 'x-uhlaka-token': editor.token, 'content-type': 'application/json' }, body: JSON.stringify({ slug }) }));
+        return { status: response.status, data: (await response.json()) as { examples?: string[] } };
+      };
+      const refused = await publish('');
+      expect(refused.status).toBe(409);
+      expect(refused.data.examples).toContain('Une cuisine familiale au bord de la rivière, avec une courte carte qui change au fil des saisons.');
+      const home = (await store.draft(''))!;
+      const known = new Set(readyExamples(shippedReadySites()));
+      const own = (value: unknown): unknown =>
+        typeof value === 'string' ? (known.has(value.trim()) ? 'Our own words.' : value) : Array.isArray(value) ? value.map(own) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, own(v)])) : value;
+      await store.savePage({ ...home, blocks: own(home.blocks) as typeof home.blocks });
+      expect((await publish('')).status).toBe(200);
+    } finally {
+      editor.stop();
+    }
+  });
+});

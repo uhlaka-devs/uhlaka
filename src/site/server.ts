@@ -42,7 +42,7 @@ import { type MenuItem, menuOf, pageSetting, renderParts, renderPostParts } from
 import { ownExample, sitePageTitle } from './site-pages.ts';
 import { PREVIEW_PATH, previewToken, readPreviewToken } from './preview.ts';
 import { languages, packFor, patternExamples } from './languages.ts';
-import { applyReadySite, hasNothingOwn, NeedsExtension, readyCards, readyPicture } from './ready-sites.ts';
+import { applyReadySite, hasNothingOwn, NeedsExtension, readyCards, readyExamples, readyPicture, readySites } from './ready-sites.ts';
 import { accounts, allowedBeforeSecondFactor, cleanPublicAddress, cookieOf, hasSecondFactor, ownerOnly, shown } from './accounts.ts';
 import { API_V1, apiV1, PAUSED } from './api-v1.ts';
 import { type ApiKey, fillPreviewUrl, SCOPES, type Scope } from './api-keys.ts';
@@ -1713,7 +1713,8 @@ export async function startEditor(
       case 'POST /api/publish': {
         // Example words of a ready-made part left as they were are not published (ADR 0107 d1).
         const draft = await store.draft(String(body.slug ?? ''));
-        const examples = draft ? exampleWordsIn(draft.blocks, patternExamples()) : [];
+        // And a ready-made site's example sentences, in every language it carries (ADR 0123 p2).
+        const examples = draft ? exampleWordsIn(draft.blocks, [...patternExamples(), ...readyExamples(await readySites(store))]) : [];
         if (examples.length) return json({ error: `the page still holds example words: replace or delete "${examples.slice(0, 3).join('", "')}"${examples.length > 3 ? ` and ${examples.length - 3} more` : ''}`, examples }, 409);
         await store.publish(String(body.slug ?? ''));
         return json(await lists());

@@ -76,7 +76,7 @@ import {
   type BroughtReady,
   traitOf,
 } from '../core/index.ts';
-import { api, type ExtensionInfo, FieldsRefused, SavedByOther, type SaveConflict, signedIn, type Doc, type Kind, type PostInfo, type State, type TranslationInfo, type UploadStatus } from './api.ts';
+import { api, type ExtensionInfo, ExamplesLeft, FieldsRefused, SavedByOther, type SaveConflict, signedIn, type Doc, type Kind, type PostInfo, type State, type TranslationInfo, type UploadStatus } from './api.ts';
 import EditingNow from './EditingNow.svelte';
 import PopupPanel from './PopupPanel.svelte';
 import PreviewLink from './PreviewLink.svelte';
@@ -1062,6 +1062,11 @@ async function publish(): Promise<void> {
     if (error instanceof FieldsRefused && page) {
       ruleCheck = { slug: page.slug, taken: error.issues };
       failure = say(t.ctypes.cannotPublish, { count: error.issues.length });
+      return;
+    }
+    // A ready-made site's example sentences, which only the server knows (ADR 0123 p2).
+    if (error instanceof ExamplesLeft) {
+      failure = say(t.patterns.examplesLeftSite, { words: error.examples.slice(0, 3).join('", "') });
       return;
     }
     fail(error);

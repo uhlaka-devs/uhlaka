@@ -2127,6 +2127,7 @@
   "admin.patterns.hint": "Apasă ca s-o adaugi pe pagină, ca o copie pe care o schimbi cum vrei. Ce trebuie să rămână la fel pe mai multe pagini e o secțiune.",
   "admin.patterns.startFrom": "Pornește de la",
   "admin.patterns.examplesLeft": "Pagina are încă texte de exemplu dintr-o parte gata făcută: „{words}”. Înlocuiește-le cu ale tale sau șterge-le, apoi publică.",
+  "admin.patterns.examplesLeftSite": "Pagina are încă texte de exemplu din site-ul gata făcut: „{words}”. Înlocuiește-le cu ale tale sau șterge-le, apoi publică.",
   "admin.patterns.groups.top": "Începutul paginii",
   "admin.patterns.groups.about": "Despre",
   "admin.patterns.groups.services": "Servicii",

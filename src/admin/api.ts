@@ -575,12 +575,20 @@ export class FieldsRefused extends Error {
   }
 }
 
+/** A page not published because it still holds example words (ADR 0107 d1, ADR 0123 p2): which. */
+export class ExamplesLeft extends Error {
+  constructor(readonly examples: string[], message: string) {
+    super(message);
+  }
+}
+
 async function answer<T>(response: Response): Promise<T> {
-  const data = (await response.json()) as T & { error?: string; signIn?: boolean; conflict?: SaveConflict; fields?: FieldIssue[] };
+  const data = (await response.json()) as T & { error?: string; signIn?: boolean; conflict?: SaveConflict; fields?: FieldIssue[]; examples?: string[] };
   if (response.status === 422 && Array.isArray(data.fields)) throw new FieldsRefused(data.fields, data.error ?? 'the entry cannot be published yet');
   if (response.status === 401 && data.signIn) throw new SignInNeeded(data.error ?? 'sign in first');
   if (response.status === 403 && (data as { secondFactor?: boolean }).secondFactor) throw new SecondFactorNeeded(data.error ?? 'set up a second factor first');
   if (response.status === 409 && data.conflict) throw new SavedByOther(data.conflict);
+  if (response.status === 409 && Array.isArray(data.examples)) throw new ExamplesLeft(data.examples, data.error ?? 'the page still holds example words');
   if (!response.ok) throw new Error(data.error ?? `request failed (${response.status})`);
   return data;
 }
