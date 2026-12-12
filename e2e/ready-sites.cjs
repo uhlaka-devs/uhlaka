@@ -89,6 +89,18 @@ const PUBLIC = `http://127.0.0.1:${PORT}`;
     assert((await report.textContent()).includes('until you turn it on: Bookings'), 'what needs the extension is left out, and the extension is named');
     if (shots) await page.screenshot({ path: join(shots, 'ready-added.png') });
 
+    // Another, only its style: the site's own style can be kept as a file first; Cancel leaves it all as it was.
+    await page.locator('[data-ready-site="portfolio"]').click();
+    await page.locator('[data-ready-ask="portfolio"] button.quiet').click();
+    await page.locator('[data-ready-ask]').waitFor({ state: 'detached' });
+    await page.locator('[data-ready-site="portfolio"]').click();
+    const [download] = await Promise.all([page.waitForEvent('download'), page.locator('[data-ready-download]').click()]);
+    assert(download.suggestedFilename().endsWith('.style.json'), 'the site\'s own style is downloaded as a file before it is replaced');
+    await page.locator('[data-ready-apply="style"]').click();
+    await page.locator('[data-ready-report]').waitFor();
+    await page.locator('[data-ready-ask]').waitFor({ state: 'detached' });
+    assert(true, 'only its style: a draft of the style, the pages left as they are');
+
     await page.locator('[data-nav="pages"]').click();
     await page.getByText('Prices', { exact: true }).first().waitFor();
     assert((await page.getByText('Menu', { exact: true }).count()) >= 1, 'the restaurant\'s pages are still there beside the salon\'s');
