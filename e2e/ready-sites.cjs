@@ -72,6 +72,15 @@ const PUBLIC = `http://127.0.0.1:${PORT}`;
     assert(true, 'the site starts as the restaurant, with its pages');
     if (shots) await page.screenshot({ path: join(shots, 'ready-pages.png') });
 
+    // Its pages are drafts, and one that still holds its example sentences is not published: the admin says which, in its own words.
+    await page.locator('button[data-open=""]').click();
+    await page.locator('.builder:not([hidden])').waitFor();
+    await page.getByRole('button', { name: 'Publish' }).click();
+    await page.getByText('example words from the ready-made site').waitFor();
+    assert(true, 'a page left with the ready-made site\'s example sentences is not published, and says which');
+    // Back to the admin's screens, from the page's builder.
+    await page.goto(page.url().split('#')[0]);
+
     // Design → Ready-made sites on a site with pages: it asks first, never replaces a page.
     await page.locator('[data-nav="ready"]').click();
     await page.locator('[data-ready-site="salon"]').waitFor();

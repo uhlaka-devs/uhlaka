@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { cleanReadyHead, EXTENSION_FORMAT, moveLinks, parseExtension, readyWordsIn, roomFor, tellReady } from '../src/core/index.ts';
-import { applyReadySite, hasNothingOwn, readyExamples, NeedsExtension, readyCards, readyPicture, shippedReadySites } from '../src/site/ready-sites.ts';
+import { applyReadySite, hasNothingOwn, readReadySite, readyExamples, NeedsExtension, readyCards, readyPicture, shippedReadySites } from '../src/site/ready-sites.ts';
 import { fill } from '../src/site/start.ts';
 import { Store } from '../src/site/store.ts';
 import { SHIPPED_SITES } from '../src/site/shipped.ts';
@@ -227,6 +227,18 @@ describe('ready-made sites and styles an extension brings (ADR 0123 p3, p4)', ()
     expect(report.pages).toBeGreaterThanOrEqual(3);
     await store.enableExtension('school', false);
     expect((await readyCards(store, 'en')).map((c) => c.id)).not.toContain('school');
+  });
+
+  test('what is not a ready-made site is not read as one; one without a home page gets an empty one', async () => {
+    expect(readReadySite('{')).toBeNull();
+    expect(readReadySite(JSON.stringify({ pages: [] }))).toBeNull();
+    expect(readReadySite(JSON.stringify({ format: 'not.content/9', ready: site('x').ready }))).toBeNull();
+    const homeless = { ...site('homeless'), pages: (site('x') as { pages: { slug: string }[] }).pages.filter((p) => p.slug !== '') };
+    const store = await newSite();
+    await store.installExtension(pkg({ sites: [homeless] }), 'b'.repeat(64));
+    await store.enableExtension('school', true);
+    await applyReadySite(store, 'homeless', 'new');
+    expect((await store.draft(''))?.blocks).toEqual([]);
   });
 
   test('the packer carries the files the manifest names', async () => {
