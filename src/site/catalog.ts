@@ -18,8 +18,8 @@ export const CATALOG_URL = `${RELEASES}catalog/catalog.json`;
 const KEPT_MS = 60 * 60_000;
 /** A list larger than this is not one. */
 const CATALOG_MAX_BYTES = 2 * 1024 * 1024;
-/** A package is at most this large (as `EXTENSION_MAX_BYTES`, with room for its signature). */
-const PACKAGE_MAX_BYTES = 6 * 1024 * 1024;
+/** A package is at most this large (as `EXTENSION_PACKAGE_MAX_BYTES`, with room for its signature). */
+const PACKAGE_MAX_BYTES = 15 * 1024 * 1024;
 
 /** What changed in one version, from the extension's CHANGELOG.md. */
 export interface Change {

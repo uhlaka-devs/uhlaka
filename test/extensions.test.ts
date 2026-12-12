@@ -157,7 +157,9 @@ describe('an extension installed and run', () => {
       await expect(host.offer('{')).rejects.toThrow('not an extension file');
       await expect(host.offer(JSON.stringify(manifest({ uhlakaMinVersion: '99.0.0' })))).rejects.toThrow('needs version 99.0.0 of this program');
       await expect(host.offer(JSON.stringify(manifest({ name: 'X' })))).rejects.toThrow('lower case letters');
-      await expect(host.offer('x'.repeat(6 * 1024 * 1024))).rejects.toThrow('at most 5 MB');
+      // A ready-made site it brings that is not a content file Uhlaka reads is refused before it is installed (ADR 0123 p3).
+      await expect(host.offer(JSON.stringify(manifest({ sites: [{ format: 'not.content/9', ready: { id: 'broken', name: 'Broken', line: 'A ready-made site that is not a content file.' } }] })))).rejects.toThrow('"broken" is not a content file');
+      await expect(host.offer('x'.repeat(15 * 1024 * 1024))).rejects.toThrow('at most 14 MB');
       await host.install(PACKAGE, offer.sha256);
       expect((await host.offer(PACKAGE)).replaces).toBe('1.0.0');
 

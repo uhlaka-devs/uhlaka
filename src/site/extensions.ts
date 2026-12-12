@@ -12,7 +12,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isIP } from 'node:net';
-import { isObject, paid, priceOf, markTest, testPass, testQuestions, type Block, newId, ACCESS_KEPT_SECONDS, ACCESS_SECONDS, ACCOUNT_DATA_BYTES, ACCOUNT_DATA_SECONDS, type AccountSection, ACCOUNT_SECONDS, cleanAccountRows, cleanColumnValues, COLUMN_SECONDS, type ContentType, traitOf, type TypeColumn, type ShippingMethod, ANSWER_SECONDS, extensionWord, cleanBlockPost, cleanFind, cleanRow, findRows, LATER_TRIES, uniqueFields, contentTypes, egressAllows, entryIn, entryPath, type ExtensionAction, type ExtensionEventName, pagePath, type Question, QUESTIONS, typeIn, type ExtensionManifest, extensionAsks, EXTENSION_MAX_BYTES, mediaKindOf, mediaNameOf, parseExtension, variantOf, typesToMake, type TypeNames, blocksMailText, localizeBlocks } from '../core/index.ts';
+import { isObject, paid, priceOf, markTest, testPass, testQuestions, type Block, newId, ACCESS_KEPT_SECONDS, ACCESS_SECONDS, ACCOUNT_DATA_BYTES, ACCOUNT_DATA_SECONDS, type AccountSection, ACCOUNT_SECONDS, cleanAccountRows, cleanColumnValues, COLUMN_SECONDS, type ContentType, traitOf, type TypeColumn, type ShippingMethod, ANSWER_SECONDS, extensionWord, cleanBlockPost, cleanFind, cleanRow, findRows, LATER_TRIES, uniqueFields, contentTypes, egressAllows, entryIn, entryPath, type ExtensionAction, type ExtensionEventName, pagePath, type Question, QUESTIONS, typeIn, type ExtensionManifest, extensionAsks, EXTENSION_PACKAGE_MAX_BYTES, mediaKindOf, mediaNameOf, parseExtension, variantOf, typesToMake, type TypeNames, blocksMailText, localizeBlocks } from '../core/index.ts';
 import { type FromRunner, lines, type ToRunner } from './extension-runner.ts';
 import type { Invoicer, PayAsk, PaymentChoice, ShopProviders } from '../parts/shop/pages.ts';
 import { cleanEmail as cleanAddress, type InstalledExtension, type SiteEvent, type Store } from './store.ts';
@@ -23,6 +23,7 @@ import { publicFetch, refusedAddress, type Resolve } from './public-address.ts';
 import { isCompiled, outsideRange } from './update.ts';
 import { cleanTrustedKeys, signatureOf, type Signer, signerOf } from './signature.ts';
 import { SHIPPED_STATS } from './shipped.ts';
+import { readReadySite } from './ready-sites.ts';
 import { VERSION } from './version.ts';
 import { ExtensionWork } from './extension-work.ts';
 import { openMailQueue } from './mail-queue.ts';
@@ -316,7 +317,7 @@ export function extensionHost(
 
   /** Reads a package file and says what it asks for. Nothing is kept. */
   async function offer(text: string): Promise<ExtensionOffer> {
-    if (text.length > EXTENSION_MAX_BYTES) throw new Error('an extension is at most 5 MB');
+    if (text.length > EXTENSION_PACKAGE_MAX_BYTES) throw new Error('an extension is at most 14 MB');
     let raw: unknown;
     try {
       raw = JSON.parse(text);
@@ -325,6 +326,8 @@ export function extensionHost(
     }
     const { pkg, problems } = parseExtension(raw);
     if (!pkg) throw new Error(problems.join('; '));
+    // Each ready-made site it brings is read as a content file now, so one that is not is refused before it is installed (ADR 0123 p3).
+    for (const site of pkg.manifest.sites ?? []) if (!readReadySite(JSON.stringify(site))) throw new Error(`${pkg.manifest.displayName}: the ready-made site "${String((site.ready as { id?: unknown } | undefined)?.id ?? '')}" is not a content file Uhlaka reads`);
     const outside = outsideRange(pkg.manifest);
     if (outside) throw new Error(`${pkg.manifest.displayName}: ${outside}`);
     const why = refused(pkg.manifest);

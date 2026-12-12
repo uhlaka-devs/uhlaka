@@ -39,6 +39,7 @@ let {
   onchange,
   handPicked = 0,
   ready = [],
+  readyFrom = {},
   onchoose,
 }: {
   siteStyle: SiteStyle;
@@ -47,6 +48,8 @@ let {
   handPicked?: number;
   /** The ready-made styles (ADR 0082 d4). */
   ready?: SiteStyle[];
+  /** The ready-made styles an extension brought, by name: the extension's (ADR 0123 p4). */
+  readyFrom?: Record<string, string>;
   /** A ready-made style taken in place of this one. */
   onchoose?: (siteStyle: SiteStyle) => void;
 } = $props();
@@ -201,8 +204,15 @@ const hex6 = (value: string): string => (/^#[0-9a-f]{6}$/i.test(value) ? value :
 
 {#if onchoose && ready.length}
   <h3 class="part">{t.look.ready}</h3>
-  <StyleGallery {siteStyle} {ready} onchoose={onchoose} ondownload={download} />
+  <StyleGallery {siteStyle} {ready} from={readyFrom} onchoose={onchoose} ondownload={download} />
 {/if}
+<!-- A style as a file, beside the ready-made ones (ADR 0123 p4): kept, shared, or taken from elsewhere. -->
+<div class="style-file" data-style-file>
+  <p class="hint">{t.siteStyle.fileHint}</p>
+  <button type="button" onclick={download}>{t.siteStyle.download}</button>
+  <button type="button" onclick={() => fileInput?.click()}>{t.siteStyle.upload}</button>
+  <input type="file" accept="application/json,.json" bind:this={fileInput} onchange={upload} hidden data-site-style-file />
+</div>
 
 {#if problem}<p class="bad problem" role="alert">{problem}</p>{/if}
 
@@ -367,13 +377,6 @@ const hex6 = (value: string): string => (/^#[0-9a-f]{6}$/i.test(value) ? value :
     }}
   />
 </label>
-<details>
-  <summary>{t.siteStyle.file}</summary>
-  <p class="hint">{t.siteStyle.fileHint}</p>
-  <button type="button" onclick={download}>{t.siteStyle.download}</button>
-  <button type="button" onclick={() => fileInput?.click()}>{t.siteStyle.upload}</button>
-  <input type="file" accept="application/json,.json" bind:this={fileInput} onchange={upload} hidden data-site-style-file />
-</details>
 </details>
 
 <style>
@@ -395,4 +398,6 @@ const hex6 = (value: string): string => (/^#[0-9a-f]{6}$/i.test(value) ? value :
   .unreadable ul { margin: var(--sp-1) 0 0; padding-inline-start: var(--sp-4); }
   .good { color: var(--success); }
   h3 { display: flex; align-items: center; justify-content: space-between; margin: var(--sp-4) 0 var(--sp-2); font-size: var(--size-m); }
+  .style-file { margin: var(--sp-3) 0 var(--sp-4); }
+  .style-file button { margin: 0 var(--sp-2) var(--sp-2) 0; }
 </style>

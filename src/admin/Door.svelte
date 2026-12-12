@@ -8,7 +8,7 @@
  * instead of starting one (ADR 0086 d10).
  */
 import { onMount } from 'svelte';
-import { api, type CodeNeeded, linkSecret, SecondFactorNeeded, SignInNeeded } from './api.ts';
+import { api, type CodeNeeded, linkSecret, readyPicture, SecondFactorNeeded, SignInNeeded } from './api.ts';
 import App from './App.svelte';
 import Passkeys from './Passkeys.svelte';
 import { passkeyProblem, passkeysWork, usePasskey } from './passkey.ts';
@@ -29,6 +29,8 @@ let link = $state.raw<Awaited<ReturnType<typeof api.link>> | null>(null);
 /** The first page of a new site (ADR 0048 d4): its name and language, beside the owner's account. */
 let siteName = $state('');
 let language = $state('');
+/** What the site is for (ADR 0123 q2): a ready-made site, the sample pages, or an empty home page. */
+let ready = $state('sample');
 let email = $state('');
 let password = $state('');
 let name = $state('');
@@ -124,7 +126,7 @@ const useLink = (event: SubmitEvent): void => {
   if (link?.kind !== 'setup') return void attempt(() => api.useLink(linkSecret, { name, email, password }));
   const before = link.site?.language ?? '';
   void attempt(async () => {
-    const done = await api.useLink(linkSecret, { name, email, password, siteName, language });
+    const done = await api.useLink(linkSecret, { name, email, password, siteName, language, ready });
     // The admin speaks the language just chosen: it starts again in it.
     if (language && language !== before) location.reload();
     return done;
@@ -278,6 +280,25 @@ onMount(async () => {
           {/if}
           <label class="field"><span>{t.door.email}</span><input type="email" autocomplete="username" required bind:value={email} data-email /></label>
         {/if}
+        {#if link.kind === 'setup' && (link.ready ?? []).length}
+          <!-- What the site is for (ADR 0123 q2): its kind of business, or the sample pages, or nothing. -->
+          <fieldset class="for" data-site-for>
+            <legend>{t.door.siteFor}</legend>
+            <p class="hint">{t.door.siteForHint}</p>
+            <div class="kinds">
+              {#each link.ready ?? [] as card (card.id)}
+                <label class="kind">
+                  <input type="radio" name="ready" value={card.id} bind:group={ready} data-ready={card.id} />
+                  <img src={readyPicture(card.id)} alt="" loading="lazy" />
+                  <strong>{card.name}</strong>
+                  <small>{card.line}{#if card.needs.some((n) => !n.on)} {say(t.door.readyNeeds, { names: card.needs.map((n) => n.displayName).join(', ') })}{/if}</small>
+                </label>
+              {/each}
+              <label class="kind plain"><input type="radio" name="ready" value="sample" bind:group={ready} data-ready="sample" /><strong>{t.door.startSample}</strong><small>{t.door.startSampleLine}</small></label>
+              <label class="kind plain"><input type="radio" name="ready" value="empty" bind:group={ready} data-ready="empty" /><strong>{t.door.startEmpty}</strong><small>{t.door.startEmptyLine}</small></label>
+            </div>
+          </fieldset>
+        {/if}
         <label class="field">
           <span>{t.door.newPassword}</span>
           <input type="password" autocomplete="new-password" required minlength={PASSWORD_MIN} bind:value={password} data-password />
@@ -316,6 +337,20 @@ onMount(async () => {
   .hint, small { display: block; color: var(--on-surface-variant); font-size: var(--size-s); }
   small { margin-top: 0.2rem; }
   .bad { color: var(--error); }
+  /* The first page grows wider when it offers the ready-made sites. */
+  form:has(.for) { width: min(100%, 52rem); }
+  .for { margin: 0 0 var(--sp-3); padding: 0; border: 0; }
+  .for legend { font-weight: 600; margin-bottom: var(--sp-1); }
+  .kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: var(--sp-2); margin-top: var(--sp-2); }
+  .kind { position: relative; display: grid; gap: 0.2rem; align-content: start; padding: 0 0 var(--sp-2); border: 1px solid var(--outline-variant); border-radius: var(--shape-sm); overflow: hidden; cursor: pointer; }
+  .kind.plain { padding-top: var(--sp-2); }
+  .kind:has(input:checked) { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary); }
+  .kind:has(input:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
+  .kind input { position: absolute; top: var(--sp-1); left: var(--sp-1); width: auto; }
+  .kind img { width: 100%; aspect-ratio: 3 / 2; object-fit: cover; background: var(--surface-variant); }
+  .kind strong, .kind small { padding: 0 var(--sp-2); }
+  .kind.plain strong { padding-left: calc(var(--sp-2) + 1.4rem); }
+  .kind small { color: var(--on-surface-variant); font-size: var(--size-s); }
   .good { color: var(--success); }
   .ways { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); margin: 0 0 var(--sp-3); padding: 0; border: 0; }
   .check { display: flex; gap: var(--sp-1); align-items: center; }

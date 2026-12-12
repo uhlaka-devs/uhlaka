@@ -14,6 +14,8 @@ import { allViews, checkViews, type ViewDocument, type ViewPlace } from '../view
 import { fromOldName } from './name.ts';
 import { ENTRY_PARTS } from './blocks.ts';
 import { cleanReadyEntry, cleanReadyList } from './ready.ts';
+import { cleanReadyHead, READY_SITE_LIMITS } from './readysite.ts';
+import { parseSiteStyle, type SiteStyle } from './sitestyle.ts';
 import { type ContentType, type EntryExtras, type ListTemplate, type TraitPart, TRAIT_PART_PLACES, type TraitPartPlace, TRAIT_PART_SHOWS, type TypeField, type TypeFieldKind } from './types.ts';
 import { isObject, slugify, str } from './util.ts';
 
@@ -41,6 +43,8 @@ const FORMATS: readonly string[] = [EXTENSION_FORMAT, EXTENSION_FORMAT_4, EXTENS
 /** The number of a package's format: 1 to 5. */
 const formatOf = (format: string): number => Number(format.slice(format.lastIndexOf('/') + 1));
 export const EXTENSION_MAX_BYTES = 5 * 1024 * 1024;
+/** A package file is at most this large: its code, the ready-made sites and styles it carries (ADR 0123 p3), and room for the rest. */
+export const EXTENSION_PACKAGE_MAX_BYTES = 14 * 1024 * 1024;
 
 const NAME = /^[a-z][a-z0-9-]{1,39}$/;
 const KEY = /^[a-z][a-z0-9_]{0,39}$/;
@@ -437,6 +441,50 @@ export interface ExtensionManifest {
   mails: ExtensionMail[];
   /** The content types it brings, each marked by a trait (ADR 0089 d1): the owner names them before they are made. */
   types: ExtensionType[];
+  /**
+   * The ready-made sites it brings (ADR 0123 p3): content files with a
+   * `ready` part, carried whole in the manifest (the packer reads them from
+   * the files it names), checked again as content files when listed. Data
+   * only: no code runs to apply one. Absent when it brings none.
+   */
+  sites?: Record<string, unknown>[];
+  /** The ready-made styles it brings (ADR 0123 p4), style documents shown beside the program's. Absent when it brings none. */
+  styles?: SiteStyle[];
+}
+
+/** At most this many ready-made styles in one extension (ADR 0123 p4). */
+export const MAX_EXTENSION_STYLES = 6;
+
+/** The ready-made sites and styles a manifest carries, checked (ADR 0123 p3, p4). */
+function readyParts(m: Record<string, unknown>, problems: string[]): { sites?: Record<string, unknown>[]; styles?: SiteStyle[] } {
+  const sites: Record<string, unknown>[] = [];
+  const given = list(m.sites);
+  if (given.length > READY_SITE_LIMITS.perExtension) problems.push(`sites: at most ${READY_SITE_LIMITS.perExtension} ready-made sites`);
+  let bytes = 0;
+  for (const [i, one] of given.slice(0, READY_SITE_LIMITS.perExtension).entries()) {
+    const head = isObject(one) ? cleanReadyHead(one.ready) : null;
+    if (!isObject(one) || !head) {
+      problems.push(`sites[${i}]: a content file with a "ready" part (its id, name and line)`);
+      continue;
+    }
+    if (sites.some((s) => cleanReadyHead(s.ready)?.id === head.id)) {
+      problems.push(`sites[${i}]: the ready-made site "${head.id}" is there twice`);
+      continue;
+    }
+    bytes += JSON.stringify(one).length;
+    sites.push(one);
+  }
+  if (bytes > READY_SITE_LIMITS.extensionBytes) problems.push(`sites: larger than ${READY_SITE_LIMITS.extensionBytes / 1024 / 1024} MB in all`);
+  const styles: SiteStyle[] = [];
+  const offered = list(m.styles);
+  if (offered.length > MAX_EXTENSION_STYLES) problems.push(`styles: at most ${MAX_EXTENSION_STYLES} ready-made styles`);
+  for (const [i, one] of offered.slice(0, MAX_EXTENSION_STYLES).entries()) {
+    const { siteStyle, issues } = parseSiteStyle(one);
+    if (!siteStyle) problems.push(`styles[${i}]: not a style (${issues.map((x) => x.message).slice(0, 2).join('; ')})`);
+    else if (styles.some((s) => s.name === siteStyle.name)) problems.push(`styles[${i}]: the style "${siteStyle.name}" is there twice`);
+    else styles.push(siteStyle);
+  }
+  return { ...(sites.length ? { sites } : {}), ...(styles.length ? { styles } : {}) };
 }
 
 /**
@@ -1102,6 +1150,7 @@ export function parseExtension(given: unknown): { pkg: ExtensionPackage | null; 
           : (ENTRY_PARTS as readonly string[]).includes(item);
       if (!ok) problems.push(`types.${type.trait}.page: each is a part of the entry (${ENTRY_PARTS.join(', ')}), one of its parts (trait:<id>) or one of its blocks (block:<name>) ("${item}")`);
     }
+  const ready = readyParts(m, problems);
   const code = typeof raw.code === 'string' ? raw.code : '';
   if (actions.length > 0 && !code.trim()) problems.push('it has actions and no code');
   if (code.length > EXTENSION_MAX_BYTES) problems.push('its code is larger than 5 MB');
@@ -1124,6 +1173,7 @@ export function parseExtension(given: unknown): { pkg: ExtensionPackage | null; 
         ...server,
         ...third,
         types,
+        ...ready,
       },
       code,
     },

@@ -117,6 +117,7 @@ jobs:
           node e2e/two-factor.cjs
           node e2e/account-security.cjs
           node e2e/ready-made-parts.cjs
+          node e2e/ready-sites.cjs
           node e2e/builder-blocks.cjs
           node e2e/popups.cjs
           node e2e/stronger-forms.cjs

@@ -304,8 +304,7 @@ const assert = (condition, message) => {
     // A style is a file: download it, and refuse a file that is not a style.
     await page.locator('[data-design-part="style"]').click();
     await page.locator('[data-site-style-more] > summary').click();
-    await page.getByText('Save or load a style file').click();
-    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download this style' }).click()]);
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download my style' }).click()]);
     const siteStyleFile = join(dir, 'downloaded.style.json');
     await download.saveAs(siteStyleFile);
     const downloaded = JSON.parse(readFileSync(siteStyleFile, 'utf8'));

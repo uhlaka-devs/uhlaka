@@ -31,7 +31,7 @@ const ADMIN_PATHS = new Set(['/admin', '/preview']);
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compile } from 'svelte/compiler';
-import { exampleWordsIn, prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, parseSiteStyle, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss, fontSlug, defaultSitePage, isSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage, withOwnPart, FieldRulesError } from '../core/index.ts';
+import { exampleWordsIn, prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_PACKAGE_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, parseSiteStyle, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss, fontSlug, defaultSitePage, isSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage, withOwnPart, FieldRulesError } from '../core/index.ts';
 import type { EntryLists } from '../blocks/editing.ts';
 import { type FetchImage, fetchImage as fetchOverNetwork, IMPORT_MAX_BYTES, type ImportReport, runImport } from '../import/run.ts';
 import { type ImportPlan, planImport } from '../import/wxr.ts';
@@ -42,6 +42,7 @@ import { type MenuItem, menuOf, pageSetting, renderParts, renderPostParts } from
 import { ownExample, sitePageTitle } from './site-pages.ts';
 import { PREVIEW_PATH, previewToken, readPreviewToken } from './preview.ts';
 import { languages, packFor, patternExamples } from './languages.ts';
+import { applyReadySite, hasNothingOwn, NeedsExtension, readyCards, readyExamples, readyPicture, readySites } from './ready-sites.ts';
 import { accounts, allowedBeforeSecondFactor, cleanPublicAddress, cookieOf, hasSecondFactor, ownerOnly, shown } from './accounts.ts';
 import { API_V1, apiV1, PAUSED } from './api-v1.ts';
 import { type ApiKey, fillPreviewUrl, SCOPES, type Scope } from './api-keys.ts';
@@ -572,7 +573,12 @@ export async function startEditor(
     site: await store.site(),
     siteStyle: await siteStyle(),
     siteStyleChanged: await store.siteStyleChanged(),
-    siteStyles,
+    ...(await (async () => {
+      // The ready-made styles of the extensions that are on, beside the program's, with the name of the one that brought each (ADR 0123 p4).
+      const brought = (await store.extensions()).filter((e) => e.enabled).flatMap((e) => (e.manifest.styles ?? []).map((style) => ({ style, from: e.manifest.displayName })));
+      const more = brought.filter((b, i) => !siteStyles.some((s) => s.name === b.style.name) && brought.findIndex((o) => o.style.name === b.style.name) === i);
+      return { siteStyles: [...siteStyles, ...more.map((b) => b.style)], siteStylesFrom: Object.fromEntries(more.map((b) => [b.style.name, b.from])) };
+    })()),
     languages: languages(),
     me: shown(me),
     // Who may be named an entry's author, and whose name a list shows (ADR 0055 d2).
@@ -649,6 +655,39 @@ export async function startEditor(
       },
     );
     return json(importing, 202);
+  }
+
+  /**
+   * Ready-made sites (ADR 0123): listed in a language, with whether the site
+   * may take one whole; copied as the owner chose, after a backup when the
+   * site has pages of its own.
+   */
+  async function readyApi(request: Request, url: URL, me: User): Promise<Response> {
+    if (request.method === 'GET' && url.pathname === '/api/ready-sites') {
+      const site = await store.site();
+      const language = url.searchParams.get('language') || site.adminLanguage || site.language;
+      return json({ sites: await readyCards(store, language), blank: await hasNothingOwn(store) });
+    }
+    const id = /^\/api\/ready-sites\/([a-z0-9-]{1,40})$/.exec(url.pathname)?.[1];
+    if (request.method !== 'POST' || !id) return json({ error: 'not found' }, 404);
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const how = body.how === 'new' || body.how === 'style' || body.how === 'pages' ? body.how : null;
+    if (!how) return json({ error: 'say how: new, style or pages' }, 400);
+    try {
+      const report = await applyReadySite(store, id, how, {
+        without: body.without === true,
+        backup: async () => {
+          if (!backed) return null;
+          const made = await backed.make('before-ready-site', new Date());
+          if (!made.ok) throw new Error(`the backup before it could not be made (${made.error}), so nothing was changed`);
+          return made.name;
+        },
+      });
+      return json({ report, ...(await lists()) });
+    } catch (error) {
+      if (error instanceof NeedsExtension) return json({ error: error.message, needs: error.needs }, 409);
+      return json({ error: error instanceof Error ? error.message : String(error) }, 400);
+    }
   }
 
   /**
@@ -772,7 +811,7 @@ export async function startEditor(
     if (name === 'offer' || name === 'install') {
       if (!owner) return refused;
       if (request.method !== 'POST') return json({ error: 'not found' }, 404);
-      if (Number(request.headers.get('content-length') ?? 0) > EXTENSION_MAX_BYTES) return json({ error: 'an extension is at most 5 MB' }, 413);
+      if (Number(request.headers.get('content-length') ?? 0) > EXTENSION_PACKAGE_MAX_BYTES) return json({ error: 'an extension is at most 14 MB' }, 413);
       const text = await request.text();
       if (name === 'offer') return json({ offer: await extensions.offer(text) });
       await extensions.install(text, url.searchParams.get('sha256') ?? '');
@@ -1233,6 +1272,7 @@ export async function startEditor(
     if (refused) return refused;
     if (url.pathname === '/api/extensions' || url.pathname.startsWith('/api/extensions/')) return extensionsApi(request, url, me);
     if (url.pathname.startsWith('/api/import')) return importApi(request, url);
+    if (url.pathname === '/api/ready-sites' || url.pathname.startsWith('/api/ready-sites/')) return readyApi(request, url, me);
     if (url.pathname.startsWith('/api/export/') && request.method === 'GET') return exportApi(url);
     if (url.pathname === '/api/stats' || url.pathname === '/api/stats/install') return statsApi(request, url, me);
     if (url.pathname === '/api/upload' || url.pathname.startsWith('/api/upload/')) return uploaded.api(request, url, me);
@@ -1678,7 +1718,8 @@ export async function startEditor(
       case 'POST /api/publish': {
         // Example words of a ready-made part left as they were are not published (ADR 0107 d1).
         const draft = await store.draft(String(body.slug ?? ''));
-        const examples = draft ? exampleWordsIn(draft.blocks, patternExamples()) : [];
+        // And a ready-made site's example sentences, in every language it carries (ADR 0123 p2).
+        const examples = draft ? exampleWordsIn(draft.blocks, [...patternExamples(), ...readyExamples(await readySites(store))]) : [];
         if (examples.length) return json({ error: `the page still holds example words: replace or delete "${examples.slice(0, 3).join('", "')}"${examples.length > 3 ? ` and ${examples.length - 3} more` : ''}`, examples }, 409);
         await store.publish(String(body.slug ?? ''));
         return json(await lists());
@@ -1977,6 +2018,12 @@ export async function startEditor(
       } catch (error) {
         return json({ error: error instanceof Error ? error.message : String(error) }, 400);
       }
+    }
+    // A ready-made site's card picture (ADR 0123): the program's own, the same for everyone, shown on the first page before anyone signs in.
+    const readyCard = request.method === 'GET' ? /^\/api\/ready-sites\/([a-z0-9-]{1,40})\/picture$/.exec(url.pathname) : null;
+    if (readyCard) {
+      const picture = await readyPicture(store, readyCard[1] ?? '');
+      return picture ? new Response(picture.bytes as BodyInit, { headers: { 'content-type': picture.type, 'cache-control': 'public, max-age=86400' } }) : json({ error: 'no such picture' }, 404);
     }
     if (url.pathname.startsWith('/api/')) {
       const origin = request.headers.get('origin');

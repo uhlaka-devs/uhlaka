@@ -11,7 +11,8 @@ import { createHash } from 'node:crypto';
 import { agentName, describe } from './activity.ts';
 import { NAME } from '../core/index.ts';
 import { languages } from './languages.ts';
-import { retellStart } from './start.ts';
+import { retellStart, startAs } from './start.ts';
+import { hasNothingOwn, readyCards } from './ready-sites.ts';
 import { backupHash, newBackupCodes, newTotpSecret, otpauthUri, totpStep } from './totp.ts';
 import { localShared, type Shared } from './shared.ts';
 import { cleanEmail, cleanRole, type LinkKind, passwordProblem, type Role, type Store, type User } from './store.ts';
@@ -69,7 +70,7 @@ export const cookieOf = (request: Request, name = SESSION_COOKIE): string => {
  * own entries by the server's other check (ADR 0055).
  */
 export function ownerOnly(method: string, path: string): boolean {
-  if (path.startsWith('/api/import') || path.startsWith('/api/export/') || (path === '/api/messages' || path === '/api/messages/file') || path.startsWith('/api/users') || path.startsWith('/api/backups') || path.startsWith('/api/visitors') || path.startsWith('/api/mail') || path === '/api/upload' || path === '/api/upload/test' || path === '/api/upload/storage-test' || path === '/api/upload/sites' || path.startsWith('/api/media/storage') || path.startsWith('/api/webhooks')) return true;
+  if (path.startsWith('/api/import') || path.startsWith('/api/export/') || (path === '/api/messages' || path === '/api/messages/file') || path.startsWith('/api/users') || path.startsWith('/api/backups') || path.startsWith('/api/visitors') || path.startsWith('/api/mail') || path === '/api/upload' || path === '/api/upload/test' || path === '/api/upload/storage-test' || path === '/api/upload/sites' || path.startsWith('/api/media/storage') || path.startsWith('/api/webhooks') || (path.startsWith('/api/ready-sites') && method !== 'GET')) return true;
   return (path === '/api/style' || path === '/api/style/publish' || path === '/api/theme' || path === '/api/theme/publish' || path === '/api/site' || path === '/api/redirects' || path === '/api/not-found' || path === '/api/forms' || path === '/api/performance' || path === '/api/keys/origins' || path.startsWith('/api/fonts')) && method !== 'GET';
 }
 
@@ -297,18 +298,18 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
           if (link.kind !== 'setup') return json({ kind: link.kind, email: link.user?.email ?? '', name: link.user?.name ?? '' });
           // The first page of a new site (ADR 0048 d4): its name and language are chosen here, with the owner's account.
           const site = await store.site();
-          return json({ kind: link.kind, email: '', name: '', site: { name: site.name, language: site.adminLanguage || site.language }, languages: languages().map((l) => ({ language: l.language, name: l.name })) });
+          return json({ kind: link.kind, email: '', name: '', site: { name: site.name, language: site.adminLanguage || site.language }, languages: languages().map((l) => ({ language: l.language, name: l.name })), ready: (await hasNothingOwn(store)) ? await readyCards(store, site.adminLanguage || site.language) : [] });
         }
         default: {
           // POST /api/link/use, the last of OPEN_ROUTES.
           const link = await store.link(text('secret'));
           if (!link) return json({ error: 'this link has been used or has run out' }, 410);
-          return this.useLink(link.kind, link.user, text('secret'), text('name'), text('email'), text('password'), { siteName: text('siteName'), language: text('language') }, caller);
+          return this.useLink(link.kind, link.user, text('secret'), text('name'), text('email'), text('password'), { siteName: text('siteName'), language: text('language'), ready: text('ready') }, caller);
         }
       }
     },
 
-    async useLink(kind: LinkKind, user: User | null, secret: string, name: string, email: string, password: string, first: { siteName?: string; language?: string } = {}, caller: Caller = { address: '', agent: '' }): Promise<Response> {
+    async useLink(kind: LinkKind, user: User | null, secret: string, name: string, email: string, password: string, first: { siteName?: string; language?: string; ready?: string } = {}, caller: Caller = { address: '', agent: '' }): Promise<Response> {
       // What was typed is checked before the link is spent, so a short password can be tried again.
       const siteName = (first.siteName ?? '').trim().slice(0, 120);
       const language = first.language && languages().some((l) => l.language === first.language) ? first.language : '';
@@ -330,6 +331,8 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
           // The sample pages, made before in English, are told again in the language chosen while nobody has changed them.
           if (language) await retellStart(store, language);
         }
+        // What the site is for (ADR 0123 q2): a ready-made site, or an empty home page, in place of the sample pages nobody has changed.
+        if (first.ready) await startAs(store, first.ready).catch(() => undefined);
       }
       else {
         await store.setPassword((user as User).id, password, kind === 'invite' ? name : undefined);

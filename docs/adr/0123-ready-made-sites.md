@@ -1,8 +1,8 @@
-# ADR 0123 — Starter sites: a whole site for a kind of business, in one click
+# ADR 0123 — Ready-made sites: a whole site for a kind of business, in one click
 
-- **Status:** Proposed (asked by David, 2026-12-07, answering "Vrei să
-  pregătesc un ADR pentru site-urile de pornire?" with "da"). Not to be built
-  before David settles the questions under "Decisions for David".
+- **Status:** Accepted (David, 2026-12-11: option A to all seven questions,
+  "da, merge asa"; the languages: "acolo incearca sa puna limba originala.
+  daca nu exista trece la engleza"). Asked by David on 2026-12-07.
 - **Date:** 2026-12-07
 - **Builds on:** ADR 0057 (a complete export: the content file), ADR 0082 d1
   (one style, ready-made styles), ADR 0090 (ready-made templates; d5, brought
@@ -18,6 +18,59 @@ sample pages a new site starts with), but a person has to put them together.
 ADR 0107 d1 left whole-site kits out, because ready-made pages covered most
 of it; they do not cover the part a beginner notices first: "this already
 looks like my kind of business".
+
+## Decided
+
+David chose A to every question below (2026-12-11). So:
+
+- **d1. The name is "Ready-made sites"** ("Site-uri gata făcute"), like the
+  ready-made styles, parts and templates. The proposal's word "starter site"
+  below means the same thing; in a content file the part is called `ready`.
+- **d2. Chosen when the site is made, and later in the admin.** The first
+  page asks "What is your site for?" with a card for each, "Something else"
+  (the sample pages) and "Empty"; Design → Ready-made sites lists them again.
+  `uhlaka init --start=<name>` takes one from the command line.
+- **d3. On a site with pages of its own it asks, and never replaces a page:**
+  "Use only its style" (the site's style becomes a draft of its style) or
+  "Add its pages too" (its pages as drafts beside the site's own, a page whose
+  address is taken under another, links following it, the menu left alone).
+  A backup is made first (`before-ready-site-…`, kept by hand). A site with
+  nothing of its own yet (no page published, every page a sample page as it
+  was made) takes it whole: the sample pages go, the site keeps its name and
+  languages, and the ready-made site's style is published.
+- **d4. Real words and real pictures**, written for the business, the pictures
+  free of rights (CC0, from Wikimedia Commons), WebP, at most 400 KB a site,
+  carried in the file. Pages and entries always come in as drafts.
+- **d5. Six in the program** (`sites/`): restaurant or café, clinic,
+  professional office, small shop, salon with bookings, portfolio. More come
+  as extensions (p3).
+- **d6. One that needs an extension says so and offers it**, never turns it
+  on alone. Without it, what needs it (its types and blocks) is left out and
+  the report says so; the rest works. The salon's booking page has a form
+  asking for a time until Bookings is turned on.
+- **d7. In the site's language, else English** (David). The words are carried
+  in the file itself, under `ready.words` (English → each language), rather
+  than in the interface's language packs: an extension's ready-made site then
+  brings its own languages, as the program's do. The program's six are in all
+  six interface languages (English, French, Spanish, Portuguese, Italian,
+  Romanian); a test fails while any word lacks one.
+
+### How it was built (2026-12-12)
+
+Means, not direction, recorded so the code can be read against this:
+
+- **An extension's sites and styles live in its manifest** as `sites` and
+  `styles`, each carried whole (the packer reads the files the folder's
+  manifest names, `"sites": ["sites/school.uhlaka.json"]`), so the package's
+  signature covers them. p3's example `starters: [{ id, file }]` becomes
+  that; the id is the file's own `ready.id`. A package may now be 14 MB (its
+  code still at most 5 MB) to hold 8 MB of sites.
+- **The check before publishing** stops a page that holds one of a ready-made
+  site's example sentences, 40 characters or more, in any of its languages;
+  shorter words ("Book a table") may be the owner's own and are not stopped.
+- **The newsletter and booking bands** of p4 are a title, a line and a
+  button, so they need no extension; the owner points the button at the
+  sign-up or booking page.
 
 ## Proposal
 

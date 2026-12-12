@@ -204,6 +204,29 @@ export interface Me {
   passkeys?: number;
 }
 /** The password was right and a second factor is set: a code or a passkey comes next, with this ticket (ADR 0105 d3, ADR 0106 d1). */
+/** A ready-made site as its card shows it (ADR 0123). */
+export interface ReadyCard {
+  id: string;
+  name: string;
+  line: string;
+  /** The extension that brought it, or '' for the program's own. */
+  extension: string;
+  needs: { name: string; on: boolean; installed: boolean; displayName: string }[];
+}
+
+/** What copying one did: the import's report, the backup made before, and the extensions it went without. */
+export interface ReadyReport {
+  pages: number;
+  entries: number;
+  images: number;
+  notes: string[];
+  backup: string | null;
+  left: string[];
+}
+
+/** The address of a ready-made site's picture. */
+export const readyPicture = (id: string): string => `/api/ready-sites/${encodeURIComponent(id)}/picture`;
+
 export interface CodeNeeded {
   twoFactor: true;
   ticket: string;
@@ -368,6 +391,8 @@ export interface State {
   /** The style being worked on differs from the published one. */
   siteStyleChanged: boolean;
   siteStyles: SiteStyle[];
+  /** The ready-made styles an extension brought, by name: the extension's (ADR 0123 p4). */
+  siteStylesFrom?: Record<string, string>;
   /** English, and every language pack the installation has (ADR 0021). */
   languages: LanguageInfo[];
   me: Me;
@@ -552,12 +577,20 @@ export class FieldsRefused extends Error {
   }
 }
 
+/** A page not published because it still holds example words (ADR 0107 d1, ADR 0123 p2): which. */
+export class ExamplesLeft extends Error {
+  constructor(readonly examples: string[], message: string) {
+    super(message);
+  }
+}
+
 async function answer<T>(response: Response): Promise<T> {
-  const data = (await response.json()) as T & { error?: string; signIn?: boolean; conflict?: SaveConflict; fields?: FieldIssue[] };
+  const data = (await response.json()) as T & { error?: string; signIn?: boolean; conflict?: SaveConflict; fields?: FieldIssue[]; examples?: string[] };
   if (response.status === 422 && Array.isArray(data.fields)) throw new FieldsRefused(data.fields, data.error ?? 'the entry cannot be published yet');
   if (response.status === 401 && data.signIn) throw new SignInNeeded(data.error ?? 'sign in first');
   if (response.status === 403 && (data as { secondFactor?: boolean }).secondFactor) throw new SecondFactorNeeded(data.error ?? 'set up a second factor first');
   if (response.status === 409 && data.conflict) throw new SavedByOther(data.conflict);
+  if (response.status === 409 && Array.isArray(data.examples)) throw new ExamplesLeft(data.examples, data.error ?? 'the page still holds example words');
   if (!response.ok) throw new Error(data.error ?? `request failed (${response.status})`);
   return data;
 }
@@ -901,9 +934,13 @@ export const api = {
   requireSecondFactor: (on: boolean) => call<People>('PUT', '/api/users/second-factor', { on }),
   activity: (options: { user?: string; before?: string } = {}) => call<{ activity: ActivityLine[] }>('GET', `/api/users/activity?limit=50${options.user ? `&user=${encodeURIComponent(options.user)}` : ''}${options.before ? `&before=${encodeURIComponent(options.before)}` : ''}`),
   signOut: () => call<{ signedOut: boolean }>('DELETE', '/api/session'),
+  /** The ready-made sites (ADR 0123), in a language, and whether the site may still take one whole. */
+  readySites: (language = '') => call<{ sites: ReadyCard[]; blank: boolean }>('GET', `/api/ready-sites${language ? `?language=${encodeURIComponent(language)}` : ''}`),
+  /** Copies one: whole into a site with nothing of its own (`new`), only its style, or its pages beside the site's own. */
+  applyReadySite: (id: string, how: 'new' | 'style' | 'pages', without = false) => call<{ report: ReadyReport }>('POST', `/api/ready-sites/${encodeURIComponent(id)}`, { how, without }),
   link: (secret: string) =>
-    call<{ kind: 'setup' | 'invite' | 'reset'; email: string; name: string; site?: { name: string; language: string }; languages?: { language: string; name: string }[] }>('POST', '/api/link', { secret }),
-  useLink: (secret: string, fields: { name?: string; email?: string; password: string; siteName?: string; language?: string }) => call<{ me: Me } | CodeNeeded>('POST', '/api/link/use', { secret, ...fields }),
+    call<{ kind: 'setup' | 'invite' | 'reset'; email: string; name: string; site?: { name: string; language: string }; languages?: { language: string; name: string }[]; ready?: ReadyCard[] }>('POST', '/api/link', { secret }),
+  useLink: (secret: string, fields: { name?: string; email?: string; password: string; siteName?: string; language?: string; ready?: string }) => call<{ me: Me } | CodeNeeded>('POST', '/api/link/use', { secret, ...fields }),
   /**
    * The first page's other way (ADR 0086 d10): the site of an existing
    * installation, from its backup file or from its address and its owner's
