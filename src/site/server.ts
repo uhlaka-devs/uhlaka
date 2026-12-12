@@ -42,6 +42,7 @@ import { type MenuItem, menuOf, pageSetting, renderParts, renderPostParts } from
 import { ownExample, sitePageTitle } from './site-pages.ts';
 import { PREVIEW_PATH, previewToken, readPreviewToken } from './preview.ts';
 import { languages, packFor, patternExamples } from './languages.ts';
+import { applyReadySite, hasNothingOwn, NeedsExtension, readyCards, readyPicture } from './ready-sites.ts';
 import { accounts, allowedBeforeSecondFactor, cleanPublicAddress, cookieOf, hasSecondFactor, ownerOnly, shown } from './accounts.ts';
 import { API_V1, apiV1, PAUSED } from './api-v1.ts';
 import { type ApiKey, fillPreviewUrl, SCOPES, type Scope } from './api-keys.ts';
@@ -652,6 +653,39 @@ export async function startEditor(
   }
 
   /**
+   * Ready-made sites (ADR 0123): listed in a language, with whether the site
+   * may take one whole; copied as the owner chose, after a backup when the
+   * site has pages of its own.
+   */
+  async function readyApi(request: Request, url: URL, me: User): Promise<Response> {
+    if (request.method === 'GET' && url.pathname === '/api/ready-sites') {
+      const site = await store.site();
+      const language = url.searchParams.get('language') || site.adminLanguage || site.language;
+      return json({ sites: await readyCards(store, language), blank: await hasNothingOwn(store) });
+    }
+    const id = /^\/api\/ready-sites\/([a-z0-9-]{1,40})$/.exec(url.pathname)?.[1];
+    if (request.method !== 'POST' || !id) return json({ error: 'not found' }, 404);
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const how = body.how === 'new' || body.how === 'style' || body.how === 'pages' ? body.how : null;
+    if (!how) return json({ error: 'say how: new, style or pages' }, 400);
+    try {
+      const report = await applyReadySite(store, id, how, {
+        without: body.without === true,
+        backup: async () => {
+          if (!backed) return null;
+          const made = await backed.make('before-ready-site', new Date());
+          if (!made.ok) throw new Error(`the backup before it could not be made (${made.error}), so nothing was changed`);
+          return made.name;
+        },
+      });
+      return json({ report, ...(await lists()) });
+    } catch (error) {
+      if (error instanceof NeedsExtension) return json({ error: error.message, needs: error.needs }, 409);
+      return json({ error: error instanceof Error ? error.message : String(error) }, 400);
+    }
+  }
+
+  /**
    * The site leaving (ADR 0057): its content in one open file, or the
    * published site as files in a ZIP for a static host. The owner's only.
    */
@@ -1233,6 +1267,7 @@ export async function startEditor(
     if (refused) return refused;
     if (url.pathname === '/api/extensions' || url.pathname.startsWith('/api/extensions/')) return extensionsApi(request, url, me);
     if (url.pathname.startsWith('/api/import')) return importApi(request, url);
+    if (url.pathname === '/api/ready-sites' || url.pathname.startsWith('/api/ready-sites/')) return readyApi(request, url, me);
     if (url.pathname.startsWith('/api/export/') && request.method === 'GET') return exportApi(url);
     if (url.pathname === '/api/stats' || url.pathname === '/api/stats/install') return statsApi(request, url, me);
     if (url.pathname === '/api/upload' || url.pathname.startsWith('/api/upload/')) return uploaded.api(request, url, me);
@@ -1977,6 +2012,12 @@ export async function startEditor(
       } catch (error) {
         return json({ error: error instanceof Error ? error.message : String(error) }, 400);
       }
+    }
+    // A ready-made site's card picture (ADR 0123): the program's own, the same for everyone, shown on the first page before anyone signs in.
+    const readyCard = request.method === 'GET' ? /^\/api\/ready-sites\/([a-z0-9-]{1,40})\/picture$/.exec(url.pathname) : null;
+    if (readyCard) {
+      const picture = await readyPicture(store, readyCard[1] ?? '');
+      return picture ? new Response(picture.bytes as BodyInit, { headers: { 'content-type': picture.type, 'cache-control': 'public, max-age=86400' } }) : json({ error: 'no such picture' }, 404);
     }
     if (url.pathname.startsWith('/api/')) {
       const origin = request.headers.get('origin');

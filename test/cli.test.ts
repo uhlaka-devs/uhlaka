@@ -63,7 +63,7 @@ describe('the command line', () => {
     } finally {
       await bare.close();
     }
-    await expect(run('init', join(dir, 'other.db'), '--start=blank')).rejects.toThrow('--start is sample or empty');
+    await expect(run('init', join(dir, 'other.db'), '--start=blank')).rejects.toThrow('--start is sample, empty or a ready-made site');
   });
 
   test('export writes the published site as files', async () => {

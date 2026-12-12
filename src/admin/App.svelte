@@ -102,6 +102,7 @@ import ProductForm from './ProductForm.svelte';
 import ImageField from './ImageField.svelte';
 import ImportScreen from './ImportScreen.svelte';
 import ExportScreen from './ExportScreen.svelte';
+import ReadySites from './ReadySites.svelte';
 import MediaLibrary from './MediaLibrary.svelte';
 import People from './People.svelte';
 import Profile from './Profile.svelte';
@@ -164,7 +165,7 @@ const linkTargets = $derived.by((): LinkTarget[] => {
 });
 const fixed = $derived(translation !== null && !translation.split);
 /** Which section of the admin is showing: a list, or the builder with one page or post open. */
-let view = $state<'settings' | 'pages' | 'sections' | 'forms' | 'layouts' | 'media' | 'messages' | 'orders' | 'coupons' | 'reviews' | 'backups' | 'stats' | 'seo' | 'comments' | 'people' | 'me' | 'review' | 'types' | 'import' | 'export' | 'deploy' | 'extensions' | 'edit' | `list:${string}` | `ext:${string}`>('pages');
+let view = $state<'settings' | 'pages' | 'sections' | 'forms' | 'layouts' | 'media' | 'messages' | 'orders' | 'coupons' | 'reviews' | 'backups' | 'stats' | 'seo' | 'comments' | 'people' | 'me' | 'review' | 'types' | 'import' | 'export' | 'deploy' | 'extensions' | 'ready' | 'edit' | `list:${string}` | `ext:${string}`>('pages');
 /** Put off until this time, on this device (ADR 0106 d6): the reminder to set up a second factor. */
 const LATER_KEY = 'uhlaka:second-factor-later';
 const LATER_DAYS = 7;
@@ -884,7 +885,7 @@ async function showTemplate(id: string): Promise<void> {
  * the one before, and a screen opens in a new tab. The key stays where it is.
  */
 const AT = 'at';
-const SCREENS = new Set(['pages', 'sections', 'forms', 'layouts', 'media', 'messages', 'orders', 'coupons', 'reviews', 'backups', 'stats', 'comments', 'people', 'me', 'review', 'types', 'import', 'export', 'deploy', 'extensions']);
+const SCREENS = new Set(['pages', 'sections', 'forms', 'layouts', 'media', 'messages', 'orders', 'coupons', 'reviews', 'backups', 'stats', 'comments', 'people', 'me', 'review', 'types', 'import', 'export', 'deploy', 'extensions', 'ready']);
 /** A list asked to start a new page or entry at once (`#at=new/page`), until it has. */
 let adding = $state('');
 /** Set while an address is being followed, so following it does not write a new one. */
@@ -1408,6 +1409,7 @@ onMount(() => {
       {#if owner}
         <button type="button" aria-current={view === 'forms' ? 'page' : undefined} onclick={() => ((formAsked = ''), (view = 'forms'))} data-nav="forms"><Icon name="clipboard-list" />{t.nav.forms}</button>
         <span class="group">{t.nav.groups.design}</span>
+        <button type="button" aria-current={view === 'ready' ? 'page' : undefined} onclick={() => (view = 'ready')} data-nav="ready"><Icon name="layout-grid" />{t.nav.ready}</button>
         <button type="button" onclick={() => openDesign('style')} data-nav="style"><Icon name="palette" />{t.look.parts.style}</button>
         <button type="button" onclick={() => openDesign('header')} data-nav="header"><Icon name="panel-top" />{t.look.parts.header}</button>
         <button type="button" onclick={() => openDesign('footer')} data-nav="footer"><Icon name="panel-bottom" />{t.look.parts.footer}</button>
@@ -1542,6 +1544,8 @@ onMount(() => {
           <Comments site={site.site} entries={site.entries} pages={site.pages.filter((p) => !p.translated && languageOf(site!.site, p.slug) === site!.site.language)} />
         {:else if view === 'import'}
           <ImportScreen ondone={reload} />
+        {:else if view === 'ready'}
+          <ReadySites siteStyle={site.siteStyle} ondone={reload} onextensions={() => (view = 'extensions')} />
         {:else if view === 'export'}
           <ExportScreen site={site.site} />
         {:else if view === 'people'}

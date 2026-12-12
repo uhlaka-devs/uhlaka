@@ -9,17 +9,19 @@
 import { PATTERN_WORDS, samplePages, withoutIds } from '../core/index.ts';
 import { DEMO_PAGES, DEMO_SITE } from './demo.ts';
 import { packFor } from './languages.ts';
-import { DEFAULT_STYLE } from './shipped.ts';
+import { DEFAULT_STYLE, SHIPPED_SITES } from './shipped.ts';
 import type { Store } from './store.ts';
 
 export const STARTS = ['sample', 'empty'] as const;
-export type Start = (typeof STARTS)[number] | 'demo';
+/** `sample`, `empty`, `demo`, or the name of one of the program's ready-made sites (ADR 0123), such as `restaurant`. */
+export type Start = (typeof STARTS)[number] | 'demo' | `ready:${string}`;
 
 /** The start a command was given, or the default: the sample pages. */
 export function startOf(given: string): Start {
   if (!given) return 'sample';
   if (given === 'sample' || given === 'empty' || given === 'demo') return given;
-  throw new Error('--start is sample or empty');
+  if (Object.keys(SHIPPED_SITES).includes(`${given}.uhlaka.json`)) return `ready:${given}`;
+  throw new Error(`--start is sample, empty or a ready-made site: ${Object.keys(SHIPPED_SITES).map((f) => f.replace('.uhlaka.json', '')).join(', ')}`);
 }
 
 /** The example words of the ready-made parts in a language's pack; English for what it leaves out. */
@@ -45,8 +47,12 @@ export async function writeStart(store: Store, start: Start): Promise<number> {
   const site = await store.site();
   await store.setSite(site);
   const words = sampleWords(site.language);
-  const pages = start === 'sample' ? samplePages(words) : [emptyHome(words)];
+  const pages = start === 'empty' ? [emptyHome(words)] : samplePages(words);
   for (const page of pages) await store.savePage(page);
+  if (start.startsWith('ready:')) {
+    await startAs(store, start.slice('ready:'.length));
+    return (await store.pages()).length;
+  }
   return pages.length;
 }
 
@@ -87,4 +93,23 @@ export async function fill(store: Store, mode: 'served' | 'files' = 'served', st
   await store.setSiteStyle(DEFAULT_STYLE);
   await store.publishSiteStyle();
   return writeStart(store, start);
+}
+
+/**
+ * What the first page chose the site is for (ADR 0123 q2), on a site that
+ * has nothing of its own yet: `sample` (as it is), `empty` (an empty home
+ * page), or a ready-made site, taken whole without what needs an extension
+ * that is not on (the admin offers it afterwards).
+ */
+export async function startAs(store: Store, choice: string): Promise<void> {
+  if (!choice || choice === 'sample') return;
+  const { applyReadySite, hasNothingOwn } = await import('./ready-sites.ts');
+  if (!(await hasNothingOwn(store))) return;
+  if (choice === 'empty') {
+    for (const page of await store.pages()) if (page.slug !== '') await store.deletePage(page.slug);
+    const home = await store.draft('');
+    await store.savePage({ ...(home ?? {}), ...emptyHome(sampleWords((await store.site()).language)) });
+    return;
+  }
+  await applyReadySite(store, choice, 'new', { without: true });
 }

@@ -143,3 +143,21 @@ describe('applying one', () => {
     expect(picture?.type).toBe('image/webp');
   });
 });
+
+describe('choosing one when the site is made (q2)', () => {
+  test('`uhlaka init --start=restaurant` and the first page\'s choice take a ready-made site; a site with its own pages is left alone', async () => {
+    const { startOf, writeStart, startAs } = await import('../src/site/start.ts');
+    expect(startOf('restaurant')).toBe('ready:restaurant');
+    expect(() => startOf('castle')).toThrow('ready-made site');
+    const store = await Store.open(':memory:');
+    expect(await writeStart(store, startOf('clinic'))).toBe(3);
+    expect((await store.pages()).map((p) => p.slug).sort()).toEqual(['', 'appointments', 'services']);
+    await startAs(store, 'empty');
+    expect((await store.pages()).map((p) => p.slug).sort()).toEqual(['', 'appointments', 'services']);
+    const fresh = await newSite();
+    await startAs(fresh, 'empty');
+    expect((await fresh.pages()).map((p) => p.slug)).toEqual(['']);
+    expect((await fresh.draft(''))?.blocks).toEqual([]);
+  });
+});
+

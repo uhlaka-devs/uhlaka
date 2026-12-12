@@ -2,9 +2,9 @@
 /**
  * uhlaka: the command line. Installed, it is one executable (tools/build.ts).
  *
- *   uhlaka [--start=sample|empty]         the site here (site.db, made if new, asking how it starts) in the editor;
+ *   uhlaka [--start=sample|empty|<ready-made site>]         the site here (site.db, made if new, asking how it starts) in the editor;
  *                                         with --public=URL or UHLAKA_PUBLIC, served with accounts
- *   uhlaka init <site.db> [--if-new] [--start=sample|empty] [--mode=served|files] [--from=<file.uhlaka-backup>]
+ *   uhlaka init <site.db> [--if-new] [--start=sample|empty|<ready-made site>] [--mode=served|files] [--from=<file.uhlaka-backup>]
  *                                         a new site with sample pages as drafts, or --start=empty with an empty
  *                                         home page (ADR 0107); dynamic unless --mode=files (ADR 0087);
  *                                         with --from, the site of an existing installation instead (ADR 0086 d10)
@@ -73,11 +73,11 @@ import { NAME } from '../core/index.ts';
 const USAGE = `A site is a SQLite file (site.db) or a database address (postgres://... or mysql://...).
 
 Usage:
-  ${NAME} [--start=sample|empty]
+  ${NAME} [--start=sample|empty|<ready-made site>]
                               the site in this folder (site.db, made if new) in the editor
   ${NAME} --public=https://cms.example.com [--port=4321] [--host=127.0.0.1]
                               the same, served for others, with accounts
-  ${NAME} init <site.db> [--if-new] [--start=sample|empty] [--mode=served|files] [--from=<file.uhlaka-backup>]
+  ${NAME} init <site.db> [--if-new] [--start=sample|empty|<ready-made site>] [--mode=served|files] [--from=<file.uhlaka-backup>]
   ${NAME} edit <site.db> [port]
   ${NAME} serve <site.db> --public=https://cms.example.com [--port=4321] [--host=127.0.0.1]
   ${NAME} setup-link <site.db> --public=https://cms.example.com
@@ -117,7 +117,9 @@ the owner moved them to an S3 storage.`;
 const madeLine = (shown: string, start: Start, pages: number): string =>
   start === 'empty'
     ? `Created ${shown} with an empty home page; add pages, and ready-made parts, in the editor.`
-    : `Created ${shown} with ${pages} sample pages, as drafts; put your own words in them, then publish, or remove them, in the editor.`;
+    : start.startsWith('ready:')
+      ? `Created ${shown} from the ready-made site "${start.slice(6)}", with ${pages} pages as drafts; put your own words and pictures in them, then publish, in the editor.`
+      : `Created ${shown} with ${pages} sample pages, as drafts; put your own words in them, then publish, or remove them, in the editor.`;
 
 /**
  * The start of a new site, asked in a terminal as SvelteKit's `sv create`

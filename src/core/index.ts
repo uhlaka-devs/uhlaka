@@ -33,7 +33,7 @@ export * from './page.ts';
 export * from './popup.ts';
 export * from './post.ts';
 export * from './ready.ts';
-export * from './ready-site.ts';
+export * from './readysite.ts';
 export * from './redirect.ts';
 export * from './relations.ts';
 export * from './richtext.ts';
