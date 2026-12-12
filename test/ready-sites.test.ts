@@ -131,7 +131,7 @@ describe('applying one', () => {
     const report = await applyReadySite(store, 'salon', 'new', { without: true });
     expect(report.left).toEqual(['bookings']);
     const cards = await readyCards(store, 'en');
-    expect(cards.find((c) => c.id === 'salon')?.needs).toEqual([{ name: 'bookings', on: false, installed: false, displayName: 'bookings' }]);
+    expect(cards.find((c) => c.id === 'salon')?.needs).toEqual([{ name: 'bookings', on: false, installed: false, displayName: 'Bookings' }]);
   });
 
   test('a card is in the language asked for, and its picture is served', async () => {

@@ -76,7 +76,7 @@ export async function readyCards(store: Store, language: string) {
       name: words[head.name] ?? head.name,
       line: words[head.line] ?? head.line,
       extension,
-      needs: head.needs.map((need) => ({ name: need, on: on.get(need)?.on === true, installed: on.has(need), displayName: on.get(need)?.name ?? need })),
+      needs: head.needs.map((need) => ({ name: need, on: on.get(need)?.on === true, installed: on.has(need), displayName: on.get(need)?.name ?? need.charAt(0).toUpperCase() + need.slice(1) })),
     };
   });
 }

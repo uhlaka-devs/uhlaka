@@ -18,6 +18,8 @@ let chosen = $state<ReadyCard | null>(null);
 let busy = $state(false);
 let problem = $state('');
 let report = $state<ReadyReport | null>(null);
+/** The names the extensions left out are shown by, from the card chosen. */
+let shownAs = $state<Record<string, string>>({});
 
 onMount(async () => {
   try {
@@ -35,6 +37,7 @@ async function apply(how: 'new' | 'style' | 'pages'): Promise<void> {
   if (!chosen) return;
   busy = true;
   problem = '';
+  shownAs = Object.fromEntries(chosen.needs.map((n) => [n.name, n.displayName]));
   try {
     report = (await api.applyReadySite(chosen.id, how, missing(chosen).length > 0)).report;
     ({ sites, blank } = await api.readySites());
@@ -65,7 +68,7 @@ function downloadStyle(): void {
     <div class="good" role="status" data-ready-report>
       <p>{say(t.ready.done, { pages: report.pages, images: report.images })}</p>
       {#if report.backup}<p>{say(t.ready.backup, { name: report.backup })}</p>{/if}
-      {#if report.left.length}<p>{say(t.ready.left, { names: report.left.join(', ') })}</p>{/if}
+      {#if report.left.length}<p>{say(t.ready.left, { names: report.left.map((n) => shownAs[n] ?? n).join(', ') })}</p>{/if}
       {#each report.notes as note (note)}<p class="hint">{note}</p>{/each}
     </div>
   {/if}
