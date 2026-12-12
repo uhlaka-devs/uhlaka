@@ -61,6 +61,19 @@ Rules that keep the site editable and good-looking:
   engines) and `inMenu` when it belongs in the menu; `settings.menu: null` lets
   the site make the menu from those pages. `published` the same as `draft`
   publishes it; left out, it stays a draft for the owner.
+- **Ready-made sites** (ADR 0123): a content file with a `ready` part (`id`,
+  `name`, `line`, `picture`, `needs`, and `words`: English → each language)
+  is a whole site for one kind of business. The program's six are in
+  [`sites/`](sites/) (`restaurant`, `clinic`, `office`, `shop`, `salon`,
+  `portfolio`); `uhlaka init site.db --start=<id>` makes a site from one, and
+  a running site lists them at `GET /api/ready-sites` and applies one with
+  `POST /api/ready-sites/<id>` (`{ "how": "new" | "style" | "pages" }`, the
+  owner only; `without: true` takes one whose extension is off, leaving out
+  what needs it; `pages` adds them beside the site's own after a backup, never
+  replacing a page). Start a new site for a common business from one of
+  those rather than from nothing; its pages are drafts, and a page that still
+  holds one of its example sentences (40 characters or more, in any of its
+  languages) is not published.
 - **A page that works** puts blocks together the way the admin's ready-made
   parts do ([`src/core/patterns.ts`](src/core/patterns.ts), ADR 0107 d1): a
   hero, services, a picture beside text in a two-column group, testimonials,
@@ -225,6 +238,19 @@ What Uhlaka is and what it does: [README.md](README.md),
 - **Backups' copies sent elsewhere** may be sealed with the owner's passphrase
   (`src/site/backup-crypt.ts`, ADR 0117 d2); `uhlaka restore` reads it from
   `UHLAKA_BACKUP_PASSPHRASE`. Never log or show it.
+- **Ready-made sites and styles of an extension** (ADR 0123 p3, p4): the
+  manifest's `sites` (at most 6, 8 MB in all) and `styles` (at most 6) are
+  carried whole in the package (the packer reads the files the folder's
+  manifest names), so the signature covers them; `parseExtension` checks the
+  `ready` head and the style, and installing reads each site as a content
+  file (`readReadySite`). A package is at most `EXTENSION_PACKAGE_MAX_BYTES`
+  (14 MB); its code still at most 5 MB. `readySites` lists those of
+  extensions that are on after the program's; the state's `siteStylesFrom`
+  names the extension of each style it brought. A ready-made site's words
+  live in its file (`ready.words`), never in the language packs; a new
+  language for the program's six is a test failure until every word has it
+  (`test/ready-sites.test.ts`), and the tools that wrote them are in
+  `uhlaka-private`'s `drafts/ready-sites/`.
 - **Ready-made templates of an extension** (ADR 0090 d5): a type in the
   manifest may carry `templates.list` and `templates.entry` (at most four
   each), cleaned by `cleanReadyList` / `cleanReadyEntry` in

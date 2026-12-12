@@ -55,6 +55,23 @@ David chose A to every question below (2026-12-11). So:
   six interface languages (English, French, Spanish, Portuguese, Italian,
   Romanian); a test fails while any word lacks one.
 
+### How it was built (2026-12-12)
+
+Means, not direction, recorded so the code can be read against this:
+
+- **An extension's sites and styles live in its manifest** as `sites` and
+  `styles`, each carried whole (the packer reads the files the folder's
+  manifest names, `"sites": ["sites/school.uhlaka.json"]`), so the package's
+  signature covers them. p3's example `starters: [{ id, file }]` becomes
+  that; the id is the file's own `ready.id`. A package may now be 14 MB (its
+  code still at most 5 MB) to hold 8 MB of sites.
+- **The check before publishing** stops a page that holds one of a ready-made
+  site's example sentences, 40 characters or more, in any of its languages;
+  shorter words ("Book a table") may be the owner's own and are not stopped.
+- **The newsletter and booking bands** of p4 are a title, a line and a
+  button, so they need no extension; the owner points the button at the
+  sign-up or booking page.
+
 ## Proposal
 
 ### p1. A starter site is a content file
