@@ -233,7 +233,7 @@ describe('ready-made sites and styles an extension brings (ADR 0123 p3, p4)', ()
     expect(readReadySite('{')).toBeNull();
     expect(readReadySite(JSON.stringify({ pages: [] }))).toBeNull();
     expect(readReadySite(JSON.stringify({ format: 'not.content/9', ready: site('x').ready }))).toBeNull();
-    const homeless = { ...site('homeless'), pages: (site('x') as { pages: { slug: string }[] }).pages.filter((p) => p.slug !== '') };
+    const homeless = { ...site('homeless'), pages: (site('x') as unknown as { pages: { slug: string }[] }).pages.filter((p) => p.slug !== '') };
     const store = await newSite();
     await store.installExtension(pkg({ sites: [homeless] }), 'b'.repeat(64));
     await store.enableExtension('school', true);
