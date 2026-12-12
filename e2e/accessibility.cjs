@@ -11,7 +11,9 @@
  * skip link, the focus seen on everything reached by Tab, the pop-up and the
  * menu opened and closed from the keyboard, a carousel moved by the arrows,
  * nothing wider than the screen at 320 pixels, nothing moving for a visitor
- * who asked for less. Last, the admin's main screens, reported only (d6).
+ * who asked for less. Each ready-made site (ADR 0123) is read the same way,
+ * published whole in its own style. Last, the admin's main screens, reported
+ * only (d6).
  *
  *   node e2e/accessibility.cjs [folder for screenshots]
  */
@@ -31,6 +33,8 @@ const assert = (condition, message) => {
 };
 const PORT = 4491;
 const SMTP = 2591;
+/** The ready-made sites' own editors, one port each. */
+const READY_PORT = 4601;
 const AXE = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
 /** The rules of WCAG 2.0 and 2.1, levels A and AA (ADR 0132 d1). */
 const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
@@ -356,6 +360,47 @@ function mailServer(mails) {
       const moving = await page.evaluate(() => document.getAnimations().filter((a) => a.animationName !== 'uh-fill').map((a) => `${a.animationName ?? a.constructor.name} on ${a.effect?.target?.className ?? ''}`));
       assert(moving.length === 0, `for a visitor who asked for less motion, nothing on the page moves (${moving.slice(0, 5).join('; ')})`);
       await page.context().close();
+    }
+
+    // Each ready-made site (ADR 0123), published whole, in its own style and colours: the pages a beginner starts from.
+    for (const [n, id] of ['restaurant', 'clinic', 'office', 'shop', 'salon', 'portfolio'].entries()) {
+      const readyDb = join(dir, `ready-${id}.db`);
+      cli('init', readyDb, `--start=${id}`);
+      const paths = JSON.parse(execFileSync('bun', ['e2e/fixtures/ready-site.ts', readyDb], { cwd: root, encoding: 'utf8' }));
+      const readyServer = spawn('bun', ['src/site/cli.ts', 'edit', readyDb, String(READY_PORT + n)], { cwd: root });
+      const readyUrl = await new Promise((resolve, reject) => {
+        let out = '';
+        readyServer.stdout.on('data', (chunk) => {
+          out += chunk;
+          const at = out.match(/http:\/\/127\.0\.0\.1:\d+\/admin\/#token=\w+/);
+          if (at) resolve(at[0]);
+        });
+        readyServer.stderr.on('data', (chunk) => process.stderr.write(chunk));
+        readyServer.on('exit', () => reject(new Error(`the editor of the ready-made site ${id} stopped`)));
+      });
+      try {
+        for (const [scheme, width] of [
+          ['light', 1280],
+          ['dark', 1280],
+          ['light', 320],
+          ['dark', 320],
+        ]) {
+          const page = await open({ style: `ready-made site ${id}`, scheme, width });
+          for (const path of paths) {
+            const response = await page.goto(new URL(path, readyUrl).href);
+            if (response.status() !== 200) found.set(`missing ${id} ${path}`, { rule: 'page not served', impact: 'serious', help: `${path} answered ${response.status()}`, nodes: [], seen: [page.__as] });
+            await check(page, `${id} ${path}`);
+            if (width === 320) {
+              const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+              if (wide > 0) found.set(`reflow on ${id} ${path}`, { rule: 'reflow (1.4.10)', impact: 'serious', help: `the page is ${wide}px wider than the screen`, nodes: [], seen: [page.__as] });
+            }
+          }
+          await page.context().close();
+        }
+        console.log(`ok  the ready-made site ${id} read: ${paths.length} pages, light and dark, wide and 320 pixels`);
+      } finally {
+        readyServer.kill();
+      }
     }
 
     // The admin's main screens (d6): reported, not failing, until beta 1.
