@@ -76,6 +76,12 @@ export interface OrderData {
   history: { state: OrderState; at: string }[];
   /** When the buyer asked for their files at once and agreed to lose the right to withdraw (ADR 0126 d5). */
   waived?: string;
+  /**
+   * VAT charged other than at home (ADR 0134 d5): at the buyer's country's
+   * rates (`oss`), or not at all for a business of another member state
+   * (`reverse`), with its VAT number and when VIES found it valid. Absent: at home.
+   */
+  tax?: { rule: 'oss' | 'reverse'; country: string; number?: string; checked?: string };
 }
 
 /** A way to pay at checkout: the shop's own, or one an extension offers (ADR 0076 d4.1). */
@@ -198,7 +204,7 @@ export function dayOf(at: string, language: string): string {
 }
 
 /** The sums under the lines: subtotal, delivery, total, and the VAT in it. */
-export function totalsPart(said: Words, totals: Totals, money: (n: number) => string, shippingName: string | null, vat: boolean): string {
+export function totalsPart(said: Words, totals: Totals, money: (n: number) => string, shippingName: string | null, vat: boolean, taxNote = ''): string {
   const row = (label: string, value: string, attrs = ''): string => `<tr${attrs}><th scope="row">${escape(label)}</th><td>${escape(value)}</td></tr>`;
   return (
     `<table class="cart-totals"><tbody>` +
@@ -208,7 +214,8 @@ export function totalsPart(said: Words, totals: Totals, money: (n: number) => st
     row(said.cartTotal, money(totals.total), ' class="cart-total" data-cart-total') +
     totals.vat.map(([rate, amount]) => row(said.cartVatOf.replace('{rate}', String(rate)), money(amount))).join('') +
     `</tbody></table>` +
-    (vat ? '' : `<p class="cart-no-vat"><small>${escape(said.cartNoVat)}</small></p>`)
+    (vat ? '' : `<p class="cart-no-vat"><small>${escape(said.cartNoVat)}</small></p>`) +
+    (taxNote ? `<p class="cart-tax" data-cart-tax><small>${escape(taxNote)}</small></p>` : '')
   );
 }
 

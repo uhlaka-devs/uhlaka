@@ -338,6 +338,10 @@ export interface ShopSettings {
   /** The site charges VAT: the cart and the order show it. */
   vat: boolean;
   rates: number[];
+  /** Registered for the One-Stop Shop (ADR 0134 d5): a consumer in another EU country is charged that country's rate. */
+  oss: boolean;
+  /** A business in another EU country whose VAT number VIES finds valid pays no VAT (reverse charge, ADR 0134 d5). */
+  reverse: boolean;
   transfer: BankTransfer;
   /** Cash on delivery. */
   cod: boolean;
@@ -444,6 +448,8 @@ export const SHOP_OFF: ShopSettings = {
   on: false,
   vat: true,
   rates: [...DEFAULT_RATES],
+  oss: false,
+  reverse: false,
   transfer: { on: false, holder: '', iban: '', bank: '' },
   cod: false,
   shipping: [],
@@ -540,6 +546,8 @@ export function normalizeShopSettings(input: unknown): ShopSettings {
     on: raw.on === true,
     vat: raw.vat !== false,
     rates: normalizeRates(raw.rates),
+    oss: raw.oss === true,
+    reverse: raw.reverse === true,
     // Without an account to pay into, there is no paying by transfer.
     transfer: { on: transfer.on === true && iban !== '', holder: line(transfer.holder, 120), iban, bank: line(transfer.bank, 120) },
     cod: raw.cod === true,

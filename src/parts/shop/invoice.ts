@@ -32,8 +32,12 @@ export interface InvoiceLine {
 /** The VAT of one rate: its category (EN 16931 UNCL5305), what it is charged on, and how much. */
 export interface InvoiceVat {
   rate: number;
-  /** `S` standard, `Z` zero rate, `O` not subject to VAT. */
-  category: 'S' | 'Z' | 'O';
+  /**
+   * `S` standard, `Z` zero rate, `O` not subject to VAT; for a business of
+   * another member state (ADR 0134 d6), `K` an intra-Community supply of
+   * goods, `AE` reverse charge for what is not sent.
+   */
+  category: 'S' | 'Z' | 'O' | 'K' | 'AE';
   taxable: number;
   amount: number;
 }
@@ -65,6 +69,20 @@ export interface InvoiceDoc {
   /** `transfer`, `cod`, or a way an extension offers; its words. */
   payment: { id: string; name: string };
   footer: string;
+  /**
+   * VAT charged other than at home (ADR 0134 d6): at the buyer's country's
+   * rates under OSS, or none for a business of another member state, whose
+   * VAT number is said. Absent: at home.
+   */
+  tax?: { rule: 'oss' | 'reverse'; country: string; number: string };
+}
+
+/** The category of a rate on an invoice (ADR 0134 d6): what a zero rate is depends on why nothing is charged. */
+export function categoryOf(doc: Pick<InvoiceDoc, 'charged' | 'tax'> & { goods: boolean }, rate: number): InvoiceVat['category'] {
+  if (!doc.charged) return 'O';
+  if (rate > 0) return 'S';
+  if (doc.tax?.rule === 'reverse') return doc.goods ? 'K' : 'AE';
+  return 'Z';
 }
 
 /** A day as an invoice says it, in the site's clock: UTC. */
@@ -84,6 +102,8 @@ export function invoiceDoc(
 ): InvoiceDoc {
   const data = order.data;
   const charged = data.vat;
+  // Sold to a business of another member state (ADR 0134 d6): goods sent are an intra-Community supply, the rest reverse charge.
+  const goods = data.lines.some((l) => l.delivered !== false);
   const shippingRate = !charged ? 0 : (data.shipping.rate ?? data.totals.vat[0]?.[0] ?? 0);
   const lines: InvoiceLine[] = data.lines.map((l) => {
     const rate = charged ? l.rate : 0;
@@ -122,7 +142,7 @@ export function invoiceDoc(
         if (target) target.net += left;
       }
     }
-    vat.push({ rate, category: !charged ? 'O' : rate > 0 ? 'S' : 'Z', taxable, amount });
+    vat.push({ rate, category: categoryOf({ charged, tax: data.tax ? { rule: data.tax.rule, country: data.tax.country, number: data.tax.number ?? '' } : undefined, goods }, rate), taxable, amount });
   }
   const net = lines.reduce((n, l) => n + l.net, 0);
   const discount = byRate.reduce((n, d) => n + d.net, 0);
@@ -154,6 +174,7 @@ export function invoiceDoc(
     charged,
     payment: { id: data.payment, name: made.paymentName },
     footer: seller.footer,
+    ...(charged && data.tax ? { tax: { rule: data.tax.rule, country: data.tax.country, number: data.tax.number ?? '' } } : {}),
   };
 }
 
@@ -189,9 +210,18 @@ export function ublOf(doc: InvoiceDoc): string {
   const money = (tag: string, minor: number): string => `<cbc:${tag} currencyID="${cur}">${amount(minor)}</cbc:${tag}>`;
   const notSubject = !doc.charged;
   // The reason for "not subject to VAT" goes in the breakdown only (BR-O-10), not on each line.
-  const category = (rate: number, c: InvoiceVat['category'], reason = false): string =>
-    `<cbc:ID>${c}</cbc:ID>${c === 'O' ? '' : `<cbc:Percent>${percent(rate)}</cbc:Percent>`}${c === 'O' && reason ? '<cbc:TaxExemptionReasonCode>VATEX-EU-O</cbc:TaxExemptionReasonCode><cbc:TaxExemptionReason>Not subject to VAT</cbc:TaxExemptionReason>' : ''}<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>`;
-  const categoryOf = (rate: number): InvoiceVat['category'] => (notSubject ? 'O' : rate > 0 ? 'S' : 'Z');
+  // Why nothing is charged, said in the breakdown only (BR-O-10, BR-AE-10, BR-IC-10).
+  const REASONS: Partial<Record<InvoiceVat['category'], [string, string]>> = {
+    O: ['VATEX-EU-O', 'Not subject to VAT'],
+    AE: ['VATEX-EU-AE', 'Reverse charge'],
+    K: ['VATEX-EU-IC', 'Intra-Community supply'],
+  };
+  const category = (rate: number, c: InvoiceVat['category'], reason = false): string => {
+    const why = reason ? REASONS[c] : undefined;
+    return `<cbc:ID>${c}</cbc:ID>${c === 'O' ? '' : `<cbc:Percent>${percent(rate)}</cbc:Percent>`}${why ? `<cbc:TaxExemptionReasonCode>${why[0]}</cbc:TaxExemptionReasonCode><cbc:TaxExemptionReason>${why[1]}</cbc:TaxExemptionReason>` : ''}<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>`;
+  };
+  const kinds = new Map(doc.vat.map((v) => [v.rate, v.category]));
+  const categoryOf = (rate: number): InvoiceVat['category'] => kinds.get(rate) ?? (notSubject ? 'O' : rate > 0 ? 'S' : 'Z');
   const address = (street: string, town: string, postcode: string, region: string, country: string): string =>
     '<cac:PostalAddress>' +
     (street ? `<cbc:StreetName>${xml(street)}</cbc:StreetName>` : '') +
@@ -202,7 +232,7 @@ export function ublOf(doc: InvoiceDoc): string {
   const s = doc.seller;
   const b = doc.buyer;
   const buyerName = b.company?.name || b.name;
-  const buyerVat = !notSubject && b.company?.taxCode && /^[A-Z]{2}/i.test(b.company.taxCode) ? b.company.taxCode.toUpperCase().replace(/\s+/g, '') : '';
+  const buyerVat = doc.tax?.number || (!notSubject && b.company?.taxCode && /^[A-Z]{2}/i.test(b.company.taxCode) ? b.company.taxCode.toUpperCase().replace(/\s+/g, '') : '');
   const seller =
     '<cac:AccountingSupplierParty><cac:Party>' +
     `<cbc:EndpointID schemeID="EM">${xml(s.email)}</cbc:EndpointID>` +
@@ -221,6 +251,10 @@ export function ublOf(doc: InvoiceDoc): string {
     `<cac:PartyLegalEntity><cbc:RegistrationName>${xml(buyerName)}</cbc:RegistrationName>${b.company?.taxCode && !buyerVat ? `<cbc:CompanyID>${xml(b.company.taxCode)}</cbc:CompanyID>` : ''}</cac:PartyLegalEntity>` +
     (b.phone || b.email ? `<cac:Contact><cbc:Name>${xml(b.name)}</cbc:Name>${b.phone ? `<cbc:Telephone>${xml(b.phone)}</cbc:Telephone>` : ''}${b.email ? `<cbc:ElectronicMail>${xml(b.email)}</cbc:ElectronicMail>` : ''}</cac:Contact>` : '') +
     '</cac:Party></cac:AccountingCustomerParty>';
+  // An intra-Community supply says where and when the goods went (BR-IC-11, BR-IC-12).
+  const delivery = doc.vat.some((v) => v.category === 'K')
+    ? `<cac:Delivery><cbc:ActualDeliveryDate>${doc.issued}</cbc:ActualDeliveryDate><cac:DeliveryLocation><cac:Address><cac:Country><cbc:IdentificationCode>${xml(doc.tax?.country || b.country)}</cbc:IdentificationCode></cac:Country></cac:Address></cac:DeliveryLocation></cac:Delivery>`
+    : '';
   const code = meansCode(doc);
   const means =
     `<cac:PaymentMeans><cbc:PaymentMeansCode${doc.payment.name ? ` name="${xml(doc.payment.name)}"` : ''}>${code === '30' && !s.iban ? 'ZZZ' : code}</cbc:PaymentMeansCode><cbc:PaymentID>${xml(doc.number)}</cbc:PaymentID>` +
@@ -267,6 +301,7 @@ export function ublOf(doc: InvoiceDoc): string {
     (doc.of ? `<cac:BillingReference><cac:InvoiceDocumentReference><cbc:ID>${xml(doc.of.number)}</cbc:ID><cbc:IssueDate>${doc.of.issued}</cbc:IssueDate></cac:InvoiceDocumentReference></cac:BillingReference>` : '') +
     seller +
     buyer +
+    delivery +
     (credit ? '' : means) +
     (credit ? '' : `<cac:PaymentTerms><cbc:Note>${xml(doc.totals.due ? `Due by ${doc.due}` : 'Paid')}</cbc:Note></cac:PaymentTerms>`) +
     allowances +

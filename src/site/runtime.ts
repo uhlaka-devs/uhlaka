@@ -158,6 +158,8 @@ export function startRuntime(
     /** How long one build may draw, on Cloudflare (ADR 0116 d3), and who is told when it stopped with more to draw. */
     buildBudgetMs?: number;
     onBuildPaused?: () => void;
+    /** Whether VIES finds an EU VAT number valid (ADR 0134 d5); the Commission's service when not given. */
+    vies?: (number: string) => Promise<boolean | null>;
   } = {},
 ): Runtime {
   const now = options.now ?? Date.now;
@@ -318,6 +320,7 @@ export function startRuntime(
     accounts: async () => (await visitors.settings()).on,
     // Ways to pay and to deliver the extensions offer (ADR 0076 d4.1).
     providers: extensions.checkout,
+    ...(options.vies ? { vies: options.vies } : {}),
     visitor: async (request: Request) => {
       const signed = await visitors.lent.visitor(request);
       const member = signed ? await visitors.lent.get(signed.id) : null;

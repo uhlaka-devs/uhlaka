@@ -24,6 +24,12 @@ import {
   countryName,
   deliversTo,
   DISPLAY_NAME,
+  EU_VAT,
+  euVatNumber,
+  inEu,
+  rateThere,
+  type VatRule,
+  vatRuleOf,
   entryPath,
   fileLabel,
   filesFor,
@@ -59,6 +65,7 @@ import {
   ACCOUNT_ROWS,
 } from '../../core/index.ts';
 import { type Words, wordsFor } from '../../blocks/words.ts';
+import { viesCheck } from './vies.ts';
 import { openMailQueue } from '../../site/mail-queue.ts';
 import { normalizeTemplates, type OrderValues, renderTemplate, type TemplateName } from '../../site/site-mail.ts';
 import { byExtension, type CartLine, type ChargeAgain, type DownloadShown, type Invoicer, checkoutForm, dayOf, linesPart, type Order, type ReviewAsked, type OrderData, orderPart, orderText, type PayAsk, type PaymentChoice, renewsText, type ShopProviders, stateName, type Totals, totalsPart, type Typed } from './pages.ts';
@@ -197,6 +204,8 @@ export interface ShopDeps {
   accounts: () => Promise<boolean>;
   /** What the extensions offer at checkout (ADR 0076 d4.1): ways to pay and to deliver. Absent: none. */
   providers?: ShopProviders;
+  /** Whether VIES finds an EU VAT number valid (ADR 0134 d5); the Commission's service when not given. */
+  vies?: (number: string) => Promise<boolean | null>;
 }
 
 export interface Shop {
@@ -361,7 +370,13 @@ const asOrder = (row: Row): Order => ({
  * it takes is shared between the VAT rates as the products are, and delivery
  * is free above its sum by what is paid for the products after it.
  */
-export function totalsOf(lines: { price: number; quantity: number; rate: number }[], method: ShippingMethod | null, settings: ShopSettings, coupon: Pick<Coupon, 'code' | 'kind' | 'value'> | null = null): Totals {
+export function totalsOf(
+  lines: { price: number; quantity: number; rate: number }[],
+  method: ShippingMethod | null,
+  settings: ShopSettings,
+  coupon: Pick<Coupon, 'code' | 'kind' | 'value'> | null = null,
+  shippingRate?: number,
+): Totals {
   const subtotal = lines.reduce((sum, l) => sum + l.price * l.quantity, 0);
   const discount = coupon ? couponOff(coupon, subtotal) : 0;
   const shipping = method ? shippingCost(method, subtotal - discount) : 0;
@@ -379,8 +394,8 @@ export function totalsOf(lines: { price: number; quantity: number; rate: number 
         gross.set(rate, (gross.get(rate) ?? 0) - share);
       });
     }
-    // Delivery is taxed at the site's first rate.
-    const first = settings.rates[0] ?? 0;
+    // Delivery is taxed at the site's first rate, or the buyer's country's standard one (ADR 0134 d5).
+    const first = shippingRate ?? settings.rates[0] ?? 0;
     if (shipping) gross.set(first, (gross.get(first) ?? 0) + shipping);
     for (const rate of [...settings.rates, ...gross.keys()]) {
       const amount = vatIn(gross.get(rate) ?? 0, rate);
@@ -610,6 +625,29 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     const money = (n: number): string => moneyText(n, currency, language);
     // The country a buyer is first offered (ADR 0122 d6): the seller's, or the business's.
     const homeCountry = settings.seller.country || countryOf(site.business?.country);
+    /**
+     * The lines, the way to deliver and delivery's rate as VAT is charged to a
+     * country (ADR 0134 d5): as at home; at that country's rates (OSS), each
+     * price with VAT the same; or without VAT (reverse charge), each price
+     * without the VAT it held.
+     */
+    const taxedTo = <L extends { price: number; rate: number }>(lines: L[], method: ShippingMethod | null, rule: VatRule, country: string): { lines: L[]; method: ShippingMethod | null; shippingRate?: number } => {
+      if (rule === 'oss') return { lines: lines.map((l) => ({ ...l, rate: rateThere(l.rate, homeCountry, country) })), method, shippingRate: EU_VAT[country]?.standard };
+      if (rule === 'reverse') {
+        const first = settings.rates[0] ?? 0;
+        const net = (n: number, rate: number): number => n - vatIn(n, rate);
+        return {
+          lines: lines.map((l) => ({ ...l, price: net(l.price, l.rate), rate: 0 })),
+          method: method && { ...method, price: net(method.price, first), free: method.free === null ? null : net(method.free, first) },
+          shippingRate: 0,
+        };
+      }
+      return { lines, method };
+    };
+    const taxNote = (rule: VatRule, country: string, number = ''): string =>
+      rule === 'oss' ? said.cartVatThere.replace('{country}', countryName(country, language)) : rule === 'reverse' ? said.checkoutReverse.replace('{number}', number) : '';
+    // A buyer's country decides the VAT when the shop is registered for OSS (ADR 0134 d5): asked in the cart, as for zones.
+    const asksCountry = settings.vat && settings.oss && inEu(homeCountry);
     const secure = url.protocol === 'https:' || request.headers.get('x-forwarded-proto') === 'https';
     const cookie = (secret: string, seconds: number): string => `${CART_COOKIE}=${secret}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}${secure ? '; Secure' : ''}`;
     const draw = (title: string, inside: string, notice?: Notice, status = 200, headers: Record<string, string> = {}): Response =>
@@ -774,7 +812,9 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         if (!lines.length) return draw(said.cart, `<p class="lead" data-cart-empty>${escape(said.cartEmpty)}</p><p><a href="/">${escape(said.cartBack)}</a></p>`, notice);
         const all = sending ? methodsAll() : [];
         const method = sending ? (methodOf(cart?.shipping ?? '') ?? (all.length === 1 ? (all[0] as ShippingMethod) : null)) : null;
-        const totals = totalsOf(bought(lines), method, settings, coupon);
+        const rule = vatRuleOf(settings, homeCountry, shipTo, false);
+        const taxed = taxedTo(bought(lines), method, rule, shipTo);
+        const totals = totalsOf(taxed.lines, taxed.method, settings, coupon, taxed.shippingRate);
         const rows = lines
           .map(
             (l, i) =>
@@ -786,8 +826,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           )
           .join('');
         const where =
-          sending && zoned
-            ? `<p class="form-field"><label for="cart-country">${escape(said.cartCountry)}</label><select id="cart-country" name="country" autocomplete="country" data-cart-country>${countriesFor(language, homeCountry)
+          (sending && zoned) || asksCountry
+            ? `<p class="form-field"><label for="cart-country">${escape(sending ? said.cartCountry : said.checkoutCountry)}</label><select id="cart-country" name="country" autocomplete="country" data-cart-country>${countriesFor(language, homeCountry)
                 .map((c) => `<option value="${c.code}"${shipTo === c.code ? ' selected' : ''}>${escape(c.name)}</option>`)
                 .join('')}</select></p>`
             : '';
@@ -802,7 +842,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
             `<form class="form cart" method="post" action="/_/cart${query}" accept-charset="utf-8"><table class="cart-lines"><thead><tr><th scope="col">${escape(said.cartProduct)}</th><th scope="col">${escape(said.cartPrice)}</th><th scope="col">${escape(said.shopQuantity)}</th><th scope="col">${escape(said.cartLineTotal)}</th><th></th></tr></thead><tbody>${rows}</tbody></table>` +
             `${where}${choose}<p><button class="button button-quiet" type="submit">${escape(said.cartUpdate)}</button></p></form>` +
             couponForm(cart?.coupon ?? '') +
-            totalsPart(said, totals, money, method ? method.name : null, settings.vat) +
+            totalsPart(said, totals, money, method ? method.name : null, settings.vat, taxNote(rule, shipTo)) +
             (bought(lines).length ? `<p><a class="button" href="/_/checkout${query}" data-cart-checkout>${escape(said.cartToCheckout)}</a></p>` : ''),
           notice,
         );
@@ -829,12 +869,18 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           ? Object.fromEntries(['name', 'email', 'phone', 'street', 'town', 'county', 'postcode', 'country', 'company', 'companyName', 'taxCode', 'registration', 'shipping', 'payment', 'note'].map((k) => [k, field(k, k === 'note' ? 1000 : 200)]))
           : { name: me?.name ?? '', email: me?.email ?? '', country: shipTo, shipping: methodOf(cart?.shipping ?? '')?.id ?? (methodsAll().length === 1 ? (methodsAll()[0]?.id ?? '') : ''), payment: payments.length === 1 ? (payments[0]?.id ?? '') : '' };
         const method = sending ? methodOf(typed.shipping ?? '') : null;
-        const totals = totalsOf(buying, method, settings, coupon);
+        // VAT by the buyer's country (ADR 0134 d5); a business's number is checked with VIES only when the order is sent.
+        const buyerCountry = post ? countryOf(typed.country) : shipTo;
+        const vatNumber = post && typed.company === 'yes' && settings.vat && settings.reverse && inEu(homeCountry) && buyerCountry !== homeCountry ? euVatNumber(typed.taxCode ?? '', buyerCountry) : '';
+        const checked = vatNumber && (await (deps.vies ?? viesCheck)(vatNumber)) === true ? new Date().toISOString() : '';
+        const rule = vatRuleOf(settings, homeCountry, buyerCountry, checked !== '');
+        const taxed = taxedTo(buying, method, rule, buyerCountry);
+        const totals = totalsOf(taxed.lines, taxed.method, settings, coupon, taxed.shippingRate);
         const page = (notice?: Notice, bad = new Set<string>(), status = 200): Response =>
           draw(
             said.checkout,
-            linesPart(said, buying.map((l) => ({ ...l, href: l.href })), money) +
-              totalsPart(said, totals, money, method ? method.name : null, settings.vat) +
+            linesPart(said, taxed.lines.map((l) => ({ ...l, href: l.href })), money) +
+              totalsPart(said, totals, money, method ? method.name : null, settings.vat, taxNote(rule, buyerCountry, vatNumber)) +
               checkoutForm(said, settings, { action: `/_/checkout${query}`, typed, bad, methods: methodsAll(), money, subtotal: totals.subtotal, total: totals.total, payments, countries: countriesFor(language, homeCountry), delivered: sending, digital }),
             notice,
             status,
@@ -890,9 +936,9 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
             ...(country ? { country } : {}),
             company: company ? { name: typed.companyName ?? '', taxCode: typed.taxCode ?? '', registration: typed.registration ?? '' } : null,
           },
-          lines: buying.map((l) => ({ product: l.product, variant: l.variant, name: l.name, sku: l.sku, weight: l.weight, price: l.price, quantity: l.quantity, rate: settings.vat ? l.rate : 0, ...(l.renews ? { renews: l.renews } : {}), ...(l.delivered ? {} : { delivered: false as const }) })),
+          lines: taxed.lines.map((l) => ({ product: l.product, variant: l.variant, name: l.name, sku: l.sku, weight: l.weight, price: l.price, quantity: l.quantity, rate: settings.vat ? l.rate : 0, ...(l.renews ? { renews: l.renews } : {}), ...(l.delivered ? {} : { delivered: false as const }) })),
           // Delivery is taxed at the site's first rate (totalsOf): kept, since the rates may change. Nothing sent: no way to deliver.
-          shipping: method ? { id: chosen.id, name: chosen.name, price: totals.shipping, pickup: chosen.pickup, ...(settings.vat ? { rate: settings.rates[0] ?? 0 } : {}) } : { id: '', name: '', price: 0, pickup: '' },
+          shipping: method ? { id: chosen.id, name: chosen.name, price: totals.shipping, pickup: chosen.pickup, ...(settings.vat ? { rate: taxed.shippingRate ?? settings.rates[0] ?? 0 } : {}) } : { id: '', name: '', price: 0, pickup: '' },
           payment: (paying as PaymentChoice).id,
           ...(byExtension((paying as PaymentChoice).id) ? { paymentName: (paying as PaymentChoice).label } : {}),
           transfer: typed.payment === 'transfer' ? { holder: settings.transfer.holder, iban: settings.transfer.iban, bank: settings.transfer.bank } : null,
@@ -903,6 +949,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           tracking: '',
           history: [],
           ...(digital ? { waived: new Date().toISOString() } : {}),
+          ...(rule === 'oss' ? { tax: { rule, country: buyerCountry } } : rule === 'reverse' ? { tax: { rule, country: buyerCountry, number: vatNumber, checked } } : {}),
         };
         // Paid by transfer or with an extension's way, it waits for the money; paid on delivery, it is prepared at once.
         const state: OrderState = data.payment === 'cod' ? 'preparing' : 'waiting';

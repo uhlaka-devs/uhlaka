@@ -5,7 +5,7 @@
  * of sale, and who handles orders. While off, nothing else is shown, and
  * nothing of the shop is loaded on the server.
  */
-import { countriesFor, countryName, EU_COUNTRIES, INVOICE_MAKERS, MAX_ZONES, INVOICES_WHEN, invoiceNumber, moneyOf, type Seller, sellerMissing, type ShippingMethod, type ShippingZone, type ShopSettings, typedMoney } from '../core/index.ts';
+import { countriesFor, countryName, EU_COUNTRIES, inEu, INVOICE_MAKERS, MAX_ZONES, INVOICES_WHEN, invoiceNumber, moneyOf, type Seller, sellerMissing, type ShippingMethod, type ShippingZone, type ShopSettings, typedMoney } from '../core/index.ts';
 import { api, type ExtensionInfo } from './api.ts';
 import PlacedViews from './PlacedViews.svelte';
 import TypeNaming, { type Naming } from './TypeNaming.svelte';
@@ -136,6 +136,17 @@ const rates = (typed: string): number[] => typed.split(/[;,\s]+/).filter(Boolean
       <input type="text" value={settings.rates.join(', ')} onchange={(e) => save({ rates: rates(e.currentTarget.value) })} data-shop-rates />
       <small>{t.shop.ratesHint}</small>
     </label>
+    <label class="check">
+      <input type="checkbox" checked={settings.oss} onchange={(e) => save({ oss: e.currentTarget.checked })} data-shop-oss />
+      <span>{t.shop.oss}</span>
+    </label>
+    <small>{t.shop.ossHint}</small>
+    <label class="check">
+      <input type="checkbox" checked={settings.reverse} onchange={(e) => save({ reverse: e.currentTarget.checked })} data-shop-reverse />
+      <span>{t.shop.reverse}</span>
+    </label>
+    <small>{t.shop.reverseHint}</small>
+    {#if (settings.oss || settings.reverse) && !inEu(settings.seller.country)}<p class="bad" data-shop-eu-seller>{t.shop.euSeller}</p>{/if}
   {/if}
   <h4>{t.shop.payments}</h4>
   <label class="check">
