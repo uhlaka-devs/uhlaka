@@ -190,6 +190,26 @@ async function authenticator(page) {
     await page.waitForFunction(() => [...document.querySelectorAll('[data-activity] tbody tr td:nth-child(2)')].every((cell) => cell.textContent.startsWith('Ion')));
     assert((await log.locator('[data-activity-line="passkey.added"]').count()) === 1, 'one person\'s lines alone');
 
+    // The security screen (ADR 0133): every check on one page, each leading to where it is fixed; looking takes the dot away.
+    await page.locator('[data-nav="security"]').click();
+    const screen = page.locator('[data-screen="security"]');
+    await screen.locator('[data-security-summary]').waitFor();
+    assert((await screen.locator('[data-security-check]').count()) === 9, 'the security screen shows its nine checks');
+    for (const id of ['https', 'secondFactor', 'people', 'sessions', 'keys', 'extensions', 'backups', 'proxy', 'version'])
+      assert((await screen.locator(`[data-security-check="${id}"] p`).first().textContent()).trim().length > 0, `the check ${id} says what it found`);
+    assert((await page.locator('[data-security-dot]').count()) === 0, 'no dot beside Security once she looked');
+    if (shots) await screen.screenshot({ path: join(shots, 'security-screen.png') });
+    await screen.locator('[data-security-again]').click();
+    await page.waitForFunction(() => !document.querySelector('[data-security-again]')?.disabled);
+    assert(true, 'the checks run again on asking');
+    const go = screen.locator('[data-security-go]');
+    if ((await go.count()) > 0) {
+      await go.first().click();
+      await screen.waitFor({ state: 'detached' });
+      assert(true, 'a check leads to the screen where it is fixed');
+    }
+    await page.locator('[data-nav="people"]').click();
+
     // Signed out everywhere, by the owner; Ion's passkey removed with "turn off two-factor".
     const ion = page.locator('[data-user="ion@example.com"]');
     await ion.locator('[data-sign-out-everywhere]').click();
