@@ -14,7 +14,7 @@
  * cleaned and checked exactly as the builder's is (d5). A session cookie is
  * never read here: a page of another site cannot act as someone signed in.
  */
-import { cleanListWhere, type ContentType, POSTS_TYPE, type Post } from '../core/index.ts';
+import { type Block, blocksForEveryone, cleanListWhere, type ContentType, keepWords, POSTS_TYPE, type Post, withoutRightAnswers, type Words } from '../core/index.ts';
 import { API_KEY_PREFIX, type ApiKey, type Scope } from './api-keys.ts';
 import type { Store, User } from './store.ts';
 
@@ -202,6 +202,24 @@ export function apiV1(options: V1Options) {
   };
 
   /**
+   * A published page or entry as anyone may read it: without the blocks only
+   * some visitors see (ADR 0107 d6), their words in each translation, or a
+   * quiz's right answers, as the site's public data gives them (export.ts).
+   */
+  function forEveryone<T extends { blocks: Block[]; translations?: Record<string, { fields: Record<string, Words>; blocks: Block[] | null }> }>(doc: T): T {
+    const open = (blocks: Block[]): Block[] => blocksForEveryone(withoutRightAnswers(blocks));
+    const blocks = open(doc.blocks);
+    if (!doc.translations) return { ...doc, blocks };
+    const translations = Object.fromEntries(
+      Object.entries(doc.translations).map(([language, t]) => {
+        const own = t.blocks ? open(t.blocks) : null;
+        return [language, { ...t, fields: keepWords(own ?? blocks, t.fields), blocks: own }];
+      }),
+    );
+    return { ...doc, blocks, translations };
+  }
+
+  /**
    * One call of the API. `as` is a caller already known, instead of a key:
    * `uhlaka mcp` on the computer that holds the site acts as its owner, as
    * `uhlaka edit` does (ADR 0103 d3).
@@ -278,7 +296,7 @@ export function apiV1(options: V1Options) {
         }
         const hide = await hidden();
         const page = (await store.published()).find((p) => p.slug === slug && !hide.page(p.of));
-        return page ? open(request, { page }) : refused('no such page is published', 404);
+        return page ? open(request, { page: forEveryone(page) }) : refused('no such page is published', 404);
       }
       case 'PUT /page': {
         const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
@@ -331,7 +349,7 @@ export function apiV1(options: V1Options) {
             all = keyed.map((one) => one.post);
           }
         }
-        return open(request, { entries: all.slice(offset, offset + limit).map(entryOut), total: all.length });
+        return open(request, { entries: all.slice(offset, offset + limit).map((post) => entryOut(forEveryone(post))), total: all.length });
       }
       case 'GET /types/{type}/entry': {
         const t = type as ContentType;
@@ -341,7 +359,7 @@ export function apiV1(options: V1Options) {
         }
         const hide = await hidden();
         const post = hide.entry(t.id, slug) ? null : await store.publishedEntry(t.id, slug);
-        return post ? open(request, { entry: entryOut(post) }) : refused('no such entry is published', 404);
+        return post ? open(request, { entry: entryOut(forEveryone(post)) }) : refused('no such entry is published', 404);
       }
       case 'PUT /types/{type}/entry': {
         const t = type as ContentType;

@@ -40,6 +40,7 @@ import {
 } from '../core/index.ts';
 import { wordsFor } from '../blocks/words.ts';
 import { isEmail, type Mailer } from './mail.ts';
+import { clientAddress } from './client-address.ts';
 import { siteMailer } from './site-mail.ts';
 import { localShared, type Shared } from './shared.ts';
 import { isTalkPath, talk } from './conversations.ts';
@@ -331,7 +332,7 @@ export function startForms(
           hostname: options.hostname ?? '127.0.0.1',
           port,
           maxRequestBodySize: MAX_SENT_BYTES,
-          fetch: (request, srv) => handle(request, request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || srv.requestIP(request)?.address || ''),
+          fetch: (request, srv) => handle(request, clientAddress(request, srv.requestIP(request)?.address ?? '')),
         });
   if (server?.port) port = server.port;
   return { url: `http://${options.hostname ?? '127.0.0.1'}:${port}`, port, fetch: handle, stop: () => server?.stop(true) };
