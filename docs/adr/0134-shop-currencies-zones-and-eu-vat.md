@@ -62,6 +62,17 @@ checkout, and any ISO 4217 currency.
 3. **d5:** checking a business buyer's VAT number with VIES at checkout (A, recommended; it is a call to an EU service), or only its form (B).
 4. **Which currencies to offer first:** any of ISO 4217 (A, recommended), or a short list (EUR, RON, USD, GBP, HUF, PLN, CZK, BGN, CHF) (B).
 
+## How it is being built
+
+- **d4, shipping zones.** `ShopSettings.zones` (at most 10), each a name, a
+  list of countries and `rest` for every other country (one zone at most).
+  A way that sends keeps its prices by zone in `zones`; a zone left out is
+  not offered that way, and a way with no zone prices sends everywhere at
+  its one price, so a shop that adds zones keeps working. A way picked up
+  is offered whatever the country. `methodsTo` and `deliversTo` in
+  `src/core/shop.ts` decide; the cart keeps the country with its lines.
+  The ways an extension offers are asked as before, without the country.
+
 ## Not done here
 
 - Gift cards, partial refunds, abandoned carts and the rest of ADR 0131

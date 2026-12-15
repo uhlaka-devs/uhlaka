@@ -259,7 +259,64 @@ export interface ShippingMethod {
   free: number | null;
   /** Picked up here: no delivery address is asked for. '' for a method that sends. */
   pickup: string;
+  /**
+   * Its price in each shipping zone it is offered in (ADR 0134 d4), by the
+   * zone's id, with VAT, in the smallest unit. Absent or empty: offered in
+   * every zone at {@link ShippingMethod.price}.
+   */
+  zones?: Record<string, number>;
 }
+
+/**
+ * Where a shop delivers (ADR 0134 d4): a named list of countries, such as
+ * Romania, the EU, or the rest of the world. A country is in the first zone
+ * that lists it, otherwise in the zone for the rest of the world, if there is
+ * one; a country in no zone is not delivered to.
+ */
+export interface ShippingZone {
+  id: string;
+  name: string;
+  /** ISO 3166-1 alpha-2 codes. */
+  countries: string[];
+  /** Every country no other zone lists. At most one zone is this. */
+  rest: boolean;
+}
+
+/** The most shipping zones a shop keeps. */
+export const MAX_ZONES = 10;
+
+/** The countries of the European Union, as ISO 3166-1 alpha-2 codes (Greece is GR here, EL in VAT numbers). */
+export const EU_COUNTRIES: readonly string[] = [
+  'AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'HU', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT', 'NL', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK',
+];
+
+/** The zone a country is in: the first that lists it, else the rest of the world's; null when none is. */
+export function zoneOf(zones: readonly ShippingZone[], country: string): ShippingZone | null {
+  return zones.find((z) => z.countries.includes(country)) ?? zones.find((z) => z.rest) ?? null;
+}
+
+/**
+ * The shop's own ways to deliver to a country (ADR 0134 d4), each at its
+ * price there. Without zones, all of them, as before; with zones, the ways
+ * picked up always, and the ways that send only where they are offered. A
+ * country not chosen yet ('') is offered only what is picked up.
+ */
+export function methodsTo(settings: Pick<ShopSettings, 'shipping' | 'zones'>, country: string): ShippingMethod[] {
+  if (!settings.zones.length) return settings.shipping;
+  const zone = country ? zoneOf(settings.zones, country) : null;
+  const out: ShippingMethod[] = [];
+  for (const m of settings.shipping) {
+    if (m.pickup) out.push(m);
+    else if (!zone) continue;
+    else if (!m.zones || !Object.keys(m.zones).length) out.push(m);
+    else if (zone.id in m.zones) out.push({ ...m, price: m.zones[zone.id] as number });
+  }
+  return out;
+}
+
+/** Whether a shop sends anything to a country (ADR 0134 d4): always without zones. */
+export const deliversTo = (settings: Pick<ShopSettings, 'shipping' | 'zones'>, country: string): boolean =>
+  !settings.zones.length || methodsTo(settings, country).some((m) => !m.pickup);
 
 /** Paying by bank transfer (ADR 0065 d6): the account the buyer is told to pay into. */
 export interface BankTransfer {
@@ -285,6 +342,8 @@ export interface ShopSettings {
   /** Cash on delivery. */
   cod: boolean;
   shipping: ShippingMethod[];
+  /** Where it delivers (ADR 0134 d4); none: everywhere, each way at its one price. */
+  zones: ShippingZone[];
   /** The site's terms page, which a buyer agrees to; '' for none yet. */
   terms: string;
   /** Only a visitor signed in buys (when visitor accounts are on). */
@@ -388,6 +447,7 @@ export const SHOP_OFF: ShopSettings = {
   transfer: { on: false, holder: '', iban: '', bank: '' },
   cod: false,
   shipping: [],
+  zones: [],
   terms: '',
   account: false,
   editors: false,
@@ -417,7 +477,39 @@ export const pageLink = (value: unknown): string => {
 
 const line = (value: unknown, max: number): string => str(value, max).replace(/\s+/g, ' ').trim();
 
-function cleanShipping(input: unknown): ShippingMethod[] {
+function cleanZones(input: unknown): ShippingZone[] {
+  const out: ShippingZone[] = [];
+  for (const raw of Array.isArray(input) ? input : []) {
+    if (!isObject(raw) || out.length >= MAX_ZONES) continue;
+    const name = line(raw.name, 80);
+    if (!name) continue;
+    let id = /^[a-z0-9-]{1,40}$/.test(String(raw.id ?? '')) ? String(raw.id) : '';
+    if (!id || out.some((z) => z.id === id)) {
+      let n = out.length + 1;
+      while (out.some((z) => z.id === `z${n}`)) n++;
+      id = `z${n}`;
+    }
+    const countries = [...new Set((Array.isArray(raw.countries) ? raw.countries : []).map(countryOf).filter(Boolean))];
+    // Only one zone is the rest of the world: the first that says so.
+    const rest = raw.rest === true && !out.some((z) => z.rest);
+    if (!countries.length && !rest) continue;
+    out.push({ id, name, countries, rest });
+  }
+  return out;
+}
+
+/** A way's prices by zone, kept only for zones there are. */
+function cleanZonePrices(input: unknown, zones: readonly ShippingZone[]): Record<string, number> | undefined {
+  if (!isObject(input) || !zones.length) return undefined;
+  const out: Record<string, number> = {};
+  for (const z of zones) {
+    const price = moneyOf(input[z.id]);
+    if (price !== null) out[z.id] = price;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+function cleanShipping(input: unknown, zones: readonly ShippingZone[] = []): ShippingMethod[] {
   const out: ShippingMethod[] = [];
   for (const raw of Array.isArray(input) ? input : []) {
     if (!isObject(raw) || out.length >= MAX_SHIPPING) continue;
@@ -430,7 +522,9 @@ function cleanShipping(input: unknown): ShippingMethod[] {
       id = `m${n}`;
     }
     const free = moneyOf(raw.free);
-    out.push({ id, name, price: moneyOf(raw.price) ?? 0, free: free && free > 0 ? free : null, pickup: line(raw.pickup, 300) });
+    const pickup = line(raw.pickup, 300);
+    const prices = pickup ? undefined : cleanZonePrices(raw.zones, zones);
+    out.push({ id, name, price: moneyOf(raw.price) ?? 0, free: free && free > 0 ? free : null, pickup, ...(prices ? { zones: prices } : {}) });
   }
   return out;
 }
@@ -440,6 +534,7 @@ export function normalizeShopSettings(input: unknown): ShopSettings {
   const transfer = isObject(raw.transfer) ? raw.transfer : {};
   const iban = ibanOf(transfer.iban);
   const notify = line(raw.notify, 254).toLowerCase();
+  const zones = cleanZones(raw.zones);
   const invoices: InvoicesWhen = (INVOICES_WHEN as readonly unknown[]).includes(raw.invoices) ? (raw.invoices as InvoicesWhen) : 'off';
   return {
     on: raw.on === true,
@@ -448,7 +543,8 @@ export function normalizeShopSettings(input: unknown): ShopSettings {
     // Without an account to pay into, there is no paying by transfer.
     transfer: { on: transfer.on === true && iban !== '', holder: line(transfer.holder, 120), iban, bank: line(transfer.bank, 120) },
     cod: raw.cod === true,
-    shipping: cleanShipping(raw.shipping),
+    shipping: cleanShipping(raw.shipping, zones),
+    zones,
     terms: pageLink(raw.terms),
     account: raw.account === true,
     editors: raw.editors === true,

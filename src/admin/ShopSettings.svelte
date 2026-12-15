@@ -5,7 +5,7 @@
  * of sale, and who handles orders. While off, nothing else is shown, and
  * nothing of the shop is loaded on the server.
  */
-import { countriesFor, INVOICE_MAKERS, INVOICES_WHEN, invoiceNumber, moneyOf, type Seller, sellerMissing, type ShippingMethod, type ShopSettings, typedMoney } from '../core/index.ts';
+import { countriesFor, countryName, EU_COUNTRIES, INVOICE_MAKERS, MAX_ZONES, INVOICES_WHEN, invoiceNumber, moneyOf, type Seller, sellerMissing, type ShippingMethod, type ShippingZone, type ShopSettings, typedMoney } from '../core/index.ts';
 import { api, type ExtensionInfo } from './api.ts';
 import PlacedViews from './PlacedViews.svelte';
 import TypeNaming, { type Naming } from './TypeNaming.svelte';
@@ -62,12 +62,42 @@ async function confirmNames(types: Naming[]): Promise<void> {
 // svelte-ignore state_referenced_locally
 let transfer = $state({ ...settings.transfer });
 // svelte-ignore state_referenced_locally
-let methods = $state(settings.shipping.map((m) => ({ ...m, price: typedMoney(m.price), free: typedMoney(m.free) })));
+let methods = $state(
+  settings.shipping.map((m) => ({ ...m, price: typedMoney(m.price), free: typedMoney(m.free), zones: Object.fromEntries(settings.zones.map((z) => [z.id, typedMoney(m.zones?.[z.id] ?? null)])) as Record<string, string> })),
+);
 const saveMethods = (): Promise<void> =>
-  save({ shipping: methods.filter((m) => m.name.trim()).map((m) => ({ ...m, price: moneyOf(m.price) ?? 0, free: moneyOf(m.free) })) as ShippingMethod[] });
+  save({
+    shipping: methods
+      .filter((m) => m.name.trim())
+      .map((m) => ({ ...m, price: moneyOf(m.price) ?? 0, free: moneyOf(m.free), zones: Object.fromEntries(Object.entries(m.zones).filter(([, v]) => v.trim()).map(([k, v]) => [k, moneyOf(v) ?? 0])) })) as ShippingMethod[],
+  });
 const addMethod = (): void => {
-  methods = [...methods, { id: '', name: '', price: '', free: '', pickup: '' }];
+  methods = [...methods, { id: '', name: '', price: '', free: '', pickup: '', zones: {} }];
 };
+// Shipping zones (ADR 0134 d4): typed here, saved at once.
+// svelte-ignore state_referenced_locally
+let zones = $state<ShippingZone[]>(settings.zones.map((z) => ({ ...z, countries: [...z.countries] })));
+const saveZones = (): Promise<void> => save({ zones: zones.filter((z) => z.name.trim() && (z.countries.length || z.rest)) });
+const addZone = (): void => {
+  zones = [...zones, { id: '', name: '', countries: [], rest: false }];
+};
+const removeZone = (at: number): void => {
+  zones = zones.filter((_, i) => i !== at);
+  void saveZones();
+};
+const addCountries = (at: number, codes: readonly string[]): void => {
+  const zone = zones[at];
+  if (!zone) return;
+  zone.countries = [...new Set([...zone.countries, ...codes.filter(Boolean)])];
+  void saveZones();
+};
+const dropCountry = (at: number, code: string): void => {
+  const zone = zones[at];
+  if (!zone) return;
+  zone.countries = zone.countries.filter((c) => c !== code);
+  void saveZones();
+};
+const nameOf = (code: string): string => countryName(code, adminLanguage());
 const removeMethod = (at: number): void => {
   methods = methods.filter((_, i) => i !== at);
   void saveMethods();
@@ -130,11 +160,48 @@ const rates = (typed: string): number[] => typed.split(/[;,\s]+/).filter(Boolean
       <label class="field"><span>{t.shop.methodPrice}</span><input type="text" inputmode="decimal" bind:value={m.price} onchange={saveMethods} data-shop-method-price /></label>
       <label class="field"><span>{t.shop.methodFree}</span><input type="text" inputmode="decimal" bind:value={m.free} onchange={saveMethods} data-shop-method-free /></label>
       <label class="field wide"><span>{t.shop.methodPickup}</span><input type="text" maxlength="300" bind:value={m.pickup} onchange={saveMethods} data-shop-method-pickup /></label>
+      {#if settings.zones.length && !m.pickup}
+        <fieldset class="wide zone-prices" data-shop-method-zones>
+          <legend>{t.shop.zonePrices}</legend>
+          {#each settings.zones as z (z.id)}
+            <label class="field"><span>{z.name}</span><input type="text" inputmode="decimal" placeholder={m.price} bind:value={m.zones[z.id]} onchange={saveMethods} data-shop-method-zone={z.id} /></label>
+          {/each}
+          <small>{t.shop.zonePricesHint}</small>
+        </fieldset>
+      {/if}
       <button type="button" class="quiet" onclick={() => removeMethod(i)}>{t.shop.remove}</button>
     </div>
   {/each}
   <button type="button" onclick={addMethod} data-shop-add-method>{t.shop.addMethod}</button>
   <PlacedViews {extensions} place="settings.delivery" level={4} {onopen} />
+
+  <h4>{t.shop.zones}</h4>
+  <small>{t.shop.zonesHint}</small>
+  {#each zones as z, i (i)}
+    <div class="zone" data-shop-zone>
+      <label class="field"><span>{t.shop.zoneName}</span><input type="text" maxlength="80" bind:value={z.name} onchange={saveZones} data-shop-zone-name /></label>
+      {#if z.countries.length}
+        <ul class="countries" aria-label={t.shop.zoneCountries}>
+          {#each z.countries as code (code)}
+            <li><span>{nameOf(code)}</span> <button type="button" class="quiet" aria-label={say(t.shop.zoneDrop, { country: nameOf(code) })} onclick={() => dropCountry(i, code)}>×</button></li>
+          {/each}
+        </ul>
+      {/if}
+      <div class="zone-add">
+        <select aria-label={t.shop.zoneAdd} onchange={(e) => { addCountries(i, [e.currentTarget.value]); e.currentTarget.value = ''; }} data-shop-zone-add>
+          <option value="">{t.shop.zoneAdd}…</option>
+          {#each countries as c (c.code)}<option value={c.code} disabled={z.countries.includes(c.code)}>{c.name}</option>{/each}
+        </select>
+        <button type="button" class="quiet" onclick={() => addCountries(i, EU_COUNTRIES)} data-shop-zone-eu>{t.shop.zoneEu}</button>
+      </div>
+      <label class="check">
+        <input type="checkbox" checked={z.rest} disabled={!z.rest && zones.some((o) => o.rest)} onchange={(e) => { z.rest = e.currentTarget.checked; void saveZones(); }} data-shop-zone-rest />
+        <span>{t.shop.zoneRest}</span>
+      </label>
+      <button type="button" class="quiet" onclick={() => removeZone(i)}>{t.shop.remove}</button>
+    </div>
+  {/each}
+  {#if zones.length < MAX_ZONES}<button type="button" onclick={addZone} data-shop-add-zone>{t.shop.addZone}</button>{/if}
   {#if !(settings.transfer.on || settings.cod) || !settings.shipping.length}<p class="bad" data-shop-no-way>{t.shop.noWay}</p>{/if}
 
   <label class="field">
@@ -225,6 +292,13 @@ const rates = (typed: string): number[] => typed.split(/[;,\s]+/).filter(Boolean
   h4 { margin: var(--sp-3) 0 var(--sp-1); font-size: var(--size-s); }
   .method { display: grid; grid-template-columns: 1fr 1fr; gap: 0 var(--sp-2); border-top: 1px solid var(--outline-variant); padding-top: var(--sp-1); margin-top: var(--sp-2); }
   .method .wide { grid-column: 1 / -1; }
+  .zone-prices { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: 0 var(--sp-2); border: 0; padding: 0; margin: var(--sp-2) 0 0; }
+  .zone-prices legend { font-size: var(--size-s); padding: 0; }
+  .zone-prices small { grid-column: 1 / -1; }
+  .zone { border-top: 1px solid var(--outline-variant); padding-top: var(--sp-1); margin-top: var(--sp-2); }
+  .countries { display: flex; flex-wrap: wrap; gap: var(--sp-1); list-style: none; padding: 0; margin: var(--sp-2) 0 0; }
+  .countries li { display: inline-flex; align-items: center; gap: 0.25rem; background: var(--surface-high); border-radius: 999px; padding: 0 0 0 var(--sp-2); font-size: var(--size-s); }
+  .zone-add { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; margin-top: var(--sp-2); }
   .numbering { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 0 var(--sp-2); }
   .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0 var(--sp-2); }
   textarea { font: inherit; }

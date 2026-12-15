@@ -192,6 +192,8 @@ export const en = {
   cartSubtotal: 'Subtotal',
   cartShipping: 'Delivery',
   cartShippingFree: 'free',
+  cartCountry: 'Deliver to',
+  cartNoDelivery: 'We do not deliver to {country}. Choose another country.',
   cartTotal: 'Total',
   cartVatOf: 'of which VAT {rate}%',
   cartNoVat: 'Prices without VAT: the seller does not charge it.',

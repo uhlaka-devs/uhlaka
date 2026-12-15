@@ -145,6 +145,12 @@ Rules that keep the site editable and good-looking:
   `shop.files` (base64) and reach buyers only after payment. A type that
   sells may set `reviews: true`; reviews themselves are written by buyers on
   the site, never in a content file.
+- **Shipping zones** (ADR 0134 d4): `ShopSettings.zones` lists countries
+  (or `rest: true`, every country no other zone lists); a way that sends
+  may carry `zones` (zone id → price). `methodsTo(settings, country)` is the
+  one place that says which of the shop's own ways a country is offered and
+  at what price: use it, never `settings.shipping` directly, in the cart and
+  the checkout. Without zones it returns every way, as before.
 - **Comments and who writes them** (ADR 0120 d1): a type with `comments: true`
   may set `commentsBy` (`signed`, or `members` with `commentLevels`, the
   member levels' ids); left out, anyone writes with a name and an e-mail.
