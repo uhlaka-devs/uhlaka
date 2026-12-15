@@ -179,6 +179,55 @@ const PORT = 4431;
     assert(ways.shipping.length === 2 && ways.cod && ways.terms === '/terms/' && ways.notify === 'owner@example.com', 'two ways to deliver, cash on delivery, the terms and who is told are saved');
     await page.locator('[data-shop-no-way]').waitFor({ state: 'detached' });
     await page.locator('[data-shop-editors]').check();
+
+    // Shipping zones (ADR 0134 d4): the EU's countries and the rest of the world, a price by zone; then taken away again.
+    const zonesSaved = (has) => page.waitForResponse((r) => r.url().endsWith('/api/shop') && r.request().method() === 'PUT' && has(r.request().postData() ?? ''));
+    await page.locator('[data-shop-add-zone]').click();
+    const eu = page.locator('[data-shop-zone]').first();
+    await eu.locator('[data-shop-zone-name]').fill('EU');
+    let zoneSaved = zonesSaved((d) => d.includes('"BE"'));
+    await eu.locator('[data-shop-zone-eu]').click();
+    let zoned = (await (await zoneSaved).json()).settings;
+    assert(zoned.zones.length === 1 && zoned.zones[0].countries.length === 27, 'a zone takes the EU’s countries at once');
+    zoneSaved = zonesSaved((d) => d.includes('"NO"'));
+    await eu.locator('[data-shop-zone-add]').selectOption('NO');
+    await zoneSaved;
+    zoneSaved = zonesSaved((d) => d.includes('"zones"') && !d.includes('"AT"'));
+    await eu.getByRole('button', { name: 'Remove Austria' }).click();
+    zoned = (await (await zoneSaved).json()).settings;
+    assert(zoned.zones[0].countries.includes('NO') && !zoned.zones[0].countries.includes('AT'), 'a country is added to a zone and one taken out');
+    await page.locator('[data-shop-add-zone]').click();
+    const world = page.locator('[data-shop-zone]').nth(1);
+    await world.locator('[data-shop-zone-name]').fill('World');
+    zoneSaved = zonesSaved((d) => d.includes('"rest":true'));
+    await world.locator('[data-shop-zone-rest]').check();
+    zoned = (await (await zoneSaved).json()).settings;
+    assert(zoned.zones.length === 2 && zoned.zones[1].rest, 'one zone is the rest of the world');
+    const price = page.locator('[data-shop-method]').first().locator(`[data-shop-method-zone="${zoned.zones[0].id}"]`);
+    await price.fill('25');
+    zoneSaved = zonesSaved((d) => d.includes('"shipping"'));
+    await price.blur();
+    zoned = (await (await zoneSaved).json()).settings;
+    assert(zoned.shipping[0].zones?.[zoned.zones[0].id] === 2500, 'a way to deliver has a price in a zone');
+    if (shots) await page.screenshot({ path: join(shots, 'shop-zones.png'), fullPage: true });
+    for (const zone of [world, eu]) {
+      zoneSaved = zonesSaved((d) => d.includes('"zones"'));
+      await zone.getByRole('button', { name: 'Remove', exact: true }).click();
+      zoned = (await (await zoneSaved).json()).settings;
+    }
+    assert(zoned.zones.length === 0 && !zoned.shipping[0].zones, 'without zones, every way sends everywhere again');
+
+    // Selling to other EU countries (ADR 0134 d5): both boxes, and a word while the seller's country is not set.
+    await page.locator('[data-shop-oss]').check();
+    await page.locator('[data-shop-eu-seller]').waitFor();
+    await page.locator('[data-shop-reverse]').check();
+    await page.waitForFunction(() => document.querySelector('[data-shop-reverse]')?.checked);
+    assert(true, 'OSS and reverse charge are turned on, and the shop says the seller’s country is needed');
+    await page.locator('[data-shop-oss]').uncheck();
+    zoneSaved = zonesSaved((d) => d.includes('"reverse":false'));
+    await page.locator('[data-shop-reverse]').uncheck();
+    await zoneSaved;
+    await page.locator('[data-shop-eu-seller]').waitFor({ state: 'detached' });
     if (shots) await page.screenshot({ path: join(shots, 'shop-ways.png') });
 
     // Invoices made by Uhlaka itself (ADR 0122): the seller filled once, before they are turned on.
