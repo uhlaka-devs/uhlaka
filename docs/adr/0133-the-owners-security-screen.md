@@ -39,7 +39,7 @@ order, and WordPress needs a plugin (Wordfence, Solid Security) for this.
   7. Backups: the last one and whether it was copied elsewhere and sealed.
   8. The visitor's address: whether requests come through a proxy that is
      not trusted, so every visitor would count as one (seen from the
-     requests themselves, ADR of the review: `client-address.ts`).
+     requests themselves, `src/site/client-address.ts`).
   9. The program's version, and whether a newer one is out (from the same
      place `uhlaka update` reads).
 - **d3. The site's health (ADR 0110) says "degraded" when a check is "needs
