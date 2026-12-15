@@ -5,6 +5,7 @@
  * share them (Valkey on a server); what a visitor sends goes under `/_/`.
  */
 import { timingSafeEqual } from 'node:crypto';
+import { clientAddress } from './client-address.ts';
 import type { Mailer } from './mail.ts';
 import { lockOf, membersOf } from './export.ts';
 import { contentsOf, SiteBuilder } from './built.ts';
@@ -90,6 +91,9 @@ export const TYPES: Record<string, string> = {
   avif: 'image/avif',
   woff2: 'font/woff2',
 };
+
+/** Wrong passwords one page takes in ten minutes from every address together (one address alone is held to ten). */
+export const UNLOCK_PAGE_TRIES = 60;
 
 /** What robots ask every site for, to find another software's weak spots: not worth showing the owner. */
 const PROBE = /\.(php|asp|aspx|jsp|cgi|env|ini|sql|bak|ya?ml)$|^\/(wp-|\.|cgi-bin|xmlrpc|phpmyadmin|vendor\/)/i;
@@ -351,6 +355,8 @@ export function startRuntime(
 
   /** Passwords a visitor may try in a window: enough for a person, too few to guess one. */
   const tooMany = async (ip: string): Promise<boolean> => (await shared.hit(`unlock:${ip}`, 10 * 60_000)) > 10;
+  /** And for each page, from everywhere at once: a guesser who comes from many addresses is still slowed to a crawl. */
+  const tooManyFor = async (slug: string): Promise<boolean> => (await shared.hit(`unlock-page:${slug}`, 10 * 60_000)) > UNLOCK_PAGE_TRIES;
   const cookieOf = (request: Request, name: string): string => {
     for (const part of (request.headers.get('cookie') ?? '').split(';')) {
       const [key, ...value] = part.trim().split('=');
@@ -440,7 +446,7 @@ export function startRuntime(
       const back = /^\/(?!\/)[^\s\\#?]*$/.test(fields.get('back') ?? '') ? (fields.get('back') as string) : '/';
       const body = await fileOf(back.endsWith('/') ? `${back.slice(1)}index.html` : back.slice(1));
       const slug = typeof body === 'string' ? lockOf(body) : null;
-      const key = slug !== null && !(await tooMany(ip || 'unknown')) ? await store.unlockPage(slug, fields.get('password') ?? '') : null;
+      const key = slug !== null && !(await tooMany(ip || 'unknown')) && !(await tooManyFor(slug)) ? await store.unlockPage(slug, fields.get('password') ?? '') : null;
       if (slug === null || key === null) return new Response(null, { status: 303, headers: { location: `${back}#locked-wrong` } });
       const secure = url.protocol === 'https:' || request.headers.get('x-forwarded-proto') === 'https';
       return new Response(null, {
@@ -600,7 +606,7 @@ export function startRuntime(
           hostname: options.hostname ?? '127.0.0.1',
           port,
           // Each request counted for /_/metrics (ADR 0110 d4).
-          fetch: (request, srv) => counted(request, () => handle(request, request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || srv.requestIP(request)?.address || '')),
+          fetch: (request, srv) => counted(request, () => handle(request, clientAddress(request, srv.requestIP(request)?.address ?? ''))),
         });
   if (server?.port) port = server.port;
   // The site's clock runs here too: on a server with no editor running, what was set for later is still published (ADR 0039).

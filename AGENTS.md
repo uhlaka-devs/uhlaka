@@ -356,6 +356,13 @@ What Uhlaka is and what it does: [README.md](README.md),
   it keeps a description only for a picture that still has none.
 - **The core** (`src/core/`) is pure TypeScript: no database, no framework, no
   runtime. `test/gates.test.ts` holds it to that.
+- **A visitor's address** is `clientAddress` (`src/site/client-address.ts`):
+  `X-Forwarded-For` is believed only from a proxy on this machine, a private
+  network or `UHLAKA_TRUSTED_PROXIES`, read from its end. Never read the
+  header yourself; a limit counted by address would be the visitor's to pick.
+- **What anyone reads through the API** is what the site shows everyone: a
+  published page or entry goes out through `forEveryone` in `api-v1.ts`
+  (no block with a `who`, no quiz answers), as the export's data does.
 - **Nothing from a third party in a page**: no CDN, no font service, no
   tracker. Fonts and files are served by the site (ADR 0001 d3, ADR 0068).
 - **No new dependency** without a decision. There are two at run time: Svelte, and ssh2 for SFTP (ADR 0086).

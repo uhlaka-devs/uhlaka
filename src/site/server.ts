@@ -13,6 +13,7 @@
  * it has accounts instead (ADR 0022, src/site/accounts.ts): a session cookie,
  * a header no other site's page can send, and calls only the owner may make.
  */
+import { clientAddress } from './client-address.ts';
 import { mediaResponse } from './serve-media.ts';
 import { type ClockState, startClock } from './clock.ts';
 import { counted, METRICS } from './metrics.ts';
@@ -2124,7 +2125,7 @@ export async function startEditor(
           hostname: options.hostname ?? '127.0.0.1',
           port,
           // Each request counted for /_/metrics (ADR 0110 d4).
-          fetch: (request, srv) => counted(request, () => handle(request, request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || srv.requestIP(request)?.address || '')),
+          fetch: (request, srv) => counted(request, () => handle(request, clientAddress(request, srv.requestIP(request)?.address ?? ''))),
           maxRequestBodySize: Math.max(IMPORT_MAX_BYTES, UPLOAD_MAX_BYTES) + 1024 * 1024,
         });
   if (server?.port) port = server.port;
