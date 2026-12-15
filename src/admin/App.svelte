@@ -112,6 +112,7 @@ import Orders from './Orders.svelte';
 import Coupons from './Coupons.svelte';
 import ShopReviews from './ShopReviews.svelte';
 import Backups from './Backups.svelte';
+import Security from './Security.svelte';
 import StaticHost from './StaticHost.svelte';
 import UploadBar from './UploadBar.svelte';
 import type { UploadRecord } from '../site/upload.ts';
@@ -165,7 +166,7 @@ const linkTargets = $derived.by((): LinkTarget[] => {
 });
 const fixed = $derived(translation !== null && !translation.split);
 /** Which section of the admin is showing: a list, or the builder with one page or post open. */
-let view = $state<'settings' | 'pages' | 'sections' | 'forms' | 'layouts' | 'media' | 'messages' | 'orders' | 'coupons' | 'reviews' | 'backups' | 'stats' | 'seo' | 'comments' | 'people' | 'me' | 'review' | 'types' | 'import' | 'export' | 'deploy' | 'extensions' | 'ready' | 'edit' | `list:${string}` | `ext:${string}`>('pages');
+let view = $state<'settings' | 'pages' | 'sections' | 'forms' | 'layouts' | 'media' | 'messages' | 'orders' | 'coupons' | 'reviews' | 'backups' | 'security' | 'stats' | 'seo' | 'comments' | 'people' | 'me' | 'review' | 'types' | 'import' | 'export' | 'deploy' | 'extensions' | 'ready' | 'edit' | `list:${string}` | `ext:${string}`>('pages');
 /** Put off until this time, on this device (ADR 0106 d6): the reminder to set up a second factor. */
 const LATER_KEY = 'uhlaka:second-factor-later';
 const LATER_DAYS = 7;
@@ -298,6 +299,8 @@ const menuLists = $derived<MenuList[]>(types.filter((ty) => (site?.entries[ty.id
 const home = $derived<typeof view>(designing ? 'types' : sectioning ? 'sections' : kind === 'page' ? 'pages' : `list:${kind}`);
 /** An editor writes and publishes content; the site, the style and the people are the owner's (ADR 0022). */
 const owner = $derived(site?.me.role === 'owner');
+/** Something on the security screen the owner has not looked at since it changed (ADR 0133 d3). */
+let securityDot = $state(false);
 /** The owner and the editors write the whole site; an author and a contributor only their own entries (ADR 0055 d1). */
 const staff = $derived(site?.me.role === 'owner' || site?.me.role === 'editor');
 
@@ -885,7 +888,7 @@ async function showTemplate(id: string): Promise<void> {
  * the one before, and a screen opens in a new tab. The key stays where it is.
  */
 const AT = 'at';
-const SCREENS = new Set(['pages', 'sections', 'forms', 'layouts', 'media', 'messages', 'orders', 'coupons', 'reviews', 'backups', 'stats', 'comments', 'people', 'me', 'review', 'types', 'import', 'export', 'deploy', 'extensions', 'ready']);
+const SCREENS = new Set(['pages', 'sections', 'forms', 'layouts', 'media', 'messages', 'orders', 'coupons', 'reviews', 'backups', 'security', 'stats', 'comments', 'people', 'me', 'review', 'types', 'import', 'export', 'deploy', 'extensions', 'ready']);
 /** A list asked to start a new page or entry at once (`#at=new/page`), until it has. */
 let adding = $state('');
 /** Set while an address is being followed, so following it does not write a new one. */
@@ -1362,6 +1365,7 @@ onMount(() => {
         if (owner && view === 'pages' && upload?.reach === 'files' && !upload.host) view = 'deploy';
       }
       routed = true;
+      if (owner && site?.accounts) void api.securityDot().then((d) => (securityDot = d.dot && view !== 'security')).catch(() => {});
     } catch (error) {
       fail(error);
     }
@@ -1467,6 +1471,7 @@ onMount(() => {
         {#if owner && upload?.reach === 'files'}<button type="button" aria-current={view === 'deploy' ? 'page' : undefined} onclick={() => (view = 'deploy')} data-nav="deploy"><Icon name="cloud-upload" />{t.deploy.heading}</button>{/if}
         <button type="button" aria-current={view === 'extensions' || view.startsWith('ext:') ? 'page' : undefined} onclick={() => (view = 'extensions')} data-nav="extensions"><Icon name="puzzle" />{t.ext.heading}</button>
         <button type="button" aria-current={view === 'backups' ? 'page' : undefined} onclick={() => (view = 'backups')} data-nav="backups"><Icon name="archive" />{t.nav.backups}</button>
+        {#if site.accounts}<button type="button" aria-current={view === 'security' ? 'page' : undefined} onclick={() => ((securityDot = false), (view = 'security'))} data-nav="security"><Icon name="shield-check" />{t.nav.security}{#if securityDot}<span class="security-dot" role="img" aria-label={t.nav.securityDot} title={t.nav.securityDot} data-security-dot></span>{/if}</button>{/if}
         <button type="button" aria-current={view === 'settings' ? 'page' : undefined} onclick={() => ((design = ''), (view = 'settings'))} data-nav="settings"><Icon name="settings" />{t.nav.settings}</button>
       {/if}
       {#if site.accounts}
@@ -1539,6 +1544,8 @@ onMount(() => {
             {#if !upload?.host}<p class="hint" data-deploy-moving>{t.deploy.moving} <button type="button" class="move-link" onclick={() => (view = 'backups')} data-deploy-move>{t.deploy.moveLink}</button></p>{/if}
             <StaticHost site={site.site} last={upload?.last?.at ?? ''} alone={site.alone} onkeep={() => (view = 'backups')} onaddress={(url) => site && editSite({ ...site.site, url })} onchanged={followUpload} />
           </section>
+        {:else if view === 'security'}
+          <Security onopen={(to) => (view = to as typeof view)} />
         {:else if view === 'backups'}
           <Backups alone={site.alone} staticSite={upload?.reach === 'files'} onchanged={reload} />
         {:else if view === 'stats'}
@@ -2173,6 +2180,7 @@ onMount(() => {
   .library button { width: 100%; height: 100%; min-height: var(--target); padding: var(--sp-2) var(--sp-3); justify-content: flex-start; border-color: var(--outline-variant); border-radius: var(--shape-sm); color: var(--on-surface); font: var(--body-m); text-align: start; line-height: 1.25; }
   .library button:hover:not(:disabled) { background-color: color-mix(in oklch, var(--on-surface) var(--state-hover), transparent); }
   /* A block a static host cannot answer (ADR 0086 d7): a small mark, the reason in its title. It can still be added. */
+  .security-dot { width: 0.5rem; height: 0.5rem; margin-inline-start: auto; border-radius: 50%; background: var(--error); flex: none; }
   .library .needs-server { display: inline-grid; place-items: center; flex: none; width: 1.1rem; height: 1.1rem; margin-inline-start: auto; border-radius: 50%; background: var(--warning-container); color: var(--on-surface); font: var(--label-s); }
   /* Tabs: an indicator under the chosen one. */
   .tabs { display: flex; margin-bottom: var(--sp-4); border-bottom: 1px solid var(--outline-variant); }

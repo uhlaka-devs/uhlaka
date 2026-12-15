@@ -25,12 +25,20 @@ export interface ApiKey {
   usedAt: string;
   /** When its person or the owner paused it (ADR 0108 d3); '' while it works. A paused key is refused. */
   pausedAt?: string;
+  /** When it stops working (ADR 0133 d4); '' for never. A key past it is refused, as a paused one is. */
+  endsAt?: string;
 }
 
 /** How a key begins: a person who finds one in a file knows what it is. */
 export const API_KEY_PREFIX = 'uhk_';
 /** Enough for every program a person connects, few enough to see at a glance. */
 export const API_KEYS_MAX = 20;
+/** The lengths a key may be given (ADR 0133 d4), in days; a key may also have no end. */
+export const API_KEY_DAYS = [30, 90, 365] as const;
+/** What a key past its end is answered (ADR 0133 d4). */
+export const ENDED = 'this key has run out: its person makes a new one under Me → API keys';
+/** Whether a key is past its end. */
+export const keyEnded = (key: Pick<ApiKey, 'endsAt'>, now = new Date()): boolean => Boolean(key.endsAt) && Date.parse(key.endsAt as string) <= now.getTime();
 /** Where the meta table keeps the origins. */
 export const API_ORIGINS = 'api:origins';
 /** Where the meta table keeps the address of a front end of the site's own, for previews (ADR 0104 d3). */

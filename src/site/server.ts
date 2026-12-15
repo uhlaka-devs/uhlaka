@@ -13,7 +13,7 @@
  * it has accounts instead (ADR 0022, src/site/accounts.ts): a session cookie,
  * a header no other site's page can send, and calls only the owner may make.
  */
-import { clientAddress } from './client-address.ts';
+import { clientAddress, untrustedProxy } from './client-address.ts';
 import { mediaResponse } from './serve-media.ts';
 import { type ClockState, startClock } from './clock.ts';
 import { counted, METRICS } from './metrics.ts';
@@ -46,7 +46,7 @@ import { languages, packFor, patternExamples } from './languages.ts';
 import { applyReadySite, hasNothingOwn, NeedsExtension, readyCards, readyExamples, readyPicture, readySites } from './ready-sites.ts';
 import { accounts, allowedBeforeSecondFactor, cleanPublicAddress, cookieOf, hasSecondFactor, ownerOnly, shown } from './accounts.ts';
 import { API_V1, apiV1, PAUSED } from './api-v1.ts';
-import { type ApiKey, fillPreviewUrl, SCOPES, type Scope } from './api-keys.ts';
+import { type ApiKey, ENDED, fillPreviewUrl, keyEnded, SCOPES, type Scope } from './api-keys.ts';
 import { apiRequest, MCP_PATH, mcpServer } from './mcp.ts';
 import { WEBHOOK_EVENTS, webhooks } from './webhooks.ts';
 import { moderate, moderation } from './conversations.ts';
@@ -59,7 +59,8 @@ import { downloadGoogle, FONT_FILE_MAX_BYTES, GOOGLE_FAMILIES, googleFamily, isW
 import { ADMIN_ICON, ADMIN_TOKENS, BASE_CSS, SHIPPED_FACES, SHIPPED_STATS, SHIPPED_STYLES, shippedFont } from './shipped.ts';
 import { STATS, type Store, type User, writesAll } from './store.ts';
 import { reportsOf, rowWrites } from '../view/index.ts';
-import { newer, outsideRange } from './update.ts';
+import { newer, newestTag, outsideRange, RELEASES } from './update.ts';
+import { reportSignature, type SecurityReport, securityReport } from './security.ts';
 import { catalog, type CatalogFetch, changesSince } from './catalog.ts';
 import { cleanTrustedKeys, fingerprint } from './signature.ts';
 import { exportedFiles, fullCheck, publishedSite } from './export.ts';
@@ -300,6 +301,8 @@ export async function startEditor(
     indexNowFetch?: (url: string, init: RequestInit) => Promise<Response>;
     /** How webhooks are sent (ADR 0102); tests answer them here. */
     webhookFetch?: (url: string, init: RequestInit) => Promise<Response>;
+    /** The newest release of the program, for the security screen (ADR 0133 d2.9); GitHub's unless a test gives its own. */
+    latestRelease?: () => Promise<string | null>;
     /** How Google Fonts is asked for a family's files (ADR 0085 d6); the tests give their own. */
     fontsFetch?: (url: string, init?: RequestInit) => Promise<Response>;
     /** How long one build may draw on Cloudflare, and who is told when it stopped with more to draw (ADR 0116 d3). */
@@ -487,6 +490,41 @@ export async function startEditor(
       await queue.queue(owner.email, 'backup-failed', message);
     }
   };
+  /**
+   * The owner's security screen (ADR 0133). Whether an admin request came over
+   * plain http while the site's address is https (d2.1), and the newest
+   * release, asked at most every six hours (d2.9).
+   */
+  let plainSeen = false;
+  let release: { at: number; tag: string | null } | null = null;
+  const latestRelease =
+    options.latestRelease ??
+    (async (): Promise<string | null> => {
+      if (release && Date.now() - release.at < 6 * 3_600_000) return release.tag;
+      let tag: string | null = null;
+      try {
+        const answered = await fetch(RELEASES, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'uhlaka' }, signal: AbortSignal.timeout(5000) });
+        tag = answered.ok ? newestTag((await answered.json()) as { tag_name?: string }[]) || null : null;
+      } catch {
+        tag = null;
+      }
+      release = { at: Date.now(), tag };
+      return tag;
+    });
+  const security = async (me: User, looked = false): Promise<SecurityReport> => {
+    const report = await securityReport({ store, me, publicAddress, plainSeen: () => plainSeen, backups: backed !== null, proxy: untrustedProxy, version: VERSION, latest: latestRelease });
+    await store.setSecurityState({ at: report.at, needs: report.needs, looks: report.looks, signature: reportSignature(report) }, looked);
+    return report;
+  };
+  /** The checks run by the clock too, once an hour, so health and the dot follow without the owner opening the screen (d3). */
+  let securityRanAt = 0;
+  const securityTick = async (now: Date): Promise<void> => {
+    if (!people || now.getTime() - securityRanAt < 3_600_000) return;
+    securityRanAt = now.getTime();
+    const owner = (await store.users()).find((u) => u.role === 'owner' && u.active);
+    if (owner) await security(owner);
+  };
+
   const backed = options.backups ? backups(store, { dir: options.backups, remote: options.backupRemote, moveFetch: options.moveFetch, claim: (key, ms) => shared.claim(key, ms), log: options.log, failed: backupFailed }) : null;
   // The site itself, at the same address as its admin, as WordPress serves both (ADR 0044).
   const shop = shopGate(store);
@@ -1388,6 +1426,16 @@ export async function startEditor(
       else return json({ error: 'not found' }, 404);
       return json(await lists());
     }
+    if (url.pathname === '/api/security' && request.method === 'GET') {
+      // The owner's security screen (ADR 0133): reading it is looking, so the dot goes until something changes.
+      if (!people) return json({ local: true, checks: [], needs: 0, looks: 0, at: new Date().toISOString() });
+      return json(await security(me, true));
+    }
+    if (url.pathname === '/api/security/dot' && request.method === 'GET') {
+      // The dot beside Security in the menu (d3): something is not good, and the owner has not looked since it changed.
+      const state = people ? await store.securityState() : null;
+      return json({ dot: state !== null && state.signature !== '' && state.signature !== state.seen, needs: state?.needs ?? 0 });
+    }
     if (url.pathname === '/api/performance') {
       // Settings → Performance (ADR 0044 d4): where the processes share what they keep, a test, and a new address.
       const saved = await store.valkeyAddress();
@@ -1977,6 +2025,7 @@ export async function startEditor(
     const found = token ? await store.apiKeyUser(token) : null;
     if (!found) return new Response(JSON.stringify({ error: token ? 'this key is not one of the site\'s, or it was removed' : 'send a key: Authorization: Bearer uhk_… (made under Me → API keys)' }), { status: 401, headers: { 'www-authenticate': 'Bearer realm="uhlaka"', 'content-type': 'application/json; charset=utf-8' } });
     if (found.key.pausedAt) return json({ error: PAUSED }, 403);
+    if (keyEnded(found.key)) return json({ error: ENDED }, 401);
     let message: unknown;
     try {
       message = await request.json();
@@ -2027,6 +2076,7 @@ export async function startEditor(
       return picture ? new Response(picture.bytes as BodyInit, { headers: { 'content-type': picture.type, 'cache-control': 'public, max-age=86400' } }) : json({ error: 'no such picture' }, 404);
     }
     if (url.pathname.startsWith('/api/')) {
+      if (people && publicAddress.startsWith('https://') && url.protocol === 'http:' && request.headers.get('x-forwarded-proto') !== 'https') plainSeen = true;
       const origin = request.headers.get('origin');
       if (origin && origin !== (people ? publicAddress : `http://${host}`)) return json({ error: 'wrong origin' }, 403);
       // Each request knows its own person: two people's calls can be answered at once.
@@ -2135,6 +2185,7 @@ export async function startEditor(
   const jobs = async (now: Date): Promise<void> => {
     void inBackground(uploaded.tick()).catch((error: unknown) => (options.log ?? console.log)(`The site was not uploaded: ${error instanceof Error ? error.message : String(error)}`));
     if (backed) void inBackground(backed.tick(now)).catch((error: unknown) => (options.log ?? console.log)(`The backup could not be made: ${error instanceof Error ? error.message : String(error)}`));
+    void securityTick(now).catch((error: unknown) => (options.log ?? console.log)(`The security checks could not run: ${error instanceof Error ? error.message : String(error)}`));
     await extensions.jobs(now);
     // Webhooks not yet taken are sent again (ADR 0102).
     await hooks.tick().catch((error: unknown) => (options.log ?? console.log)(`Webhooks could not be sent: ${error instanceof Error ? error.message : String(error)}`));

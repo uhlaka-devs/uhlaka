@@ -159,7 +159,7 @@ import { diskFiles, type MediaFiles, makeSizes, mediaFolder, memoryFiles, normal
 import { BACKED_UP_VISITOR_TABLES, VISITOR_TABLES, visitorSchema, visitorTable } from '../parts/visitors/schema.ts';
 import { BACKED_UP_SHOP_TABLES, SHOP_TABLES, shopSchema, shopTable } from '../parts/shop/schema.ts';
 import type { UpdateNote } from './rollback.ts';
-import { API_KEY_PREFIX, API_KEYS_MAX, API_ORIGINS, API_PREVIEW, type ApiKey, cleanOrigins, cleanPreviewUrl, cleanScopes } from './api-keys.ts';
+import { API_KEY_DAYS, API_KEY_PREFIX, API_KEYS_MAX, API_ORIGINS, API_PREVIEW, type ApiKey, cleanOrigins, cleanPreviewUrl, cleanScopes, keyEnded } from './api-keys.ts';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import './languages.ts';
 
@@ -325,6 +325,7 @@ const SQLITE: Dialect = {
     'CREATE TABLE IF NOT EXISTS activity (id TEXT PRIMARY KEY, at TEXT NOT NULL, user_id TEXT NOT NULL, who TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL, via TEXT NOT NULL, address TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS known_browsers (user_id TEXT NOT NULL, hash TEXT NOT NULL, seen_at TEXT NOT NULL, PRIMARY KEY (user_id, hash))',
     'CREATE TABLE IF NOT EXISTS api_key_paused (id TEXT PRIMARY KEY, paused_at TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS api_key_ends (id TEXT PRIMARY KEY, ends_at TEXT NOT NULL)',
   ],
   params: (query) => query,
   upsert: (table, columns, key, update) =>
@@ -392,6 +393,7 @@ const POSTGRES: Dialect = {
     'CREATE TABLE IF NOT EXISTS activity (id VARCHAR(64) PRIMARY KEY, at VARCHAR(40) NOT NULL, user_id VARCHAR(40) NOT NULL, who VARCHAR(255) NOT NULL, action VARCHAR(64) NOT NULL, target VARCHAR(255) NOT NULL, via VARCHAR(255) NOT NULL, address VARCHAR(64) NOT NULL)',
     'CREATE TABLE IF NOT EXISTS known_browsers (user_id VARCHAR(40) NOT NULL, hash VARCHAR(64) NOT NULL, seen_at VARCHAR(40) NOT NULL, PRIMARY KEY (user_id, hash))',
     'CREATE TABLE IF NOT EXISTS api_key_paused (id VARCHAR(40) PRIMARY KEY, paused_at VARCHAR(40) NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS api_key_ends (id VARCHAR(40) PRIMARY KEY, ends_at VARCHAR(40) NOT NULL)',
   ],
   params: (query) => {
     let n = 0;
@@ -458,6 +460,7 @@ const MYSQL: Dialect = {
     `CREATE TABLE IF NOT EXISTS activity (id VARCHAR(64) PRIMARY KEY, at VARCHAR(40) NOT NULL, user_id VARCHAR(40) NOT NULL, who VARCHAR(255) NOT NULL, action VARCHAR(64) NOT NULL, target VARCHAR(255) NOT NULL, via VARCHAR(255) NOT NULL, address VARCHAR(64) NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS known_browsers (user_id VARCHAR(40) NOT NULL, hash VARCHAR(64) NOT NULL, seen_at VARCHAR(40) NOT NULL, PRIMARY KEY (user_id, hash)) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS api_key_paused (id VARCHAR(40) PRIMARY KEY, paused_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS api_key_ends (id VARCHAR(40) PRIMARY KEY, ends_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
   ],
   params: (query) => query,
   upsert: (table, columns, _key, update) =>
@@ -675,6 +678,7 @@ const apiKeyOf = (row: Row): ApiKey => ({
   createdAt: String(row.created_at),
   usedAt: row.used_at ? String(row.used_at) : '',
   pausedAt: row.paused_at ? String(row.paused_at) : '',
+  endsAt: row.ends_at ? String(row.ends_at) : '',
 });
 /** How many browsers are remembered for a person (ADR 0108 d1); the one seen longest ago goes first. */
 const KNOWN_BROWSERS_MAX = 20;
@@ -751,6 +755,8 @@ const MEDIA_STORAGE = 'media:storage';
 
 /** Where the schema version and the program that last opened the database are kept (ADR 0098 d5): neither is in a backup. */
 const SCHEMA = 'schema';
+/** What the security checks found last (ADR 0133 d3). */
+const SECURITY_STATE = 'security:state';
 const PROGRAM = 'program';
 /** The key that signs links to preview a draft (ADR 0098 d3): this server's, so a site put back elsewhere does not open its links. */
 const PREVIEW_SECRET = 'preview:secret';
@@ -3624,6 +3630,7 @@ export class Store {
     await this.run('DELETE FROM sessions WHERE user_id = ?', [id]);
     await this.run('DELETE FROM links WHERE user_id = ?', [id]);
     await this.run('DELETE FROM api_key_paused WHERE id IN (SELECT id FROM api_keys WHERE user_id = ?)', [id]);
+    await this.run('DELETE FROM api_key_ends WHERE id IN (SELECT id FROM api_keys WHERE user_id = ?)', [id]);
     await this.run('DELETE FROM api_keys WHERE user_id = ?', [id]);
     await this.run('DELETE FROM known_browsers WHERE user_id = ?', [id]);
     await this.deleteTwoFactor(id);
@@ -3729,6 +3736,31 @@ export class Store {
 
   async removePasskey(userId: string, id: string): Promise<boolean> {
     return (await this.changed('DELETE FROM passkeys WHERE id = ? AND user_id = ?', [id, userId])) === 1;
+  }
+
+  /** When each person was last seen in the admin (ADR 0133 d2.3): a session's last use or a line of the activity log, whichever is later. */
+  async lastSeen(): Promise<Map<string, string>> {
+    const seen = new Map<string, string>();
+    const later = (id: string, at: unknown): void => {
+      const when = at ? String(at) : '';
+      if (when && when > (seen.get(id) ?? '')) seen.set(id, when);
+    };
+    for (const r of await this.rows<Row>('SELECT user_id, MAX(seen_at) AS at FROM session_info GROUP BY user_id')) later(String(r.user_id), r.at);
+    for (const r of await this.rows<Row>('SELECT user_id, MAX(at) AS at FROM activity GROUP BY user_id')) later(String(r.user_id), r.at);
+    return seen;
+  }
+
+  /** What the security checks found last (ADR 0133 d3), for health and the admin's dot; null before they first ran. */
+  async securityState(): Promise<{ at: string; needs: number; looks: number; signature: string; seen: string } | null> {
+    const kept = await this.getMeta(SECURITY_STATE);
+    if (!isObject(kept)) return null;
+    return { at: String(kept.at ?? ''), needs: Number(kept.needs ?? 0) || 0, looks: Number(kept.looks ?? 0) || 0, signature: String(kept.signature ?? ''), seen: String(kept.seen ?? '') };
+  }
+
+  /** Keeps what the checks found; `seen` is kept unless the owner just looked. */
+  async setSecurityState(state: { at: string; needs: number; looks: number; signature: string }, looked = false): Promise<void> {
+    const before = await this.securityState();
+    await this.setMeta(SECURITY_STATE, { ...state, seen: looked ? state.signature : (before?.seen ?? '') });
   }
 
   /** Whether everyone who signs in to the admin must have a second factor (ADR 0106 d4). */
@@ -3852,14 +3884,19 @@ export class Store {
     const id = Buffer.from(crypto.getRandomValues(new Uint8Array(9))).toString('base64url');
     const secret = newSecret();
     const review = raw.review === true;
+    // An end date (ADR 0133 d4): none unless asked, then one of the lengths the admin offers.
+    const days = Number(raw.days ?? 0);
+    if (days && !(API_KEY_DAYS as readonly number[]).includes(days)) throw new Error(`a key runs for ${API_KEY_DAYS.join(', ')} days, or has no end`);
+    const endsAt = days ? new Date(now.getTime() + days * 86_400_000).toISOString() : '';
     await this.run('INSERT INTO api_keys (id, hash, user_id, name, scopes, review, created_at, used_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [id, hashOf(secret), userId, name, scopes.join(' '), review ? 1 : 0, now.toISOString(), null]);
-    return { key: { id, userId, name, scopes, review, createdAt: now.toISOString(), usedAt: '' }, secret: `${API_KEY_PREFIX}${id}_${secret}` };
+    if (endsAt) await this.run('INSERT INTO api_key_ends (id, ends_at) VALUES (?, ?)', [id, endsAt]);
+    return { key: { id, userId, name, scopes, review, createdAt: now.toISOString(), usedAt: '', pausedAt: '', endsAt }, secret: `${API_KEY_PREFIX}${id}_${secret}` };
   }
 
   /** Someone's keys, or everyone's when no one is named; newest first. */
   async apiKeys(userId?: string): Promise<ApiKey[]> {
     const rows = await this.rows<Row>(
-      `SELECT k.id, k.user_id, k.name, k.scopes, k.review, k.created_at, k.used_at, p.paused_at FROM api_keys k LEFT JOIN api_key_paused p ON p.id = k.id${userId === undefined ? '' : ' WHERE k.user_id = ?'} ORDER BY k.created_at DESC, k.id`,
+      `SELECT k.id, k.user_id, k.name, k.scopes, k.review, k.created_at, k.used_at, p.paused_at, e.ends_at FROM api_keys k LEFT JOIN api_key_paused p ON p.id = k.id LEFT JOIN api_key_ends e ON e.id = k.id${userId === undefined ? '' : ' WHERE k.user_id = ?'} ORDER BY k.created_at DESC, k.id`,
       userId === undefined ? [] : [userId],
     );
     return rows.map(apiKeyOf);
@@ -3867,7 +3904,7 @@ export class Store {
 
   /** One key, whoever's it is; null when there is none. */
   async apiKey(id: string): Promise<ApiKey | null> {
-    const row = await this.row<Row>('SELECT k.id, k.user_id, k.name, k.scopes, k.review, k.created_at, k.used_at, p.paused_at FROM api_keys k LEFT JOIN api_key_paused p ON p.id = k.id WHERE k.id = ?', [id]);
+    const row = await this.row<Row>('SELECT k.id, k.user_id, k.name, k.scopes, k.review, k.created_at, k.used_at, p.paused_at, e.ends_at FROM api_keys k LEFT JOIN api_key_paused p ON p.id = k.id LEFT JOIN api_key_ends e ON e.id = k.id WHERE k.id = ?', [id]);
     return row ? apiKeyOf(row) : null;
   }
 
@@ -3880,7 +3917,10 @@ export class Store {
   /** Removes a key; only its person's when one is named. Whether there was one. */
   async deleteApiKey(id: string, userId?: string): Promise<boolean> {
     const gone = (await this.changed(`DELETE FROM api_keys WHERE id = ?${userId === undefined ? '' : ' AND user_id = ?'}`, userId === undefined ? [id] : [id, userId])) === 1;
-    if (gone) await this.run('DELETE FROM api_key_paused WHERE id = ?', [id]);
+    if (gone) {
+      await this.run('DELETE FROM api_key_paused WHERE id = ?', [id]);
+      await this.run('DELETE FROM api_key_ends WHERE id = ?', [id]);
+    }
     return gone;
   }
 
@@ -3889,15 +3929,15 @@ export class Store {
     const found = /^uhk_([A-Za-z0-9_-]{12})_([A-Za-z0-9_-]{43})$/.exec(token);
     if (!found) return null;
     const [, id = '', secret = ''] = found;
-    const row = await this.row<Row>('SELECT k.id, k.hash, k.user_id, k.name, k.scopes, k.review, k.created_at, k.used_at, p.paused_at FROM api_keys k LEFT JOIN api_key_paused p ON p.id = k.id WHERE k.id = ?', [id]);
+    const row = await this.row<Row>('SELECT k.id, k.hash, k.user_id, k.name, k.scopes, k.review, k.created_at, k.used_at, p.paused_at, e.ends_at FROM api_keys k LEFT JOIN api_key_paused p ON p.id = k.id LEFT JOIN api_key_ends e ON e.id = k.id WHERE k.id = ?', [id]);
     if (!row) return null;
     const given = Buffer.from(hashOf(secret));
     const kept = Buffer.from(String(row.hash));
     if (given.length !== kept.length || !timingSafeEqual(given, kept)) return null;
     const user = await this.user(String(row.user_id));
     if (!user?.active) return null;
-    // A paused key (ADR 0108 d3) is given back as it is, for the caller to refuse; its last use stays as it was.
-    if (row.paused_at) return { user, key: apiKeyOf(row) };
+    // A paused key (ADR 0108 d3), or one past its end (ADR 0133 d4), is given back as it is, for the caller to refuse; its last use stays as it was.
+    if (row.paused_at || keyEnded(apiKeyOf(row), now)) return { user, key: apiKeyOf(row) };
     const usedAt = row.used_at ? String(row.used_at) : '';
     if (!usedAt || now.getTime() - Date.parse(usedAt) > 60_000) await this.run('UPDATE api_keys SET used_at = ? WHERE id = ?', [now.toISOString(), id]);
     return { user, key: { ...apiKeyOf(row), usedAt: now.toISOString() } };

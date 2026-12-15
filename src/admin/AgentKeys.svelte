@@ -79,6 +79,7 @@ const show = (key: ApiKeyInfo) =>
           <div class="head">
             <strong>{key.name}</strong>
             {#if key.pausedAt}<span class="tag" data-agent-key-paused>{t.keys.pausedTag}</span>{/if}
+            {#if key.endsAt}<span class="tag" data-agent-key-ends>{say(Date.parse(key.endsAt) <= Date.now() ? t.keys.ended : t.keys.ends, { date: day(key.endsAt) })}</span>{/if}
           </div>
           <ul class="can">
             {#each CAN.filter((scope) => key.scopes.includes(scope)) as scope (scope)}<li>{t.agents.can[scope]}</li>{/each}

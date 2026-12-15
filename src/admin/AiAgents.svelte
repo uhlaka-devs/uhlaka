@@ -14,6 +14,7 @@
 import AgentKeys from './AgentKeys.svelte';
 import { api, type ApiKeyInfo } from './api.ts';
 import { say, t } from './messages.ts';
+import { API_KEY_DAYS } from '../site/api-keys.ts';
 
 let { accounts, owner = false, siteFile = '', onmade }: { accounts: boolean; owner?: boolean; siteFile?: string; onmade?: () => void } = $props();
 
@@ -22,6 +23,8 @@ let write = $state(true);
 let publish = $state(false);
 let media = $state(true);
 let review = $state(true);
+/** How long the key works (ADR 0133 d4): 0 for no end. */
+let days = $state(0);
 let activity = $state(false);
 let keys = $state<ApiKeyInfo[]>([]);
 let name = $state('');
@@ -58,7 +61,7 @@ const make = async (event: SubmitEvent): Promise<void> => {
   problem = '';
   try {
     const scopes = ['read', ...(write ? ['write'] : []), ...(publish && !review ? ['publish'] : []), ...(media ? ['media'] : []), ...(owner && activity ? ['activity'] : [])];
-    const made = await api.makeApiKey(name.trim() || freeName, scopes, review);
+    const made = await api.makeApiKey(name.trim() || freeName, scopes, review, days);
     secret = made.secret;
     keys = made.keys;
     name = '';
@@ -104,6 +107,14 @@ const copy = async (id: string, text: string): Promise<void> => {
         <label class="check">
           <input type="checkbox" bind:checked={review} data-ai-agent-review />
           <span>{t.agents.review}<small>{t.agents.reviewHint}</small></span>
+        </label>
+        <label class="field">
+          <span>{t.keys.runs}</span>
+          <select bind:value={days} data-ai-agent-days>
+            <option value={0}>{t.keys.runsAlways}</option>
+            {#each API_KEY_DAYS as d (d)}<option value={d}>{say(t.keys.runsDays, { count: d })}</option>{/each}
+          </select>
+          <small>{t.keys.runsHint}</small>
         </label>
         <button type="submit" class="primary">{t.agents.make}</button>
       </form>

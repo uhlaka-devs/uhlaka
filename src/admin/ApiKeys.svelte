@@ -9,6 +9,7 @@
 import { onMount } from 'svelte';
 import { api, type ApiKeyInfo } from './api.ts';
 import { say, t } from './messages.ts';
+import { API_KEY_DAYS } from '../site/api-keys.ts';
 
 let { owner }: { owner: boolean } = $props();
 
@@ -19,6 +20,8 @@ let keys = $state<ApiKeyInfo[]>([]);
 let name = $state('');
 let scopes = $state<Record<string, boolean>>({ read: true, write: false, publish: false, media: false, activity: false, metrics: false });
 let review = $state(false);
+/** How long the key works (ADR 0133 d4): 0 for no end. */
+let days = $state(0);
 let secret = $state('');
 let copied = $state(false);
 let origins = $state('');
@@ -51,7 +54,7 @@ onMount(() =>
 const make = (event: SubmitEvent) => {
   event.preventDefault();
   return attempt(async () => {
-    const made = await api.makeApiKey(name, offered.filter((s) => scopes[s]), review);
+    const made = await api.makeApiKey(name, offered.filter((s) => scopes[s]), review, days);
     keys = made.keys;
     secret = made.secret;
     copied = false;
@@ -105,7 +108,7 @@ const saveOrigins = (event: SubmitEvent) => {
             <strong>{key.name}</strong>
             {#if !key.mine && key.person}<span class="hint">{say(t.keys.of, { name: key.person })}</span>{/if}
             <small>
-              {key.scopes.map((s) => t.keys[s as (typeof SCOPES)[number]]).join(', ')}{#if key.review} · {t.keys.reviewTag}{/if}{#if key.pausedAt} · <span data-api-key-paused>{t.keys.pausedTag}</span>{/if}
+              {key.scopes.map((s) => t.keys[s as (typeof SCOPES)[number]]).join(', ')}{#if key.review} · {t.keys.reviewTag}{/if}{#if key.pausedAt} · <span data-api-key-paused>{t.keys.pausedTag}</span>{/if}{#if key.endsAt} · <span data-api-key-ends>{say(Date.parse(key.endsAt) <= Date.now() ? t.keys.ended : t.keys.ends, { date: day(key.endsAt) })}</span>{/if}
               · {say(t.keys.created, { date: day(key.createdAt) })} · {key.usedAt ? say(t.keys.used, { date: day(key.usedAt) }) : t.keys.unused}
             </small>
           </div>
@@ -133,6 +136,14 @@ const saveOrigins = (event: SubmitEvent) => {
     <label class="check">
       <input type="checkbox" bind:checked={review} data-api-key-review />
       <span>{t.keys.review}<small>{t.keys.reviewHint}</small></span>
+    </label>
+    <label class="field">
+      <span>{t.keys.runs}</span>
+      <select bind:value={days} data-api-key-days>
+        <option value={0}>{t.keys.runsAlways}</option>
+        {#each API_KEY_DAYS as d (d)}<option value={d}>{say(t.keys.runsDays, { count: d })}</option>{/each}
+      </select>
+      <small>{t.keys.runsHint}</small>
     </label>
     <button type="submit" class="primary">{t.keys.make}</button>
   </form>
