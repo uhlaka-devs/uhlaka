@@ -1,7 +1,7 @@
 # ADR 0133 — The owner's security screen: how safe the site is, on one page
 
-- **Status:** Proposed (asked by David on 2026-12-15, from the security review
-  of that day: "ce ai mai adauga la proiect?", then "continuam de unde am
+- **Status:** Accepted (David, 2026-12-15: option A to all three questions). Asked by David on 2026-12-15, from the security review
+  of that day ("ce ai mai adauga la proiect?", then "continuam de unde am
   ramas").
 - **Date:** 2026-12-15
 - **Builds on:** ADR 0106 (people: activity log, second factor required),
@@ -17,7 +17,11 @@ server's settings, some of which the admin cannot see at all
 beginner does not visit ten screens to learn whether the site is in good
 order, and WordPress needs a plugin (Wordfence, Solid Security) for this.
 
-## Proposed
+## Decided
+
+David chose A to every question below (2026-12-15): all nine checks, the
+site's health degraded by a check that needs doing, and API keys with an end
+date in the same work.
 
 - **d1. One screen, "Security", under Settings, for the owner only.** A list
   of checks, each a line: what it looks at, a mark (good, worth a look,

@@ -134,5 +134,5 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0130 — A visitor's picture on their profile](0130-a-visitors-picture.md)
 - [ADR 0131 — Everything is built before beta; beta only tests and fixes](0131-everything-built-before-beta.md)
 - [ADR 0132 — What the site draws is accessible, and CI checks it](0132-an-accessible-site-checked-in-ci.md)
-- [ADR 0133 — The owner's security screen](0133-the-owners-security-screen.md) (Proposed)
-- [ADR 0134 — The shop in more than one currency, shipping by zone, and EU VAT by the buyer's country](0134-shop-currencies-zones-and-eu-vat.md) (Proposed)
+- [ADR 0133 — The owner's security screen](0133-the-owners-security-screen.md)
+- [ADR 0134 — The shop in more than one currency, shipping by zone, and EU VAT by the buyer's country](0134-shop-currencies-zones-and-eu-vat.md)

@@ -1,6 +1,6 @@
 # ADR 0134 — The shop in more than one currency, shipping by zone, and EU VAT by the buyer's country
 
-- **Status:** Proposed (step 4 of ADR 0131; questions for David, 2026-12-15).
+- **Status:** Accepted (David, 2026-12-15: option A to all four questions). Step 4 of ADR 0131.
 - **Date:** 2026-12-15
 - **Builds on:** ADR 0065 (the shop: d5 one currency, prices with VAT;
   d6 delivery), ADR 0122 (invoices made by Uhlaka, EN 16931 and UBL),
@@ -14,7 +14,11 @@ EU countries pass 10,000 EUR a year (the One-Stop Shop, OSS), and often
 wants to show prices in the buyer's currency and to charge delivery by
 country.
 
-## Proposed
+## Decided
+
+David chose A to every question below (2026-12-15): fixed prices per
+currency filled by conversion, ECB rates plus BNR for RON, VIES checked at
+checkout, and any ISO 4217 currency.
 
 - **d1. Currencies.** The shop has a main currency and may add others.
   Each product's price is kept in the main currency.
