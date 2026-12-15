@@ -610,6 +610,10 @@ async function send<T>(path: string, file: Blob): Promise<T> {
   return answer<T>(await fetch(path, { method: 'POST', headers: { ...who(), 'content-type': 'application/octet-stream' }, body: file }));
 }
 
+/** The owner's security screen (ADR 0133): each check, as the server found it. */
+export type { SecurityCheck, SecurityReport } from '../site/security.ts';
+import type { SecurityReport } from '../site/security.ts';
+
 /** A key for the public API as the admin lists it (ADR 0101 d2); its secret is shown once, when it is made. */
 export interface ApiKeyInfo {
   id: string;
@@ -625,6 +629,8 @@ export interface ApiKeyInfo {
   role?: Role | '';
   /** When it was paused; '' while it works (ADR 0108 d3). */
   pausedAt?: string;
+  /** When it stops working; '' for never (ADR 0133 d4). */
+  endsAt?: string;
 }
 /** A webhook as the owner sees it (ADR 0102); its secret is shown once, when it is made. */
 export interface WebhookInfo {
@@ -966,7 +972,9 @@ export const api = {
   setProfile: (name: string, bio: string, picture: string, bar: boolean) => call<State>('PUT', '/api/me', { name, bio, picture, bar }),
   /** Keys for the public API (ADR 0101 d2): one's own, or everyone's for the owner. */
   apiKeys: () => call<ApiKeys>('GET', '/api/keys'),
-  makeApiKey: (name: string, scopes: string[], review: boolean) => call<ApiKeys & { secret: string }>('POST', '/api/keys', { name, scopes, review }),
+  makeApiKey: (name: string, scopes: string[], review: boolean, days = 0) => call<ApiKeys & { secret: string }>('POST', '/api/keys', { name, scopes, review, ...(days ? { days } : {}) }),
+  security: () => call<SecurityReport>('GET', '/api/security'),
+  securityDot: () => call<{ dot: boolean; needs: number }>('GET', '/api/security/dot'),
   removeApiKey: (id: string) => call<ApiKeys>('DELETE', `/api/keys?id=${encodeURIComponent(id)}`),
   /** A key paused or let work again (ADR 0108 d3). */
   pauseApiKey: (id: string, paused: boolean) => call<ApiKeys>('POST', '/api/keys/pause', { id, paused }),

@@ -66,9 +66,22 @@ export function trustedProxies(env: Record<string, string | undefined> = process
   return [...NEAR, ...named];
 }
 
+/**
+ * The last proxy that sent `X-Forwarded-For` from an address the site does
+ * not trust (ADR 0133 d2.8): every visitor behind it is counted as it. Kept in
+ * this process only, for the owner's security screen.
+ */
+let untrusted: { peer: string; at: number } | null = null;
+export const untrustedProxy = (): { peer: string; at: number } | null => untrusted;
+/** For tests: forgets what was seen. */
+export const forgetUntrustedProxy = (): void => {
+  untrusted = null;
+};
+
 /** The visitor's address: `peer` is the one the connection came from. */
 export function clientAddress(request: Request, peer: string, trusted: string[] = trustedProxies()): string {
   const believed = (address: string): boolean => trusted.some((range) => inRange(address, range));
+  if (peer && !believed(peer) && request.headers.has('x-forwarded-for')) untrusted = { peer, at: Date.now() };
   if (!peer || !believed(peer)) return peer;
   const forwarded = (request.headers.get('x-forwarded-for') ?? '')
     .split(',')

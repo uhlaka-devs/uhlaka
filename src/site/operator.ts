@@ -9,6 +9,7 @@ import { normalizeBackupSettings, type LastBackup } from './backup.ts';
 import type { ClockState } from './clock.ts';
 import { METRICS, type Metrics } from './metrics.ts';
 import type { SharedStatus } from './shared.ts';
+import { ENDED, keyEnded } from './api-keys.ts';
 import type { Store } from './store.ts';
 
 export const HEALTH_PATH = '/_/health';
@@ -35,6 +36,8 @@ export interface Health {
     extensions: { ok: boolean; on: number; stopped: number };
     /** The last backup (ADR 0051): null where this process keeps none. */
     backup: { ok: boolean; hoursAgo: number | null; on: boolean } | null;
+    /** The owner's security checks (ADR 0133 d3): how many need doing; null before they first ran. */
+    security: { ok: boolean; needs: number } | null;
   };
 }
 
@@ -74,7 +77,10 @@ export function operator(
         : null;
     let extensions = { ok: true, on: 0, stopped: 0 };
     let backup: Health['checks']['backup'] = null;
+    let security: Health['checks']['security'] = null;
     if (database.ok) {
+      const found = await store.securityState().catch(() => null);
+      if (found) security = { ok: found.needs === 0, needs: found.needs };
       try {
         const all = await store.extensions();
         const stopped = (await Promise.all(all.filter((e) => !e.enabled).map((e) => store.extensionStopped(e.manifest.name)))).filter((s) => s !== null).length;
@@ -94,8 +100,8 @@ export function operator(
         };
       }
     }
-    const fine = shared.ok && (clock?.ok ?? true) && extensions.ok && (backup?.ok ?? true);
-    return { status: !database.ok ? 'down' : fine ? 'ok' : 'degraded', at: new Date(at).toISOString(), checks: { database, shared, clock, extensions, backup } };
+    const fine = shared.ok && (clock?.ok ?? true) && extensions.ok && (backup?.ok ?? true) && (security?.ok ?? true);
+    return { status: !database.ok ? 'down' : fine ? 'ok' : 'degraded', at: new Date(at).toISOString(), checks: { database, shared, clock, extensions, backup, security } };
   }
 
   const json = (body: unknown, status = 200, headers: Record<string, string> = {}): Response =>
@@ -115,6 +121,7 @@ export function operator(
     const challenge = { 'www-authenticate': 'Bearer realm="uhlaka"' };
     if (!found) return json({ error: token ? 'this key is not one of the site\'s, or it was removed' : 'send a key that may read metrics: Authorization: Bearer uhk_… (made under Me → API keys)' }, 401, challenge);
     if (found.key.pausedAt) return json({ error: 'this key is paused: a person of the site resumes it under Me → AI agents' }, 403);
+    if (keyEnded(found.key)) return json({ error: ENDED }, 401, challenge);
     if (found.user.role !== 'owner' || !found.key.scopes.includes('metrics')) return json({ error: 'only an owner\'s key that may read metrics reads them' }, 403);
     const waiting = await store.waitingWork().catch(() => ({ later: 0, mail: 0, webhooks: 0 }));
     return new Response(metrics.prometheus(waiting, now()), { headers: { 'content-type': 'text/plain; version=0.0.4; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });

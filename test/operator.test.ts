@@ -152,7 +152,7 @@ describe('the served site', () => {
     const response = await get('/_/health', {}, '127.0.0.1:4321');
     expect(response.status).toBe(200);
     const body = (await response.json()) as { status: string; checks: Record<string, unknown> };
-    expect(Object.keys(body.checks)).toEqual(['database', 'shared', 'clock', 'extensions', 'backup']);
+    expect(Object.keys(body.checks)).toEqual(['database', 'shared', 'clock', 'extensions', 'backup', 'security']);
     // Any other address at a host not the site's is still refused.
     expect((await get('/admin/', {}, '127.0.0.1:4321')).status).toBe(403);
   });

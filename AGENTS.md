@@ -363,6 +363,12 @@ What Uhlaka is and what it does: [README.md](README.md),
 - **What anyone reads through the API** is what the site shows everyone: a
   published page or entry goes out through `forEveryone` in `api-v1.ts`
   (no block with a `who`, no quiz answers), as the export's data does.
+- **The security screen** (ADR 0133) reads its checks in
+  `src/site/security.ts` from what the site keeps: values and tags, never
+  sentences (the admin's `Security.svelte` says them). A new kind of risk
+  the site can tell is a new check there, with its words in the packs. A
+  key may have an end (`api_key_ends`); every place that takes a key refuses
+  one past it (`keyEnded`), as it refuses a paused one.
 - **Nothing from a third party in a page**: no CDN, no font service, no
   tracker. Fonts and files are served by the site (ADR 0001 d3, ADR 0068).
 - **No new dependency** without a decision. There are two at run time: Svelte, and ssh2 for SFTP (ADR 0086).

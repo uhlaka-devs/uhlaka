@@ -15,7 +15,7 @@
  * never read here: a page of another site cannot act as someone signed in.
  */
 import { type Block, blocksForEveryone, cleanListWhere, type ContentType, keepWords, POSTS_TYPE, type Post, withoutRightAnswers, type Words } from '../core/index.ts';
-import { API_KEY_PREFIX, type ApiKey, type Scope } from './api-keys.ts';
+import { API_KEY_PREFIX, type ApiKey, ENDED, keyEnded, type Scope } from './api-keys.ts';
 import type { Store, User } from './store.ts';
 
 export const API_V1 = '/api/v1';
@@ -158,6 +158,7 @@ export function apiV1(options: V1Options) {
     if (!options.accounts) return refused('keys are for a site served with accounts (uhlaka serve --public)', 404);
     const found = token.startsWith(API_KEY_PREFIX) ? await store.apiKeyUser(token) : null;
     if (found?.key.pausedAt) return refused(PAUSED, 403);
+    if (found && keyEnded(found.key)) return refused(ENDED, 401);
     return found ?? refused('this key is not one of the site\'s, or it was removed', 401);
   }
 

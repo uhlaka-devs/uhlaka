@@ -23,7 +23,9 @@ David chose A to every question below (2026-12-15): all nine checks, the
 site's health degraded by a check that needs doing, and API keys with an end
 date in the same work.
 
-- **d1. One screen, "Security", under Settings, for the owner only.** A list
+- **d1. One screen, "Security", in the owner's menu beside Backups and
+  Settings, for the owner only** (a screen of its own rather than a part of
+  the long Settings page, so the dot of d3 can point at it). A list
   of checks, each a line: what it looks at, a mark (good, worth a look,
   needs doing), one sentence in plain words, and a button that leads to the
   screen where it is fixed. Nothing is changed from this screen itself.
@@ -47,8 +49,8 @@ date in the same work.
   9. The program's version, and whether a newer one is out (from the same
      place `uhlaka update` reads).
 - **d3. The site's health (ADR 0110) says "degraded" when a check is "needs
-  doing"**, so a monitor sees it too; the admin's top bar shows a dot on
-  Settings until the owner has looked.
+  doing"**, so a monitor sees it too; the admin's menu shows a dot beside
+  Security until the owner has looked.
 - **d4. Also asked by the review, small enough to go with it:** an API key
   may be given an end date (none by default; 30, 90 or 365 days offered),
   after which it is refused as a paused one is.
@@ -64,3 +66,25 @@ date in the same work.
 - Blocking addresses, a firewall for the site, scanning files for malware:
   Uhlaka keeps no files a visitor can run, and a firewall belongs in front
   of the server; an extension may add one.
+
+## How it was built
+
+- `src/site/security.ts` (`securityReport`) reads each check from the store
+  and gives values and short tags, never sentences: the admin
+  (`Security.svelte`) says them in its language. `GET /api/security` runs
+  them and marks them seen; `GET /api/security/dot` says whether something
+  changed since; both are the owner's only.
+- The site's clock runs them once an hour (on the served admin), and keeps
+  the count in `meta` (`security:state`); `/_/health` reads that count, so a
+  monitor sees `security: { ok, needs }` without the checks running on each
+  call. Only "needs doing" makes health degraded; "worth a look" does not.
+- d2.1: an admin call that reaches the program as plain http, while the
+  address is https and the proxy did not send `X-Forwarded-Proto: https`.
+  d2.8: `clientAddress` keeps the last proxy that sent `X-Forwarded-For` from
+  an address not trusted. Both are kept in the process only.
+- d2.9: GitHub's list of releases, asked at most every six hours, five
+  seconds at most; unknown is shown as unknown, never as bad.
+- d4: `api_key_ends` (schema 16); `days` of 30, 90 or 365 when a key is
+  made; a key past its end is answered 401 by the API, MCP and `/_/metrics`.
+- Idle means 90 days (`IDLE_DAYS`); many browsers means more than three
+  (`SESSIONS_MANY`).
