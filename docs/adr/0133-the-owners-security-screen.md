@@ -1,0 +1,62 @@
+# ADR 0133 — The owner's security screen: how safe the site is, on one page
+
+- **Status:** Proposed (asked by David on 2026-12-15, from the security review
+  of that day: "ce ai mai adauga la proiect?", then "continuam de unde am
+  ramas").
+- **Date:** 2026-12-15
+- **Builds on:** ADR 0106 (people: activity log, second factor required),
+  ADR 0108 (sessions, new-browser alerts, paused keys), ADR 0101 (API keys),
+  ADR 0096 (signed extensions and trusted keys), ADR 0051 (backups),
+  ADR 0110 (health)
+
+What makes a site safe is spread across the admin: Me (second factor,
+passkeys, sessions), People (who may do what, the activity log), Me → AI
+agents and API keys, Extensions (what each may do), Backups, and the
+server's settings, some of which the admin cannot see at all
+(`UHLAKA_TRUSTED_PROXIES`, the address's `https`). An owner who is a
+beginner does not visit ten screens to learn whether the site is in good
+order, and WordPress needs a plugin (Wordfence, Solid Security) for this.
+
+## Proposed
+
+- **d1. One screen, "Security", under Settings, for the owner only.** A list
+  of checks, each a line: what it looks at, a mark (good, worth a look,
+  needs doing), one sentence in plain words, and a button that leads to the
+  screen where it is fixed. Nothing is changed from this screen itself.
+- **d2. The checks:**
+  1. The site is reached over `https` (`UHLAKA_PUBLIC`), and the proxy says so.
+  2. A second factor: the owner's own; whether the site requires one of
+     everyone who edits; who among the people has none.
+  3. People: owners and editors (the roles that change everything), and
+     accounts not signed in for 90 days, offered to be turned off.
+  4. Sessions: how many browsers are signed in as each owner and editor, and
+     the oldest.
+  5. API keys: each key, whose, what it may do, when last used; keys unused
+     for 90 days and keys that may publish are named.
+  6. Extensions: each one on, who signed it, and what it was given (network
+     addresses, visitors' data, orders, mail); one from a key the owner
+     added by hand is named.
+  7. Backups: the last one and whether it was copied elsewhere and sealed.
+  8. The visitor's address: whether requests come through a proxy that is
+     not trusted, so every visitor would count as one (seen from the
+     requests themselves, ADR of the review: `client-address.ts`).
+  9. The program's version, and whether a newer one is out (from the same
+     place `uhlaka update` reads).
+- **d3. The site's health (ADR 0110) says "degraded" when a check is "needs
+  doing"**, so a monitor sees it too; the admin's top bar shows a dot on
+  Settings until the owner has looked.
+- **d4. Also asked by the review, small enough to go with it:** an API key
+  may be given an end date (none by default; 30, 90 or 365 days offered),
+  after which it is refused as a paused one is.
+
+## Questions for David
+
+1. **d2's list:** all nine (A, recommended), or only 2, 5, 6 and 7 for now (B).
+2. **d3, health degraded by a check:** yes (A, recommended), or the screen only (B).
+3. **d4, keys with an end date:** with this work (A, recommended), or later (B).
+
+## Not done here
+
+- Blocking addresses, a firewall for the site, scanning files for malware:
+  Uhlaka keeps no files a visitor can run, and a firewall belongs in front
+  of the server; an extension may add one.
