@@ -70,6 +70,8 @@ const PASSWORD = 'a long enough password';
     await page.locator('[data-nav="me"]').click();
     const keys = page.locator('[data-api-keys]');
     await keys.waitFor();
+    // The list is fetched after the screen is drawn: wait for it, not only for the screen.
+    await keys.locator('[data-api-key-list] li').first().waitFor();
     assert((await keys.locator('[data-api-key-list] li').count()) === 1, 'Me shows the API keys: the owner sees another person\'s');
 
     // A key that writes and publishes.
