@@ -1,4 +1,4 @@
-# ADR 0135 — The interface in many languages, translated by the community
+# ADR 0137 — The interface in many languages, translated by the community
 
 - **Status:** Proposed. The approach was agreed by David on 2026-12-16 ("da"),
   and with it that translations are **built last**: after every other item of
