@@ -254,8 +254,8 @@ describe('the shop, on', () => {
       expect(page).toContain('OutOfStock');
 
       const set = await call('PUT', '/api/shop/stock', { kind: 'products', slug: 'mug', stock: { '': '4', other: 9 } });
-      expect(set.body).toEqual({ stock: { '': 4 } });
-      expect((await call('GET', '/api/shop/stock?kind=products&slug=mug')).body).toEqual({ stock: { '': 4 } });
+      expect(set.body).toEqual({ stock: { '': 4 }, waiting: {} });
+      expect((await call('GET', '/api/shop/stock?kind=products&slug=mug')).body).toEqual({ stock: { '': 4 }, waiting: {} });
       await call('PUT', '/api/shop/stock', { kind: 'products', slug: 'tee', stock: { S: 0, M: 2 } });
       expect((await call('PUT', '/api/shop/stock', { kind: 'nothing', slug: 'mug', stock: {} })).status).toBe(404);
       expect((await call('PUT', '/api/shop/stock', { kind: 'products', slug: 'none', stock: {} })).status).toBe(404);

@@ -50,6 +50,7 @@ import {
   isFinal,
   isObject,
   MAX_COUPONS,
+  moneyOf,
   moneyText,
   NAME,
   normalizeCoupon,
@@ -76,16 +77,19 @@ import { viesCheck } from './vies.ts';
 import { keepRates } from './rates.ts';
 import { openMailQueue } from '../../site/mail-queue.ts';
 import { normalizeTemplates, type OrderValues, renderTemplate, type TemplateName } from '../../site/site-mail.ts';
-import { byExtension, type CartLine, type ChargeAgain, type DownloadShown, type Invoicer, checkoutForm, dayOf, linesPart, type Order, type ReviewAsked, type OrderData, orderPart, orderText, type PayAsk, type PaymentChoice, renewsText, type ShopProviders, stateName, type Totals, totalsPart, type Typed } from './pages.ts';
+import { byExtension, dueOf, GIFT_PAID, giftToText, type CartLine, type ChargeAgain, type DownloadShown, type Invoicer, type Refunder, checkoutForm, dayOf, linesPart, type Order, type ReviewAsked, type OrderData, orderPart, orderText, type PayAsk, type PaymentChoice, renewsText, type ShopProviders, stateName, type Totals, totalsPart, type Typed } from './pages.ts';
 import { asCoupon, sentId, shopSchema, stockId } from './schema.ts';
+import { cardIn, cardTaken, forBuyer, GIFT_CARDS_PER_ORDER, type GiftCard, giftCodeOf, giftEnds, giftId, type GiftTo, giftToOf, lastFour, newGiftCode, type Rates, sameTo, withoutGifts } from './giftcards.ts';
 import { type InvoiceDoc, type InvoiceDocKind, invoiceDoc, ublOf } from './invoice.ts';
 import { invoicePdf } from './invoice-pdf.ts';
 import { mediaNameOf } from '../../core/index.ts';
 import { type PdfImage, pdfImageOf } from './pdf.ts';
-import { pngPicture } from '../../site/media-files.ts';
+import { pngPicture, reviewPicture } from '../../site/media-files.ts';
+import { needsSiteScript, SITE_SCRIPT_PATH } from '../../site/site-script.ts';
 import { zipFiles } from '../../site/zip.ts';
 import { escape, framed, type Notice } from '../../site/framed.ts';
 import { cleanEmail, type Database, type OrderEvent, type Store, type User } from '../../site/store.ts';
+import { type Refund, type RefundWay, refundable, refundedPart, refundedWhole, refundOf, REFUND_REASON_MAX } from './refund.ts';
 import '../../site/languages.ts';
 
 type Row = Record<string, unknown>;
@@ -106,15 +110,28 @@ export const CART_DAYS = 30;
 const CART_LINES = 50;
 const QUANTITY_MAX = 999;
 const DAY = 86_400_000;
+/** A cart's reminder is forgotten 30 days after it was asked for (ADR 0135 d3); an address waiting for stock after 6 months (d4). */
+const CART_MAIL_DAYS = 30;
+const WAIT_DAYS = 183;
+/** The most addresses that wait for one product, and the most products in one wishlist (ADR 0135 d4, d5). */
+const WAITS_MAX = 10_000;
+export const WISHLIST_MAX = 100;
+/** A review carries up to 3 pictures of 10 MB each at most (ADR 0135 d7). */
+export const REVIEW_PICTURES = 3;
+export const REVIEW_PICTURE_BYTES = 10 * 1024 * 1024;
+/** A product in a wishlist: `type/slug`. */
+const WISHED = /^[a-z0-9][a-z0-9-]{0,59}\/[a-z0-9][a-z0-9/-]{0,199}$/;
 /** The states of an order that was paid, which a renewal may follow (ADR 0112 d2). */
 const PAID_STATES: readonly OrderState[] = ['paid', 'preparing', 'sent', 'completed'];
 
-/** An invoice asked for an order (ADR 0081 d2), and the one that cancels it. */
-export type InvoiceKind = 'invoice' | 'storno';
+/** An invoice asked for an order (ADR 0081 d2), the one that cancels it, and one for each part given back (ADR 0135 d1). */
+export type InvoiceKind = 'invoice' | 'storno' | 'refund';
 export interface InvoiceRow {
   id: string;
   order: string;
   kind: InvoiceKind;
+  /** The refund a credit note is for (kind `refund`): its id on the order; '' otherwise. */
+  refund: string;
   state: 'waiting' | 'making' | 'made' | 'failed';
   /** The extension that made it. */
   extension: string;
@@ -182,7 +199,8 @@ const oneLine = (value: unknown, most: number): string =>
 const asInvoice = (r: Row): InvoiceRow => ({
   id: String(r.id),
   order: String(r.order_id),
-  kind: r.kind === 'storno' ? 'storno' : 'invoice',
+  kind: r.kind === 'storno' || r.kind === 'refund' ? r.kind : 'invoice',
+  refund: r.kind === 'refund' ? String(r.id).split(':')[2] ?? '' : '',
   state: (['waiting', 'making', 'made', 'failed'] as const).find((x) => x === r.state) ?? 'failed',
   extension: String(r.extension ?? ''),
   series: String(r.series ?? ''),
@@ -228,6 +246,10 @@ export interface Shop {
   chores: (now: Date) => Promise<void>;
   /** A visitor's orders, for "My account" (ADR 0065 d4). */
   ordersOf: (visitorId: string, language: string) => Promise<AccountSection | null>;
+  /** What a visitor's wishlist holds (ADR 0135 d5), for their data. */
+  wishlistData: (visitorId: string) => Promise<string[]>;
+  /** A visitor's account was deleted: their wishlist goes with it (ADR 0135 d5). */
+  forgetVisitor: (visitorId: string) => Promise<void>;
   /** What an extension that uses `orders` is lent (ADR 0065 d9). */
   lent: OrdersLent;
 }
@@ -327,6 +349,7 @@ const lentOrder = (o: Order): LentOrder => ({
   tracking: o.data.tracking,
   vat: o.data.vat,
   ...(o.data.renews ? { renews: o.data.renews } : {}),
+  ...(o.data.refunds?.length ? { refunds: o.data.refunds } : {}),
 });
 
 const json = (data: unknown, status = 200): Response =>
@@ -347,13 +370,20 @@ interface Kept {
   product: string;
   variant: string;
   quantity: number;
+  /** A gift card of the buyer's own value (ADR 0135 d2): the value typed, in the cart's currency. */
+  amount?: number;
+  /** Who a gift card is for. */
+  to?: GiftTo;
 }
 const keptLines = (raw: unknown): Kept[] => {
   const out: Kept[] = [];
   for (const line of Array.isArray(raw) ? raw : []) {
     if (!isObject(line) || out.length >= CART_LINES) continue;
     const quantity = quantityOf(line.quantity);
-    if (typeof line.product === 'string' && typeof line.variant === 'string' && quantity) out.push({ product: line.product, variant: line.variant, quantity: Math.min(quantity, QUANTITY_MAX) });
+    if (typeof line.product !== 'string' || typeof line.variant !== 'string' || !quantity) continue;
+    const amount = typeof line.amount === 'number' && Number.isSafeInteger(line.amount) && line.amount > 0 ? line.amount : 0;
+    const to = isObject(line.to) ? giftToOf(line.to, '') : null;
+    out.push({ product: line.product, variant: line.variant, quantity: Math.min(quantity, QUANTITY_MAX), ...(amount ? { amount } : {}), ...(to && !forBuyer(to) ? { to } : {}) });
   }
   return out;
 };
@@ -379,25 +409,28 @@ const asOrder = (row: Row): Order => ({
  * is free above its sum by what is paid for the products after it.
  */
 export function totalsOf(
-  lines: { price: number; quantity: number; rate: number }[],
+  lines: { price: number; quantity: number; rate: number; gift?: boolean; giftCard?: boolean }[],
   method: ShippingMethod | null,
   settings: ShopSettings,
   coupon: Pick<Coupon, 'code' | 'kind' | 'value'> | null = null,
   shippingRate?: number,
 ): Totals {
   const subtotal = lines.reduce((sum, l) => sum + l.price * l.quantity, 0);
-  const discount = coupon ? couponOff(coupon, subtotal) : 0;
-  const shipping = method ? shippingCost(method, subtotal - discount) : 0;
+  // A gift card (ADR 0135 d2) takes no coupon, bears no VAT and counts nothing toward free delivery.
+  const goods = lines.filter((l) => !l.gift && !l.giftCard);
+  const goodsTotal = goods.reduce((sum, l) => sum + l.price * l.quantity, 0);
+  const discount = coupon ? couponOff(coupon, goodsTotal) : 0;
+  const shipping = method ? shippingCost(method, goodsTotal - discount) : 0;
   const vat: [number, number][] = [];
   if (settings.vat) {
     const gross = new Map<number, number>();
-    for (const l of lines) gross.set(l.rate, (gross.get(l.rate) ?? 0) + l.price * l.quantity);
+    for (const l of goods) gross.set(l.rate, (gross.get(l.rate) ?? 0) + l.price * l.quantity);
     if (discount) {
       // Each rate gives up its share of the discount; the last gives what rounding left over.
       const rates = [...gross.keys()];
       let left = discount;
       rates.forEach((rate, i) => {
-        const share = i === rates.length - 1 ? left : Math.round((discount * (gross.get(rate) ?? 0)) / subtotal);
+        const share = i === rates.length - 1 ? left : Math.round((discount * (gross.get(rate) ?? 0)) / goodsTotal);
         left -= share;
         gross.set(rate, (gross.get(rate) ?? 0) - share);
       });
@@ -413,7 +446,7 @@ export function totalsOf(
   return { subtotal, ...(coupon && discount ? { coupon: coupon.code, discount } : {}), shipping, total: subtotal - discount + shipping, vat };
 }
 
-export async function openShop(store: Store, invoicerOf: () => Invoicer | null = () => null): Promise<Shop> {
+export async function openShop(store: Store, invoicerOf: () => Invoicer | null = () => null, refunderOf: () => Refunder | null = () => null): Promise<Shop> {
   const db: Database = store.database();
   await db.make(shopSchema(db.kind));
   // Orders are told by e-mail through the site's queue (ADR 0065 d7); the runtime's clock sends it.
@@ -435,9 +468,13 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     const product = entry?.product;
     if (!type || !entry || !product) return gone;
     const sold = product.options.length ? combinations(product.options).includes(line.variant) : line.variant === '';
+    // A gift card of the buyer's own value (ADR 0135 d2): what they typed, between the owner's limits in the cart's currency.
+    const own = product.giftCard && product.giftOwn && !product.options.length ? product.giftOwn : null;
+    const limit = (n: number): number => (currency ? convert(n, { ...currency, rounding: 'none' }) : n);
+    const typed = own && line.amount && line.amount >= limit(own.min) && line.amount <= limit(own.max) ? line.amount : null;
     // In the buyer's currency (ADR 0134 d1): the owner's own price there, or the main one converted at the frozen rate.
-    const price = sold ? paid(priceIn(product, line.variant, currency)) : null;
-    const main = sold ? paid(priceOf(product, line.variant)) : null;
+    const price = own ? typed : sold ? paid(priceIn(product, line.variant, currency)) : null;
+    const main = own ? typed : sold ? paid(priceOf(product, line.variant)) : null;
     const counted = product.counted ? ((await one('SELECT quantity FROM shop_stock WHERE id = ?', [stockId(line.product, line.variant)]))?.quantity ?? 0) : null;
     const renews = renewsOf(type, entry.fields);
     return {
@@ -450,10 +487,12 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       weight: weightFor(product, line.variant),
       price,
       main,
-      rate: rateFor(product, settings.rates),
+      // A gift card bears no VAT when it is sold (ADR 0135 d2).
+      rate: product.giftCard ? 0 : rateFor(product, settings.rates),
       left: counted === null ? null : Number(counted),
       delivered: product.delivered,
       files: filesFor(product, line.variant).length,
+      ...(product.giftCard ? { giftCard: true } : {}),
     };
   };
 
@@ -466,18 +505,19 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     return '';
   };
   // A cart's items are its lines, the coupon typed and the country it goes to (`{ lines, coupon, country }`); a cart kept before coupons is its lines alone.
-  const cartOf = async (secret: string, now = new Date()): Promise<{ lines: Kept[]; shipping: string; coupon: string; country: string } | null> => {
+  // A gift card applied (ADR 0135 d2) is kept by its key, never its code.
+  const cartOf = async (secret: string, now = new Date()): Promise<{ lines: Kept[]; shipping: string; coupon: string; country: string; card: string } | null> => {
     if (!secret || secret.length > 100) return null;
     const row = await one('SELECT items, shipping, updated_at FROM shop_carts WHERE id = ?', [hashed(secret)]);
     if (!row || String(row.updated_at) <= new Date(now.getTime() - CART_DAYS * DAY).toISOString()) return null;
     const items: unknown = JSON.parse(String(row.items));
     const kept = isObject(items) ? items : { lines: items };
-    return { lines: keptLines(kept.lines), shipping: String(row.shipping), coupon: couponCode(kept.coupon), country: countryOf(kept.country) };
+    return { lines: keptLines(kept.lines), shipping: String(row.shipping), coupon: couponCode(kept.coupon), country: countryOf(kept.country), card: typeof kept.card === 'string' && /^[a-f0-9]{64}$/.test(kept.card) ? kept.card : '' };
   };
-  const keepCart = async (secret: string, lines: Kept[], shipping: string, coupon: string, country = ''): Promise<void> => {
+  const keepCart = async (secret: string, lines: Kept[], shipping: string, coupon: string, country = '', card = ''): Promise<void> => {
     await db.run(db.upsert('shop_carts', ['id', 'items', 'shipping', 'updated_at'], ['id'], ['items', 'shipping', 'updated_at']), [
       hashed(secret),
-      JSON.stringify({ lines, coupon, ...(country ? { country } : {}) }),
+      JSON.stringify({ lines, coupon, ...(country ? { country } : {}), ...(card ? { card } : {}) }),
       shipping,
       new Date().toISOString(),
     ]);
@@ -497,6 +537,273 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     (await db.changed("UPDATE shop_coupons SET used = used + 1 WHERE code = ? AND (uses IS NULL OR used < uses) AND (ends = '' OR ends >= ?)", [code, new Date().toISOString().slice(0, 10)])) === 1;
   const giveCouponBack = async (code: string | undefined): Promise<void> => {
     if (code) await db.run('UPDATE shop_coupons SET used = used - 1 WHERE code = ? AND used > 0', [code]);
+  };
+
+  // Gift cards (ADR 0135 d2).
+  const asCard = (row: Row): GiftCard => {
+    let to: GiftTo = { name: '', email: '', from: '', message: '', day: '' };
+    try {
+      to = { ...to, ...(JSON.parse(String(row.recipient)) as GiftTo) };
+    } catch {
+      // Kept before it said who it was for: the buyer.
+    }
+    const source = String(row.source);
+    return {
+      id: String(row.id),
+      last4: String(row.last4),
+      currency: String(row.currency),
+      value: Number(row.value),
+      balance: Number(row.balance),
+      state: String(row.state) === 'stopped' ? 'stopped' : 'active',
+      ends: String(row.ends),
+      source: source === 'owner' || source === 'refund' ? source : 'order',
+      order: String(row.order_id),
+      to,
+      sentAt: String(row.sent_at),
+      sendOn: String(row.send_at),
+      createdAt: String(row.created_at),
+    };
+  };
+  const today = (now = new Date()): string => now.toISOString().slice(0, 10);
+  /** A card by its key; null for none. */
+  const cardBy = async (id: string): Promise<GiftCard | null> => {
+    const row = id ? await one('SELECT * FROM shop_gift_cards WHERE id = ?', [id]) : null;
+    return row ? asCard(row) : null;
+  };
+  /** Whether a card pays today: not stopped, not past its last day, something left. */
+  const cardPays = (card: GiftCard | null, now = new Date()): card is GiftCard => !!card && card.state === 'active' && card.balance > 0 && (!card.ends || card.ends >= today(now));
+  /**
+   * Takes a sum from a card, in one statement, only while it holds that much
+   * and pays: two orders never both spend its last lei. Kept with the order.
+   */
+  const takeCard = async (id: string, value: number): Promise<boolean> =>
+    value <= 0 ||
+    (await db.changed("UPDATE shop_gift_cards SET balance = balance - ?, updated_at = ? WHERE id = ? AND state = 'active' AND balance >= ? AND (ends = '' OR ends >= ?)", [value, new Date().toISOString(), id, value, today()])) === 1;
+  const cardUsed = async (card: string, order: string, value: number): Promise<void> => {
+    await db.run('INSERT INTO shop_gift_uses (id, card, order_id, value, created_at) VALUES (?, ?, ?, ?, ?)', [crypto.randomUUID(), card, order, value, new Date().toISOString()]);
+  };
+  /** Gives back what a card paid on an order that was cancelled or refunded whole, once. */
+  const giveCardBack = async (order: Order): Promise<void> => {
+    const used = order.data.giftCard;
+    if (!used || used.taken <= 0) return;
+    const back = await one('SELECT id FROM shop_gift_uses WHERE card = ? AND order_id = ? AND value < 0', [used.id, order.id]);
+    if (back) return;
+    await db.run('UPDATE shop_gift_cards SET balance = balance + ?, updated_at = ? WHERE id = ?', [used.taken, new Date().toISOString(), used.id]);
+    await cardUsed(used.id, order.id, -used.taken);
+  };
+  /** Sends a card's code to whom it is for, and forgets the code. */
+  const sendCard = async (card: GiftCard, code: string, language: string, buyer: { name: string; email: string }): Promise<void> => {
+    const site = await store.site();
+    const said = wordsFor(language);
+    const to = card.to.email || buyer.email;
+    const values = {
+      name: card.to.name || buyer.name,
+      link: baseOf(site, null) || site.url,
+      site: site.name,
+      code,
+      amount: moneyText(card.value, card.currency, language),
+      // Bought for someone else: from the buyer, unless they named someone; the owner's and a refund's are the shop's.
+      from: (() => {
+        const who = card.to.from || (card.source === 'order' && card.to.email && card.to.email !== buyer.email ? buyer.name : '');
+        return who ? said.giftCardFromWho.replace('{from}', who) : '';
+      })(),
+      message: card.to.message,
+      ends: card.ends ? dayOf(`${card.ends}T00:00:00Z`, language) : said.giftCardNoEnd,
+    };
+    const message = renderTemplate(normalizeTemplates(await store.mailTemplates()), 'giftCard', language, values);
+    if (to) await mails.queue(to, 'gift-card', message);
+    await db.run("UPDATE shop_gift_cards SET code = '', sent_at = ?, updated_at = ? WHERE id = ?", [new Date().toISOString(), new Date().toISOString(), card.id]);
+  };
+  /**
+   * Makes a card: its code shown once (returned), its hash kept. Sent at once
+   * by e-mail when it has someone to go to and its day is today; kept plain
+   * until its day otherwise, for the clock to send.
+   */
+  const makeCard = async (asked: { value: number; currency: string; source: GiftCard['source']; order: string; madeFor: string; to: GiftTo; months: number; language: string; buyer: { name: string; email: string } }): Promise<{ card: GiftCard; code: string }> => {
+    const code = newGiftCode();
+    const now = new Date();
+    const at = now.toISOString();
+    const sendOn = asked.to.day && asked.to.day > today(now) ? asked.to.day : today(now);
+    const later = sendOn > today(now);
+    await db.run(
+      'INSERT INTO shop_gift_cards (id, last4, currency, value, balance, state, ends, source, order_id, made_for, recipient, code, send_at, sent_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [giftId(code), lastFour(code), asked.currency, asked.value, asked.value, 'active', giftEnds(now, asked.months), asked.source, asked.order, asked.madeFor, JSON.stringify(asked.to), later ? code : '', sendOn, '', at, at],
+    );
+    const card = (await cardBy(giftId(code))) as GiftCard;
+    if (!later && (card.to.email || asked.buyer.email)) await sendCard(card, code, asked.language, asked.buyer);
+    return { card: (await cardBy(card.id)) as GiftCard, code };
+  };
+  /** The cards an order bought, once it is paid: one for each piece of each gift card line, made once. */
+  const makeCards = async (order: Order): Promise<void> => {
+    const { giftMonths } = await settingsOf();
+    let made = 0;
+    for (const [index, line] of order.data.lines.entries()) {
+      if (!line.gift) continue;
+      for (let piece = 1; piece <= line.quantity && made < GIFT_CARDS_PER_ORDER; piece++, made++) {
+        const madeFor = `${order.id}:${index}:${piece}`;
+        if (await one('SELECT id FROM shop_gift_cards WHERE made_for = ?', [madeFor])) continue;
+        await makeCard({ value: line.price, currency: order.data.currency, source: 'order', order: order.id, madeFor, to: line.to ?? giftToOf({}, today()), months: giftMonths, language: order.language, buyer: { name: order.data.buyer.name, email: order.email } });
+      }
+    }
+  };
+  /** The frozen rates a card moves between currencies with (ADR 0134 d1). */
+  const ratesOf = async (settings: ShopSettings): Promise<Rates> => ({ main: (await store.site()).business?.currency || 'RON', currencies: settings.currencies });
+
+  /** A message that is not about an order (ADR 0135 d3, d4, d6), in the owner's words where they gave them. */
+  const mailTo = async (to: string, what: TemplateName, language: string, values: OrderValues & { name?: string; link?: string }, kind: string): Promise<void> => {
+    if (!to) return;
+    const site = await store.site();
+    const message = renderTemplate(normalizeTemplates(await store.mailTemplates()), what, language, { name: '', site: site.name, ...values, link: values.link ?? (baseOf(site, null) || site.url) });
+    await mails.queue(to, kind, message);
+  };
+  /** A product's page, at the site's own address. */
+  const productLink = async (product: string): Promise<{ name: string; href: string; entry: Awaited<ReturnType<Store['publishedEntry']>> | null }> => {
+    const site = await store.site();
+    const [typeId, ...rest] = product.split('/');
+    const type = site.types.find((t) => t.id === typeId && t.sells);
+    const entry = type ? await store.publishedEntry(type.id, rest.join('/')).catch(() => null) : null;
+    return { name: entry?.title ?? product, href: type && entry ? `${baseOf(site, null)}${entryPath(type, rest.join('/'))}` : baseOf(site, null) || site.url, entry };
+  };
+
+  // Stock e-mails (ADR 0135 d4).
+  /**
+   * After stock was taken: the owner is told once of each product or
+   * combination that went down to its number, until it goes back above.
+   */
+  const lowAfter = async (lines: { product: string; variant: string; name: string }[]): Promise<void> => {
+    const settings = await settingsOf();
+    if (!settings.stockMails.low) return;
+    const seen = new Set<string>();
+    for (const l of lines) {
+      const id = stockId(l.product, l.variant);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const row = await one('SELECT quantity FROM shop_stock WHERE id = ?', [id]);
+      if (!row) continue;
+      const { entry, href } = await productLink(l.product);
+      const under = entry?.product?.lowStock ?? settings.stockMails.under;
+      const left = Number(row.quantity);
+      if (left > under) continue;
+      // Told once: the row's key stands for it, so two buyers at once do not both tell.
+      try {
+        await db.run('INSERT INTO shop_stock_low (id, created_at) VALUES (?, ?)', [id, new Date().toISOString()]);
+      } catch {
+        continue;
+      }
+      const site = await store.site();
+      await mailTo(await ownerAddress(settings), 'stockLow', site.language, { product: `${l.name}${l.variant ? ` (${l.variant})` : ''}`, left: String(left), under: String(under), link: href }, 'stock-low');
+    }
+  };
+  /**
+   * What is left of a product or combination changed by hand or by an order
+   * given back: above its number, the owner may be told again; back from
+   * none, each buyer who asked is told once, in the order they asked, and
+   * their address forgotten.
+   */
+  const stockRose = async (product: string, variant: string, before: number, now: number): Promise<void> => {
+    if (now <= before) return;
+    const id = stockId(product, variant);
+    const settings = await settingsOf();
+    const { name, href, entry } = await productLink(product);
+    if (now > (entry?.product?.lowStock ?? settings.stockMails.under)) await db.run('DELETE FROM shop_stock_low WHERE id = ?', [id]);
+    if (before > 0) return;
+    const waiting = await db.rows<Row>('SELECT * FROM shop_stock_waits WHERE stock = ? ORDER BY created_at, id', [id]);
+    for (const w of waiting) {
+      await mailTo(String(w.email), 'stockBack', String(w.language), { product: `${name}${variant ? ` (${variant})` : ''}`, link: href }, 'stock-back');
+      await db.run('DELETE FROM shop_stock_waits WHERE id = ?', [String(w.id)]);
+    }
+  };
+  /** How many wait for each combination of a product ('' for the product itself). */
+  const waitingFor = async (product: string): Promise<Record<string, number>> =>
+    Object.fromEntries((await db.rows<Row>('SELECT variant, COUNT(*) AS n FROM shop_stock_waits WHERE product = ? GROUP BY variant', [product])).map((r) => [String(r.variant), Number(r.n)]));
+
+  // Wishlists of accounts (ADR 0135 d5).
+  const wishlistOf = async (visitor: string): Promise<string[]> => {
+    const row = visitor ? await one('SELECT items FROM shop_wishlists WHERE id = ?', [visitor]) : null;
+    try {
+      const items: unknown = row ? JSON.parse(String(row.items)) : [];
+      return Array.isArray(items) ? items.filter((x): x is string => typeof x === 'string' && WISHED.test(x)).slice(-WISHLIST_MAX) : [];
+    } catch {
+      return [];
+    }
+  };
+  const keepWishlist = async (visitor: string, items: string[]): Promise<void> => {
+    if (!items.length) await db.run('DELETE FROM shop_wishlists WHERE id = ?', [visitor]);
+    else await db.run(db.upsert('shop_wishlists', ['id', 'items', 'updated_at'], ['id'], ['items', 'updated_at']), [visitor, JSON.stringify(items.slice(-WISHLIST_MAX)), new Date().toISOString()]);
+  };
+
+  // Carts left behind (ADR 0135 d3).
+  /**
+   * What the checkout says of a buyer's cart: they ticked the box (with their
+   * address), or took the tick away. Kept only while the owner reminds carts,
+   * and once for a cart: one already reminded is not reminded again.
+   */
+  const keepRemind = async (cartKey: string, asked: { remind: boolean; email: string; name: string; language: string }): Promise<void> => {
+    if (!cartKey || !(await settingsOf()).carts.on) return;
+    const kept = await one('SELECT * FROM shop_cart_mails WHERE cart = ?', [cartKey]);
+    const now = new Date().toISOString();
+    if (!asked.remind || !asked.email) {
+      if (kept && kept.state === 'waiting') await db.run('DELETE FROM shop_cart_mails WHERE id = ?', [String(kept.id)]);
+      return;
+    }
+    if (kept && kept.state !== 'waiting') return;
+    if (kept) await db.run('UPDATE shop_cart_mails SET email = ?, name = ?, language = ?, updated_at = ? WHERE id = ?', [asked.email, asked.name, asked.language, now, String(kept.id)]);
+    else await db.run('INSERT INTO shop_cart_mails (id, cart, email, name, language, state, token, created_at, updated_at, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [crypto.randomUUID(), cartKey, asked.email, asked.name, asked.language, 'waiting', '', now, now, '']);
+  };
+  /** An order was placed from a cart: one reminded is counted as brought back; one not yet reminded is forgotten. */
+  const cartOrdered = async (cartKey: string): Promise<void> => {
+    await db.run("DELETE FROM shop_cart_mails WHERE cart = ? AND state = 'waiting'", [cartKey]);
+    await db.run("UPDATE shop_cart_mails SET state = 'back', updated_at = ? WHERE cart = ? AND state = 'sent'", [new Date().toISOString(), cartKey]);
+  };
+  /** The clock (ADR 0135 d3): each cart left long enough is reminded once; what is a month old is forgotten. */
+  const remindCarts = async (now: Date): Promise<void> => {
+    await db.run('DELETE FROM shop_cart_mails WHERE created_at <= ?', [new Date(now.getTime() - CART_MAIL_DAYS * DAY).toISOString()]);
+    const settings = await settingsOf();
+    if (!settings.carts.on) return;
+    const site = await store.site();
+    for (const row of await db.rows<Row>("SELECT * FROM shop_cart_mails WHERE state = 'waiting' ORDER BY created_at LIMIT 50")) {
+      const id = String(row.id);
+      const kept = await one('SELECT items, updated_at FROM shop_carts WHERE id = ?', [String(row.cart)]);
+      const items: unknown = kept ? JSON.parse(String(kept.items)) : null;
+      const lines = keptLines(isObject(items) ? items.lines : items);
+      // Emptied, or gone: nothing to remind.
+      if (!kept || !lines.length) {
+        await db.run('DELETE FROM shop_cart_mails WHERE id = ?', [id]);
+        continue;
+      }
+      if (String(kept.updated_at) > new Date(now.getTime() - settings.carts.hours * 3_600_000).toISOString()) continue;
+      const language = languageOf(site, String(row.language));
+      const said = wordsFor(language);
+      const named: string[] = [];
+      for (const l of lines) {
+        const line = await resolve(site, settings, l);
+        if (line.price !== null) named.push(`${l.quantity} × ${line.name}${l.variant ? ` (${l.variant})` : ''}`);
+      }
+      if (!named.length) {
+        await db.run('DELETE FROM shop_cart_mails WHERE id = ?', [id]);
+        continue;
+      }
+      // Claimed first: two processes never both send it.
+      const token = newSecret();
+      if ((await db.changed("UPDATE shop_cart_mails SET state = 'sent', token = ?, email = '', sent_at = ?, updated_at = ? WHERE id = ? AND state = 'waiting'", [hashed(token), now.toISOString(), now.toISOString(), id])) !== 1) continue;
+      const coupon = settings.carts.coupon ? await couponOf(settings.carts.coupon) : null;
+      const base = baseOf(site, null) || site.url;
+      const query = language === site.language ? '' : `?l=${encodeURIComponent(language)}`;
+      const off = coupon ? (coupon.kind === 'percent' ? `${coupon.value}%` : moneyText(coupon.value, site.business?.currency || 'RON', language)) : '';
+      await mailTo(
+        String(row.email),
+        'cartLeft',
+        language,
+        {
+          name: String(row.name) || String(row.email),
+          cart: named.join('\n'),
+          coupon: coupon && !couponProblem(coupon, Number.MAX_SAFE_INTEGER) ? said.mailCartCoupon.replace('{code}', coupon.code).replace('{off}', off) : '',
+          link: `${base}/_/cart/back/${token}${query}`,
+          stop: `${base}/_/cart/stop/${token}${query}`,
+        },
+        'cart-left',
+      );
+    }
   };
 
   // Stock.
@@ -526,15 +833,19 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     return { short: null, crossed };
   };
   /** Gives back what a cancelled order took; a product that comes back is said on its page again. */
-  const giveBack = async (order: Order): Promise<void> => {
+  const giveBack = async (order: Order, only?: Refund['lines']): Promise<void> => {
     let crossed = false;
-    for (const l of order.data.lines) {
+    const lines = only ? only.map((x) => ({ ...order.data.lines[x.index]!, quantity: x.quantity })) : order.data.lines;
+    for (const l of lines) {
+      if (!l.product) continue;
       const id = stockId(l.product, l.variant);
       const row = await one('SELECT quantity FROM shop_stock WHERE id = ?', [id]);
       // Only what is still counted: a product whose stock the owner stopped counting has nothing to give back to.
       if (!row) continue;
       await db.run('UPDATE shop_stock SET quantity = quantity + ? WHERE id = ?', [l.quantity, id]);
       if (Number(row.quantity) === 0) crossed = true;
+      // Back above its number, or back at all (ADR 0135 d4).
+      await stockRose(l.product, l.variant, Number(row.quantity), Number(row.quantity) + l.quantity).catch(() => undefined);
     }
     if (crossed) await store.touch();
   };
@@ -613,16 +924,35 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
 
   async function fetch(request: Request, url: URL, deps: ShopDeps): Promise<Response> {
     const route = url.pathname.replace(/\/+$/, '');
+    // A picture of a review shown on a product's page (ADR 0135 d7).
+    const picture = /^\/_\/review-picture\/([A-Za-z0-9_-]{10,40})$/.exec(route);
+    if (picture) return request.method === 'GET' || request.method === 'HEAD' ? pictureOf(picture[1] as string, true) : plain('not found', 404);
     const site = await store.site();
     const settings = await settingsOf();
     const post = request.method === 'POST';
     let fields = new URLSearchParams();
+    /** Pictures sent with a review (ADR 0135 d7): only a review's form is sent as files. */
+    const pictures: Uint8Array[] = [];
+    let tooLarge = false;
     if (post) {
       // A form of another site cannot send here (the cookie is SameSite=Lax), and a browser that says where a form came from is believed.
       const origin = request.headers.get('origin');
       if (request.headers.get('sec-fetch-site') === 'cross-site' || (origin && origin !== 'null' && new URL(origin).host !== url.host)) return plain('a form of another site', 403);
-      if (Number(request.headers.get('content-length') ?? 0) > 16_384) return plain('too large', 413);
-      fields = new URLSearchParams((await request.text()).slice(0, 16_384));
+      if (/\/review$/.test(route) && /^multipart\/form-data/i.test(request.headers.get('content-type') ?? '')) {
+        if (Number(request.headers.get('content-length') ?? 0) > REVIEW_PICTURES * REVIEW_PICTURE_BYTES + 65_536) return plain('too large', 413);
+        const form = await request.formData().catch(() => null);
+        if (!form) return plain('not a form', 400);
+        for (const [name, value] of form) {
+          if (typeof value === 'string') fields.append(name, value.slice(0, 16_384));
+          else if (name === 'pictures' && value.size > 0) {
+            if (value.size > REVIEW_PICTURE_BYTES || pictures.length >= REVIEW_PICTURES) tooLarge = true;
+            else pictures.push(new Uint8Array(await value.arrayBuffer()));
+          }
+        }
+      } else {
+        if (Number(request.headers.get('content-length') ?? 0) > 16_384) return plain('too large', 413);
+        fields = new URLSearchParams((await request.text()).slice(0, 16_384));
+      }
     } else if (request.method !== 'GET' && request.method !== 'HEAD') return plain('not found', 404);
     const field = (name: string, max = 200): string => (fields.get(name) ?? '').slice(0, max).replace(/[\u0000-\u001F\u007F]/g, ' ').trim();
     const language = languageOf(site, url.searchParams.get('l') ?? field('language', 20) ?? '');
@@ -640,6 +970,13 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     /** A sum of the main currency in the buyer's (delivery, a coupon): converted at the frozen rate, to the cent. */
     const inCurrency = (n: number): number => (other ? convert(n, { ...other, rounding: 'none' }) : n);
     const money = (n: number): string => moneyText(n, currency, language);
+    const cardRates = await ratesOf(settings);
+    /** What a gift card pays of these totals (ADR 0135 d2): what it holds in this currency, never more than the total. */
+    const withCard = (totals: Totals, card: GiftCard | null): Totals => {
+      const can = card ? cardIn(card.balance, card.currency, currency, cardRates) : null;
+      const amount = card && can ? Math.min(can, totals.total) : 0;
+      return card && amount > 0 ? { ...totals, card: { last4: card.last4, amount } } : totals;
+    };
     // The country a buyer is first offered (ADR 0122 d6): the seller's, or the business's.
     const homeCountry = settings.seller.country || countryOf(site.business?.country);
     /**
@@ -667,11 +1004,15 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     const asksCountry = settings.vat && settings.oss && inEu(homeCountry);
     const secure = url.protocol === 'https:' || request.headers.get('x-forwarded-proto') === 'https';
     const cookie = (secret: string, seconds: number): string => `${CART_COOKIE}=${secret}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}${secure ? '; Secure' : ''}`;
-    const draw = (title: string, inside: string, notice?: Notice, status = 200, headers: Record<string, string> = {}): Response =>
-      new Response(framed(frame, title, inside, notice, 'shop'), {
+    const draw = (title: string, inside: string, notice?: Notice, status = 200, headers: Record<string, string> = {}): Response => {
+      let page = framed(frame, title, inside, notice, 'shop');
+      // What needs the site's script here (the wishlist, the checkout's box, ADR 0135) has it, whatever the frame holds.
+      if (needsSiteScript(inside) && !page.includes(`src="${SITE_SCRIPT_PATH}"`)) page = page.replace('</head>', `<script src="${SITE_SCRIPT_PATH}" defer></script>\n</head>`);
+      return new Response(page, {
         status,
         headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store', ...deps.headers, ...headers },
       });
+    };
     /** Where a form leads: a page of the shop, with what was done said there. */
     const to = (path: string, saidKey = '', headers: Record<string, string | string[]> = {}): Response => {
       const params = new URLSearchParams();
@@ -687,6 +1028,57 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       `${CART_COUNT_COOKIE}=${count > 0 ? Math.min(count, 999) : ''}; Path=/; SameSite=Lax; Max-Age=${count > 0 ? CART_DAYS * 86_400 : 0}${secure ? '; Secure' : ''}`;
     const secret = cookieOf(request, CART_COOKIE);
     const cart = await cartOf(secret);
+    /**
+     * The wishlist's page (ADR 0135 d5): each product with its price and
+     * whether it is left, a button to put it in the cart (or choose its
+     * combination on its page), "E-mail me when it's back" for what is sold
+     * out, and the heart to take it off. `from` says where the list is kept:
+     * the account's, or the browser's, which its script sends to be drawn.
+     */
+    const wishlistPart = async (items: string[], from: 'account' | 'local', synced: boolean): Promise<string> => {
+      const rows: string[] = [];
+      for (const product of items) {
+        const [typeId, ...rest] = product.split('/');
+        const slug = rest.join('/');
+        const type = site.types.find((t) => t.id === typeId && t.sells);
+        const entry = type ? await store.publishedEntry(type.id, slug).catch(() => null) : null;
+        const p = entry?.product;
+        if (!type || !entry || !p) continue;
+        const keys = p.options.length ? combinations(p.options) : [''];
+        const priced = keys.map((key) => ({ key, price: paid(priceIn(p, key, other)) })).filter((k): k is { key: string; price: number } => k.price !== null);
+        const counted = p.counted ? await left(product) : null;
+        const leftOf = (key: string): boolean => !counted || (counted[key] ?? 0) > 0;
+        const any = priced.some((k) => leftOf(k.key)) || (p.giftCard === true && !!p.giftOwn);
+        const lowest = priced.length ? Math.min(...priced.map((k) => k.price)) : null;
+        const href = entryPath(type, slug);
+        const choose = p.options.length > 0 || !!p.giftCard;
+        const price = lowest === null ? '' : choose && new Set(priced.map((k) => k.price)).size > 1 ? said.shopFrom.replace('{price}', money(lowest)) : money(lowest);
+        const buy = !any
+          ? ''
+          : choose
+            ? `<a class="button button-quiet" href="${escape(href)}">${escape(said.shopChoose)}…</a>`
+            : `<form method="post" action="/_/cart${query}"><input type="hidden" name="product" value="${escape(product)}"><button class="button" type="submit">${escape(said.shopBuy)}</button></form>`;
+        const sold = counted && !p.options.length && !leftOf('') && settings.stockMails.back ? backForm(product, '') : '';
+        rows.push(
+          `<li class="wishlist-item" data-wish-row="${escape(product)}"><p><a href="${escape(href)}"><strong>${escape(entry.title)}</strong></a> ${price ? `<span class="post-price">${escape(price)}</span>` : ''}${p.counted ? ` <small data-wish-left="${any ? 'yes' : 'no'}">${escape(any ? said.shopInStock : said.shopOutOfStock)}</small>` : ''}</p>` +
+            `<div class="wishlist-do">${buy}<button type="button" class="wish" data-wish="${escape(product)}" aria-pressed="true" hidden>${escape(said.wishlistRemove)}</button></div>${sold}</li>`,
+        );
+      }
+      const kept = from === 'account' ? ` data-wishlist-kept="${escape(JSON.stringify(items))}"` : '';
+      return (
+        `<div class="wishlist" data-wishlist="${from}"${synced ? ' data-wishlist-synced' : ''}${kept}>` +
+        (rows.length ? `<ul class="wishlist-items">${rows.join('')}</ul>` : `<p class="lead" data-wishlist-empty>${escape(said.wishlistEmpty)}</p>`) +
+        `<form method="post" action="/_/wishlist${query}" data-wishlist-sync hidden><input type="hidden" name="items"><input type="hidden" name="removed"></form></div>`
+      );
+    };
+    /** "E-mail me when it's back" for one product or combination sold out (ADR 0135 d4). */
+    const backForm = (product: string, variant: string): string => {
+      const id = `back-${hashed(`${product}#${variant}`).slice(0, 8)}`;
+      return (
+        `<form class="form stock-back" method="post" action="/_/stock${query}" accept-charset="utf-8"><input type="hidden" name="product" value="${escape(product)}"><input type="hidden" name="variant" value="${escape(variant)}">` +
+        `<p class="form-field"><label for="${id}">${escape(said.stockBackAsk)}</label><input id="${id}" name="email" type="email" maxlength="254" autocomplete="email" required placeholder="${escape(said.stockBackEmail)}"> <button class="button button-quiet" type="submit">${escape(said.stockBackSend)}</button></p></form>`
+      );
+    };
     /** The ways to deliver: the shop's own, then what the extensions offer for these lines (ADR 0076 d4.1), asked once a request. */
     let offered: ShippingMethod[] = [];
     // Where the order goes (ADR 0134 d4): the cart asks it first when the shop delivers by zone; the shop's ways and their prices follow it.
@@ -717,8 +1109,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
      * changed: a coupon that ended or was used up is taken off; one under its
      * smallest order stays, and is said.
      */
-    const current = async (): Promise<{ lines: CartLine[]; notices: string[]; coupon: Coupon | null }> => {
-      if (!cart) return { lines: [], notices: [], coupon: null };
+    const current = async (): Promise<{ lines: CartLine[]; notices: string[]; coupon: Coupon | null; card: GiftCard | null }> => {
+      if (!cart) return { lines: [], notices: [], coupon: null, card: null };
       const lines: CartLine[] = [];
       const notices: string[] = [];
       let changed = false;
@@ -738,7 +1130,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       let coupon: Coupon | null = null;
       let code = cart.coupon;
       if (code) {
-        const subtotal = bought(lines).reduce((sum, l) => sum + l.price * l.quantity, 0);
+        const subtotal = bought(lines).filter((l) => !l.giftCard).reduce((sum, l) => sum + l.price * l.quantity, 0);
         const found = await couponOf(code);
         // A coupon's sums are in the main currency: in the buyer's, converted (ADR 0134 d1).
         const kept = found && other ? { ...found, value: found.kind === 'amount' ? inCurrency(found.value) : found.value, minimum: found.minimum === null ? null : inCurrency(found.minimum) } : found;
@@ -750,8 +1142,20 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           changed = true;
         } else coupon = kept;
       }
-      if (changed) await keepCart(secret, lines.map(({ product, variant, quantity }) => ({ product, variant, quantity })), cart.shipping, code, cart.country);
-      return { lines, notices, coupon };
+      // A gift card applied (ADR 0135 d2): taken off when it no longer pays, or not in this currency.
+      let card: GiftCard | null = null;
+      let cardKey = cart.card;
+      if (cardKey) {
+        const found = await cardBy(cardKey);
+        if (cardPays(found) && cardIn(found.balance, found.currency, currency, cardRates) !== null) card = found;
+        else {
+          notices.push(said.cartGiftCardGone.replace('{last4}', found?.last4 ?? ''));
+          cardKey = '';
+          changed = true;
+        }
+      }
+      if (changed) await keepCart(secret, lines.map(({ product, variant, quantity, amount, to }) => ({ product, variant, quantity, ...(amount ? { amount } : {}), ...(to ? { to } : {}) })), cart.shipping, code, cart.country, cardKey);
+      return { lines, notices, coupon, card };
     };
     /** The coupon's own form, under the cart's lines (ADR 0065 d8): a code to apply, or the one applied to take off. */
     const couponForm = (code: string): string =>
@@ -761,6 +1165,83 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         : `<p class="form-field"><label for="cart-coupon">${escape(said.cartCoupon)}</label><input id="cart-coupon" name="coupon" maxlength="40" autocomplete="off" autocapitalize="characters"> <button class="button button-quiet" type="submit" data-cart-coupon>${escape(said.cartCouponApply)}</button></p>`) +
       `</form>`;
 
+    /** A gift card's own form, beside the coupon's (ADR 0135 d2): a code to use, or the one used to take off. */
+    const cardForm = (card: GiftCard | null): string =>
+      `<form class="form cart-coupon cart-gift-card" method="post" action="/_/cart${query}" accept-charset="utf-8">` +
+      (card
+        ? `<p>${escape(said.cartGiftCardOn.replace('{last4}', card.last4))} <button class="button button-quiet" type="submit" name="card" value="" data-cart-uncard>${escape(said.cartCouponRemove)}</button></p>`
+        : `<p class="form-field"><label for="cart-card">${escape(said.cartGiftCard)}</label><input id="cart-card" name="card" maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false"> <button class="button button-quiet" type="submit" data-cart-card>${escape(said.cartCouponApply)}</button></p>`) +
+      `</form>`;
+
+    // The checkout's box (ADR 0135 d3), said by the page's script as soon as it is ticked or taken away.
+    if (route === '/_/checkout/remind') {
+      if (!post) return plain('not found', 404);
+      if (cart) await keepRemind(hashed(secret), { remind: field('remind', 3) === 'yes', email: cleanEmail(field('email', 254)), name: field('name', 120), language });
+      return new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } });
+    }
+    // The links in a cart's reminder (ADR 0135 d3): the cart filled again in this browser, or the reminder forgotten.
+    const reminded = /^\/_\/cart\/(back|stop)\/([A-Za-z0-9_-]{20,100})$/.exec(route);
+    if (reminded) {
+      const row = await one("SELECT * FROM shop_cart_mails WHERE token = ? AND state IN ('sent', 'back', 'stopped')", [hashed(reminded[2] as string)]);
+      const home = `<p><a href="/">${escape(said.cartBack)}</a></p>`;
+      if (reminded[1] === 'stop') {
+        if (row) await db.run("UPDATE shop_cart_mails SET state = 'stopped', updated_at = ? WHERE id = ? AND state = 'sent'", [new Date().toISOString(), String(row.id)]);
+        return draw(said.cart, `<p class="lead" data-cart-stopped>${escape(said.cartStopped)}</p>${home}`);
+      }
+      const kept = row && row.state !== 'stopped' ? await one('SELECT items, shipping FROM shop_carts WHERE id = ?', [String(row.cart)]) : null;
+      if (!row || !kept) return draw(said.cart, `<p class="lead" data-cart-gone>${escape(said.cartReturnedGone)}</p>${home}`, undefined, 404);
+      const items: unknown = JSON.parse(String(kept.items));
+      const was = isObject(items) ? items : { lines: items };
+      const lines = keptLines(was.lines);
+      // The owner's coupon for carts brought back, when there is one; else the one the cart had.
+      const offer = settings.carts.coupon && (await couponOf(settings.carts.coupon)) ? settings.carts.coupon : couponCode(was.coupon);
+      const fresh = newSecret();
+      await keepCart(fresh, lines, String(kept.shipping), offer, countryOf(was.country));
+      await db.run('DELETE FROM shop_carts WHERE id = ?', [String(row.cart)]);
+      await db.run('UPDATE shop_cart_mails SET cart = ?, updated_at = ? WHERE id = ?', [hashed(fresh), new Date().toISOString(), String(row.id)]);
+      return to('/_/cart', 'back', { 'set-cookie': [cookie(fresh, CART_DAYS * 86_400), counted(lines.reduce((sum, l) => sum + l.quantity, 0))] });
+    }
+    // "E-mail me when it's back" (ADR 0135 d4): an address kept for one product or combination sold out, once.
+    if (route === '/_/stock') {
+      if (!post || !settings.stockMails.back) return plain('not found', 404);
+      const product = field('product', 300);
+      const variant = field('variant', 300);
+      const email = cleanEmail(field('email', 254));
+      const { name, href } = await productLink(product);
+      const back = `<p><a href="${escape(href)}">${escape(name)}</a></p>`;
+      const row = WISHED.test(product) ? await one('SELECT quantity FROM shop_stock WHERE id = ?', [stockId(product, variant)]) : null;
+      if (!row) return draw(said.stockBackTitle, back, { text: said.stockBackNot, failed: true }, 404);
+      if (Number(row.quantity) > 0) return draw(said.stockBackTitle, back, { text: said.stockBackThere.replace('{name}', name) });
+      if (!email) return draw(said.stockBackTitle, back, { text: said.stockBackBad, failed: true }, 400);
+      if (Number((await one('SELECT COUNT(*) AS n FROM shop_stock_waits WHERE stock = ?', [stockId(product, variant)]))?.n ?? 0) < WAITS_MAX) {
+        try {
+          await db.run('INSERT INTO shop_stock_waits (id, stock, product, variant, email, language, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [hashed(`${stockId(product, variant)}|${email}`).slice(0, 40), stockId(product, variant), product, variant, email, language, new Date().toISOString()]);
+        } catch {
+          // Asked already: once is enough.
+        }
+      }
+      return draw(said.stockBackTitle, back, { text: said.stockBackKept.replace('{email}', email).replace('{name}', name) });
+    }
+    // The wishlist (ADR 0135 d5).
+    if (route === '/_/wishlist') {
+      if (!settings.wishlist) return plain('not found', 404);
+      const me = await deps.visitor(request);
+      const listed = (raw: string): string[] => [...new Set(raw.split(/[\s,]+/).filter((x) => WISHED.test(x)))].slice(-WISHLIST_MAX);
+      if (post) {
+        const items = listed(fields.get('items') ?? '');
+        const removed = listed(fields.get('removed') ?? '');
+        // Signed in: what the browser kept joins the account's, less what was taken off since.
+        if (me) {
+          const had = await wishlistOf(me.id);
+          await keepWishlist(me.id, [...had, ...items.filter((x) => !had.includes(x))].filter((x) => !removed.includes(x)));
+          return to('/_/wishlist', 'synced');
+        }
+        return draw(said.wishlist, await wishlistPart(items, 'local', true));
+      }
+      if (me) return draw(said.wishlist, await wishlistPart(await wishlistOf(me.id), 'account', url.searchParams.get('said') === 'synced'));
+      return draw(said.wishlist, await wishlistPart([], 'local', false));
+    }
+
     switch (route) {
       case '/_/cart': {
         if (post) {
@@ -768,20 +1249,36 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           let shipping = cart?.shipping ?? '';
           let coupon = cart?.coupon ?? '';
           let country = cart?.country ?? '';
+          let card = cart?.card ?? '';
           let notice = 'updated';
           const product = field('product', 300);
           if (product) {
             // From a product's Buy part (ADR 0065 d3).
             const variant = field('variant', 300);
             const quantity = Math.min(quantityOf(field('quantity', 6)) || 1, QUANTITY_MAX);
-            const line = await resolve(site, settings, { product, variant, quantity }, other);
-            const there = lines.find((l) => l.product === product && l.variant === variant);
+            // A gift card (ADR 0135 d2): the value the buyer typed, and who it is for.
+            const amount = fields.has('amount') ? (moneyOf(field('amount', 20)) ?? 0) : 0;
+            const to = giftToOf({ name: field('giftName', 80), email: field('giftEmail', 254), from: field('giftFrom', 80), message: (fields.get('giftMessage') ?? '').slice(0, 500), day: field('giftDay', 10) }, today());
+            const asked: Kept = { product, variant, quantity, ...(amount ? { amount } : {}), ...(forBuyer(to) ? {} : { to }) };
+            const line = await resolve(site, settings, asked, other);
+            const one: Kept = line.giftCard ? asked : { product, variant, quantity };
+            const there = lines.find((l) => l.product === product && l.variant === variant && (l.amount ?? 0) === (one.amount ?? 0) && sameTo(l.to, one.to));
             const wanted = Math.min((there?.quantity ?? 0) + quantity, QUANTITY_MAX, line.left ?? QUANTITY_MAX);
             if (line.price === null || wanted < 1 || (!there && lines.length >= CART_LINES)) notice = 'notadded';
             else {
               if (there) there.quantity = wanted;
-              else lines.push({ product, variant, quantity: wanted });
+              else lines.push({ ...one, quantity: wanted });
               notice = 'added';
+            }
+          } else if (fields.has('card')) {
+            // A gift card's own form (ADR 0135 d2): a code typed, or none to take it off.
+            const typed = field('card', 60);
+            const found = typed ? await cardBy(giftId(giftCodeOf(typed) || 'x')) : null;
+            if (!typed) card = '';
+            else if (!giftCodeOf(typed) || !cardPays(found) || cardIn(found.balance, found.currency, currency, cardRates) === null) notice = 'cardbad';
+            else {
+              card = found.id;
+              notice = 'card';
             }
           } else if (fields.has('coupon')) {
             // The coupon's own form (ADR 0065 d8): a code typed, or none to take it off.
@@ -811,13 +1308,15 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
             // An extension's way (ADR 0076 d4.1) is checked when it is used: what it offers may change with the address.
             if (fields.has('shipping') && (methodOf(field('shipping', 120)) || field('shipping') === '' || EXTENSION_WAY.test(field('shipping', 120)))) shipping = field('shipping', 120);
           }
-          if ((notice === 'notadded' || notice === 'couponbad' || notice === 'couponused') && !cart) return to('/_/cart', notice);
+          if ((notice === 'notadded' || notice === 'couponbad' || notice === 'couponused' || notice === 'cardbad') && !cart) return to('/_/cart', notice);
           const kept = cart ? secret : newSecret();
-          await keepCart(kept, lines, shipping, coupon, country);
+          await keepCart(kept, lines, shipping, coupon, country, card);
+          // A cart emptied is not reminded (ADR 0135 d3).
+          if (!lines.length) await db.run("DELETE FROM shop_cart_mails WHERE cart = ? AND state = 'waiting'", [hashed(kept)]);
           const items = lines.reduce((sum, line) => sum + line.quantity, 0);
           return to('/_/cart', notice, { 'set-cookie': [...(cart ? [] : [cookie(kept, CART_DAYS * 86_400)]), counted(items)] });
         }
-        const { lines, notices, coupon } = await current();
+        const { lines, notices, coupon, card } = await current();
         const NOTICES: Record<string, Notice> = {
           added: { text: said.cartAdded },
           updated: { text: said.cartUpdated },
@@ -826,6 +1325,9 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           coupon: { text: said.cartCouponAdded },
           couponbad: { text: said.cartCouponBad, failed: true },
           couponused: { text: said.cartCouponUsed, failed: true },
+          card: { text: said.cartGiftCardAdded },
+          back: { text: said.cartReturned },
+          cardbad: { text: said.cartGiftCardBad, failed: true },
         };
         // Nothing to send (ADR 0126 d3): no way to deliver is chosen.
         const sending = bought(lines).some((l) => l.delivered);
@@ -837,11 +1339,11 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         const method = sending ? (methodOf(cart?.shipping ?? '') ?? (all.length === 1 ? (all[0] as ShippingMethod) : null)) : null;
         const rule = vatRuleOf(settings, homeCountry, shipTo, false);
         const taxed = taxedTo(bought(lines), method, rule, shipTo);
-        const totals = totalsOf(taxed.lines, taxed.method, settings, coupon, taxed.shippingRate);
+        const totals = withCard(totalsOf(taxed.lines, taxed.method, settings, coupon, taxed.shippingRate), card);
         const rows = lines
           .map(
             (l, i) =>
-              `<tr${l.price === null ? ' class="cart-gone"' : ''}><td>${l.href ? `<a href="${escape(l.href)}">${escape(l.name)}</a>` : escape(l.name)}${l.variant ? `<br><small>${escape(l.variant)}</small>` : ''}${l.renews ? `<br><small data-renews="${l.renews}">${escape(renewsText(said, l.renews))}</small>` : ''}${l.price === null ? `<br><small>${escape(said.cartGone)}</small>` : ''}</td>` +
+              `<tr${l.price === null ? ' class="cart-gone"' : ''}><td>${l.href ? `<a href="${escape(l.href)}">${escape(l.name)}</a>` : escape(l.name)}${l.variant ? `<br><small>${escape(l.variant)}</small>` : ''}${l.renews ? `<br><small data-renews="${l.renews}">${escape(renewsText(said, l.renews))}</small>` : ''}${giftToText(said, l.to) ? `<br><small data-gift-to>${escape(giftToText(said, l.to))}</small>` : ''}${l.price === null ? `<br><small>${escape(said.cartGone)}</small>` : ''}</td>` +
               `<td>${l.price === null ? '' : escape(money(l.price))}</td>` +
               `<td><input type="number" name="q${i}" value="${l.quantity}" min="0" max="${Math.min(QUANTITY_MAX, l.left ?? QUANTITY_MAX)}" inputmode="numeric" aria-label="${escape(`${said.shopQuantity}: ${l.name}`)}"></td>` +
               `<td>${l.price === null ? '' : escape(money(l.price * l.quantity))}</td>` +
@@ -865,13 +1367,14 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
             `<form class="form cart" method="post" action="/_/cart${query}" accept-charset="utf-8"><table class="cart-lines"><thead><tr><th scope="col">${escape(said.cartProduct)}</th><th scope="col">${escape(said.cartPrice)}</th><th scope="col">${escape(said.shopQuantity)}</th><th scope="col">${escape(said.cartLineTotal)}</th><th></th></tr></thead><tbody>${rows}</tbody></table>` +
             `${where}${choose}<p><button class="button button-quiet" type="submit">${escape(said.cartUpdate)}</button></p></form>` +
             couponForm(cart?.coupon ?? '') +
+            cardForm(card) +
             totalsPart(said, totals, money, method ? method.name : null, settings.vat, taxNote(rule, shipTo)) +
             (bought(lines).length ? `<p><a class="button" href="/_/checkout${query}" data-cart-checkout>${escape(said.cartToCheckout)}</a></p>` : ''),
           notice,
         );
       }
       case '/_/checkout': {
-        const { lines, coupon } = await current();
+        const { lines, coupon, card } = await current();
         const buying = bought(lines);
         if (!buying.length) return to('/_/cart');
         // What is only downloaded or used is not sent (ADR 0126 d3): no way to deliver, no address, nothing paid on delivery.
@@ -889,7 +1392,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           return draw(said.checkout, `<p class="lead" data-checkout-sign-in>${escape(said.checkoutSignIn)}</p><p><a class="button" href="/_/account?back=${encodeURIComponent(back)}${language === site.language ? '' : `&amp;l=${encodeURIComponent(language)}`}">${escape(said.accountSignIn)}</a></p>`, undefined, 403);
         }
         const typed: Typed = post
-          ? Object.fromEntries(['name', 'email', 'phone', 'street', 'town', 'county', 'postcode', 'country', 'company', 'companyName', 'taxCode', 'registration', 'shipping', 'payment', 'note'].map((k) => [k, field(k, k === 'note' ? 1000 : 200)]))
+          ? Object.fromEntries(['name', 'email', 'phone', 'street', 'town', 'county', 'postcode', 'country', 'company', 'companyName', 'taxCode', 'registration', 'shipping', 'payment', 'note', 'remind', 'noreview'].map((k) => [k, field(k, k === 'note' ? 1000 : 200)]))
           : { name: me?.name ?? '', email: me?.email ?? '', country: shipTo, shipping: methodOf(cart?.shipping ?? '')?.id ?? (methodsAll().length === 1 ? (methodsAll()[0]?.id ?? '') : ''), payment: payments.length === 1 ? (payments[0]?.id ?? '') : '' };
         const method = sending ? methodOf(typed.shipping ?? '') : null;
         // VAT by the buyer's country (ADR 0134 d5); a business's number is checked with VIES only when the order is sent.
@@ -898,13 +1401,15 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         const checked = vatNumber && (await (deps.vies ?? viesCheck)(vatNumber)) === true ? new Date().toISOString() : '';
         const rule = vatRuleOf(settings, homeCountry, buyerCountry, checked !== '');
         const taxed = taxedTo(buying, method, rule, buyerCountry);
-        const totals = totalsOf(taxed.lines, taxed.method, settings, coupon, taxed.shippingRate);
+        const totals = withCard(totalsOf(taxed.lines, taxed.method, settings, coupon, taxed.shippingRate), card);
+        // Nothing left to pay once a gift card paid (ADR 0135 d2): no way to pay is asked.
+        const due = dueOf(totals);
         const page = (notice?: Notice, bad = new Set<string>(), status = 200): Response =>
           draw(
             said.checkout,
             linesPart(said, taxed.lines.map((l) => ({ ...l, href: l.href })), money) +
               totalsPart(said, totals, money, method ? method.name : null, settings.vat, taxNote(rule, buyerCountry, vatNumber)) +
-              checkoutForm(said, settings, { action: `/_/checkout${query}`, typed, bad, methods: methodsAll(), money, subtotal: totals.subtotal, total: totals.total, payments, countries: countriesFor(language, homeCountry), delivered: sending, digital }),
+              checkoutForm(said, settings, { action: `/_/checkout${query}`, typed, bad, methods: methodsAll(), money, subtotal: totals.subtotal, total: totals.total, payments, countries: countriesFor(language, homeCountry), delivered: sending, digital, due, remind: settings.carts.on, reviewMail: settings.reviewMail.on }),
             notice,
             status,
           );
@@ -913,11 +1418,13 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         // What is wrong, field by field.
         const bad = new Set<string>();
         const email = cleanEmail(typed.email ?? '');
+        // The box to be reminded of the cart (ADR 0135 d3), as sent with the form, whatever else is wrong with it.
+        await keepRemind(hashed(secret), { remind: typed.remind === 'yes', email, name: typed.name ?? '', language });
         if (!typed.name) bad.add('name');
         if (!email) bad.add('email');
         if (!/^\+?[\d\s().-]{6,30}$/.test(typed.phone ?? '')) bad.add('phone');
         if (sending && !method) bad.add('shipping');
-        const paying = payments.find((p) => p.id === typed.payment);
+        const paying: PaymentChoice | undefined = due === 0 ? { id: GIFT_PAID, label: said.orderPaidByCard, hint: '' } : payments.find((p) => p.id === typed.payment);
         if (!paying) bad.add('payment');
         if (method && !method.pickup) for (const k of ['street', 'town', 'county']) if (!typed[k]) bad.add(k);
         // Files given at once (ADR 0126 d5): the buyer asks for them and agrees to lose the right to withdraw.
@@ -946,6 +1453,13 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           await giveCouponBack(totals.coupon);
           return page({ text: said.checkoutNoStock.replace('{name}', taken.short), failed: true }, new Set(), 409);
         }
+        // The gift card's part (ADR 0135 d2), taken in one statement: one spent meanwhile sends the buyer back to the cart.
+        const cardTake = card && totals.card ? cardTaken(totals.card.amount, card.balance, card.currency, currency, cardRates) : 0;
+        if (card && cardTake && !(await takeCard(card.id, cardTake))) {
+          await giveCouponBack(totals.coupon);
+          await giveBack({ data: { lines: buying } } as unknown as Order);
+          return to('/_/cart', 'changed');
+        }
         const chosen: ShippingMethod = method ?? { id: '', name: '', price: 0, free: null, pickup: '' };
         const data: OrderData = {
           buyer: {
@@ -959,7 +1473,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
             ...(country ? { country } : {}),
             company: company ? { name: typed.companyName ?? '', taxCode: typed.taxCode ?? '', registration: typed.registration ?? '' } : null,
           },
-          lines: taxed.lines.map((l) => ({ product: l.product, variant: l.variant, name: l.name, sku: l.sku, weight: l.weight, price: l.price, quantity: l.quantity, rate: settings.vat ? l.rate : 0, ...(l.renews ? { renews: l.renews } : {}), ...(l.delivered ? {} : { delivered: false as const }) })),
+          lines: taxed.lines.map((l) => ({ product: l.product, variant: l.variant, name: l.name, sku: l.sku, weight: l.weight, price: l.price, quantity: l.quantity, rate: settings.vat ? l.rate : 0, ...(l.renews ? { renews: l.renews } : {}), ...(l.delivered ? {} : { delivered: false as const }), ...(l.giftCard ? { gift: true as const, ...(l.to ? { to: l.to } : {}) } : {}) })),
           // Delivery is taxed at the site's first rate (totalsOf): kept, since the rates may change. Nothing sent: no way to deliver.
           shipping: method ? { id: chosen.id, name: chosen.name, price: totals.shipping, pickup: chosen.pickup, ...(settings.vat ? { rate: taxed.shippingRate ?? settings.rates[0] ?? 0 } : {}) } : { id: '', name: '', price: 0, pickup: '' },
           payment: (paying as PaymentChoice).id,
@@ -974,18 +1488,30 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           tracking: '',
           history: [],
           ...(digital ? { waived: new Date().toISOString() } : {}),
+          ...(settings.reviewMail.on && typed.noreview === 'yes' ? { noReviewMail: true as const } : {}),
+          ...(card && cardTake ? { giftCard: { id: card.id, taken: cardTake, currency: card.currency } } : {}),
           ...(rule === 'oss' ? { tax: { rule, country: buyerCountry } } : rule === 'reverse' ? { tax: { rule, country: buyerCountry, number: vatNumber, checked } } : {}),
         };
         // Paid by transfer or with an extension's way, it waits for the money; paid on delivery, it is prepared at once.
         const state: OrderState = data.payment === 'cod' ? 'preparing' : 'waiting';
         data.history.push({ state, at: new Date().toISOString() });
-        const order = await place(data, email, me?.id ?? '', language, state);
+        let order = await place(data, email, me?.id ?? '', language, state);
+        if (data.giftCard) await cardUsed(data.giftCard.id, order.id, data.giftCard.taken);
         told('order.made', order);
         await db.run('DELETE FROM shop_carts WHERE id = ?', [hashed(secret)]);
+        // A cart reminded and brought back is counted; one not yet reminded is forgotten (ADR 0135 d3).
+        await cartOrdered(hashed(secret));
         if (taken.crossed) await store.touch();
+        // Low stock, told to the owner once (ADR 0135 d4).
+        await lowAfter(buying).catch(() => undefined);
         const link = orderLink(site, url, order);
         await tell(email, 'orderReceived', order, link);
         await tell(await ownerAddress(settings), 'orderNew', order, link);
+        // Paid whole by a gift card (ADR 0135 d2): paid at once, its cards and files given, as any order paid.
+        if (order.data.payment === GIFT_PAID) {
+          const done = await change(order, { state: 'paid' }, url);
+          if (!('error' in done)) order = done.order;
+        }
         // Paid with an extension's way (ADR 0076 d4.1): the buyer is sent to pay at once, or back to the order to try again.
         if (byExtension(order.data.payment)) return payWith(order, link, deps.providers, { 'set-cookie': cookie('', 0) }, counted(0));
         return to(`/_/order/${order.secret}`, 'placed', { 'set-cookie': [cookie('', 0), counted(0)] });
@@ -999,7 +1525,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         if (rest.startsWith('/download/')) return download(order, rest.slice(10), request, said, draw);
         // A review of a product of this order (ADR 0126 d1).
         if (rest === '/review') {
-          const done = await review(order, { product: field('product', 300), stars: field('stars', 2), body: (fields.get('body') ?? '').slice(0, REVIEW_MAX).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, ' ').trim(), name: field('name', 60) });
+          // With up to three pictures (ADR 0135 d7): more, or one too large, and nothing is kept.
+          const done = !tooLarge && (await review(order, { product: field('product', 300), stars: field('stars', 2), body: (fields.get('body') ?? '').slice(0, REVIEW_MAX).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, ' ').trim(), name: field('name', 60) }, pictures));
           return to(`/_/order/${order.secret}`, done ? 'reviewed' : 'reviewbad');
         }
         // An order an extension made (ADR 0114 d2): the way the buyer chose here, then paid as at checkout.
@@ -1101,7 +1628,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
   /** An order as a payment extension is told it (ADR 0076 d4.1): with each line that renews, and every how many months (ADR 0112 d3). */
   function askOf(order: Order): PayAsk['order'] {
     const { data } = order;
-    return { id: order.id, number: order.number, total: order.total, currency: data.currency, language: order.language, email: order.email, buyer: data.buyer, lines: data.lines, shipping: data.shipping, totals: data.totals };
+    // What is left to pay once a gift card paid its part (ADR 0135 d2) is what the payment is asked for.
+    return { id: order.id, number: order.number, total: dueOf(data.totals), currency: data.currency, language: order.language, email: order.email, buyer: data.buyer, lines: data.lines, shipping: data.shipping, totals: data.totals };
   }
 
   /** A visitor's orders, as the section of My account the shop shows (ADR 0089 d6): newest first, each with its day, sum and state. */
@@ -1223,7 +1751,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         product: line.product,
         name: line.name,
         suggested,
-        review: row ? { stars: Number(row.stars), body: String(row.body), name: String(row.name), state: row.state === 'shown' ? 'shown' : 'waiting' } : null,
+        review: row ? { stars: Number(row.stars), body: String(row.body), name: String(row.name), state: row.state === 'shown' ? 'shown' : 'waiting', pictures: Number((await one('SELECT COUNT(*) AS n FROM shop_review_pictures WHERE review = ?', [String(row.id)]))?.n ?? 0) } : null,
       });
     }
     return out;
@@ -1234,10 +1762,17 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
    * changed, waits for the owner; a changed one leaves the product's page
    * until it is approved again. False when it is not one.
    */
-  async function review(order: Order, input: { product: string; stars: string; body: string; name: string }): Promise<boolean> {
+  async function review(order: Order, input: { product: string; stars: string; body: string; name: string }, given: Uint8Array[] = []): Promise<boolean> {
     const stars = Number(input.stars);
     if (!Number.isInteger(stars) || stars < 1 || stars > 5 || !input.name) return false;
     if (!(await reviewsAsked(order, await store.site())).some((a) => a.product === input.product)) return false;
+    // Its pictures (ADR 0135 d7), each drawn again smaller and without what the camera wrote: one that is not a picture, and nothing is kept.
+    const drawn: { bytes: Uint8Array; width: number; height: number }[] = [];
+    for (const bytes of given.slice(0, REVIEW_PICTURES)) {
+      const made = await reviewPicture(bytes);
+      if (!made) return false;
+      drawn.push(made);
+    }
     const id = reviewId(order.id, input.product);
     const before = await one('SELECT state FROM shop_reviews WHERE id = ?', [id]);
     const now = new Date().toISOString();
@@ -1254,9 +1789,26 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       now,
       now,
     ]);
+    // New pictures take the place of those it had; none sent, those it had stay.
+    if (drawn.length) {
+      await dropPictures(id);
+      for (const p of drawn) {
+        const name = `${createHash('sha256').update(p.bytes).digest('hex').slice(0, 32)}.webp`;
+        await store.keepShopBytes(name, p.bytes);
+        await db.run('INSERT INTO shop_review_pictures (id, review, name, width, height, created_at) VALUES (?, ?, ?, ?, ?, ?)', [newSecret().slice(0, 24), id, name, p.width, p.height, now]);
+      }
+    }
     if (before?.state === 'shown') await store.touch();
     return true;
   }
+  /** Deletes a review's pictures (ADR 0135 d7): their rows, and their bytes when no other review holds the same. */
+  async function dropPictures(review: string): Promise<void> {
+    const rows = await db.rows<Row>('SELECT * FROM shop_review_pictures WHERE review = ?', [review]);
+    await db.run('DELETE FROM shop_review_pictures WHERE review = ?', [review]);
+    for (const r of rows) if (!(await one('SELECT id FROM shop_review_pictures WHERE name = ?', [String(r.name)]))) await store.dropShopBytes(String(r.name));
+  }
+  /** A review's pictures, by their addresses on the site (ADR 0135 d7). */
+  const picturesOf = async (review: string): Promise<string[]> => (await db.rows<Row>('SELECT id FROM shop_review_pictures WHERE review = ? ORDER BY created_at, id', [review])).map((r) => `/_/review-picture/${String(r.id)}`);
   /** What each product's page shows of its reviews (ADR 0126 d1): those approved, their count and average, the newest first. */
   async function reviewsShown(): Promise<Record<string, ProductReviews>> {
     const out: Record<string, ProductReviews> = {};
@@ -1266,14 +1818,65 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       const kept = (out[key] ??= { count: 0, average: 0, list: [] });
       kept.count++;
       sums[key] = (sums[key] ?? 0) + Number(r.stars);
-      if (kept.list.length < REVIEWS_SHOWN) kept.list.push({ id: String(r.id).slice(0, 12), name: String(r.name), stars: Number(r.stars), body: String(r.body), at: String(r.created_at), answer: String(r.answer) });
+      if (kept.list.length < REVIEWS_SHOWN) {
+        const pictures = await picturesOf(String(r.id));
+        kept.list.push({ id: String(r.id).slice(0, 12), name: String(r.name), stars: Number(r.stars), body: String(r.body), at: String(r.created_at), answer: String(r.answer), ...(pictures.length ? { pictures } : {}) });
+      }
     }
     for (const [key, kept] of Object.entries(out)) kept.average = Math.round(((sums[key] ?? 0) / kept.count) * 10) / 10;
     return out;
   }
 
+  /**
+   * The e-mail that asks for a review (ADR 0135 d6): once for an order
+   * completed `days` ago (within three days of it, so turning it on does not
+   * write to every buyer of the past), unless the buyer said no, with each
+   * product they have not reviewed yet and a link to its form on the order's
+   * page, which their link opens as it always does.
+   */
+  async function askReviews(now: Date): Promise<void> {
+    const settings = await settingsOf();
+    if (!settings.reviewMail.on) return;
+    const site = await store.site();
+    if (!site.types.some((t) => t.sells && t.reviews)) return;
+    const until = new Date(now.getTime() - settings.reviewMail.days * DAY).toISOString();
+    const from = new Date(now.getTime() - (settings.reviewMail.days + 3) * DAY).toISOString();
+    for (const row of await db.rows<Row>("SELECT * FROM shop_orders WHERE state = 'completed' AND updated_at <= ? AND updated_at > ? ORDER BY updated_at LIMIT 50", [until, from])) {
+      const order = asOrder(row);
+      if (order.data.noReviewMail || order.data.reviewAsked) continue;
+      const done = [...order.data.history].reverse().find((h) => h.state === 'completed')?.at ?? order.updatedAt;
+      if (done > until || done <= from) continue;
+      // Marked first, from the data it was read with: two processes never both send it.
+      const data: OrderData = { ...order.data, reviewAsked: now.toISOString() };
+      if ((await db.changed('UPDATE shop_orders SET data = ? WHERE id = ? AND data = ?', [JSON.stringify(data), order.id, String(row.data)])) !== 1) continue;
+      const asked = await reviewsAsked(order, site);
+      const link = orderLink(site, null, order);
+      const [page, search = ''] = link.split('?');
+      const open: (ReviewAsked & { at: string })[] = [];
+      for (const [i, a] of asked.entries()) {
+        // Reviewed already, on this order or another of theirs: not asked again.
+        if (a.review || (await one('SELECT r.id FROM shop_reviews r JOIN shop_orders o ON o.id = r.order_id WHERE r.product = ? AND o.email = ?', [a.product, order.email]))) continue;
+        open.push({ ...a, at: `${page}${search ? `?${search}` : ''}#review-${i + 1}` });
+      }
+      if (!open.length) continue;
+      await tell(order.email, 'reviewAsk', order, link, { products: open.map((a) => `${a.name}: ${a.at}`).join('\n') });
+    }
+  }
+
+  /** A picture of a review (ADR 0135 d7): to visitors only once its review is shown; to the admin always. */
+  async function pictureOf(id: string, shownOnly: boolean): Promise<Response> {
+    const row = /^[A-Za-z0-9_-]{10,40}$/.test(id) ? await one('SELECT * FROM shop_review_pictures WHERE id = ?', [id]) : null;
+    const shown = row ? await one('SELECT state FROM shop_reviews WHERE id = ?', [String(row.review)]) : null;
+    const blob = row && shown && (!shownOnly || shown.state === 'shown') ? await store.shopBytes(String(row.name)) : null;
+    if (!blob) return plain('not found', 404);
+    return new Response('presign' in blob ? blob.stream() : blob, {
+      headers: { 'content-type': 'image/webp', 'cache-control': shownOnly ? 'public, max-age=3600' : 'private, no-store', 'x-content-type-options': 'nosniff' },
+    });
+  }
+
   /** Tells extensions what happened to an order (ADR 0065 d9): its id, number and total, never who bought it. */
-  const told = (event: OrderEvent, order: Order): void => store.tell(event, { id: order.id, number: order.number, total: order.total, currency: order.data.currency });
+  const told = (event: OrderEvent, order: Order, refund?: Refund): void =>
+    store.tell(event, { id: order.id, number: order.number, total: order.total, currency: order.data.currency, ...(refund ? { refund: { id: refund.id, total: refund.total, partial: order.state !== 'refunded', lines: refund.lines.map((x) => ({ index: x.index, quantity: x.quantity })), shipping: refund.shipping } } : {}) });
 
   /**
    * Invoices (ADR 0081 d2): asked of the extension for the owner's invoicing
@@ -1281,19 +1884,21 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
    * `<order>:<kind>`, written before the app is asked). What fails is asked
    * again, waiting longer each time, and said on the order when it gives up.
    */
-  const invoiceRow = async (order: string, kind: InvoiceKind): Promise<InvoiceRow | null> => {
-    const row = await one('SELECT * FROM shop_invoices WHERE id = ?', [`${order}:${kind}`]);
+  const rowId = (order: string, kind: InvoiceKind, refund = ''): string => (kind === 'refund' ? `${order}:refund:${refund}` : `${order}:${kind}`);
+  const invoiceRow = async (order: string, kind: InvoiceKind, refund = ''): Promise<InvoiceRow | null> => {
+    const row = await one('SELECT * FROM shop_invoices WHERE id = ?', [rowId(order, kind, refund)]);
     return row ? asInvoice(row) : null;
   };
+  const rowAgain = async (row: InvoiceRow): Promise<InvoiceRow | null> => invoiceRow(row.order, row.kind, row.refund);
   const invoicesOf = async (order: string): Promise<InvoiceRow[]> => (await db.rows<Row>('SELECT * FROM shop_invoices WHERE order_id = ? ORDER BY created_at', [order])).map(asInvoice);
 
   /** Queues an invoice to be asked for now; none when the order has one of that kind already. */
-  async function queueInvoice(order: string, kind: InvoiceKind, now = new Date()): Promise<boolean> {
-    if (await invoiceRow(order, kind)) return false;
+  async function queueInvoice(order: string, kind: InvoiceKind, now = new Date(), refund = ''): Promise<boolean> {
+    if (await invoiceRow(order, kind, refund)) return false;
     const at = now.toISOString();
     try {
       await db.run('INSERT INTO shop_invoices (id, order_id, kind, state, extension, series, number, link, file, tries, said, due_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
-        `${order}:${kind}`, order, kind, 'waiting', '', '', '', '', '', 0, '', at, at, at,
+        rowId(order, kind, refund), order, kind, 'waiting', '', '', '', '', '', 0, '', at, at, at,
       ]);
       return true;
     } catch {
@@ -1309,23 +1914,29 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
   async function askInvoice(row: InvoiceRow, now = new Date()): Promise<InvoiceRow> {
     const invoicer = invoicerOf();
     const at = now.toISOString();
-    if ((await db.changed("UPDATE shop_invoices SET state = 'making', updated_at = ? WHERE id = ? AND state = 'waiting'", [at, row.id])) !== 1) return (await invoiceRow(row.order, row.kind)) ?? row;
-    const order = await orderBy('id', row.order);
+    if ((await db.changed("UPDATE shop_invoices SET state = 'making', updated_at = ? WHERE id = ? AND state = 'waiting'", [at, row.id])) !== 1) return (await rowAgain(row)) ?? row;
+    const whole = await orderBy('id', row.order);
     try {
-      if (!order) throw new Error('there is no such order');
-      const of = row.kind === 'storno' ? await invoiceRow(row.order, 'invoice') : null;
-      if (row.kind === 'storno' && of?.state !== 'made') throw new Error('the order has no invoice to cancel');
+      if (!whole) throw new Error('there is no such order');
+      // A part given back (ADR 0135 d1): its credit note is made from that part, as an order of its own.
+      const given = row.kind === 'refund' ? whole.data.refunds?.find((r) => r.id === row.refund) : undefined;
+      if (row.kind === 'refund' && !given) throw new Error('the order has no such refund');
+      // Without its gift cards (ADR 0135 d2): a multi-purpose voucher is on no invoice.
+      const order = withoutGifts(given ? refundedPart(whole, given) : whole);
+      if (!order) throw new Error('only gift cards: nothing to invoice');
+      const of = row.kind !== 'invoice' ? await invoiceRow(row.order, 'invoice') : null;
+      if (row.kind !== 'invoice' && of?.state !== 'made') throw new Error('the order has no invoice to cancel');
       const settings = await settingsOf();
       if (settings.maker === 'uhlaka') {
         const own = await makeOwn(row, order, settings, of);
         await db.run("UPDATE shop_invoices SET state = 'made', extension = '', series = ?, number = ?, link = '', file = ?, said = '', updated_at = ? WHERE id = ?", [own.series, own.number, own.pdf, new Date().toISOString(), row.id]);
-        return (await invoiceRow(row.order, row.kind)) ?? row;
+        return (await rowAgain(row)) ?? row;
       }
       if (!invoicer) throw new Error('no extension that is on makes invoices');
-      const made = await invoicer.make(row.kind === 'storno' ? 'invoice.storno' : 'invoice.make', lentOrder(order), of ? { series: of.series, number: of.number } : undefined);
+      const made = await invoicer.make(row.kind === 'invoice' ? 'invoice.make' : 'invoice.storno', given ? { ...lentOrder(order), refund: given } : lentOrder(order), of ? { series: of.series, number: of.number } : undefined);
       let file = '';
       if (made.pdf) {
-        const name = `${row.kind === 'storno' ? 'storno' : 'invoice'}-${`${made.series}${made.number}`.replace(/[^A-Za-z0-9._-]+/g, '-')}.pdf`;
+        const name = `${row.kind === 'invoice' ? 'invoice' : 'storno'}-${`${made.series}${made.number}`.replace(/[^A-Za-z0-9._-]+/g, '-')}.pdf`;
         file = await store.saveExtensionFile({ extension: made.extension, order: order.id, name, type: 'application/pdf', buyer: true, bytes: new Uint8Array(Buffer.from(made.pdf, 'base64')) });
       }
       await db.run("UPDATE shop_invoices SET state = 'made', extension = ?, series = ?, number = ?, link = ?, file = ?, said = '', updated_at = ? WHERE id = ?", [
@@ -1334,11 +1945,11 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     } catch (error) {
       const tries = row.tries + 1;
       const said = (error instanceof Error ? error.message : String(error)).replace(/\s+/g, ' ').slice(0, 300);
-      const done = tries >= INVOICE_TRIES || !order;
+      const done = tries >= INVOICE_TRIES || !whole;
       const due = new Date(now.getTime() + INVOICE_WAIT_MINUTES * 2 ** (tries - 1) * 60_000).toISOString();
       await db.run('UPDATE shop_invoices SET state = ?, tries = ?, said = ?, due_at = ?, updated_at = ? WHERE id = ?', [done ? 'failed' : 'waiting', tries, said, due, new Date().toISOString(), row.id]);
     }
-    return (await invoiceRow(row.order, row.kind)) ?? row;
+    return (await rowAgain(row)) ?? row;
   }
 
   /** The site's logo as the invoice's PDF draws it (ADR 0124 d5); null without one, or for one it cannot read (an SVG). */
@@ -1363,7 +1974,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       const seller = settings.seller;
       const missing = sellerMissing(seller, order.data.vat);
       if (missing.length) throw new Error(`the seller's details lack ${missing.join(', ')}: fill them in Settings → Shop → Invoices`);
-      const kind: InvoiceDocKind = row.kind === 'storno' ? 'credit' : 'invoice';
+      const kind: InvoiceDocKind = row.kind === 'invoice' ? 'invoice' : 'credit';
       const series = kind === 'credit' && seller.creditSeries ? seller.creditSeries : seller.series;
       const site = await store.site();
       const said = wordsFor(order.language);
@@ -1468,8 +2079,11 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     const when = (await settingsOf()).invoices;
     if (when === 'off' || !(await canInvoice())) return;
     let queued = false;
+    // Only gift cards (ADR 0135 d2): no invoice; the order's page is its receipt.
+    if (!withoutGifts(order)) return;
     if (when === 'auto' && (order.state === 'paid' || (order.data.payment === 'cod' && (order.state === 'sent' || order.state === 'completed')))) queued = await queueInvoice(order.id, 'invoice');
-    if (order.state === 'refunded' && (await invoiceRow(order.id, 'invoice'))?.state === 'made') queued = (await queueInvoice(order.id, 'storno')) || queued;
+    // An order given back in parts (ADR 0135 d1) has a credit note for each: none for the whole.
+    if (order.state === 'refunded' && !order.data.refunds?.length && (await invoiceRow(order.id, 'invoice'))?.state === 'made') queued = (await queueInvoice(order.id, 'storno')) || queued;
     if (queued) void invoiceChores(new Date()).catch(() => {});
   }
 
@@ -1482,7 +2096,21 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       if (missing.length) return { error: `the seller's details lack ${missing.join(', ')}: fill them in Settings → Shop → Invoices`, status: 409 };
     } else if (!invoicerOf() || !(await invoicerOf()?.who())) return { error: 'no extension that is on makes invoices', status: 409 };
     if (order.state === 'cancelled') return { error: 'a cancelled order is not invoiced', status: 409 };
-    const kind: InvoiceKind = order.state === 'refunded' && (await invoiceRow(order.id, 'invoice'))?.state === 'made' ? 'storno' : 'invoice';
+    if (!withoutGifts(order)) return { error: 'an order of only gift cards has no invoice: its page is its receipt', status: 409 };
+    // A credit note for a part given back that is still owed is asked first (ADR 0135 d1).
+    const invoiced = (await invoiceRow(order.id, 'invoice'))?.state === 'made';
+    if (invoiced) {
+      for (const r of order.data.refunds ?? []) {
+        const owed = await invoiceRow(order.id, 'refund', r.id);
+        if (owed?.state === 'made' || owed?.state === 'making') continue;
+        if (owed) await db.run("UPDATE shop_invoices SET state = 'waiting', tries = 0, due_at = ?, updated_at = ? WHERE id = ? AND state IN ('waiting', 'failed')", [new Date().toISOString(), new Date().toISOString(), owed.id]);
+        else await queueInvoice(order.id, 'refund', new Date(), r.id);
+        const row = await invoiceRow(order.id, 'refund', r.id);
+        const done = row ? await askInvoice(row) : null;
+        return { invoices: await invoicesOf(order.id), said: done?.state === 'made' ? 'made' : done?.said || 'waiting' };
+      }
+    }
+    const kind: InvoiceKind = order.state === 'refunded' && !order.data.refunds?.length && invoiced ? 'storno' : 'invoice';
     let row = await invoiceRow(order.id, kind);
     if (row?.state === 'made') return { invoices: await invoicesOf(order.id), said: 'made' };
     if (row?.state === 'making') return { error: 'the invoice is being made: look again in a minute', status: 409 };
@@ -1505,6 +2133,13 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     const state = wanted as OrderState;
     const tracking = typeof asked.tracking === 'string' ? asked.tracking.replace(/\s+/g, ' ').trim().slice(0, 100) : order.data.tracking;
     if (state !== order.state && isFinal(order.state)) return { error: 'a cancelled or refunded order stays so', status: 409 };
+    // An order given back in parts (ADR 0135 d1) marked refunded gives back what is left, so each part keeps its credit note.
+    if (state === 'refunded' && order.state !== 'refunded' && order.data.refunds?.length && !refundedWhole(order.data)) {
+      const left = refundable(order.data);
+      const done = await giveRefund(order, { lines: left.lines.map((quantity, index) => ({ index, quantity: Math.max(0, quantity) })), shipping: left.shipping > 0, way: 'owner' }, '', url);
+      if ('error' in done) return done;
+      return typeof asked.tracking === 'string' ? change(done.order, { tracking: asked.tracking }, url) : { order: done.order };
+    }
     const data: OrderData = { ...order.data, tracking, history: state === order.state ? order.data.history : [...order.data.history, { state, at: new Date().toISOString() }] };
     const at = new Date().toISOString();
     // Changed only from the state it was read in: two people handling one order do not both send its message.
@@ -1517,6 +2152,11 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         await giveBack(order);
         await giveCouponBack(order.data.totals.coupon);
       }
+      // Cancelled or given back whole (ADR 0135 d2): what a gift card paid goes back on it, and the cards it bought stop.
+      if (state === 'cancelled' || (state === 'refunded' && !order.data.refunds?.length)) {
+        await giveCardBack(order);
+        await db.run("UPDATE shop_gift_cards SET state = 'stopped', code = '', updated_at = ? WHERE order_id = ? AND source = 'order'", [new Date().toISOString(), order.id]);
+      }
       const site = await store.site();
       const message: Partial<Record<OrderState, TemplateName>> = { paid: 'orderPaid', sent: 'orderSent', cancelled: 'orderCancelled' };
       const what = message[state];
@@ -1527,6 +2167,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       await invoicesFor(next, order.state).catch(() => {});
       // Paid at last (ADR 0126 d4): the buyer's files, with their links.
       if (!paidFor(order) && paidFor(next) && !isFinal(next.state)) await grant(next).catch(() => 0);
+      // Its gift cards (ADR 0135 d2), each with its code, sent on its day.
+      if (!paidFor(order) && paidFor(next) && !isFinal(next.state) && next.data.lines.some((l) => l.gift)) await makeCards(next).catch(() => undefined);
       // Nothing to send (ADR 0126 d3): an order paid is done.
       if (state === 'paid' && next.data.lines.length && next.data.lines.every((l) => l.delivered === false)) {
         const done = await change(next, { state: 'completed' }, url);
@@ -1534,6 +2176,94 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       }
     }
     return { order: next };
+  }
+
+  /**
+   * Money given back on an order, all of it or a part (ADR 0135 d1): kept on
+   * the order, the pieces returned to stock when the owner says so, a credit
+   * note for that part once the order has an invoice, and the buyer told.
+   * Asked of the extension whose way paid, when it answers `checkout.refund`
+   * and the owner chose it; that failing, nothing is kept. When everything is
+   * given back the order is `refunded`.
+   */
+  async function giveRefund(order: Order, asked: Record<string, unknown>, by: string, url: URL | null): Promise<{ order: Order; refund: Refund } | { error: string; status: number }> {
+    if (!paidFor(order) || isFinal(order.state)) return { error: 'money is given back only on an order that was paid and stands', status: 409 };
+    const lines = Array.isArray(asked.lines) ? asked.lines.slice(0, 200).map((x) => ({ index: Number((x as Record<string, unknown>)?.index), quantity: Number((x as Record<string, unknown>)?.quantity) })) : [];
+    const worked = refundOf(order.data, {
+      lines,
+      shipping: asked.shipping === true,
+      extra: Math.round(Number(asked.extra ?? 0)),
+      ...(typeof asked.extraRate === 'number' ? { extraRate: asked.extraRate } : {}),
+    });
+    if ('error' in worked) return { error: worked.error, status: 400 };
+    if (worked.extra && order.data.vat && !(await settingsOf()).rates.includes(worked.extra.rate) && !order.data.lines.some((l) => l.rate === worked.extra?.rate)) return { error: 'that is not a VAT rate of the shop', status: 400 };
+    const way: RefundWay = asked.way === 'provider' ? 'provider' : asked.way === 'card' ? 'card' : 'owner';
+    const reason = String(asked.reason ?? '').replace(/\s+/g, ' ').trim().slice(0, REFUND_REASON_MAX);
+    const refund: Refund = {
+      id: String((order.data.refunds?.length ?? 0) + 1),
+      at: new Date().toISOString(),
+      by: by.slice(0, 100),
+      ...worked,
+      restock: asked.restock === true,
+      reason,
+      way,
+      said: '',
+    };
+    if (way === 'provider') {
+      const refunder = refunderOf();
+      if (!byExtension(order.data.payment) || !refunder || !(await refunder.can(order.data.payment))) return { error: 'the way this order was paid gives nothing back by itself: give the money back yourself', status: 409 };
+      // What a gift card paid (ADR 0135 d2) was never the provider's to give back.
+      const byProvider = dueOf(order.data.totals) - (order.data.refunds ?? []).filter((r) => r.way === 'provider').reduce((n, r) => n + r.total, 0);
+      if (refund.total > byProvider) return { error: `the payment took only ${byProvider} of this order; a gift card paid the rest: give that back as a gift card`, status: 409 };
+      try {
+        refund.said = await refunder.refund(order.data.payment, { order: askOf(order), refund: { id: refund.id, amount: refund.total, currency: order.data.currency, reason } });
+      } catch (error) {
+        return { error: error instanceof Error ? error.message : String(error), status: 502 };
+      }
+    }
+    // Onto a new gift card (ADR 0135 d2): its code made now, the card kept once the refund is.
+    const code = way === 'card' ? newGiftCode() : '';
+    if (code) refund.said = lastFour(code);
+    const refunds = [...(order.data.refunds ?? []), refund];
+    const whole = refundedWhole({ ...order.data, refunds });
+    const at = new Date().toISOString();
+    const state: OrderState = whole ? 'refunded' : order.state;
+    const data: OrderData = { ...order.data, refunds, history: whole ? [...order.data.history, { state, at }] : order.data.history };
+    // Kept only on the order as it was read: two people giving money back do not both give it.
+    if ((await db.changed('UPDATE shop_orders SET state = ?, data = ?, updated_at = ? WHERE id = ? AND updated_at = ?', [state, JSON.stringify(data), at, order.id, order.updatedAt])) !== 1) {
+      return { error: 'someone else changed this order: open it again', status: 409 };
+    }
+    const next: Order = { ...order, state, data, updatedAt: at };
+    if (refund.restock && refund.lines.length) await giveBack(order, refund.lines);
+    if (code) await refundCard(next, refund, code);
+    const site = await store.site();
+    await tell(order.email, 'orderRefunded', next, orderLink(site, url, next), { refund: moneyText(refund.total, order.data.currency, order.language) });
+    told('order.refunded', next, refund);
+    const settings = await settingsOf();
+    if (settings.invoices !== 'off' && (await canInvoice()) && (await invoiceRow(order.id, 'invoice'))?.state === 'made' && withoutGifts(refundedPart(next, refund))) {
+      if (await queueInvoice(order.id, 'refund', new Date(), refund.id)) void invoiceChores(new Date()).catch(() => {});
+    }
+    return { order: next, refund };
+  }
+
+  /** Money given back as a new gift card (ADR 0135 d2), in the order's currency, e-mailed to the buyer. */
+  async function refundCard(order: Order, refund: Refund, code: string): Promise<void> {
+    const { giftMonths } = await settingsOf();
+    const now = new Date().toISOString();
+    const to = { name: order.data.buyer.name, email: order.email, from: '', message: refund.reason, day: '' };
+    await db.run(
+      'INSERT INTO shop_gift_cards (id, last4, currency, value, balance, state, ends, source, order_id, made_for, recipient, code, send_at, sent_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [giftId(code), lastFour(code), order.data.currency, refund.total, refund.total, 'active', giftEnds(new Date(), giftMonths), 'refund', order.id, `${order.id}:refund:${refund.id}`, JSON.stringify(to), '', today(), '', now, now],
+    );
+    const card = await cardBy(giftId(code));
+    if (card) await sendCard(card, code, order.language, { name: order.data.buyer.name, email: order.email });
+  }
+
+  /** What the Orders screen offers to give back (ADR 0135 d1): what is left, and whether the way that paid gives money back by itself. */
+  async function refundOffer(order: Order): Promise<{ left: ReturnType<typeof refundable>; provider: boolean }> {
+    const refunder = refunderOf();
+    const provider = byExtension(order.data.payment) && refunder ? await refunder.can(order.data.payment).catch(() => false) : false;
+    return { left: refundable(order.data), provider };
   }
 
   /** What the Orders screen shows of an order's invoices (ADR 0081 d2): whether they are on, who makes them, and each asked for. */
@@ -1658,7 +2388,18 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         return 'error' in changed ? json({ error: changed.error }, changed.status) : json(changed);
       }
       if (request.method !== 'GET') return json({ error: 'not found' }, 404);
-      return json({ order, invoices: await invoicing(order), downloads: await downloadsOf(order.id), owed: paidFor(order) ? false : await filesOwed(order) });
+      return json({ order, invoices: await invoicing(order), downloads: await downloadsOf(order.id), owed: paidFor(order) ? false : await filesOwed(order), refund: await refundOffer(order) });
+    }
+    if (url.pathname === '/api/shop/refund') {
+      // Money given back, all or a part (ADR 0135 d1): whoever handles the orders.
+      const settings = await settingsOf();
+      if (!(me.role === 'owner' || (me.role === 'editor' && settings.editors))) return json({ error: 'only the owner handles orders' }, 403);
+      if (request.method !== 'POST') return json({ error: 'not found' }, 404);
+      const order = await orderBy('id', String(body.id ?? ''));
+      if (!order) return json({ error: 'there is no such order' }, 404);
+      const done = await giveRefund(order, body, me.name || me.email, url);
+      if ('error' in done) return json({ error: done.error }, done.status);
+      return json({ order: done.order, refund: done.refund, invoices: await invoicing(done.order), offer: await refundOffer(done.order) });
     }
     if (url.pathname === '/api/shop/downloads') {
       // New links to a buyer's files (ADR 0126 d4): from the files the products give now, for a new period, sent to the buyer.
@@ -1670,6 +2411,18 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       if (isFinal(order.state) || !paidFor(order)) return json({ error: 'files are given only for an order that was paid and stands' }, 409);
       if (!(await grant(order, true))) return json({ error: 'the products of this order give no files now' }, 409);
       return json({ downloads: await downloadsOf(order.id) });
+    }
+    if (url.pathname === '/api/shop/reviews/picture') {
+      // A picture of a review (ADR 0135 d7), seen by whoever handles the reviews, shown or not.
+      const settings = await settingsOf();
+      if (!(me.role === 'owner' || (me.role === 'editor' && settings.editors))) return json({ error: 'only the owner handles reviews' }, 403);
+      return pictureOf(url.searchParams.get('id') ?? '', false);
+    }
+    if (url.pathname === '/api/shop/carts') {
+      // Carts left behind (ADR 0135 d3): how many in the last 30 days, how many reminded, how many brought back.
+      if (request.method !== 'GET') return json({ error: 'not found' }, 404);
+      const count = async (states: string[]): Promise<number> => Number((await one(`SELECT COUNT(*) AS n FROM shop_cart_mails WHERE state IN (${states.map(() => '?').join(', ')})`, states))?.n ?? 0);
+      return json({ left: await count(['waiting', 'sent', 'back', 'stopped']), reminded: await count(['sent', 'back', 'stopped']), back: await count(['back']) });
     }
     if (url.pathname === '/api/shop/reviews') {
       // Whoever handles the orders handles the reviews (ADR 0126 d1).
@@ -1702,8 +2455,58 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       if (!(me.role === 'owner' || (me.role === 'editor' && settings.editors))) return json({ error: 'only the owner handles coupons' }, 403);
       return couponsApi(request, url, body);
     }
+    if (url.pathname === '/api/shop/giftcards') {
+      const settings = await settingsOf();
+      // Whoever handles the orders handles the gift cards (ADR 0135 d2).
+      if (!(me.role === 'owner' || (me.role === 'editor' && settings.editors))) return json({ error: 'only the owner handles gift cards' }, 403);
+      return giftCardsApi(request, url, body, settings);
+    }
     if (url.pathname !== '/api/shop/stock') return json({ error: 'not found' }, 404);
     return stockApi(request, url, body);
+  }
+
+  /** Every gift card, newest first (the Gift cards screen, ADR 0135 d2): never a code. */
+  const giftCards = async (): Promise<GiftCard[]> => (await db.rows<Row>('SELECT * FROM shop_gift_cards ORDER BY created_at DESC LIMIT 1000')).map(asCard);
+
+  /**
+   * `/api/shop/giftcards` (ADR 0135 d2): every card (GET), one with where it
+   * was used (`GET ?id=`), one made by hand (POST: `value` as typed,
+   * `currency`, who it is for; its code answered once), one stopped or
+   * started again (PUT `{ id, state }`).
+   */
+  async function giftCardsApi(request: Request, url: URL, body: Record<string, unknown>, settings: ShopSettings): Promise<Response> {
+    if (request.method === 'GET') {
+      const id = url.searchParams.get('id') ?? '';
+      if (!id) return json({ cards: await giftCards() });
+      const card = await cardBy(id);
+      if (!card) return json({ error: 'there is no such gift card' }, 404);
+      const uses: { order: string; number: number; value: number; at: string }[] = [];
+      for (const r of await db.rows<Row>('SELECT * FROM shop_gift_uses WHERE card = ? ORDER BY created_at', [id])) {
+        const order = await orderBy('id', String(r.order_id));
+        uses.push({ order: String(r.order_id), number: order?.number ?? 0, value: Number(r.value), at: String(r.created_at) });
+      }
+      return json({ card, uses });
+    }
+    if (request.method === 'POST') {
+      const value = moneyOf(typeof body.value === 'number' ? String(body.value) : body.value);
+      if (!value) return json({ error: 'a gift card is worth a sum above nought' }, 400);
+      const main = (await store.site()).business?.currency || 'RON';
+      const currency = String(body.currency ?? main);
+      if (currency !== main && !settings.currencies.some((c) => c.code === currency)) return json({ error: 'the shop does not sell in that currency' }, 400);
+      if (Number((await one('SELECT COUNT(*) AS n FROM shop_gift_cards', []))?.n ?? 0) >= 100_000) return json({ error: 'the shop keeps too many gift cards' }, 409);
+      const to = giftToOf(isObject(body.to) ? body.to : {}, today());
+      const months = body.months === undefined ? settings.giftMonths : Math.max(0, Math.min(120, Math.floor(Number(body.months)) || 0));
+      const site = await store.site();
+      const made = await makeCard({ value, currency, source: 'owner', order: '', madeFor: `owner:${crypto.randomUUID()}`, to, months, language: site.language, buyer: { name: to.name, email: to.email } });
+      return json({ card: made.card, code: made.code, cards: await giftCards() });
+    }
+    if (request.method === 'PUT') {
+      const state = body.state === 'stopped' ? 'stopped' : body.state === 'active' ? 'active' : '';
+      if (!state) return json({ error: 'a gift card is active or stopped' }, 400);
+      if ((await db.changed('UPDATE shop_gift_cards SET state = ?, updated_at = ? WHERE id = ?', [state, new Date().toISOString(), String(body.id ?? '')])) !== 1) return json({ error: 'there is no such gift card' }, 404);
+      return json({ cards: await giftCards() });
+    }
+    return json({ error: 'not found' }, 404);
   }
 
   /** A review as the Reviews screen lists it (ADR 0126 d1): with the order it came from, by number. */
@@ -1734,7 +2537,9 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         const n = await one('SELECT number FROM shop_orders WHERE id = ?', [id]);
         if (n) numbers.set(id, Number(n.number));
       }
-      return json({ reviews: rows.map((r) => listedReview(r, numbers)) });
+      const pictures = new Map<string, string[]>();
+      for (const r of await db.rows<Row>('SELECT id, review FROM shop_review_pictures ORDER BY created_at, id')) pictures.set(String(r.review), [...(pictures.get(String(r.review)) ?? []), `/api/shop/reviews/picture?id=${String(r.id)}`]);
+      return json({ reviews: rows.map((r) => ({ ...listedReview(r, numbers), pictures: pictures.get(String(r.id)) ?? [] })) });
     };
     if (request.method === 'GET') return list();
     const id = String(url.searchParams.get('id') ?? body.id ?? '');
@@ -1742,6 +2547,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     if (!row) return json({ error: 'there is no such review' }, 404);
     if (request.method === 'DELETE') {
       await db.run('DELETE FROM shop_reviews WHERE id = ?', [id]);
+      // Its pictures go with it (ADR 0135 d7).
+      await dropPictures(id);
       if (row.state === 'shown') await store.touch();
       return list();
     }
@@ -1813,11 +2620,14 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         const quantity = quantityOf(given[key]);
         if (quantity !== null) await db.run('INSERT INTO shop_stock (id, product, variant, quantity) VALUES (?, ?, ?, ?)', [stockId(product, key), product, key, quantity]);
         if ((quantity ?? 0) > 0 !== (before[key] ?? 0) > 0) crossed = true;
+        // Back above its number, or back at all (ADR 0135 d4): only while it is counted.
+        if (quantity !== null) await stockRose(product, key, before[key] ?? 0, quantity).catch(() => undefined);
       }
       // A product that ran out or came back: its page says so once built again.
       if (crossed) await store.touch();
     } else if (request.method !== 'GET') return json({ error: 'not found' }, 404);
-    return json({ stock: await left(product) });
+    // How many wait to hear it is back (ADR 0135 d4), by combination.
+    return json({ stock: await left(product), waiting: await waitingFor(product) });
   }
 
   return {
@@ -1833,12 +2643,30 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     admin,
     fetch,
     async chores(now) {
+      // Carts left behind are reminded before the old ones are forgotten (ADR 0135 d3).
+      await remindCarts(now).catch(() => undefined);
       await db.run('DELETE FROM shop_carts WHERE updated_at <= ?', [new Date(now.getTime() - CART_DAYS * DAY).toISOString()]);
+      // Addresses that waited six months for stock are forgotten (ADR 0135 d4).
+      await db.run('DELETE FROM shop_stock_waits WHERE created_at <= ?', [new Date(now.getTime() - WAIT_DAYS * DAY).toISOString()]);
+      // Reviews asked for (ADR 0135 d6).
+      await askReviews(now).catch(() => undefined);
       await invoiceChores(now);
+      // Gift cards whose day came (ADR 0135 d2): sent, and their codes forgotten.
+      for (const row of await db.rows<Row>("SELECT * FROM shop_gift_cards WHERE code <> '' AND state = 'active' AND send_at <= ? ORDER BY send_at LIMIT 20", [today(now)])) {
+        const card = asCard(row);
+        const order = card.order ? await orderBy('id', card.order) : null;
+        await sendCard(card, String(row.code), order?.language ?? (await store.site()).language, { name: order?.data.buyer.name ?? '', email: order?.email ?? '' }).catch(() => undefined);
+      }
       // Today's exchange rates (ADR 0134 d2), about once a day, only while the shop sells in another currency.
       if ((await settingsOf()).currencies.length) await keepRates(store, now).catch(() => undefined);
     },
     ordersOf,
+    async wishlistData(visitorId) {
+      return wishlistOf(visitorId);
+    },
+    async forgetVisitor(visitorId) {
+      await db.run('DELETE FROM shop_wishlists WHERE id = ?', [visitorId]);
+    },
     lent: {
       get: async (id) => {
         const order = await orderBy('id', String(id));

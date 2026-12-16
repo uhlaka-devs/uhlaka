@@ -60,6 +60,36 @@ export interface OrderAction {
   label: string;
 }
 
+/** A gift card as the Gift cards screen lists it (ADR 0135 d2): never its code. */
+export interface GiftCardShown {
+  id: string;
+  last4: string;
+  currency: string;
+  value: number;
+  balance: number;
+  state: 'active' | 'stopped';
+  ends: string;
+  source: 'order' | 'owner' | 'refund';
+  order: string;
+  to: { name: string; email: string; from: string; message: string; day: string };
+  sentAt: string;
+  sendOn: string;
+  createdAt: string;
+}
+/** Where a gift card paid, or was given back (a negative sum), in its currency. */
+export interface GiftCardUse {
+  order: string;
+  number: number;
+  value: number;
+  at: string;
+}
+
+/** What an order offers to give back (ADR 0135 d1): what is left, and whether the way that paid gives money back by itself. */
+export interface RefundOffer {
+  left: { lines: number[]; shipping: number; money: number };
+  provider: boolean;
+}
+
 /** An order's invoices (ADR 0081 d2): whether they are on, who makes them (ADR 0122 d1), and each asked for. */
 export interface OrderInvoices {
   when: 'off' | 'auto' | 'manual';
@@ -67,7 +97,7 @@ export interface OrderInvoices {
   by: string;
   list: {
     id: string;
-    kind: 'invoice' | 'storno';
+    kind: 'invoice' | 'storno' | 'refund';
     state: 'waiting' | 'making' | 'made' | 'failed';
     series: string;
     number: string;
@@ -119,6 +149,8 @@ export interface ShopReview {
   answer: string;
   at: string;
   updated: string;
+  /** Its pictures (ADR 0135 d7), each read with {@link api.reviewPicture}. */
+  pictures?: string[];
 }
 
 export interface OrderListed {
@@ -782,13 +814,18 @@ export const api = {
   /** `products`: the names the shop would give its type of products, while it is off and no type sells (ADR 0089 d1). */
   shop: () => call<{ settings: ShopSettings; products: { name: string; singular: string } | null }>('GET', '/api/shop'),
   /** Today's rates from the main currency (ADR 0134 d2), by code: read by the site at most once a day. */
+  /** Carts left behind (ADR 0135 d3), counted over the last 30 days. */
+  shopCarts: () => call<{ left: number; reminded: number; back: number }>('GET', '/api/shop/carts'),
   shopRates: () => call<{ main: string; today: Record<string, { rate: number; source: 'ecb' | 'bnr'; day: string }> }>('GET', '/api/shop/rates'),
   /** Turned on, `products` names the type of products it makes, when it makes one. */
   setShop: (settings: Omit<Partial<ShopSettings>, 'seller'> & { seller?: Partial<ShopSettings['seller']>; products?: { name: string; singular: string } }) => call<{ settings: ShopSettings }>('PUT', '/api/shop', settings),
-  stock: (kind: string, slug: string) => call<{ stock: Record<string, number> }>('GET', `/api/shop/stock?kind=${encodeURIComponent(kind)}&slug=${encodeURIComponent(slug)}`),
+  stock: (kind: string, slug: string) => call<{ stock: Record<string, number>; waiting?: Record<string, number> }>('GET', `/api/shop/stock?kind=${encodeURIComponent(kind)}&slug=${encodeURIComponent(slug)}`),
   setStock: (kind: string, slug: string, stock: Record<string, number | null>) => call<{ stock: Record<string, number> }>('PUT', '/api/shop/stock', { kind, slug, stock }),
   orders: (state = '') => call<{ orders: OrderListed[] }>('GET', `/api/shop/orders${state ? `?state=${encodeURIComponent(state)}` : ''}`),
-  order: (id: string) => call<{ order: Order; invoices: OrderInvoices; downloads: DownloadShown[]; owed: boolean }>('GET', `/api/shop/orders?id=${encodeURIComponent(id)}`),
+  order: (id: string) => call<{ order: Order; invoices: OrderInvoices; downloads: DownloadShown[]; owed: boolean; refund: RefundOffer }>('GET', `/api/shop/orders?id=${encodeURIComponent(id)}`),
+  /** Money given back, all of it or a part (ADR 0135 d1). */
+  refund: (id: string, asked: { lines: { index: number; quantity: number }[]; shipping: boolean; extra: number; restock: boolean; reason: string; way: 'provider' | 'owner' | 'card' }) =>
+    call<{ order: Order; invoices: OrderInvoices; offer: RefundOffer }>('POST', '/api/shop/refund', { id, ...asked }),
   /** New links to an order's files (ADR 0126 d4), sent to its buyer. */
   newDownloads: (id: string) => call<{ downloads: DownloadShown[] }>('POST', '/api/shop/downloads', { id }),
   /** A file a product gives its buyers (ADR 0126 d2): the body is the file itself. */
@@ -818,8 +855,22 @@ export const api = {
     return response.blob();
   },
   coupons: () => call<{ coupons: Coupon[] }>('GET', '/api/shop/coupons'),
+  /** Gift cards (ADR 0135 d2). */
+  giftCards: () => call<{ cards: GiftCardShown[] }>('GET', '/api/shop/giftcards'),
+  giftCard: (id: string) => call<{ card: GiftCardShown; uses: GiftCardUse[] }>('GET', `/api/shop/giftcards?id=${encodeURIComponent(id)}`),
+  makeGiftCard: (asked: { value: string; currency: string; to: { name: string; email: string; message: string } }) => call<{ card: GiftCardShown; code: string; cards: GiftCardShown[] }>('POST', '/api/shop/giftcards', asked),
+  setGiftCard: (id: string, state: 'active' | 'stopped') => call<{ cards: GiftCardShown[] }>('PUT', '/api/shop/giftcards', { id, state }),
   saveCoupon: (coupon: Record<string, unknown>) => call<{ coupon: Coupon; coupons: Coupon[] }>('PUT', '/api/shop/coupons', coupon),
   deleteCoupon: (code: string) => call<{ coupons: Coupon[] }>('DELETE', `/api/shop/coupons?code=${encodeURIComponent(code)}`),
+  /** A picture of a review (ADR 0135 d7), as a `data:` address the admin's page may show: fetched, because a link could not carry the key. */
+  async reviewPicture(path: string): Promise<string> {
+    const response = await fetch(path, { headers: who() });
+    if (!response.ok) await answer(response);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    let text = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return `data:image/webp;base64,${btoa(text)}`;
+  },
   /** The orders as a CSV file, or the invoices the site made with their files (ADR 0122 d4): fetched, because a link could not carry the key. */
   async ordersFile(path: '/api/shop/orders.csv' | '/api/shop/invoices.zip' = '/api/shop/orders.csv'): Promise<Blob> {
     const response = await fetch(path, { headers: who() });

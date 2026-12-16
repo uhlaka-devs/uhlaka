@@ -1,6 +1,6 @@
 # ADR 0136 — A WooCommerce shop imported
 
-- **Status:** Proposed (questions for David below)
+- **Status:** Accepted (David, 2026-12-16: option A, reviews and coupons come too). Step 6 of ADR 0131.
 - **Date:** 2026-12-16
 - **Builds on:** ADR 0009 (importing a WordPress site), ADR 0012 (import from
   the admin), ADR 0065 (the shop), ADR 0126 (reviews, products to
@@ -12,7 +12,7 @@ Most WordPress sites that sell, sell with WooCommerce. The WordPress import
 counted among "kinds of entry a plugin added": the part of the site where
 moving is hardest is the part left to do by hand.
 
-## Decisions proposed
+## Decisions
 
 ### d1. The source is the same export file
 
@@ -91,9 +91,9 @@ named in the report. A product "not taxable" gets 0.
 As ADR 0009 d9: a product whose address is taken is left as it is and named.
 Running the import again brings what is missing and touches no stock.
 
-## Questions for David
+## Asked of David
 
-1. **What else comes with the products?**
+1. **What else comes with the products?** David chose A (2026-12-16).
    - **A (recommended):** products, variants, stock, categories and tags,
      pictures, **reviews and coupons**; not orders and customers.
    - B: also customers as visitor accounts (each sets a new password by

@@ -149,8 +149,11 @@ export const ANSWER_SECONDS = 10;
  * extension can take a renewal's payment by itself, the way the earlier order
  * was paid (a card kept by the provider), answered `{ paid: true }`; any
  * other answer, or none in time, and the buyer is sent the order to pay.
+ * `checkout.refund` (ADR 0135 d1): money given back on an order the
+ * extension's way paid, all of it or a part, answered `{ refunded: true,
+ * reference }`; any other answer and the owner gives it back themselves.
  */
-export const CHECKOUT_QUESTIONS = ['checkout.payment', 'checkout.delivery', 'checkout.again'] as const;
+export const CHECKOUT_QUESTIONS = ['checkout.payment', 'checkout.delivery', 'checkout.again', 'checkout.refund'] as const;
 export type CheckoutQuestion = (typeof CHECKOUT_QUESTIONS)[number];
 
 /**
@@ -1067,6 +1070,7 @@ function thirdParts(m: Record<string, unknown>, actions: ExtensionAction[], prob
   }
   // A renewal is paid again the way the earlier order was (ADR 0112 d3): only by the extension that took that payment.
   if (answers.some((x) => x.question === 'checkout.again') && !answers.some((x) => x.question === 'checkout.payment')) problems.push('answering checkout.again, it takes a payment again the way it took the first: it answers checkout.payment too');
+  if (answers.some((x) => x.question === 'checkout.refund') && !answers.some((x) => x.question === 'checkout.payment')) problems.push('answering checkout.refund, it gives back what its own way took: it answers checkout.payment too');
   const mails: ExtensionMail[] = [];
   for (const raw of list(m.mails).slice(0, 12)) {
     if (!isObject(raw)) continue;

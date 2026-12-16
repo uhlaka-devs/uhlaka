@@ -55,6 +55,17 @@ export interface Product {
   delivered: boolean;
   /** What the buyer downloads once the order is paid (ADR 0126 d2): kept apart from the library, never at a public address. */
   files: ProductFile[];
+  /**
+   * A gift card (ADR 0135 d2): its values are its price, or its combinations'
+   * (25, 50, 100). Nothing is sent and no VAT is charged when it is sold (a
+   * multi-purpose voucher); a code is e-mailed once the order is paid.
+   * Absent: not a gift card.
+   */
+  giftCard?: true;
+  /** The buyer types the value, between two sums of the main currency (ADR 0135 d2). Only on a gift card. */
+  giftOwn?: { min: number; max: number };
+  /** The owner is told when what is left of it goes down to this (ADR 0135 d4), in place of the shop's number. Absent: the shop's. */
+  lowStock?: number;
 }
 
 /** A file a product gives its buyer (ADR 0126 d2). */
@@ -195,6 +206,10 @@ export function normalizeProduct(input: unknown): Product {
     if (own.price !== null || own.sale !== null || own.sku || own.weight !== null || prices) variants[key] = own;
   }
   const prices = cleanCurrencyPrices(raw.prices, moneyOf);
+  // A gift card (ADR 0135 d2) is never sent and gives no files; the buyer's own value is between two sums, from 1.
+  const giftCard = raw.giftCard === true;
+  const own = giftCard && isObject(raw.giftOwn) ? { min: moneyOf(raw.giftOwn.min), max: moneyOf(raw.giftOwn.max) } : null;
+  const giftOwn = own && own.min !== null && own.max !== null && own.min >= 100 && own.max >= own.min ? { min: own.min, max: own.max } : null;
   return {
     price,
     sale: sale !== null && price !== null && sale < price ? sale : null,
@@ -205,8 +220,10 @@ export function normalizeProduct(input: unknown): Product {
     counted: raw.counted === true,
     options,
     variants,
-    delivered: raw.delivered !== false,
-    files: cleanFiles(raw.files, keys),
+    delivered: !giftCard && raw.delivered !== false,
+    files: giftCard ? [] : cleanFiles(raw.files, keys),
+    ...(giftCard ? { giftCard: true as const, ...(giftOwn ? { giftOwn } : {}) } : {}),
+    ...(raw.lowStock !== undefined && raw.lowStock !== null && raw.lowStock !== '' && Number.isInteger(Number(raw.lowStock)) && Number(raw.lowStock) >= 0 && Number(raw.lowStock) <= LOW_STOCK_MAX ? { lowStock: Number(raw.lowStock) } : {}),
   };
 }
 
@@ -406,7 +423,39 @@ export interface ShopSettings {
   seller: Seller;
   /** How long a buyer's download links work from when they are given, and how many times each file is downloaded (ADR 0126 d4). */
   downloads: { days: number; times: number };
+  /** How many months a gift card lasts from when it is made (ADR 0135 d2); 0: it never ends. */
+  giftMonths: number;
+  /**
+   * Carts left behind (ADR 0135 d3): off until the owner turns it on; one
+   * e-mail, to a buyer who ticked the box, `hours` after the cart was last
+   * changed (1 to 72), offering `coupon` when one is named.
+   */
+  carts: { on: boolean; hours: number; coupon: string };
+  /**
+   * Stock e-mails (ADR 0135 d4): to the owner once when what is left goes
+   * down to `under` (or the product's own number), and to buyers who asked
+   * when a product sold out is back.
+   */
+  stockMails: { low: boolean; under: number; back: boolean };
+  /** A heart on each product and a list at `/_/wishlist` (ADR 0135 d5): on unless the owner turns it off. */
+  wishlist: boolean;
+  /** The e-mail that asks for a review (ADR 0135 d6): off until the owner turns it on; `days` after the order is completed. */
+  reviewMail: { on: boolean; days: number };
 }
+
+/** A cart left behind is reminded an hour after by default (ADR 0135 d3), three days after at most. */
+export const CART_HOURS_DEFAULT = 1;
+export const CART_HOURS_MAX = 72;
+/** The owner hears of low stock at 3 left by default (ADR 0135 d4). */
+export const LOW_STOCK_DEFAULT = 3;
+export const LOW_STOCK_MAX = 100_000;
+/** A review is asked for a week after the order is completed by default (ADR 0135 d6), at most three months after. */
+export const REVIEW_DAYS_DEFAULT = 7;
+export const REVIEW_DAYS_MAX = 90;
+
+/** A gift card lasts 12 months unless the owner says otherwise (ADR 0135 d2), at most 10 years. */
+export const GIFT_MONTHS_DEFAULT = 12;
+export const GIFT_MONTHS_MAX = 120;
 
 /** What a buyer's links to their files allow at first (ADR 0126 d4): 30 days, 5 downloads of each file. */
 export const DOWNLOADS_DEFAULT = { days: 30, times: 5 } as const;
@@ -497,6 +546,11 @@ export const SHOP_OFF: ShopSettings = {
   maker: 'uhlaka',
   seller: SELLER_NONE,
   downloads: { ...DOWNLOADS_DEFAULT },
+  giftMonths: GIFT_MONTHS_DEFAULT,
+  carts: { on: false, hours: CART_HOURS_DEFAULT, coupon: '' },
+  stockMails: { low: false, under: LOW_STOCK_DEFAULT, back: false },
+  wishlist: true,
+  reviewMail: { on: false, days: REVIEW_DAYS_DEFAULT },
 };
 
 /** An IBAN as people type it, in groups or not: `RO49 AAAA 1B31…` → `RO49AAAA1B31…`; '' for what is not one. */
@@ -601,6 +655,22 @@ export function normalizeShopSettings(input: unknown): ShopSettings {
       days: whole(isObject(raw.downloads) ? raw.downloads.days : undefined, 1, DOWNLOAD_DAYS_MAX, DOWNLOADS_DEFAULT.days),
       times: whole(isObject(raw.downloads) ? raw.downloads.times : undefined, 1, DOWNLOAD_TIMES_MAX, DOWNLOADS_DEFAULT.times),
     },
+    giftMonths: whole(raw.giftMonths, 0, GIFT_MONTHS_MAX, GIFT_MONTHS_DEFAULT),
+    carts: {
+      on: isObject(raw.carts) && raw.carts.on === true,
+      hours: whole(isObject(raw.carts) ? raw.carts.hours : undefined, 1, CART_HOURS_MAX, CART_HOURS_DEFAULT),
+      coupon: isObject(raw.carts) ? couponCode(raw.carts.coupon) : '',
+    },
+    stockMails: {
+      low: isObject(raw.stockMails) && raw.stockMails.low === true,
+      under: whole(isObject(raw.stockMails) ? raw.stockMails.under : undefined, 0, LOW_STOCK_MAX, LOW_STOCK_DEFAULT),
+      back: isObject(raw.stockMails) && raw.stockMails.back === true,
+    },
+    wishlist: raw.wishlist !== false,
+    reviewMail: {
+      on: isObject(raw.reviewMail) && raw.reviewMail.on === true,
+      days: whole(isObject(raw.reviewMail) ? raw.reviewMail.days : undefined, 1, REVIEW_DAYS_MAX, REVIEW_DAYS_DEFAULT),
+    },
   };
 }
 
@@ -683,6 +753,10 @@ export interface ShopShown {
   stock: Record<string, number>;
   /** What buyers said of each product, by `type/slug` (ADR 0126 d1): only what the owner approved; absent, none. */
   reviews?: Record<string, ProductReviews>;
+  /** A heart on each product, kept in the visitor's wishlist (ADR 0135 d5). Absent: none. */
+  wishlist?: true;
+  /** A product sold out offers "E-mail me when it's back" (ADR 0135 d4). Absent: it does not. */
+  back?: true;
 }
 
 /** A review as a product's page shows it (ADR 0126 d1). */
@@ -695,6 +769,8 @@ export interface ShownReview {
   at: string;
   /** The shop's answer, shown under it; '' for none. */
   answer: string;
+  /** Its pictures (ADR 0135 d7), each at its own address on the site; absent, none. */
+  pictures?: string[];
 }
 
 /** What a product's page says of its reviews: how many, their average, and the newest of them. */

@@ -139,6 +139,7 @@ function mailServer(mails) {
     '/products/',
     '/products/oak-stool/',
     '/products/plans-for-a-table/',
+    '/products/gift-card/',
     '/_/cart',
     '/_/account',
     '/_/account/signup',

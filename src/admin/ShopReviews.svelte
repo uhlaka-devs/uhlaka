@@ -17,6 +17,12 @@ let filter = $state<'' | 'waiting' | 'shown'>('');
 let problem = $state('');
 let note = $state('');
 let answers = $state<Record<string, string>>({});
+/** The pictures of a review (ADR 0135 d7), read when asked for. */
+let pictures = $state<Record<string, string[]>>({});
+const seePictures = (r: ShopReview): Promise<void> =>
+  attempt(async () => {
+    pictures = { ...pictures, [r.id]: await Promise.all((r.pictures ?? []).map((p) => api.reviewPicture(p))) };
+  });
 
 const shown = $derived((reviews ?? []).filter((r) => !filter || r.state === filter));
 /** A product's title, from the entries the admin knows; its address when it is gone. */
@@ -81,6 +87,8 @@ onMount(() => void attempt(async () => take((await api.shopReviews()).reviews)))
           </p>
           <p class="who">{r.name} · {day(r.updated)}{r.order ? ` · ${say(t.shopReviews.order, { number: r.order })}` : ''}</p>
           {#if r.body}<p class="body">{r.body}</p>{/if}
+          {#if pictures[r.id]}<p class="pictures" data-review-pictures>{#each pictures[r.id] as src, n (n)}<img {src} alt={say(t.shopReviews.picture, { n: n + 1 })} width="120" />{/each}</p>
+          {:else if r.pictures?.length}<p><button type="button" class="quiet" onclick={() => seePictures(r)} data-review-see-pictures>{say(t.shopReviews.pictures, { count: r.pictures.length })}</button></p>{/if}
           <label class="field"><span>{t.shopReviews.answer}</span><textarea rows="2" maxlength="3000" bind:value={answers[r.id]} data-review-answer></textarea></label>
           <div class="row">
             {#if r.state === 'waiting'}
@@ -101,6 +109,8 @@ onMount(() => void attempt(async () => take((await api.shopReviews()).reviews)))
 <style>
   .reviews { max-width: 56rem; margin: 0 auto; padding: var(--sp-4); }
   .row { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
+  .pictures { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
+  .pictures img { height: auto; border-radius: var(--radius-1, 4px); }
   .list { list-style: none; padding: 0; margin: var(--sp-3) 0 0; display: grid; gap: var(--sp-3); }
   .list li { border: 1px solid var(--outline-variant); border-radius: var(--shape-sm); padding: var(--sp-2) var(--sp-3); display: grid; gap: var(--sp-1); }
   .head { display: flex; gap: var(--sp-2); align-items: baseline; flex-wrap: wrap; margin: 0; }
