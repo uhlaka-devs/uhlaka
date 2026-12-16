@@ -47,9 +47,11 @@ $effect(() => {
   if (!p.counted || !slug) return;
   api
     .stock(kind, slug)
-    .then((answer) => (stock = Object.fromEntries(Object.entries(answer.stock).map(([k, v]) => [k, String(v)]))))
+    .then((answer) => ((stock = Object.fromEntries(Object.entries(answer.stock).map(([k, v]) => [k, String(v)]))), (waiting = answer.waiting ?? {})))
     .catch(() => (stock = {}));
 });
+/** How many buyers wait to hear each combination is back (ADR 0135 d4). */
+let waiting = $state<Record<string, number>>({});
 /** The files the product gives (ADR 0126 d2): each uploaded at once, kept with the entry when it is saved. */
 let uploading = $state(false);
 const setFile = (i: number, patch: Partial<ProductFile>): void => set({ files: p.files.map((f, j) => (j === i ? { ...f, ...patch } : f)) });
@@ -160,15 +162,17 @@ async function saveStock(): Promise<void> {
             <td><input type="text" inputmode="decimal" value={typedMoney(variant(key).sale)} onchange={(e) => setVariant(key, { sale: money(e.currentTarget.value) })} /></td>
             <td><input type="text" maxlength="60" placeholder={p.sku} value={variant(key).sku} onchange={(e) => setVariant(key, { sku: e.currentTarget.value })} /></td>
             <td><input type="text" inputmode="decimal" placeholder={typedWeight(p.weight)} value={typedWeight(variant(key).weight)} onchange={(e) => setVariant(key, { weight: kilos(e.currentTarget.value) })} /></td>
-            {#if p.counted}<td><input type="number" min="0" value={stock[key] ?? ''} oninput={(e) => ((stock = { ...stock, [key]: e.currentTarget.value }), (saved = false))} data-product-stock={key} /></td>{/if}
+            {#if p.counted}<td><input type="number" min="0" value={stock[key] ?? ''} oninput={(e) => ((stock = { ...stock, [key]: e.currentTarget.value }), (saved = false))} data-product-stock={key} />{#if waiting[key]}<small data-product-waiting={key}>{say(t.shop.waiting, { count: waiting[key] })}</small>{/if}</td>{/if}
           </tr>
         {/each}
       </tbody>
     </table>
   {:else if p.counted}
-    <label class="field"><span>{t.shop.stock}</span><input type="number" min="0" value={stock[''] ?? ''} oninput={(e) => ((stock = { ...stock, '': e.currentTarget.value }), (saved = false))} data-product-stock="" /></label>
+    <label class="field"><span>{t.shop.stock}</span><input type="number" min="0" value={stock[''] ?? ''} oninput={(e) => ((stock = { ...stock, '': e.currentTarget.value }), (saved = false))} data-product-stock="" />{#if waiting['']}<small data-product-waiting="">{say(t.shop.waiting, { count: waiting[''] })}</small>{/if}</label>
   {/if}
   {#if p.counted}
+    <!-- Its own low-stock number (ADR 0135 d4). -->
+    <label class="field"><span>{t.shop.lowStock}</span><input type="number" min="0" max="100000" value={p.lowStock ?? ''} onchange={(e) => set({ lowStock: e.currentTarget.value.trim() === '' ? undefined : Number(e.currentTarget.value) })} data-product-low-stock /><small>{t.shop.lowStockHint}</small></label>
     <div class="row">
       <button type="button" onclick={saveStock} data-product-save-stock>{t.shop.stockSave}</button>
       <small>{saved ? '✓ ' : ''}{t.shop.stockSaved}</small>

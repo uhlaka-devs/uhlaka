@@ -304,7 +304,7 @@ describe('the cart and checkout', () => {
       expect((await tab.go('GET', '/_/order/nothing-here-at-all-nothing')).status).toBe(404);
 
       // The stock was taken.
-      expect((await call('GET', '/api/shop/stock?kind=products&slug=mug')).body).toEqual({ stock: { '': 2 } });
+      expect((await call('GET', '/api/shop/stock?kind=products&slug=mug')).body).toEqual({ stock: { '': 2 }, waiting: {} });
 
       // The buyer and the owner are told, through the queue the clock sends.
       await runtime.chores(new Date());
@@ -349,7 +349,7 @@ describe('the cart and checkout', () => {
       // Cancelled: the stock comes back, the buyer is told, and it stays cancelled.
       sent.length = 0;
       expect((await call('PUT', '/api/shop/orders', { id, state: 'cancelled' })).status).toBe(200);
-      expect((await call('GET', '/api/shop/stock?kind=products&slug=mug')).body).toEqual({ stock: { '': 4 } });
+      expect((await call('GET', '/api/shop/stock?kind=products&slug=mug')).body).toEqual({ stock: { '': 4 }, waiting: {} });
       expect((await call('PUT', '/api/shop/orders', { id, state: 'paid' })).status).toBe(409);
       await runtime.chores(new Date());
       expect(sent.map((m) => m.subject)).toEqual(['Order 1 is cancelled']);

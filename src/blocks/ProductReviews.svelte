@@ -3,8 +3,9 @@
  * What buyers said of a product (ADR 0126 d1): the average of the stars and
  * how many reviews, then the newest the owner approved, each with its stars,
  * its words, who wrote it ("Bought it", for only a buyer writes one) and the
- * shop's answer. Written from the buyer's order, never here: no form, no
- * script. Drawn only while the shop is on and the type takes reviews.
+ * shop's answer, and its pictures (ADR 0135 d7), each a link to itself.
+ * Written from the buyer's order, never here: no form, no script. Drawn only
+ * while the shop is on and the type takes reviews.
  */
 import type { ProductReviews } from '../core/index.ts';
 import { dateText, wordsFor } from './words.ts';
@@ -30,6 +31,7 @@ const average = $derived(new Intl.NumberFormat(language || 'en', { maximumFracti
           <time datetime={r.at}>{dateText(r.at, language)}</time>
         </p>
         {#if r.body}<p class="review-body">{r.body}</p>{/if}
+        {#if r.pictures?.length}<p class="review-pictures">{#each r.pictures as src (src)}<a href={src}><img {src} alt={said.reviewPictureOf.replace('{name}', r.name)} loading="lazy" decoding="async" width="160" height="160" /></a>{/each}</p>{/if}
         {#if r.answer}<blockquote class="review-answer"><p><strong>{said.reviewAnswer}</strong></p><p>{r.answer}</p></blockquote>{/if}
       </li>
     {/each}

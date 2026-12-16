@@ -97,6 +97,7 @@ const shownNumbers = $derived.by(() => {
             <PostMeta type={typeOf(i)} {post} language={site.language} />
             <h2><a href={entryPath(typeOf(i), post.slug)}>{post.title}</a></h2>
             {#if shown && site.shop}<ShopPrice shop={site.shop} {shown} language={site.language} product={post.product} type={typeOf(i).id} slug={post.of ?? post.slug} />{/if}
+            {#if shown && site.shop?.wishlist}<button type="button" class="wish" data-wish={`${typeOf(i).id}/${post.of ?? post.slug}`} aria-pressed="false" aria-label={`${words.wishlistKeep}: ${post.title}`} hidden><span aria-hidden="true">♡</span></button>{/if}
             <p class="post-excerpt">{postExcerpt(post)}</p>
             <a class="post-more" href={entryPath(typeOf(i), post.slug)} aria-label={`${words.readMore}: ${post.title}`}>{words.readMore}</a>
           </li>

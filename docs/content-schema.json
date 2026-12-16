@@ -4146,6 +4146,12 @@
           },
           "additionalProperties": false
         },
+        "lowStock": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000,
+          "description": "The owner is told when what is left of it goes down to this (ADR 0135 d4), in place of the shop's number."
+        },
         "files": {
           "type": "array",
           "maxItems": 10,

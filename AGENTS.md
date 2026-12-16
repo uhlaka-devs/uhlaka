@@ -370,6 +370,49 @@ What Uhlaka is and what it does: [README.md](README.md),
   an order before any invoice or credit note (EN 16931 does not let category
   `O` sit with VAT); `invoiceDoc` shows a card as `paid` (BT-113). Between
   currencies, only `cardIn` / `cardTaken`. A content file holds no cards.
+- **Carts left behind** (ADR 0135 d3): only a buyer who ticked the box at
+  checkout (`remind=yes`, sent by the site's script to
+  `/_/checkout/remind` as soon as it is ticked, or with the form) gets a row
+  in `shop_cart_mails`, keyed by the cart's hash. The clock (`remindCarts`)
+  sends one `cartLeft` e-mail once the cart has not changed for
+  `settings.carts.hours`, claims the row first (`state` waiting → sent),
+  forgets the address, and keeps only the hash of the link's token. The
+  link (`/_/cart/back/<token>`) copies the lines into a new cart with the
+  owner's coupon; an order from that cart marks it `back` (`cartOrdered`).
+  An emptied cart, or an order before the e-mail, deletes the row; every row
+  goes after 30 days. The admin reads the counts at `/api/shop/carts`.
+- **Stock e-mails** (ADR 0135 d4): after checkout takes stock, `lowAfter`
+  tells the owner (`stockLow`) once per stock key, the key written to
+  `shop_stock_low` first; `stockRose` (called from the stock screen and from
+  `giveBack`) deletes it when the stock is back above the number (the
+  product's `lowStock`, else `settings.stockMails.under`), and, when the
+  stock was 0, sends `stockBack` to each row of `shop_stock_waits` for that
+  key and deletes it. `/_/stock` (POST) takes an address only while
+  `settings.stockMails.back` is on and the stock is 0. `ShopShown.back` and
+  `ShopShown.wishlist` decide what the product page draws; changing either
+  setting rebuilds the site.
+- **Wishlist** (ADR 0135 d5): the heart (`button[data-wish]`) is drawn
+  hidden and handled only by the site's script, which keeps
+  `{ items, removed }` in `localStorage` under `uhlaka-wishlist`. The page
+  `/_/wishlist` draws a hidden form the script submits: not signed in, the
+  POST is drawn at once (`data-wishlist="local"`); signed in, it is joined
+  to `shop_wishlists` (account ∪ items − removed) and redirects to
+  `?said=synced`, whose `data-wishlist-kept` the script writes back. The
+  wishlist is in the visitor's data and deleted with the account
+  (`shop.forgetVisitor`). The runtime's CSP has `connect-src 'self'` for the
+  checkout's box.
+- **Reviews asked for and their pictures** (ADR 0135 d6, d7): `askReviews`
+  (the clock) e-mails `reviewAsk` once for an order completed
+  `settings.reviewMail.days` ago (within 3 days of it), unless
+  `data.noReviewMail`; `data.reviewAsked` is written first, compared with
+  the data read. It lists only products the buyer (by e-mail) has not
+  reviewed, each linked to `#review-<n>` on the order's page. The review
+  form is multipart: the shop's `fetch` reads it only for `/review`;
+  `reviewPicture` (media-files) redraws each as a WebP of at most 1600 px,
+  which drops EXIF. Bytes are kept with `store.keepShopBytes`, rows in
+  `shop_review_pictures` (backed up, their files too); visitors read them at
+  `/_/review-picture/<id>` only while the review is shown, the admin at
+  `/api/shop/reviews/picture?id=`.
 - **Products to download and reviews** (ADR 0126): a product's `files`
   name files uploaded to `/api/shop/files` (`Store.addShopFile`), kept beside
   the library's files and named as they are, but listed only in `shop_files`:

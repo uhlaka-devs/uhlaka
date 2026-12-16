@@ -34,6 +34,10 @@ const NAMES: Record<string, string> = {
   orderRenew: t.mail.orderRenew,
   orderFiles: t.mail.orderFiles,
   giftCard: t.mail.giftCard,
+  cartLeft: t.mail.cartLeft,
+  stockLow: t.mail.stockLow,
+  stockBack: t.mail.stockBack,
+  reviewAsk: t.mail.reviewAsk,
 };
 
 const take = (next: MailShown): void => {

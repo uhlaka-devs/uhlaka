@@ -285,6 +285,7 @@ export function contentSchema(): Schema {
           delivered: { type: 'boolean', description: 'False for a product only downloaded or used (ADR 0126 d3): its buyers give no address and choose no delivery. Left out: it is sent.' },
           giftCard: { type: 'boolean', description: 'A gift card (ADR 0135 d2): sold without VAT or coupon, never sent; its code is e-mailed once the order is paid. Its values are its price or its options\' prices.' },
           giftOwn: { type: 'object', description: 'A gift card of the buyer\'s own value, between two sums of the main currency (`"10"`, `"500"`).', required: ['min', 'max'], properties: { min: ref('money'), max: ref('money') }, additionalProperties: false },
+          lowStock: { type: 'integer', minimum: 0, maximum: 100000, description: 'The owner is told when what is left of it goes down to this (ADR 0135 d4), in place of the shop\'s number.' },
           files: {
             type: 'array',
             maxItems: 10,

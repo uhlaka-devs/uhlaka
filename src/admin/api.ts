@@ -149,6 +149,8 @@ export interface ShopReview {
   answer: string;
   at: string;
   updated: string;
+  /** Its pictures (ADR 0135 d7), each read with {@link api.reviewPicture}. */
+  pictures?: string[];
 }
 
 export interface OrderListed {
@@ -812,10 +814,12 @@ export const api = {
   /** `products`: the names the shop would give its type of products, while it is off and no type sells (ADR 0089 d1). */
   shop: () => call<{ settings: ShopSettings; products: { name: string; singular: string } | null }>('GET', '/api/shop'),
   /** Today's rates from the main currency (ADR 0134 d2), by code: read by the site at most once a day. */
+  /** Carts left behind (ADR 0135 d3), counted over the last 30 days. */
+  shopCarts: () => call<{ left: number; reminded: number; back: number }>('GET', '/api/shop/carts'),
   shopRates: () => call<{ main: string; today: Record<string, { rate: number; source: 'ecb' | 'bnr'; day: string }> }>('GET', '/api/shop/rates'),
   /** Turned on, `products` names the type of products it makes, when it makes one. */
   setShop: (settings: Omit<Partial<ShopSettings>, 'seller'> & { seller?: Partial<ShopSettings['seller']>; products?: { name: string; singular: string } }) => call<{ settings: ShopSettings }>('PUT', '/api/shop', settings),
-  stock: (kind: string, slug: string) => call<{ stock: Record<string, number> }>('GET', `/api/shop/stock?kind=${encodeURIComponent(kind)}&slug=${encodeURIComponent(slug)}`),
+  stock: (kind: string, slug: string) => call<{ stock: Record<string, number>; waiting?: Record<string, number> }>('GET', `/api/shop/stock?kind=${encodeURIComponent(kind)}&slug=${encodeURIComponent(slug)}`),
   setStock: (kind: string, slug: string, stock: Record<string, number | null>) => call<{ stock: Record<string, number> }>('PUT', '/api/shop/stock', { kind, slug, stock }),
   orders: (state = '') => call<{ orders: OrderListed[] }>('GET', `/api/shop/orders${state ? `?state=${encodeURIComponent(state)}` : ''}`),
   order: (id: string) => call<{ order: Order; invoices: OrderInvoices; downloads: DownloadShown[]; owed: boolean; refund: RefundOffer }>('GET', `/api/shop/orders?id=${encodeURIComponent(id)}`),
@@ -858,6 +862,15 @@ export const api = {
   setGiftCard: (id: string, state: 'active' | 'stopped') => call<{ cards: GiftCardShown[] }>('PUT', '/api/shop/giftcards', { id, state }),
   saveCoupon: (coupon: Record<string, unknown>) => call<{ coupon: Coupon; coupons: Coupon[] }>('PUT', '/api/shop/coupons', coupon),
   deleteCoupon: (code: string) => call<{ coupons: Coupon[] }>('DELETE', `/api/shop/coupons?code=${encodeURIComponent(code)}`),
+  /** A picture of a review (ADR 0135 d7), as a `data:` address the admin's page may show: fetched, because a link could not carry the key. */
+  async reviewPicture(path: string): Promise<string> {
+    const response = await fetch(path, { headers: who() });
+    if (!response.ok) await answer(response);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    let text = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return `data:image/webp;base64,${btoa(text)}`;
+  },
   /** The orders as a CSV file, or the invoices the site made with their files (ADR 0122 d4): fetched, because a link could not carry the key. */
   async ordersFile(path: '/api/shop/orders.csv' | '/api/shop/invoices.zip' = '/api/shop/orders.csv'): Promise<Blob> {
     const response = await fetch(path, { headers: who() });

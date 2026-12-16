@@ -25,6 +25,10 @@ export interface ShopGate {
   chores: (now: Date) => Promise<void>;
   /** A visitor's orders for "My account": nothing while the shop is off. */
   ordersOf: (visitorId: string, language: string) => Promise<AccountSection | null>;
+  /** A visitor's wishlist (ADR 0135 d5), for their data: none while the shop is off. */
+  wishlistData: (visitorId: string) => Promise<string[]>;
+  /** A visitor's account was deleted: their wishlist goes, when the shop's tables exist. */
+  forgetVisitor: (visitorId: string) => Promise<void>;
   /** What an extension that uses `orders` is lent (ADR 0065 d9): each call says the shop is off while it is. */
   lent: OrdersLent;
   /** Whether the shop's code was loaded in this process: never, while it stays off (the tests ask). */
@@ -117,6 +121,8 @@ export function shopGate(store: Store): ShopGate {
           await products({ name: str(named.name, 60).replace(/\s+/g, ' ').trim(), singular: str(named.singular, 60).replace(/\s+/g, ' ').trim() });
         }
         await store.setShopSettings(asked);
+        // The heart and "E-mail me when it's back" are drawn on the products' pages (ADR 0135 d4, d5): built again when they change.
+        if (asked.on && (asked.wishlist !== now.wishlist || asked.stockMails.back !== now.stockMails.back)) await store.touch();
         return json({ settings: asked, site: await store.site() });
       }
       if (url.pathname === '/api/shop/rates' && request.method === 'GET') {
@@ -145,7 +151,16 @@ export function shopGate(store: Store): ShopGate {
       const currency = site.business?.currency || 'RON';
       // The other currencies it sells in (ADR 0134 d1): every price is drawn in each.
       const currencies = now.currencies.filter((c) => c.code !== currency);
-      return { currency, ...(currencies.length ? { currencies } : {}), vat: now.vat, stock: await shop.stock(), ...(Object.keys(reviews).length ? { reviews } : {}) };
+      return {
+        currency,
+        ...(currencies.length ? { currencies } : {}),
+        vat: now.vat,
+        stock: await shop.stock(),
+        ...(Object.keys(reviews).length ? { reviews } : {}),
+        // A heart on each product, and "E-mail me when it's back" (ADR 0135 d5, d4).
+        ...(now.wishlist ? { wishlist: true as const } : {}),
+        ...(now.stockMails.back ? { back: true as const } : {}),
+      };
     },
     async fetch(request, url, deps) {
       if (!(await settings()).on) return new Response('not found\n', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } });
@@ -156,6 +171,13 @@ export function shopGate(store: Store): ShopGate {
     },
     async ordersOf(visitorId, language) {
       return (await settings()).on ? (await open()).ordersOf(visitorId, language) : null;
+    },
+    async wishlistData(visitorId) {
+      return (await settings()).on ? (await open()).wishlistData(visitorId) : [];
+    },
+    async forgetVisitor(visitorId) {
+      // Even while it is off: a wishlist kept before goes with the account.
+      if ((await settings()).on || (await store.database().rows("SELECT 1 FROM shop_wishlists WHERE id = ?", [visitorId]).catch(() => [])).length) await (await open()).forgetVisitor(visitorId);
     },
     lent: {
       get: (id) => lend((l) => l.get(id)),

@@ -145,3 +145,19 @@ its notes in `AGENTS.md` / `docs/`:
 - A wishlist shared with others or made public; a registry (weddings).
 - More than one e-mail per cart left behind (a series): an extension's, or
   later if asked.
+
+## As built
+
+- **d3:** the box is sent to the site by its script as soon as it is
+  ticked (`/_/checkout/remind`), so a buyer who leaves without sending the
+  form is reminded; for that the published site's policy allows
+  `connect-src 'self'`, and the script sends nothing else. The address is
+  forgotten once the e-mail is sent; the counts are of the last 30 days.
+- **d4:** an address waiting for stock is sent its e-mail even if the owner
+  turned the offer off after it was given.
+- **d5:** the wishlist is on with the shop, and the owner may turn it off
+  (Settings → Shop); a list joined to an account follows what the browser
+  took off since (`removed`).
+- **d6:** an order completed before the e-mail was turned on is asked only
+  when it was completed within the last few days (three past the days set).
+- **d7:** pictures sent again with a review replace those it had.

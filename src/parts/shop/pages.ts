@@ -103,6 +103,10 @@ export interface OrderData {
   history: { state: OrderState; at: string }[];
   /** When the buyer asked for their files at once and agreed to lose the right to withdraw (ADR 0126 d5). */
   waived?: string;
+  /** The buyer asked not to be e-mailed for a review (ADR 0135 d6). */
+  noReviewMail?: true;
+  /** When the e-mail that asks for a review was sent (ADR 0135 d6): never twice. */
+  reviewAsked?: string;
   /**
    * VAT charged other than at home (ADR 0134 d5): at the buyer's country's
    * rates (`oss`), or not at all for a business of another member state
@@ -215,7 +219,8 @@ export interface ReviewAsked {
   name: string;
   /** The name a new review is shown under, to start with: the buyer's first name. */
   suggested: string;
-  review: { stars: number; body: string; name: string; state: 'waiting' | 'shown' } | null;
+  /** `pictures`: how many it carries (ADR 0135 d7). */
+  review: { stars: number; body: string; name: string; state: 'waiting' | 'shown'; pictures?: number } | null;
 }
 
 export interface Order {
@@ -381,16 +386,18 @@ export function reviewsPart(said: Words, asked: ReviewAsked[], action: string): 
       .map((s) => `<input type="radio" id="${id}-s${s}" name="stars" value="${s}"${r?.stars === s ? ' checked' : ''} required><label for="${id}-s${s}" title="${escape(starsText(said, s))}"><span>${escape(starsText(said, s))}</span></label>`)
       .join('');
     const form =
-      `<form class="form review-form" method="post" action="${escape(action)}" accept-charset="utf-8">` +
+      `<form class="form review-form" method="post" action="${escape(action)}" accept-charset="utf-8" enctype="multipart/form-data">` +
       `<input type="hidden" name="product" value="${escape(a.product)}">` +
       `<fieldset class="review-stars"><legend>${escape(said.reviewStars)}</legend><span class="stars-input">${stars}</span></fieldset>` +
       `<p class="form-field"><label for="${id}-body">${escape(said.reviewText)}</label><textarea id="${id}-body" name="body" rows="4" maxlength="3000">${escape(r?.body ?? '')}</textarea></p>` +
       `<p class="form-field"><label for="${id}-name">${escape(said.reviewName)}</label><input id="${id}-name" name="name" type="text" maxlength="60" value="${escape(r?.name ?? a.suggested)}" required></p>` +
+      // Up to three pictures (ADR 0135 d7); the page's script says at once when there are too many or one is too large.
+      `<p class="form-field"><label for="${id}-pictures">${escape(said.reviewPictures)}</label><input id="${id}-pictures" name="pictures" type="file" accept="image/jpeg,image/png,image/webp" multiple data-most="3" data-max="${10 * 1024 * 1024}" data-too-many="${escape(said.reviewPicturesTooMany)}" data-too-large="${escape(said.reviewPicturesTooLarge)}" aria-describedby="${id}-pictures-hint"><small id="${id}-pictures-hint">${escape(r?.pictures ? `${said.reviewPicturesHint} ${said.reviewPicturesReplace}` : said.reviewPicturesHint)}</small></p>` +
       `<p><button class="button" type="submit">${escape(said.reviewSend)}</button></p></form>`;
     return (
-      `<li data-review-for="${escape(a.product)}"><strong>${escape(a.name)}</strong>` +
+      `<li id="${id}" data-review-for="${escape(a.product)}"><strong>${escape(a.name)}</strong>` +
       (r
-        ? `<p><span class="stars" role="img" aria-label="${escape(starsText(said, r.stars))}">${'★'.repeat(r.stars)}${'☆'.repeat(5 - r.stars)}</span> <small data-review-state="${r.state}">${escape(r.state === 'shown' ? said.reviewShown : said.reviewWaiting)}</small></p>${r.body ? `<p>${escape(r.body)}</p>` : ''}<details><summary>${escape(said.reviewChange)}</summary>${form}</details>`
+        ? `<p><span class="stars" role="img" aria-label="${escape(starsText(said, r.stars))}">${'★'.repeat(r.stars)}${'☆'.repeat(5 - r.stars)}</span> <small data-review-state="${r.state}">${escape(r.state === 'shown' ? said.reviewShown : said.reviewWaiting)}</small></p>${r.body ? `<p>${escape(r.body)}</p>` : ''}${r.pictures ? `<p><small data-review-pictures="${r.pictures}">${escape(said.reviewPicturesKept.replace('{count}', String(r.pictures)))}</small></p>` : ''}<details><summary>${escape(said.reviewChange)}</summary>${form}</details>`
         : form) +
       `</li>`
     );
@@ -447,6 +454,10 @@ export function checkoutForm(
     digital?: boolean;
     /** What is left to pay once a gift card paid its part (ADR 0135 d2): nothing, and no way to pay is asked. */
     due?: number;
+    /** The box to have the cart e-mailed if the buyer does not finish (ADR 0135 d3): shown while the owner reminds carts. */
+    remind?: boolean;
+    /** The sentence that a review will be asked for, with a box to say no (ADR 0135 d6). */
+    reviewMail?: boolean;
   },
 ): string {
   const delivered = options.delivered !== false;
@@ -475,6 +486,10 @@ export function checkoutForm(
     `<h2>${escape(said.checkoutContact)}</h2>` +
     field(said.checkoutName, 'name', 'text', 'maxlength="120" autocomplete="name" required') +
     field(said.checkoutEmail, 'email', 'email', 'maxlength="254" autocomplete="email" required') +
+    // Not ticked: only a buyer who asks is reminded (ADR 0135 d3, option A). The page's script tells the shop when it is ticked.
+    (options.remind
+      ? `<p class="form-field form-consent"><label><input type="checkbox" name="remind" value="yes"${typed.remind === 'yes' ? ' checked' : ''} data-cart-remind> ${escape(said.checkoutRemind)}</label></p>`
+      : '') +
     field(said.checkoutPhone, 'phone', 'tel', 'maxlength="30" autocomplete="tel" required') +
     (delivered
       ? `<fieldset${bad.has('shipping') ? ' aria-invalid="true"' : ''}><legend>${escape(said.checkoutShipping)}</legend>${shipping}</fieldset>` +
@@ -498,6 +513,9 @@ export function checkoutForm(
       ? `<p data-checkout-paid-by-card>${escape(said.orderPaidByCard)}</p>`
       : `<fieldset${bad.has('payment') ? ' aria-invalid="true"' : ''}><legend>${escape(said.checkoutPayment)}</legend>${payments}</fieldset>`) +
     `<p class="form-field"><label for="checkout-note">${escape(said.checkoutNote)}</label><textarea id="checkout-note" name="note" rows="3" maxlength="1000">${escape(typed.note ?? '')}</textarea></p>` +
+    (options.reviewMail
+      ? `<p class="form-field form-consent" data-checkout-review-mail><small>${escape(said.checkoutReviewMail)}</small><br><label><input type="checkbox" name="noreview" value="yes"${typed.noreview === 'yes' ? ' checked' : ''}> ${escape(said.checkoutNoReviewMail)}</label></p>`
+      : '') +
     `<p class="form-field form-consent"><label><input type="checkbox" name="terms" value="yes" required${bad.has('terms') ? ' aria-invalid="true"' : ''}> ${escape(said.checkoutTerms)}</label>` +
     `${settings.terms ? ` <a href="${escape(settings.terms)}">${escape(said.checkoutTermsLink)}</a>` : ''}</p>` +
     (options.digital
