@@ -25,6 +25,7 @@ const NAMES: Record<string, string> = {
   welcome: t.mail.welcome,
   invite: t.mail.invite,
   deleted: t.mail.deleted,
+  signInCode: t.mail.signInCode,
   orderReceived: t.mail.orderReceived,
   orderPaid: t.mail.orderPaid,
   orderSent: t.mail.orderSent,

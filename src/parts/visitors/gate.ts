@@ -26,9 +26,24 @@ export interface VisitorSettings {
   levels: Level[];
   /** The level each new account receives, '' for none. */
   welcome: string;
+  /** The ways a visitor signs in (ADR 0138 d2); at least one is on. */
+  ways: SignInWays;
 }
 
-export const VISITORS_OFF: VisitorSettings = { on: false, signup: 'closed', privacy: '', levels: [], welcome: '' };
+/** The ways to sign in the owner offers (ADR 0138 d2): a password, as before, and a code by e-mail (d3). */
+export interface SignInWays {
+  password: boolean;
+  code: boolean;
+}
+
+export const VISITORS_OFF: VisitorSettings = { on: false, signup: 'closed', privacy: '', levels: [], welcome: '', ways: { password: true, code: false } };
+
+/** The ways asked for; with none, the password, so that nobody is left without a way in. */
+export function normalizeWays(input: unknown): SignInWays {
+  const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  const code = raw.code === true;
+  return { password: raw.password !== false || !code, code };
+}
 
 export function normalizeVisitorSettings(input: unknown): VisitorSettings {
   const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
@@ -41,6 +56,7 @@ export function normalizeVisitorSettings(input: unknown): VisitorSettings {
     privacy: /^(\/(?!\/)|https?:\/\/)[^\s"<>]*$/.test(privacy) ? privacy : '',
     levels,
     welcome: levels.some((l) => l.id === raw.welcome) ? (raw.welcome as string) : '',
+    ways: normalizeWays(raw.ways),
   };
 }
 
@@ -155,11 +171,14 @@ export function visitorGate(store: Store, deps: VisitorDeps, mailReady: () => Pr
     async admin(request, url, me, body) {
       const now = await settings();
       if (url.pathname === '/api/visitors' && request.method === 'PUT') {
-        const asked = normalizeVisitorSettings({ ...now, ...body });
+        const ways = body.ways && typeof body.ways === 'object' ? { ...now.ways, ...(body.ways as Record<string, unknown>) } : now.ways;
+        const asked = normalizeVisitorSettings({ ...now, ...body, ways });
         // Confirming an address and a forgotten password need mail that works (ADR 0064 d2).
         // Asked when it is turned on: what else the owner changes later is saved, even while the mail server fails.
         const opening = asked.on && asked.signup === 'open' && !(now.on && now.signup === 'open');
         if (opening && !(await mailReady())) return json({ error: 'open sign-up needs a mail server: set one in Settings → E-mail first' }, 409);
+        // A code is sent by e-mail (ADR 0138 d3): it needs mail too, asked as it is turned on.
+        if (asked.on && asked.ways.code && !(now.on && now.ways.code) && !(await mailReady())) return json({ error: 'a code by e-mail needs a mail server: set one in Settings → E-mail first' }, 409);
         await store.setVisitorSettings(asked);
         if (!asked.on) return json({ settings: asked, mail: await mailReady() });
       } else if (!now.on) {

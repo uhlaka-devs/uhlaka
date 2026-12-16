@@ -37,6 +37,22 @@ const HOUR = 3_600_000;
 export const PICTURE_MAX = 5 * 1024 * 1024;
 /** Pictures one visitor may send in an hour: enough to try a few, too few to keep the server busy. */
 const PICTURES_PER_HOUR = 20;
+/** A code by e-mail (ADR 0138 d3): how long it works, and the wrong tries that spend it. */
+const CODE_MS = 10 * 60_000;
+const CODE_TRIES = 5;
+/** Codes one address may be sent in an hour: each one is an e-mail its owner sees, and five tries at most. */
+const CODES_PER_ADDRESS = 10;
+/** The cookie that ties a code to the browser that asked for it (ADR 0138 d3), only under /_/account. */
+const CODE_COOKIE = `${NAME}_code`;
+/** How long someone new who proved their address by a code has to give their name. */
+const FINISH_MS = 30 * 60_000;
+/** Eight digits, each as likely as the others. */
+const newCode = (): string => {
+  const one = new Uint32Array(1);
+  do crypto.getRandomValues(one);
+  while ((one[0] as number) >= 4_200_000_000);
+  return String((one[0] as number) % 100_000_000).padStart(8, '0');
+};
 /** Messages extensions may send one visitor in an hour (ADR 0064 d7). */
 const LENT_MAILS_PER_VISITOR = 10;
 
@@ -176,7 +192,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
   const siteOf = (): Promise<Site> => store.site();
   const mails = await openMailQueue(store, deps.mail, log);
   const queue = mails.queue;
-  const enqueue = async (to: string, what: TemplateName, language: string, values: { name: string; link: string }): Promise<void> => {
+  const enqueue = async (to: string, what: TemplateName, language: string, values: { name: string; link: string; code?: string }): Promise<void> => {
     const site = await siteOf();
     await queue(to, what, renderTemplate(normalizeTemplates(await store.mailTemplates()), what, language, { ...values, site: site.name }));
   };
@@ -197,13 +213,16 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
     (await shared.hit(`visitor-mail:${hashed(email)}`, HOUR)) <= MAILS_PER_ADDRESS && (await shared.hit(`visitor-mail-from:${hashed(ip || 'unknown')}`, HOUR)) <= MAILS_PER_VISITOR;
 
   // What a visitor's browser is told.
-  const cookieOf = (request: Request): string => {
+  const cookieOf = (request: Request, name = VISITOR_COOKIE): string => {
     for (const part of (request.headers.get('cookie') ?? '').split(';')) {
       const [key, ...rest] = part.trim().split('=');
-      if (key === VISITOR_COOKIE) return rest.join('=');
+      if (key === name) return rest.join('=');
     }
     return '';
   };
+  /** A code's own cookie: sent back only to the account's pages, and gone in ten minutes. */
+  const codeCookie = (secure: boolean, secret: string, seconds: number): string =>
+    `${CODE_COOKIE}=${secret}; Path=/_/account; HttpOnly; SameSite=Lax; Max-Age=${seconds}${secure ? '; Secure' : ''}`;
   const secureOf = (request: Request, url: URL): boolean => url.protocol === 'https:' || request.headers.get('x-forwarded-proto') === 'https';
   const cookie = (secure: boolean, secret: string, seconds: number): string =>
     `${VISITOR_COOKIE}=${secret}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}${secure ? '; Secure' : ''}`;
@@ -265,7 +284,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
     const field = (name: string, max = 500): string => (fields.get(name) ?? '').slice(0, max);
     const language = languageOf(site, url.searchParams.get('l') ?? field('l'), me);
     const query = language === site.language ? '' : `?l=${encodeURIComponent(language)}`;
-    const { said, at, form, name, email, password, consent, link: linkTo } = parts(language, query);
+    const { said, at, field: field_, form, name, email, password, consent, link: linkTo } = parts(language, query);
     const frame = await deps.frame(language);
     if (frame === null) return plain('nothing is published yet', 404);
     const draw = (title: string, inside: string, notice?: Notice, status = 200, headers: Record<string, string> = {}): Response =>
@@ -282,6 +301,32 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
     const signIn = async (visitor: Visitor, back = '', notice = ''): Promise<Response> =>
       to(back || '/_/account', back ? '' : notice, { 'set-cookie': cookie(secure, await startSession(visitor.id), SESSION_DAYS * 86_400) });
     const mailReady = async (): Promise<boolean> => (await siteMailer(store, deps.mail)) !== null;
+    /**
+     * An address proved by a code or its link (ADR 0138 d3): its account is
+     * signed in; one waiting for confirmation, or invited, is confirmed by it;
+     * someone new, where anyone may sign up, gives their name first.
+     */
+    const proved = async (address: string, back: string, headers: Record<string, string> = {}): Promise<Response> => {
+      const visitor = await byEmail(address);
+      if (visitor?.confirmedAt) return signIn(visitor, back);
+      if (visitor?.name) return welcome(visitor, address, visitor.name, back);
+      if (!visitor && settings.signup !== 'open') return signupForm();
+      const token = newSecret();
+      await shared.set(`visitor-code-new:${hashed(token)}`, JSON.stringify({ email: address, back }), FINISH_MS);
+      return finishPage(token, undefined, '', 200, headers);
+    };
+    /** An account confirmed by a code: made, or one that waited; then welcomed, as a link confirms one (ADR 0064 d1). */
+    const welcome = async (visitor: Visitor | null, address: string, named: string, back: string): Promise<Response> => {
+      const id = visitor?.id ?? crypto.randomUUID();
+      const now = new Date().toISOString();
+      if (visitor) await db.run('UPDATE visitors SET name = ?, confirmed_at = ? WHERE id = ?', [named, now, id]);
+      else await db.run('INSERT INTO visitors (id, email, name, password, language, created_at, confirmed_at, last_at) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)', [id, address, named, '', language, now, now]);
+      await db.run("DELETE FROM visitor_links WHERE visitor_id = ? AND kind IN ('confirm', 'invite')", [id]);
+      await welcomed(id);
+      const made = (await byId(id)) as Visitor;
+      await enqueue(address, 'welcome', made.language, { name: named, link: `${base}/_/account` });
+      return to(back || '/_/account', back ? '' : 'confirmed', { 'set-cookie': cookie(secure, await startSession(id), SESSION_DAYS * 86_400) });
+    };
     const base = baseOf(site, url);
     const linkUrl = (secret: string): string => `${base}/_/account/link?k=${secret}${language === site.language ? '' : `&l=${encodeURIComponent(language)}`}`;
 
@@ -300,18 +345,43 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
       return words ? { text: words } : undefined;
     };
 
+    /** The form that asks for a code by e-mail (ADR 0138 d3). */
+    const codeForm = (typed = '', back = ''): string => `<p class="lead">${escape(said.accountCodeHint)}</p>` + form('/code', email(typed, 'username'), said.accountCodeSend, back ? { back } : {});
     const signInForm = (notice?: Notice, typed = '', back = '', status = 200): Response => {
-      const signupLink = settings.signup === 'open' ? `<p>${escape(said.accountNoAccount)} ${linkTo('/signup', said.accountSignUp)}</p>` : '';
+      const { ways } = settings;
+      const signupLink = settings.signup === 'open' && ways.password ? `<p>${escape(said.accountNoAccount)} ${linkTo('/signup', said.accountSignUp)}</p>` : '';
+      // The ways the owner offers, in one column (ADR 0138 d2): the code first, then the password.
       return draw(
         said.accountSignIn,
-        form('/signin', email(typed, 'username') + password(said.accountPassword, 'current-password'), said.accountSignIn, back ? { back } : {}) +
-          `<p>${linkTo('/forgot', said.accountForgot)}</p>${signupLink}`,
+        (ways.code ? codeForm(typed, back) : '') +
+          (ways.password
+            ? (ways.code ? `<h2>${escape(said.accountWithPassword)}</h2>` : '') +
+              form('/signin', email(typed, 'username') + password(said.accountPassword, 'current-password'), said.accountSignIn, back ? { back } : {}) +
+              `<p>${linkTo('/forgot', said.accountForgot)}</p>`
+            : '') +
+          signupLink,
         notice,
         status,
       );
     };
+    /** The page that asks for the code just sent. */
+    const codePage = (address: string, back = '', notice?: Notice, status = 200, headers: Record<string, string> = {}): Response =>
+      draw(
+        said.accountSignIn,
+        `<p class="lead" data-account-code-sent>${escape(said.accountCodeSent.replace('{email}', address))}</p>` +
+          form('/code/check', field_(said.accountCode, 'code', 'text', 'inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{8,9}" maxlength="9" required'), said.accountCodeCheck, { email: address, ...(back ? { back } : {}) }) +
+          form('/code', '', said.accountCodeAgain, { email: address, ...(back ? { back } : {}) }),
+        notice,
+        status,
+        headers,
+      );
+    /** Someone new who proved their address: their name and the consent, and the account is made. */
+    const finishPage = (token: string, notice?: Notice, typed = '', status = 200, headers: Record<string, string> = {}): Response =>
+      draw(said.accountFinish, `<p class="lead">${escape(said.accountFinishHint)}</p>` + form('/code/finish', name(typed) + consent(settings.privacy), said.accountMake, { t: token }), notice, status, headers);
     const signupForm = (notice?: Notice, typed: { name?: string; email?: string } = {}, status = 200): Response => {
       if (settings.signup !== 'open') return draw(said.accountSignUp, `<p class="lead">${escape(settings.signup === 'invite' ? said.accountInviteOnly : said.accountClosed)}</p><p>${linkTo('', said.accountSignIn)}</p>`, undefined, 403);
+      // Without passwords, an account is made by a code: the name is asked once the address is proved (ADR 0138 d3).
+      if (!settings.ways.password) return draw(said.accountSignUp, codeForm(typed.email) + `<p>${escape(said.accountHaveAccount)} ${linkTo('', said.accountSignIn)}</p>`, notice, status);
       return draw(
         said.accountSignUp,
         form('/signup', name(typed.name) + email(typed.email) + password(said.accountPassword, 'new-password') + consent(settings.privacy), said.accountMake) +
@@ -333,11 +403,10 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
             (await picturePart(visitor)) +
             levelsPart(visitor) +
             sections +
-            `<h2>${escape(said.accountChangePassword)}</h2>` +
-            form('/password', password(said.accountCurrentPassword, 'current-password') + password(said.accountNewPassword, 'new-password'), said.accountChangePassword) +
+            passwordPart(visitor) +
             `<h2>${escape(said.accountDownload)}</h2><p><a class="button" href="/_/account/data" download>${escape(said.accountDownload)}</a></p>` +
             `<h2>${escape(said.accountDelete)}</h2><p>${escape(said.accountDeleteHint)}</p>` +
-            form('/delete', password(said.accountCurrentPassword, 'current-password'), said.accountDelete) +
+            form('/delete', hasPassword(visitor) ? password(said.accountCurrentPassword, 'current-password') : sure(), said.accountDelete) +
             form('/signout', '', said.accountSignOut),
           notice,
         ),
@@ -366,6 +435,16 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
           : '')
       );
     };
+    /** An account made by a code has no password until its visitor sets one (ADR 0138 d6). */
+    const hasPassword = (visitor: Visitor): boolean => (visitor as Visitor & { password?: string }).password !== '';
+    const passwordPart = (visitor: Visitor): string => {
+      if (hasPassword(visitor)) return `<h2>${escape(said.accountChangePassword)}</h2>` + form('/password', password(said.accountCurrentPassword, 'current-password') + password(said.accountNewPassword, 'new-password'), said.accountChangePassword);
+      // Without passwords offered, there is none to set.
+      if (!settings.ways.password) return '';
+      return `<h2>${escape(said.accountSetPassword)}</h2><p>${escape(said.accountSetPasswordHint)}</p>` + form('/password', password(said.accountNewPassword, 'new-password'), said.accountSetPassword);
+    };
+    /** Deleting an account without a password: a box ticked, by the visitor signed in. */
+    const sure = (): string => `<p class="form-field"><label><input type="checkbox" name="sure" value="yes" required> ${escape(said.accountDeleteSure)}</label></p>`;
     /** A section of My account (ADR 0089 d6), drawn by the site from its rows. */
     const sectionPart = (section: AccountSection): string => sectionHtml(section, said.accountSectionEmpty, section.id === 'shop/orders' ? ' data-my-orders' : '');
     /** The levels held, by the names the owner gave them; nothing while the site has none. */
@@ -384,7 +463,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         return signInForm(shownNotice(), '', backOf(url.searchParams.get('back') ?? ''));
       }
       case '/_/account/signin': {
-        if (!post) return to('/_/account');
+        if (!post || !settings.ways.password) return to('/_/account');
         const address = cleanEmail(field('email', 300));
         const back = backOf(field('back'));
         if (await tooMany(address)) return signInForm({ text: said.accountTooMany, failed: true }, address, back, 429);
@@ -410,7 +489,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
       }
       case '/_/account/signup': {
         if (me) return to('/_/account');
-        if (!post || settings.signup !== 'open') return signupForm();
+        if (!post || settings.signup !== 'open' || !settings.ways.password) return signupForm();
         const typed = { name: field('name', 120).trim(), email: field('email', 300).trim() };
         const address = cleanEmail(typed.email);
         const chosen = field('password', PASSWORD_MAX + 1);
@@ -434,6 +513,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         return checkMail();
       }
       case '/_/account/forgot': {
+        if (!settings.ways.password) return to('/_/account');
         const hint = `<p class="lead">${escape(said.accountForgotHint)}</p>`;
         const forgotForm = (notice?: Notice): Response => draw(said.accountForgot, hint + form('/forgot', email(), said.accountForgotSend) + `<p>${linkTo('', said.accountSignIn)}</p>`, notice);
         if (!(await mailReady())) return draw(said.accountForgot, `<p class="lead">${escape(said.accountNoMail)}</p>`, undefined, 503);
@@ -496,6 +576,91 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         await shared.del(`visitor-tries:${hashed(spent.visitor.email)}`);
         return signIn(spent.visitor, '', isInvite ? 'confirmed' : 'password');
       }
+      case '/_/account/code': {
+        // A code by e-mail (ADR 0138 d3): asked for, then its link opened.
+        if (!settings.ways.code) return plain('not found', 404);
+        if (me) return to('/_/account');
+        if (!post) {
+          const k = (url.searchParams.get('k') ?? '').slice(0, 100);
+          if (!k || !(await shared.get(`visitor-code-link:${hashed(k)}`))) return draw(said.accountLinkGone, `<p>${linkTo('', said.accountSignIn)}</p>`, undefined, 410);
+          // A click: mail programs that open links to look at them do not sign anyone in.
+          return draw(said.accountCodeLink.replace('{site}', site.name), `<p class="lead">${escape(said.accountCodeLinkHint)}</p>` + form('/code/check', '', said.accountCodeCheck, { k }));
+        }
+        const address = cleanEmail(field('email', 300));
+        const back = backOf(field('back'));
+        if (!address) return signInForm({ text: said.accountInvalid, failed: true }, '', back, 400);
+        if (!(await mailReady())) return signInForm({ text: said.accountNoMail, failed: true }, address, back, 503);
+        const visitor = await byEmail(address);
+        // Only to an account, or to someone new where anyone may sign up; the page is the same either way.
+        // Each ask is an attempt of its own, tied to this browser by a cookie: a code works only where it was asked for,
+        // and wrong tries spend only that attempt, so nobody can keep another from signing in (ADR 0138 d3).
+        const attempt = newSecret();
+        if (
+          (visitor || settings.signup === 'open') &&
+          (await shared.hit(`visitor-code-mail:${hashed(address)}`, HOUR)) <= CODES_PER_ADDRESS &&
+          (await shared.hit(`visitor-mail-from:${hashed(ip || 'unknown')}`, HOUR)) <= MAILS_PER_VISITOR
+        ) {
+          const code = newCode();
+          const k = newSecret();
+          const ends = Date.now() + CODE_MS;
+          await shared.set(`visitor-code:${hashed(attempt)}`, JSON.stringify({ email: address, code: hashed(`${attempt}:${code}`), tries: 0, ends, link: hashed(k) }), CODE_MS);
+          await shared.set(`visitor-code-link:${hashed(k)}`, JSON.stringify({ email: address, back, attempt: hashed(attempt) }), CODE_MS);
+          const params = new URLSearchParams({ k });
+          if (language !== site.language) params.set('l', language);
+          await enqueue(address, 'signInCode', visitor?.language ?? language, { name: visitor?.name ?? '', code: `${code.slice(0, 4)} ${code.slice(4)}`, link: `${base}/_/account/code?${params}` });
+        }
+        return codePage(address, back, undefined, 200, { 'set-cookie': codeCookie(secure, attempt, CODE_MS / 1000) });
+      }
+      case '/_/account/code/check': {
+        if (!settings.ways.code) return plain('not found', 404);
+        if (!post) return to('/_/account');
+        const k = field('k', 100);
+        if (k) {
+          const raw = await shared.get(`visitor-code-link:${hashed(k)}`);
+          if (!raw) return draw(said.accountLinkGone, `<p>${linkTo('', said.accountSignIn)}</p>`, undefined, 410);
+          const { email: address, back, attempt } = JSON.parse(raw) as { email: string; back: string; attempt: string };
+          await shared.del(`visitor-code-link:${hashed(k)}`);
+          await shared.del(`visitor-code:${attempt}`);
+          return proved(address, backOf(back));
+        }
+        const address = cleanEmail(field('email', 300));
+        const back = backOf(field('back'));
+        if (!address) return to('/_/account');
+        const attempt = cookieOf(request, CODE_COOKIE).slice(0, 100);
+        const key = `visitor-code:${hashed(attempt)}`;
+        const raw = attempt ? await shared.get(key) : null;
+        const kept = raw ? (JSON.parse(raw) as { email: string; code: string; tries: number; ends: number; link: string }) : null;
+        const given = field('code', 20).replace(/\s+/g, '');
+        if (kept && kept.email === address && kept.ends > Date.now() && /^\d{8}$/.test(given) && hashed(`${attempt}:${given}`) === kept.code) {
+          await shared.del(key);
+          await shared.del(`visitor-code-link:${kept.link}`);
+          return proved(address, back, { 'set-cookie': codeCookie(secure, '', 0) });
+        }
+        // Wrong tries are counted on the attempt: the fifth spends it.
+        if (kept) {
+          const tries = kept.tries + 1;
+          if (tries >= CODE_TRIES || kept.ends <= Date.now()) {
+            await shared.del(key);
+            await shared.del(`visitor-code-link:${kept.link}`);
+          } else await shared.set(key, JSON.stringify({ ...kept, tries }), kept.ends - Date.now());
+        }
+        return codePage(address, back, { text: said.accountCodeWrong, failed: true }, 401);
+      }
+      case '/_/account/code/finish': {
+        if (!settings.ways.code) return plain('not found', 404);
+        if (!post) return to('/_/account');
+        const t = field('t', 100);
+        const raw = t ? await shared.get(`visitor-code-new:${hashed(t)}`) : null;
+        if (!raw) return draw(said.accountLinkGone, `<p>${linkTo('', said.accountSignIn)}</p>`, undefined, 410);
+        const { email: address, back } = JSON.parse(raw) as { email: string; back: string };
+        const named = field('name', 120).trim();
+        if (!named || fields.get('consent') !== 'yes') return finishPage(t, { text: said.accountInvalid, failed: true }, named, 400);
+        await shared.del(`visitor-code-new:${hashed(t)}`);
+        const visitor = await byEmail(address);
+        if (visitor?.confirmedAt) return signIn(visitor, backOf(back));
+        if (!visitor && settings.signup !== 'open') return signupForm();
+        return welcome(visitor, address, named, backOf(back));
+      }
       case '/_/account/picture': {
         if (!me) return to('/_/account');
         if (!post) {
@@ -540,7 +705,9 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
       case '/_/account/password': {
         if (!me || !post) return to('/_/account');
         if (await tooMany(me.email)) return accountPage(me, { text: said.accountTooMany, failed: true }, 429);
-        if (!(await checkHash(field('current', PASSWORD_MAX + 1), me.password))) {
+        // One without a password sets a first one, while passwords are offered (ADR 0138 d6).
+        if (!hasPassword(me) && !settings.ways.password) return to('/_/account');
+        if (hasPassword(me) && !(await checkHash(field('current', PASSWORD_MAX + 1), me.password))) {
           await failed(me.email);
           return accountPage(me, { text: said.accountWrong, failed: true }, 401);
         }
@@ -555,7 +722,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
       case '/_/account/delete': {
         if (!me || !post) return to('/_/account');
         if (await tooMany(me.email)) return accountPage(me, { text: said.accountTooMany, failed: true }, 429);
-        if (!(await checkHash(field('current', PASSWORD_MAX + 1), me.password))) {
+        if (!hasPassword(me) ? fields.get('sure') !== 'yes' : !(await checkHash(field('current', PASSWORD_MAX + 1), me.password))) {
           await failed(me.email);
           return accountPage(me, { text: said.accountWrong, failed: true }, 401);
         }

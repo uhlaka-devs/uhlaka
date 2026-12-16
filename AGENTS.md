@@ -328,6 +328,20 @@ What Uhlaka is and what it does: [README.md](README.md),
   there is none, so a built page never says who gave one. The owner removes
   one with `DELETE /api/visitors/picture`. A content file holds no pictures
   of visitors.
+- **Ways a visitor signs in** (ADR 0138): `VisitorSettings.ways`
+  (`password`, `code`; `normalizeWays` keeps at least one). A code by e-mail
+  is eight digits, one per attempt: the attempt's secret is the cookie
+  `uhlaka_code` (Path `/_/account`), and `Shared` keeps, for ten minutes,
+  `visitor-code:<hash of the attempt>` (the address, the hash of attempt and
+  code, tries) and `visitor-code-link:<hash of the link's secret>`; never the
+  database, never a log. Five wrong tries spend the attempt only; wrong codes
+  are not counted with wrong passwords, so no one can lock a visitor out. A
+  code goes only to an account, or to someone new while sign-up is open, and
+  the page says the same either way. An account made by a code has
+  `password` `''`: `hasPassword` decides what My account offers. The code's
+  link only shows a button (GET); the POST signs in, so mail scanners sign
+  nobody in. Passkeys and Google, Apple, Microsoft and Facebook come in the
+  next steps of the ADR, written by us with no library (d1).
 - **Invoices made by the site** (ADR 0122): with Settings → Shop → Invoices
   set to "Uhlaka makes them" (`maker: 'uhlaka'`), the shop numbers each
   invoice itself (`shop_invoice_docs`, one row per number, `code` =

@@ -174,6 +174,8 @@ export interface VisitorSettings {
   /** The member levels the owner named (ADR 0064 d3), and the one each new account receives ('' for none). */
   levels: Level[];
   welcome: string;
+  /** The ways a visitor signs in (ADR 0138 d2): at least one is on. */
+  ways: { password: boolean; code: boolean };
 }
 export interface VisitorInfo {
   id: string;
@@ -884,7 +886,7 @@ export const api = {
     return response.blob();
   },
   visitors: () => call<VisitorsShown>('GET', '/api/visitors'),
-  setVisitors: (settings: Partial<VisitorSettings>) => call<VisitorsShown>('PUT', '/api/visitors', settings),
+  setVisitors: (settings: Partial<Omit<VisitorSettings, 'ways'>> & { ways?: Partial<VisitorSettings['ways']> }) => call<VisitorsShown>('PUT', '/api/visitors', settings),
   inviteVisitor: (email: string, name: string, language: string) => call<VisitorsShown>('POST', '/api/visitors', { email, name, language }),
   removeVisitor: (id: string) => call<VisitorsShown>('DELETE', `/api/visitors?id=${encodeURIComponent(id)}`),
   removeVisitorPicture: (id: string) => call<VisitorsShown>('DELETE', `/api/visitors/picture?id=${encodeURIComponent(id)}`),

@@ -1,0 +1,223 @@
+# ADR 0138 — More ways for a visitor to sign in: a passkey, a code by e-mail, and an account at Google, Apple, Microsoft or Facebook
+
+- **Status:** Accepted (David, 2026-12-16: "mergem pe ce recomanzi tu" (we go
+  with what you recommend), then "da" to this record)
+- **Date:** 2026-12-16
+- **Asked by:** David, 2026-12-16, project chat ("da", to the coordinator's
+  proposal to continue beta 1 with visitor sign-in: passkey, a code by
+  e-mail, and Google, Apple, Microsoft or Facebook accounts). Listed in
+  `uhlaka-private`,
+  `decisions/beta-readiness-2026-12-11.md` ("sign-in with Google/Apple");
+  `decisions/architecture-recommendations-2026-12-02.md` left passkeys for
+  visitors for later.
+- **Builds on:** ADR 0064 (visitor accounts), ADR 0106 d1 (passkeys for the
+  admin, `src/site/webauthn.ts`), ADR 0019 and ADR 0064 d5 (the site's mail
+  and its queue), ADR 0060 d3 (off costs nothing), ADR 0086 (the static
+  export), ADR 0116 (Cloudflare)
+
+A visitor signs in today with an address and a password only (ADR 0064 d1).
+A shop, a membership site or a community loses people at that form: they
+have a password to invent, and one more to forget. WordPress gets the other
+ways from plugins (Nextend Social Login, WooCommerce's, a passkey plugin);
+Shopify offers a code by e-mail and Shop/Google/Facebook; here they come
+with the visitor accounts, each off until the owner turns it on.
+
+## Decisions
+
+### d1. Written by us, no new dependency
+
+The program keeps no library for sign-in (ADR 0105, ADR 0106; "no new
+dependency", 2026-12-02, point 4). The visitor's ways are built the same:
+
+- **Passkeys** reuse `src/site/webauthn.ts`, which the admin already uses.
+- **A code by e-mail** uses the queue of ADR 0064 d5.
+- **Google, Apple, Microsoft and Facebook** are OpenID Connect (OAuth 2.0
+  with an `id_token`): a redirect, a back-channel request for the token, and
+  its signature checked with WebCrypto against the provider's published keys.
+  One small module (`src/parts/visitors/oidc.ts`) with one short description
+  per provider; it runs the same on Bun and on Cloudflare (ADR 0116).
+
+Better Auth (which Zveltio uses) was considered: it brings its own tables,
+database adapters and session model, which would double what the admin and
+the visitors already have, and one more dependency to keep safe.
+
+### d2. The owner chooses the ways, in one place
+
+**Settings → Visitor accounts → Ways to sign in** lists:
+
+| Way | On by default | Needs |
+| --- | --- | --- |
+| E-mail and password | yes (as today) | a mail server |
+| A code by e-mail | no | a mail server |
+| Passkey | no | a served site over https (or `localhost`) |
+| Google, Apple, Microsoft, Facebook | no | the owner's own app at that provider (d5) |
+
+At least one way stays on; the screen refuses to turn off the last. Turning
+off a way keeps the accounts: a visitor who used only that way signs in with
+a code by e-mail, or a link to set a password if codes are off.
+
+The sign-in page shows the ways turned on, in one column: the provider
+buttons on top, then "Send me a code", then the address and password, then
+"Sign in with a passkey". Sign-up and sign-in are one page for the providers
+and the code: someone new is asked only their name and the consent to the
+privacy page (ADR 0064 d1).
+
+### d3. A code by e-mail
+
+The visitor types their address; the site sends an **8-digit code**, which
+works for **10 minutes**, once. The same message carries a link that signs
+in on the device that opens it, for someone who reads mail on another device
+than the one they type on. The link's page shows a button; only pressing it
+signs in, so a mail program that opens links to look at them signs nobody in.
+
+- **Each ask is an attempt of its own, tied to the browser that asked** by a
+  cookie of its own (`HttpOnly`, only under `/_/account`, ten minutes). A
+  code works only with that cookie, and **5 wrong tries spend that attempt
+  only**: someone guessing from elsewhere can neither use a code nor keep the
+  visitor from signing in. Wrong codes are not counted with wrong passwords,
+  for the same reason.
+- **Kept ten minutes where the processes share them**, never in the
+  database: the code as a hash bound to its attempt, the link as the hash of
+  its secret. Someone who read what is kept could not use it without the
+  browser's cookie.
+- **At most 10 codes an hour for one address** (each is an e-mail its owner
+  sees) and 10 messages an hour from one address (IP), as for the other
+  account messages. With five tries each, guessing a code would take tens of
+  thousands of years of e-mails.
+- The answer is the same whether the address has an account or not
+  ("If there is an account, a code is on its way"); a new address, where
+  sign-up is open (ADR 0064 d2), becomes an account confirmed by the code.
+- A new message template, **"A code to sign in"**, in English and Romanian,
+  changed by the owner like the others (ADR 0064 d5); `{code}` is written in
+  two groups of four.
+
+As built, after reading Pilcrow's guides (the author of Lucia, at
+auth.pilcrowonpaper.com, "Email code authentication" and "Email address
+verification codes"), which David suggested on 2026-12-16: the code grew
+from six digits to eight, and became bound to an attempt and a browser
+instead of to the address alone.
+
+### d4. Passkeys for visitors
+
+As for the admin (ADR 0106 d1): discoverable, the person verified, no
+attestation, ES256, EdDSA and RS256, the site's host as its id.
+
+- **Added in My account → Passkeys**, by a visitor signed in; up to 10.
+- **"Sign in with a passkey"** needs no address and no password.
+- **The only script in the account's pages**: the account pages work without
+  script (ADR 0064 d1), but a browser asks for a passkey only from script. A
+  small script of the site's own is loaded on the sign-in page and on My
+  account, only while passkeys are on; without script, the button is not
+  shown and the other ways stay.
+- Wrong signatures are counted with wrong passwords.
+
+### d5. Google, Apple, Microsoft and Facebook, with the owner's own keys
+
+Each site signs in through **its own app at the provider**, made by the
+owner: Google Cloud, Apple Developer (a paid programme), Microsoft Entra,
+Meta for Developers. The settings screen gives each one's **return address
+to copy** (`https://<site>/_/account/with/<provider>`), a field for its id
+and secret, a "Try it" button, and a link to the guide for that provider in
+`uhlaka-website`, step by step with screenshots. The secret is kept as the
+site's other secrets are (ADR 0064 d5); Apple's key file (`.p8`) is kept
+and the program signs Apple's short-lived secret itself.
+
+No service of Uhlaka's sits between a site and the provider: a central
+"Sign in through Uhlaka" app would be simpler for the owner, but every
+site's sign-ins would pass through us, the provider would show Uhlaka's name
+instead of the site's, and one refusal at Google would stop every site.
+
+How it works: the authorization-code flow with PKCE and a `state` and
+`nonce` kept five minutes where the processes share them; only the scopes
+`openid email profile` (Facebook: `email public_profile`); the `id_token`'s
+issuer, audience, expiry and nonce checked. **Nothing of the provider is
+kept** except which provider and its id for the person (`sub`): no token,
+no picture, no friends.
+
+### d6. One account per address, linked safely
+
+An account is still one address (ADR 0064 d6). When a provider answers:
+
+- **Known (provider + id seen before):** signed in.
+- **New, and the address has no account:** an account is made, confirmed,
+  if the provider's token says the address is verified (Google and Apple
+  say it in `email_verified`; Microsoft only through its `xms_edov` claim;
+  for Facebook the code is always asked); otherwise the visitor confirms it
+  by a code (d3) first. Sign-up must be open or the
+  visitor invited (ADR 0064 d2).
+- **New, and the address already has an account:** linked only after a code
+  sent to that address (d3), never on the provider's word alone. A provider
+  that lets anyone type any address (Microsoft's, in the past) cannot take
+  over an account.
+- **Apple's "Hide my e-mail"**: the relay address is the account's address;
+  mail reaches the visitor through Apple once the owner adds the site's
+  sending address in Apple's settings, which the guide says.
+
+**My account → Ways you sign in** lists the password (or "none, set one"),
+the passkeys and the linked providers; any can be removed while one other
+remains. An account made through a provider has no password until the
+visitor sets one.
+
+### d7. Where it is kept
+
+A schema step adds two tables of the visitor accounts, made only where the
+accounts were ever on (ADR 0060 d3): `visitor_passkeys` (as the admin's
+`passkeys`) and `visitor_identities` (`provider`, `subject`, `visitor_id`,
+`added_at`). `visitors.password` may be empty. A code, and the link sent
+with it, are kept as d3 says, never in the database. Both tables are in a backup with the accounts
+and in "Download my data" (the provider's name and when it was linked; not
+the passkey's public key), and are deleted with the account. The complete
+export (ADR 0057) leaves them out, as it leaves out the passwords.
+
+### d8. Where it does not work
+
+- **A static export** (ADR 0086) has no accounts at all; nothing changes.
+- **Passkeys** need https or `localhost`; the switch says so on an IP
+  address.
+- **The providers** need a public https address; the "Try it" button says
+  what the provider answered when it fails.
+- **Cloudflare** (ADR 0116): everything works; WebCrypto does every check.
+
+### d9. For extensions
+
+`account.made` gains `how` (`password`, `code`, `passkey`, `google`,
+`apple`, `microsoft`, `facebook`). An extension cannot add a provider in
+this ADR: a provider sees every sign-in, which is more than any `uses` grants
+today. A later ADR may open it.
+
+### d10. Off costs nothing
+
+Each way is loaded only when it is on; while the accounts are off, none of
+this exists (ADR 0064 d8). A test guards it.
+
+## How it is built
+
+Three pull requests in `uhlaka`, each with its guide in `uhlaka-website`
+(`docs/en/`, the visitor accounts guide gains "Ways to sign in", and one page
+for each provider):
+
+1. **The code by e-mail** and the settings screen of d2 (with the template).
+2. **Passkeys for visitors** (d4) and My account → Ways you sign in (d6).
+3. **The four providers** (d5, d6), with a fake provider in the tests and
+   in the browser tests, as for the payment providers.
+
+## What this does not do
+
+- **Other providers** (GitHub, LinkedIn, X, a company's own OpenID server):
+  the module can take them later; not now.
+- **A second factor for visitors** (codes from an app): not asked.
+- **One sign-in across several Uhlaka sites**: not asked.
+- **A central Uhlaka app at the providers** (d5): left out on purpose.
+
+## What David said
+
+- 2026-12-16, on Better Auth: "dar nu folosim better auth? ce folosim in
+  proiect?" (don't we use Better Auth? what do we use?), then "mergem pe ce
+  recomanzi tu. dar nu as vrea sa avem de intretinut noi prea mult cod. imi
+  place totusi ideea de a nu avea dependente mari" (we go with what you
+  recommend, but I would not want us to maintain too much code; I like not
+  having large dependencies). So d1 keeps the code small: one OpenID Connect
+  module for every provider, the admin's passkey code reused, and a fake
+  provider in the tests to catch a provider's changes.
+- Then "da" to this record as proposed (d5: each site's own app; d6: an
+  existing address linked only after a code).
