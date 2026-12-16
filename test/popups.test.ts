@@ -107,7 +107,10 @@ describe('on a page', () => {
     // The cookies it reads are counts, numbers: the cart's (ADR 0117 d4) and the notices' (ADR 0120 d5), and a currency's code (ADR 0134 d3); it writes none.
     expect(SITE_SCRIPT.match(/cookie/g)).toEqual(['cookie']);
     expect(SITE_SCRIPT).not.toContain('document.cookie=');
-    expect(SITE_SCRIPT).not.toMatch(/fetch|XMLHttpRequest|sendBeacon/);
+    // Nothing is sent anywhere but the checkout's box for a cart left behind, to the site itself (ADR 0135 d3).
+    expect(SITE_SCRIPT).not.toMatch(/XMLHttpRequest|sendBeacon/);
+    expect(SITE_SCRIPT.match(/fetch\(/g)).toHaveLength(1);
+    expect(SITE_SCRIPT).toContain('fetch("/_/checkout/remind",');
     expect(() => new Function(SITE_SCRIPT)).not.toThrow();
   });
 

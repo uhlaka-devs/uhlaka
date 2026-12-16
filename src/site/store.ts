@@ -2711,7 +2711,27 @@ export class Store {
   /** The names of the files products give (ADR 0126 d2), kept where the library's are: moved, kept and backed up with them. */
   private async shopFileNames(): Promise<string[]> {
     if (!(await this.hasTable('shop_files'))) return [];
-    return (await this.rows<{ name: string }>('SELECT name FROM shop_files ORDER BY name')).map((r) => r.name);
+    const files = (await this.rows<{ name: string }>('SELECT name FROM shop_files ORDER BY name')).map((r) => r.name);
+    // And the pictures in reviews (ADR 0135 d7), kept the same way.
+    if (!(await this.hasTable('shop_review_pictures'))) return files;
+    return [...files, ...(await this.rows<{ name: string }>('SELECT name FROM shop_review_pictures ORDER BY name')).map((r) => r.name)];
+  }
+
+  /** Keeps the bytes of a picture in a review (ADR 0135 d7) where the library's files are, named by them; never in the library. */
+  async keepShopBytes(name: string, bytes: Uint8Array): Promise<void> {
+    await this.files.write(name, bytes);
+  }
+
+  /** The bytes kept by {@link keepShopBytes}; null when there are none. */
+  async shopBytes(name: string): Promise<Blob | null> {
+    return this.files.read(name);
+  }
+
+  /** Forgets the bytes kept by {@link keepShopBytes}. */
+  async dropShopBytes(name: string): Promise<void> {
+    // Named by its bytes: the same bytes in the library stay.
+    if (await this.row('SELECT name FROM media WHERE name = ?', [name])) return;
+    await this.files.remove(name).catch(() => undefined);
   }
 
   /**

@@ -33,6 +33,9 @@ import { type ShopGate, shopGate } from '../parts/shop/gate.ts';
 import { openMailQueue } from './mail-queue.ts';
 import type { EditTarget } from './admin-bar.ts';
 
+/** The shop's other pages (ADR 0135): a cart's reminder, the box at checkout, stock, the wishlist, a review's picture. */
+const SHOP_PATHS = /^\/_\/(cart\/(back|stop)\/[A-Za-z0-9_-]+|checkout\/remind|stock|wishlist|review-picture\/[A-Za-z0-9_-]+)\/?$/;
+
 export interface Runtime {
   url: string;
   port: number;
@@ -124,7 +127,7 @@ export function edgeKept(response: Response): boolean {
 /** The published site loads nothing from elsewhere, and no script but its own switch of colours (ADR 0074 d4): the page says so to the browser. */
 const HEADERS = {
   // Sound and video from the site itself; players only from the services a page may show (ADR 0047).
-  'content-security-policy': `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; font-src 'self'; media-src 'self'; frame-src ${EMBED_ORIGINS.join(' ')}; base-uri 'none'; frame-ancestors 'none'`,
+  'content-security-policy': `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; font-src 'self'; media-src 'self'; connect-src 'self'; frame-src ${EMBED_ORIGINS.join(' ')}; base-uri 'none'; frame-ancestors 'none'`,
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'strict-origin-when-cross-origin',
 };
@@ -287,6 +290,8 @@ export function startRuntime(
   const shop = shopGate(store);
   // Invoices are made by an extension for the owner's invoicing app (ADR 0081 d3).
   if (extensions.invoicing) shop.invoiceBy(extensions.invoicing);
+  // Money given back by the extension whose way paid (ADR 0135 d1).
+  if (extensions.refunding) shop.refundBy(extensions.refunding);
   const visitors = visitorGate(
     store,
     {
@@ -307,9 +312,15 @@ export function startRuntime(
       data: async (id) => {
         const kept = await extensions.accountData(id);
         const talked = await store.visitorConversations(id);
-        return (talked.comments as unknown[]).length || (talked.topics as unknown[]).length || (talked.follows as unknown[]).length ? { ...kept, conversations: talked } : kept;
+        // Their wishlist (ADR 0135 d5), while the shop is on.
+        const wished = (await shop.settings()).on ? await shop.wishlistData(id) : [];
+        const withWishlist = wished.length ? { ...kept, wishlist: wished } : kept;
+        return (talked.comments as unknown[]).length || (talked.topics as unknown[]).length || (talked.follows as unknown[]).length ? { ...withWishlist, conversations: talked } : withWishlist;
       },
-      forget: (id) => store.forgetVisitorConversations(id),
+      forget: async (id) => {
+        await store.forgetVisitorConversations(id);
+        await shop.forgetVisitor(id);
+      },
     },
     async () => (await siteMailer(store, mail)) !== null,
   );
@@ -474,7 +485,8 @@ export function startRuntime(
       return page;
     }
     // The cart, checkout and an order (ADR 0065 d4): not found while the shop is off (d10).
-    if (url.pathname === '/_/cart' || url.pathname === '/_/checkout' || url.pathname.startsWith('/_/order/')) return shop.fetch(request, url, shopDeps);
+    // And what ADR 0135 adds: a cart's reminder, "E-mail me when it's back", the wishlist and the pictures of reviews.
+    if (url.pathname === '/_/cart' || url.pathname === '/_/checkout' || url.pathname.startsWith('/_/order/') || SHOP_PATHS.test(url.pathname)) return shop.fetch(request, url, shopDeps);
     // A visitor's account (ADR 0064 d1): not found while the accounts are off (d8).
     if (url.pathname === '/_/account' || url.pathname.startsWith('/_/account/')) return visitors.fetch(request, url, ip);
     // A writer's picture (ADR 0130): an empty one while visitor accounts are off, so pages built before draw only the initial.

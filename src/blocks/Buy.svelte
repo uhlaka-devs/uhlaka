@@ -5,7 +5,7 @@
  * from, a quantity and "Add to cart", a plain form posted to the site's cart.
  * Drawn only while the shop is on, and never in a static export.
  */
-import { buyerCurrency, combinations, drawnCurrencies, inStock, moneyText, paid, type Post, priceIn, type ShopCurrency, type ShopShown, stockKey, VARIANT_JOIN } from '../core/index.ts';
+import { buyerCurrency, combinations, convert, drawnCurrencies, inStock, moneyText, paid, type Post, priceIn, type ShopCurrency, type ShopShown, stockKey, VARIANT_JOIN } from '../core/index.ts';
 import { wordsFor } from './words.ts';
 
 let { shop, post, typeId, language }: { shop: ShopShown; post: Post; typeId: string; language: string } = $props();
@@ -46,14 +46,28 @@ const optionText = (key: string, code: string, p: ReturnType<typeof pricesIn>): 
 /** What buyers said of it (ADR 0126 d1): their stars beside the price, leading to the reviews. */
 const rated = $derived(shop.reviews?.[`${typeId}/${slug}`] ?? null);
 const any = $derived(product?.options.length ? offered.some((c) => c.left) : (own?.left ?? false));
+/** A gift card of the buyer's own value (ADR 0135 d2): the limits in each currency, the main one's first. */
+const giftOwn = $derived(product?.giftCard && !product.options.length ? (product.giftOwn ?? null) : null);
+const limits = $derived(
+  giftOwn
+    ? drawnCurrencies(shop).map((c) => {
+        const at = (n: number): number => (c.currency ? convert(n, { ...c.currency, rounding: 'none' }) : n);
+        return { code: c.code, text: said.giftAmountRange.replace('{min}', moneyText(at(giftOwn.min), c.code, language)).replace('{max}', moneyText(at(giftOwn.max), c.code, language)) };
+      })
+    : [],
+);
+const uid = $derived(`buy-${typeId}-${slug}`.replace(/[^A-Za-z0-9_-]/g, '-'));
+/** What is sold out of a product whose stock is counted (ADR 0135 d4): its combinations, or '' for the product itself. */
+const soldOut = $derived(product?.counted ? (product.options.length ? offered.filter((c) => !c.left).map((c) => c.key) : own && !own.left && own.price !== null ? [''] : []) : []);
 </script>
 
-{#if product && own && (product.options.length ? offered.length > 0 : own.price !== null)}
+{#if product && own && (product.options.length ? offered.length > 0 : own.price !== null || giftOwn)}
   <form class="buy" id="buy" method="post" action="/_/cart" data-product={`${typeId}/${slug}`}>
     <input type="hidden" name="product" value={`${typeId}/${slug}`} />
     {#if language}<input type="hidden" name="language" value={language} />{/if}
     <p class="buy-price">
-      {#if many}{#each each as one (one.code)}{#if one.p}<span data-currency={one.code} hidden={one.code !== showing}>{@render priced(one.code, one.p)}</span>{/if}{/each}
+      {#if giftOwn}{#each limits as one (one.code)}<span data-currency={many ? one.code : undefined} hidden={many && one.code !== showing}>{one.text}</span>{/each}
+      {:else if many}{#each each as one (one.code)}{#if one.p}<span data-currency={one.code} hidden={one.code !== showing}>{@render priced(one.code, one.p)}</span>{/if}{/each}
       {:else if main}{@render priced(shop.currency, main)}{/if}
       {#if shop.vat}<small>{said.shopVat}</small>{/if}
     </p>
@@ -67,9 +81,35 @@ const any = $derived(product?.options.length ? offered.some((c) => c.left) : (ow
         </select>
       </label>
     {/if}
+    {#if giftOwn}
+      <label class="buy-gift-amount">{said.giftAmount} <input type="text" name="amount" inputmode="decimal" required autocomplete="off" /></label>
+    {/if}
+    {#if product.giftCard}
+      <details class="buy-gift" data-gift-to>
+        <summary>{said.giftSend}</summary>
+        <p><label for={`${uid}-name`}>{said.giftName}</label> <input id={`${uid}-name`} type="text" name="giftName" maxlength="80" autocomplete="off" /></p>
+        <p><label for={`${uid}-email`}>{said.giftEmail}</label> <input id={`${uid}-email`} type="email" name="giftEmail" maxlength="254" autocomplete="off" /></p>
+        <p><label for={`${uid}-from`}>{said.giftFrom}</label> <input id={`${uid}-from`} type="text" name="giftFrom" maxlength="80" autocomplete="name" /></p>
+        <p><label for={`${uid}-message`}>{said.giftMessage}</label> <textarea id={`${uid}-message`} name="giftMessage" rows="3" maxlength="500"></textarea></p>
+        <p><label for={`${uid}-day`}>{said.giftDay}</label> <input id={`${uid}-day`} type="date" name="giftDay" aria-describedby={`${uid}-day-hint`} /> <small id={`${uid}-day-hint`}>{said.giftDayHint}</small></p>
+      </details>
+    {/if}
     <label class="buy-quantity">{said.shopQuantity} <input type="number" name="quantity" value="1" min="1" max="999" inputmode="numeric" /></label>
     <button type="submit" disabled={!any}>{said.shopBuy}</button>
+    <!-- The wishlist (ADR 0135 d5): kept in the browser by the page's script, which shows the heart; nothing is sent until the list is looked at. -->
+    {#if shop.wishlist}<span class="buy-wish"><button type="button" class="wish" data-wish={`${typeId}/${slug}`} aria-pressed="false" hidden><span aria-hidden="true">♡</span> {said.wishlistKeep}</button> <a href="/_/wishlist" data-wish-link hidden>{said.wishlistLink}</a></span>{/if}
   </form>
+  <!-- "E-mail me when it's back" (ADR 0135 d4): for the product sold out, or for each combination sold out. -->
+  {#if shop.back && product.counted && soldOut.length}
+    <form class="form buy-back" method="post" action="/_/stock" data-stock-back>
+      <input type="hidden" name="product" value={`${typeId}/${slug}`} />
+      {#if language}<input type="hidden" name="language" value={language} />{/if}
+      {#if product.options.length}
+        <p class="form-field"><label for={`${uid}-back-which`}>{said.stockBackWhich}</label> <select id={`${uid}-back-which`} name="variant" required>{#each soldOut as key (key)}<option value={key}>{key}</option>{/each}</select></p>
+      {:else}<input type="hidden" name="variant" value="" />{/if}
+      <p class="form-field"><label for={`${uid}-back-email`}>{said.stockBackAsk}</label> <input id={`${uid}-back-email`} type="email" name="email" maxlength="254" autocomplete="email" required placeholder={said.stockBackEmail} /> <button class="button button-quiet" type="submit">{said.stockBackSend}</button></p>
+    </form>
+  {/if}
 {/if}
 
 {#snippet priced(code: string, p: NonNullable<ReturnType<typeof pricesIn>>)}

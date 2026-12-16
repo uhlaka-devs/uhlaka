@@ -417,6 +417,18 @@ summary.faq-question{cursor:pointer}
 .review-body{white-space:pre-line}
 .review-answer{margin:.5em 0 0;padding-inline-start:var(--t-space-sm);border-inline-start:3px solid var(--t-color-border)}
 .order-reviews{list-style:none;padding:0;display:grid;gap:var(--t-space-md)}
+/* Pictures in a review (ADR 0135 d7), the heart of the wishlist and its page (d5), "E-mail me when it's back" (d4). */
+.review-pictures{display:flex;flex-wrap:wrap;gap:var(--t-space-xs);margin:.5em 0 0}
+.review-pictures img{width:160px;height:160px;object-fit:cover;border-radius:4px}
+.wish{background:none;border:1px solid var(--t-color-border);border-radius:999px;padding:.3em .8em;cursor:pointer;color:inherit;font:inherit}
+.wish[aria-pressed=true]{border-color:currentColor}
+.wish[aria-pressed=true] [aria-hidden]{color:var(--t-color-primary)}
+.post-card .wish{align-self:flex-start;padding:.2em .6em}
+.buy-wish{display:inline-flex;gap:.5em;align-items:center;flex-wrap:wrap}
+.buy-back{margin-top:var(--t-space-sm)}
+.wishlist-items{list-style:none;padding:0;display:grid;gap:var(--t-space-md)}
+.wishlist-do{display:flex;gap:.5em;flex-wrap:wrap;align-items:center}
+.wishlist-do form{margin:0}
 .review-stars{border:0;padding:0;margin:0}
 .stars-input{display:inline-flex;flex-direction:row-reverse;gap:.1em;font-size:1.6em}
 .stars-input input{position:absolute;opacity:0;width:1px;height:1px}

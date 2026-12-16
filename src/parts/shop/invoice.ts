@@ -168,9 +168,10 @@ export function invoiceDoc(
   const vatTotal = vat.reduce((n, v) => n + v.amount, 0);
   const total = net - discount + vatTotal;
   // A credit note pays nothing back by itself: what it says is owed to the buyer.
-  const paid = made.paid && made.kind === 'invoice' ? total : 0;
+  // A gift card that paid part of it (ADR 0135 d2) is a payment already made (BT-113), never a discount.
+  const paid = made.kind !== 'invoice' ? 0 : made.paid ? total : Math.min(total, data.totals.card?.amount ?? 0);
   const issued = day(made.at);
-  const due = day(new Date(made.at.getTime() + (made.paid || made.kind === 'credit' ? 0 : seller.dueDays) * 86_400_000));
+  const due = day(new Date(made.at.getTime() + (made.paid || made.kind === 'credit' || paid >= total ? 0 : seller.dueDays) * 86_400_000));
   const b = data.buyer;
   const { series: _s, creditSeries: _c, next: _n, digits: _d, dueDays: _u, ...who } = seller;
   return {

@@ -131,11 +131,13 @@ try {
   await call('PUT', '/api/mail', { host: '127.0.0.1', security: 'plain', port: Number(process.argv[3] ?? 2525), from: 'site@example.com' });
   await call('PUT', '/api/visitors', { on: true, signup: 'open', privacy: '/about/' });
 
-  // The shop: a product in two sizes, one to download, two ways to deliver, two to pay, a coupon, two currencies.
+  // The shop: a product in two sizes, one to download, a gift card, two ways to deliver, two to pay, a coupon, two currencies.
   await call('PUT', '/api/shop', { on: true });
   await store.saveEntry('products', { title: 'Oak stool', excerpt: 'A stool for the kitchen.', cover: first, product: { price: '250', sale: '220', options: [{ name: 'Height', values: ['45 cm', '65 cm'] }], counted: true, sku: 'STOOL', vat: 21 } });
   await store.saveEntry('products', { title: 'Plans for a table', excerpt: 'Drawings to build it yourself.', product: { price: '40', delivered: false } });
-  for (const slug of ['oak-stool', 'plans-for-a-table']) await store.publishEntry('products', slug);
+  // A gift card of the buyer's own value (ADR 0135 d2): the value typed, and who it is for.
+  await store.saveEntry('products', { title: 'Gift card', excerpt: 'For someone who loves wood.', product: { giftCard: true, giftOwn: { min: '50', max: '1000' } } });
+  for (const slug of ['oak-stool', 'plans-for-a-table', 'gift-card']) await store.publishEntry('products', slug);
   await call('PUT', '/api/shop/stock', { kind: 'products', slug: 'oak-stool', stock: { '45 cm': 500, '65 cm': 0 } });
   await call('PUT', '/api/shop', {
     on: true,

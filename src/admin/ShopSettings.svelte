@@ -114,6 +114,15 @@ const hasApp = $derived(extensions.some((e) => e.enabled && e.asks?.invoices));
 let currencies = $state<(Omit<ShopCurrency, 'rate'> & { rate: string })[]>(settings.currencies.map((c) => ({ ...c, rate: String(c.rate) })));
 let main = $state('');
 let today = $state<Record<string, { rate: number; source: 'ecb' | 'bnr'; day: string }>>({});
+/** Carts left behind (ADR 0135 d3): counted over the last 30 days, while they are reminded. */
+let cartCounts = $state<{ left: number; reminded: number; back: number } | null>(null);
+$effect(() => {
+  if (!settings.on || !settings.carts.on) return;
+  api
+    .shopCarts()
+    .then((answer) => (cartCounts = answer))
+    .catch(() => {});
+});
 $effect(() => {
   if (!settings.on) return;
   api
@@ -312,6 +321,66 @@ const rates = (typed: string): number[] => typed.split(/[;,\s]+/).filter(Boolean
       <input type="number" min="1" max="100" value={settings.downloads.times} onchange={(e) => save({ downloads: { ...settings.downloads, times: Number(e.currentTarget.value) } })} data-shop-download-times />
     </label>
   </div>
+  <h4>{t.shop.giftCards}</h4>
+  <label class="field">
+    <span>{t.shop.giftMonths}</span>
+    <input type="number" min="0" max="120" value={settings.giftMonths} onchange={(e) => save({ giftMonths: Number(e.currentTarget.value) })} data-shop-gift-months />
+    <small>{t.shop.giftMonthsHint}</small>
+  </label>
+  <h4>{t.shop.carts}</h4>
+  <label class="check">
+    <input type="checkbox" checked={settings.carts.on} onchange={(e) => save({ carts: { ...settings.carts, on: e.currentTarget.checked } })} data-shop-carts />
+    <span>{t.shop.cartsOn}</span>
+  </label>
+  <small>{t.shop.cartsHint}</small>
+  {#if settings.carts.on}
+    <div class="pair">
+      <label class="field">
+        <span>{t.shop.cartsHours}</span>
+        <input type="number" min="1" max="72" value={settings.carts.hours} onchange={(e) => save({ carts: { ...settings.carts, hours: Number(e.currentTarget.value) } })} data-shop-carts-hours />
+      </label>
+      <label class="field">
+        <span>{t.shop.cartsCoupon}</span>
+        <input type="text" maxlength="40" value={settings.carts.coupon} onchange={(e) => save({ carts: { ...settings.carts, coupon: e.currentTarget.value } })} data-shop-carts-coupon />
+        <small>{t.shop.cartsCouponHint}</small>
+      </label>
+    </div>
+    {#if cartCounts}<p data-shop-carts-counts>{say(t.shop.cartsCounts, { left: cartCounts.left, reminded: cartCounts.reminded, back: cartCounts.back })}</p>{/if}
+  {/if}
+  <h4>{t.shop.stockMails}</h4>
+  <label class="check">
+    <input type="checkbox" checked={settings.stockMails.low} onchange={(e) => save({ stockMails: { ...settings.stockMails, low: e.currentTarget.checked } })} data-shop-stock-low />
+    <span>{t.shop.stockLow}</span>
+  </label>
+  {#if settings.stockMails.low}
+    <label class="field">
+      <span>{t.shop.stockUnder}</span>
+      <input type="number" min="0" max="100000" value={settings.stockMails.under} onchange={(e) => save({ stockMails: { ...settings.stockMails, under: Number(e.currentTarget.value) } })} data-shop-stock-under />
+      <small>{t.shop.stockUnderHint}</small>
+    </label>
+  {/if}
+  <label class="check">
+    <input type="checkbox" checked={settings.stockMails.back} onchange={(e) => save({ stockMails: { ...settings.stockMails, back: e.currentTarget.checked } })} data-shop-stock-back />
+    <span>{t.shop.stockBack}</span>
+  </label>
+  <small>{t.shop.stockBackHint}</small>
+  <h4>{t.shop.wishlist}</h4>
+  <label class="check">
+    <input type="checkbox" checked={settings.wishlist} onchange={(e) => save({ wishlist: e.currentTarget.checked })} data-shop-wishlist />
+    <span>{t.shop.wishlist}</span>
+  </label>
+  <small>{t.shop.wishlistHint}</small>
+  <label class="check">
+    <input type="checkbox" checked={settings.reviewMail.on} onchange={(e) => save({ reviewMail: { ...settings.reviewMail, on: e.currentTarget.checked } })} data-shop-review-mail />
+    <span>{t.shop.reviewMail}</span>
+  </label>
+  <small>{t.shop.reviewMailHint}</small>
+  {#if settings.reviewMail.on}
+    <label class="field">
+      <span>{t.shop.reviewDays}</span>
+      <input type="number" min="1" max="90" value={settings.reviewMail.days} onchange={(e) => save({ reviewMail: { ...settings.reviewMail, days: Number(e.currentTarget.value) } })} data-shop-review-days />
+    </label>
+  {/if}
   <h4>{t.shop.invoices}</h4>
   <label class="field">
     <span>{t.shop.maker}</span>

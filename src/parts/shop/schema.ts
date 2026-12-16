@@ -42,6 +42,28 @@ const SQLITE: Record<string, string> = {
   // an extension, the newest word replacing the last; `id` the hash of `<invoice>|<extension>`.
   shop_invoice_sent:
     'CREATE TABLE IF NOT EXISTS shop_invoice_sent (id TEXT PRIMARY KEY, order_id TEXT NOT NULL, invoice_id TEXT NOT NULL, extension TEXT NOT NULL, place TEXT NOT NULL, state TEXT NOT NULL, reference TEXT NOT NULL, said TEXT NOT NULL, link TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)',
+  // A gift card (ADR 0135 d2): `id` is the hash of its code, never the code; `code` holds it plain only until it is sent on its day.
+  // `source` is order, owner or refund; `made_for` names the order's line and piece (`<order>:<line>:<piece>`), so a card is made once.
+  shop_gift_cards:
+    'CREATE TABLE IF NOT EXISTS shop_gift_cards (id TEXT PRIMARY KEY, last4 TEXT NOT NULL, currency TEXT NOT NULL, value INTEGER NOT NULL, balance INTEGER NOT NULL, state TEXT NOT NULL, ends TEXT NOT NULL, source TEXT NOT NULL, order_id TEXT NOT NULL, made_for TEXT NOT NULL, recipient TEXT NOT NULL, code TEXT NOT NULL, send_at TEXT NOT NULL, sent_at TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)',
+  // What a gift card paid, or was given back (a negative sum), on an order (ADR 0135 d2), in the card's currency.
+  shop_gift_uses: 'CREATE TABLE IF NOT EXISTS shop_gift_uses (id TEXT PRIMARY KEY, card TEXT NOT NULL, order_id TEXT NOT NULL, value INTEGER NOT NULL, created_at TEXT NOT NULL)',
+  // A cart left behind whose buyer asked to be reminded (ADR 0135 d3): `cart` is the cart's key; `state` waiting, sent, back
+  // (ordered after the e-mail) or stopped; `token` the hash of the link in the e-mail. The address is forgotten once the
+  // e-mail is sent, and the row 30 days after it was made: only the counts are kept until then.
+  shop_cart_mails:
+    'CREATE TABLE IF NOT EXISTS shop_cart_mails (id TEXT PRIMARY KEY, cart TEXT NOT NULL, email TEXT NOT NULL, name TEXT NOT NULL, language TEXT NOT NULL, state TEXT NOT NULL, token TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, sent_at TEXT NOT NULL)',
+  // A product or combination the owner was told is low (ADR 0135 d4), by its stock's key: told again only once it went back above.
+  shop_stock_low: 'CREATE TABLE IF NOT EXISTS shop_stock_low (id TEXT PRIMARY KEY, created_at TEXT NOT NULL)',
+  // A buyer who asked to hear when a product sold out is back (ADR 0135 d4): `id` the hash of `<stock>|<email>`, so once
+  // an address; `stock` the stock's key. Deleted once told, or after 6 months.
+  shop_stock_waits:
+    'CREATE TABLE IF NOT EXISTS shop_stock_waits (id TEXT PRIMARY KEY, stock TEXT NOT NULL, product TEXT NOT NULL, variant TEXT NOT NULL, email TEXT NOT NULL, language TEXT NOT NULL, created_at TEXT NOT NULL)',
+  // A visitor's wishlist once they signed in (ADR 0135 d5): `id` their account's, `items` the products (`type/slug`) as JSON.
+  shop_wishlists: 'CREATE TABLE IF NOT EXISTS shop_wishlists (id TEXT PRIMARY KEY, items TEXT NOT NULL, updated_at TEXT NOT NULL)',
+  // A picture in a review (ADR 0135 d7): `name` is where its bytes are kept, beside the library's files but never in it.
+  shop_review_pictures:
+    'CREATE TABLE IF NOT EXISTS shop_review_pictures (id TEXT PRIMARY KEY, review TEXT NOT NULL, name TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, created_at TEXT NOT NULL)',
 };
 
 const translate = (statement: string, kind: DatabaseKind): string => {
@@ -51,9 +73,10 @@ const translate = (statement: string, kind: DatabaseKind): string => {
     .replace(/\bid VARCHAR\(64\) PRIMARY KEY, order_id TEXT\b/g, 'id VARCHAR(80) PRIMARY KEY, order_id VARCHAR(64)')
     .replace(/\b(product|variant|email) TEXT\b/g, '$1 VARCHAR(255)')
     .replace(/\bname TEXT PRIMARY KEY\b/g, 'name VARCHAR(64) PRIMARY KEY')
-    .replace(/\b(state|language|kind|ends) TEXT\b/g, '$1 VARCHAR(20)')
+    .replace(/\b(state|language|kind|ends|source|currency|last4) TEXT\b/g, '$1 VARCHAR(20)')
+    .replace(/\b(card|made_for|cart|stock|review) TEXT\b/g, '$1 VARCHAR(200)')
     .replace(/\b(\w+_at) TEXT\b/g, '$1 VARCHAR(40)')
-    .replace(/\b(total|value|minimum) INTEGER\b/g, '$1 BIGINT');
+    .replace(/\b(total|value|minimum|balance) INTEGER\b/g, '$1 BIGINT');
   return kind === 'mysql' ? `${out.replace(/\b(items|data) TEXT\b/g, '$1 LONGTEXT')} ${MYSQL}` : out;
 };
 
@@ -69,10 +92,12 @@ export const shopTable = (table: string): string | undefined => SQLITE[table];
  * The tables a backup holds once they exist (ADR 0065, PR c): what is left of
  * each product, the orders, the coupons, the invoices asked for (ADR 0081) and those the site made (ADR 0122),
  * the files products give with their buyers' links to them, the reviews (ADR 0126), and where extensions sent the
- * invoices (ADR 0122 d5). A cart is not in it: like a
- * session, it belongs to a browser, and is forgotten in 30 days anyway.
+ * invoices (ADR 0122 d5), the gift cards with what each paid (ADR 0135 d2), the wishlists of accounts and the
+ * pictures of reviews (ADR 0135 d5, d7). A cart is not in it: like a session, it belongs to a browser, and is
+ * forgotten in 30 days anyway; nor are the reminders of carts and the addresses waiting for stock, which are
+ * forgotten soon too.
  */
-export const BACKED_UP_SHOP_TABLES = ['shop_stock', 'shop_orders', 'shop_coupons', 'shop_invoices', 'shop_invoice_docs', 'shop_files', 'shop_downloads', 'shop_reviews', 'shop_invoice_sent'] as const;
+export const BACKED_UP_SHOP_TABLES = ['shop_stock', 'shop_orders', 'shop_coupons', 'shop_invoices', 'shop_invoice_docs', 'shop_files', 'shop_downloads', 'shop_reviews', 'shop_invoice_sent', 'shop_gift_cards', 'shop_gift_uses', 'shop_wishlists', 'shop_review_pictures'] as const;
 
 /** The key of a stock's row: the hash of `type/slug#variant`, which may be longer than a key MySQL allows. */
 export const stockId = (product: string, variant: string): string => createHash('sha256').update(`${product}#${variant}`).digest('hex').slice(0, 40);

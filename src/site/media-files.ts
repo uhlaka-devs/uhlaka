@@ -374,6 +374,30 @@ export async function profilePicture(bytes: Uint8Array): Promise<Uint8Array | nu
   }
 }
 
+/** How long the long side of a picture in a review is kept (ADR 0135 d7). */
+export const REVIEW_PICTURE_SIDE = 1600;
+
+/**
+ * A picture in a review (ADR 0135 d7): a JPEG, PNG or WebP, drawn again as a
+ * WebP no longer than {@link REVIEW_PICTURE_SIDE} pixels on its long side, so
+ * nothing the camera wrote in it (where it was taken, the device) is kept.
+ * Null when it is not one of those, or cannot be read.
+ */
+export async function reviewPicture(bytes: Uint8Array): Promise<{ bytes: Uint8Array; width: number; height: number } | null> {
+  const ext = imageExt(bytes);
+  if (ext !== 'jpg' && ext !== 'png' && ext !== 'webp') return null;
+  try {
+    const size = await pictures.size(bytes);
+    if (!size) return null;
+    const scale = Math.min(1, REVIEW_PICTURE_SIDE / Math.max(size.width, size.height));
+    const width = Math.max(1, Math.round(size.width * scale));
+    const made = await pictures.webp(bytes, width);
+    return { bytes: made, width, height: Math.max(1, Math.round(size.height * scale)) };
+  } catch {
+    return null;
+  }
+}
+
 /** Whether a JPEG says it was taken on its side (EXIF orientation 5 to 8): its width and height are then the other way round as shown. */
 export function exifTurned(bytes: Uint8Array): boolean {
   if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return false;
