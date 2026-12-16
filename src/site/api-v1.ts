@@ -16,6 +16,7 @@
  */
 import { type Block, blocksForEveryone, cleanListWhere, type ContentType, keepWords, POSTS_TYPE, type Post, withoutRightAnswers, type Words } from '../core/index.ts';
 import { API_KEY_PREFIX, type ApiKey, ENDED, keyEnded, type Scope } from './api-keys.ts';
+import { ADDRESS_LIMIT, type Counted, KEY_LIMIT, type LimitedBy, tooMany, WRITE_LIMIT } from './api-limits.ts';
 import type { Store, User } from './store.ts';
 
 export const API_V1 = '/api/v1';
@@ -137,6 +138,10 @@ export interface V1Options {
   previewed?: (token: string) => Promise<{ kind: string; slug: string } | null>;
   /** The admin's read of a draft, for a preview token: no person, only the one draft the token names. */
   draft?: (request: Request, url: URL) => Promise<Response>;
+  /** Counts a call (ADR 0140): by its key, or by its address without one; null for what is not counted. */
+  limit?: (call: { keyId?: string; address: string; write: boolean }) => Promise<Counted | null>;
+  /** A call refused for being over its count, for the operator's numbers (ADR 0140 d5). */
+  limited?: (by: LimitedBy) => void;
 }
 
 const HEADERS = { 'content-type': 'application/json; charset=utf-8', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
@@ -225,16 +230,27 @@ export function apiV1(options: V1Options) {
    * `uhlaka mcp` on the computer that holds the site acts as its owner, as
    * `uhlaka edit` does (ADR 0103 d3).
    */
-  async function handle(request: Request, url: URL, as?: { user: User; key: ApiKey }): Promise<Response> {
+  async function handle(request: Request, url: URL, as?: { user: User; key: ApiKey }, address = ''): Promise<Response> {
+    if (url.pathname === `${API_V1}/openapi.json` && request.method === 'GET') return open(request, openApi(options.version, url.origin));
+    const found = as ?? (await keyed(request));
+    // Counted before anything is done (ADR 0140): a key that is not one counts against the address it came from.
+    const counted = options.limit ? await options.limit({ keyId: found && !(found instanceof Response) ? found.key.id : undefined, address, write: request.method === 'PUT' || request.method === 'POST' }) : null;
+    if (counted?.refused) {
+      options.limited?.(counted.refused.by);
+      return answer(tooMany(counted.refused), 429, { ...counted.headers, 'retry-after': String(counted.refused.retryAfter) });
+    }
+    const response = await call(request, url, found);
+    if (counted) for (const [name, value] of Object.entries(counted.headers)) response.headers.set(name, value);
+    return response;
+  }
+
+  async function call(request: Request, url: URL, found: { user: User; key: ApiKey } | null | Response): Promise<Response> {
     const path = url.pathname.slice(API_V1.length) || '/';
     const method = request.method;
     const typed = /^\/types\/([^/]+)\/(entries|entry|entry\/publish)$/.exec(path);
     const shape = typed ? `/types/{type}/${typed[2]}` : path;
     const route = ROUTES.find((r) => r.path === shape && r.method === method);
-    if (path === '/openapi.json' && method === 'GET') return open(request, openApi(options.version, url.origin));
     if (!route) return refused(ROUTES.some((r) => r.path === shape) ? 'this call does not take that method' : 'no such call; the calls are in /api/v1/openapi.json', ROUTES.some((r) => r.path === shape) ? 405 : 404);
-
-    const found = as ?? (await keyed(request));
     if (found instanceof Response) return found;
     const draft = url.searchParams.get('draft') === 'true' || url.searchParams.get('draft') === '1';
     const needs: 'open' | 'key' | Scope = route.needs === 'open' && draft ? 'read' : route.needs;
@@ -439,6 +455,7 @@ export function openApi(version: string, server = ''): Record<string, unknown> {
         ...(route.method === 'PUT' ? { '201': { description: 'A new page or entry was made.' }, '409': { description: 'Someone saved it after the revision you sent; nothing was saved.' } } : {}),
         ...(route.needs !== 'open' ? { '401': { description: 'No key, or not one of the site\'s.' }, '403': { description: 'The key, or its person, may not do this.' } } : {}),
         '404': { description: 'Nothing at that address.' },
+        '429': { description: `Too many calls (ADR 0140): by default ${ADDRESS_LIMIT} a minute from one address without a key, ${KEY_LIMIT} with one key, of which ${WRITE_LIMIT} writes; the site's owner may change these. Wait the seconds in \`Retry-After\`; every counted answer says what is left in \`RateLimit-Policy\` and \`RateLimit\`.` },
       },
     };
     const at = `${API_V1}${route.path}`;
@@ -451,7 +468,7 @@ export function openApi(version: string, server = ''): Record<string, unknown> {
       title: 'Uhlaka API',
       version: version ? `1 (Uhlaka ${version})` : '1',
       description:
-        'The public API of a site made with Uhlaka (ADR 0101). What is published is read without a key; everything else needs a key made in the admin, under Me → API keys, sent as `Authorization: Bearer uhk_…`. A key acts as its person, with no more than their role and no more than it was allowed. Pages and entries are the documents of `docs/content-schema.json`.',
+        `The public API of a site made with Uhlaka (ADR 0101). What is published is read without a key; everything else needs a key made in the admin, under Me → API keys, sent as \`Authorization: Bearer uhk_…\`. A key acts as its person, with no more than their role and no more than it was allowed. Calls are counted (ADR 0140): by default ${ADDRESS_LIMIT} a minute from one address without a key, ${KEY_LIMIT} a minute with one key, of which at most ${WRITE_LIMIT} write (the site's owner may change these); over that the answer is \`429\` with \`Retry-After\`. Pages and entries are the documents of \`docs/content-schema.json\`.`,
       license: { name: 'AGPL-3.0-or-later' },
     },
     ...(server ? { servers: [{ url: server }] } : {}),

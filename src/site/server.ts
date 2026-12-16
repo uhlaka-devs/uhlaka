@@ -45,6 +45,7 @@ import { PREVIEW_PATH, previewToken, readPreviewToken } from './preview.ts';
 import { languages, packFor, patternExamples } from './languages.ts';
 import { applyReadySite, hasNothingOwn, NeedsExtension, readyCards, readyExamples, readyPicture, readySites } from './ready-sites.ts';
 import { accounts, allowedBeforeSecondFactor, cleanPublicAddress, cookieOf, hasSecondFactor, ownerOnly, shown } from './accounts.ts';
+import { type ApiLimitNumbers, apiLimits, DEFAULT_LIMITS } from './api-limits.ts';
 import { API_V1, apiV1, PAUSED } from './api-v1.ts';
 import { type ApiKey, ENDED, fillPreviewUrl, keyEnded, SCOPES, type Scope } from './api-keys.ts';
 import { apiRequest, MCP_PATH, mcpServer } from './mcp.ts';
@@ -1895,12 +1896,15 @@ export async function startEditor(
     if (!people) return json({ error: 'keys are for a served admin, with accounts' }, 404);
     const owner = me.role === 'owner';
     if (url.pathname === '/api/keys/origins') {
-      if (request.method === 'GET') return json({ origins: await store.apiOrigins(), preview: await store.apiPreviewUrl() });
+      if (request.method === 'GET') return json({ origins: await store.apiOrigins(), preview: await store.apiPreviewUrl(), limits: await store.apiLimits(), defaults: DEFAULT_LIMITS });
       if (request.method !== 'PUT') return json({ error: 'not found' }, 404);
       const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
       // The front end's preview address (ADR 0104 d3), checked first: a wrong one changes nothing.
       const preview = 'preview' in body ? await store.setApiPreviewUrl(body.preview) : await store.apiPreviewUrl();
-      return json({ origins: await store.setApiOrigins(body.origins), preview });
+      // How often the API may be called (ADR 0140 d4): kept within bounds; left out, as it was.
+      const limits = 'limits' in body ? await store.setApiLimits(body.limits) : await store.apiLimits();
+      limitsRead = null;
+      return json({ origins: await store.setApiOrigins(body.origins), preview, limits, defaults: DEFAULT_LIMITS });
     }
     const listed = async () => {
       const keys = await store.apiKeys(owner ? undefined : me.id);
@@ -1981,6 +1985,12 @@ export async function startEditor(
     }
   }
 
+  /** The owner's numbers for the API's counts (ADR 0140 d4), read again every few seconds so another process's change reaches this one. */
+  let limitsRead: { at: number; numbers: Promise<ApiLimitNumbers> } | null = null;
+  function limitNumbers(): Promise<ApiLimitNumbers> {
+    if (!limitsRead || Date.now() - limitsRead.at > 10_000) limitsRead = { at: Date.now(), numbers: store.apiLimits().catch(() => DEFAULT_LIMITS) };
+    return limitsRead.numbers;
+  }
   /**
    * The public API (ADR 0101), with what a browser on another site may do:
    * only the owner's sites are let in (d4), and a session cookie is never
@@ -1993,6 +2003,9 @@ export async function startEditor(
     // A preview token (ADR 0098 d3) opens that one draft through the API too, for a front end of the site's own (ADR 0104 d3).
     previewed: async (token) => readPreviewToken(await store.previewSecret(), token),
     draft: (request, url) => api(request, url, LOCAL_OWNER),
+    // How often it may be called (ADR 0140), counted where the processes share their counts.
+    limit: apiLimits(shared, { numbers: limitNumbers }).count,
+    limited: (by) => METRICS.apiLimited(by),
     admin: async (request, url, me, key) => {
       if (ownerOnly(request.method, url.pathname) && me.role !== 'owner') return json({ error: 'only the owner may do this' }, 403);
       // Written in the activity log (ADR 0106 d2), with the key's name when a program or an agent made it.
@@ -2023,12 +2036,12 @@ export async function startEditor(
     return sameToken(given, token) ? asKey(LOCAL_OWNER) : json({ error: 'no token' }, 401);
   }
 
-  async function publicApi(request: Request, url: URL): Promise<Response> {
+  async function publicApi(request: Request, url: URL, ip: string): Promise<Response> {
     const origin = request.headers.get('origin');
     const own = people ? publicAddress : `http://${request.headers.get('host') ?? url.host}`;
     const origins = origin && origin !== own ? await store.apiOrigins() : [];
     const allowed = !origin || origin === own || origins.includes('*') || origins.includes(origin);
-    const cors: Record<string, string> = origin && allowed && origin !== own ? { 'access-control-allow-origin': origin, vary: 'origin', 'access-control-expose-headers': 'etag' } : {};
+    const cors: Record<string, string> = origin && allowed && origin !== own ? { 'access-control-allow-origin': origin, vary: 'origin', 'access-control-expose-headers': 'etag, retry-after, ratelimit, ratelimit-policy' } : {};
     if (request.method === 'OPTIONS') {
       if (!allowed) return json({ error: 'this site\'s owner has not let pages of that site call its API' }, 403);
       return new Response(null, { status: 204, headers: { ...cors, 'access-control-allow-methods': 'GET, PUT, POST', 'access-control-allow-headers': 'authorization, content-type, if-none-match', 'access-control-max-age': '600' } });
@@ -2038,7 +2051,7 @@ export async function startEditor(
     try {
       const session = await adminSession(request, origin, own);
       if (session instanceof Response) return session;
-      response = await v1.handle(request, url, session ?? undefined);
+      response = await v1.handle(request, url, session ?? undefined, ip);
     } catch (error) {
       response = json({ error: error instanceof Error ? error.message : String(error) }, 400);
     }
@@ -2097,7 +2110,7 @@ export async function startEditor(
     if (people ? host !== new URL(publicAddress).host : host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return json({ error: 'wrong host' }, 403);
 
     // The public API (ADR 0101): keys, not the admin's session, and its own rules for other sites' pages.
-    if (url.pathname === API_V1 || url.pathname.startsWith(`${API_V1}/`)) return publicApi(request, url);
+    if (url.pathname === API_V1 || url.pathname.startsWith(`${API_V1}/`)) return publicApi(request, url, ip);
     if (url.pathname === MCP_PATH) {
       try {
         return await mcpHttp(request, url);

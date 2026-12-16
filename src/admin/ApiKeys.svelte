@@ -7,7 +7,7 @@
  * from a browser (d4).
  */
 import { onMount } from 'svelte';
-import { api, type ApiKeyInfo } from './api.ts';
+import { api, type ApiKeyInfo, type ApiLimits } from './api.ts';
 import { say, t } from './messages.ts';
 import { API_KEY_DAYS } from '../site/api-keys.ts';
 
@@ -27,6 +27,9 @@ let copied = $state(false);
 let origins = $state('');
 let preview = $state('');
 let originsSaved = $state(false);
+/** How often the API may be called (ADR 0140 d4), and the program's own numbers beside them. */
+let limits = $state<ApiLimits>({ address: 120, key: 600, writes: 60 });
+let defaults = $state<ApiLimits>({ address: 120, key: 600, writes: 60 });
 let problem = $state('');
 
 const day = (at: string): string => new Date(at).toLocaleDateString(undefined, { dateStyle: 'medium' });
@@ -47,6 +50,8 @@ onMount(() =>
       const shown = await api.apiOrigins();
       origins = shown.origins.join('\n');
       preview = shown.preview;
+      limits = shown.limits;
+      defaults = shown.defaults;
     }
   }),
 );
@@ -75,9 +80,10 @@ const remove = (key: ApiKeyInfo) => {
 const saveOrigins = (event: SubmitEvent) => {
   event.preventDefault();
   return attempt(async () => {
-    const saved = await api.setApiOrigins(origins, preview);
+    const saved = await api.setApiOrigins(origins, preview, limits);
     origins = saved.origins.join('\n');
     preview = saved.preview;
+    limits = saved.limits;
     originsSaved = true;
   });
 };
@@ -160,6 +166,17 @@ const saveOrigins = (event: SubmitEvent) => {
         <input type="url" bind:value={preview} oninput={() => (originsSaved = false)} placeholder="https://www.example.com/api/preview?slug=&#123;slug&#125;&amp;token=&#123;token&#125;" data-api-preview />
         <small>{t.keys.previewHint}</small>
       </label>
+      <fieldset class="limits" data-api-limits>
+        <legend>{t.keys.limitsHeading}</legend>
+        {#each [['address', t.keys.limitsAddress, 10], ['key', t.keys.limitsKey, 10], ['writes', t.keys.limitsWrites, 1]] as const as [which, label, least] (which)}
+          <label class="field">
+            <span>{label}</span>
+            <input type="number" min={least} max="100000" step="1" required bind:value={limits[which]} oninput={() => (originsSaved = false)} data-api-limit={which} />
+            <small>{say(t.keys.limitsDefault, { count: defaults[which] })}</small>
+          </label>
+        {/each}
+        <small>{t.keys.limitsHint}</small>
+      </fieldset>
       <button type="submit">{t.keys.originsSave}</button>
       {#if originsSaved}<span role="status">{t.keys.originsSaved}</span>{/if}
     </form>

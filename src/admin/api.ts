@@ -754,6 +754,21 @@ export interface PasskeyRequest {
   allowCredentials: { type: 'public-key'; id: string; transports?: string[] }[];
 }
 
+/** How many calls a minute the public API takes (ADR 0140): without a key, by address; with one; and of those, writes. */
+export interface ApiLimits {
+  address: number;
+  key: number;
+  writes: number;
+}
+
+/** What the owner sets of the public API under Me → API keys. */
+export interface ApiAccess {
+  origins: string[];
+  preview: string;
+  limits: ApiLimits;
+  defaults: ApiLimits;
+}
+
 export const api = {
   hasToken: token !== '',
   offerExtension: (file: Blob) => send<{ offer: ExtensionOffer }>('/api/extensions/offer', file),
@@ -1078,9 +1093,9 @@ export const api = {
   removeWebhook: (id: string) => call<Webhooks>('DELETE', `/api/webhooks?id=${encodeURIComponent(id)}`),
   testWebhook: (id: string) => call<Webhooks>('POST', '/api/webhooks/test', { id }),
   webhookAgain: (id: string) => call<Webhooks>('POST', '/api/webhooks/again', { id }),
-  apiOrigins: () => call<{ origins: string[]; preview: string }>('GET', '/api/keys/origins'),
-  /** The sites let in, and the front end's preview address (ADR 0104 d3): a wrong address is refused, and nothing is saved. */
-  setApiOrigins: (origins: string, preview: string) => call<{ origins: string[]; preview: string }>('PUT', '/api/keys/origins', { origins, preview }),
+  apiOrigins: () => call<ApiAccess>('GET', '/api/keys/origins'),
+  /** The sites let in, the front end's preview address (ADR 0104 d3) and how often the API may be called (ADR 0140 d4): a wrong address is refused, and nothing is saved. */
+  setApiOrigins: (origins: string, preview: string, limits?: ApiLimits) => call<ApiAccess>('PUT', '/api/keys/origins', { origins, preview, ...(limits ? { limits } : {}) }),
   askReview: (slug: string, kind: Kind) => call<Lists>('POST', '/api/review', { slug, kind }),
   returnReview: (slug: string, kind: Kind, note: string) => call<Lists>('POST', '/api/review/return', { slug, kind, note }),
   setAuthor: (slug: string, kind: Kind, id: string) => call<Lists>('PUT', '/api/author', { slug, kind, id }),

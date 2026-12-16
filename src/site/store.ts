@@ -162,6 +162,7 @@ import { BACKED_UP_VISITOR_TABLES, VISITOR_TABLES, visitorSchema, visitorTable }
 import { BACKED_UP_SHOP_TABLES, SHOP_TABLES, shopSchema, shopTable } from '../parts/shop/schema.ts';
 import type { UpdateNote } from './rollback.ts';
 import { API_KEY_DAYS, API_KEY_PREFIX, API_KEYS_MAX, API_ORIGINS, API_PREVIEW, type ApiKey, cleanOrigins, cleanPreviewUrl, cleanScopes, keyEnded } from './api-keys.ts';
+import { API_LIMITS, type ApiLimitNumbers, cleanLimits } from './api-limits.ts';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import './languages.ts';
 
@@ -4007,6 +4008,17 @@ export class Store {
     const origins = cleanOrigins(input);
     await this.setMeta(API_ORIGINS, origins);
     return origins;
+  }
+
+  /** How many calls a minute the public API takes (ADR 0140 d4): the owner's numbers, or the defaults. */
+  async apiLimits(): Promise<ApiLimitNumbers> {
+    return cleanLimits(await this.getMeta(API_LIMITS));
+  }
+
+  async setApiLimits(input: unknown): Promise<ApiLimitNumbers> {
+    const limits = cleanLimits(input);
+    await this.setMeta(API_LIMITS, limits);
+    return limits;
   }
 
   /** The address of a front end of the site's own where a draft is previewed (ADR 0104 d3); '' for none. */

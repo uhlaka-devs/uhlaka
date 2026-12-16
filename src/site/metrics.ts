@@ -85,6 +85,7 @@ export class Metrics {
   private builds = { count: 0, failed: 0, lastMs: null as number | null, totalMs: 0, drawn: 0 };
   private cache = { hits: 0, misses: 0 };
   private extensions = new Map<string, ExtensionCounts>();
+  private limited = { address: 0, key: 0, writes: 0 };
 
   /** One request answered, of a kind, with a status, in so many milliseconds. */
   request(kind: RequestKind, status: number, ms: number): void {
@@ -115,6 +116,11 @@ export class Metrics {
   cached(hit: boolean): void {
     if (hit) this.cache.hits++;
     else this.cache.misses++;
+  }
+
+  /** A call of the public API refused for being over its count (ADR 0140 d5). */
+  apiLimited(by: 'address' | 'key' | 'writes'): void {
+    this.limited[by]++;
   }
 
   /** The counts of one extension, made when first asked for. */
@@ -194,6 +200,9 @@ export class Metrics {
 
     head('uhlaka_queue_waiting', 'gauge', 'Work waiting in the database, by queue.');
     out.push(`uhlaka_queue_waiting{queue="later"} ${waiting.later}`, `uhlaka_queue_waiting{queue="mail"} ${waiting.mail}`, `uhlaka_queue_waiting{queue="webhooks"} ${waiting.webhooks}`);
+
+    head('uhlaka_api_limited_total', 'counter', 'Calls of the public API refused for being over their count, by what was counted.');
+    out.push(`uhlaka_api_limited_total{by="address"} ${this.limited.address}`, `uhlaka_api_limited_total{by="key"} ${this.limited.key}`, `uhlaka_api_limited_total{by="writes"} ${this.limited.writes}`);
 
     const each = (name: string, type: string, help: string, pick: (c: ExtensionCounts) => number): void => {
       head(name, type, help);
