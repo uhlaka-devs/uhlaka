@@ -10,8 +10,9 @@ import { api, type ImportPreview, type ImportProgress } from './api.ts';
 import { say, t } from './messages.ts';
 
 /** What the import brought over, in as many sentences as it needs. */
-function summary(r: { pages: number; posts: number; entries: number; drafts: number; images: number; redirects: number; menu: boolean }): string {
+function summary(r: { pages: number; posts: number; entries: number; drafts: number; images: number; redirects: number; menu: boolean; products?: number; coupons?: number; reviews?: number }): string {
   return [
+    r.products || r.coupons || r.reviews ? say(t.imp.summaryShop, { products: r.products ?? 0, coupons: r.coupons ?? 0, reviews: r.reviews ?? 0 }) : '',
     say(t.imp.summary, { pages: r.pages, posts: r.posts, drafts: r.drafts, images: r.images }),
     r.entries ? say(t.imp.summaryEntries, { count: r.entries }) : '',
     r.menu ? t.imp.summaryMenu : '',
@@ -29,6 +30,12 @@ let chosen = $state<string[]>([]);
 let sections = $state<string[]>([]);
 let images = $state(true);
 let settings = $state(false);
+/** A WooCommerce shop comes (ADR 0136), with what the owner says of it. */
+let shop = $state(true);
+let currency = $state('');
+let prices = $state<'with' | 'without'>('with');
+let weight = $state<'kg' | 'g' | 'lb' | 'oz'>('kg');
+const shopChoice = (): { currency: string; prices: 'with' | 'without'; weight: 'kg' | 'g' | 'lb' | 'oz' } | null => (shop ? { currency: currency.trim().toUpperCase(), prices, weight } : null);
 let progress = $state.raw<ImportProgress>({ status: 'idle' });
 let busy = $state(false);
 let problem = $state('');
@@ -47,7 +54,8 @@ const attempt = async (work: () => Promise<void>): Promise<void> => {
 
 const read = (): Promise<void> =>
   attempt(async () => {
-    if (file) preview = await api.importPlan(file, chosen, sections);
+    if (file) preview = await api.importPlan(file, chosen, sections, shopChoice());
+    if (preview?.woo && !currency) currency = preview.woo.currency;
   });
 
 function choose(event: Event): void {
@@ -55,6 +63,8 @@ function choose(event: Event): void {
   preview = null;
   chosen = [];
   sections = [];
+  shop = true;
+  currency = '';
   progress = { status: 'idle' };
   void read();
 }
@@ -80,7 +90,7 @@ async function watch(): Promise<void> {
 const run = (): Promise<void> =>
   attempt(async () => {
     if (!file) return;
-    progress = await api.importRun(file, { types: chosen, categories: sections, images, settings });
+    progress = await api.importRun(file, { types: chosen, categories: sections, images, settings, shop: shopChoice() });
     await watch();
   });
 
@@ -147,6 +157,33 @@ onMount(() =>
           <li><strong>{preview.redirects}</strong> {t.imp.redirects}</li>
         </ul>
 
+        {#if preview.woo}
+          {@const woo = preview.woo}
+          <h3>{t.imp.shop}</h3>
+          <label class="check"><input type="checkbox" bind:checked={shop} onchange={() => void read()} disabled={busy} data-import-shop /> {say(t.imp.shopBring, { products: woo.products, coupons: woo.coupons, reviews: woo.reviews })}</label>
+          <p class="hint">{say(t.imp.shopInto, { type: woo.type })}{woo.on ? '' : ` ${t.imp.shopTurnsOn}`}</p>
+          {#if shop}
+            <div class="shop">
+              <label>{t.imp.shopCurrency} <input type="text" bind:value={currency} maxlength="3" size="4" autocomplete="off" disabled={busy} data-import-currency /></label>
+              <p class="hint">{say(t.imp.shopCurrencyHint, { currency: woo.currency })}</p>
+              <label>{t.imp.shopPrices}
+                <select bind:value={prices} disabled={busy} data-import-prices>
+                  <option value="with">{t.imp.shopWith}</option>
+                  <option value="without">{t.imp.shopWithout}</option>
+                </select>
+              </label>
+              <label>{t.imp.shopWeight}
+                <select bind:value={weight} disabled={busy} data-import-weight>
+                  <option value="kg">kg</option>
+                  <option value="g">g</option>
+                  <option value="lb">lb</option>
+                  <option value="oz">oz</option>
+                </select>
+              </label>
+            </div>
+          {/if}
+        {/if}
+
         {#if preview.others.length || chosen.length}
           <h3>{t.imp.others}</h3>
           <p class="hint">{t.imp.othersHint}</p>
@@ -199,6 +236,11 @@ onMount(() =>
   .counts { list-style: none; margin: var(--sp-3) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-6); }
   .counts strong { font-size: var(--size-xl); }
   .notes { margin: 0; padding-inline-start: var(--sp-5); display: grid; gap: var(--sp-2); white-space: pre-line; }
+  .shop { display: grid; gap: var(--sp-2); margin-top: var(--sp-3); }
+  .shop label { display: grid; gap: var(--sp-1); justify-items: start; }
+  .shop input { width: 6rem; text-transform: uppercase; }
+  .shop select { width: auto; max-width: 100%; }
+  .shop .hint { margin: 0; }
   .check { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); }
   .quiet { color: var(--on-surface-variant); }
   progress { width: min(100%, 30rem); }

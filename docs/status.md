@@ -33,6 +33,7 @@ and in the README; stage 3, part by part, in [ADR 0060](adr/0060-stage-3-core-an
 | A block that lists entries of a type on any page (latest posts, a few projects) | done |
 | Each content type's page designed in the builder, with the entry's parts placed in it | done |
 | WordPress import: pages, posts, images, menu, links rewritten, old addresses kept alive, a report of what did not come over | done |
+| A WooCommerce shop imported from the same export file (ADR 0136): products with their variants, prices, codes, weights, VAT classes, stock, categories, tags and pictures, the reviews with the shop's answers, the coupons, the old shop's addresses; the shop turned on; the currency, VAT and weight unit asked on the import screen; orders and customers left out | done |
 | Import from the admin: choose the file, see what would come over and what would not, then run it | done |
 | A WordPress category kept as a section of its own: its posts become entries of a new content type | done |
 | Contact form with consent, a small form service of the site's own, email to the owner, messages kept for a set time, exported or erased on request | done; the owners told through Settings → E-mail too (ADR 0124 d4) |
