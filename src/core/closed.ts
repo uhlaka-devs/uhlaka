@@ -5,6 +5,8 @@
  * anyone holding the owner's link, see the site as it is.
  */
 import { cleanMoment, type MomentValue } from './blocks.ts';
+import { type Layout, READY_LAYOUTS } from './layout.ts';
+import type { Site } from './page.ts';
 import { isObject } from './util.ts';
 
 export const CLOSED_HOWS = ['soon', 'maintenance'] as const;
@@ -50,3 +52,12 @@ export function retryAfter(closed: Closed, now: number): number | null {
 
 /** Whether the moment the site opens has come (d5): the clock then opens it. */
 export const closedEnded = (closed: Closed, now: number): boolean => !!closed.until && Date.parse(closed.until.at) <= now;
+
+/** The layout the closed page is drawn in (d2): no header, no footer. */
+export const CLOSED_LAYOUT = 'uhlaka-closed';
+
+/** The site as the closed page is drawn in it, for visitors and in the builder: its layout added, and no pop-ups. */
+export function closedSite(site: Site): Site {
+  const bare: Layout = { id: CLOSED_LAYOUT, name: 'Closed', header: false, footer: false, width: 'normal', sidebar: 'none', side: '', top: '', bottom: '' };
+  return { ...site, layouts: [...(site.layouts ?? READY_LAYOUTS), bare], popups: [] };
+}

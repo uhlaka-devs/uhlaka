@@ -55,8 +55,9 @@ import {
   type SiteStyle,
   type Alternate,
   READY_LAYOUTS,
-  type Layout,
   type Closed,
+  CLOSED_LAYOUT,
+  closedSite,
   closedFile,
   closedMark,
   CLOSED_META,
@@ -1196,8 +1197,7 @@ function notFoundPage(site: Site, siteStyle: SiteStyle, sections: Page[], langua
  * says how it is closed, for the runtime (`closedOf`).
  */
 function closedPage(site: Site, siteStyle: SiteStyle, sections: Page[], language: string, closed: Closed, blocks: Block[] | null): string {
-  const bare: Layout = { id: CLOSED_LAYOUT, name: 'Closed', header: false, footer: false, width: 'normal', sidebar: 'none', side: '', top: '', bottom: '' };
-  const alone: Site = { ...site, layouts: [...(site.layouts ?? READY_LAYOUTS), bare], popups: [], areas: {} };
+  const alone: Site = { ...closedSite(site), areas: {} };
   const title = sitePageTitle('closed', language);
   const own = closedOwn(closed, language, site.name);
   const page: Page = { slug: '', title, description: '', inMenu: false, layout: CLOSED_LAYOUT, blocks: fillSections(withOwnPart(blocks ?? defaultSitePage()), sections, language) };
@@ -1205,9 +1205,6 @@ function closedPage(site: Site, siteStyle: SiteStyle, sections: Page[], language
   // Its own part has the page's heading (ADR 0132), so the one only screen readers hear is not added.
   return html.replace(/<h1 class="site-hide">[^<]*<\/h1>/, '').replace('<head>', `<head>\n<meta name="${CLOSED_META}" content="${xml(closedMark(closed))}">`);
 }
-
-/** The layout the closed page is drawn in: no header, no footer. */
-const CLOSED_LAYOUT = 'uhlaka-closed';
 
 /**
  * The files a static export writes, in memory: checked first, and a page

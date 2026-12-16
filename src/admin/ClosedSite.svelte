@@ -77,12 +77,12 @@ async function copy(): Promise<void> {
 }
 </script>
 
-<fieldset class="field closed" data-closed>
+<fieldset class="closed" data-closed>
   <legend>{t.closed.heading}</legend>
   {#each [['', t.closed.everyone, ''], ['soon', t.closed.soon, t.closed.soonHint], ['maintenance', t.closed.maintenance, t.closed.maintenanceHint]] as const as [how, label, hint] (how)}
-    <label class="check">
+    <label class="choice">
       <input type="radio" name="closed-how" checked={(closed?.how ?? '') === how} disabled={working} onchange={() => choose(how)} data-closed-how={how || 'everyone'} />
-      <span>{label}{#if hint}<small>{hint}</small>{/if}</span>
+      <span><strong>{label}</strong>{#if hint}<small>{hint}</small>{/if}</span>
     </label>
   {/each}
   {#if closed}
@@ -111,6 +111,11 @@ async function copy(): Promise<void> {
 </fieldset>
 
 <style>
+  .closed { border: 0; padding: 0; margin: 0 0 var(--sp-4); }
+  .closed legend { font: var(--title-s); margin-bottom: var(--sp-2); }
+  .closed .choice { display: flex; align-items: flex-start; gap: var(--sp-2); margin-bottom: var(--sp-2); cursor: pointer; }
+  .closed .choice input { margin-top: 0.2rem; }
+  .closed .choice span { display: grid; gap: 2px; }
   .closed small { display: block; color: var(--on-surface-variant); }
   .closed .bad { color: var(--error); }
   .closed h4 { margin: var(--sp-3) 0 var(--sp-1); }
