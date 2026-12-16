@@ -163,6 +163,8 @@ export function startRuntime(
     onBuildPaused?: () => void;
     /** Whether VIES finds an EU VAT number valid (ADR 0134 d5); the Commission's service when not given. */
     vies?: (number: string) => Promise<boolean | null>;
+    /** How a visitor's sign-in with Google, Apple, Microsoft or Facebook reaches them (ADR 0138 d5); the tests give a fake provider. */
+    signInFetch?: typeof fetch;
   } = {},
 ): Runtime {
   const now = options.now ?? Date.now;
@@ -300,6 +302,7 @@ export function startRuntime(
       mail,
       frame: frameFor,
       headers: HEADERS,
+      ...(options.signInFetch ? { signInFetch: options.signInFetch } : {}),
       // My account's sections (ADR 0089 d6): the shop's orders first, then the extensions' in the order they were installed.
       sections: async (id, language) => {
         const [orders, others] = await Promise.all([shop.ordersOf(id, language), extensions.accountSections(id, language)]);

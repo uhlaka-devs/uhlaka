@@ -145,7 +145,7 @@ instead of the site's, and one refusal at Google would stop every site.
 
 How it works: the authorization-code flow with PKCE and a `state` and
 `nonce` kept five minutes where the processes share them; only the scopes
-`openid email profile` (Facebook: `email public_profile`); the `id_token`'s
+`openid email profile` (Facebook: `openid email public_profile`; Apple: `name email`); the `id_token`'s
 issuer, audience, expiry and nonce checked. **Nothing of the provider is
 kept** except which provider and its id for the person (`sub`): no token,
 no picture, no friends.
@@ -216,6 +216,19 @@ for each provider):
 2. **Passkeys for visitors** (d4).
 3. **The four providers** (d5, d6), with a fake provider in the tests and
    in the browser tests, as for the payment providers.
+
+What each provider needed, found while building step 3 (checked against the
+Arctic library's provider code and Meta's page on the code flow): Apple takes
+no PKCE, answers with a form posted from its own site (`form_post`; the
+cookie tying the answer to the browser is `SameSite=None` over https, and
+only that address takes a form from another site) and sends the name only on
+the first sign-in; Microsoft's `common` tenant answers with an issuer that
+names the person's tenant (`tid`), and an app made for one tenant accepts
+only it; Facebook's code flow needs `openid` and PKCE, its token is asked
+with GET, and its addresses carry no version, so none runs out. "Try it"
+(d5) runs the whole flow from the admin before the way is offered, and signs
+nobody in. A provider that gives no address (Facebook may) leads to a form
+for one, proved by a code (d3) before anything is made or linked.
 
 ## What this does not do
 

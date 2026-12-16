@@ -175,7 +175,27 @@ export interface VisitorSettings {
   levels: Level[];
   welcome: string;
   /** The ways a visitor signs in (ADR 0138 d2): at least one is on. */
-  ways: { password: boolean; code: boolean; passkey: boolean };
+  ways: { password: boolean; code: boolean; passkey: boolean; google: boolean; apple: boolean; microsoft: boolean; facebook: boolean };
+  /** The owner's app at each provider (ADR 0138 d5): never its secret, only whether one is kept. */
+  providers: Record<VisitorProvider, ProviderAppShown>;
+}
+export type VisitorProvider = 'google' | 'apple' | 'microsoft' | 'facebook';
+export interface ProviderAppShown {
+  id: string;
+  team: string;
+  key: string;
+  tenant: string;
+  secretSet: boolean;
+  /** It has what its provider needs, so it may be tried and turned on. */
+  ready: boolean;
+}
+/** What the owner sends of an app: a secret left out keeps the one saved. */
+export interface ProviderAppGiven {
+  id?: string;
+  secret?: string;
+  team?: string;
+  key?: string;
+  tenant?: string;
 }
 export interface VisitorInfo {
   id: string;
@@ -194,6 +214,8 @@ export interface VisitorsShown {
   settings: VisitorSettings;
   /** Whether the site has a mail server and a sender. */
   mail: boolean;
+  /** Where providers send visitors back, before the provider's name: '' while the site has no address (ADR 0138 d5). */
+  returnTo?: string;
   visitors?: VisitorInfo[];
   waiting?: number;
   failed?: { id: string; to: string; what: string; error: string; failedAt: string }[];
@@ -886,7 +908,7 @@ export const api = {
     return response.blob();
   },
   visitors: () => call<VisitorsShown>('GET', '/api/visitors'),
-  setVisitors: (settings: Partial<Omit<VisitorSettings, 'ways'>> & { ways?: Partial<VisitorSettings['ways']> }) => call<VisitorsShown>('PUT', '/api/visitors', settings),
+  setVisitors: (settings: Partial<Omit<VisitorSettings, 'ways' | 'providers'>> & { ways?: Partial<VisitorSettings['ways']>; providers?: Partial<Record<VisitorProvider, ProviderAppGiven>> }) => call<VisitorsShown>('PUT', '/api/visitors', settings),
   inviteVisitor: (email: string, name: string, language: string) => call<VisitorsShown>('POST', '/api/visitors', { email, name, language }),
   removeVisitor: (id: string) => call<VisitorsShown>('DELETE', `/api/visitors?id=${encodeURIComponent(id)}`),
   removeVisitorPicture: (id: string) => call<VisitorsShown>('DELETE', `/api/visitors/picture?id=${encodeURIComponent(id)}`),

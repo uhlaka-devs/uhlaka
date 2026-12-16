@@ -329,7 +329,8 @@ What Uhlaka is and what it does: [README.md](README.md),
   one with `DELETE /api/visitors/picture`. A content file holds no pictures
   of visitors.
 - **Ways a visitor signs in** (ADR 0138): `VisitorSettings.ways`
-  (`password`, `code`; `normalizeWays` keeps at least one). A code by e-mail
+  (`password`, `code`, `passkey`, and the four providers; `normalizeWays`
+  keeps a password or a code on). A code by e-mail
   is eight digits, one per attempt: the attempt's secret is the cookie
   `uhlaka_code` (Path `/_/account`), and `Shared` keeps, for ten minutes,
   `visitor-code:<hash of the attempt>` (the address, the hash of attempt and
@@ -349,7 +350,23 @@ What Uhlaka is and what it does: [README.md](README.md),
   still fetches nothing but `/_/checkout/remind`. Each question is kept five
   minutes in `Shared` (`visitor-passkey-sign:<challenge>`,
   `visitor-passkey-new:<visitor>`) and used once. Google, Apple, Microsoft
-  and Facebook come next, written by us with no library (d1).
+  and Facebook (d5, d6) are OpenID Connect written by us with WebCrypto and
+  no library (`src/parts/visitors/oidc.ts`, one description per provider;
+  `providers.ts` holds only the names and the owner's app, so the settings
+  load nothing). `ways.<provider>` is on only while `providers.<provider>`
+  has what it needs (`appReady`); the admin is shown each app through
+  `shownVisitorSettings`, never its secret, and a secret not sent again is
+  kept. The flow: `POST /_/account/with/<p>/start` (or `GET …/try` from the
+  admin) keeps `visitor-with:<hash of state>` ten minutes and sets the cookie
+  `uhlaka_with` (Path `/_/account/with`); the provider returns to
+  `/_/account/with/<p>` (Apple posts there, the only address that takes a
+  form from another site). Only `visitor_identities` (provider, subject,
+  visitor, when) is kept: no token, no picture. An address that has an
+  account, or one the provider does not vouch for (Facebook never; Microsoft
+  only with `xms_edov`), is linked only after a code (`sendCode`, the
+  attempt carries `pending`). Tests reach the providers through
+  `startRuntime`'s `signInFetch`; `test/fake-provider.ts` is the fake.
+  `account.made` carries `how`.
 - **Invoices made by the site** (ADR 0122): with Settings → Shop → Invoices
   set to "Uhlaka makes them" (`maker: 'uhlaka'`), the shop numbers each
   invoice itself (`shop_invoice_docs`, one row per number, `code` =
