@@ -218,6 +218,13 @@ remove one without stopping the others.
   the activity log, newest first; `key=<its name>` gives what one key did.
   Check what you, or another agent, already did before you go on. The
   addresses people came from are not given.
+- **How often** (ADR 0140): calls are counted a minute at a time, by default
+  120 from one address without a key, 600 with one key, of which 60 write
+  (`PUT`, `POST`); the owner may change these under Me → API keys. Every
+  counted answer says what is left (`RateLimit-Policy`, `RateLimit`); over
+  the count the answer is `429` with `Retry-After` in seconds, and nothing
+  was done. Wait that long, then go on; do not retry at once. MCP tools share
+  their key's count.
 - **A paused key** is answered 403, `"this key is paused"`, on every call,
   MCP included (ADR 0108 d3). Stop and tell the person: they resume it under
   Me → AI agents, where they also see what each key may do and did lately.

@@ -3,7 +3,7 @@
   "info": {
     "title": "Uhlaka API",
     "version": "1",
-    "description": "The public API of a site made with Uhlaka (ADR 0101). What is published is read without a key; everything else needs a key made in the admin, under Me → API keys, sent as `Authorization: Bearer uhk_…`. A key acts as its person, with no more than their role and no more than it was allowed. Pages and entries are the documents of `docs/content-schema.json`.",
+    "description": "The public API of a site made with Uhlaka (ADR 0101). What is published is read without a key; everything else needs a key made in the admin, under Me → API keys, sent as `Authorization: Bearer uhk_…`. A key acts as its person, with no more than their role and no more than it was allowed. Calls are counted (ADR 0140): by default 120 a minute from one address without a key, 600 a minute with one key, of which at most 60 write (the site's owner may change these); over that the answer is `429` with `Retry-After`. Pages and entries are the documents of `docs/content-schema.json`.",
     "license": {
       "name": "AGPL-3.0-or-later"
     }
@@ -80,6 +80,9 @@
           },
           "404": {
             "description": "Nothing at that address."
+          },
+          "429": {
+            "description": "Too many calls (ADR 0140): by default 120 a minute from one address without a key, 600 with one key, of which 60 writes; the site's owner may change these. Wait the seconds in `Retry-After`; every counted answer says what is left in `RateLimit-Policy` and `RateLimit`."
           }
         }
       }
@@ -128,6 +131,9 @@
           },
           "404": {
             "description": "Nothing at that address."
+          },
+          "429": {
+            "description": "Too many calls (ADR 0140): by default 120 a minute from one address without a key, 600 with one key, of which 60 writes; the site's owner may change these. Wait the seconds in `Retry-After`; every counted answer says what is left in `RateLimit-Policy` and `RateLimit`."
           }
         }
       }
@@ -182,6 +188,9 @@
           },
           "404": {
             "description": "Nothing at that address."
+          },
+          "429": {
+            "description": "Too many calls (ADR 0140): by default 120 a minute from one address without a key, 600 with one key, of which 60 writes; the site's owner may change these. Wait the seconds in `Retry-After`; every counted answer says what is left in `RateLimit-Policy` and `RateLimit`."
           }
         }
       }
@@ -258,6 +267,9 @@
           },
           "404": {
             "description": "Nothing at that address."
+          },
+          "429": {
+            "description": "Too many calls (ADR 0140): by default 120 a minute from one address without a key, 600 with one key, of which 60 writes; the site's owner may change these. Wait the seconds in `Retry-After`; every counted answer says what is left in `RateLimit-Policy` and `RateLimit`."
           }
         }
       },
@@ -344,6 +356,9 @@
           },
           "409": {
             "description": "Someone saved it after the revision you sent; nothing was saved."
+          },
+          "429": {
+            "description": "Too many calls (ADR 0140): by default 120 a minute from one address without a key, 600 with one key, of which 60 writes; the site's owner may change these. Wait the seconds in `Retry-After`; every counted answer says what is left in `RateLimit-Policy` and `RateLimit`."
           }
         }
       }
@@ -397,6 +412,9 @@
           },
           "404": {
             "description": "Nothing at that address."
+          },
+          "429": {
+            "description": "Too many calls (ADR 0140): by default 120 a minute from one address without a key, 600 with one key, of which 60 writes; the site's owner may change these. Wait the seconds in `Retry-After`; every counted answer says what is left in `RateLimit-Policy` and `RateLimit`."
           }
         }
       }
@@ -501,6 +519,9 @@
           },
           "404": {
             "description": "Nothing at that address."
+          },
+          "429": {
+            "description": "Too many calls (ADR 0140): by default 120 a minute from one address without a key, 600 with one key, of which 60 writes; the site's owner may change these. Wait the seconds in `Retry-After`; every counted answer says what is left in `RateLimit-Policy` and `RateLimit`."
           }
         }
       }
@@ -584,6 +605,9 @@
           },
           "404": {
             "description": "Nothing at that address."
+          },
+          "429": {
+            "description": "Too many calls (ADR 0140): by default 120 a minute from one address without a key, 600 with one key, of which 60 writes; the site's owner may change these. Wait the seconds in `Retry-After`; every counted answer says what is left in `RateLimit-Policy` and `RateLimit`."
           }
         }
       },
@@ -678,6 +702,9 @@
           },
           "409": {
             "description": "Someone saved it after the revision you sent; nothing was saved."
+          },
+          "429": {
+            "description": "Too many calls (ADR 0140): by default 120 a minute from one address without a key, 600 with one key, of which 60 writes; the site's owner may change these. Wait the seconds in `Retry-After`; every counted answer says what is left in `RateLimit-Policy` and `RateLimit`."
           }
         }
       }
@@ -742,6 +769,9 @@
           },
           "404": {
             "description": "Nothing at that address."
+          },
+          "429": {
+            "description": "Too many calls (ADR 0140): by default 120 a minute from one address without a key, 600 with one key, of which 60 writes; the site's owner may change these. Wait the seconds in `Retry-After`; every counted answer says what is left in `RateLimit-Policy` and `RateLimit`."
           }
         }
       }
@@ -830,6 +860,9 @@
           },
           "404": {
             "description": "Nothing at that address."
+          },
+          "429": {
+            "description": "Too many calls (ADR 0140): by default 120 a minute from one address without a key, 600 with one key, of which 60 writes; the site's owner may change these. Wait the seconds in `Retry-After`; every counted answer says what is left in `RateLimit-Policy` and `RateLimit`."
           }
         }
       }
@@ -876,6 +909,9 @@
           },
           "404": {
             "description": "Nothing at that address."
+          },
+          "429": {
+            "description": "Too many calls (ADR 0140): by default 120 a minute from one address without a key, 600 with one key, of which 60 writes; the site's owner may change these. Wait the seconds in `Retry-After`; every counted answer says what is left in `RateLimit-Policy` and `RateLimit`."
           }
         }
       },
@@ -941,6 +977,9 @@
           },
           "404": {
             "description": "Nothing at that address."
+          },
+          "429": {
+            "description": "Too many calls (ADR 0140): by default 120 a minute from one address without a key, 600 with one key, of which 60 writes; the site's owner may change these. Wait the seconds in `Retry-After`; every counted answer says what is left in `RateLimit-Policy` and `RateLimit`."
           }
         }
       }
