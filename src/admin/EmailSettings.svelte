@@ -33,6 +33,7 @@ const NAMES: Record<string, string> = {
   orderNew: t.mail.orderNew,
   orderRenew: t.mail.orderRenew,
   orderFiles: t.mail.orderFiles,
+  giftCard: t.mail.giftCard,
 };
 
 const take = (next: MailShown): void => {

@@ -73,9 +73,9 @@ export async function siteMailer(store: Store, environment: MailEnvironment = {}
 }
 
 /** The messages the site sends a visitor (ADR 0064 d5), then those of the shop's orders (ADR 0065 d7). */
-export const TEMPLATES = ['confirm', 'reset', 'welcome', 'invite', 'deleted', 'orderReceived', 'orderPaid', 'orderSent', 'orderCancelled', 'orderRefunded', 'orderNew', 'orderRenew', 'orderFiles'] as const;
+export const TEMPLATES = ['confirm', 'reset', 'welcome', 'invite', 'deleted', 'orderReceived', 'orderPaid', 'orderSent', 'orderCancelled', 'orderRefunded', 'orderNew', 'orderRenew', 'orderFiles', 'giftCard'] as const;
 /** The shop's: offered in Settings → E-mail only while the shop is on (ADR 0065 d10). */
-export const ORDER_TEMPLATES: readonly TemplateName[] = ['orderReceived', 'orderPaid', 'orderSent', 'orderCancelled', 'orderRefunded', 'orderNew', 'orderRenew', 'orderFiles'];
+export const ORDER_TEMPLATES: readonly TemplateName[] = ['orderReceived', 'orderPaid', 'orderSent', 'orderCancelled', 'orderRefunded', 'orderNew', 'orderRenew', 'orderFiles', 'giftCard'];
 export type TemplateName = (typeof TEMPLATES)[number];
 export interface Template {
   subject: string;
@@ -107,6 +107,7 @@ const KEYS: Record<TemplateName, [WordKey, WordKey]> = {
   orderNew: ['mailOrderNewSubject', 'mailOrderNewText'],
   orderRenew: ['mailOrderRenewSubject', 'mailOrderRenewText'],
   orderFiles: ['mailOrderFilesSubject', 'mailOrderFilesText'],
+  giftCard: ['mailGiftCardSubject', 'mailGiftCardText'],
 };
 
 /** The program's words for a message, in a language (English where the language has no pack). */
@@ -133,13 +134,16 @@ export function normalizeTemplates(input: unknown): Templates {
   return out;
 }
 
-/** What a message says of an order (ADR 0065 d7): its number, its total, the order itself as text, its tracking number, and the buyer's files with their links (ADR 0126 d4). */
-export type OrderValues = Partial<Record<'number' | 'total' | 'order' | 'tracking' | 'files' | 'refund', string>>;
+/**
+ * What a message says of an order (ADR 0065 d7): its number, its total, the order itself as text, its tracking number,
+ * the buyer's files with their links (ADR 0126 d4); and of a gift card (ADR 0135 d2) its code, value, who from, message and last day.
+ */
+export type OrderValues = Partial<Record<'number' | 'total' | 'order' | 'tracking' | 'files' | 'refund' | 'code' | 'amount' | 'from' | 'message' | 'ends', string>>;
 
 /** A message in a language: the owner's words where they gave them, with `{name}`, `{link}` and `{site}` filled in (and an order's words, for the shop's). */
 export function renderTemplate(templates: Templates, name: TemplateName, language: string, values: { name: string; link: string; site: string } & OrderValues): Template {
   const chosen = templates[language]?.[name] ?? defaultTemplate(name, language);
-  const fill = (words: string): string => words.replace(/\{(name|link|site|number|total|order|tracking|files|refund)\}/g, (_whole, key: keyof typeof values) => values[key] ?? '');
+  const fill = (words: string): string => words.replace(/\{(name|link|site|number|total|order|tracking|files|refund|code|amount|from|message|ends)\}/g, (_whole, key: keyof typeof values) => values[key] ?? '');
   return { subject: fill(chosen.subject).replace(/[\r\n]+/g, ' '), text: fill(chosen.text) };
 }
 

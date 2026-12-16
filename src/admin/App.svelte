@@ -110,6 +110,7 @@ import Reviews from './Reviews.svelte';
 import Messages from './Messages.svelte';
 import Orders from './Orders.svelte';
 import Coupons from './Coupons.svelte';
+import GiftCards from './GiftCards.svelte';
 import ShopReviews from './ShopReviews.svelte';
 import Backups from './Backups.svelte';
 import Security from './Security.svelte';
@@ -166,7 +167,7 @@ const linkTargets = $derived.by((): LinkTarget[] => {
 });
 const fixed = $derived(translation !== null && !translation.split);
 /** Which section of the admin is showing: a list, or the builder with one page or post open. */
-let view = $state<'settings' | 'pages' | 'sections' | 'forms' | 'layouts' | 'media' | 'messages' | 'orders' | 'coupons' | 'reviews' | 'backups' | 'security' | 'stats' | 'seo' | 'comments' | 'people' | 'me' | 'review' | 'types' | 'import' | 'export' | 'deploy' | 'extensions' | 'ready' | 'edit' | `list:${string}` | `ext:${string}`>('pages');
+let view = $state<'settings' | 'pages' | 'sections' | 'forms' | 'layouts' | 'media' | 'messages' | 'orders' | 'coupons' | 'giftcards' | 'reviews' | 'backups' | 'security' | 'stats' | 'seo' | 'comments' | 'people' | 'me' | 'review' | 'types' | 'import' | 'export' | 'deploy' | 'extensions' | 'ready' | 'edit' | `list:${string}` | `ext:${string}`>('pages');
 /** Put off until this time, on this device (ADR 0106 d6): the reminder to set up a second factor. */
 const LATER_KEY = 'uhlaka:second-factor-later';
 const LATER_DAYS = 7;
@@ -888,7 +889,7 @@ async function showTemplate(id: string): Promise<void> {
  * the one before, and a screen opens in a new tab. The key stays where it is.
  */
 const AT = 'at';
-const SCREENS = new Set(['pages', 'sections', 'forms', 'layouts', 'media', 'messages', 'orders', 'coupons', 'reviews', 'backups', 'security', 'stats', 'comments', 'people', 'me', 'review', 'types', 'import', 'export', 'deploy', 'extensions', 'ready']);
+const SCREENS = new Set(['pages', 'sections', 'forms', 'layouts', 'media', 'messages', 'orders', 'coupons', 'giftcards', 'reviews', 'backups', 'security', 'stats', 'comments', 'people', 'me', 'review', 'types', 'import', 'export', 'deploy', 'extensions', 'ready']);
 /** A list asked to start a new page or entry at once (`#at=new/page`), until it has. */
 let adding = $state('');
 /** Set while an address is being followed, so following it does not write a new one. */
@@ -1450,6 +1451,7 @@ onMount(() => {
         {#if site.shop.on}
           <button type="button" aria-current={view === 'orders' ? 'page' : undefined} onclick={() => (view = 'orders')} data-nav="orders"><Icon name="shopping-cart" />{t.nav.orders}</button>
           <button type="button" aria-current={view === 'coupons' ? 'page' : undefined} onclick={() => (view = 'coupons')} data-nav="coupons"><Icon name="ticket-percent" />{t.nav.coupons}</button>
+          <button type="button" aria-current={view === 'giftcards' ? 'page' : undefined} onclick={() => (view = 'giftcards')} data-nav="giftcards"><Icon name="gift" />{t.nav.giftCards}</button>
           {#if site.site.types.some((ty) => ty.sells && ty.reviews)}
             <button type="button" aria-current={view === 'reviews' ? 'page' : undefined} onclick={() => (view = 'reviews')} data-nav="reviews"><Icon name="star" />{t.nav.reviews}</button>
           {/if}
@@ -1533,6 +1535,8 @@ onMount(() => {
           <Messages />
         {:else if view === 'orders'}
           <Orders extensions={site.extensions} onopen={openExtensionView} />
+        {:else if view === 'giftcards'}
+          <GiftCards currency={site.site.business?.currency || 'RON'} currencies={(site.shop.currencies ?? []).map((c) => c.code)} />
         {:else if view === 'coupons'}
           <Coupons currency={site.site.business?.currency || 'RON'} />
         {:else if view === 'reviews'}

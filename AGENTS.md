@@ -356,6 +356,20 @@ What Uhlaka is and what it does: [README.md](README.md),
   order of its own; an order given back in parts never gets the whole storno.
   `POST /api/shop/refund` gives one; a payment extension is asked
   `checkout.refund` only when the owner chooses it, and a refusal keeps nothing.
+- **Gift cards** (ADR 0135 d2): a product with `giftCard: true` (and
+  `giftOwn: { min, max }` for the buyer's own value, kept on the cart's line
+  as `amount`) is sold VAT-free, takes no coupon and is never delivered; its
+  order line carries `gift: true` and `to` (who it is for, the day it goes).
+  Cards live in `shop_gift_cards` under the hash of their code (`giftId`),
+  never the code: it is kept plain only until the clock sends it on its day.
+  `makeCards` makes them once the order is paid (`made_for` makes each
+  once). At checkout `withCard` sets `Totals.card`; everything that asks for
+  money uses `dueOf(totals)` (`askOf`, `payText`), never `total`. The balance
+  is taken in one statement (`takeCard`), each use written to
+  `shop_gift_uses`, given back on cancel. `withoutGifts` takes the cards off
+  an order before any invoice or credit note (EN 16931 does not let category
+  `O` sit with VAT); `invoiceDoc` shows a card as `paid` (BT-113). Between
+  currencies, only `cardIn` / `cardTaken`. A content file holds no cards.
 - **Products to download and reviews** (ADR 0126): a product's `files`
   name files uploaded to `/api/shop/files` (`Store.addShopFile`), kept beside
   the library's files and named as they are, but listed only in `shop_files`:

@@ -312,6 +312,12 @@ const rates = (typed: string): number[] => typed.split(/[;,\s]+/).filter(Boolean
       <input type="number" min="1" max="100" value={settings.downloads.times} onchange={(e) => save({ downloads: { ...settings.downloads, times: Number(e.currentTarget.value) } })} data-shop-download-times />
     </label>
   </div>
+  <h4>{t.shop.giftCards}</h4>
+  <label class="field">
+    <span>{t.shop.giftMonths}</span>
+    <input type="number" min="0" max="120" value={settings.giftMonths} onchange={(e) => save({ giftMonths: Number(e.currentTarget.value) })} data-shop-gift-months />
+    <small>{t.shop.giftMonthsHint}</small>
+  </label>
   <h4>{t.shop.invoices}</h4>
   <label class="field">
     <span>{t.shop.maker}</span>

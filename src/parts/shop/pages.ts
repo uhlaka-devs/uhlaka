@@ -7,6 +7,7 @@ import { moneyText, ORDER_STATES, type OrderState, type ShippingMethod, type Sho
 import { type Words, wordsFor } from '../../blocks/words.ts';
 import { escape } from '../../site/framed.ts';
 import type { Refund } from './refund.ts';
+import type { GiftTo } from './giftcards.ts';
 
 /** One line of a cart, as it can be bought now. */
 export interface CartLine {
@@ -33,6 +34,12 @@ export interface CartLine {
   delivered: boolean;
   /** How many files its buyer downloads once it is paid (ADR 0126 d2). */
   files: number;
+  /** A gift card (ADR 0135 d2): no VAT, no coupon, nothing sent. */
+  giftCard?: boolean;
+  /** The value the buyer typed for a gift card of their own value, in the cart's currency. */
+  amount?: number;
+  /** Who a gift card is for. */
+  to?: GiftTo;
 }
 
 /** What an order costs, worked out the same way for the cart, checkout and the order kept. */
@@ -45,7 +52,16 @@ export interface Totals {
   total: number;
   /** The VAT in the total, by rate, in the order of the site's rates; empty when VAT is not charged. */
   vat: [number, number][];
+  /**
+   * A gift card that pays part or all of it (ADR 0135 d2): its last four and
+   * what it pays, in the order's currency. What is left to pay is
+   * {@link dueOf}; the total stays what was bought.
+   */
+  card?: { last4: string; amount: number };
 }
+
+/** What is left to pay once a gift card paid its part (ADR 0135 d2): what a payment is asked for. */
+export const dueOf = (totals: Totals): number => Math.max(0, totals.total - (totals.card?.amount ?? 0));
 
 /** An order as it is kept (ADR 0065 d7): the lines as they were bought, the buyer, and how it is paid and delivered. */
 
@@ -56,7 +72,8 @@ export interface OrderData {
   /** `renews`: the months after which the line is bought again (ADR 0112 d1), for a product a trait marks so. */
   /** `detail`: what an extension's order says under the line's name (ADR 0114 d2): a booking's day and time. */
   /** `delivered: false`: nothing is sent for it (ADR 0126 d3). */
-  lines: { product: string; variant: string; name: string; sku: string; weight?: number; price: number; quantity: number; rate: number; renews?: number; detail?: string; delivered?: false }[];
+  /** `gift`: a gift card (ADR 0135 d2), VAT-free and on no invoice; `to`, who it is for. */
+  lines: { product: string; variant: string; name: string; sku: string; weight?: number; price: number; quantity: number; rate: number; renews?: number; detail?: string; delivered?: false; gift?: true; to?: GiftTo }[];
   /** `rate`: the VAT rate delivery was taxed at (ADR 0122 d2); orders placed before it have none. */
   shipping: { id: string; name: string; price: number; pickup: string; rate?: number };
   /** A renewal (ADR 0112 d2): the order it renews. */
@@ -94,6 +111,8 @@ export interface OrderData {
   tax?: { rule: 'oss' | 'reverse'; country: string; number?: string; checked?: string };
   /** Money given back on part of it (ADR 0135 d1), in the order given; absent: none. */
   refunds?: Refund[];
+  /** The gift card that paid part of it (ADR 0135 d2): its key, and what it gave up in its own currency, given back if the order is cancelled. */
+  giftCard?: { id: string; taken: number; currency: string };
 }
 
 /** A way to pay at checkout: the shop's own, or one an extension offers (ADR 0076 d4.1). */
@@ -235,6 +254,9 @@ export function totalsPart(said: Words, totals: Totals, money: (n: number) => st
     (shippingName === null ? '' : row(`${said.cartShipping}${shippingName ? ` (${shippingName})` : ''}`, totals.shipping ? money(totals.shipping) : said.cartShippingFree)) +
     row(said.cartTotal, money(totals.total), ' class="cart-total" data-cart-total') +
     totals.vat.map(([rate, amount]) => row(said.cartVatOf.replace('{rate}', String(rate)), money(amount))).join('') +
+    (totals.card
+      ? row(said.cartGiftCardPaid.replace('{last4}', totals.card.last4), `−${money(totals.card.amount)}`, ' data-cart-gift-card') + row(said.cartToPay, money(dueOf(totals)), ' class="cart-total" data-cart-due')
+      : '') +
     `</tbody></table>` +
     (vat ? '' : `<p class="cart-no-vat"><small>${escape(said.cartNoVat)}</small></p>`) +
     (taxNote ? `<p class="cart-tax" data-cart-tax><small>${escape(taxNote)}</small></p>` : '')
@@ -245,13 +267,17 @@ export function totalsPart(said: Words, totals: Totals, money: (n: number) => st
 /** Under a line that renews (ADR 0112 d1): every how many months it is bought again. */
 export const renewsText = (said: Words, months: number | undefined): string => (months ? (months === 1 ? said.shopRenewsMonth : said.shopRenewsMonths.replace('{months}', String(months))) : '');
 
-export function linesPart(said: Words, lines: { name: string; variant: string; price: number; quantity: number; href?: string; renews?: number; detail?: string }[], money: (n: number) => string): string {
+/** Under a gift card's line (ADR 0135 d2): who it is for, and the day it goes; '' for the buyer's own. */
+export const giftToText = (said: Words, to: GiftTo | undefined): string =>
+  to && (to.name || to.email) ? `${said.giftCardFor.replace('{name}', to.name || to.email)}${to.day ? ` · ${said.giftCardOn.replace('{day}', to.day)}` : ''}` : '';
+
+export function linesPart(said: Words, lines: { name: string; variant: string; price: number; quantity: number; href?: string; renews?: number; detail?: string; to?: GiftTo }[], money: (n: number) => string): string {
   return (
     `<table class="cart-lines"><thead><tr><th scope="col">${escape(said.cartProduct)}</th><th scope="col">${escape(said.cartPrice)}</th><th scope="col">${escape(said.shopQuantity)}</th><th scope="col">${escape(said.cartLineTotal)}</th></tr></thead><tbody>` +
     lines
       .map(
         (l) =>
-          `<tr><td>${l.href ? `<a href="${escape(l.href)}">${escape(l.name)}</a>` : escape(l.name)}${l.variant ? `<br><small>${escape(l.variant)}</small>` : ''}${l.renews ? `<br><small data-renews="${l.renews}">${escape(renewsText(said, l.renews))}</small>` : ''}${l.detail ? `<br><small data-line-detail>${escape(l.detail)}</small>` : ''}</td>` +
+          `<tr><td>${l.href ? `<a href="${escape(l.href)}">${escape(l.name)}</a>` : escape(l.name)}${l.variant ? `<br><small>${escape(l.variant)}</small>` : ''}${l.renews ? `<br><small data-renews="${l.renews}">${escape(renewsText(said, l.renews))}</small>` : ''}${l.detail ? `<br><small data-line-detail>${escape(l.detail)}</small>` : ''}${giftToText(said, l.to) ? `<br><small data-gift-to>${escape(giftToText(said, l.to))}</small>` : ''}</td>` +
           `<td>${escape(money(l.price))}</td><td>${l.quantity}</td><td>${escape(money(l.price * l.quantity))}</td></tr>`,
       )
       .join('') +
@@ -259,15 +285,21 @@ export function linesPart(said: Words, lines: { name: string; variant: string; p
   );
 }
 
+/** The way an order is paid when a gift card paid all of it (ADR 0135 d2). */
+export const GIFT_PAID = 'giftcard';
+
 /** How to pay for an order: the account and the payment's details, or that it is paid on delivery. */
 export function payText(said: Words, order: Pick<Order, 'number' | 'data'>, money: (n: number) => string): string {
   const { data } = order;
-  if (data.payment === '') return said.orderPayChoose.replace('{total}', money(data.totals.total));
-  if (data.payment === 'cod') return said.orderPayCod.replace('{total}', money(data.totals.total));
-  if (byExtension(data.payment)) return said.orderPayWith.replace('{total}', money(data.totals.total)).replace('{method}', data.paymentName || data.payment);
+  // What a gift card left to pay (ADR 0135 d2).
+  const due = dueOf(data.totals);
+  if (data.payment === GIFT_PAID) return said.orderPaidByCard;
+  if (data.payment === '') return said.orderPayChoose.replace('{total}', money(due));
+  if (data.payment === 'cod') return said.orderPayCod.replace('{total}', money(due));
+  if (byExtension(data.payment)) return said.orderPayWith.replace('{total}', money(due)).replace('{method}', data.paymentName || data.payment);
   const transfer = data.transfer ?? { holder: '', iban: '', bank: '' };
   return said.orderPayTransfer
-    .replace('{total}', money(data.totals.total))
+    .replace('{total}', money(due))
     .replace('{iban}', transfer.iban)
     .replace('{bank}', transfer.bank)
     .replace('{holder}', transfer.holder)
@@ -375,13 +407,14 @@ export function orderText(order: Order): string {
   const { data } = order;
   const money = (n: number): string => moneyText(n, data.currency, order.language);
   const out = [said.order.replace('{number}', String(order.number)), ''];
-  for (const l of data.lines) out.push(`${l.quantity} × ${l.name}${l.variant ? ` (${l.variant})` : ''}${l.renews ? ` (${renewsText(said, l.renews).toLowerCase()})` : ''}${l.detail ? ` (${l.detail})` : ''}: ${money(l.price * l.quantity)}`);
+  for (const l of data.lines) out.push(`${l.quantity} × ${l.name}${l.variant ? ` (${l.variant})` : ''}${l.renews ? ` (${renewsText(said, l.renews).toLowerCase()})` : ''}${l.detail ? ` (${l.detail})` : ''}${giftToText(said, l.to) ? ` (${giftToText(said, l.to)})` : ''}: ${money(l.price * l.quantity)}`);
   out.push('', `${said.cartSubtotal}: ${money(data.totals.subtotal)}`);
   if (data.totals.discount) out.push(`${said.cartCouponOff.replace('{code}', data.totals.coupon ?? '')}: −${money(data.totals.discount)}`);
   // A renewal is not delivered (ADR 0112 d2): it has no way to deliver.
   if (data.lines.some((l) => l.delivered !== false)) out.push(`${said.cartShipping} (${data.shipping.name}): ${data.totals.shipping ? money(data.totals.shipping) : said.cartShippingFree}`);
   out.push(`${said.cartTotal}: ${money(data.totals.total)}`);
   for (const [rate, amount] of data.totals.vat) out.push(`${said.cartVatOf.replace('{rate}', String(rate))}: ${money(amount)}`);
+  if (data.totals.card) out.push(`${said.cartGiftCardPaid.replace('{last4}', data.totals.card.last4)}: −${money(data.totals.card.amount)}`, `${said.cartToPay}: ${money(dueOf(data.totals))}`);
   out.push('', `${said.orderPay}: ${payText(said, order, money)}`);
   // Nothing delivered (ADR 0126 d3): only who it is for.
   if (data.lines.some((l) => l.delivered !== false)) out.push('', `${said.orderBuyer}: ${data.buyer.name}, ${data.shipping.pickup ? said.checkoutPickup.replace('{address}', data.shipping.pickup) : addressOf(data.buyer)}, ${data.buyer.phone}`);
@@ -412,6 +445,8 @@ export function checkoutForm(
     delivered?: boolean;
     /** Something in the cart is downloaded (ADR 0126 d5): the buyer asks for it at once and agrees to lose the right to withdraw. */
     digital?: boolean;
+    /** What is left to pay once a gift card paid its part (ADR 0135 d2): nothing, and no way to pay is asked. */
+    due?: number;
   },
 ): string {
   const delivered = options.delivered !== false;
@@ -459,7 +494,9 @@ export function checkoutForm(
     field(said.checkoutCompanyName, 'companyName', 'text', 'maxlength="200" autocomplete="organization"') +
     field(said.checkoutTaxCode, 'taxCode', 'text', 'maxlength="30"') +
     field(said.checkoutRegistration, 'registration', 'text', 'maxlength="40"') +
-    `<fieldset${bad.has('payment') ? ' aria-invalid="true"' : ''}><legend>${escape(said.checkoutPayment)}</legend>${payments}</fieldset>` +
+    (options.due === 0
+      ? `<p data-checkout-paid-by-card>${escape(said.orderPaidByCard)}</p>`
+      : `<fieldset${bad.has('payment') ? ' aria-invalid="true"' : ''}><legend>${escape(said.checkoutPayment)}</legend>${payments}</fieldset>`) +
     `<p class="form-field"><label for="checkout-note">${escape(said.checkoutNote)}</label><textarea id="checkout-note" name="note" rows="3" maxlength="1000">${escape(typed.note ?? '')}</textarea></p>` +
     `<p class="form-field form-consent"><label><input type="checkbox" name="terms" value="yes" required${bad.has('terms') ? ' aria-invalid="true"' : ''}> ${escape(said.checkoutTerms)}</label>` +
     `${settings.terms ? ` <a href="${escape(settings.terms)}">${escape(said.checkoutTermsLink)}</a>` : ''}</p>` +

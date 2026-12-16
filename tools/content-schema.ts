@@ -283,6 +283,8 @@ export function contentSchema(): Schema {
           vat: { type: 'number', minimum: 0, maximum: 100, description: "One of the shop's rates; left out, the first." },
           counted: { type: 'boolean', description: "Its stock is counted: give it in `shop.stock`." },
           delivered: { type: 'boolean', description: 'False for a product only downloaded or used (ADR 0126 d3): its buyers give no address and choose no delivery. Left out: it is sent.' },
+          giftCard: { type: 'boolean', description: 'A gift card (ADR 0135 d2): sold without VAT or coupon, never sent; its code is e-mailed once the order is paid. Its values are its price or its options\' prices.' },
+          giftOwn: { type: 'object', description: 'A gift card of the buyer\'s own value, between two sums of the main currency (`"10"`, `"500"`).', required: ['min', 'max'], properties: { min: ref('money'), max: ref('money') }, additionalProperties: false },
           files: {
             type: 'array',
             maxItems: 10,

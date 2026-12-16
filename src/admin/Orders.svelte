@@ -45,7 +45,7 @@ let givingDelivery = $state(false);
 let givingExtra = $state('');
 let givingReason = $state('');
 let restock = $state(true);
-let way = $state<'provider' | 'owner'>('owner');
+let way = $state<'provider' | 'owner' | 'card'>('owner');
 const resetRefund = (): void => {
   giving = (offer?.left.lines ?? []).map(() => 0);
   givingDelivery = false;
@@ -278,6 +278,7 @@ onMount(() => void list());
         <fieldset>
           {#if offer.provider}<label class="check"><input type="radio" value="provider" bind:group={way} data-refund-way="provider" /> {t.orders.refundProvider}</label>{/if}
           <label class="check"><input type="radio" value="owner" bind:group={way} data-refund-way="owner" /> {t.orders.refundOwner}</label>
+          <label class="check"><input type="radio" value="card" bind:group={way} data-refund-way="card" /> {t.orders.refundCard}</label>
         </fieldset>
         {#if worked && 'error' in worked && worked.error !== 'choose what to give back'}<p class="bad" data-refund-problem>{worked.error}</p>{/if}
         <button type="button" class="primary" onclick={giveBack} disabled={running !== '' || !worked || 'error' in worked} aria-busy={running === 'refund'} data-refund-give>{say(t.orders.refundGive, { sum: worked && !('error' in worked) ? money(worked.total, o.data.currency) : money(0, o.data.currency) })}</button>

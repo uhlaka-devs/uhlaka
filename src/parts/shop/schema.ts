@@ -42,6 +42,12 @@ const SQLITE: Record<string, string> = {
   // an extension, the newest word replacing the last; `id` the hash of `<invoice>|<extension>`.
   shop_invoice_sent:
     'CREATE TABLE IF NOT EXISTS shop_invoice_sent (id TEXT PRIMARY KEY, order_id TEXT NOT NULL, invoice_id TEXT NOT NULL, extension TEXT NOT NULL, place TEXT NOT NULL, state TEXT NOT NULL, reference TEXT NOT NULL, said TEXT NOT NULL, link TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)',
+  // A gift card (ADR 0135 d2): `id` is the hash of its code, never the code; `code` holds it plain only until it is sent on its day.
+  // `source` is order, owner or refund; `made_for` names the order's line and piece (`<order>:<line>:<piece>`), so a card is made once.
+  shop_gift_cards:
+    'CREATE TABLE IF NOT EXISTS shop_gift_cards (id TEXT PRIMARY KEY, last4 TEXT NOT NULL, currency TEXT NOT NULL, value INTEGER NOT NULL, balance INTEGER NOT NULL, state TEXT NOT NULL, ends TEXT NOT NULL, source TEXT NOT NULL, order_id TEXT NOT NULL, made_for TEXT NOT NULL, recipient TEXT NOT NULL, code TEXT NOT NULL, send_at TEXT NOT NULL, sent_at TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)',
+  // What a gift card paid, or was given back (a negative sum), on an order (ADR 0135 d2), in the card's currency.
+  shop_gift_uses: 'CREATE TABLE IF NOT EXISTS shop_gift_uses (id TEXT PRIMARY KEY, card TEXT NOT NULL, order_id TEXT NOT NULL, value INTEGER NOT NULL, created_at TEXT NOT NULL)',
 };
 
 const translate = (statement: string, kind: DatabaseKind): string => {
@@ -51,9 +57,10 @@ const translate = (statement: string, kind: DatabaseKind): string => {
     .replace(/\bid VARCHAR\(64\) PRIMARY KEY, order_id TEXT\b/g, 'id VARCHAR(80) PRIMARY KEY, order_id VARCHAR(64)')
     .replace(/\b(product|variant|email) TEXT\b/g, '$1 VARCHAR(255)')
     .replace(/\bname TEXT PRIMARY KEY\b/g, 'name VARCHAR(64) PRIMARY KEY')
-    .replace(/\b(state|language|kind|ends) TEXT\b/g, '$1 VARCHAR(20)')
+    .replace(/\b(state|language|kind|ends|source|currency|last4) TEXT\b/g, '$1 VARCHAR(20)')
+    .replace(/\b(card|made_for) TEXT\b/g, '$1 VARCHAR(200)')
     .replace(/\b(\w+_at) TEXT\b/g, '$1 VARCHAR(40)')
-    .replace(/\b(total|value|minimum) INTEGER\b/g, '$1 BIGINT');
+    .replace(/\b(total|value|minimum|balance) INTEGER\b/g, '$1 BIGINT');
   return kind === 'mysql' ? `${out.replace(/\b(items|data) TEXT\b/g, '$1 LONGTEXT')} ${MYSQL}` : out;
 };
 
@@ -69,10 +76,10 @@ export const shopTable = (table: string): string | undefined => SQLITE[table];
  * The tables a backup holds once they exist (ADR 0065, PR c): what is left of
  * each product, the orders, the coupons, the invoices asked for (ADR 0081) and those the site made (ADR 0122),
  * the files products give with their buyers' links to them, the reviews (ADR 0126), and where extensions sent the
- * invoices (ADR 0122 d5). A cart is not in it: like a
+ * invoices (ADR 0122 d5), and the gift cards with what each paid (ADR 0135 d2). A cart is not in it: like a
  * session, it belongs to a browser, and is forgotten in 30 days anyway.
  */
-export const BACKED_UP_SHOP_TABLES = ['shop_stock', 'shop_orders', 'shop_coupons', 'shop_invoices', 'shop_invoice_docs', 'shop_files', 'shop_downloads', 'shop_reviews', 'shop_invoice_sent'] as const;
+export const BACKED_UP_SHOP_TABLES = ['shop_stock', 'shop_orders', 'shop_coupons', 'shop_invoices', 'shop_invoice_docs', 'shop_files', 'shop_downloads', 'shop_reviews', 'shop_invoice_sent', 'shop_gift_cards', 'shop_gift_uses'] as const;
 
 /** The key of a stock's row: the hash of `type/slug#variant`, which may be longer than a key MySQL allows. */
 export const stockId = (product: string, variant: string): string => createHash('sha256').update(`${product}#${variant}`).digest('hex').slice(0, 40);

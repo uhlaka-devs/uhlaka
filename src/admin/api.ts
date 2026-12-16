@@ -60,6 +60,30 @@ export interface OrderAction {
   label: string;
 }
 
+/** A gift card as the Gift cards screen lists it (ADR 0135 d2): never its code. */
+export interface GiftCardShown {
+  id: string;
+  last4: string;
+  currency: string;
+  value: number;
+  balance: number;
+  state: 'active' | 'stopped';
+  ends: string;
+  source: 'order' | 'owner' | 'refund';
+  order: string;
+  to: { name: string; email: string; from: string; message: string; day: string };
+  sentAt: string;
+  sendOn: string;
+  createdAt: string;
+}
+/** Where a gift card paid, or was given back (a negative sum), in its currency. */
+export interface GiftCardUse {
+  order: string;
+  number: number;
+  value: number;
+  at: string;
+}
+
 /** What an order offers to give back (ADR 0135 d1): what is left, and whether the way that paid gives money back by itself. */
 export interface RefundOffer {
   left: { lines: number[]; shipping: number; money: number };
@@ -796,7 +820,7 @@ export const api = {
   orders: (state = '') => call<{ orders: OrderListed[] }>('GET', `/api/shop/orders${state ? `?state=${encodeURIComponent(state)}` : ''}`),
   order: (id: string) => call<{ order: Order; invoices: OrderInvoices; downloads: DownloadShown[]; owed: boolean; refund: RefundOffer }>('GET', `/api/shop/orders?id=${encodeURIComponent(id)}`),
   /** Money given back, all of it or a part (ADR 0135 d1). */
-  refund: (id: string, asked: { lines: { index: number; quantity: number }[]; shipping: boolean; extra: number; restock: boolean; reason: string; way: 'provider' | 'owner' }) =>
+  refund: (id: string, asked: { lines: { index: number; quantity: number }[]; shipping: boolean; extra: number; restock: boolean; reason: string; way: 'provider' | 'owner' | 'card' }) =>
     call<{ order: Order; invoices: OrderInvoices; offer: RefundOffer }>('POST', '/api/shop/refund', { id, ...asked }),
   /** New links to an order's files (ADR 0126 d4), sent to its buyer. */
   newDownloads: (id: string) => call<{ downloads: DownloadShown[] }>('POST', '/api/shop/downloads', { id }),
@@ -827,6 +851,11 @@ export const api = {
     return response.blob();
   },
   coupons: () => call<{ coupons: Coupon[] }>('GET', '/api/shop/coupons'),
+  /** Gift cards (ADR 0135 d2). */
+  giftCards: () => call<{ cards: GiftCardShown[] }>('GET', '/api/shop/giftcards'),
+  giftCard: (id: string) => call<{ card: GiftCardShown; uses: GiftCardUse[] }>('GET', `/api/shop/giftcards?id=${encodeURIComponent(id)}`),
+  makeGiftCard: (asked: { value: string; currency: string; to: { name: string; email: string; message: string } }) => call<{ card: GiftCardShown; code: string; cards: GiftCardShown[] }>('POST', '/api/shop/giftcards', asked),
+  setGiftCard: (id: string, state: 'active' | 'stopped') => call<{ cards: GiftCardShown[] }>('PUT', '/api/shop/giftcards', { id, state }),
   saveCoupon: (coupon: Record<string, unknown>) => call<{ coupon: Coupon; coupons: Coupon[] }>('PUT', '/api/shop/coupons', coupon),
   deleteCoupon: (code: string) => call<{ coupons: Coupon[] }>('DELETE', `/api/shop/coupons?code=${encodeURIComponent(code)}`),
   /** The orders as a CSV file, or the invoices the site made with their files (ADR 0122 d4): fetched, because a link could not carry the key. */

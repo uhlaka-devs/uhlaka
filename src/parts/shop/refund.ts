@@ -62,15 +62,17 @@ export interface Refundable {
 
 const refundsOf = (data: OrderData): Refund[] => data.refunds ?? [];
 
-/** Each line's share of the order's discount, as the invoice shares it: by value, the last line taking what rounding left. */
+/** Each line's share of the order's discount, as the invoice shares it: by value, the last line (not a gift card) taking what rounding left. */
 export function discountShares(data: OrderData): number[] {
   const discount = data.totals.discount ?? 0;
-  const gross = data.lines.map((l) => l.price * l.quantity);
+  // A gift card takes no coupon (ADR 0135 d2): it carries no share.
+  const gross = data.lines.map((l) => (l.gift ? 0 : l.price * l.quantity));
   const subtotal = gross.reduce((a, b) => a + b, 0);
   if (!discount || !subtotal) return gross.map(() => 0);
   let left = discount;
+  const last = gross.findLastIndex((g) => g > 0);
   return gross.map((g, i) => {
-    const share = i === gross.length - 1 ? left : Math.round((discount * g) / subtotal);
+    const share = i === last ? left : Math.round((discount * g) / subtotal);
     left -= share;
     return share;
   });
@@ -159,5 +161,7 @@ export function refundedPart(order: Order, refund: Refund): Order {
   }
   const totals: Totals = { subtotal, ...(discount ? { coupon: data.totals.coupon ?? '', discount } : {}), shipping: refund.shipping, total: refund.total, vat };
   const { refunds: _r, ...rest } = data;
+  // A credit note takes nothing back of what a gift card paid: it is the part's own sum.
+  delete (rest as Partial<OrderData>).giftCard;
   return { ...order, total: refund.total, data: { ...rest, lines, shipping: { ...data.shipping, price: refund.shipping }, totals } };
 }

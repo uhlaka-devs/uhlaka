@@ -119,8 +119,20 @@ async function saveStock(): Promise<void> {
   </div>
   <label class="field"><span>{t.shop.weight}</span><input type="text" inputmode="decimal" value={typedWeight(p.weight)} onchange={(e) => set({ weight: kilos(e.currentTarget.value) })} data-product-weight /></label>
   <small>{t.shop.weightHint}</small>
-  <label class="check"><input type="checkbox" checked={!p.delivered} onchange={(e) => set({ delivered: !e.currentTarget.checked })} data-product-not-delivered /><span>{t.shop.delivered}</span></label>
-  {#if !p.delivered}<small>{t.shop.deliveredHint}</small>{/if}
+  <label class="check"><input type="checkbox" checked={p.giftCard === true} onchange={(e) => set(e.currentTarget.checked ? { giftCard: true, delivered: false, files: [] } : { giftCard: undefined, giftOwn: undefined, delivered: true })} data-product-gift-card /><span>{t.shop.giftCard}</span></label>
+  {#if p.giftCard}
+    <small>{t.shop.giftCardHint}</small>
+    <label class="check"><input type="checkbox" checked={!!p.giftOwn} onchange={(e) => set({ giftOwn: e.currentTarget.checked ? { min: 1000, max: 50000 } : undefined })} data-product-gift-own /><span>{t.shop.giftOwn}</span></label>
+    {#if p.giftOwn}
+      <div class="two">
+        <label class="field"><span>{t.shop.giftMin}</span><input type="text" inputmode="decimal" value={typedMoney(p.giftOwn.min)} onchange={(e) => set({ giftOwn: { min: money(e.currentTarget.value) ?? 100, max: p.giftOwn?.max ?? 0 } })} data-product-gift-min /></label>
+        <label class="field"><span>{t.shop.giftMax}</span><input type="text" inputmode="decimal" value={typedMoney(p.giftOwn.max)} onchange={(e) => set({ giftOwn: { min: p.giftOwn?.min ?? 100, max: money(e.currentTarget.value) ?? 0 } })} data-product-gift-max /></label>
+      </div>
+    {/if}
+  {:else}
+    <label class="check"><input type="checkbox" checked={!p.delivered} onchange={(e) => set({ delivered: !e.currentTarget.checked })} data-product-not-delivered /><span>{t.shop.delivered}</span></label>
+    {#if !p.delivered}<small>{t.shop.deliveredHint}</small>{/if}
+  {/if}
 
   <h4>{t.shop.options}</h4>
   <small>{t.shop.optionsHint}</small>

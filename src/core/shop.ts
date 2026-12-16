@@ -55,6 +55,15 @@ export interface Product {
   delivered: boolean;
   /** What the buyer downloads once the order is paid (ADR 0126 d2): kept apart from the library, never at a public address. */
   files: ProductFile[];
+  /**
+   * A gift card (ADR 0135 d2): its values are its price, or its combinations'
+   * (25, 50, 100). Nothing is sent and no VAT is charged when it is sold (a
+   * multi-purpose voucher); a code is e-mailed once the order is paid.
+   * Absent: not a gift card.
+   */
+  giftCard?: true;
+  /** The buyer types the value, between two sums of the main currency (ADR 0135 d2). Only on a gift card. */
+  giftOwn?: { min: number; max: number };
 }
 
 /** A file a product gives its buyer (ADR 0126 d2). */
@@ -195,6 +204,10 @@ export function normalizeProduct(input: unknown): Product {
     if (own.price !== null || own.sale !== null || own.sku || own.weight !== null || prices) variants[key] = own;
   }
   const prices = cleanCurrencyPrices(raw.prices, moneyOf);
+  // A gift card (ADR 0135 d2) is never sent and gives no files; the buyer's own value is between two sums, from 1.
+  const giftCard = raw.giftCard === true;
+  const own = giftCard && isObject(raw.giftOwn) ? { min: moneyOf(raw.giftOwn.min), max: moneyOf(raw.giftOwn.max) } : null;
+  const giftOwn = own && own.min !== null && own.max !== null && own.min >= 100 && own.max >= own.min ? { min: own.min, max: own.max } : null;
   return {
     price,
     sale: sale !== null && price !== null && sale < price ? sale : null,
@@ -205,8 +218,9 @@ export function normalizeProduct(input: unknown): Product {
     counted: raw.counted === true,
     options,
     variants,
-    delivered: raw.delivered !== false,
-    files: cleanFiles(raw.files, keys),
+    delivered: !giftCard && raw.delivered !== false,
+    files: giftCard ? [] : cleanFiles(raw.files, keys),
+    ...(giftCard ? { giftCard: true as const, ...(giftOwn ? { giftOwn } : {}) } : {}),
   };
 }
 
@@ -406,7 +420,13 @@ export interface ShopSettings {
   seller: Seller;
   /** How long a buyer's download links work from when they are given, and how many times each file is downloaded (ADR 0126 d4). */
   downloads: { days: number; times: number };
+  /** How many months a gift card lasts from when it is made (ADR 0135 d2); 0: it never ends. */
+  giftMonths: number;
 }
+
+/** A gift card lasts 12 months unless the owner says otherwise (ADR 0135 d2), at most 10 years. */
+export const GIFT_MONTHS_DEFAULT = 12;
+export const GIFT_MONTHS_MAX = 120;
 
 /** What a buyer's links to their files allow at first (ADR 0126 d4): 30 days, 5 downloads of each file. */
 export const DOWNLOADS_DEFAULT = { days: 30, times: 5 } as const;
@@ -497,6 +517,7 @@ export const SHOP_OFF: ShopSettings = {
   maker: 'uhlaka',
   seller: SELLER_NONE,
   downloads: { ...DOWNLOADS_DEFAULT },
+  giftMonths: GIFT_MONTHS_DEFAULT,
 };
 
 /** An IBAN as people type it, in groups or not: `RO49 AAAA 1B31…` → `RO49AAAA1B31…`; '' for what is not one. */
@@ -601,6 +622,7 @@ export function normalizeShopSettings(input: unknown): ShopSettings {
       days: whole(isObject(raw.downloads) ? raw.downloads.days : undefined, 1, DOWNLOAD_DAYS_MAX, DOWNLOADS_DEFAULT.days),
       times: whole(isObject(raw.downloads) ? raw.downloads.times : undefined, 1, DOWNLOAD_TIMES_MAX, DOWNLOADS_DEFAULT.times),
     },
+    giftMonths: whole(raw.giftMonths, 0, GIFT_MONTHS_MAX, GIFT_MONTHS_DEFAULT),
   };
 }
 
