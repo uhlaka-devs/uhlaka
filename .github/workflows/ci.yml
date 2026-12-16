@@ -18,11 +18,12 @@ jobs:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
-      # The store is tested on every database it supports (ADR 0013).
+      # The store is tested on every database it supports (ADR 0013). The official images are pulled from
+      # their AWS mirror: Docker Hub refused anonymous pulls from the runners on 2026-12-16.
       - name: Start Postgres and MySQL
         run: |
-          docker run -d --name pg -e POSTGRES_USER=uhlaka -e POSTGRES_PASSWORD=pw -e POSTGRES_DB=uhlaka -p 5432:5432 postgres:16 -c max_connections=300
-          docker run -d --name my -e MYSQL_ROOT_PASSWORD=pw -e MYSQL_DATABASE=uhlaka -e MYSQL_USER=uhlaka -e MYSQL_PASSWORD=pw -p 3306:3306 mysql:8.4 --mysql-native-password=ON --authentication-policy=mysql_native_password
+          docker run -d --name pg -e POSTGRES_USER=uhlaka -e POSTGRES_PASSWORD=pw -e POSTGRES_DB=uhlaka -p 5432:5432 public.ecr.aws/docker/library/postgres:16 -c max_connections=300
+          docker run -d --name my -e MYSQL_ROOT_PASSWORD=pw -e MYSQL_DATABASE=uhlaka -e MYSQL_USER=uhlaka -e MYSQL_PASSWORD=pw -p 3306:3306 public.ecr.aws/docker/library/mysql:8.4 --mysql-native-password=ON --authentication-policy=mysql_native_password
           for i in $(seq 1 90); do
             docker exec my mysqladmin ping -h127.0.0.1 -uuhlaka -ppw >/dev/null 2>&1 && docker exec pg pg_isready -h 127.0.0.1 -U uhlaka >/dev/null 2>&1 && exit 0
             sleep 2
