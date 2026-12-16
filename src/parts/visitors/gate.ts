@@ -11,6 +11,7 @@ import type { Shared } from '../../site/shared.ts';
 import { escape, framed } from './pages.ts';
 import { wordsFor } from '../../blocks/words.ts';
 import type { Store, User } from '../../site/store.ts';
+import { appReady, NO_APP, normalizeApp, type ProviderApp, type ProviderName, PROVIDERS } from './providers.ts';
 
 /** Who may make an account (ADR 0064 d2). */
 export type Signup = 'open' | 'invite' | 'closed';
@@ -28,32 +29,65 @@ export interface VisitorSettings {
   welcome: string;
   /** The ways a visitor signs in (ADR 0138 d2); at least one is on. */
   ways: SignInWays;
+  /** The owner's app at each provider (ADR 0138 d5); its secret never leaves the server. */
+  providers: Record<ProviderName, ProviderApp>;
 }
 
-/** The ways to sign in the owner offers (ADR 0138 d2): a password, as before, a code by e-mail (d3) and passkeys (d4). */
-export interface SignInWays {
+/** The ways to sign in the owner offers (ADR 0138 d2): a password, as before, a code by e-mail (d3), passkeys (d4) and the providers (d5). */
+export interface SignInWays extends Record<ProviderName, boolean> {
   password: boolean;
   code: boolean;
   passkey: boolean;
 }
 
-export const VISITORS_OFF: VisitorSettings = { on: false, signup: 'closed', privacy: '', levels: [], welcome: '', ways: { password: true, code: false, passkey: false } };
+const noApps = (): Record<ProviderName, ProviderApp> => Object.fromEntries(PROVIDERS.map((p) => [p, { ...NO_APP }])) as Record<ProviderName, ProviderApp>;
+const noProviders = (): Record<ProviderName, boolean> => Object.fromEntries(PROVIDERS.map((p) => [p, false])) as Record<ProviderName, boolean>;
+
+export const VISITORS_OFF: VisitorSettings = { on: false, signup: 'closed', privacy: '', levels: [], welcome: '', ways: { password: true, code: false, passkey: false, ...noProviders() }, providers: noApps() };
 
 /**
  * The ways asked for. A passkey is added from an account, so it is never the
  * only way: with neither a password nor a code, the password, so that nobody
  * is left without a way in, or a way to make an account.
  */
-export function normalizeWays(input: unknown): SignInWays {
+export function normalizeWays(input: unknown, apps: Record<ProviderName, ProviderApp> = noApps()): SignInWays {
   const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   const code = raw.code === true;
-  return { password: raw.password !== false || !code, code, passkey: raw.passkey === true };
+  // A provider is on only with the owner's app there (ADR 0138 d5); never the only way, as a passkey.
+  const providers = Object.fromEntries(PROVIDERS.map((p) => [p, raw[p] === true && appReady(p, apps[p])])) as Record<ProviderName, boolean>;
+  return { password: raw.password !== false || !code, code, passkey: raw.passkey === true, ...providers };
+}
+
+/** Whether any provider is offered. */
+export const anyProvider = (ways: SignInWays): boolean => PROVIDERS.some((p) => ways[p]);
+
+/** The settings as the admin is shown them: each secret only as whether one is kept. */
+export function shownVisitorSettings(settings: VisitorSettings) {
+  const providers = Object.fromEntries(PROVIDERS.map((p) => {
+    const { secret, ...app } = settings.providers[p];
+    return [p, { ...app, secretSet: secret !== '', ready: appReady(p, settings.providers[p]) }];
+  }));
+  return { ...settings, providers };
+}
+
+/** The apps asked for: a secret not given again is the one kept; an id changed without one drops the old. */
+function mergedApps(before: Record<ProviderName, ProviderApp>, asked: unknown): Record<ProviderName, ProviderApp> {
+  const raw = (asked && typeof asked === 'object' ? asked : {}) as Record<string, unknown>;
+  return Object.fromEntries(PROVIDERS.map((p) => {
+    if (!raw[p] || typeof raw[p] !== 'object') return [p, before[p]];
+    const given = raw[p] as Record<string, unknown>;
+    const next = normalizeApp({ ...before[p], ...given, secret: typeof given.secret === 'string' && given.secret.trim() ? given.secret : before[p].secret });
+    if (given.removeSecret === true || !next.id) next.secret = '';
+    return [p, next];
+  })) as Record<ProviderName, ProviderApp>;
 }
 
 export function normalizeVisitorSettings(input: unknown): VisitorSettings {
   const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   const privacy = typeof raw.privacy === 'string' ? raw.privacy.trim().slice(0, 500) : '';
   const levels = normalizeLevels(raw.levels);
+  const rawApps = (raw.providers && typeof raw.providers === 'object' ? raw.providers : {}) as Record<string, unknown>;
+  const providers = Object.fromEntries(PROVIDERS.map((p) => [p, normalizeApp(rawApps[p])])) as Record<ProviderName, ProviderApp>;
   return {
     on: raw.on === true,
     signup: SIGNUPS.includes(raw.signup as Signup) ? (raw.signup as Signup) : 'closed',
@@ -61,7 +95,8 @@ export function normalizeVisitorSettings(input: unknown): VisitorSettings {
     privacy: /^(\/(?!\/)|https?:\/\/)[^\s"<>]*$/.test(privacy) ? privacy : '',
     levels,
     welcome: levels.some((l) => l.id === raw.welcome) ? (raw.welcome as string) : '',
-    ways: normalizeWays(raw.ways),
+    ways: normalizeWays(raw.ways, providers),
+    providers,
   };
 }
 
@@ -88,6 +123,8 @@ export interface VisitorDeps {
   access?: (extension: string, visitorId: string, entry: string) => Promise<boolean>;
   /** What each extension keeps of a visitor, by its name, for "download my data" (ADR 0064 d6). */
   data?: (visitorId: string) => Promise<Record<string, unknown>>;
+  /** How the sign-in with a provider reaches it (ADR 0138 d5): the tests give a fake provider; `fetch` otherwise. */
+  signInFetch?: typeof fetch;
   /** What else goes with a visitor's account when it is removed: what they wrote, voted and followed (ADR 0120 d9). */
   forget?: (visitorId: string) => Promise<void>;
 }
@@ -177,7 +214,11 @@ export function visitorGate(store: Store, deps: VisitorDeps, mailReady: () => Pr
       const now = await settings();
       if (url.pathname === '/api/visitors' && request.method === 'PUT') {
         const ways = body.ways && typeof body.ways === 'object' ? { ...now.ways, ...(body.ways as Record<string, unknown>) } : now.ways;
-        const asked = normalizeVisitorSettings({ ...now, ...body, ways });
+        const providers = mergedApps(now.providers, body.providers);
+        // A provider turned on without its app is refused, not quietly left off.
+        const wanted = PROVIDERS.filter((p) => (ways as unknown as Record<string, unknown>)[p] === true && !now.ways[p] && !appReady(p, providers[p]));
+        if (wanted.length) return json({ error: `fill in the app at ${wanted.join(', ')} first: its id and secret${wanted.includes('apple') ? ' (Apple: also the Team ID, the Key ID and the .p8 key)' : ''}` }, 409);
+        const asked = normalizeVisitorSettings({ ...now, ...body, ways, providers });
         // Confirming an address and a forgotten password need mail that works (ADR 0064 d2).
         // Asked when it is turned on: what else the owner changes later is saved, even while the mail server fails.
         const opening = asked.on && asked.signup === 'open' && !(now.on && now.signup === 'open');
@@ -185,10 +226,10 @@ export function visitorGate(store: Store, deps: VisitorDeps, mailReady: () => Pr
         // A code is sent by e-mail (ADR 0138 d3): it needs mail too, asked as it is turned on.
         if (asked.on && asked.ways.code && !(now.on && now.ways.code) && !(await mailReady())) return json({ error: 'a code by e-mail needs a mail server: set one in Settings → E-mail first' }, 409);
         await store.setVisitorSettings(asked);
-        if (!asked.on) return json({ settings: asked, mail: await mailReady() });
+        if (!asked.on) return json({ settings: shownVisitorSettings(asked), mail: await mailReady() });
       } else if (!now.on) {
         // Off: only the settings, and nothing is loaded or made.
-        return url.pathname === '/api/visitors' && request.method === 'GET' ? json({ settings: now, mail: await mailReady() }) : json({ error: 'visitor accounts are off' }, 404);
+        return url.pathname === '/api/visitors' && request.method === 'GET' ? json({ settings: shownVisitorSettings(now), mail: await mailReady() }) : json({ error: 'visitor accounts are off' }, 404);
       }
       return (await open()).admin(request, url, me, body);
     },

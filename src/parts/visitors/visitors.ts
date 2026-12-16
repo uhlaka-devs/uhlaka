@@ -18,7 +18,10 @@ import { cleanEmail, PASSWORD_MIN, publicId, type Database, type Store, type Use
 import { SITE_SCRIPT_PATH } from '../../site/site-script.ts';
 import { type AssertionAnswer, creationOptions, newChallenge, type RegistrationAnswer, requestOptions, verifyAssertion, verifyRegistration } from '../../site/webauthn.ts';
 import { type Notice, escape, framed, parts } from './pages.ts';
-import { type AccountsLent, normalizeVisitorSettings, type VisitorDeps, type Visitors, type VisitorSettings } from './gate.ts';
+import { type AccountsLent, anyProvider, normalizeVisitorSettings, shownVisitorSettings, type VisitorDeps, type Visitors, type VisitorSettings } from './gate.ts';
+import { appReady, PROVIDER_NAMES, type ProviderName, PROVIDERS } from './providers.ts';
+/** The sign-in with a provider (ADR 0138 d5), loaded only when one is used (d10). */
+const oidc = (): Promise<typeof import('./oidc.ts')> => import('./oidc.ts');
 import { visitorSchema } from './schema.ts';
 
 export const VISITOR_COOKIE = `${NAME}_visitor`;
@@ -69,6 +72,16 @@ interface VisitorPasskey {
   createdAt: string;
   usedAt: string | null;
 }
+/** How long a visitor may stay at a provider (ADR 0138 d5), and the cookie that ties its answer to this browser, only under /_/account/with. */
+const PROVIDER_MS = 10 * 60_000;
+const PROVIDER_COOKIE = `${NAME}_with`;
+/** Someone a provider named, waiting for a code or their name (ADR 0138 d6). */
+interface Pending {
+  provider: ProviderName;
+  subject: string;
+  name: string;
+}
+const isProvider = (value: string): value is ProviderName => (PROVIDERS as readonly string[]).includes(value);
 /** Messages extensions may send one visitor in an hour (ADR 0064 d7). */
 const LENT_MAILS_PER_VISITOR = 10;
 
@@ -152,10 +165,26 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
     return after;
   };
   /** A new account receives the level the owner chose for new accounts, if any; then extensions are told it was made. */
-  const welcomed = async (id: string): Promise<void> => {
+  const welcomed = async (id: string, how: 'password' | 'code' | ProviderName = 'password'): Promise<void> => {
     const { welcome } = normalizeVisitorSettings(await store.visitorSettings());
     if (welcome) await setLevels(id, [...(await levelsOf(id)), welcome], false);
-    store.tell('account.made', { id, levels: await levelsOf(id) });
+    // How the account was made (ADR 0138 d9).
+    store.tell('account.made', { id, levels: await levelsOf(id), how });
+  };
+  // The providers a visitor signs in with (ADR 0138 d5, d7): which, and since when; never a token.
+  const identitiesOf = async (id: string): Promise<{ provider: ProviderName; subject: string; addedAt: string }[]> =>
+    (await db.rows<Row>('SELECT provider, subject, added_at FROM visitor_identities WHERE visitor_id = ? ORDER BY added_at', [id]))
+      .filter((r) => isProvider(String(r.provider)))
+      .map((r) => ({ provider: String(r.provider) as ProviderName, subject: String(r.subject), addedAt: String(r.added_at) }));
+  const identitiesShown = async (id: string): Promise<{ signsInWith?: { provider: string; addedAt: string }[] }> => {
+    const linked = await identitiesOf(id);
+    return linked.length ? { signsInWith: linked.map((l) => ({ provider: PROVIDER_NAMES[l.provider], addedAt: l.addedAt })) } : {};
+  };
+  /** Links a provider's person to an account, unless they are linked already (to it or another). */
+  const linkIdentity = async (id: string, pending: Pending): Promise<boolean> => {
+    if (await one('SELECT visitor_id FROM visitor_identities WHERE provider = ? AND subject = ?', [pending.provider, pending.subject])) return false;
+    await db.run('INSERT INTO visitor_identities (provider, subject, visitor_id, added_at) VALUES (?, ?, ?, ?)', [pending.provider, pending.subject, id, new Date().toISOString()]);
+    return true;
   };
   // Passkeys (ADR 0138 d4).
   const asPasskey = (row: Row): VisitorPasskey => ({
@@ -177,6 +206,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
   const remove = async (id: string): Promise<void> => {
     const was = await byId(id);
     await db.run('DELETE FROM visitor_passkeys WHERE visitor_id = ?', [id]);
+    await db.run('DELETE FROM visitor_identities WHERE visitor_id = ?', [id]);
     await db.run('DELETE FROM visitor_levels WHERE visitor_id = ?', [id]);
     await db.run('DELETE FROM visitor_sessions WHERE visitor_id = ?', [id]);
     await db.run('DELETE FROM visitor_links WHERE visitor_id = ?', [id]);
@@ -298,7 +328,9 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
     if (post) {
       // A form of another site cannot send here (the cookie is SameSite=Lax), and a browser that says where a form came from is believed.
       const origin = request.headers.get('origin');
-      if (request.headers.get('sec-fetch-site') === 'cross-site' || (origin && origin !== 'null' && new URL(origin).host !== url.host)) return plain('a form of another site', 403);
+      // Apple answers with a form posted from its own site (ADR 0138 d5): that answer is checked by its state and this browser's cookie instead.
+      const answer = /^\/_\/account\/with\/[a-z]+$/.test(route);
+      if (!answer && (request.headers.get('sec-fetch-site') === 'cross-site' || (origin && origin !== 'null' && new URL(origin).host !== url.host))) return plain('a form of another site', 403);
       if (route === '/_/account/picture') {
         sent = { bytes: null, remove: false };
         const length = Number(request.headers.get('content-length') ?? 0);
@@ -343,23 +375,28 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
      * signed in; one waiting for confirmation, or invited, is confirmed by it;
      * someone new, where anyone may sign up, gives their name first.
      */
-    const proved = async (address: string, back: string, headers: Record<string, string> = {}): Promise<Response> => {
+    const proved = async (address: string, back: string, headers: Record<string, string> = {}, pending?: Pending): Promise<Response> => {
       const visitor = await byEmail(address);
-      if (visitor?.confirmedAt) return signIn(visitor, back);
-      if (visitor?.name) return welcome(visitor, address, visitor.name, back);
+      // A provider waiting on this address is linked once the address is proved (ADR 0138 d6).
+      if (visitor?.confirmedAt) {
+        if (pending) await linkIdentity(visitor.id, pending);
+        return signIn(visitor, back);
+      }
+      if (visitor?.name) return welcome(visitor, address, visitor.name, back, pending);
       if (!visitor && settings.signup !== 'open') return signupForm();
       const token = newSecret();
-      await shared.set(`visitor-code-new:${hashed(token)}`, JSON.stringify({ email: address, back }), FINISH_MS);
-      return finishPage(token, undefined, '', 200, headers);
+      await shared.set(`visitor-code-new:${hashed(token)}`, JSON.stringify({ email: address, back, ...(pending ? { pending } : {}) }), FINISH_MS);
+      return finishPage(token, undefined, pending?.name ?? '', 200, headers);
     };
     /** An account confirmed by a code: made, or one that waited; then welcomed, as a link confirms one (ADR 0064 d1). */
-    const welcome = async (visitor: Visitor | null, address: string, named: string, back: string): Promise<Response> => {
+    const welcome = async (visitor: Visitor | null, address: string, named: string, back: string, pending?: Pending): Promise<Response> => {
       const id = visitor?.id ?? crypto.randomUUID();
       const now = new Date().toISOString();
       if (visitor) await db.run('UPDATE visitors SET name = ?, confirmed_at = ? WHERE id = ?', [named, now, id]);
       else await db.run('INSERT INTO visitors (id, email, name, password, language, created_at, confirmed_at, last_at) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)', [id, address, named, '', language, now, now]);
       await db.run("DELETE FROM visitor_links WHERE visitor_id = ? AND kind IN ('confirm', 'invite')", [id]);
-      await welcomed(id);
+      if (pending) await linkIdentity(id, pending);
+      await welcomed(id, pending?.provider ?? 'code');
       const made = (await byId(id)) as Visitor;
       await enqueue(address, 'welcome', made.language, { name: named, link: `${base}/_/account` });
       return to(back || '/_/account', back ? '' : 'confirmed', { 'set-cookie': cookie(secure, await startSession(id), SESSION_DAYS * 86_400) });
@@ -378,6 +415,8 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
       unpictured: said.accountPictureRemoved,
       passkey: said.accountPasskeySaved,
       unpasskeyed: said.accountPasskeyRemoved,
+      linked: said.accountWithSaved,
+      unlinked: said.accountWithRemoved,
     };
     const shownNotice = (): Notice | undefined => {
       const words = NOTICES[url.searchParams.get('said') ?? ''];
@@ -392,7 +431,8 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
       // The ways the owner offers, in one column (ADR 0138 d2): the code first, then the password.
       return draw(
         said.accountSignIn,
-        (ways.code ? codeForm(typed, back) : '') +
+        providerButtons(back) +
+          (ways.code ? codeForm(typed, back) : '') +
           (ways.password
             ? (ways.code ? `<h2>${escape(said.accountWithPassword)}</h2>` : '') +
               form('/signin', email(typed, settings.ways.passkey ? 'username webauthn' : 'username') + password(said.accountPassword, 'current-password'), said.accountSignIn, back ? { back } : {}) +
@@ -402,6 +442,16 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
           signupLink,
         notice,
         status,
+      );
+    };
+    /** "Continue with Google" and the others the owner offers (ADR 0138 d2), on top: plain forms. */
+    const providerButtons = (back = '', linking = false): string => {
+      const on = PROVIDERS.filter((p) => settings.ways[p]);
+      if (!on.length) return '';
+      return (
+        `<div class="account-providers" data-account-providers>` +
+        on.map((p) => form(`/with/${p}/start`, '', said[linking ? 'accountWithConnect' : 'accountWith'].replace('{provider}', PROVIDER_NAMES[p]), { ...(back ? { back } : {}), ...(linking ? { link: 'yes' } : {}) }).replace('class="button"', `class="button quiet" data-provider="${p}"`)).join('') +
+        `</div>`
       );
     };
     /** Where a passkey belongs: the site's host, and the address its pages are opened at. */
@@ -451,13 +501,159 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
       }
       return `<h2>${escape(said.accountPasskeys)}</h2><p>${escape(said.accountPasskeysHint)}</p>${list}${add}`;
     };
+    /** My account → Ways you sign in (ADR 0138 d6): the providers linked, each removable while another way remains, and those to link. */
+    const waysPart = async (visitor: Visitor): Promise<string> => {
+      const linked = await identitiesOf(visitor.id);
+      const offered = PROVIDERS.filter((p) => settings.ways[p]);
+      if (!linked.length && !offered.length) return '';
+      const list = linked.length
+        ? `<ul data-account-ways>${linked
+            .map(
+              (l) =>
+                `<li>${escape(PROVIDER_NAMES[l.provider])} <small>${escape(said.accountWithLinked.replace('{date}', l.addedAt.slice(0, 10)))}</small>` +
+                form('/with/remove', '', said.accountWithRemove, { provider: l.provider, subject: l.subject }).replace('class="button"', 'class="button quiet"') +
+                '</li>',
+            )
+            .join('')}</ul>`
+        : '';
+      const unlinked = offered.filter((p) => !linked.some((l) => l.provider === p));
+      const more = unlinked.length ? providerButtons('', true).replace(/<form[^]*?<\/form>/g, (f) => (unlinked.some((p) => f.includes(`data-provider="${p}"`)) ? f : '')) : '';
+      return `<h2>${escape(said.accountWays)}</h2><p>${escape(said.accountWaysHint)}</p>${list}${more}`;
+    };
+    /**
+     * A code sent so a provider's person may be linked to an address
+     * (ADR 0138 d6): an attempt as d3's, carrying who is waiting.
+     */
+    const sendCode = async (address: string, back: string, pending: Pending): Promise<Response> => {
+      if (!(await mailReady())) return signInForm({ text: said.accountNoMail, failed: true }, address, back, 503);
+      const visitor = await byEmail(address);
+      const attempt = newSecret();
+      if ((await shared.hit(`visitor-code-mail:${hashed(address)}`, HOUR)) <= CODES_PER_ADDRESS && (await shared.hit(`visitor-mail-from:${hashed(ip || 'unknown')}`, HOUR)) <= MAILS_PER_VISITOR) {
+        const code = newCode();
+        const k = newSecret();
+        const ends = Date.now() + CODE_MS;
+        await shared.set(`visitor-code:${hashed(attempt)}`, JSON.stringify({ email: address, code: hashed(`${attempt}:${code}`), tries: 0, ends, link: hashed(k), pending }), CODE_MS);
+        await shared.set(`visitor-code-link:${hashed(k)}`, JSON.stringify({ email: address, back, attempt: hashed(attempt), pending }), CODE_MS);
+        const params = new URLSearchParams({ k });
+        if (language !== site.language) params.set('l', language);
+        await enqueue(address, 'signInCode', visitor?.language ?? language, { name: visitor?.name ?? '', code: `${code.slice(0, 4)} ${code.slice(4)}`, link: `${base}/_/account/code?${params}` });
+      }
+      return codePage(address, back, undefined, 200, { 'set-cookie': codeCookie(secure, attempt, CODE_MS / 1000) }, pending.provider);
+    };
+    /** The cookie that ties a provider's answer to this browser: sent back on Apple's posted form too, so SameSite=None over https. */
+    const withCookie = (state: string, seconds: number): string =>
+      `${PROVIDER_COOKIE}=${state}; Path=/_/account/with; HttpOnly; Max-Age=${seconds}${secure ? '; SameSite=None; Secure' : '; SameSite=Lax'}`;
+    /** What a provider answered (ADR 0138 d5, d6): signed in, linked, or a code or a name asked first. */
+    const withProvider = async (rest: string): Promise<Response> => {
+      const [first = '', second = ''] = rest.split('/');
+      if (first === 'remove') {
+        if (!me || !post) return to('/_/account');
+        const provider = field('provider', 20);
+        const linked = await identitiesOf(me.id);
+        const others = linked.filter((l) => !(l.provider === provider && l.subject === field('subject', 255)));
+        // Another way must remain (ADR 0138 d6): a password offered, a code, a passkey, or another provider.
+        const remains = (hasPassword(me) && settings.ways.password) || settings.ways.code || (settings.ways.passkey && (await passkeysOf(me.id)).length > 0) || others.some((l) => settings.ways[l.provider]);
+        if (!remains) return accountPage(me, { text: said.accountWithLast, failed: true }, 409);
+        await db.run('DELETE FROM visitor_identities WHERE visitor_id = ? AND provider = ? AND subject = ?', [me.id, provider, field('subject', 255)]);
+        return to('/_/account', 'unlinked');
+      }
+      if (first === 'address') {
+        // Someone the provider named without an address (Facebook may): they type one, and a code proves it.
+        if (!post) return to('/_/account');
+        const t = field('t', 100);
+        const raw = t ? await shared.get(`visitor-with-who:${hashed(t)}`) : null;
+        if (!raw) return draw(said.accountLinkGone, `<p>${linkTo('', said.accountSignIn)}</p>`, undefined, 410);
+        const { pending, back } = JSON.parse(raw) as { pending: Pending; back: string };
+        const address = cleanEmail(field('email', 300));
+        if (!address) return addressPage(t, pending.provider, { text: said.accountInvalid, failed: true }, 400);
+        await shared.del(`visitor-with-who:${hashed(t)}`);
+        if (!(await byEmail(address)) && settings.signup !== 'open') return signInForm({ text: said.accountWithNoAccount, failed: true }, '', back, 403);
+        return sendCode(address, backOf(back), pending);
+      }
+      if (!isProvider(first)) return plain('not found', 404);
+      const provider = first;
+      const app = settings.providers[provider];
+      const trying = second === 'try';
+      // "Try it" works once the app is filled in, before the way is offered (ADR 0138 d5); the rest only while it is.
+      if (!appReady(provider, app) || (second === 'start' && !settings.ways[provider])) return plain('not found', 404);
+      const redirect = `${base}/_/account/with/${provider}`;
+      const named = PROVIDER_NAMES[provider];
+      if (second === 'start' || trying) {
+        if (!trying && !post) return to('/_/account');
+        const linking = !trying && Boolean(me) && field('link') === 'yes';
+        if (me && !linking && !trying) return to('/_/account');
+        const started = await (await oidc()).start(provider, app, redirect);
+        await shared.set(`visitor-with:${hashed(started.state)}`, JSON.stringify({ provider, nonce: started.nonce, verifier: started.verifier, back: backOf(field('back')), visitor: linking ? me?.id : '', trying, language }), PROVIDER_MS);
+        return new Response(null, { status: 303, headers: { location: started.url, 'cache-control': 'no-store', 'set-cookie': withCookie(started.state, PROVIDER_MS / 1000) } });
+      }
+      if (second) return plain('not found', 404);
+      // The answer: in the address, or posted (Apple).
+      const given = (key: string, max = 2000): string => (post ? field(key, max) : (url.searchParams.get(key) ?? '').slice(0, max));
+      const state = given('state', 200);
+      const cookieState = cookieOf(request, PROVIDER_COOKIE).slice(0, 200);
+      const raw = state && state === cookieState ? await shared.get(`visitor-with:${hashed(state)}`) : null;
+      const clear = { 'set-cookie': withCookie('', 0) };
+      if (raw) await shared.del(`visitor-with:${hashed(state)}`);
+      const kept = raw ? (JSON.parse(raw) as { provider: string; nonce: string; verifier: string; back: string; visitor: string; trying: boolean }) : null;
+      const failed = (why: string): Response => {
+        log(`visitor sign-in with ${named} failed: ${why}`);
+        if (kept?.trying) return draw(said.accountWithTry.replace('{provider}', named), `<p class="lead" data-account-tried="no">${escape(said.accountWithBroken.replace('{provider}', named).replace('{error}', why))}</p>`, undefined, 400, clear);
+        return draw(said.accountSignIn, '', { text: said.accountWithFailed.replace('{provider}', named), failed: true }, 400, clear);
+      };
+      if (!kept || kept.provider !== provider) return failed('the answer came to another browser, or too late');
+      if (!kept.trying && !settings.ways[provider]) return failed('this way is no longer offered');
+      const error = given('error', 200);
+      if (error) return failed(`${error}${given('error_description', 300) ? `: ${given('error_description', 300)}` : ''}`);
+      const code = given('code', 2000);
+      if (!code) return failed('no code came back');
+      let who: Awaited<ReturnType<Awaited<ReturnType<typeof oidc>>['finish']>>;
+      try {
+        who = await (await oidc()).finish(provider, app, redirect, code, kept, deps.signInFetch ?? globalThis.fetch);
+      } catch (problem) {
+        return failed(problem instanceof Error ? problem.message : String(problem));
+      }
+      if (kept.trying) return draw(said.accountWithTry.replace('{provider}', named), `<p class="lead" data-account-tried="yes">${escape(said.accountWithWorks.replace('{provider}', named).replace('{email}', who.email || who.subject))}</p>`, undefined, 200, clear);
+      // Apple gives the name only the first time, beside the code.
+      const name = who.name || (provider === 'apple' ? (await oidc()).appleName(given('user', 2000)) : '');
+      const pending: Pending = { provider, subject: who.subject, name };
+      const known = await one('SELECT visitor_id FROM visitor_identities WHERE provider = ? AND subject = ?', [provider, who.subject]);
+      const back = backOf(kept.back);
+      if (kept.visitor) {
+        // Linking, from My account, for the visitor who asked.
+        if (!me || me.id !== kept.visitor) return to('/_/account', '', clear);
+        if (known && String(known.visitor_id) !== me.id) return accountPage(me, { text: said.accountWithTaken.replace('{provider}', named), failed: true }, 409);
+        if (!known) await linkIdentity(me.id, pending);
+        return to('/_/account', 'linked', clear);
+      }
+      const owner = known ? await byId(String(known.visitor_id)) : null;
+      if (owner?.confirmedAt) return signIn(owner, back);
+      if (!who.email) {
+        const t = newSecret();
+        await shared.set(`visitor-with-who:${hashed(t)}`, JSON.stringify({ pending, back }), FINISH_MS);
+        return addressPage(t, provider, undefined, 200, clear);
+      }
+      const visitor = await byEmail(who.email);
+      // A new address the provider vouches for: only the name and the consent are asked (ADR 0138 d6).
+      if (!visitor && who.verified) {
+        if (settings.signup !== 'open') return signInForm({ text: said.accountWithNoAccount, failed: true }, '', back, 403);
+        const token = newSecret();
+        await shared.set(`visitor-code-new:${hashed(token)}`, JSON.stringify({ email: who.email, back, pending }), FINISH_MS);
+        return finishPage(token, undefined, name, 200, clear);
+      }
+      if (!visitor && settings.signup !== 'open') return signInForm({ text: said.accountWithNoAccount, failed: true }, '', back, 403);
+      // An address that has an account, or one not vouched for: never on the provider's word alone, a code first.
+      return sendCode(who.email, back, pending);
+    };
+    /** Asks the address a provider did not give. */
+    const addressPage = (t: string, provider: ProviderName, notice?: Notice, status = 200, headers: Record<string, string> = {}): Response =>
+      draw(said.accountSignIn, `<p class="lead">${escape(said.accountWithAddress.replace('{provider}', PROVIDER_NAMES[provider]))}</p>` + form('/with/address', email(), said.accountCodeSend, { t }), notice, status, headers);
     /** The page that asks for the code just sent. */
-    const codePage = (address: string, back = '', notice?: Notice, status = 200, headers: Record<string, string> = {}): Response =>
+    const codePage = (address: string, back = '', notice?: Notice, status = 200, headers: Record<string, string> = {}, provider?: ProviderName): Response =>
       draw(
         said.accountSignIn,
-        `<p class="lead" data-account-code-sent>${escape(said.accountCodeSent.replace('{email}', address))}</p>` +
+        `<p class="lead" data-account-code-sent>${escape(provider ? said.accountWithCode.replace('{provider}', PROVIDER_NAMES[provider]).replace('{email}', address) : said.accountCodeSent.replace('{email}', address))}</p>` +
           form('/code/check', field_(said.accountCode, 'code', 'text', 'inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{8,9}" maxlength="9" required'), said.accountCodeCheck, { email: address, ...(back ? { back } : {}) }) +
-          form('/code', '', said.accountCodeAgain, { email: address, ...(back ? { back } : {}) }),
+          (provider || !settings.ways.code ? '' : form('/code', '', said.accountCodeAgain, { email: address, ...(back ? { back } : {}) })),
         notice,
         status,
         headers,
@@ -492,6 +688,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
             sections +
             passwordPart(visitor) +
             (await passkeysPart(visitor)) +
+            (await waysPart(visitor)) +
             `<h2>${escape(said.accountDownload)}</h2><p><a class="button" href="/_/account/data" download>${escape(said.accountDownload)}</a></p>` +
             `<h2>${escape(said.accountDelete)}</h2><p>${escape(said.accountDeleteHint)}</p>` +
             form('/delete', hasPassword(visitor) ? password(said.accountCurrentPassword, 'current-password') : sure(), said.accountDelete) +
@@ -544,6 +741,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
     };
     const passwordProblem = (value: string): string => (value.length < PASSWORD_MIN || value.length > PASSWORD_MAX ? said.accountShortPassword : '');
 
+    if (route.startsWith('/_/account/with/')) return withProvider(route.slice('/_/account/with/'.length));
     switch (route) {
       case '/_/account': {
         if (post) return plain('not found', 404);
@@ -700,16 +898,17 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         return codePage(address, back, undefined, 200, { 'set-cookie': codeCookie(secure, attempt, CODE_MS / 1000) });
       }
       case '/_/account/code/check': {
-        if (!settings.ways.code) return plain('not found', 404);
+        // Also the code a provider's sign-in asks for (ADR 0138 d6).
+        if (!settings.ways.code && !anyProvider(settings.ways)) return plain('not found', 404);
         if (!post) return to('/_/account');
         const k = field('k', 100);
         if (k) {
           const raw = await shared.get(`visitor-code-link:${hashed(k)}`);
           if (!raw) return draw(said.accountLinkGone, `<p>${linkTo('', said.accountSignIn)}</p>`, undefined, 410);
-          const { email: address, back, attempt } = JSON.parse(raw) as { email: string; back: string; attempt: string };
+          const { email: address, back, attempt, pending } = JSON.parse(raw) as { email: string; back: string; attempt: string; pending?: Pending };
           await shared.del(`visitor-code-link:${hashed(k)}`);
           await shared.del(`visitor-code:${attempt}`);
-          return proved(address, backOf(back));
+          return proved(address, backOf(back), {}, pending);
         }
         const address = cleanEmail(field('email', 300));
         const back = backOf(field('back'));
@@ -717,12 +916,12 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         const attempt = cookieOf(request, CODE_COOKIE).slice(0, 100);
         const key = `visitor-code:${hashed(attempt)}`;
         const raw = attempt ? await shared.get(key) : null;
-        const kept = raw ? (JSON.parse(raw) as { email: string; code: string; tries: number; ends: number; link: string }) : null;
+        const kept = raw ? (JSON.parse(raw) as { email: string; code: string; tries: number; ends: number; link: string; pending?: Pending }) : null;
         const given = field('code', 20).replace(/\s+/g, '');
         if (kept && kept.email === address && kept.ends > Date.now() && /^\d{8}$/.test(given) && hashed(`${attempt}:${given}`) === kept.code) {
           await shared.del(key);
           await shared.del(`visitor-code-link:${kept.link}`);
-          return proved(address, back, { 'set-cookie': codeCookie(secure, '', 0) });
+          return proved(address, back, { 'set-cookie': codeCookie(secure, '', 0) }, kept.pending);
         }
         // Wrong tries are counted on the attempt: the fifth spends it.
         if (kept) {
@@ -732,22 +931,25 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
             await shared.del(`visitor-code-link:${kept.link}`);
           } else await shared.set(key, JSON.stringify({ ...kept, tries }), kept.ends - Date.now());
         }
-        return codePage(address, back, { text: said.accountCodeWrong, failed: true }, 401);
+        return codePage(address, back, { text: said.accountCodeWrong, failed: true }, 401, {}, kept?.pending?.provider);
       }
       case '/_/account/code/finish': {
-        if (!settings.ways.code) return plain('not found', 404);
+        if (!settings.ways.code && !anyProvider(settings.ways)) return plain('not found', 404);
         if (!post) return to('/_/account');
         const t = field('t', 100);
         const raw = t ? await shared.get(`visitor-code-new:${hashed(t)}`) : null;
         if (!raw) return draw(said.accountLinkGone, `<p>${linkTo('', said.accountSignIn)}</p>`, undefined, 410);
-        const { email: address, back } = JSON.parse(raw) as { email: string; back: string };
+        const { email: address, back, pending } = JSON.parse(raw) as { email: string; back: string; pending?: Pending };
         const named = field('name', 120).trim();
         if (!named || fields.get('consent') !== 'yes') return finishPage(t, { text: said.accountInvalid, failed: true }, named, 400);
         await shared.del(`visitor-code-new:${hashed(t)}`);
         const visitor = await byEmail(address);
-        if (visitor?.confirmedAt) return signIn(visitor, backOf(back));
+        if (visitor?.confirmedAt) {
+          if (pending) await linkIdentity(visitor.id, pending);
+          return signIn(visitor, backOf(back));
+        }
         if (!visitor && settings.signup !== 'open') return signupForm();
-        return welcome(visitor, address, named, backOf(back));
+        return welcome(visitor, address, named, backOf(back), pending);
       }
       case '/_/account/passkey': {
         // Signing in with a passkey alone (ADR 0138 d4): the person verified, so no other step.
@@ -833,7 +1035,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         const { password: _hidden, invited: _invited, ...account } = me;
         // Their picture, as it is kept (ADR 0130).
         const picture = await store.visitorPicture(me.id);
-        const mine = { ...(picture ? { ...account, picture: `data:image/webp;base64,${Buffer.from(picture.bytes).toString('base64')}` } : account), ...(await passkeysShown(me.id)) };
+        const mine = { ...(picture ? { ...account, picture: `data:image/webp;base64,${Buffer.from(picture.bytes).toString('base64')}` } : account), ...(await passkeysShown(me.id)), ...(await identitiesShown(me.id)) };
         // With what each extension keeps of them: their courses, their bookings (ADR 0089 step 6).
         const kept = (await deps.data?.(me.id)) ?? {};
         return new Response(JSON.stringify(Object.keys(kept).length ? { ...mine, extensions: kept } : mine, null, 2), {
@@ -893,9 +1095,22 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
   const json = (data: unknown, status = 200): Response =>
     new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 
+  /** The address the admin was last opened at, for a site without its own address yet. */
+  let adminOrigin = '';
   /** Settings → Visitor accounts: who has an account, inviting, their data, removing, and what could not be sent. */
   const listed = async (settings?: VisitorSettings) => ({
-    settings: settings ?? normalizeVisitorSettings(await store.visitorSettings()),
+    settings: shownVisitorSettings(settings ?? normalizeVisitorSettings(await store.visitorSettings())),
+    // Where each provider sends visitors back: the address the owner gives it (ADR 0138 d5).
+    // The site's own address, or the one the admin is opened at, which serves the site too.
+    ...(await (async () => {
+      try {
+        const own = new URL((await siteOf()).url);
+        if (own.protocol === 'https:' || own.protocol === 'http:') return { returnTo: `${own.origin}/_/account/with/`, siteAddress: true };
+      } catch {
+        // No address set.
+      }
+      return { returnTo: adminOrigin ? `${adminOrigin}/_/account/with/` : '', siteAddress: false };
+    })()),
     mail: (await siteMailer(store, deps.mail)) !== null,
     visitors: await (async () => {
       const held = new Map<string, string[]>();
@@ -913,6 +1128,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
   });
 
   async function admin(request: Request, url: URL, _me: User, body: Record<string, unknown>): Promise<Response> {
+    adminOrigin = url.origin;
     const route = `${request.method} ${url.pathname}`;
     const id = url.searchParams.get('id') ?? String(body.id ?? '');
     switch (route) {
@@ -972,7 +1188,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         if (!visitor) return json({ error: 'nobody has that account' }, 404);
         const { password: _hidden, invited: _invited, ...account } = visitor;
         const picture = await store.visitorPicture(visitor.id);
-        const data = { ...(picture ? { ...account, picture: `data:image/webp;base64,${Buffer.from(picture.bytes).toString('base64')}` } : account), ...(await passkeysShown(visitor.id)) };
+        const data = { ...(picture ? { ...account, picture: `data:image/webp;base64,${Buffer.from(picture.bytes).toString('base64')}` } : account), ...(await passkeysShown(visitor.id)), ...(await identitiesShown(visitor.id)) };
         const kept = (await deps.data?.(visitor.id)) ?? {};
         return json({ visitor: Object.keys(kept).length ? { ...data, extensions: kept } : data, language: languageName(visitor.language) });
       }

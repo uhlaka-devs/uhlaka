@@ -170,8 +170,8 @@ describe('while visitor accounts are on', () => {
       expect((await tab.go('POST', '/_/account/link', { k })).status).toBe(303);
       const [made] = await heard(store, 1);
       const id = String(made?.id);
-      // Made, with the level for new accounts; nothing of the e-mail, the name or a session.
-      expect(made).toEqual({ event: 'account.made', id, levels: ['member'] });
+      // Made, with the level for new accounts and how (ADR 0138 d9); nothing of the e-mail, the name or a session.
+      expect(made).toEqual({ event: 'account.made', id, levels: ['member'], how: 'password' });
 
       // The owner gives a level; giving what is held already tells nothing.
       await admin('PUT', '/api/visitors/levels', { id, levels: ['member', 'premium'] });
