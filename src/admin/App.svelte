@@ -127,6 +127,7 @@ import { adminLanguage, say, t } from './messages.ts';
 import { setPath } from './paths.ts';
 import SeoPanel from './SeoPanel.svelte';
 import SeoTable from './SeoTable.svelte';
+import ClosedSite from './ClosedSite.svelte';
 import SitePanel from './SitePanel.svelte';
 import StylePanel from './StylePanel.svelte';
 import WhoPanel from './WhoPanel.svelte';
@@ -1502,6 +1503,10 @@ onMount(() => {
           <UploadBar status={upload} done={uploadDone} onupload={uploadNow} onclose={() => (uploadDone = null)} onsettings={() => (view = 'deploy')} />
         </header>
       {/if}
+      {#if site.closed}
+        <!-- The site closed to visitors (ADR 0139 d8): said at the top of every screen, so it is never forgotten. -->
+        <p class="closed-note" role="status" data-closed-note><strong>{site.closed.how === 'soon' ? t.closed.badgeSoon : t.closed.badgeMaintenance}</strong> {t.closed.badgeHint}{#if owner} <button type="button" class="text" onclick={() => ((design = ''), (view = 'settings'))} data-closed-open>{t.closed.change}</button>{/if}</p>
+      {/if}
       <div class="content">
         {#if view === 'pages'}
           <div class="stack">
@@ -1514,6 +1519,7 @@ onMount(() => {
           <section class="screen settings" data-screen="settings">
             <h1>{t.site.heading}</h1>
             <p class="hint" data-panel-intro="site">{t.site.intro}</p>
+            <ClosedSite closed={site.closed} onchange={reload} ondesign={() => ((design = ''), edit('closed', `${SITE_PAGE_KIND}closed`))} />
             <SitePanel site={site.site} languages={site.languages} onchange={editSite} onadminlanguage={setAdminLanguage} shop={site.shop} onshop={reload} extensions={site.extensions} onopen={openExtensionView} />
           </section>
         {:else if view === 'layouts'}
@@ -2134,6 +2140,7 @@ onMount(() => {
   .topbar { display: flex; align-items: center; gap: var(--sp-3); min-height: 3.5rem; padding: var(--sp-2) var(--sp-6); border-bottom: 1px solid var(--outline-variant); background: var(--surface); }
   .topbar .brand { color: var(--primary); font: var(--title-m); font-weight: 800; }
   .topbar .where { font: var(--title-s); }
+  .closed-note { margin: 0; padding: var(--sp-1) var(--sp-3); border-inline-start: 3px solid var(--warning); background: var(--warning-container); color: var(--on-surface); font-size: var(--size-s); }
   .topbar .grow { flex: 1; }
   .topbar .alone { padding: var(--sp-1) var(--sp-3); border: 1px solid var(--warning); border-radius: var(--shape-full); background: var(--warning-container); color: var(--on-surface); font: var(--label-l); white-space: nowrap; }
   :global(.editor .toast button.text) { min-height: 0; padding: 0 var(--sp-2); border: 0; color: var(--inverse-primary, var(--primary-container)); font-weight: 700; }

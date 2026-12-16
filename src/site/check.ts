@@ -28,6 +28,8 @@ export interface SiteCheck {
   access?: AccessProblem[];
   /** The owners who sign in with a password alone (ADR 0106 d6), by name: said, not stopped. Only on a served admin. */
   secondFactor?: string[];
+  /** The site is closed to visitors (ADR 0139 d8): said first, so it is not shared by mistake. */
+  closed?: 'soon' | 'maintenance';
 }
 
 /** A title too long, a title another page has too, a home page hidden from search engines, or a robots.txt that shuts every page (ADR 0058 d5). */
@@ -54,7 +56,7 @@ export interface AccessProblem {
   text?: string;
 }
 
-export type ServerOnly = 'forms' | 'comments' | 'search' | 'locked' | 'members' | 'who' | 'extensions' | 'stats' | 'language';
+export type ServerOnly = 'forms' | 'comments' | 'search' | 'locked' | 'members' | 'who' | 'extensions' | 'stats' | 'language' | 'closed';
 
 /**
  * What the built site uses that only its own server answers. A Uhlaka form
@@ -78,6 +80,8 @@ export function serverOnly(files: Map<string, string | Uint8Array>, options: { f
   if (options.stats) found.push('stats');
   // The home page opened in the visitor's language needs a server to read the browser (ADR 0071 d5).
   if (options.visitorLanguage) found.push('language');
+  // A closed site (ADR 0139 d7): a static host gets the closed page alone, and nobody gets in with the link.
+  if (files.has('_closed.html')) found.push('closed');
   return found;
 }
 
@@ -265,6 +269,7 @@ const STATIC: Record<ServerOnly, string> = {
   extensions: 'the addresses extensions answer at, under /_/x/, do not exist',
   stats: 'visits are no longer counted in Statistics',
   language: 'the home page opens in the main language for everyone, whatever the browser asks for',
+  closed: 'the site is closed: the export holds only the closed page, nobody gets in with the link, and it does not open by itself',
 };
 
 const SAID: Record<RedirectProblem['problem'], string> = {

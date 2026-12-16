@@ -120,7 +120,7 @@ const icon = (name: keyof typeof ICON): string => `<svg viewBox="0 0 24 24" aria
  * The bar, as markup. `back` is the address the person is on, where signing
  * out leaves them, as a visitor.
  */
-export function barHtml(person: BarPerson, links: BarLinks, waiting: Waiting, words: Words, language: string, back: string): string {
+export function barHtml(person: BarPerson, links: BarLinks, waiting: Waiting, words: Words, language: string, back: string, closed?: 'soon' | 'maintenance'): string {
   const word = (text: string, short = false): string => `<span${short ? ' class="uhlaka-bar-short"' : ''}>${esc(text)}</span>`;
   const link = (href: string, name: keyof typeof ICON, inside: string, data: string, extra = ''): string => `<a href="${esc(href)}" data-bar="${data}"${extra}>${icon(name)}${inside}</a>`;
   // A number in the bar says what it counts to whoever cannot see the icon, and on hover.
@@ -136,6 +136,8 @@ export function barHtml(person: BarPerson, links: BarLinks, waiting: Waiting, wo
     edit ? link(edit.href, 'edit', `${word(edit.label)}${edit.changed ? `<span class="uhlaka-bar-changed" data-bar-changed>${esc(words.changed)}</span>` : ''}`, 'edit', edit.changed ? ` title="${esc(words.changedHint)}"` : '') : '',
     // On a phone some words give way to their icon: the link keeps its name for whoever reads it out.
     links.add ? link(links.add.href, 'add', word(links.add.label, true), 'add', ` aria-label="${esc(links.add.label)}"`) : '',
+    // The site closed to visitors (ADR 0139 d3): said in the bar, with the way to open it, for whoever may.
+    closed ? `<a href="${esc(person.role === 'owner' ? adminAt('settings') : '/admin/')}" data-bar="closed" title="${esc(words.closedHint)}"><span class="uhlaka-bar-changed">${esc(closed === 'soon' ? words.closedSoon : words.closedMaintenance)}</span></a>` : '',
     count(waiting.comments, 'comments', 'comments'),
     count(waiting.review, 'review', 'review'),
     count(waiting.orders, 'orders', 'orders'),

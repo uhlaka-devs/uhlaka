@@ -5,18 +5,36 @@
  * builder shows that part as an example, drawn by the same functions the shop
  * and the accounts draw it with, so the owner sees what a buyer will.
  */
-import { moneyText, normalizeShopSettings, type SitePage } from '../core/index.ts';
-import { wordsFor } from '../blocks/words.ts';
+import { type Closed, moneyText, normalizeShopSettings, type SitePage } from '../core/index.ts';
+import { momentText, wordsFor } from '../blocks/words.ts';
 import { escape } from './framed.ts';
 
 /** What each page is called in a language: the heading its own part starts with. */
 export function sitePageTitle(id: SitePage, language: string): string {
   const said = wordsFor(language);
-  return { cart: said.cart, checkout: said.checkout, order: said.order.replace('{number}', '1001'), account: said.account }[id];
+  return { cart: said.cart, checkout: said.checkout, order: said.order.replace('{number}', '1001'), account: said.account, closed: said.closedSoon }[id];
+}
+
+/**
+ * The own part of the closed page (ADR 0139 d2): the site's name, the
+ * heading, one line, and when it opens, said in the zone it was chosen in.
+ * The same for the builder's example and for visitors.
+ */
+export function closedOwn(closed: Closed, language: string, name: string): string {
+  const said = wordsFor(language);
+  const soon = closed.how === 'soon';
+  const when = closed.until ? momentText(closed.until.at, closed.until.zone, language) : '';
+  return (
+    (name ? `<p class="eyebrow">${escape(name)}</p>` : '') +
+    `<h1>${escape(soon ? said.closedSoon : said.closedMaintenance)}</h1>` +
+    `<p class="lead">${escape(soon ? said.closedSoonLine : said.closedMaintenanceLine)}</p>` +
+    (when ? `<p><time datetime="${escape(closed.until?.at ?? '')}">${escape((soon ? said.closedOpens : said.closedBack).replace('{when}', when))}</time></p>` : '')
+  );
 }
 
 /** The example of a page's own part the builder shows: its heading and what it holds, for an example order. */
-export async function ownExample(id: SitePage, language: string, currency: string, shopSettings: unknown): Promise<string> {
+export async function ownExample(id: SitePage, language: string, currency: string, shopSettings: unknown, closed?: { closed: Closed | null; name: string }): Promise<string> {
+  if (id === 'closed') return closedOwn(closed?.closed ?? { how: 'soon' }, language, closed?.name ?? '');
   // Only the functions that draw; nothing of the shop is opened for it (ADR 0060 d3).
   const { checkoutForm, linesPart, orderPart, totalsPart } = await import('../parts/shop/pages.ts');
   const said = wordsFor(language);

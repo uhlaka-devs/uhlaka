@@ -193,8 +193,8 @@ const setSection = (key: 'notFound' | 'searchSection', slug: string): void => {
   onsite(next);
 };
 const sells = $derived(shop && kind?.sells === true);
-/** The pages the program draws that this site has (ADR 0089 d5): the shop's while it is on, My account while visitor accounts are. */
-const ownPages = $derived(SITE_PAGES.filter((id) => (id === 'account' ? accounts : shop)));
+/** The pages the program draws that this site has (ADR 0089 d5): the shop's while it is on, My account while visitor accounts are, and the closed page (ADR 0139) always. */
+const ownPages = $derived(SITE_PAGES.filter((id) => (id === 'closed' ? true : id === 'account' ? accounts : shop)));
 </script>
 
 <p class="hint">{t.templates.intro}</p>

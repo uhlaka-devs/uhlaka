@@ -11,7 +11,7 @@ import { lockOf, membersOf } from './export.ts';
 import { contentsOf, SiteBuilder } from './built.ts';
 import { mediaResponse } from './serve-media.ts';
 import { faviconOf } from './favicon.ts';
-import { contentTypes, CURRENCY_COOKIE, currenciesShown, currencyCode, EMBED_ORIGINS, fillSections, hasWho, LANGUAGE_COOKIE, mediaKindOf, mediaNameOf, nextWhoChange, preferredLanguage, prefixOf, showWho, type SitePage, VISITOR_MARKS, whoAsksVisitor } from '../core/index.ts';
+import { closedEnded, closedFile, closedOf, retryAfter, contentTypes, CURRENCY_COOKIE, currenciesShown, currencyCode, EMBED_ORIGINS, fillSections, hasWho, LANGUAGE_COOKIE, mediaKindOf, mediaNameOf, nextWhoChange, preferredLanguage, prefixOf, showWho, type SitePage, VISITOR_MARKS, whoAsksVisitor } from '../core/index.ts';
 import { fillVisitorParts, hasVisitorParts } from './visitor-parts.ts';
 import { wordsFor } from '../blocks/words.ts';
 import { lockCookie, lockedPage } from './locks.ts';
@@ -39,7 +39,8 @@ const SHOP_PATHS = /^\/_\/(cart\/(back|stop)\/[A-Za-z0-9_-]+|checkout\/remind|st
 export interface Runtime {
   url: string;
   port: number;
-  fetch: (request: Request, ip?: string) => Promise<Response>;
+  /** `seeing.person`: the request is from someone signed in to the admin, who sees the site while it is closed (ADR 0139 d3). */
+  fetch: (request: Request, ip?: string, seeing?: { person?: boolean }) => Promise<Response>;
   /** What a page is kept under in Cloudflare's cache, or null (ADR 0117 d9). */
   edgeKey: (request: Request) => Promise<string | null>;
   /** Counts a page Cloudflare's cache answered. */
@@ -115,6 +116,11 @@ const refererOf = (request: Request): string => {
 const HIDDEN = new Set(['_redirects', '.htaccess']);
 /** The library's files: answered by their own name, kept a year by any cache already. */
 const MEDIA_PREFIX_PATH = '/media/';
+/** The cookie the owner's link leaves (ADR 0139 d3), and the link's address. */
+const CLOSED_COOKIE = 'uhlaka_open';
+const CLOSED_OPEN = /^\/_\/open\/([A-Za-z0-9_-]{1,100})$/;
+/** The files a closed page itself needs (ADR 0139 d4): its style, script, fonts and pictures; never a page, its data, a feed or the sitemap. */
+const CLOSED_KEPT = /\.(css|js|woff2|png|jpe?g|gif|webp|avif|svg|ico)$/i;
 /** The cookies a page kept by Cloudflare's cache may be asked with (ADR 0117 d9): the cart's, its count and the language chosen. */
 const EDGE_COOKIES = new Set(['uhlaka_cart', 'uhlaka_items', 'uhlaka-lang', 'uhlaka_notices']);
 
@@ -349,6 +355,12 @@ export function startRuntime(
     const said = (part: string) => (error: unknown) => log(`${part}: ${error instanceof Error ? error.message : String(error)}`);
     const accountsOn = (await visitors.settings()).on;
     const shopOn = (await shop.settings()).on;
+    // A closed site opens at the moment the owner set (ADR 0139 d5).
+    const shut = await store.closed().catch(() => null);
+    if (shut && closedEnded(shut, at.getTime())) {
+      await store.setClosed(null).catch(said('Opening the site'));
+      log('The site is open: the moment set for it came.');
+    }
     await visitors.chores(at).catch(said('Visitor accounts'));
     await shop.chores(at).catch(said('The shop'));
     // The digests of those who chose one (ADR 0120 d5), while visitor accounts are on.
@@ -418,10 +430,58 @@ export function startRuntime(
   let ownClock: (() => ClockState) | null = null;
   const operated = operator(store, { shared: () => shared.status(), clock: () => (options.clock ? options.clock() : (ownClock?.() ?? null)), backups: options.backups ?? (() => false) });
 
-  async function handle(request: Request, ip = ''): Promise<Response> {
+  /**
+   * The site closed to visitors (ADR 0139): the closed page, built with the
+   * site, is there only while it is, so an open site asks nothing more than
+   * whether that one file exists. Null: answer as usual.
+   */
+  async function closedAnswer(request: Request, url: URL, seeing: { person?: boolean }): Promise<Response | null> {
+    const built = await builder.file(closedFile(''));
+    if (!built) return null;
+    const main = contentsOf(closedFile(''), built.body);
+    const closed = typeof main === 'string' ? closedOf(main) : null;
+    if (!closed) return null;
+    // The owner's link (d3): a secret address that leaves a cookie, then the site.
+    const opening = CLOSED_OPEN.exec(url.pathname)?.[1];
+    if (opening !== undefined) {
+      const secret = await store.closedSecret();
+      const right = secret !== '' && opening.length === secret.length && timingSafeEqual(Buffer.from(opening), Buffer.from(secret));
+      const secure = url.protocol === 'https:' || request.headers.get('x-forwarded-proto') === 'https';
+      const headers: Record<string, string> = { location: '/', 'cache-control': 'private, no-store', 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex, nofollow' };
+      if (right) headers['set-cookie'] = `${CLOSED_COOKIE}=${secret}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${secure ? '; Secure' : ''}`;
+      return new Response(null, { status: 303, headers });
+    }
+    if (seeing.person) return null;
+    // What keeps working (d4): the page's own files, a form sent from it, the extensions' addresses, a draft's link.
+    const path = url.pathname;
+    if (path === '/_/send' || path.startsWith('/_/x/') || path.startsWith(PREVIEW_PATH) || path === '/robots.txt' || path === '/favicon.ico' || path.startsWith(MEDIA_PREFIX_PATH) || (!path.startsWith('/_/') && CLOSED_KEPT.test(path))) return null;
+    const given = cookieOf(request, CLOSED_COOKIE);
+    if (given) {
+      const secret = await store.closedSecret();
+      if (secret !== '' && given.length === secret.length && timingSafeEqual(Buffer.from(given), Buffer.from(secret))) return null;
+    }
+    // In the language the browser prefers, of those the site has (ADR 0071 d3).
+    const current = await store.site();
+    const wanted = current.languages.length ? preferredLanguage(request.headers.get('accept-language') ?? '', [current.language, ...current.languages]) : null;
+    const local = wanted && wanted !== current.language ? await fileOf(closedFile(`${prefixOf(wanted)}/`)) : undefined;
+    const body = typeof local === 'string' ? local : (main as string);
+    const soon = closed.how === 'soon';
+    const shown = file('index.html', request.method === 'HEAD' ? '' : body, soon ? 200 : 503);
+    shown.headers.set('cache-control', 'private, no-store');
+    // Coming soon: only the home address may be listed (d1); under maintenance a robot is told when to come back.
+    if (soon && path !== '/') shown.headers.set('x-robots-tag', 'noindex');
+    const wait = soon ? null : retryAfter(closed, now());
+    if (wait !== null) shown.headers.set('retry-after', String(wait));
+    if (current.languages.length) shown.headers.set('vary', 'Accept-Language, Cookie');
+    return shown;
+  }
+
+  async function handle(request: Request, ip = '', seeing: { person?: boolean } = {}): Promise<Response> {
     const url = new URL(request.url);
     const operating = await operated.handle(request, url);
     if (operating) return operating;
+    const shut = await closedAnswer(request, url, seeing);
+    if (shut) return shut;
     // What cannot be static has its own addresses, under /_/.
     if (url.pathname === '/_/send' || url.pathname === '/_/comment' || isTalkPath(url.pathname.slice(2))) {
       const inner = new URL(request.url);

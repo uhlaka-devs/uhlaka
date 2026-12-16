@@ -48,7 +48,7 @@ async function admin(store: Store) {
 
 describe('a page of the site, kept', () => {
   test('holds its own part exactly once', () => {
-    expect(SITE_PAGES).toEqual(['cart', 'checkout', 'order', 'account']);
+    expect(SITE_PAGES).toEqual(['cart', 'checkout', 'order', 'account', 'closed']);
     expect(isSitePage('cart')).toBe(true);
     expect(isSitePage('blog')).toBe(false);
     expect(defaultSitePage().map((b) => b.type)).toEqual(['own']);
