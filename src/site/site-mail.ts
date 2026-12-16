@@ -73,7 +73,7 @@ export async function siteMailer(store: Store, environment: MailEnvironment = {}
 }
 
 /** The messages the site sends a visitor (ADR 0064 d5), then those of the shop's orders (ADR 0065 d7). */
-export const TEMPLATES = ['confirm', 'reset', 'welcome', 'invite', 'deleted', 'orderReceived', 'orderPaid', 'orderSent', 'orderCancelled', 'orderRefunded', 'orderNew', 'orderRenew', 'orderFiles', 'giftCard', 'cartLeft', 'stockLow', 'stockBack', 'reviewAsk'] as const;
+export const TEMPLATES = ['confirm', 'reset', 'welcome', 'invite', 'deleted', 'signInCode', 'orderReceived', 'orderPaid', 'orderSent', 'orderCancelled', 'orderRefunded', 'orderNew', 'orderRenew', 'orderFiles', 'giftCard', 'cartLeft', 'stockLow', 'stockBack', 'reviewAsk'] as const;
 /** The shop's: offered in Settings → E-mail only while the shop is on (ADR 0065 d10). */
 export const ORDER_TEMPLATES: readonly TemplateName[] = ['orderReceived', 'orderPaid', 'orderSent', 'orderCancelled', 'orderRefunded', 'orderNew', 'orderRenew', 'orderFiles', 'giftCard', 'cartLeft', 'stockLow', 'stockBack', 'reviewAsk'];
 export type TemplateName = (typeof TEMPLATES)[number];
@@ -99,6 +99,7 @@ const KEYS: Record<TemplateName, [WordKey, WordKey]> = {
   welcome: ['mailWelcomeSubject', 'mailWelcomeText'],
   invite: ['mailInviteSubject', 'mailInviteText'],
   deleted: ['mailDeletedSubject', 'mailDeletedText'],
+  signInCode: ['mailSignInCodeSubject', 'mailSignInCodeText'],
   orderReceived: ['mailOrderReceivedSubject', 'mailOrderReceivedText'],
   orderPaid: ['mailOrderPaidSubject', 'mailOrderPaidText'],
   orderSent: ['mailOrderSentSubject', 'mailOrderSentText'],

@@ -95,6 +95,18 @@ async function download(id: string, address: string): Promise<void> {
       </select>
       {#if !shown.mail}<small>{t.visitors.openNeedsMail}</small>{/if}
     </label>
+    <fieldset class="field" data-visitors-ways>
+      <legend>{t.visitors.ways}</legend>
+      <label class="check">
+        <input type="checkbox" checked={shown.settings.ways.password} disabled={shown.settings.ways.password && !shown.settings.ways.code} onchange={(e) => load(() => api.setVisitors({ ways: { password: e.currentTarget.checked } }))} data-visitors-way="password" />
+        <span>{t.visitors.wayPassword}</span>
+      </label>
+      <label class="check">
+        <input type="checkbox" checked={shown.settings.ways.code} disabled={(!shown.mail && !shown.settings.ways.code) || (shown.settings.ways.code && !shown.settings.ways.password)} onchange={(e) => load(() => api.setVisitors({ ways: { code: e.currentTarget.checked } }))} data-visitors-way="code" />
+        <span>{t.visitors.wayCode}</span>
+      </label>
+      <small>{shown.mail || shown.settings.ways.code ? t.visitors.waysHint : t.visitors.codeNeedsMail}</small>
+    </fieldset>
     <label class="field">
       <span>{t.visitors.privacy}</span>
       <input type="text" value={shown.settings.privacy} placeholder="/privacy/" onchange={(e) => load(() => api.setVisitors({ privacy: e.currentTarget.value.trim() }))} data-visitors-privacy />
@@ -205,6 +217,8 @@ async function download(id: string, address: string): Promise<void> {
   h3 { margin: var(--sp-4) 0 var(--sp-2); font-size: var(--size-m); }
   .face { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; flex: none; }
   h4 { margin: var(--sp-3) 0 var(--sp-1); font-size: var(--size-s); }
+  fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: var(--sp-1); }
+  legend { padding: 0; font-weight: 600; }
   .field { display: grid; gap: 0.15rem; font-size: var(--size-s); margin-top: var(--sp-2); }
   .check { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-1); }
   .check span { margin: 0; }

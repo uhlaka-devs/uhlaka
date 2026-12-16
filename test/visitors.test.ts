@@ -78,7 +78,7 @@ describe('visitor accounts, off', () => {
       editor.fetch(new Request(`http://127.0.0.1:4321${path}`, { method, headers: { host: '127.0.0.1:4321', 'x-uhlaka-token': editor.token, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }));
     try {
       const off = (await (await call('GET', '/api/visitors')).json()) as Record<string, unknown>;
-      expect(off).toEqual({ settings: { on: false, signup: 'closed', privacy: '', levels: [], welcome: '' }, mail: false });
+      expect(off).toEqual({ settings: { on: false, signup: 'closed', privacy: '', levels: [], welcome: '', ways: { password: true, code: false } }, mail: false });
       expect((await call('POST', '/api/visitors', { email: 'a@example.com' })).status).toBe(404);
       for (const table of VISITOR_TABLES) expect(await store.hasTable(table)).toBe(false);
       const refused = await call('PUT', '/api/visitors', { on: true, signup: 'open' });
