@@ -138,3 +138,4 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0134 — The shop in more than one currency, shipping by zone, and EU VAT by the buyer's country](0134-shop-currencies-zones-and-eu-vat.md)
 - [ADR 0135 — The shop, part 2: partial refunds, gift cards, carts left behind, stock e-mails, a wishlist and reviews asked for](0135-shop-refunds-gift-cards-carts-and-reminders.md)
 - [ADR 0136 — A WooCommerce shop imported](0136-a-woocommerce-shop-imported.md)
+- [ADR 0137 — The interface in many languages, translated by the community](0137-languages-translated-by-the-community.md)
