@@ -1,6 +1,8 @@
 # ADR 0139 — A "coming soon" and maintenance page
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-16: "Accept așa" (accept it as it
+  is), on the decision card in the thread "Add coming soon and maintenance
+  page")
 - **Date:** 2026-12-16
 - **Asked by:** David, 2026-12-16, project chat ("da, te rog", to the
   coordinator's proposal to continue beta 1 with the "coming soon" /
@@ -38,11 +40,12 @@ same rules; they differ in what they tell browsers and search engines:
 ### d2. The page is one more page of the site the owner designs
 
 Beside the cart, checkout, order and account pages (ADR 0089 d5) there is a
-fifth, **closed**, edited in the same builder. It starts ready-made: the
-logo (or the site's name), a heading, one line, a countdown to the end when
-one is set (ADR 0107 d2), and the site's contact details from the business
-settings. The owner may add any block: a form for "tell me when it opens"
-(a form of the site, ADR 0049), pictures, links to social profiles.
+fifth, **closed**, edited in the same builder. Its own part, drawn by the
+program, is the site's name, a heading ("Coming soon" or "We'll be back
+soon"), one line, and the day and hour it opens when one is set. The owner
+adds any block around it: a countdown to that moment (ADR 0107 d2), a form
+for "tell me when it opens" (a form of the site, ADR 0049), pictures, the
+contact details, links to social profiles.
 
 It is drawn in the site's style and colours, **without the header's menu,
 the header's button or the footer's links**: they lead to pages a visitor
@@ -84,7 +87,7 @@ closed to visitors.
 The owner may give the moment the site opens (a date, a time and its zone,
 as a countdown takes, ADR 0107 d2). It is:
 
-- shown on the page by the ready-made countdown;
+- shown on the page, in the site's language and in the zone it was chosen in;
 - sent as `Retry-After` while under maintenance;
 - **when it comes, the site's clock opens the site** (back to *Everyone*),
   as it publishes what was scheduled (ADR 0039). A launch at 09:00 happens
