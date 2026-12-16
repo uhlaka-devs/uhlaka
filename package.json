@@ -17,16 +17,16 @@
     "bench": "bun bench/all.ts"
   },
   "dependencies": {
-    "ssh2": "1.16.0",
-    "svelte": "^5.57.3"
+    "ssh2": "1.17.0",
+    "svelte": "^5.61.0"
   },
   "devDependencies": {
     "@jridgewell/trace-mapping": "^0.3.31",
-    "@types/bun": "^1.4.4",
+    "@types/bun": "^1.4.5",
     "@types/ssh2": "^1.15.6",
     "hash-wasm": "4.13.0",
-    "svelte-check": "^4.7.8",
+    "svelte-check": "^4.8.0",
     "typescript": "~6",
-    "wrangler": "4.171.0"
+    "wrangler": "4.173.1"
   }
 }
