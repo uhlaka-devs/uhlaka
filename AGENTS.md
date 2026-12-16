@@ -347,6 +347,15 @@ What Uhlaka is and what it does: [README.md](README.md),
   `host.invoices.sent(invoice, { place, state, reference, said, link })`
   (`shop_invoice_sent`), shown on the order and in `invoices.csv`;
   Romania's e-Factura is `efactura-ro` in `uhlaka-extensions`.
+- **Money given back** (ADR 0135 d1): a refund, whole or a part, is kept on
+  the order (`data.refunds`) and worked out only by `refundOf` in
+  `src/parts/shop/refund.ts` (each line's share of the coupon by
+  `discountShares`, the last piece taking what rounding left, so the parts add
+  up to the total). Its credit note is a `shop_invoices` row of kind `refund`
+  (id `<order>:refund:<refund id>`), made from `refundedPart`, the part as an
+  order of its own; an order given back in parts never gets the whole storno.
+  `POST /api/shop/refund` gives one; a payment extension is asked
+  `checkout.refund` only when the owner chooses it, and a refusal keeps nothing.
 - **Products to download and reviews** (ADR 0126): a product's `files`
   name files uploaded to `/api/shop/files` (`Store.addShopFile`), kept beside
   the library's files and named as they are, but listed only in `shop_files`:
