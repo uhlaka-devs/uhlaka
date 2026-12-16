@@ -92,6 +92,7 @@ describe('signing in with a provider', () => {
       expect(shown.settings.providers.google).toEqual({ id: 'google-app', team: '', key: '', tenant: '', secretSet: true, ready: true });
       expect(JSON.stringify(shown)).not.toContain('google-secret');
       expect(shown.returnTo).toBe('https://example.com/_/account/with/');
+      expect(shown).toMatchObject({ siteAddress: true });
       // The id changed without a secret keeps the secret; an empty id drops both, and the way.
       await call('PUT', '/api/visitors', { providers: { google: { id: 'google-app-2' } } });
       expect((store.visitorSettings() as Promise<{ providers: { google: { secret: string } } }>).then((s) => s.providers.google.secret)).resolves.toBe('google-secret');

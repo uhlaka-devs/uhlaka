@@ -216,6 +216,8 @@ export interface VisitorsShown {
   mail: boolean;
   /** Where providers send visitors back, before the provider's name: '' while the site has no address (ADR 0138 d5). */
   returnTo?: string;
+  /** Whether the site's own address is set; without it, the return address is the one the admin is opened at. */
+  siteAddress?: boolean;
   visitors?: VisitorInfo[];
   waiting?: number;
   failed?: { id: string; to: string; what: string; error: string; failedAt: string }[];

@@ -1095,18 +1095,22 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
   const json = (data: unknown, status = 200): Response =>
     new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 
+  /** The address the admin was last opened at, for a site without its own address yet. */
+  let adminOrigin = '';
   /** Settings → Visitor accounts: who has an account, inviting, their data, removing, and what could not be sent. */
   const listed = async (settings?: VisitorSettings) => ({
     settings: shownVisitorSettings(settings ?? normalizeVisitorSettings(await store.visitorSettings())),
     // Where each provider sends visitors back: the address the owner gives it (ADR 0138 d5).
-    returnTo: await (async () => {
+    // The site's own address, or the one the admin is opened at, which serves the site too.
+    ...(await (async () => {
       try {
         const own = new URL((await siteOf()).url);
-        return own.protocol === 'https:' || own.protocol === 'http:' ? `${own.origin}/_/account/with/` : '';
+        if (own.protocol === 'https:' || own.protocol === 'http:') return { returnTo: `${own.origin}/_/account/with/`, siteAddress: true };
       } catch {
-        return '';
+        // No address set.
       }
-    })(),
+      return { returnTo: adminOrigin ? `${adminOrigin}/_/account/with/` : '', siteAddress: false };
+    })()),
     mail: (await siteMailer(store, deps.mail)) !== null,
     visitors: await (async () => {
       const held = new Map<string, string[]>();
@@ -1124,6 +1128,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
   });
 
   async function admin(request: Request, url: URL, _me: User, body: Record<string, unknown>): Promise<Response> {
+    adminOrigin = url.origin;
     const route = `${request.method} ${url.pathname}`;
     const id = url.searchParams.get('id') ?? String(body.id ?? '');
     switch (route) {

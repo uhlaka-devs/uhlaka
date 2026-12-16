@@ -60,7 +60,12 @@ const PROVIDERS: { id: VisitorProvider; name: string }[] = [
   { id: 'facebook', name: 'Facebook' },
 ];
 let typed = $state<Record<string, ProviderAppGiven>>({});
-const typedOf = (id: VisitorProvider): ProviderAppGiven => (typed[id] ??= {});
+/** Read while drawing: never writes, as Svelte forbids changing state there. */
+const typedOf = (id: VisitorProvider): ProviderAppGiven => typed[id] ?? {};
+/** What the owner typed in one field of an app. */
+function type(id: VisitorProvider, key: keyof ProviderAppGiven, value: string): void {
+  typed[id] = { ...(typed[id] ?? {}), [key]: value };
+}
 async function saveApp(id: VisitorProvider): Promise<void> {
   const given = typed[id] ?? {};
   await load(() => api.setVisitors({ providers: { [id]: given } }));
@@ -129,10 +134,10 @@ async function download(id: string, address: string): Promise<void> {
     <fieldset class="field" data-visitors-providers>
       <legend>{t.visitors.providers}</legend>
       <small>{t.visitors.providersHint}</small>
-      {#if !shown.returnTo}<p class="bad">{t.visitors.providerNoAddress}</p>{/if}
+      {#if !shown.siteAddress}<p class="bad">{t.visitors.providerNoAddress}</p>{/if}
       {#each PROVIDERS as provider (provider.id)}
         {@const app = shown.settings.providers[provider.id]}
-        <details data-visitors-provider={provider.id} open={shown.settings.ways[provider.id]}>
+        <details data-visitors-provider={provider.id}>
           <summary>{provider.name}{shown.settings.ways[provider.id] ? ' ✓' : ''}</summary>
           <label class="check">
             <input type="checkbox" checked={shown.settings.ways[provider.id]} disabled={!app.ready && !shown.settings.ways[provider.id]} onchange={(e) => load(() => api.setVisitors({ ways: { [provider.id]: e.currentTarget.checked } }))} data-visitors-way={provider.id} />
@@ -147,31 +152,31 @@ async function download(id: string, address: string): Promise<void> {
           {/if}
           <label class="field">
             <span>{provider.id === 'apple' ? t.visitors.providerIdApple : t.visitors.providerId}</span>
-            <input type="text" autocomplete="off" value={typedOf(provider.id).id ?? app.id} oninput={(e) => (typedOf(provider.id).id = e.currentTarget.value)} />
+            <input type="text" autocomplete="off" value={typedOf(provider.id).id ?? app.id} oninput={(e) => type(provider.id, 'id', e.currentTarget.value)} />
           </label>
           {#if provider.id === 'apple'}
             <label class="field">
               <span>{t.visitors.providerTeam}</span>
-              <input type="text" autocomplete="off" value={typedOf(provider.id).team ?? app.team} oninput={(e) => (typedOf(provider.id).team = e.currentTarget.value)} />
+              <input type="text" autocomplete="off" value={typedOf(provider.id).team ?? app.team} oninput={(e) => type(provider.id, 'team', e.currentTarget.value)} />
             </label>
             <label class="field">
               <span>{t.visitors.providerKey}</span>
-              <input type="text" autocomplete="off" value={typedOf(provider.id).key ?? app.key} oninput={(e) => (typedOf(provider.id).key = e.currentTarget.value)} />
+              <input type="text" autocomplete="off" value={typedOf(provider.id).key ?? app.key} oninput={(e) => type(provider.id, 'key', e.currentTarget.value)} />
             </label>
             <label class="field">
               <span>{t.visitors.providerP8}</span>
-              <textarea rows="4" autocomplete="off" placeholder={app.secretSet ? t.visitors.providerSecretKept : '-----BEGIN PRIVATE KEY-----'} value={typedOf(provider.id).secret ?? ''} oninput={(e) => (typedOf(provider.id).secret = e.currentTarget.value)}></textarea>
+              <textarea rows="4" autocomplete="off" placeholder={app.secretSet ? t.visitors.providerSecretKept : '-----BEGIN PRIVATE KEY-----'} value={typedOf(provider.id).secret ?? ''} oninput={(e) => type(provider.id, 'secret', e.currentTarget.value)}></textarea>
             </label>
           {:else}
             <label class="field">
               <span>{t.visitors.providerSecret}</span>
-              <input type="password" autocomplete="off" placeholder={app.secretSet ? t.visitors.providerSecretKept : ''} value={typedOf(provider.id).secret ?? ''} oninput={(e) => (typedOf(provider.id).secret = e.currentTarget.value)} />
+              <input type="password" autocomplete="off" placeholder={app.secretSet ? t.visitors.providerSecretKept : ''} value={typedOf(provider.id).secret ?? ''} oninput={(e) => type(provider.id, 'secret', e.currentTarget.value)} />
             </label>
           {/if}
           {#if provider.id === 'microsoft'}
             <label class="field">
               <span>{t.visitors.providerTenant}</span>
-              <input type="text" autocomplete="off" placeholder="common" value={typedOf(provider.id).tenant ?? app.tenant} oninput={(e) => (typedOf(provider.id).tenant = e.currentTarget.value)} />
+              <input type="text" autocomplete="off" placeholder="common" value={typedOf(provider.id).tenant ?? app.tenant} oninput={(e) => type(provider.id, 'tenant', e.currentTarget.value)} />
             </label>
           {/if}
           <p class="row">

@@ -128,6 +128,21 @@ function mailServer(mails) {
     await page.waitForTimeout(400);
     if (shots) await page.screenshot({ path: join(shots, 'visitors-settings.png') });
 
+    // Google (ADR 0138 d5): the owner's app, its return address, Try it, then offered.
+    const google = page.locator('[data-visitors-provider="google"]');
+    await google.locator('summary').click();
+    assert(await google.locator('[data-visitors-way="google"]').isDisabled(), 'Google cannot be offered before its app is filled in');
+    await google.locator('input[type="text"]:not([readonly])').first().fill('google-app');
+    await google.locator('input[type="password"]').fill('google-secret');
+    await page.locator('[data-visitors-save-app="google"]').click();
+    await google.locator('[data-visitors-try="google"]').waitFor();
+    assert((await google.locator('[data-visitors-return="google"]').inputValue()).endsWith('/_/account/with/google'), 'the return address to give Google is shown');
+    assert((await google.locator('input[type="password"]').getAttribute('placeholder')).startsWith('Kept'), 'the secret is kept, never shown again');
+    await google.locator('[data-visitors-way="google"]').check();
+    await page.waitForTimeout(400);
+    assert(await google.locator('[data-visitors-way="google"]').isChecked(), 'Continue with Google is offered');
+    assert((await (await page.request.get(site('/_/account'))).text()).includes('Continue with Google'), 'the sign-in page shows Continue with Google');
+
     // A visitor, in another browser, signs up on the site's own page.
     const visitor = await browser.newPage();
     await visitor.goto(site('/_/account/signup'));
