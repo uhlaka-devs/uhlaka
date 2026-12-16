@@ -1,9 +1,10 @@
 # ADR 0137 — The interface in many languages, translated by the community
 
-- **Status:** Proposed. The approach was agreed by David on 2026-12-16 ("da"),
-  and with it that translations are **built last**: after every other item of
-  ADR 0131 d2, right before the final check (ADR 0131 d4). The open questions
-  at the end are his to answer before this is accepted.
+- **Status:** Accepted (David, 2026-12-16: "da" to the approach, with
+  translations **built last**, "iar traducerile le-as lasa ultimele": after
+  every other item of ADR 0131 d2, right before the final check, ADR 0131 d4;
+  then option A to all three questions: Weblate, the four languages drafted
+  by AI before beta 1, a language offered at 90% translated).
 - **Date:** 2026-12-16
 - **Builds on:** ADR 0021 (language packs: one flat JSON file a language,
   checked against English), ADR 0020 (language packs are MIT), ADR 0096
@@ -55,7 +56,7 @@ Uhlaka's messages are translated on **Hosted Weblate**, under its free plan
 for libre projects (the repositories are public and AGPL, ADR 0020; packs are
 MIT). Weblate is itself free software (GPL), so the translations and the
 tool can be moved to a Weblate of our own at any time, without asking anyone.
-Crowdin, also free for open source, is the alternative (question 1).
+Crowdin, also free for open source, was set aside: it is a closed service (David, 2026-12-16).
 
 - **What is translated:** the English messages of `src/admin/messages.ts` and
   `src/blocks/words.ts`, exported by a script as a flat English source file in
@@ -95,7 +96,7 @@ Packs are published like extensions (ADR 0096 d3), with no server of our
 own:
 
 - `uhlaka-languages`' release workflow builds, for each language past the
-  threshold (question 3), a pack per release of Uhlaka (the messages of that
+  threshold (d7), a pack per release of Uhlaka (the messages of that
   version) and signs it with the key that signs extensions. It publishes them
   as GitHub releases, and a **catalog** `languages.json`: each language, its
   name in itself, how much is translated, how much is reviewed by people, its
@@ -146,7 +147,8 @@ today. In order:
 
 1. The export script, `uhlaka-languages`, the Weblate project and its
    glossary; Romanian moved onto the platform for review.
-2. The AI first pass for the languages of question 2.
+2. The AI first pass for French, Spanish, Portuguese (and Brazil's) and
+   Italian (d7).
 3. The catalog, signed packs, and the download in the admin, the installer
    and for extensions; the user guide (Settings → Languages) and the guide
    for translators, in `uhlaka-website`, in the same work.
@@ -154,22 +156,17 @@ today. In order:
    layout following `dir` (ADR 0021 "Not decided"), before such a pack is
    offered.
 
-## Questions for David
+### d7. French, Spanish, Portuguese and Italian in beta 1; a language offered at 90% translated
 
-1. **The platform.** Weblate (recommended: free for libre projects, itself
-   free software we could host ourselves, so nothing is locked in), or
-   Crowdin (free for open source after a request, larger volunteer base,
-   but a closed service).
-2. **French, Spanish, Portuguese and Italian before beta 1.** ADR 0131 d2
-   promised them (David, 2026-12-11). (A, recommended) AI drafts them before
-   beta 1; they are offered as packs marked "not yet reviewed by people",
-   and volunteers review them from then on. (B) Beta 1 ships with English and
-   Romanian only, and each of the four comes when its volunteers reach the
-   threshold. (C) The team has them reviewed before beta 1 (paid or by
-   people we know), shipped complete like Romanian.
-3. **When a language is offered.** (A, recommended) Once 90% of its messages
-   are translated (AI drafts count), with the admin showing how much people
-   reviewed. (B) Only once 90% is reviewed by people, as WordPress does.
+- ADR 0131 d2 promised French, Spanish, Portuguese (Brazil's too) and
+  Italian for beta 1 (David, 2026-12-11). They come drafted by AI (d3) before
+  beta 1 and are offered as packs marked **"not yet reviewed by people"**;
+  volunteers review them from then on. They are not shipped inside the
+  program and are not held complete like Romanian.
+- A language is offered in the catalog once **90% of its messages are
+  translated**, AI drafts counting. The admin shows, beside each language,
+  how much people have reviewed, and the mark "not yet reviewed by people"
+  until that passes 90% too.
 
 ## Not decided here
 
