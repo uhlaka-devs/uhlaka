@@ -100,16 +100,32 @@ instead of to the address alone.
 ### d4. Passkeys for visitors
 
 As for the admin (ADR 0106 d1): discoverable, the person verified, no
-attestation, ES256, EdDSA and RS256, the site's host as its id.
+attestation, ES256, EdDSA and RS256 (2048 bits or more), the site's host as
+its id, and only the public key kept.
 
-- **Added in My account → Passkeys**, by a visitor signed in; up to 10.
-- **"Sign in with a passkey"** needs no address and no password.
-- **The only script in the account's pages**: the account pages work without
-  script (ADR 0064 d1), but a browser asks for a passkey only from script. A
-  small script of the site's own is loaded on the sign-in page and on My
-  account, only while passkeys are on; without script, the button is not
-  shown and the other ways stay.
-- Wrong signatures are counted with wrong passwords.
+- **Added in My account → Passkeys**, by a visitor signed in, with a name of
+  their choosing ("My phone"); up to 10.
+- **"Sign in with a passkey"** needs no address and no password: the person
+  verified is enough. The sign-in page's address field also offers the
+  device's passkeys as the visitor starts typing (`autocomplete="username
+  webauthn"`, the browser's conditional mediation).
+- **Plain forms, sent by the site's script.** The account pages work without
+  script (ADR 0064 d1), but a browser asks for a passkey only from script. So
+  each passkey form carries the server's question (`data-options`) and is
+  hidden; the site's own script (`/assets/site.js`) shows it, asks the
+  browser when it is sent, and sends the form with the answer. It fetches
+  nothing. The script is put on the account's pages only while passkeys are
+  offered; without script, the other ways stay.
+- **Each question is used once**, kept five minutes where the processes
+  share them: one for each sign-in page drawn, one for each My account page
+  that can add a passkey.
+- **A passkey is never the only way offered** (d2): it is added from an
+  account, so a password or a code stays on beside it.
+
+As built, after reading Pilcrow's guides on passkeys (auth.pilcrowonpaper.com,
+"Passkeys", "Passkey registration", "Passkey authentication"): up to 10, each
+named; the person verified on every sign-in; the autofill of the address
+field.
 
 ### d5. Google, Apple, Microsoft and Facebook, with the owner's own keys
 
@@ -197,7 +213,7 @@ Three pull requests in `uhlaka`, each with its guide in `uhlaka-website`
 for each provider):
 
 1. **The code by e-mail** and the settings screen of d2 (with the template).
-2. **Passkeys for visitors** (d4) and My account → Ways you sign in (d6).
+2. **Passkeys for visitors** (d4).
 3. **The four providers** (d5, d6), with a fake provider in the tests and
    in the browser tests, as for the payment providers.
 

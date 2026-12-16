@@ -30,19 +30,24 @@ export interface VisitorSettings {
   ways: SignInWays;
 }
 
-/** The ways to sign in the owner offers (ADR 0138 d2): a password, as before, and a code by e-mail (d3). */
+/** The ways to sign in the owner offers (ADR 0138 d2): a password, as before, a code by e-mail (d3) and passkeys (d4). */
 export interface SignInWays {
   password: boolean;
   code: boolean;
+  passkey: boolean;
 }
 
-export const VISITORS_OFF: VisitorSettings = { on: false, signup: 'closed', privacy: '', levels: [], welcome: '', ways: { password: true, code: false } };
+export const VISITORS_OFF: VisitorSettings = { on: false, signup: 'closed', privacy: '', levels: [], welcome: '', ways: { password: true, code: false, passkey: false } };
 
-/** The ways asked for; with none, the password, so that nobody is left without a way in. */
+/**
+ * The ways asked for. A passkey is added from an account, so it is never the
+ * only way: with neither a password nor a code, the password, so that nobody
+ * is left without a way in, or a way to make an account.
+ */
 export function normalizeWays(input: unknown): SignInWays {
   const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   const code = raw.code === true;
-  return { password: raw.password !== false || !code, code };
+  return { password: raw.password !== false || !code, code, passkey: raw.passkey === true };
 }
 
 export function normalizeVisitorSettings(input: unknown): VisitorSettings {

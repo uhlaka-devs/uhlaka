@@ -340,8 +340,16 @@ What Uhlaka is and what it does: [README.md](README.md),
   the page says the same either way. An account made by a code has
   `password` `''`: `hasPassword` decides what My account offers. The code's
   link only shows a button (GET); the POST signs in, so mail scanners sign
-  nobody in. Passkeys and Google, Apple, Microsoft and Facebook come in the
-  next steps of the ADR, written by us with no library (d1).
+  nobody in. Passkeys (`ways.passkey`, d4) reuse `src/site/webauthn.ts`:
+  table `visitor_passkeys` (credential, label, public key, count; backed
+  up, in "Download my data" by name only, deleted with the account). Their
+  forms are plain forms marked `data-passkey="get"` or `"make"` with the
+  question in `data-options`, hidden until the site's script shows them; the
+  script puts the browser's answer in `answer` and sends the form, so it
+  still fetches nothing but `/_/checkout/remind`. Each question is kept five
+  minutes in `Shared` (`visitor-passkey-sign:<challenge>`,
+  `visitor-passkey-new:<visitor>`) and used once. Google, Apple, Microsoft
+  and Facebook come next, written by us with no library (d1).
 - **Invoices made by the site** (ADR 0122): with Settings → Shop → Invoices
   set to "Uhlaka makes them" (`maker: 'uhlaka'`), the shop numbers each
   invoice itself (`shop_invoice_docs`, one row per number, `code` =

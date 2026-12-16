@@ -105,7 +105,11 @@ async function download(id: string, address: string): Promise<void> {
         <input type="checkbox" checked={shown.settings.ways.code} disabled={(!shown.mail && !shown.settings.ways.code) || (shown.settings.ways.code && !shown.settings.ways.password)} onchange={(e) => load(() => api.setVisitors({ ways: { code: e.currentTarget.checked } }))} data-visitors-way="code" />
         <span>{t.visitors.wayCode}</span>
       </label>
-      <small>{shown.mail || shown.settings.ways.code ? t.visitors.waysHint : t.visitors.codeNeedsMail}</small>
+      <label class="check">
+        <input type="checkbox" checked={shown.settings.ways.passkey} onchange={(e) => load(() => api.setVisitors({ ways: { passkey: e.currentTarget.checked } }))} data-visitors-way="passkey" />
+        <span>{t.visitors.wayPasskey}</span>
+      </label>
+      <small>{shown.mail || shown.settings.ways.code ? t.visitors.waysHint : t.visitors.codeNeedsMail} {t.visitors.passkeyHint}</small>
     </fieldset>
     <label class="field">
       <span>{t.visitors.privacy}</span>

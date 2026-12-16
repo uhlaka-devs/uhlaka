@@ -129,7 +129,7 @@ try {
 
   // Visitor accounts, open to all, which needs a mail server.
   await call('PUT', '/api/mail', { host: '127.0.0.1', security: 'plain', port: Number(process.argv[3] ?? 2525), from: 'site@example.com' });
-  await call('PUT', '/api/visitors', { on: true, signup: 'open', privacy: '/about/', ways: { password: true, code: true } });
+  await call('PUT', '/api/visitors', { on: true, signup: 'open', privacy: '/about/', ways: { password: true, code: true, passkey: true } });
 
   // The shop: a product in two sizes, one to download, a gift card, two ways to deliver, two to pay, a coupon, two currencies.
   await call('PUT', '/api/shop', { on: true });

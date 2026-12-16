@@ -175,7 +175,7 @@ export interface VisitorSettings {
   levels: Level[];
   welcome: string;
   /** The ways a visitor signs in (ADR 0138 d2): at least one is on. */
-  ways: { password: boolean; code: boolean };
+  ways: { password: boolean; code: boolean; passkey: boolean };
 }
 export interface VisitorInfo {
   id: string;
