@@ -237,7 +237,9 @@ onMount(() =>
   .counts strong { font-size: var(--size-xl); }
   .notes { margin: 0; padding-inline-start: var(--sp-5); display: grid; gap: var(--sp-2); white-space: pre-line; }
   .shop { display: grid; gap: var(--sp-2); margin-top: var(--sp-3); }
-  .shop label { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+  .shop label { display: grid; gap: var(--sp-1); justify-items: start; }
+  .shop input { width: 6rem; text-transform: uppercase; }
+  .shop select { width: auto; max-width: 100%; }
   .shop .hint { margin: 0; }
   .check { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); }
   .quiet { color: var(--on-surface-variant); }

@@ -271,8 +271,8 @@ export async function runImport(store: Store, plan: ImportPlan, options: ImportO
         const saved = await store.saveEntry(opened.type.id, { ...repoint(entry, src), product: own });
         if (author && people.has(author)) signed.push([opened.type.id, saved.slug, people.get(author) as string]);
         if (stock) await options.shop?.stock(opened.type.id, saved.slug, stock);
+        // A product kept as a draft is said in the report's notes, not among the pages and posts.
         if (publish) await store.publishEntry(opened.type.id, saved.slug);
-        else drafts++;
         written.push(saved.slug);
         products++;
       }

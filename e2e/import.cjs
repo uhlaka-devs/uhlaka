@@ -1,7 +1,8 @@
 /**
  * A WordPress site brought in from the admin, in a real browser (ADR 0012):
  * choose the file, look at what would come, tick a kind of entry a plugin
- * added, run it, and read the exported files.
+ * added, run it, and read the exported files; then a WooCommerce shop
+ * (ADR 0136), with its questions.
  *
  *   node e2e/import.cjs [folder for screenshots]
  */
@@ -100,6 +101,30 @@ const assert = (condition, message) => {
     await page.locator('[data-nav="import"]').click();
     await screen.locator('[data-import-choose]').waitFor();
     assert((await done.count()) === 0, 'the report goes away when another import is asked for');
+
+    // A WooCommerce shop (ADR 0136): offered, ticked, with what the file does not say asked.
+    await page.locator('[data-import-file]').setInputFiles(join(root, 'test/fixtures/woocommerce.xml'));
+    const shop = screen.locator('[data-import-shop]');
+    await shop.waitFor();
+    assert(await shop.isChecked(), 'a WooCommerce shop in the file is offered, ticked');
+    assert((await screen.locator('label:has([data-import-shop])').innerText()).includes('6 products, 4 coupons and 2 reviews'), 'with what it holds counted');
+    assert((await screen.locator('[data-import-currency]').inputValue()) === 'RON', "the old prices' currency is the shop's own until changed");
+    await shop.uncheck();
+    await screen.locator('[data-import-currency]').waitFor({ state: 'detached' });
+    await screen.locator('.notes li', { hasText: 'of a WooCommerce shop not imported' }).waitFor();
+    assert(true, 'unticked, its products are named as left out');
+    await shop.check();
+    await screen.locator('[data-import-prices]').selectOption('without');
+    await screen.locator('[data-import-weight]').selectOption('g');
+    if (shots) await page.screenshot({ path: join(shots, 'admin-import-woocommerce.png'), fullPage: true });
+    await screen.locator('[data-import-images]').uncheck();
+    await screen.locator('[data-import-run]').click();
+    await done.waitFor();
+    assert((await done.innerText()).includes('From the shop: 6 products, 3 coupons and 2 reviews.'), 'the shop comes: products, coupons and reviews');
+    if (shots) await page.screenshot({ path: join(shots, 'admin-import-woocommerce-done.png'), fullPage: true });
+    await page.locator('[data-nav="reviews"]').click();
+    await page.locator('[data-review]', { hasText: 'Lovely mug!' }).waitFor();
+    assert((await page.locator('[data-review]', { hasText: 'Lovely mug!' }).innerText()).includes('Brought from the old shop'), 'a review brought says so on the Reviews screen');
     assert(errors.length === 0, `no errors in the browser console ${errors.join(' | ')}`);
   } catch (error) {
     if (shots) await browser.contexts()[0]?.pages()[0]?.screenshot({ path: join(shots, 'failure.png') }).catch(() => {});
@@ -115,6 +140,7 @@ const assert = (condition, message) => {
   assert(readFileSync(join(out, 'product/chair/index.html'), 'utf8').includes('Chair'), 'so is an entry of the content type the import added');
   assert(readFileSync(join(out, '2024/01/hello-world/index.html'), 'utf8').includes('url=/blog/hello-world/'), 'and the old address leads to the new one');
   assert(readFileSync(join(out, 'index.html'), 'utf8').includes('Solid wood furniture, made to measure'), 'the home page the site already had is still its home page');
+  assert(readFileSync(join(out, 'products/blue-mug/index.html'), 'utf8').includes('Blue mug'), 'a product of the WooCommerce shop is exported at its address');
   rmSync(dir, { recursive: true, force: true });
   console.log('\nThe import works from the admin.');
 })().catch((error) => {

@@ -96,7 +96,7 @@ describe('a WooCommerce shop planned (ADR 0136 d2)', () => {
 
   test('external, grouped, downloadable and a sale planned for later', () => {
     expect(product('market-mug')).toMatchObject({ product: { price: null }, blocks: [{ type: 'buttons', content: { items: [{ action: { label: 'Buy on Market', href: 'https://market.example/mug' } }] } }] });
-    expect(product('mug-set')?.blocks[0]).toMatchObject({ type: 'buttons', content: { items: [{ action: { label: 'Blue mug', href: '/products/blue-mug/' } }, { action: { label: 'Green mug', href: '/products/green-mug/' } }] } });
+    expect(product('mug-set')?.blocks[0]).toMatchObject({ type: 'buttons', content: { items: [{ action: { label: 'Blue mug', href: '/products/blue-mug/' } }] } });
     expect(product('glaze-guide')).toMatchObject({ tax: 'none', product: { delivered: false, price: 2000 } });
     expect(product('green-mug')).toMatchObject({ publish: false, product: { sale: null, counted: true }, stock: { '': 0 } });
     const notes = plan.notes.join('\n');

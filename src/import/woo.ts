@@ -170,6 +170,7 @@ export function planShop(input: ShopInput): { shop: PlannedShop; notes: string[]
   }
   for (const list of variationsOf.values()) list.sort((a, b) => a.order - b.order || Number(a.id) - Number(b.id));
   const slugById = new Map([...slugs].map(([item, slug]) => [item.id, slug]));
+  const published = new Set([...slugs.keys()].filter((item) => item.status === 'publish').map((item) => item.id));
 
   const trimmed: string[] = [];
   const shared: string[] = [];
@@ -324,7 +325,8 @@ export function planShop(input: ShopInput): { shop: PlannedShop; notes: string[]
     } else {
       if (kind === 'grouped') {
         // No such product here: an entry that links its products.
-        const children = phpList(unserialize(m.get('_children') ?? '')).map((id) => slugById.get(String(id))).filter((s): s is string => s !== undefined);
+        // Only those published: a link to a draft would lead nowhere.
+        const children = phpList(unserialize(m.get('_children') ?? '')).map((id) => (published.has(String(id)) ? slugById.get(String(id)) : undefined)).filter((s): s is string => s !== undefined);
         const links = children.map((s) => ({ action: { label: (products.find((p) => p.slug === s)?.title ?? [...slugs].find(([, v]) => v === s)?.[0].title ?? s).slice(0, 60), href: entryPath(type, s) } }));
         for (let i = 0; i < links.length; i += 6) extra.push({ id: newId(), type: 'buttons', content: { items: links.slice(i, i + 6) } });
         product.price = null;
