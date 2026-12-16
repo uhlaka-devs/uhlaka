@@ -248,6 +248,12 @@ What Uhlaka is and what it does: [README.md](README.md),
 
 ## Working on Uhlaka's code
 
+- **Security and dependencies.** Vulnerabilities are reported privately, as
+  [`SECURITY.md`](SECURITY.md) says; never discuss one in a public issue or
+  pull request before its fix ships. Dependabot (`.github/dependabot.yml`)
+  opens weekly grouped updates for the bun packages, the GitHub Actions and
+  the Docker base image; treat them like any pull request: `bun run check`
+  and the CI `check` job must pass before one is merged.
 - **Read the decision first.** Every decision is an ADR in
   [`docs/adr/`](docs/adr/), written before the work it decides; a change of
   direction gets a new one, marked *Proposed* until the maintainer confirms
