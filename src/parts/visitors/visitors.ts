@@ -15,6 +15,8 @@ import { openMailQueue } from '../../site/mail-queue.ts';
 import { sectionHtml } from '../../site/visitor-parts.ts';
 import { normalizeTemplates, renderTemplate, siteMailer, type TemplateName } from '../../site/site-mail.ts';
 import { cleanEmail, PASSWORD_MIN, publicId, type Database, type Store, type User } from '../../site/store.ts';
+import { SITE_SCRIPT_PATH } from '../../site/site-script.ts';
+import { type AssertionAnswer, creationOptions, newChallenge, type RegistrationAnswer, requestOptions, verifyAssertion, verifyRegistration } from '../../site/webauthn.ts';
 import { type Notice, escape, framed, parts } from './pages.ts';
 import { type AccountsLent, normalizeVisitorSettings, type VisitorDeps, type Visitors, type VisitorSettings } from './gate.ts';
 import { visitorSchema } from './schema.ts';
@@ -53,6 +55,20 @@ const newCode = (): string => {
   while ((one[0] as number) >= 4_200_000_000);
   return String((one[0] as number) % 100_000_000).padStart(8, '0');
 };
+/** Passkeys one visitor may keep (ADR 0138 d4), and how long a question to their device lasts. */
+const PASSKEYS_MAX = 10;
+const PASSKEY_MS = 5 * 60_000;
+/** A passkey kept for a visitor: only its public key (ADR 0138 d4). */
+interface VisitorPasskey {
+  id: string;
+  name: string;
+  publicKey: string;
+  alg: number;
+  signCount: number;
+  transports: string[];
+  createdAt: string;
+  usedAt: string | null;
+}
 /** Messages extensions may send one visitor in an hour (ADR 0064 d7). */
 const LENT_MAILS_PER_VISITOR = 10;
 
@@ -141,8 +157,26 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
     if (welcome) await setLevels(id, [...(await levelsOf(id)), welcome], false);
     store.tell('account.made', { id, levels: await levelsOf(id) });
   };
+  // Passkeys (ADR 0138 d4).
+  const asPasskey = (row: Row): VisitorPasskey => ({
+    id: String(row.credential),
+    name: String(row.label),
+    publicKey: String(row.public_key),
+    alg: Number(row.alg),
+    signCount: Number(row.sign_count),
+    transports: String(row.transports).split(' ').filter(Boolean),
+    createdAt: String(row.created_at),
+    usedAt: row.used_at ? String(row.used_at) : null,
+  });
+  const passkeysOf = async (id: string): Promise<VisitorPasskey[]> => (await db.rows<Row>('SELECT * FROM visitor_passkeys WHERE visitor_id = ? ORDER BY created_at', [id])).map(asPasskey);
+  /** What a visitor's data says of their passkeys: names and days, never a key. */
+  const passkeysShown = async (id: string): Promise<{ passkeys?: { name: string; createdAt: string; usedAt: string | null }[] }> => {
+    const keys = await passkeysOf(id);
+    return keys.length ? { passkeys: keys.map((k) => ({ name: k.name, createdAt: k.createdAt, usedAt: k.usedAt })) } : {};
+  };
   const remove = async (id: string): Promise<void> => {
     const was = await byId(id);
+    await db.run('DELETE FROM visitor_passkeys WHERE visitor_id = ?', [id]);
     await db.run('DELETE FROM visitor_levels WHERE visitor_id = ?', [id]);
     await db.run('DELETE FROM visitor_sessions WHERE visitor_id = ?', [id]);
     await db.run('DELETE FROM visitor_links WHERE visitor_id = ?', [id]);
@@ -287,8 +321,11 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
     const { said, at, field: field_, form, name, email, password, consent, link: linkTo } = parts(language, query);
     const frame = await deps.frame(language);
     if (frame === null) return plain('nothing is published yet', 404);
+    /** A page with a passkey's form carries the site's script, which asks the browser for it (ADR 0138 d4). */
+    const withScript = (html: string): string =>
+      settings.ways.passkey && html.includes('data-passkey=') && !html.includes(`src="${SITE_SCRIPT_PATH}"`) ? html.replace('</head>', `<script src="${SITE_SCRIPT_PATH}" defer></script>\n</head>`) : html;
     const draw = (title: string, inside: string, notice?: Notice, status = 200, headers: Record<string, string> = {}): Response =>
-      page(framed(frame, title, inside, notice), status, headers);
+      page(withScript(framed(frame, title, inside, notice)), status, headers);
     /** Where a page goes after a form: the account (or `back`), with what was done said there. */
     const to = (path: string, saidKey = '', headers: Record<string, string> = {}): Response => {
       const params = new URLSearchParams();
@@ -339,6 +376,8 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
       deleted: said.accountDeleted,
       picture: said.accountPictureSaved,
       unpictured: said.accountPictureRemoved,
+      passkey: said.accountPasskeySaved,
+      unpasskeyed: said.accountPasskeyRemoved,
     };
     const shownNotice = (): Notice | undefined => {
       const words = NOTICES[url.searchParams.get('said') ?? ''];
@@ -346,8 +385,8 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
     };
 
     /** The form that asks for a code by e-mail (ADR 0138 d3). */
-    const codeForm = (typed = '', back = ''): string => `<p class="lead">${escape(said.accountCodeHint)}</p>` + form('/code', email(typed, 'username'), said.accountCodeSend, back ? { back } : {});
-    const signInForm = (notice?: Notice, typed = '', back = '', status = 200): Response => {
+    const codeForm = (typed = '', back = ''): string => `<p class="lead">${escape(said.accountCodeHint)}</p>` + form('/code', email(typed, settings.ways.passkey ? 'username webauthn' : 'username'), said.accountCodeSend, back ? { back } : {});
+    const signInForm = async (notice?: Notice, typed = '', back = '', status = 200): Promise<Response> => {
       const { ways } = settings;
       const signupLink = settings.signup === 'open' && ways.password ? `<p>${escape(said.accountNoAccount)} ${linkTo('/signup', said.accountSignUp)}</p>` : '';
       // The ways the owner offers, in one column (ADR 0138 d2): the code first, then the password.
@@ -356,13 +395,61 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         (ways.code ? codeForm(typed, back) : '') +
           (ways.password
             ? (ways.code ? `<h2>${escape(said.accountWithPassword)}</h2>` : '') +
-              form('/signin', email(typed, 'username') + password(said.accountPassword, 'current-password'), said.accountSignIn, back ? { back } : {}) +
+              form('/signin', email(typed, settings.ways.passkey ? 'username webauthn' : 'username') + password(said.accountPassword, 'current-password'), said.accountSignIn, back ? { back } : {}) +
               `<p>${linkTo('/forgot', said.accountForgot)}</p>`
             : '') +
+          (await passkeyForm(back)) +
           signupLink,
         notice,
         status,
       );
+    };
+    /** Where a passkey belongs: the site's host, and the address its pages are opened at. */
+    const origin = new URL(base).origin;
+    const rpId = new URL(base).hostname;
+    /**
+     * "Sign in with a passkey" (ADR 0138 d4): a form the site's script sends
+     * with the browser's answer to a question asked here, kept five minutes and
+     * used once. Without script it stays hidden, and the other ways stay.
+     */
+    const passkeyForm = async (back = ''): Promise<string> => {
+      if (!settings.ways.passkey) return '';
+      const challenge = newChallenge();
+      await shared.set(`visitor-passkey-sign:${challenge}`, '1', PASSKEY_MS);
+      const options = requestOptions(rpId, challenge, [], 'required');
+      return (
+        `<form class="form" method="post" action="${at('/passkey')}" accept-charset="utf-8" data-passkey="get" data-options="${escape(JSON.stringify(options))}" hidden>` +
+        `<input type="hidden" name="answer" value="">${back ? `<input type="hidden" name="back" value="${escape(back)}">` : ''}` +
+        `<p><button class="button quiet" type="submit">${escape(said.accountPasskeySignIn)}</button></p></form>`
+      );
+    };
+    /** My account → Passkeys: those kept, each with Remove, and a form that adds one, sent by the site's script. */
+    const passkeysPart = async (visitor: Visitor): Promise<string> => {
+      if (!settings.ways.passkey) return '';
+      const keys = await passkeysOf(visitor.id);
+      const day = (at: string): string => at.slice(0, 10);
+      const list = keys.length
+        ? `<ul data-account-passkeys>${keys
+            .map(
+              (k) =>
+                `<li>${escape(k.name)} <small>${escape(said.accountPasskeyAdded.replace('{date}', day(k.createdAt)))}${k.usedAt ? ` · ${escape(said.accountPasskeyUsed.replace('{date}', day(k.usedAt)))}` : ''}</small>` +
+                form('/passkeys/remove', '', said.accountPasskeyRemove, { id: k.id }).replace('class="button"', 'class="button quiet"') +
+                '</li>',
+            )
+            .join('')}</ul>`
+        : `<p data-account-passkeys>${escape(said.accountPasskeyNone)}</p>`;
+      let add = '';
+      if (keys.length < PASSKEYS_MAX) {
+        const challenge = newChallenge();
+        await shared.set(`visitor-passkey-new:${visitor.id}`, challenge, PASSKEY_MS);
+        const options = creationOptions({ id: rpId, name: site.name || rpId }, { id: visitor.id, email: visitor.email, name: visitor.name }, challenge, keys);
+        add =
+          `<form class="form" method="post" action="${at('/passkeys')}" accept-charset="utf-8" data-passkey="make" data-options="${escape(JSON.stringify(options))}" hidden>` +
+          `<input type="hidden" name="answer" value="">` +
+          field_(said.accountPasskeyName, 'name', 'text', 'maxlength="80" autocomplete="off"') +
+          `<p><button class="button" type="submit">${escape(said.accountPasskeyAdd)}</button></p></form>`;
+      }
+      return `<h2>${escape(said.accountPasskeys)}</h2><p>${escape(said.accountPasskeysHint)}</p>${list}${add}`;
     };
     /** The page that asks for the code just sent. */
     const codePage = (address: string, back = '', notice?: Notice, status = 200, headers: Record<string, string> = {}): Response =>
@@ -395,7 +482,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
       // The sections after the account itself (ADR 0089 d6): the shop's orders, then each extension's.
       const sections = deps.sections ? (await deps.sections(visitor.id, language)).map(sectionPart).join('') : '';
       return page(
-        framed(
+        withScript(framed(
           (await deps.frame(language, 'account')) ?? frame,
           said.account,
           `<p class="lead">${escape(said.accountHello.replace('{name}', visitor.name || visitor.email))}</p>` +
@@ -404,12 +491,13 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
             levelsPart(visitor) +
             sections +
             passwordPart(visitor) +
+            (await passkeysPart(visitor)) +
             `<h2>${escape(said.accountDownload)}</h2><p><a class="button" href="/_/account/data" download>${escape(said.accountDownload)}</a></p>` +
             `<h2>${escape(said.accountDelete)}</h2><p>${escape(said.accountDeleteHint)}</p>` +
             form('/delete', hasPassword(visitor) ? password(said.accountCurrentPassword, 'current-password') : sure(), said.accountDelete) +
             form('/signout', '', said.accountSignOut),
           notice,
-        ),
+        )),
         status,
       );
     };
@@ -661,6 +749,68 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         if (!visitor && settings.signup !== 'open') return signupForm();
         return welcome(visitor, address, named, backOf(back));
       }
+      case '/_/account/passkey': {
+        // Signing in with a passkey alone (ADR 0138 d4): the person verified, so no other step.
+        if (!settings.ways.passkey) return plain('not found', 404);
+        if (!post) return to('/_/account');
+        const back = backOf(field('back'));
+        const refused = async (): Promise<Response> => signInForm({ text: said.accountPasskeyFailed, failed: true }, '', back, 401);
+        let answer: AssertionAnswer;
+        let challenge = '';
+        try {
+          answer = JSON.parse(field('answer', 16_000)) as AssertionAnswer;
+          challenge = String((JSON.parse(Buffer.from(String(answer.clientDataJSON), 'base64url').toString()) as { challenge?: unknown }).challenge ?? '').replace(/=+$/, '');
+        } catch {
+          return refused();
+        }
+        if (!challenge || typeof answer.id !== 'string' || !(await shared.get(`visitor-passkey-sign:${challenge}`))) return refused();
+        await shared.del(`visitor-passkey-sign:${challenge}`);
+        const row = await one('SELECT * FROM visitor_passkeys WHERE credential = ?', [answer.id.replace(/=+$/, '').slice(0, 255)]);
+        const kept = row ? asPasskey(row) : null;
+        const visitor = row ? await byId(String(row.visitor_id)) : null;
+        if (!kept || !visitor?.confirmedAt) return refused();
+        try {
+          const count = verifyAssertion(answer, { challenge, origin, rpId, userVerified: true }, kept);
+          await db.run('UPDATE visitor_passkeys SET sign_count = ?, used_at = ? WHERE credential = ?', [count, new Date().toISOString(), kept.id]);
+        } catch {
+          return refused();
+        }
+        return signIn(visitor, back);
+      }
+      case '/_/account/passkeys': {
+        // Adding a passkey, by a visitor signed in (ADR 0138 d4).
+        if (!settings.ways.passkey) return plain('not found', 404);
+        if (!me || !post) return to('/_/account');
+        const challenge = await shared.get(`visitor-passkey-new:${me.id}`);
+        await shared.del(`visitor-passkey-new:${me.id}`);
+        const keys = await passkeysOf(me.id);
+        if (keys.length >= PASSKEYS_MAX) return accountPage(me, { text: said.accountPasskeyTooMany, failed: true }, 400);
+        let made: ReturnType<typeof verifyRegistration>;
+        try {
+          if (!challenge) throw new Error('too late');
+          made = verifyRegistration(JSON.parse(field('answer', 16_000)) as RegistrationAnswer, { challenge, origin, rpId });
+        } catch {
+          return accountPage(me, { text: said.accountPasskeyFailed, failed: true }, 400);
+        }
+        if (await one('SELECT credential FROM visitor_passkeys WHERE credential = ?', [made.id])) return accountPage(me, { text: said.accountPasskeyFailed, failed: true }, 400);
+        const named = field('name', 80).trim() || said.accountPasskeys;
+        await db.run('INSERT INTO visitor_passkeys (credential, visitor_id, label, public_key, alg, sign_count, transports, created_at, used_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)', [
+          made.id,
+          me.id,
+          named,
+          made.publicKey,
+          made.alg,
+          made.signCount,
+          made.transports.join(' '),
+          new Date().toISOString(),
+        ]);
+        return to('/_/account', 'passkey');
+      }
+      case '/_/account/passkeys/remove': {
+        if (!me || !post) return to('/_/account');
+        await db.run('DELETE FROM visitor_passkeys WHERE credential = ? AND visitor_id = ?', [field('id', 255), me.id]);
+        return to('/_/account', 'unpasskeyed');
+      }
       case '/_/account/picture': {
         if (!me) return to('/_/account');
         if (!post) {
@@ -683,7 +833,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         const { password: _hidden, invited: _invited, ...account } = me;
         // Their picture, as it is kept (ADR 0130).
         const picture = await store.visitorPicture(me.id);
-        const mine = picture ? { ...account, picture: `data:image/webp;base64,${Buffer.from(picture.bytes).toString('base64')}` } : account;
+        const mine = { ...(picture ? { ...account, picture: `data:image/webp;base64,${Buffer.from(picture.bytes).toString('base64')}` } : account), ...(await passkeysShown(me.id)) };
         // With what each extension keeps of them: their courses, their bookings (ADR 0089 step 6).
         const kept = (await deps.data?.(me.id)) ?? {};
         return new Response(JSON.stringify(Object.keys(kept).length ? { ...mine, extensions: kept } : mine, null, 2), {
@@ -822,7 +972,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         if (!visitor) return json({ error: 'nobody has that account' }, 404);
         const { password: _hidden, invited: _invited, ...account } = visitor;
         const picture = await store.visitorPicture(visitor.id);
-        const data = picture ? { ...account, picture: `data:image/webp;base64,${Buffer.from(picture.bytes).toString('base64')}` } : account;
+        const data = { ...(picture ? { ...account, picture: `data:image/webp;base64,${Buffer.from(picture.bytes).toString('base64')}` } : account), ...(await passkeysShown(visitor.id)) };
         const kept = (await deps.data?.(visitor.id)) ?? {};
         return json({ visitor: Object.keys(kept).length ? { ...data, extensions: kept } : data, language: languageName(visitor.language) });
       }

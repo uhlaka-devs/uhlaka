@@ -826,6 +826,8 @@ export const en = {
     waysHint: "Offer at least one. Turning one off keeps the accounts: who used only that way signs in with another.",
     wayPassword: "E-mail and password",
     wayCode: "A code by e-mail, with no password",
+    wayPasskey: "Passkeys: a fingerprint, a face or a PIN",
+    passkeyHint: "Visitors add a passkey in My account, then sign in with one touch. Passkeys need the site's own https address.",
     codeNeedsMail: "A code by e-mail needs a mail server: set one in E-mail below first.",
     privacy: 'Privacy page',
     privacyHint: 'Linked beside the consent on the sign-up form, such as /privacy/.',

@@ -20,6 +20,9 @@ const SQLITE: Record<string, string> = {
   visitor_links: 'CREATE TABLE IF NOT EXISTS visitor_links (id TEXT PRIMARY KEY, kind TEXT NOT NULL, visitor_id TEXT NOT NULL, data TEXT NOT NULL, expires_at TEXT NOT NULL)',
   // A visitor's picture (ADR 0130): one small square WebP the server made, kept beside the account and never in the library.
   visitor_pictures: 'CREATE TABLE IF NOT EXISTS visitor_pictures (visitor_id TEXT PRIMARY KEY, bytes BLOB NOT NULL, updated_at TEXT NOT NULL)',
+  // A visitor's passkeys (ADR 0138 d4): only the public key, which signs nobody in if it leaks, as the admin's (ADR 0106 d1).
+  visitor_passkeys:
+    'CREATE TABLE IF NOT EXISTS visitor_passkeys (credential TEXT PRIMARY KEY, visitor_id TEXT NOT NULL, label TEXT NOT NULL, public_key TEXT NOT NULL, alg INTEGER NOT NULL, sign_count INTEGER NOT NULL, transports TEXT NOT NULL, created_at TEXT NOT NULL, used_at TEXT)',
 };
 
 /** Longer texts on MySQL; on Postgres and MySQL a key is never TEXT. */
@@ -27,6 +30,7 @@ const translate = (statement: string, kind: DatabaseKind): string => {
   if (kind === 'sqlite') return statement;
   const out = statement
     .replace(/\b(id|visitor_id) TEXT\b/g, '$1 VARCHAR(64)')
+    .replace(/\bcredential TEXT\b/g, 'credential VARCHAR(255)')
     .replace(/\bemail TEXT\b/g, 'email VARCHAR(255)')
     .replace(/\b(kind|language) TEXT\b/g, '$1 VARCHAR(20)')
     .replace(/\blevel TEXT\b/g, 'level VARCHAR(40)')
@@ -47,8 +51,8 @@ export const visitorTable = (table: string): string | undefined => SQLITE[table]
 
 /**
  * The tables a backup holds once they exist (ADR 0064 d6): the visitors, the
- * levels they hold and their pictures (ADR 0130).
+ * levels they hold, their pictures (ADR 0130) and their passkeys (ADR 0138 d7).
  * Sessions and links are not in it, as for the admin's accounts; neither is
  * what waits to be sent.
  */
-export const BACKED_UP_VISITOR_TABLES = ['visitors', 'visitor_levels', 'visitor_pictures'] as const;
+export const BACKED_UP_VISITOR_TABLES = ['visitors', 'visitor_levels', 'visitor_pictures', 'visitor_passkeys'] as const;
