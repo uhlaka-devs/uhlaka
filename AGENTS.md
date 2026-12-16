@@ -413,6 +413,17 @@ What Uhlaka is and what it does: [README.md](README.md),
   `shop_review_pictures` (backed up, their files too); visitors read them at
   `/_/review-picture/<id>` only while the review is shown, the admin at
   `/api/shop/reviews/picture?id=`.
+- **A WooCommerce shop imported** (ADR 0136): read from the same WordPress
+  export file by `planShop` (`src/import/woo.ts`), only when the file is
+  WooCommerce's (variations, coupons, or products with `product_type` or a
+  price; another plugin's `product` stays an ordinary kind). PHP's
+  `serialize()` is read by `src/import/php.ts`, values only, never an
+  object. The plan keeps prices before VAT and the tax class; `runImport`
+  writes them through a `ShopImporter` (`src/parts/shop/importer.ts`) that
+  the server and the command line give, so the import loads nothing of the
+  shop. Imported reviews carry `order_id` `woo:<product>:<comment>`: never
+  join them with `shop_orders` expecting a row. Orders and customers are
+  never imported.
 - **Products to download and reviews** (ADR 0126): a product's `files`
   name files uploaded to `/api/shop/files` (`Store.addShopFile`), kept beside
   the library's files and named as they are, but listed only in `shop_files`:

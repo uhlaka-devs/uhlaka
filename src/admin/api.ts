@@ -338,7 +338,13 @@ export interface ImportChoices {
   images: boolean;
   /** Take the site's name, language, address and menu from the old site. */
   settings: boolean;
+  /** A WooCommerce shop's products, coupons and reviews (ADR 0136): null leaves them out. */
+  shop?: { currency: string; prices: 'with' | 'without'; weight: 'kg' | 'g' | 'lb' | 'oz' } | null;
 }
+
+/** The query that says whether a WooCommerce shop comes, and what the owner said of it (ADR 0136 d3). */
+const shopQuery = (shop: ImportChoices['shop']): string =>
+  shop ? `&currency=${encodeURIComponent(shop.currency)}&prices=${shop.prices}&weight=${shop.weight}` : '&shop=0';
 
 /** What is being edited: `page`, or the name of a content type (`posts`, `projects`). All are made of blocks. */
 export type Kind = string;
@@ -952,11 +958,11 @@ export const api = {
   /** The next twelve pictures without a description, described; those in `skip` were tried already. */
   describeNext: (skip: string[]) => call<{ tried: string[]; described: string[]; left: number; media: MediaItem[] }>('POST', '/api/media/describe', { skip }),
   removeMedia: (name: string) => call<{ media: MediaItem[] }>('DELETE', `/api/media?name=${encodeURIComponent(name)}`),
-  importPlan: (file: Blob, types: string[], categories: string[]) =>
-    send<ImportPreview>(`/api/import/plan?types=${encodeURIComponent(types.join(','))}&categories=${encodeURIComponent(categories.join(','))}`, file),
+  importPlan: (file: Blob, types: string[], categories: string[], shop: ImportChoices['shop'] = undefined) =>
+    send<ImportPreview>(`/api/import/plan?types=${encodeURIComponent(types.join(','))}&categories=${encodeURIComponent(categories.join(','))}${shop === undefined ? '' : shopQuery(shop)}`, file),
   importRun: (file: Blob, choices: ImportChoices) =>
     send<ImportProgress>(
-      `/api/import/run?types=${encodeURIComponent(choices.types.join(','))}&categories=${encodeURIComponent(choices.categories.join(','))}&images=${choices.images ? 1 : 0}&settings=${choices.settings ? 1 : 0}`,
+      `/api/import/run?types=${encodeURIComponent(choices.types.join(','))}&categories=${encodeURIComponent(choices.categories.join(','))}&images=${choices.images ? 1 : 0}&settings=${choices.settings ? 1 : 0}${choices.shop === undefined ? '' : shopQuery(choices.shop)}`,
       file,
     ),
   importProgress: () => call<ImportProgress>('GET', '/api/import'),

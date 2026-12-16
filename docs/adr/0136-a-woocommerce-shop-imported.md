@@ -63,8 +63,8 @@ The export does not carry WooCommerce's settings, so the import screen asks,
 only when the file has products:
 
 - **the currency** the prices are in (the shop's main currency by default);
-  when it is not one the shop sells in, the import is refused with that
-  reason;
+  a shop with no products yet takes it as its main currency; a shop that
+  already sells in another one refuses the products, with that reason;
 - **whether the prices were entered with VAT** (WooCommerce lets either;
   Uhlaka keeps them with VAT, ADR 0065 d5): without, each price is raised by
   its product's rate and rounded to the smallest unit;
@@ -103,8 +103,42 @@ Running the import again brings what is missing and touches no stock.
 
 ## How it is built
 
-`src/import/woo.ts` reads the products from the items `wxr.ts` already
-parses, into `plan.shop`; `run.ts` turns the shop on if needed and writes
-products, stock, reviews and coupons; the import screen offers "the shop's
-products" and asks d3's questions. Tests on a WooCommerce export file
-made for them.
+- `src/import/woo.ts` reads the shop out of the items `wxr.ts` already
+  parses (`planShop`), into `plan.shop`: products with their shop data
+  before VAT, stock by combination, reviews and coupons, and the notes.
+  `src/import/php.ts` reads PHP's `serialize()` (attributes, a grouped
+  product's children, a coupon's lists): values only, an object refused.
+- A file is WooCommerce's when it has variations, coupons, or products with
+  `product_type` or a price; another plugin's `product` stays an ordinary
+  kind of entry (ADR 0009 d10). The shop's own kinds are never offered as
+  content types.
+- WooCommerce's cart, checkout, account and shop pages are not brought:
+  their old addresses lead to `/_/cart`, `/_/checkout`, `/_/account` and the
+  products' list. `/product/<slug>/`, `/product-category/<slug>/` and
+  `/product-tag/<slug>/` lead to the product and the type's lists.
+- A variable product's combinations each take the first variation that
+  matches, "any" matching every value. A combination no variation sells,
+  or one turned off, is counted at 0; when any is, those WooCommerce did not
+  count get 999, and the report says so. Stock counted once for the whole
+  product gives each combination the whole number, said too.
+- `runImport` asks a `ShopImporter` (`src/parts/shop/importer.ts`, given by
+  the server and the command line) to turn the shop on with the type that
+  sells (`productsTypeFor` in `gate.ts`, the one turning it on makes), then
+  writes each product with its VAT rate (*standard* the first of the
+  site's rates, *reduced-rate* the second, *zero-rate* and not taxable 0),
+  its prices raised by it when they were without VAT, its stock, the
+  coupons whose code is free, and the reviews, shown, with `order_id`
+  `woo:<product>:<comment>`, so a second import brings none twice. The
+  Reviews screen says "Brought from the old shop" for them.
+- The import screen offers the shop, ticked, with the three questions; the
+  command line takes `--no-shop`, `--currency=`, `--prices=without`,
+  `--weight=`. Tests: `test/import-woo.test.ts`, on
+  `test/fixtures/woocommerce.xml`.
+
+## Not done here
+
+- Orders and customers (d4), by David's choice.
+- Products in another language (WPML, Polylang): only the main language's
+  come, and the others are named.
+- A sale planned for later, backorders, and a coupon's limits to products,
+  e-mails or free shipping: named, since the shop here has none of them.

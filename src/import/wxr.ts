@@ -29,11 +29,14 @@ import {
   pagePath,
   postPath,
   tagPath,
+  typeCategoryPath,
+  typeTagPath,
   RESERVED_SLUGS,
   slugify,
 } from '../core/index.ts';
 import { type ContentContext, htmlToBlocks } from './content.ts';
 import { decodeHtml, parseHtml, plainText } from './html.ts';
+import { type PlannedShop, planShop, type WooAnswers, WOO_TYPES, wooPage } from './woo.ts';
 import { child, childrenOf, parseXml, textOf, type XmlElement } from './xml.ts';
 
 export interface PlannedPage {
@@ -107,6 +110,10 @@ export interface ImportPlan {
   authors: PlannedAuthor[];
   /** What the owner should know, in sentences. */
   notes: string[];
+  /** A WooCommerce shop's products, reviews and coupons, when asked for (ADR 0136). */
+  shop?: PlannedShop;
+  /** What the file holds of a WooCommerce shop, for the screen that offers it; absent when it holds none. */
+  woo?: { products: number; coupons: number; reviews: number };
 }
 
 interface Item {
@@ -127,6 +134,8 @@ interface Item {
   comments: number;
   /** The login of who wrote it. */
   creator: string;
+  /** The element as the file has it, for what only the shop reads (ADR 0136). */
+  el: XmlElement;
 }
 
 /** Kinds of entry WordPress keeps for itself; leaving them out loses nothing an owner wrote. */
@@ -167,6 +176,7 @@ function readItem(el: XmlElement): Item {
     categories: childrenOf(el, 'category').map((c) => ({ domain: c.attrs.domain ?? '', nicename: c.attrs.nicename ?? '', name: decodeHtml(c.text.trim()) })),
     comments: childrenOf(el, 'wp:comment').length,
     creator: decodeHtml(textOf(el, 'dc:creator')),
+    el,
   };
 }
 
@@ -208,6 +218,8 @@ export function planImport(
     types?: string[];
     /** Categories whose posts become a content type of their own (`projects`), by the category's address name (ADR 0016). */
     categories?: string[];
+    /** Bring a WooCommerce shop's products into this type that sells (ADR 0136), with what the owner said of the old shop. */
+    shop?: { type: ContentType; answers: WooAnswers } | null;
   } = {},
 ): ImportPlan {
   const rss = parseXml(xml);
@@ -237,6 +249,9 @@ export function planImport(
 
   // Which entries become pages and posts, and under which address.
   const live = (item: Item): boolean => !['trash', 'auto-draft', 'inherit'].includes(item.status);
+  // A WooCommerce shop (ADR 0136), told from another plugin's "product" by what only WooCommerce writes.
+  const isWoo = items.some((i) => i.type === 'product_variation' || i.type === 'shop_coupon' || (i.type === 'product' && (i.categories.some((c) => c.domain === 'product_type') || i.meta.has('_price') || i.meta.has('_regular_price'))));
+  const wooType = (type: string): boolean => isWoo && WOO_TYPES.has(type);
   const pageItems = items.filter((i) => i.type === 'page' && live(i)).sort((a, b) => a.order - b.order);
   const postItems = items.filter((i) => i.type === 'post' && live(i));
   const published = (item: Item): boolean => item.status === 'publish' && !item.password;
@@ -254,7 +269,7 @@ export function planImport(
       postCategories.set(c.nicename, known);
     }
   }
-  const chosenPostTypes = [...new Set(options.types ?? [])].filter((name) => !['page', 'post', 'attachment', 'nav_menu_item'].includes(name) && items.some((i) => i.type === name && live(i)));
+  const chosenPostTypes = [...new Set(options.types ?? [])].filter((name) => !['page', 'post', 'attachment', 'nav_menu_item'].includes(name) && !wooType(name) && items.some((i) => i.type === name && live(i)));
   const chosenCategories = [...new Set(options.categories ?? [])].filter((nicename) => postCategories.has(nicename));
   const types = normalizeTypes([
     ...chosenPostTypes.map((name) => ({ id: name, name: title(name), singular: title(name), path: name })),
@@ -321,8 +336,18 @@ export function planImport(
   };
   let postsPage: Item | null = null;
   let home: Item | null = null;
+  // A WooCommerce shop brought (ADR 0136): its products' type, and its cart, checkout, account and shop pages, which lead to the shop's own here.
+  const shopType = options.shop && isWoo && items.some((i) => i.type === 'product' && live(i)) ? options.shop.type : null;
+  const wooPages = new Map<Item, string>();
+  for (const item of shopType ? pageItems : []) {
+    const which = wooPage(item.content, item.name);
+    if (!which) continue;
+    const to = which === 'shop' ? listPath(shopType as ContentType) : which === 'account' ? '/_/account' : `/_/${which}`;
+    wooPages.set(item, to);
+    remember(item, to);
+  }
   for (const item of pageItems) {
-    if (translationOf.has(item)) continue;
+    if (translationOf.has(item) || wooPages.has(item)) continue;
     const url = parse(item.link, base);
     if (!home && url && baseUrl && keyOf(url) === baseKey && published(item)) {
       home = item;
@@ -359,6 +384,22 @@ export function planImport(
     entrySlugs.set(item, slug);
     remember(item, `${onlyIn.has(item) ? `/${onlyIn.get(item)}` : ''}${entryPath(type, slug)}`);
   }
+  const productSlugs = new Map<Item, string>();
+  const otherLanguageProducts: string[] = [];
+  if (shopType) {
+    const taken = new Set<string>();
+    for (const item of items) {
+      if (item.type !== 'product' || !live(item)) continue;
+      if (translationOf.has(item) || onlyIn.has(item)) {
+        otherLanguageProducts.push(item.title || 'Untitled');
+        continue;
+      }
+      const slug = unique(slugify(item.name) || slugify(item.title) || `product-${item.id}`, taken);
+      productSlugs.set(item, slug);
+      remember(item, entryPath(shopType, slug));
+    }
+    if (otherLanguageProducts.length) notes.push(`Products in other languages were not brought; only those of the main language came: ${list(new Set(otherLanguageProducts))}.`);
+  }
   // Where each translation is here: under its language's prefix, at its own address or the main one's (ADR 0117 d7).
   const translationSlugs = new Map<Item, string>();
   for (const [item, { main, language }] of translationOf) {
@@ -382,6 +423,14 @@ export function planImport(
   };
   for (const [nicename, { name }] of postCategories) archive(`/category/${nicename}/`, typeOfCategory.has(nicename) ? listPath(typeOfCategory.get(nicename) as ContentType) : categoryPath(name));
   for (const item of postSlugs.keys()) for (const c of item.categories) if (c.domain === 'post_tag' && c.nicename) archive(`/tag/${c.nicename}/`, tagPath(c.name || c.nicename));
+  const productArchives = new Map<string, string>();
+  for (const item of productSlugs.keys()) {
+    for (const c of item.categories) {
+      if (c.domain === 'product_cat' && c.nicename && c.nicename !== 'uncategorized') productArchives.set(`/product-category/${c.nicename}/`, typeCategoryPath(shopType as ContentType, c.name || c.nicename));
+      if (c.domain === 'product_tag' && c.nicename) productArchives.set(`/product-tag/${c.nicename}/`, typeTagPath(shopType as ContentType, c.name || c.nicename));
+    }
+  }
+  for (const [from, to] of productArchives) archive(from, to);
   for (const length of [4, 7, 10] as const) for (const { period } of periodsOf([...postSlugs.keys()].filter((i) => isDate(i.date)), length)) archive(`/${period.split('-').join('/')}/`, datePath(postsType(), period));
 
   // Content, with its links and images pointed at this site.
@@ -522,6 +571,22 @@ export function planImport(
     }
     counted.set(language, (counted.get(language) ?? 0) + 1);
   }
+  // The shop (ADR 0136), once every address is known, so its words link to the new ones.
+  const planned = shopType
+    ? planShop({
+        items: items.filter((i) => i.type === 'product_variation' || i.type === 'shop_coupon' || i.type === 'shop_order' || i.type === 'shop_order_placehold'),
+        slugs: productSlugs,
+        type: shopType,
+        answers: options.shop?.answers as WooAnswers,
+        today,
+        asEntry: (item, slug) => asEntry(item as Item, slug, false),
+        picture: (id) => {
+          const found = attachments.get(id);
+          return found ? { src: contextFor('the products').image(found.src), alt: found.alt } : null;
+        },
+      })
+    : null;
+  if (planned) notes.push(...planned.notes);
   if (counted.size) notes.push(`Translations came over beside what they translate: ${[...counted].map(([language, n]) => `${n} in ${language}`).join(', ')}. Each keeps its own blocks.`);
   if (onlyIn.size) notes.push(`${count(onlyIn.size, 'page or entry', 'pages and entries')} written only in another language came over in that language alone.`);
   if (unfiled.size) notes.push(`Posts that became entries of a section of their own lost their other categories and their tags, because entries there are not grouped by either: ${list(unfiled)}.`);
@@ -553,6 +618,7 @@ export function planImport(
       if (type) return { kind: 'url', href: listPath(type) };
       return terms.has(id) ? { kind: 'url', href: categoryPath(terms.get(id) as string) } : null;
     }
+    if (kind === 'product_cat') return shopType && terms.has(id) ? { kind: 'url', href: typeCategoryPath(shopType, terms.get(id) as string) } : null;
     if (kind === 'post_tag') return tagTerms.has(id) ? { kind: 'url', href: tagPath(tagTerms.get(id) as string) } : null;
     const item = byId.get(id);
     if (!item) return null;
@@ -560,6 +626,8 @@ export function planImport(
     if (pageSlugs.has(item)) return { kind: 'page', slug: pageSlugs.get(item) as string };
     if (postSlugs.has(item)) return { kind: 'url', href: postPath(postSlugs.get(item) as string) };
     if (entrySlugs.has(item)) return { kind: 'url', href: entryPath(entryTypeOf(item) as ContentType, entrySlugs.get(item) as string) };
+    if (productSlugs.has(item)) return { kind: 'url', href: entryPath(shopType as ContentType, productSlugs.get(item) as string) };
+    if (wooPages.has(item)) return { kind: 'url', href: wooPages.get(item) as string };
     return null;
   };
   const menuContext = contextFor('the menu');
@@ -659,7 +727,9 @@ export function planImport(
     const from = url.pathname.endsWith('/') || /\.html?$/.test(url.pathname) ? url.pathname : `${url.pathname}/`;
     if (from !== to) redirects.push({ from, to });
   };
-  for (const item of [...pageSlugs.keys(), ...postSlugs.keys(), ...entrySlugs.keys(), ...translationSlugs.keys()]) if (published(item)) moved(item);
+  for (const item of [...pageSlugs.keys(), ...postSlugs.keys(), ...entrySlugs.keys(), ...translationSlugs.keys(), ...productSlugs.keys(), ...wooPages.keys()]) if (published(item)) moved(item);
+  // The old shop's lists by category and tag lead to the same lists here (ADR 0136 d2).
+  for (const [from, to] of productArchives) redirects.push({ from, to });
   if (postsPage) moved(postsPage);
   const usedCategories = new Set(posts.flatMap((p) => (p.publish ? p.categories : [])));
   for (const c of childrenOf(channel, 'wp:category')) {
@@ -687,10 +757,20 @@ export function planImport(
   if (files.size) notes.push(`Links to files (a PDF, a download) still point at the old site, because only images are copied. Keep those files reachable or upload them elsewhere. In: ${list(files)}.`);
   if (strays.size) notes.push(`Some links lead to addresses on the old site that are not pages or posts (an archive, a tag, a plugin's page). They were left as they were. In: ${list(strays)}.`);
   if (elsewhere.size) notes.push(`Images kept on other sites stay where they are and are not copied. In: ${list(elsewhere)}.`);
-  const comments = items.reduce((sum, item) => sum + item.comments, 0);
+  const comments = items.reduce((sum, item) => sum + (productSlugs.has(item) ? 0 : item.comments), 0);
   if (comments) notes.push(`${count(comments, 'comment')} not imported: a site here has no comments.`);
   const other = new Map<string, number>();
-  for (const item of items) if (!HOUSEKEEPING.has(item.type) && !typeOf.has(item.type) && live(item)) other.set(item.type, (other.get(item.type) ?? 0) + 1);
+  for (const item of items) if (!HOUSEKEEPING.has(item.type) && !wooType(item.type) && !typeOf.has(item.type) && live(item)) other.set(item.type, (other.get(item.type) ?? 0) + 1);
+  // What the file holds of a WooCommerce shop (ADR 0136), offered on the import screen.
+  const wooProducts = isWoo ? items.filter((i) => i.type === 'product' && live(i)) : [];
+  const woo = wooProducts.length
+    ? {
+        products: wooProducts.length,
+        coupons: items.filter((i) => i.type === 'shop_coupon' && i.status === 'publish').length,
+        reviews: wooProducts.reduce((sum, i) => sum + childrenOf(i.el, 'wp:comment').filter((c) => textOf(c, 'wp:comment_approved') === '1' && (textOf(c, 'wp:comment_parent') || '0') === '0').length, 0),
+      }
+    : undefined;
+  if (woo && !shopType) notes.push(`${count(woo.products, 'product')} of a WooCommerce shop not imported: tick the shop on the import screen, or run the import again without --no-shop.`);
   for (const [type, n] of other) {
     notes.push(
       type === 'wp_block'
@@ -701,5 +781,5 @@ export function planImport(
   if (items.some((i) => i.type === 'page' && i.parent !== '0' && live(i))) notes.push('Pages that sat under other pages now sit at the top level (/services/web/ became /web/). Their old addresses lead to the new ones.');
 
   const language = textOf(channel, 'language');
-  return { site: { name, language: mainLanguage || language, url: /^https?:\/\//i.test(base) ? base : '', ...(otherLanguages.length ? { languages: otherLanguages } : {}) }, pages, posts, types, entries, menu, images: [...images], redirects, others: [...other].filter(([type]) => type !== 'wp_block').map(([type, n]) => ({ type, count: n })), categories: [...postCategories.values()], authors, notes };
+  return { site: { name, language: mainLanguage || language, url: /^https?:\/\//i.test(base) ? base : '', ...(otherLanguages.length ? { languages: otherLanguages } : {}) }, pages, posts, types, entries, menu, images: [...images], redirects, others: [...other].filter(([type]) => type !== 'wp_block').map(([type, n]) => ({ type, count: n })), categories: [...postCategories.values()], authors, notes, ...(planned ? { shop: planned.shop } : {}), ...(woo ? { woo } : {}) };
 }

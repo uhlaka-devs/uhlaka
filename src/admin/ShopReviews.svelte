@@ -85,7 +85,7 @@ onMount(() => void attempt(async () => take((await api.shopReviews()).reviews)))
             <span class="stars" role="img" aria-label={say(t.shopReviews.stars, { stars: r.stars })}>{'★'.repeat(r.stars)}{'☆'.repeat(5 - r.stars)}</span>
             <span class="badge" class:waiting={r.state === 'waiting'}>{r.state === 'shown' ? t.shopReviews.shown : t.shopReviews.waiting}</span>
           </p>
-          <p class="who">{r.name} · {day(r.updated)}{r.order ? ` · ${say(t.shopReviews.order, { number: r.order })}` : ''}</p>
+          <p class="who">{r.name} · {day(r.updated)}{r.order ? ` · ${say(t.shopReviews.order, { number: r.order })}` : r.orderId.startsWith('woo:') ? ` · ${t.shopReviews.imported}` : ''}</p>
           {#if r.body}<p class="body">{r.body}</p>{/if}
           {#if pictures[r.id]}<p class="pictures" data-review-pictures>{#each pictures[r.id] as src, n (n)}<img {src} alt={say(t.shopReviews.picture, { n: n + 1 })} width="120" />{/each}</p>
           {:else if r.pictures?.length}<p><button type="button" class="quiet" onclick={() => seePictures(r)} data-review-see-pictures>{say(t.shopReviews.pictures, { count: r.pictures.length })}</button></p>{/if}

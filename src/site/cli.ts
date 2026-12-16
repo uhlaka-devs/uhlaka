@@ -12,7 +12,7 @@
  *   uhlaka style <site.db> <style.json>   set and publish the site's style
  *   uhlaka export <site.db> <folder>      write the published site as static files
  *   uhlaka upload <site.db>               send what changed to the static host set in Deploy as static site (ADR 0086)
- *   uhlaka import <site.db> <export.xml>  bring in a WordPress site (add --no-images to skip copying images)
+ *   uhlaka import <site.db> <export.xml>  bring in a WordPress site, and a WooCommerce shop's products (add --no-images to skip copying images)
  *   uhlaka forms <site.db> [port]         receive what visitors send through the site's forms (ADR 0019)
  *   uhlaka run <site.db> [--port=4323] [--host=127.0.0.1]
  *                                         serve the published site, and what cannot be static under /_/ (ADR 0038)
@@ -46,6 +46,9 @@ import { fileBytes, sealedFile, unseal, writeAll } from './backup-crypt.ts';
 import { fill, type Start, startOf } from './start.ts';
 import { fetchImage, runImport } from '../import/run.ts';
 import { planImport } from '../import/wxr.ts';
+import { wooAnswers } from '../import/woo.ts';
+import { productsTypeFor } from '../parts/shop/gate.ts';
+import { shopImporter } from '../parts/shop/importer.ts';
 import { exportedFiles, exportSite } from './export.ts';
 import { isContentFile, readContentFile, runContentImport } from '../import/uhlaka.ts';
 import { exportContent } from './transfer.ts';
@@ -89,6 +92,7 @@ Usage:
   ${NAME} forms <site.db> [port]
   ${NAME} run <site.db> [--port=4323] [--host=127.0.0.1]
   ${NAME} import <site.db> <export.xml> [--no-images] [--types=portfolio,team] [--categories=projects]
+      [--no-shop] [--currency=EUR] [--prices=without] [--weight=kg|g|lb|oz]   (a WooCommerce shop, ADR 0136)
   ${NAME} import <site.db> <content.uhlaka.json> [--replace=docs,posts]
   ${NAME} extension <site.db> list | available
   ${NAME} extension <site.db> install <file | name> [--yes]
@@ -439,9 +443,14 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
     const text = await Bun.file(extra).text();
     // A Uhlaka content export goes into a new site or one that has content (ADR 0057 d2).
     const content = isContentFile(text) ? readContentFile(text) : null;
-    const plan = content ? null : planImport(text, new Date().toISOString().slice(0, 10), { types: listed('--types'), categories: listed('--categories') });
     const store = await openSite(dbPath);
     try {
+      // A WooCommerce shop's products come too, unless --no-shop (ADR 0136), with what the owner said of the old shop.
+      const given = (flag: string): string | null => flags.find((f) => f.startsWith(`${flag}=`))?.slice(flag.length + 1) ?? null;
+      const shop = content || flags.includes('--no-shop')
+        ? null
+        : { type: await productsTypeFor(store), answers: wooAnswers({ currency: given('--currency'), prices: given('--prices'), weight: given('--weight') }, (await store.site()).business?.currency || 'RON') };
+      const plan = content ? null : planImport(text, new Date().toISOString().slice(0, 10), { types: listed('--types'), categories: listed('--categories'), shop });
       const fresh = await store.isEmpty();
       if (content) {
         if (fresh) {
@@ -465,13 +474,15 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
       const report = await runImport(store, plan, {
         fetchImage: copy ? fetchImage : null,
         fresh,
+        shop: shopImporter(store),
         onImage: (done, total) => {
           if (done % 25 === 0 && done < total) console.log(`  ${done} of ${total}`);
         },
       });
       console.log(
         `Imported ${report.pages} pages, ${report.posts} posts${report.entries ? ` and ${report.entries} entries of other types` : ''} into ${shown} (${report.drafts} of them as drafts), with ${report.images} images.` +
-          `${report.menu ? ' The menu came over too.' : ''}${report.redirects ? ` ${report.redirects} old addresses now lead to their new ones.` : ''}`,
+          `${report.menu ? ' The menu came over too.' : ''}${report.redirects ? ` ${report.redirects} old addresses now lead to their new ones.` : ''}` +
+          `${report.products || report.coupons || report.reviews ? ` From the shop: ${report.products ?? 0} products, ${report.coupons ?? 0} coupons and ${report.reviews ?? 0} reviews.` : ''}`,
       );
       if (report.notes.length) console.log(`\nWhat to know:\n${report.notes.map((n) => `  - ${n}`).join('\n')}`);
       console.log(`\nNext: ${NAME} edit ${shown}`);

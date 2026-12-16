@@ -6,8 +6,9 @@
  * taken is left as it is and named in the report, so running an import twice,
  * or into a site someone has started, loses no work.
  */
-import { authorPath, authorSlugs, MEDIA_MAX_BYTES, type MenuNode, POSTS_TYPE, postsType, reservedSlugs, slugify } from '../core/index.ts';
+import { authorPath, authorSlugs, type ContentType, type Coupon, MEDIA_MAX_BYTES, type MenuNode, normalizeProduct, POSTS_TYPE, postsType, reservedSlugs, slugify } from '../core/index.ts';
 import { cleanEmail, type Store } from '../site/store.ts';
+import { type PlannedReview, withVat } from './woo.ts';
 import type { ImportPlan } from './wxr.ts';
 
 /** Gets the bytes at an address. Throws, with a reason a person can read, when it cannot. */
@@ -22,6 +23,10 @@ export interface ImportReport {
   updated?: number;
   /** Of those, how many were left unpublished. */
   drafts: number;
+  /** A WooCommerce shop's (ADR 0136): products, coupons and reviews brought. */
+  products?: number;
+  coupons?: number;
+  reviews?: number;
   images: number;
   redirects: number;
   menu: boolean;
@@ -61,6 +66,25 @@ function repoint<T>(value: T, to: (src: string) => string): T {
   return out as T;
 }
 
+/**
+ * What the shop does for an import of a WooCommerce shop (ADR 0136), given by
+ * the server or the command line, so the import itself loads nothing of it.
+ */
+export interface ShopImporter {
+  /**
+   * Turns the shop on, with the type that sells (made as planned when there
+   * is none), and says the site's VAT rates and main currency; a reason
+   * instead when the products cannot come (another currency).
+   */
+  open(type: ContentType, currency: string, reviews: boolean): Promise<{ type: ContentType; rates: number[]; vat: boolean; currency: string; note?: string } | { refused: string }>;
+  /** Sets what is left of a product just written, by combination. */
+  stock(type: string, slug: string, stock: Record<string, number>): Promise<void>;
+  /** Adds the coupons whose code the shop does not have yet; how many were added. */
+  coupons(list: Coupon[]): Promise<number>;
+  /** Adds the reviews not brought before, shown at once; how many were added. */
+  reviews(type: string, list: PlannedReview[]): Promise<number>;
+}
+
 export interface ImportOptions {
   /** How images are fetched; null leaves every image pointing at the old site. */
   fetchImage: FetchImage | null;
@@ -68,6 +92,8 @@ export interface ImportOptions {
   fresh: boolean;
   /** Called as each image is done, for a sign of life on a long import. */
   onImage?: (done: number, total: number) => void;
+  /** The shop, for a plan that brings a WooCommerce shop's products (ADR 0136); without it they are left out. */
+  shop?: ShopImporter | null;
 }
 
 export async function runImport(store: Store, plan: ImportPlan, options: ImportOptions): Promise<ImportReport> {
@@ -208,6 +234,56 @@ export async function runImport(store: Store, plan: ImportPlan, options: ImportO
       entries++;
     }
   }
+  // A WooCommerce shop (ADR 0136): the shop is turned on, then its products, their stock, the reviews and the coupons.
+  let products = 0;
+  let coupons = 0;
+  let reviews = 0;
+  if (plan.shop && plan.shop.products.length + plan.shop.coupons.length > 0) {
+    const shop = plan.shop;
+    const opened = options.shop ? await options.shop.open(shop.type, shop.answers.currency, shop.reviews.length > 0) : { refused: 'the shop could not be reached from here' };
+    if ('refused' in opened) notes.push(`The shop's products, coupons and reviews were not imported: ${opened.refused}.`);
+    else {
+      if (opened.note) notes.push(opened.note);
+      const [standard = 0, reduced] = opened.rates;
+      const odd = new Set<string>();
+      const rateOf = (tax: string): number | null => {
+        if (!opened.vat) return null;
+        if (tax === 'none' || tax === 'zero-rate') return opened.rates.includes(0) ? 0 : (odd.add(tax), null);
+        if (tax === 'reduced-rate') return reduced ?? (odd.add(tax), standard);
+        if (tax !== 'standard') odd.add(tax);
+        return standard;
+      };
+      const written: string[] = [];
+      for (const { publish, author, product, tax, stock, ...entry } of shop.products) {
+        if (await store.entryDraft(opened.type.id, entry.slug)) {
+          kept.push(`"${entry.title}" (${opened.type.name})`);
+          continue;
+        }
+        const vat = rateOf(tax);
+        const raise = (value: number | null): number | null => (shop.answers.prices === 'without' && opened.vat ? withVat(value, vat ?? standard) : value);
+        const own = normalizeProduct({
+          ...product,
+          price: raise(product.price),
+          sale: raise(product.sale),
+          vat,
+          variants: Object.fromEntries(Object.entries(product.variants).map(([key, v]) => [key, { ...v, price: raise(v.price), sale: raise(v.sale) }])),
+        });
+        const saved = await store.saveEntry(opened.type.id, { ...repoint(entry, src), product: own });
+        if (author && people.has(author)) signed.push([opened.type.id, saved.slug, people.get(author) as string]);
+        if (stock) await options.shop?.stock(opened.type.id, saved.slug, stock);
+        if (publish) await store.publishEntry(opened.type.id, saved.slug);
+        else drafts++;
+        written.push(saved.slug);
+        products++;
+      }
+      if (odd.size) notes.push(`WooCommerce's tax classes ${[...odd].map((c) => `"${c}"`).join(', ')} have no rate of their own here: those products took the site's first rate. Check them, or the rates in Settings, Shop.`);
+      if (shop.answers.prices === 'without' && opened.vat) notes.push('The old prices were without VAT, so each was raised by its product\'s rate here, where prices include it.');
+      coupons = await (options.shop as ShopImporter).coupons(shop.coupons);
+      if (coupons < shop.coupons.length) notes.push(`${shop.coupons.length - coupons === 1 ? 'One coupon was' : `${shop.coupons.length - coupons} coupons were`} already in the shop under the same code, or past the most a shop keeps, and left as they were.`);
+      const brought = new Set(written);
+      reviews = await (options.shop as ShopImporter).reviews(opened.type.id, shop.reviews.filter((r) => brought.has(r.product)));
+    }
+  }
   if (kept.length) notes.push(`Already in this site under the same address, and left as they were: ${kept.slice(0, 10).join(', ')}${kept.length > 10 ? ` and ${kept.length - 10} more` : ''}.`);
 
   let menu: MenuNode[] | null = null;
@@ -228,5 +304,5 @@ export async function runImport(store: Store, plan: ImportPlan, options: ImportO
   const before = await store.redirects();
   const redirects = (await store.setRedirects([...before, ...plan.redirects, ...authorRedirects])).length - before.length;
 
-  return { pages, posts, entries, drafts, images: stored.size, redirects, menu: menu !== null, notes };
+  return { pages, posts, entries, drafts, images: stored.size, redirects, menu: menu !== null, notes, ...(plan.shop ? { products, coupons, reviews } : {}) };
 }

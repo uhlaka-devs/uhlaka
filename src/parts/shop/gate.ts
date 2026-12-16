@@ -39,6 +39,38 @@ export interface ShopGate {
   refundBy: (refunder: Refunder) => void;
 }
 
+/**
+ * The names the shop proposes for its type of products, in the site's
+ * language; null when a type sells already and nothing would be made.
+ */
+async function proposed(store: Store): Promise<{ name: string; singular: string } | null> {
+  const site = await store.site();
+  if (site.types.some((t) => t.sells)) return null;
+  const said = wordsFor(site.language);
+  return { name: said.shopProducts, singular: said.shopProduct };
+}
+
+/**
+ * The type the shop sells from: the first that sells, or the ordinary type of
+ * products turning the shop on makes when none does (ADR 0065 d1), under the
+ * names the owner gave it in the step before (ADR 0089 d1), else the ones
+ * proposed, at an address no type or page has. Not saved: an import plans
+ * with it before anything is written (ADR 0136).
+ */
+export async function productsTypeFor(store: Store, given: { name: string; singular: string } = { name: '', singular: '' }): Promise<ContentType> {
+  const site = await store.site();
+  const selling = site.types.find((t) => t.sells);
+  if (selling) return selling;
+  const offer = (await proposed(store)) as { name: string; singular: string };
+  const name = given.name || offer.name;
+  const singular = given.singular || (given.name ? name : offer.singular);
+  const taken = new Set(site.types.flatMap((t) => [t.id, t.path]));
+  const base = slugify(name) || 'products';
+  let path = base;
+  for (let n = 2; taken.has(path) || (await store.draft(path)); n++) path = `${base}-${n}`;
+  return { id: path, name, singular, path, dated: false, categories: true, feed: false, fields: [], schema: 'product', sells: true };
+}
+
 /** One gate a store: the admin and the build share what was loaded. */
 const gates = new WeakMap<Store, ShopGate>();
 
@@ -57,35 +89,10 @@ export function shopGate(store: Store): ShopGate {
   };
   const settings = async (): Promise<ShopSettings> => normalizeShopSettings(await store.shopSettings());
 
-  /**
-   * The names the shop proposes for its type of products, in the site's
-   * language; null when a type sells already and nothing would be made.
-   */
-  const proposed = async (): Promise<{ name: string; singular: string } | null> => {
-    const site = await store.site();
-    if (site.types.some((t) => t.sells)) return null;
-    const said = wordsFor(site.language);
-    return { name: said.shopProducts, singular: said.shopProduct };
-  };
-
-  /**
-   * Turning the shop on makes an ordinary type of products when no type sells
-   * yet (ADR 0065 d1), under the names the owner gave it in the step before
-   * (ADR 0089 d1), else the ones proposed, at an address no type or page has.
-   * The owner renames it, or marks another type, as for any type.
-   */
   const products = async (given: { name: string; singular: string }): Promise<void> => {
-    const offer = await proposed();
-    if (!offer) return;
+    const type = await productsTypeFor(store, given);
     const site = await store.site();
-    const name = given.name || offer.name;
-    const singular = given.singular || (given.name ? name : offer.singular);
-    const taken = new Set(site.types.flatMap((t) => [t.id, t.path]));
-    const base = slugify(name) || 'products';
-    let path = base;
-    for (let n = 2; taken.has(path) || (await store.draft(path)); n++) path = `${base}-${n}`;
-    const type: ContentType = { id: path, name, singular, path, dated: false, categories: true, feed: false, fields: [], schema: 'product', sells: true };
-    await store.setSite({ ...site, types: [...site.types, type] });
+    if (!site.types.some((t) => t.id === type.id)) await store.setSite({ ...site, types: [...site.types, type] });
   };
 
   const lend = async <T>(use: (lent: OrdersLent) => Promise<T>): Promise<T> => {
@@ -99,7 +106,7 @@ export function shopGate(store: Store): ShopGate {
       const now = await settings();
       if (url.pathname === '/api/shop') {
         // While no type sells, the names the shop would give its products: asked before it is turned on.
-        if (request.method === 'GET') return json({ settings: now, products: now.on ? null : await proposed() });
+        if (request.method === 'GET') return json({ settings: now, products: now.on ? null : await proposed(store) });
         if (request.method !== 'PUT') return json({ error: 'not found' }, 404);
         if (me.role !== 'owner') return json({ error: 'only the owner may do this' }, 403);
         // The seller is changed field by field (ADR 0122 d2): what is not sent stays.
