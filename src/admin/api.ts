@@ -60,6 +60,12 @@ export interface OrderAction {
   label: string;
 }
 
+/** What an order offers to give back (ADR 0135 d1): what is left, and whether the way that paid gives money back by itself. */
+export interface RefundOffer {
+  left: { lines: number[]; shipping: number; money: number };
+  provider: boolean;
+}
+
 /** An order's invoices (ADR 0081 d2): whether they are on, who makes them (ADR 0122 d1), and each asked for. */
 export interface OrderInvoices {
   when: 'off' | 'auto' | 'manual';
@@ -67,7 +73,7 @@ export interface OrderInvoices {
   by: string;
   list: {
     id: string;
-    kind: 'invoice' | 'storno';
+    kind: 'invoice' | 'storno' | 'refund';
     state: 'waiting' | 'making' | 'made' | 'failed';
     series: string;
     number: string;
@@ -788,7 +794,10 @@ export const api = {
   stock: (kind: string, slug: string) => call<{ stock: Record<string, number> }>('GET', `/api/shop/stock?kind=${encodeURIComponent(kind)}&slug=${encodeURIComponent(slug)}`),
   setStock: (kind: string, slug: string, stock: Record<string, number | null>) => call<{ stock: Record<string, number> }>('PUT', '/api/shop/stock', { kind, slug, stock }),
   orders: (state = '') => call<{ orders: OrderListed[] }>('GET', `/api/shop/orders${state ? `?state=${encodeURIComponent(state)}` : ''}`),
-  order: (id: string) => call<{ order: Order; invoices: OrderInvoices; downloads: DownloadShown[]; owed: boolean }>('GET', `/api/shop/orders?id=${encodeURIComponent(id)}`),
+  order: (id: string) => call<{ order: Order; invoices: OrderInvoices; downloads: DownloadShown[]; owed: boolean; refund: RefundOffer }>('GET', `/api/shop/orders?id=${encodeURIComponent(id)}`),
+  /** Money given back, all of it or a part (ADR 0135 d1). */
+  refund: (id: string, asked: { lines: { index: number; quantity: number }[]; shipping: boolean; extra: number; restock: boolean; reason: string; way: 'provider' | 'owner' }) =>
+    call<{ order: Order; invoices: OrderInvoices; offer: RefundOffer }>('POST', '/api/shop/refund', { id, ...asked }),
   /** New links to an order's files (ADR 0126 d4), sent to its buyer. */
   newDownloads: (id: string) => call<{ downloads: DownloadShown[] }>('POST', '/api/shop/downloads', { id }),
   /** A file a product gives its buyers (ADR 0126 d2): the body is the file itself. */

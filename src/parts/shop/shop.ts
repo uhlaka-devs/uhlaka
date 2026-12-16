@@ -76,7 +76,7 @@ import { viesCheck } from './vies.ts';
 import { keepRates } from './rates.ts';
 import { openMailQueue } from '../../site/mail-queue.ts';
 import { normalizeTemplates, type OrderValues, renderTemplate, type TemplateName } from '../../site/site-mail.ts';
-import { byExtension, type CartLine, type ChargeAgain, type DownloadShown, type Invoicer, checkoutForm, dayOf, linesPart, type Order, type ReviewAsked, type OrderData, orderPart, orderText, type PayAsk, type PaymentChoice, renewsText, type ShopProviders, stateName, type Totals, totalsPart, type Typed } from './pages.ts';
+import { byExtension, type CartLine, type ChargeAgain, type DownloadShown, type Invoicer, type Refunder, checkoutForm, dayOf, linesPart, type Order, type ReviewAsked, type OrderData, orderPart, orderText, type PayAsk, type PaymentChoice, renewsText, type ShopProviders, stateName, type Totals, totalsPart, type Typed } from './pages.ts';
 import { asCoupon, sentId, shopSchema, stockId } from './schema.ts';
 import { type InvoiceDoc, type InvoiceDocKind, invoiceDoc, ublOf } from './invoice.ts';
 import { invoicePdf } from './invoice-pdf.ts';
@@ -86,6 +86,7 @@ import { pngPicture } from '../../site/media-files.ts';
 import { zipFiles } from '../../site/zip.ts';
 import { escape, framed, type Notice } from '../../site/framed.ts';
 import { cleanEmail, type Database, type OrderEvent, type Store, type User } from '../../site/store.ts';
+import { type Refund, type RefundWay, refundable, refundedPart, refundedWhole, refundOf, REFUND_REASON_MAX } from './refund.ts';
 import '../../site/languages.ts';
 
 type Row = Record<string, unknown>;
@@ -109,12 +110,14 @@ const DAY = 86_400_000;
 /** The states of an order that was paid, which a renewal may follow (ADR 0112 d2). */
 const PAID_STATES: readonly OrderState[] = ['paid', 'preparing', 'sent', 'completed'];
 
-/** An invoice asked for an order (ADR 0081 d2), and the one that cancels it. */
-export type InvoiceKind = 'invoice' | 'storno';
+/** An invoice asked for an order (ADR 0081 d2), the one that cancels it, and one for each part given back (ADR 0135 d1). */
+export type InvoiceKind = 'invoice' | 'storno' | 'refund';
 export interface InvoiceRow {
   id: string;
   order: string;
   kind: InvoiceKind;
+  /** The refund a credit note is for (kind `refund`): its id on the order; '' otherwise. */
+  refund: string;
   state: 'waiting' | 'making' | 'made' | 'failed';
   /** The extension that made it. */
   extension: string;
@@ -182,7 +185,8 @@ const oneLine = (value: unknown, most: number): string =>
 const asInvoice = (r: Row): InvoiceRow => ({
   id: String(r.id),
   order: String(r.order_id),
-  kind: r.kind === 'storno' ? 'storno' : 'invoice',
+  kind: r.kind === 'storno' || r.kind === 'refund' ? r.kind : 'invoice',
+  refund: r.kind === 'refund' ? String(r.id).split(':')[2] ?? '' : '',
   state: (['waiting', 'making', 'made', 'failed'] as const).find((x) => x === r.state) ?? 'failed',
   extension: String(r.extension ?? ''),
   series: String(r.series ?? ''),
@@ -327,6 +331,7 @@ const lentOrder = (o: Order): LentOrder => ({
   tracking: o.data.tracking,
   vat: o.data.vat,
   ...(o.data.renews ? { renews: o.data.renews } : {}),
+  ...(o.data.refunds?.length ? { refunds: o.data.refunds } : {}),
 });
 
 const json = (data: unknown, status = 200): Response =>
@@ -413,7 +418,7 @@ export function totalsOf(
   return { subtotal, ...(coupon && discount ? { coupon: coupon.code, discount } : {}), shipping, total: subtotal - discount + shipping, vat };
 }
 
-export async function openShop(store: Store, invoicerOf: () => Invoicer | null = () => null): Promise<Shop> {
+export async function openShop(store: Store, invoicerOf: () => Invoicer | null = () => null, refunderOf: () => Refunder | null = () => null): Promise<Shop> {
   const db: Database = store.database();
   await db.make(shopSchema(db.kind));
   // Orders are told by e-mail through the site's queue (ADR 0065 d7); the runtime's clock sends it.
@@ -526,9 +531,11 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     return { short: null, crossed };
   };
   /** Gives back what a cancelled order took; a product that comes back is said on its page again. */
-  const giveBack = async (order: Order): Promise<void> => {
+  const giveBack = async (order: Order, only?: Refund['lines']): Promise<void> => {
     let crossed = false;
-    for (const l of order.data.lines) {
+    const lines = only ? only.map((x) => ({ ...order.data.lines[x.index]!, quantity: x.quantity })) : order.data.lines;
+    for (const l of lines) {
+      if (!l.product) continue;
       const id = stockId(l.product, l.variant);
       const row = await one('SELECT quantity FROM shop_stock WHERE id = ?', [id]);
       // Only what is still counted: a product whose stock the owner stopped counting has nothing to give back to.
@@ -1273,7 +1280,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
   }
 
   /** Tells extensions what happened to an order (ADR 0065 d9): its id, number and total, never who bought it. */
-  const told = (event: OrderEvent, order: Order): void => store.tell(event, { id: order.id, number: order.number, total: order.total, currency: order.data.currency });
+  const told = (event: OrderEvent, order: Order, refund?: Refund): void =>
+    store.tell(event, { id: order.id, number: order.number, total: order.total, currency: order.data.currency, ...(refund ? { refund: { id: refund.id, total: refund.total, partial: order.state !== 'refunded', lines: refund.lines.map((x) => ({ index: x.index, quantity: x.quantity })), shipping: refund.shipping } } : {}) });
 
   /**
    * Invoices (ADR 0081 d2): asked of the extension for the owner's invoicing
@@ -1281,19 +1289,21 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
    * `<order>:<kind>`, written before the app is asked). What fails is asked
    * again, waiting longer each time, and said on the order when it gives up.
    */
-  const invoiceRow = async (order: string, kind: InvoiceKind): Promise<InvoiceRow | null> => {
-    const row = await one('SELECT * FROM shop_invoices WHERE id = ?', [`${order}:${kind}`]);
+  const rowId = (order: string, kind: InvoiceKind, refund = ''): string => (kind === 'refund' ? `${order}:refund:${refund}` : `${order}:${kind}`);
+  const invoiceRow = async (order: string, kind: InvoiceKind, refund = ''): Promise<InvoiceRow | null> => {
+    const row = await one('SELECT * FROM shop_invoices WHERE id = ?', [rowId(order, kind, refund)]);
     return row ? asInvoice(row) : null;
   };
+  const rowAgain = async (row: InvoiceRow): Promise<InvoiceRow | null> => invoiceRow(row.order, row.kind, row.refund);
   const invoicesOf = async (order: string): Promise<InvoiceRow[]> => (await db.rows<Row>('SELECT * FROM shop_invoices WHERE order_id = ? ORDER BY created_at', [order])).map(asInvoice);
 
   /** Queues an invoice to be asked for now; none when the order has one of that kind already. */
-  async function queueInvoice(order: string, kind: InvoiceKind, now = new Date()): Promise<boolean> {
-    if (await invoiceRow(order, kind)) return false;
+  async function queueInvoice(order: string, kind: InvoiceKind, now = new Date(), refund = ''): Promise<boolean> {
+    if (await invoiceRow(order, kind, refund)) return false;
     const at = now.toISOString();
     try {
       await db.run('INSERT INTO shop_invoices (id, order_id, kind, state, extension, series, number, link, file, tries, said, due_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
-        `${order}:${kind}`, order, kind, 'waiting', '', '', '', '', '', 0, '', at, at, at,
+        rowId(order, kind, refund), order, kind, 'waiting', '', '', '', '', '', 0, '', at, at, at,
       ]);
       return true;
     } catch {
@@ -1309,23 +1319,27 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
   async function askInvoice(row: InvoiceRow, now = new Date()): Promise<InvoiceRow> {
     const invoicer = invoicerOf();
     const at = now.toISOString();
-    if ((await db.changed("UPDATE shop_invoices SET state = 'making', updated_at = ? WHERE id = ? AND state = 'waiting'", [at, row.id])) !== 1) return (await invoiceRow(row.order, row.kind)) ?? row;
-    const order = await orderBy('id', row.order);
+    if ((await db.changed("UPDATE shop_invoices SET state = 'making', updated_at = ? WHERE id = ? AND state = 'waiting'", [at, row.id])) !== 1) return (await rowAgain(row)) ?? row;
+    const whole = await orderBy('id', row.order);
     try {
-      if (!order) throw new Error('there is no such order');
-      const of = row.kind === 'storno' ? await invoiceRow(row.order, 'invoice') : null;
-      if (row.kind === 'storno' && of?.state !== 'made') throw new Error('the order has no invoice to cancel');
+      if (!whole) throw new Error('there is no such order');
+      // A part given back (ADR 0135 d1): its credit note is made from that part, as an order of its own.
+      const given = row.kind === 'refund' ? whole.data.refunds?.find((r) => r.id === row.refund) : undefined;
+      if (row.kind === 'refund' && !given) throw new Error('the order has no such refund');
+      const order = given ? refundedPart(whole, given) : whole;
+      const of = row.kind !== 'invoice' ? await invoiceRow(row.order, 'invoice') : null;
+      if (row.kind !== 'invoice' && of?.state !== 'made') throw new Error('the order has no invoice to cancel');
       const settings = await settingsOf();
       if (settings.maker === 'uhlaka') {
         const own = await makeOwn(row, order, settings, of);
         await db.run("UPDATE shop_invoices SET state = 'made', extension = '', series = ?, number = ?, link = '', file = ?, said = '', updated_at = ? WHERE id = ?", [own.series, own.number, own.pdf, new Date().toISOString(), row.id]);
-        return (await invoiceRow(row.order, row.kind)) ?? row;
+        return (await rowAgain(row)) ?? row;
       }
       if (!invoicer) throw new Error('no extension that is on makes invoices');
-      const made = await invoicer.make(row.kind === 'storno' ? 'invoice.storno' : 'invoice.make', lentOrder(order), of ? { series: of.series, number: of.number } : undefined);
+      const made = await invoicer.make(row.kind === 'invoice' ? 'invoice.make' : 'invoice.storno', given ? { ...lentOrder(order), refund: given } : lentOrder(order), of ? { series: of.series, number: of.number } : undefined);
       let file = '';
       if (made.pdf) {
-        const name = `${row.kind === 'storno' ? 'storno' : 'invoice'}-${`${made.series}${made.number}`.replace(/[^A-Za-z0-9._-]+/g, '-')}.pdf`;
+        const name = `${row.kind === 'invoice' ? 'invoice' : 'storno'}-${`${made.series}${made.number}`.replace(/[^A-Za-z0-9._-]+/g, '-')}.pdf`;
         file = await store.saveExtensionFile({ extension: made.extension, order: order.id, name, type: 'application/pdf', buyer: true, bytes: new Uint8Array(Buffer.from(made.pdf, 'base64')) });
       }
       await db.run("UPDATE shop_invoices SET state = 'made', extension = ?, series = ?, number = ?, link = ?, file = ?, said = '', updated_at = ? WHERE id = ?", [
@@ -1334,11 +1348,11 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     } catch (error) {
       const tries = row.tries + 1;
       const said = (error instanceof Error ? error.message : String(error)).replace(/\s+/g, ' ').slice(0, 300);
-      const done = tries >= INVOICE_TRIES || !order;
+      const done = tries >= INVOICE_TRIES || !whole;
       const due = new Date(now.getTime() + INVOICE_WAIT_MINUTES * 2 ** (tries - 1) * 60_000).toISOString();
       await db.run('UPDATE shop_invoices SET state = ?, tries = ?, said = ?, due_at = ?, updated_at = ? WHERE id = ?', [done ? 'failed' : 'waiting', tries, said, due, new Date().toISOString(), row.id]);
     }
-    return (await invoiceRow(row.order, row.kind)) ?? row;
+    return (await rowAgain(row)) ?? row;
   }
 
   /** The site's logo as the invoice's PDF draws it (ADR 0124 d5); null without one, or for one it cannot read (an SVG). */
@@ -1363,7 +1377,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       const seller = settings.seller;
       const missing = sellerMissing(seller, order.data.vat);
       if (missing.length) throw new Error(`the seller's details lack ${missing.join(', ')}: fill them in Settings → Shop → Invoices`);
-      const kind: InvoiceDocKind = row.kind === 'storno' ? 'credit' : 'invoice';
+      const kind: InvoiceDocKind = row.kind === 'invoice' ? 'invoice' : 'credit';
       const series = kind === 'credit' && seller.creditSeries ? seller.creditSeries : seller.series;
       const site = await store.site();
       const said = wordsFor(order.language);
@@ -1469,7 +1483,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     if (when === 'off' || !(await canInvoice())) return;
     let queued = false;
     if (when === 'auto' && (order.state === 'paid' || (order.data.payment === 'cod' && (order.state === 'sent' || order.state === 'completed')))) queued = await queueInvoice(order.id, 'invoice');
-    if (order.state === 'refunded' && (await invoiceRow(order.id, 'invoice'))?.state === 'made') queued = (await queueInvoice(order.id, 'storno')) || queued;
+    // An order given back in parts (ADR 0135 d1) has a credit note for each: none for the whole.
+    if (order.state === 'refunded' && !order.data.refunds?.length && (await invoiceRow(order.id, 'invoice'))?.state === 'made') queued = (await queueInvoice(order.id, 'storno')) || queued;
     if (queued) void invoiceChores(new Date()).catch(() => {});
   }
 
@@ -1482,7 +1497,20 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       if (missing.length) return { error: `the seller's details lack ${missing.join(', ')}: fill them in Settings → Shop → Invoices`, status: 409 };
     } else if (!invoicerOf() || !(await invoicerOf()?.who())) return { error: 'no extension that is on makes invoices', status: 409 };
     if (order.state === 'cancelled') return { error: 'a cancelled order is not invoiced', status: 409 };
-    const kind: InvoiceKind = order.state === 'refunded' && (await invoiceRow(order.id, 'invoice'))?.state === 'made' ? 'storno' : 'invoice';
+    // A credit note for a part given back that is still owed is asked first (ADR 0135 d1).
+    const invoiced = (await invoiceRow(order.id, 'invoice'))?.state === 'made';
+    if (invoiced) {
+      for (const r of order.data.refunds ?? []) {
+        const owed = await invoiceRow(order.id, 'refund', r.id);
+        if (owed?.state === 'made' || owed?.state === 'making') continue;
+        if (owed) await db.run("UPDATE shop_invoices SET state = 'waiting', tries = 0, due_at = ?, updated_at = ? WHERE id = ? AND state IN ('waiting', 'failed')", [new Date().toISOString(), new Date().toISOString(), owed.id]);
+        else await queueInvoice(order.id, 'refund', new Date(), r.id);
+        const row = await invoiceRow(order.id, 'refund', r.id);
+        const done = row ? await askInvoice(row) : null;
+        return { invoices: await invoicesOf(order.id), said: done?.state === 'made' ? 'made' : done?.said || 'waiting' };
+      }
+    }
+    const kind: InvoiceKind = order.state === 'refunded' && !order.data.refunds?.length && invoiced ? 'storno' : 'invoice';
     let row = await invoiceRow(order.id, kind);
     if (row?.state === 'made') return { invoices: await invoicesOf(order.id), said: 'made' };
     if (row?.state === 'making') return { error: 'the invoice is being made: look again in a minute', status: 409 };
@@ -1505,6 +1533,13 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     const state = wanted as OrderState;
     const tracking = typeof asked.tracking === 'string' ? asked.tracking.replace(/\s+/g, ' ').trim().slice(0, 100) : order.data.tracking;
     if (state !== order.state && isFinal(order.state)) return { error: 'a cancelled or refunded order stays so', status: 409 };
+    // An order given back in parts (ADR 0135 d1) marked refunded gives back what is left, so each part keeps its credit note.
+    if (state === 'refunded' && order.state !== 'refunded' && order.data.refunds?.length && !refundedWhole(order.data)) {
+      const left = refundable(order.data);
+      const done = await giveRefund(order, { lines: left.lines.map((quantity, index) => ({ index, quantity: Math.max(0, quantity) })), shipping: left.shipping > 0, way: 'owner' }, '', url);
+      if ('error' in done) return done;
+      return typeof asked.tracking === 'string' ? change(done.order, { tracking: asked.tracking }, url) : { order: done.order };
+    }
     const data: OrderData = { ...order.data, tracking, history: state === order.state ? order.data.history : [...order.data.history, { state, at: new Date().toISOString() }] };
     const at = new Date().toISOString();
     // Changed only from the state it was read in: two people handling one order do not both send its message.
@@ -1534,6 +1569,74 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       }
     }
     return { order: next };
+  }
+
+  /**
+   * Money given back on an order, all of it or a part (ADR 0135 d1): kept on
+   * the order, the pieces returned to stock when the owner says so, a credit
+   * note for that part once the order has an invoice, and the buyer told.
+   * Asked of the extension whose way paid, when it answers `checkout.refund`
+   * and the owner chose it; that failing, nothing is kept. When everything is
+   * given back the order is `refunded`.
+   */
+  async function giveRefund(order: Order, asked: Record<string, unknown>, by: string, url: URL | null): Promise<{ order: Order; refund: Refund } | { error: string; status: number }> {
+    if (!paidFor(order) || isFinal(order.state)) return { error: 'money is given back only on an order that was paid and stands', status: 409 };
+    const lines = Array.isArray(asked.lines) ? asked.lines.slice(0, 200).map((x) => ({ index: Number((x as Record<string, unknown>)?.index), quantity: Number((x as Record<string, unknown>)?.quantity) })) : [];
+    const worked = refundOf(order.data, {
+      lines,
+      shipping: asked.shipping === true,
+      extra: Math.round(Number(asked.extra ?? 0)),
+      ...(typeof asked.extraRate === 'number' ? { extraRate: asked.extraRate } : {}),
+    });
+    if ('error' in worked) return { error: worked.error, status: 400 };
+    if (worked.extra && order.data.vat && !(await settingsOf()).rates.includes(worked.extra.rate) && !order.data.lines.some((l) => l.rate === worked.extra?.rate)) return { error: 'that is not a VAT rate of the shop', status: 400 };
+    const way: RefundWay = asked.way === 'provider' ? 'provider' : 'owner';
+    const reason = String(asked.reason ?? '').replace(/\s+/g, ' ').trim().slice(0, REFUND_REASON_MAX);
+    const refund: Refund = {
+      id: String((order.data.refunds?.length ?? 0) + 1),
+      at: new Date().toISOString(),
+      by: by.slice(0, 100),
+      ...worked,
+      restock: asked.restock === true,
+      reason,
+      way,
+      said: '',
+    };
+    if (way === 'provider') {
+      const refunder = refunderOf();
+      if (!byExtension(order.data.payment) || !refunder || !(await refunder.can(order.data.payment))) return { error: 'the way this order was paid gives nothing back by itself: give the money back yourself', status: 409 };
+      try {
+        refund.said = await refunder.refund(order.data.payment, { order: askOf(order), refund: { id: refund.id, amount: refund.total, currency: order.data.currency, reason } });
+      } catch (error) {
+        return { error: error instanceof Error ? error.message : String(error), status: 502 };
+      }
+    }
+    const refunds = [...(order.data.refunds ?? []), refund];
+    const whole = refundedWhole({ ...order.data, refunds });
+    const at = new Date().toISOString();
+    const state: OrderState = whole ? 'refunded' : order.state;
+    const data: OrderData = { ...order.data, refunds, history: whole ? [...order.data.history, { state, at }] : order.data.history };
+    // Kept only on the order as it was read: two people giving money back do not both give it.
+    if ((await db.changed('UPDATE shop_orders SET state = ?, data = ?, updated_at = ? WHERE id = ? AND updated_at = ?', [state, JSON.stringify(data), at, order.id, order.updatedAt])) !== 1) {
+      return { error: 'someone else changed this order: open it again', status: 409 };
+    }
+    const next: Order = { ...order, state, data, updatedAt: at };
+    if (refund.restock && refund.lines.length) await giveBack(order, refund.lines);
+    const site = await store.site();
+    await tell(order.email, 'orderRefunded', next, orderLink(site, url, next), { refund: moneyText(refund.total, order.data.currency, order.language) });
+    told('order.refunded', next, refund);
+    const settings = await settingsOf();
+    if (settings.invoices !== 'off' && (await canInvoice()) && (await invoiceRow(order.id, 'invoice'))?.state === 'made') {
+      if (await queueInvoice(order.id, 'refund', new Date(), refund.id)) void invoiceChores(new Date()).catch(() => {});
+    }
+    return { order: next, refund };
+  }
+
+  /** What the Orders screen offers to give back (ADR 0135 d1): what is left, and whether the way that paid gives money back by itself. */
+  async function refundOffer(order: Order): Promise<{ left: ReturnType<typeof refundable>; provider: boolean }> {
+    const refunder = refunderOf();
+    const provider = byExtension(order.data.payment) && refunder ? await refunder.can(order.data.payment).catch(() => false) : false;
+    return { left: refundable(order.data), provider };
   }
 
   /** What the Orders screen shows of an order's invoices (ADR 0081 d2): whether they are on, who makes them, and each asked for. */
@@ -1658,7 +1761,18 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         return 'error' in changed ? json({ error: changed.error }, changed.status) : json(changed);
       }
       if (request.method !== 'GET') return json({ error: 'not found' }, 404);
-      return json({ order, invoices: await invoicing(order), downloads: await downloadsOf(order.id), owed: paidFor(order) ? false : await filesOwed(order) });
+      return json({ order, invoices: await invoicing(order), downloads: await downloadsOf(order.id), owed: paidFor(order) ? false : await filesOwed(order), refund: await refundOffer(order) });
+    }
+    if (url.pathname === '/api/shop/refund') {
+      // Money given back, all or a part (ADR 0135 d1): whoever handles the orders.
+      const settings = await settingsOf();
+      if (!(me.role === 'owner' || (me.role === 'editor' && settings.editors))) return json({ error: 'only the owner handles orders' }, 403);
+      if (request.method !== 'POST') return json({ error: 'not found' }, 404);
+      const order = await orderBy('id', String(body.id ?? ''));
+      if (!order) return json({ error: 'there is no such order' }, 404);
+      const done = await giveRefund(order, body, me.name || me.email, url);
+      if ('error' in done) return json({ error: done.error }, done.status);
+      return json({ order: done.order, refund: done.refund, invoices: await invoicing(done.order), offer: await refundOffer(done.order) });
     }
     if (url.pathname === '/api/shop/downloads') {
       // New links to a buyer's files (ADR 0126 d4): from the files the products give now, for a new period, sent to the buyer.

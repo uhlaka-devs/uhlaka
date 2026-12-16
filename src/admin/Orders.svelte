@@ -6,10 +6,11 @@
  * The owner's, and the editors' when the owner allows it.
  */
 import { onMount } from 'svelte';
-import { moneyText, ORDER_STATES, type OrderState } from '../core/index.ts';
+import { moneyOf, moneyText, ORDER_STATES, type OrderState } from '../core/index.ts';
+import { refundOf } from '../parts/shop/refund.ts';
 import PlacedViews from './PlacedViews.svelte';
 import type { DownloadShown } from '../parts/shop/pages.ts';
-import { api, type ExtensionInfo, type Order, type OrderAction, type OrderFile, type OrderInvoices, type OrderListed } from './api.ts';
+import { api, type ExtensionInfo, type Order, type OrderAction, type OrderFile, type OrderInvoices, type OrderListed, type RefundOffer } from './api.ts';
 import { adminLanguage, say, t } from './messages.ts';
 
 let {
@@ -37,6 +38,24 @@ let invoices = $state.raw<OrderInvoices | null>(null);
 // The buyer's links to the files they bought (ADR 0126 d4), and whether they get some once it is paid.
 let downloads = $state.raw<DownloadShown[]>([]);
 let owed = $state(false);
+// Money given back (ADR 0135 d1): what is left, and what the owner chooses now.
+let offer = $state.raw<RefundOffer | null>(null);
+let giving = $state<number[]>([]);
+let givingDelivery = $state(false);
+let givingExtra = $state('');
+let givingReason = $state('');
+let restock = $state(true);
+let way = $state<'provider' | 'owner'>('owner');
+const resetRefund = (): void => {
+  giving = (offer?.left.lines ?? []).map(() => 0);
+  givingDelivery = false;
+  givingExtra = '';
+  givingReason = '';
+  restock = true;
+  way = offer?.provider ? 'provider' : 'owner';
+};
+const asked = $derived({ lines: giving.map((quantity, index) => ({ index, quantity: Number(quantity) || 0 })), shipping: givingDelivery, extra: moneyOf(givingExtra.trim() || '0') ?? 0 });
+const worked = $derived(open ? refundOf(open.data, asked) : null);
 
 const money = (n: number, currency: string): string => moneyText(n, currency, adminLanguage());
 const when = (iso: string): string => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -57,7 +76,8 @@ const list = (): Promise<void> =>
   });
 const show = (id: string): Promise<void> =>
   attempt(async () => {
-    ({ order: open, invoices, downloads, owed } = await api.order(id));
+    ({ order: open, invoices, downloads, owed, refund: offer } = await api.order(id));
+    resetRefund();
     chosen = open.state;
     tracking = open.data.tracking;
     note = '';
@@ -115,9 +135,25 @@ const save = (): Promise<void> =>
     if (!open) return;
     await api.setOrder(open.id, { state: chosen, tracking });
     // Paid, it may have been given its links to download and been completed (ADR 0126 d2).
-    ({ order: open, invoices, downloads, owed } = await api.order(open.id));
+    ({ order: open, invoices, downloads, owed, refund: offer } = await api.order(open.id));
+    resetRefund();
     chosen = open.state;
     note = t.orders.saved;
+  });
+const giveBack = (): Promise<void> =>
+  attempt(async () => {
+    if (!open) return;
+    running = 'refund';
+    try {
+      const done = await api.refund(open.id, { ...asked, restock, reason: givingReason, way });
+      ({ order: open, invoices, offer } = done);
+      resetRefund();
+      chosen = open.state;
+      ({ files } = await api.orderExtensions(open.id, adminLanguage()));
+      note = t.orders.refundGiven;
+    } finally {
+      running = '';
+    }
   });
 const back = (): void => {
   open = null;
@@ -208,6 +244,45 @@ onMount(() => void list());
         {/if}
       {/if}
     {/if}
+    {#if o.data.refunds?.length}
+      <h4>{t.orders.refunds}</h4>
+      <ul class="history" data-order-refunds>
+        {#each o.data.refunds as r (r.id)}
+          <li data-order-refund={r.id}>{say(t.orders.refundLine, { date: when(r.at), sum: money(r.total, o.data.currency), way: t.orders.refundWays[r.way] })}{r.said ? ` · ${r.said}` : ''}{r.reason ? ` · ${r.reason}` : ''}</li>
+        {/each}
+      </ul>
+    {/if}
+    {#if offer && offer.left.money > 0 && o.state !== 'waiting' && o.state !== 'cancelled' && o.state !== 'refunded' && !(o.data.payment === 'cod' && o.state !== 'completed')}
+      <details class="refund" data-order-refund-form>
+        <summary>{t.orders.refundOpen}</summary>
+        <p class="hint">{t.orders.refundHint}</p>
+        <table>
+          <tbody>
+            {#each o.data.lines as l, i (i)}
+              {#if (offer.left.lines[i] ?? 0) > 0}
+                <tr>
+                  <td><input type="number" min="0" max={offer.left.lines[i]} step="1" bind:value={giving[i]} aria-label={`${l.name}: ${say(t.orders.refundLeft, { left: offer.left.lines[i] ?? 0, quantity: l.quantity })}`} data-refund-line={i} /></td>
+                  <td>{l.name}{l.variant ? ` (${l.variant})` : ''}<br /><small>{say(t.orders.refundLeft, { left: offer.left.lines[i] ?? 0, quantity: l.quantity })}</small></td>
+                  <td class="n">{money(l.price, o.data.currency)}</td>
+                </tr>
+              {/if}
+            {/each}
+          </tbody>
+        </table>
+        {#if offer.left.shipping > 0}
+          <label class="check"><input type="checkbox" bind:checked={givingDelivery} data-refund-delivery /> {say(t.orders.refundDelivery, { sum: money(offer.left.shipping, o.data.currency) })}</label>
+        {/if}
+        <label>{t.orders.refundExtra} <input type="text" inputmode="decimal" bind:value={givingExtra} data-refund-extra /></label>
+        <label>{t.orders.refundReason} <input type="text" maxlength="300" bind:value={givingReason} data-refund-reason /></label>
+        <label class="check"><input type="checkbox" bind:checked={restock} data-refund-restock /> {t.orders.refundRestock}</label>
+        <fieldset>
+          {#if offer.provider}<label class="check"><input type="radio" value="provider" bind:group={way} data-refund-way="provider" /> {t.orders.refundProvider}</label>{/if}
+          <label class="check"><input type="radio" value="owner" bind:group={way} data-refund-way="owner" /> {t.orders.refundOwner}</label>
+        </fieldset>
+        {#if worked && 'error' in worked && worked.error !== 'choose what to give back'}<p class="bad" data-refund-problem>{worked.error}</p>{/if}
+        <button type="button" class="primary" onclick={giveBack} disabled={running !== '' || !worked || 'error' in worked} aria-busy={running === 'refund'} data-refund-give>{say(t.orders.refundGive, { sum: worked && !('error' in worked) ? money(worked.total, o.data.currency) : money(0, o.data.currency) })}</button>
+      </details>
+    {/if}
     {#if note}<p role="status">{note}</p>{/if}
     {#key `${o.id}/${note}`}<PlacedViews {extensions} place="orders" context={{ order: o.id }} level={4} {onopen} />{/key}
     {#if downloads.length || owed}
@@ -279,4 +354,9 @@ onMount(() => void list());
   .link { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }
   .history, .files { font-size: var(--size-s); }
   .bad { color: var(--error); }
+  .refund { margin: var(--sp-3) 0; display: grid; gap: var(--sp-2); }
+  .refund label { display: grid; gap: var(--sp-1); }
+  .refund label.check { display: flex; gap: var(--sp-2); align-items: center; }
+  .refund fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: var(--sp-1); }
+  .refund input[type='number'] { width: 5rem; }
 </style>

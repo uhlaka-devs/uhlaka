@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { isIP } from 'node:net';
 import { isObject, paid, priceOf, markTest, testPass, testQuestions, type Block, newId, ACCESS_KEPT_SECONDS, ACCESS_SECONDS, ACCOUNT_DATA_BYTES, ACCOUNT_DATA_SECONDS, type AccountSection, ACCOUNT_SECONDS, cleanAccountRows, cleanColumnValues, COLUMN_SECONDS, type ContentType, traitOf, type TypeColumn, type ShippingMethod, ANSWER_SECONDS, extensionWord, cleanBlockPost, cleanFind, cleanRow, findRows, LATER_TRIES, uniqueFields, contentTypes, egressAllows, entryIn, entryPath, type ExtensionAction, type ExtensionEventName, pagePath, type Question, QUESTIONS, typeIn, type ExtensionManifest, extensionAsks, EXTENSION_PACKAGE_MAX_BYTES, mediaKindOf, mediaNameOf, parseExtension, variantOf, typesToMake, type TypeNames, blocksMailText, localizeBlocks } from '../core/index.ts';
 import { type FromRunner, lines, type ToRunner } from './extension-runner.ts';
-import type { Invoicer, PayAsk, PaymentChoice, ShopProviders } from '../parts/shop/pages.ts';
+import type { Invoicer, PayAsk, PaymentChoice, Refunder, ShopProviders } from '../parts/shop/pages.ts';
 import { cleanEmail as cleanAddress, type InstalledExtension, type SiteEvent, type Store } from './store.ts';
 import type { AccountsLent } from '../parts/visitors/gate.ts';
 import { extensionMailKey, normalizeTemplates, withoutExtension } from './site-mail.ts';
@@ -1339,6 +1339,30 @@ export function extensionHost(
     },
   };
 
+  /**
+   * Money given back by the extension whose way paid the order (ADR 0135 d1):
+   * asked `checkout.refund` with the order and the sum, and only `{ refunded:
+   * true }` in time is taken; its `reference` is kept on the refund.
+   */
+  const refunding: Refunder = {
+    async can(way) {
+      const extension = await store.extension(way.split(':')[0] ?? '');
+      return Boolean(extension?.enabled && extension.manifest.answers.some((a) => a.question === 'checkout.refund'));
+    },
+    async refund(way, asked) {
+      const [name = '', method = ''] = way.split(':');
+      const extension = await store.extension(name);
+      const answering = extension?.enabled ? extension.manifest.answers.find((a) => a.question === 'checkout.refund') : undefined;
+      if (!extension || !answering) throw new Error('the extension that took this payment is off or gives nothing back');
+      const answer = await within(run(name, answering.action, { question: 'checkout.refund', method, ...asked }), PAY_SECONDS);
+      if (!isObject(answer) || answer.refunded !== true) {
+        const said = isObject(answer) && typeof answer.error === 'string' ? answer.error : 'it did not say the money was given back';
+        throw new Error(`${extension.manifest.displayName}: ${said.replace(/\s+/g, ' ').slice(0, 200)}`);
+      }
+      return typeof answer.reference === 'string' || typeof answer.reference === 'number' ? String(answer.reference).replace(/\s+/g, ' ').trim().slice(0, 100) : '';
+    },
+  };
+
   /** Which events an extension that is on listens to, asked at most once in LISTENING_MS. */
   let listening: { at: number; names: Promise<Set<string>> } | null = null;
   async function listens(event: ExtensionEventName): Promise<boolean> {
@@ -1368,6 +1392,7 @@ export function extensionHost(
     visitorPart,
     checkout,
     invoicing,
+    refunding,
     /** What visitor accounts lend extensions (ADR 0064 d7), from the runtime that serves them. */
     lend(given: AccountsLent): void {
       accounts = given;

@@ -29,6 +29,7 @@ const NAMES: Record<string, string> = {
   orderPaid: t.mail.orderPaid,
   orderSent: t.mail.orderSent,
   orderCancelled: t.mail.orderCancelled,
+  orderRefunded: t.mail.orderRefunded,
   orderNew: t.mail.orderNew,
   orderRenew: t.mail.orderRenew,
   orderFiles: t.mail.orderFiles,

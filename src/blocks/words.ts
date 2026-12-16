@@ -414,6 +414,8 @@ export const en = {
   mailOrderSentText: 'Hello {name},\n\nYour order {number} was sent. Its tracking number: {tracking}\n\n{link}',
   mailOrderCancelledSubject: 'Order {number} is cancelled',
   mailOrderCancelledText: 'Hello {name},\n\nYour order {number} on {site} is cancelled. If you paid for it, the money is sent back to you.\n\n{link}',
+  mailOrderRefundedSubject: 'Money back on order {number}',
+  mailOrderRefundedText: 'Hello {name},\n\nWe are giving you back {refund} on your order {number} on {site}. The credit note is on the order\'s page:\n\n{link}',
   mailOrderNewSubject: 'A new order: {number}, {total}',
   shopRenewsMonth: 'Renews every month',
   shopRenewsMonths: 'Renews every {months} months',

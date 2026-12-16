@@ -1,6 +1,6 @@
 # ADR 0135 — The shop, part 2: partial refunds, gift cards, carts left behind, stock e-mails, a wishlist and reviews asked for
 
-- **Status:** Proposed (2026-12-16). Step 5 of ADR 0131.
+- **Status:** Accepted (David, 2026-12-16: option A to all four questions). Step 5 of ADR 0131.
 - **Date:** 2026-12-16
 - **Builds on:** ADR 0065 (the shop), ADR 0076 (extensions answer the
   checkout), ADR 0102 (webhooks), ADR 0122 (invoices and credit notes made by
@@ -20,7 +20,13 @@ All of it is in the program, in the shop part (`src/parts/shop/`): it is what
 WooCommerce does with its own plugins or a few common ones, and none of it
 needs an outside service.
 
-## Proposed
+## Decided
+
+David chose A to every question below (2026-12-16): the payment
+extension asked to give money back, gift cards as multi-purpose vouchers,
+carts reminded only to buyers who ticked a box, and a wishlist for every
+visitor.
+
 
 - **d1. Partial refunds.** On an order paid, sent or completed, the owner
   presses **Give money back** and picks what: some of each line's quantity,
@@ -33,7 +39,7 @@ needs an outside service.
   it becomes `refunded`, as today. A coupon's discount is shared over the
   lines as on the invoice, so a refund never gives back more than was paid.
   - **Where the money goes. Option A (recommended):** a payment extension
-    may answer a new question, `payment.refund` (ADR 0076), and is asked to
+    may answer a new question, `checkout.refund` (ADR 0076), and is asked to
     return the sum to the card or account the buyer paid with; its answer is
     kept on the refund. Payment on delivery, a bank transfer, or a provider
     that does not refund: the owner returns the money themselves and the

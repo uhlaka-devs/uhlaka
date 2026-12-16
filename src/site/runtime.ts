@@ -287,6 +287,8 @@ export function startRuntime(
   const shop = shopGate(store);
   // Invoices are made by an extension for the owner's invoicing app (ADR 0081 d3).
   if (extensions.invoicing) shop.invoiceBy(extensions.invoicing);
+  // Money given back by the extension whose way paid (ADR 0135 d1).
+  if (extensions.refunding) shop.refundBy(extensions.refunding);
   const visitors = visitorGate(
     store,
     {

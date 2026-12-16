@@ -6,6 +6,7 @@
 import { moneyText, ORDER_STATES, type OrderState, type ShippingMethod, type ShopSettings } from '../../core/index.ts';
 import { type Words, wordsFor } from '../../blocks/words.ts';
 import { escape } from '../../site/framed.ts';
+import type { Refund } from './refund.ts';
 
 /** One line of a cart, as it can be bought now. */
 export interface CartLine {
@@ -47,6 +48,7 @@ export interface Totals {
 }
 
 /** An order as it is kept (ADR 0065 d7): the lines as they were bought, the buyer, and how it is paid and delivered. */
+
 export interface OrderData {
   /** `country`: two letters (ADR 0122 d6); orders placed before it have none. */
   buyer: { name: string; email: string; phone: string; street: string; town: string; county: string; postcode: string; country?: string; company: { name: string; taxCode: string; registration: string } | null };
@@ -90,6 +92,8 @@ export interface OrderData {
    * (`reverse`), with its VAT number and when VIES found it valid. Absent: at home.
    */
   tax?: { rule: 'oss' | 'reverse'; country: string; number?: string; checked?: string };
+  /** Money given back on part of it (ADR 0135 d1), in the order given; absent: none. */
+  refunds?: Refund[];
 }
 
 /** A way to pay at checkout: the shop's own, or one an extension offers (ADR 0076 d4.1). */
@@ -152,6 +156,16 @@ export interface Invoicer {
   who: () => Promise<{ name: string; title: string } | null>;
   /** Asks for the invoice of an order, or for the storno of `of`; throws what the app said. */
   make: (question: 'invoice.make' | 'invoice.storno', order: unknown, of?: { series: string; number: string }) => Promise<MadeInvoice>;
+}
+
+/**
+ * Money given back by the extension whose way paid an order (ADR 0135 d1):
+ * `checkout.refund`. `can` says whether that way's extension answers it;
+ * `refund` asks it, and gives the provider's reference, or throws what it said.
+ */
+export interface Refunder {
+  can: (way: string) => Promise<boolean>;
+  refund: (way: string, ask: { order: PayAsk['order']; refund: { id: string; amount: number; currency: string; reason: string } }) => Promise<string>;
 }
 
 /** A way to pay an extension offers (ADR 0076 d4.1): its id is `<extension>:<method>`. */
