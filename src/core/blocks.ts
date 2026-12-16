@@ -457,12 +457,13 @@ export const BLOCK_TYPES = Object.keys(BLOCKS) as BlockType[];
  * The pages the program draws itself, which the owner designs in Design →
  * Templates → Pages of the site (ADR 0089 d5): each a page of blocks with one
  * fixed part, the `own` block, as a type's page has its parts (ADR 0015).
+ * `closed` is the page visitors get while the site is closed (ADR 0139).
  */
-export const SITE_PAGES = ['cart', 'checkout', 'order', 'account'] as const;
+export const SITE_PAGES = ['cart', 'checkout', 'order', 'account', 'closed'] as const;
 export type SitePage = (typeof SITE_PAGES)[number];
 export const isSitePage = (v: unknown): v is SitePage => typeof v === 'string' && (SITE_PAGES as readonly string[]).includes(v);
 /** Where each is drawn. */
-export const SITE_PAGE_PATHS: Record<SitePage, string> = { cart: '/_/cart', checkout: '/_/checkout', order: '/_/order/…', account: '/_/account' };
+export const SITE_PAGE_PATHS: Record<SitePage, string> = { cart: '/_/cart', checkout: '/_/checkout', order: '/_/order/…', account: '/_/account', closed: 'Coming soon / maintenance' };
 /** How the builder names a page of the site it edits: `site:cart`. */
 export const SITE_PAGE_KIND = 'site:';
 

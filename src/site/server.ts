@@ -32,7 +32,7 @@ const ADMIN_PATHS = new Set(['/admin', '/preview']);
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compile } from 'svelte/compiler';
-import { exampleWordsIn, prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_PACKAGE_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, parseSiteStyle, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss, fontSlug, defaultSitePage, isSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage, withOwnPart, FieldRulesError } from '../core/index.ts';
+import { exampleWordsIn, prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_PACKAGE_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, parseSiteStyle, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss, fontSlug, defaultSitePage, isSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage, withOwnPart, FieldRulesError, CLOSED_LAYOUT, closedSite } from '../core/index.ts';
 import type { EntryLists } from '../blocks/editing.ts';
 import { type FetchImage, fetchImage as fetchOverNetwork, IMPORT_MAX_BYTES, type ImportReport, runImport } from '../import/run.ts';
 import { type ImportPlan, planImport } from '../import/wxr.ts';
@@ -639,6 +639,8 @@ export async function startEditor(
     shop: await shop.settings(),
     // Whether visitor accounts are on (ADR 0064 d8): My account is then one of the pages of the site in Design (ADR 0089 d5).
     visitorAccounts: ((await store.visitorSettings()) as { on?: unknown } | null)?.on === true,
+    // Whether the site is closed to visitors (ADR 0139 d8): said at the top of the admin to everyone in it.
+    closed: await store.closed(),
     ...(await lists()),
   });
 
@@ -1614,7 +1616,9 @@ export async function startEditor(
         case 'POST /api/render': {
           const { page } = normalizePage({ ...(body.page as object), title: 'page' });
           const site = await store.site();
-          const example = await ownExample(id, site.language, site.business?.currency || 'RON', await store.shopSettings());
+          const example = await ownExample(id, site.language, site.business?.currency || 'RON', await store.shopSettings(), { closed: await store.closed(), name: site.name });
+          // The closed page is drawn as visitors get it (ADR 0139 d2): without the header, the footer or pop-ups.
+          if (id === 'closed') return json(renderParts(closedSite(await framed()), await siteStyle(), { ...page, slug: '_', layout: CLOSED_LAYOUT, blocks: withOwnPart(await filled(page.blocks)) }, [], true, await entryLists(), [], example));
           return json(renderParts(await framed(), await siteStyle(), { ...page, slug: '_', blocks: withOwnPart(await filled(page.blocks)) }, await menu(), true, await entryLists(), [], example));
         }
       }
@@ -1815,6 +1819,17 @@ export async function startEditor(
         const slugs = (url.searchParams.get('entries') ?? '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 100);
         return json({ columns: await extensions.typeColumns(type, slugs, (url.searchParams.get('l') ?? '').slice(0, 20) || 'en') });
       }
+      case 'GET /api/closed': {
+        // Who sees the site (ADR 0139): the owner's alone, with the link that lets someone in, when one was made.
+        const secret = await store.closedSecret();
+        return json({ closed: await store.closed(), link: secret ? `/_/open/${secret}` : '' });
+      }
+      case 'PUT /api/closed':
+        await store.setClosed(body.closed ?? null);
+        return json(await state(me));
+      case 'POST /api/closed/link':
+        // A new link: the ones made before stop working (d3).
+        return json({ link: `/_/open/${await store.newClosedSecret()}` });
       case 'PUT /api/site':
         await store.setSite(body.site);
         await store.keepTraits();
@@ -1831,15 +1846,18 @@ export async function startEditor(
    * A page with the bar is that person's alone, so no cache keeps it.
    */
   async function barred(request: Request, url: URL, ip: string): Promise<Response> {
-    if (!people || request.method !== 'GET' || !cookieOf(request)) return site.fetch(request, ip);
+    if (!people || !cookieOf(request)) return site.fetch(request, ip);
     const user = await people.user(request).catch(() => null);
+    // Someone signed in sees the site while it is closed to visitors (ADR 0139 d3), with the bar or without it.
+    const seeing = user ? { person: true } : {};
+    if (request.method !== 'GET') return site.fetch(request, ip, seeing);
     // Someone who turned the bar off sees the site as a visitor does.
-    if (!user || user.bar === false) return site.fetch(request, ip);
+    if (!user || user.bar === false) return site.fetch(request, ip, seeing);
     // The page the browser kept is the one without the bar: it is not told the page is the same (ADR 0099 d5).
     const headers = new Headers(request.headers);
     headers.delete('if-none-match');
     const asked = new Request(request, { headers });
-    const answered = await site.fetch(asked, ip);
+    const answered = await site.fetch(asked, ip, seeing);
     if (!(answered.headers.get('content-type') ?? '').startsWith('text/html') || ![200, 403, 404].includes(answered.status)) return answered;
     const current = await store.site();
     const language = current.adminLanguage || current.language;
@@ -1858,7 +1876,8 @@ export async function startEditor(
     const orders = shopNow.on && (user.role === 'owner' || (user.role === 'editor' && shopNow.editors === true));
     const waiting = writesAll(user.role) ? await store.waiting(orders).catch(() => ({ comments: 0, review: 0, orders: 0 })) : { comments: 0, review: 0, orders: 0 };
     const person = { name: user.name || user.email, role: user.role };
-    const bar = barHtml(person, barLinks(person, facts, words, language), waiting, words, language, `${url.pathname}${url.search}`);
+    const closed = (await store.closed())?.how;
+    const bar = barHtml(person, barLinks(person, facts, words, language), waiting, words, language, `${url.pathname}${url.search}`, closed);
     const sent = new Headers(answered.headers);
     sent.delete('content-length');
     sent.delete('etag');

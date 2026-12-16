@@ -129,6 +129,8 @@ import {
   str,
   type SiteStyle,
   isSitePage,
+  type Closed,
+  normalizeClosed,
   SITE_PAGE_PATHS,
   SITE_PAGES,
   type SitePage,
@@ -1282,6 +1284,39 @@ export class Store {
 
   async publishSitePage(id: SitePage): Promise<void> {
     await this.setMeta(`sitepage:${siteId(id)}:published`, await this.sitePage(id));
+    // The closed page is built with the site (ADR 0139 d2): publishing it is a publication.
+    if (id === 'closed' && (await this.closed())) await this.touch();
+  }
+
+  /** Whether the site is closed to visitors (ADR 0139), and until when; null while it is open to everyone. */
+  async closed(): Promise<Closed | null> {
+    return normalizeClosed(await this.getMeta('closed'));
+  }
+
+  /**
+   * Closes the site, or opens it with null. Either way it counts as a
+   * publication (d6): the closed page is built, or taken away, and what a
+   * cache kept from before is asked again.
+   */
+  async setClosed(input: unknown): Promise<Closed | null> {
+    const closed = normalizeClosed(input);
+    const before = await this.closed();
+    await this.setMeta('closed', closed);
+    if (JSON.stringify(before) !== JSON.stringify(closed)) await this.touch();
+    return closed;
+  }
+
+  /** The secret of the link that lets someone see the closed site (ADR 0139 d3); '' until the owner makes one. */
+  async closedSecret(): Promise<string> {
+    const kept = await this.getMeta('closed:secret');
+    return typeof kept === 'string' ? kept : '';
+  }
+
+  /** A new link's secret: the links made before stop working. */
+  async newClosedSecret(): Promise<string> {
+    const secret = newSecret();
+    await this.setMeta('closed:secret', secret);
+    return secret;
   }
 
   /** Saves a page's draft. The published copy, if any, is left as it is. */

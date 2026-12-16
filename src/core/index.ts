@@ -9,6 +9,7 @@ export * from './who.ts';
 export * from './from.ts';
 export * from './kept.ts';
 export * from './blocks.ts';
+export * from './closed.ts';
 export * from './links.ts';
 export * from './structured.ts';
 export * from './content.ts';

@@ -3,6 +3,7 @@
  * host can serve. Nothing here runs when a visitor arrives.
  */
 import { faviconOf } from './favicon.ts';
+import { closedOwn, sitePageTitle } from './site-pages.ts';
 import { mkdir, readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
@@ -54,6 +55,14 @@ import {
   type SiteStyle,
   type Alternate,
   READY_LAYOUTS,
+  type Closed,
+  CLOSED_LAYOUT,
+  closedSite,
+  closedFile,
+  closedMark,
+  CLOSED_META,
+  defaultSitePage,
+  withOwnPart,
   hasSchemeSwitch,
   layoutOf,
   siteStyleCss,
@@ -355,6 +364,8 @@ export async function buildSite(
   stamp = '',
   /** Each entry's conversation (ADR 0120), by `type/entry`: who started it, a question, its answer, closed, pinned. */
   talk: Record<string, Conversation> = {},
+  /** The site closed to visitors (ADR 0139), with the closed page's published blocks: the page visitors get, built in each language. */
+  closed: { closed: Closed; blocks: Block[] | null } | null = null,
 ): Promise<Map<string, string | Uint8Array>> {
   const files = new Map<string, string | Uint8Array>();
   /** Every file of the site, drawn now or kept as it was. */
@@ -1025,6 +1036,14 @@ export async function buildSite(
     const local = siteIn(site, language, pages);
     await emit(`${prefixOf(language)}/404.html`, () => hashed(frame, '404', language, sections), () => notFoundPage(withAreas(local, sections, language), siteStyle, sections, language, menuOf(local, pagesIn(site, language, pages), own)));
   }
+  // The page visitors get while the site is closed (ADR 0139 d2), in each language; only while it is.
+  if (closed) {
+    for (const { language } of languages) {
+      const prefix = language === site.language ? '' : `${prefixOf(language)}/`;
+      const local = language === site.language ? site : siteIn(site, language, pages);
+      await emit(closedFile(prefix), () => hashed(frame, 'closed', language, closed), () => closedPage(local, siteStyle, sections, language, closed.closed, closed.blocks));
+    }
+  }
   const listedPaths = paths.filter((path) => !members.has(path));
   if (site.url) for (const [path, text] of sitemapFiles(site, listedPaths, about)) await emit(path, () => hashed(text), () => text);
   const robots = robotsFile(site);
@@ -1172,6 +1191,22 @@ function notFoundPage(site: Site, siteStyle: SiteStyle, sections: Page[], langua
 }
 
 /**
+ * The page visitors get while the site is closed (ADR 0139 d2): the closed
+ * page's blocks around its own part, in the site's style, without the header,
+ * the footer or pop-ups, whose links lead to pages nobody can open. Its head
+ * says how it is closed, for the runtime (`closedOf`).
+ */
+function closedPage(site: Site, siteStyle: SiteStyle, sections: Page[], language: string, closed: Closed, blocks: Block[] | null): string {
+  const alone: Site = { ...closedSite(site), areas: {} };
+  const title = sitePageTitle('closed', language);
+  const own = closedOwn(closed, language, site.name);
+  const page: Page = { slug: '', title, description: '', inMenu: false, layout: CLOSED_LAYOUT, blocks: fillSections(withOwnPart(blocks ?? defaultSitePage()), sections, language) };
+  const html = renderPage(alone, siteStyle, page, [], {}, [], `<section class="b b-closed"><div class="b-in">${own}</div></section>`);
+  // Its own part has the page's heading (ADR 0132), so the one only screen readers hear is not added.
+  return html.replace(/<h1 class="site-hide">[^<]*<\/h1>/, '').replace('<head>', `<head>\n<meta name="${CLOSED_META}" content="${xml(closedMark(closed))}">`);
+}
+
+/**
  * The files a static export writes, in memory: checked first, and a page
  * behind a password left out. What the folder gets, and the ZIP the admin
  * gives (ADR 0057 d4).
@@ -1190,7 +1225,30 @@ export async function exportedFiles(store: Store, warn: (line: string) => void =
   // A block shown to some visitors or for a while (ADR 0107 d6): a static host knows nobody, so what is for visitors signed in or members is left out, and the dates are decided now.
   const now = new Date();
   for (const [path, contents] of files) if (typeof contents === 'string' && hasWho(contents)) files.set(path, showWho(contents, { levels: null, now }));
-  return files;
+  return closedExport(files);
+}
+
+/**
+ * A closed site exported (ADR 0139 d7): a static host cannot tell who may see
+ * the site, so it gets the closed page alone, as the home page and as the page
+ * for a missing address in each language, with the style, the script, the
+ * fonts and the pictures that page shows. Nothing else of the site leaves.
+ */
+export function closedExport(files: Map<string, string | Uint8Array>): Map<string, string | Uint8Array> {
+  const main = files.get(closedFile(''));
+  if (typeof main !== 'string') return files;
+  const kept = new Map<string, string | Uint8Array>();
+  const pages = [...files].filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[0].endsWith(closedFile('')));
+  const shown = new Set(pages.flatMap(([, html]) => [...html.matchAll(/\/media\/([^"'\s),?#]+)/g)].map((found) => `media/${found[1]}`)));
+  for (const [path, contents] of files) {
+    if (path === 'robots.txt' || path === 'favicon.ico' || (path.startsWith('media/') && shown.has(path)) || (!path.startsWith('media/') && /\.(css|js|woff2)$/.test(path))) kept.set(path, contents);
+  }
+  for (const [path, html] of pages) {
+    const folder = path.slice(0, -closedFile('').length);
+    kept.set(`${folder}index.html`, html);
+    kept.set(`${folder}404.html`, html);
+  }
+  return kept;
 }
 
 /** What is wrong with the built site, and what of it only its own server answers (ADR 0029, ADR 0044). */
@@ -1204,6 +1262,7 @@ export async function fullCheck(store: Store, files: Map<string, string | Uint8A
     server: serverOnly(files, { formsElsewhere: site.forms !== '' || !!site.formsOutside, commentsElsewhere: site.forms !== '', routes, stats: (await store.extension(STATS))?.enabled === true, visitorLanguage: following(site) }),
     seo: checkSeo(files),
     access: [...checkAccess(files), ...(await colourProblems(store))],
+    ...(await store.closed().then((closed) => (closed ? { closed: closed.how } : {}))),
   };
 }
 
@@ -1272,7 +1331,9 @@ export async function publishedSite(store: Store, served = false, targets?: Map<
     out && address
       ? { ...out, put: (path, body, inputs, target) => out.put(path, typeof body === 'string' ? (picturesFrom(new Map([[path, body]]), address, site.url).get(path) as string) : body, inputs, target) }
       : out;
-  const files = await buildSite(site, siteStyle, pages, media, entries, await store.redirects(), templates, await store.publishedSections(), await store.mediaSizes(), await store.shownComments(), locked, await store.bylines(), await timesOf(store, out), await store.audiences(), targets, (name) => store.fontFile(name), given, address ? `${stamp}\n${address('')}` : stamp, await store.conversations());
+  const shut = await store.closed();
+  const closed = shut ? { closed: shut, blocks: await store.publishedSitePage('closed') } : null;
+  const files = await buildSite(site, siteStyle, pages, media, entries, await store.redirects(), templates, await store.publishedSections(), await store.mediaSizes(), await store.shownComments(), locked, await store.bylines(), await timesOf(store, out), await store.audiences(), targets, (name) => store.fontFile(name), given, address ? `${stamp}\n${address('')}` : stamp, await store.conversations(), closed);
   return address && !out ? picturesFrom(files, address, site.url) : files;
 }
 

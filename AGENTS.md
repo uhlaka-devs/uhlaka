@@ -367,6 +367,25 @@ What Uhlaka is and what it does: [README.md](README.md),
   attempt carries `pending`). Tests reach the providers through
   `startRuntime`'s `signInFetch`; `test/fake-provider.ts` is the fake.
   `account.made` carries `how`.
+- **A site closed to visitors** (ADR 0139): `store.closed()` /
+  `setClosed()` (meta `closed`: `{ how: 'soon' | 'maintenance', until? }`,
+  `normalizeClosed` in `src/core/closed.ts`); a change is a publication
+  (`touch`). While closed, the build emits `_closed.html` (and
+  `<prefix>/_closed.html` per language): the page of the site `closed`
+  (`SITE_PAGES`), its own part drawn by `closedOwn`, in a layout without
+  header, footer or pop-ups, its head marked `uhlaka-closed`. The runtime
+  answers it (`closedAnswer`) before anything but `/_/health`: 200 and
+  `noindex` off the home address for `soon`, 503 and `Retry-After` for
+  `maintenance`, always `private, no-store`. Let through: the page's own
+  files (css, js, fonts, pictures, `/media/`), `robots.txt`, `/_/send`,
+  `/_/x/…`, a draft's link; a request the server marks `{ person: true }`
+  (anyone signed in to the admin); the cookie `uhlaka_open` holding the
+  owner's secret (meta `closed:secret`, given at `/_/open/<secret>`, a new
+  one ends the old). Never add a route for visitors without deciding whether
+  a closed site keeps it. The clock opens the site at `until` (runtime
+  `chores`). A static export of a closed site is `closedExport`: the closed
+  page as `index.html` and `404.html`, and only the files it shows. Admin:
+  `GET`/`PUT /api/closed`, `POST /api/closed/link`, the owner's only.
 - **Invoices made by the site** (ADR 0122): with Settings → Shop → Invoices
   set to "Uhlaka makes them" (`maker: 'uhlaka'`), the shop numbers each
   invoice itself (`shop_invoice_docs`, one row per number, `code` =

@@ -40,6 +40,7 @@ async function run(): Promise<void> {
     <p class="hint" data-check-statement>{t.check.statement} <button type="button" class="text" onclick={onstatement} data-check-statement-make>{t.check.statementMake}</button></p>
   {/if}
   {#if check}
+    {#if check.closed}<p class="bad" data-check-closed>{check.closed === 'soon' ? t.check.closedSoon : t.check.closedMaintenance}</p>{/if}
     {#if check.broken.length === 0 && check.unnamed.length === 0 && !check.untranslated?.length && !check.redirects?.length && !check.seo?.length && !check.access?.length && !check.secondFactor?.length}
       <p class="good" data-check-fine>{t.check.fine}</p>
     {/if}

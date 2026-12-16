@@ -254,9 +254,9 @@ function documentHtml(site: Site, head: Head, body: string, css: string): string
   return `<!doctype html>\n<html lang="${esc(site.language)}">\n<head>\n${lines.join('\n')}\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
 }
 
-export function renderPage(site: Site, siteStyle: SiteStyle, page: Page, menu: MenuItem[], lists: EntryLists = {}, alternates: Alternate[] = []): string {
+export function renderPage(site: Site, siteStyle: SiteStyle, page: Page, menu: MenuItem[], lists: EntryLists = {}, alternates: Alternate[] = [], ownPart?: string): string {
   site = withScheme(site, siteStyle);
-  const { body, css } = renderParts(site, siteStyle, page, menu, false, lists, alternates);
+  const { body, css } = renderParts(site, siteStyle, page, menu, false, lists, alternates, ownPart);
   return documentHtml(
     site,
     {

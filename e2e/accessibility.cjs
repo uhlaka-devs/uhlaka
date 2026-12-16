@@ -281,6 +281,41 @@ function mailServer(mails) {
         await check(other, 'a code asked for');
         await other.context().close();
       }
+      // The site closed to visitors (ADR 0139): the page they get, coming soon and under maintenance, with a countdown and a form around its own part.
+      const until = { at: new Date(Date.now() + 3 * 86400_000).toISOString(), zone: 'Europe/Bucharest' };
+      await api('PUT', '/api/page?kind=site:closed', {
+        page: {
+          blocks: [
+            { id: 'b_closed_own', type: 'own', content: {} },
+            { id: 'b_closed_count', type: 'countdown', content: { title: 'We open in', until, end: 'hide' } },
+            { id: 'b_closed_form', type: 'form', content: { form: 'contact' } },
+          ],
+        },
+      });
+      await api('POST', '/api/publish?kind=site:closed', {});
+      for (const how of ['soon', 'maintenance']) {
+        await api('PUT', '/api/closed', { closed: { how, until } });
+        // A publication shows within a second.
+        await new Promise((r) => setTimeout(r, 1500));
+        for (const [scheme, width] of [
+          ['light', 1280],
+          ['dark', 1280],
+          ['light', 320],
+          ['dark', 320],
+        ]) {
+          const page = await open({ style, scheme, width });
+          await page.goto(site('/about/'));
+          await check(page, `the site closed (${how})`);
+          if (width === 320) {
+            const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+            if (wide > 0) found.set(`reflow on the site closed (${how})`, { rule: 'reflow (1.4.10)', impact: 'serious', help: `the page is ${wide}px wider than the screen`, nodes: [], seen: [page.__as] });
+          }
+          if (shots && style === STYLES[STYLES.length - 1] && width === 1280 && scheme === 'light') await page.screenshot({ path: join(shots, `closed-${how}.png`) });
+          await page.context().close();
+        }
+      }
+      await api('PUT', '/api/closed', { closed: null });
+      await new Promise((r) => setTimeout(r, 1500));
       console.log(`ok  ${style}: every page and state checked, light and dark, wide and on a phone`);
     }
     await waitForMail(0);

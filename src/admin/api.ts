@@ -3,7 +3,7 @@
  * the key from the address the command printed; on a served admin, the
  * session cookie and a header only the admin's own page sends (ADR 0022).
  */
-import type { AccountSection, Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, ExtensionCollection, ExtensionTemplates, ExtensionType, Page, Post, ShopSettings, Site, SiteStyle, OrderState, Coupon, Popup, FieldIssue, KeptPart } from '../core/index.ts';
+import type { AccountSection, Closed, Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, ExtensionCollection, ExtensionTemplates, ExtensionType, Page, Post, ShopSettings, Site, SiteStyle, OrderState, Coupon, Popup, FieldIssue, KeptPart } from '../core/index.ts';
 import { SECTION_KIND, SITE_PAGE_KIND } from '../core/index.ts';
 import type { DownloadShown, Order } from '../parts/shop/pages.ts';
 import type { ViewDocument } from '../view/index.ts';
@@ -477,6 +477,8 @@ export interface State {
   shop: ShopSettings;
   /** Visitor accounts are on (ADR 0064 d8): My account is a page of the site to design (ADR 0089 d5). */
   visitorAccounts: boolean;
+  /** The site is closed to visitors (ADR 0139 d8); null while everyone sees it. */
+  closed: Closed | null;
   templates: Record<string, TemplateInfo>;
   pages: PageInfo[];
   sections: SectionInfo[];
@@ -793,7 +795,7 @@ export const api = {
   },
   translate: (slug: string, language: string, kind: Kind = 'page') => call<{ page: Page; translation: TranslationInfo } & Lists>('POST', '/api/translate', { slug, language, kind }),
   split: (of: string, language: string, kind: Kind = 'page') => call<{ page: Page; translation: TranslationInfo } & Lists>('POST', '/api/split', { of, language, kind }),
-  check: () => call<{ check: { broken: { href: string; from: string[] }[]; unnamed: { src: string; on: string[] }[]; untranslated?: { slug: string; language: string; missing: number }[]; redirects?: RedirectProblem[]; server?: string[]; seo?: { problem: 'long' | 'duplicate' | 'hidden' | 'blocked'; pages: string[]; title?: string }[]; access?: { problem: 'skipped' | 'vague' | 'empty' | 'contrast'; pages: string[]; text?: string }[]; secondFactor?: string[] } }>('GET', '/api/check'),
+  check: () => call<{ check: { broken: { href: string; from: string[] }[]; unnamed: { src: string; on: string[] }[]; untranslated?: { slug: string; language: string; missing: number }[]; redirects?: RedirectProblem[]; server?: string[]; seo?: { problem: 'long' | 'duplicate' | 'hidden' | 'blocked'; pages: string[]; title?: string }[]; access?: { problem: 'skipped' | 'vague' | 'empty' | 'contrast'; pages: string[]; text?: string }[]; secondFactor?: string[]; closed?: 'soon' | 'maintenance' } }>('GET', '/api/check'),
   scheduled: () => call<{ scheduled: { kind: string; slug: string; at: string }[] }>('GET', '/api/schedule'),
   schedule: (kind: Kind, slug: string, at: string) => call<{ scheduled: { kind: string; slug: string; at: string }[] }>('POST', '/api/schedule', { kind, slug, at }),
   unschedule: (kind: Kind, slug: string) => call<{ scheduled: { kind: string; slug: string; at: string }[] }>('DELETE', `/api/schedule?kind=${encodeURIComponent(kind)}&slug=${encodeURIComponent(slug)}`),
@@ -1058,6 +1060,10 @@ export const api = {
   /** Keys for the public API (ADR 0101 d2): one's own, or everyone's for the owner. */
   apiKeys: () => call<ApiKeys>('GET', '/api/keys'),
   makeApiKey: (name: string, scopes: string[], review: boolean, days = 0) => call<ApiKeys & { secret: string }>('POST', '/api/keys', { name, scopes, review, ...(days ? { days } : {}) }),
+  /** Who sees the site (ADR 0139): the owner's, with the link that lets someone see it while it is closed. */
+  closedState: () => call<{ closed: Closed | null; link: string }>('GET', '/api/closed'),
+  setClosed: (closed: Closed | null) => call<unknown>('PUT', '/api/closed', { closed }),
+  newClosedLink: () => call<{ link: string }>('POST', '/api/closed/link', {}),
   security: () => call<SecurityReport>('GET', '/api/security'),
   securityDot: () => call<{ dot: boolean; needs: number }>('GET', '/api/security/dot'),
   removeApiKey: (id: string) => call<ApiKeys>('DELETE', `/api/keys?id=${encodeURIComponent(id)}`),
