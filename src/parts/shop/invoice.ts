@@ -75,6 +75,13 @@ export interface InvoiceDoc {
    * VAT number is said. Absent: at home.
    */
   tax?: { rule: 'oss' | 'reverse'; country: string; number: string };
+  /**
+   * An invoice in a currency other than the seller's (ADR 0134 d6): the
+   * seller's currency, the rate (how much of it one unit of the invoice's
+   * currency is), whose rate and of which day, and the VAT total in it, as
+   * Romanian law and EN 16931 (BT-6, BT-111) ask.
+   */
+  taxCurrency?: { code: string; rate: number; source: 'ecb' | 'bnr' | 'shop'; day: string; vat: number };
 }
 
 /** The category of a rate on an invoice (ADR 0134 d6): what a zero rate is depends on why nothing is charged. */
@@ -98,7 +105,19 @@ const netOf = (gross: number, rate: number): number => gross - vatIn(gross, rate
 export function invoiceDoc(
   order: Order,
   seller: Seller,
-  made: { kind: InvoiceDocKind; series: string; seq: number; number: string; at: Date; paid: boolean; paymentName: string; of?: { number: string; issued: string }; fallbackCountry: string },
+  made: {
+    kind: InvoiceDocKind;
+    series: string;
+    seq: number;
+    number: string;
+    at: Date;
+    paid: boolean;
+    paymentName: string;
+    of?: { number: string; issued: string };
+    fallbackCountry: string;
+    /** The seller's currency and its rate, when the order is in another (ADR 0134 d6). */
+    exchange?: { code: string; rate: number; source: 'ecb' | 'bnr' | 'shop'; day: string };
+  },
 ): InvoiceDoc {
   const data = order.data;
   const charged = data.vat;
@@ -175,6 +194,7 @@ export function invoiceDoc(
     payment: { id: data.payment, name: made.paymentName },
     footer: seller.footer,
     ...(charged && data.tax ? { tax: { rule: data.tax.rule, country: data.tax.country, number: data.tax.number ?? '' } } : {}),
+    ...(made.exchange && made.exchange.code !== data.currency ? { taxCurrency: { ...made.exchange, vat: Math.round(vatTotal * made.exchange.rate) } } : {}),
   };
 }
 
@@ -266,7 +286,9 @@ export function ublOf(doc: InvoiceDoc): string {
   const taxes =
     `<cac:TaxTotal>${money('TaxAmount', doc.totals.vat)}` +
     doc.vat.map((v) => `<cac:TaxSubtotal>${money('TaxableAmount', v.taxable)}${money('TaxAmount', v.amount)}<cac:TaxCategory>${category(v.rate, v.category, true)}</cac:TaxCategory></cac:TaxSubtotal>`).join('') +
-    '</cac:TaxTotal>';
+    '</cac:TaxTotal>' +
+    // The VAT total in the seller's currency (BT-111): a second total, with no breakdown (BR-53).
+    (doc.taxCurrency ? `<cac:TaxTotal><cbc:TaxAmount currencyID="${xml(doc.taxCurrency.code)}">${amount(doc.taxCurrency.vat)}</cbc:TaxAmount></cac:TaxTotal>` : '');
   const totals =
     '<cac:LegalMonetaryTotal>' +
     money('LineExtensionAmount', doc.totals.net) +
@@ -296,6 +318,7 @@ export function ublOf(doc: InvoiceDoc): string {
     `<cbc:${credit ? 'CreditNoteTypeCode' : 'InvoiceTypeCode'}>${credit ? '381' : '380'}</cbc:${credit ? 'CreditNoteTypeCode' : 'InvoiceTypeCode'}>` +
     (doc.footer ? `<cbc:Note>${xml(doc.footer)}</cbc:Note>` : '') +
     `<cbc:DocumentCurrencyCode>${cur}</cbc:DocumentCurrencyCode>` +
+    (doc.taxCurrency ? `<cbc:TaxCurrencyCode>${xml(doc.taxCurrency.code)}</cbc:TaxCurrencyCode>` : '') +
     `<cbc:BuyerReference>${doc.order.number}</cbc:BuyerReference>` +
     `<cac:OrderReference><cbc:ID>${doc.order.number}</cbc:ID></cac:OrderReference>` +
     (doc.of ? `<cac:BillingReference><cac:InvoiceDocumentReference><cbc:ID>${xml(doc.of.number)}</cbc:ID><cbc:IssueDate>${doc.of.issued}</cbc:IssueDate></cac:InvoiceDocumentReference></cac:BillingReference>` : '') +

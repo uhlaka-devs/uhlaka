@@ -182,6 +182,26 @@ export function invoicePdf(doc: InvoiceDoc, logo: PdfImage | null = null): Uint8
     y += 3;
   }
 
+  // In another currency than the seller's (ADR 0134 d6): the rate and the VAT in the seller's currency.
+  const fx = doc.taxCurrency;
+  if (fx) {
+    const sources = { ecb: 'ECB', bnr: 'BNR', shop: '' } as const;
+    const words = fill(fx.source === 'shop' || !fx.day ? said.invoiceExchangeShop : said.invoiceExchange, {
+      from: doc.currency,
+      to: fx.code,
+      rate: String(fx.rate),
+      source: sources[fx.source],
+      day: fx.day,
+      vat: moneyText(sign * fx.vat, fx.code, language),
+    });
+    for (const line of pdf.wrap(words, 9, RIGHT - LEFT)) {
+      overflow(14);
+      page.text(LEFT, y + 4, line, { size: 9 });
+      y += 13;
+    }
+    y += 3;
+  }
+
   // How it is paid.
   y += 10;
   const paying = [doc.payment.name ? `${said.invoicePayment}: ${doc.payment.name}` : '', !credit && doc.totals.due && doc.payment.id === 'transfer' && s.iban ? `${said.invoiceBank}: ${s.iban}${s.bank ? ` · ${s.bank}` : ''}` : ''].filter(Boolean);

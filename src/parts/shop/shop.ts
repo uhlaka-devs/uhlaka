@@ -19,6 +19,13 @@ import {
   couponCode,
   couponOff,
   couponProblem,
+  buyerCurrency,
+  convert,
+  normalizeKeptRates,
+  rateBetween,
+  CURRENCY_COOKIE,
+  priceIn,
+  type ShopCurrency,
   countriesFor,
   countryOf,
   countryName,
@@ -66,6 +73,7 @@ import {
 } from '../../core/index.ts';
 import { type Words, wordsFor } from '../../blocks/words.ts';
 import { viesCheck } from './vies.ts';
+import { keepRates } from './rates.ts';
 import { openMailQueue } from '../../site/mail-queue.ts';
 import { normalizeTemplates, type OrderValues, renderTemplate, type TemplateName } from '../../site/site-mail.ts';
 import { byExtension, type CartLine, type ChargeAgain, type DownloadShown, type Invoicer, checkoutForm, dayOf, linesPart, type Order, type ReviewAsked, type OrderData, orderPart, orderText, type PayAsk, type PaymentChoice, renewsText, type ShopProviders, stateName, type Totals, totalsPart, type Typed } from './pages.ts';
@@ -418,7 +426,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     Object.fromEntries((await db.rows<Row>('SELECT variant, quantity FROM shop_stock WHERE product = ?', [product])).map((r) => [String(r.variant), Number(r.quantity)]));
 
   /** A line of a cart as it can be bought now: from the product as it is published, in stock or not. */
-  const resolve = async (site: Site, settings: ShopSettings, line: Kept): Promise<CartLine> => {
+  const resolve = async (site: Site, settings: ShopSettings, line: Kept, currency: ShopCurrency | null = null): Promise<CartLine> => {
     const [typeId, ...rest] = line.product.split('/');
     const slug = rest.join('/');
     const gone: CartLine = { ...line, name: line.product, href: '', sku: '', weight: 0, price: null, rate: 0, left: null, delivered: true, files: 0 };
@@ -427,7 +435,9 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     const product = entry?.product;
     if (!type || !entry || !product) return gone;
     const sold = product.options.length ? combinations(product.options).includes(line.variant) : line.variant === '';
-    const price = sold ? paid(priceOf(product, line.variant)) : null;
+    // In the buyer's currency (ADR 0134 d1): the owner's own price there, or the main one converted at the frozen rate.
+    const price = sold ? paid(priceIn(product, line.variant, currency)) : null;
+    const main = sold ? paid(priceOf(product, line.variant)) : null;
     const counted = product.counted ? ((await one('SELECT quantity FROM shop_stock WHERE id = ?', [stockId(line.product, line.variant)]))?.quantity ?? 0) : null;
     const renews = renewsOf(type, entry.fields);
     return {
@@ -439,6 +449,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       sku: priceOf(product, line.variant).sku,
       weight: weightFor(product, line.variant),
       price,
+      main,
       rate: rateFor(product, settings.rates),
       left: counted === null ? null : Number(counted),
       delivered: product.delivered,
@@ -621,7 +632,13 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     const which = route === '/_/cart' ? 'cart' : route === '/_/checkout' ? 'checkout' : 'order';
     const frame = await deps.frame(language, which);
     if (frame === null) return plain('nothing is published yet', 404);
-    const currency = site.business?.currency || 'RON';
+    // The buyer's currency (ADR 0134 d3): chosen with the switcher, else their language's, else the main one.
+    const mainCurrency = site.business?.currency || 'RON';
+    const chosenCurrency = buyerCurrency(mainCurrency, settings.currencies, language, cookieOf(request, CURRENCY_COOKIE));
+    const other: ShopCurrency | null = chosenCurrency === mainCurrency ? null : (settings.currencies.find((c) => c.code === chosenCurrency) ?? null);
+    const currency = other?.code ?? mainCurrency;
+    /** A sum of the main currency in the buyer's (delivery, a coupon): converted at the frozen rate, to the cent. */
+    const inCurrency = (n: number): number => (other ? convert(n, { ...other, rounding: 'none' }) : n);
     const money = (n: number): string => moneyText(n, currency, language);
     // The country a buyer is first offered (ADR 0122 d6): the seller's, or the business's.
     const homeCountry = settings.seller.country || countryOf(site.business?.country);
@@ -675,14 +692,18 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     // Where the order goes (ADR 0134 d4): the cart asks it first when the shop delivers by zone; the shop's ways and their prices follow it.
     const zoned = settings.zones.length > 0;
     let shipTo = cart?.country || homeCountry;
-    const own = (): ShippingMethod[] => methodsTo(settings, shipTo);
+    const own = (): ShippingMethod[] =>
+      methodsTo(settings, shipTo).map((m) => (other ? { ...m, price: inCurrency(m.price), free: m.free === null ? null : inCurrency(m.free) } : m));
     const methodOf = (id: string): ShippingMethod | null => own().find((m) => m.id === id) ?? offered.find((m) => m.id === id) ?? null;
     const ask = async (lines: (CartLine & { price: number })[], address: { street: string; town: string; county: string; postcode: string } | null): Promise<ShippingMethod[]> => {
       if (!deps.providers || !lines.length) return (offered = []);
-      const subtotal = lines.reduce((sum, l) => sum + l.price * l.quantity, 0);
+      // An extension is asked in the main currency, and its prices are converted (ADR 0134 d1): a courier's price list is in one.
+      const mainOf = (l: CartLine & { price: number }): number => l.main ?? l.price;
+      const subtotal = lines.reduce((sum, l) => sum + mainOf(l) * l.quantity, 0);
       offered = await deps.providers
-        .deliveries({ lines: lines.map((l) => ({ product: l.product, variant: l.variant, name: l.name, sku: l.sku, weight: l.weight, price: l.price, quantity: l.quantity })), subtotal, weight: lines.reduce((sum, l) => sum + l.weight * l.quantity, 0), currency, address }, language)
+        .deliveries({ lines: lines.map((l) => ({ product: l.product, variant: l.variant, name: l.name, sku: l.sku, weight: l.weight, price: mainOf(l), quantity: l.quantity })), subtotal, weight: lines.reduce((sum, l) => sum + l.weight * l.quantity, 0), currency: mainCurrency, address }, language)
         .catch(() => []);
+      if (other) offered = offered.map((m) => ({ ...m, price: inCurrency(m.price), free: m.free === null ? null : inCurrency(m.free) }));
       return offered;
     };
     /** Which way to deliver a cart is on: the one kept, or the only one there is. */
@@ -702,7 +723,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       const notices: string[] = [];
       let changed = false;
       for (const kept of cart.lines) {
-        const line = await resolve(site, settings, kept);
+        const line = await resolve(site, settings, kept, other);
         if (line.left !== null && line.quantity > line.left && line.price !== null) {
           changed = true;
           if (line.left === 0) {
@@ -718,7 +739,9 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       let code = cart.coupon;
       if (code) {
         const subtotal = bought(lines).reduce((sum, l) => sum + l.price * l.quantity, 0);
-        const kept = await couponOf(code);
+        const found = await couponOf(code);
+        // A coupon's sums are in the main currency: in the buyer's, converted (ADR 0134 d1).
+        const kept = found && other ? { ...found, value: found.kind === 'amount' ? inCurrency(found.value) : found.value, minimum: found.minimum === null ? null : inCurrency(found.minimum) } : found;
         const problem = kept ? couponProblem(kept, subtotal) : 'ended';
         if (problem === 'minimum') notices.push(said.cartCouponMinimum.replace('{code}', code).replace('{sum}', money(kept?.minimum ?? 0)));
         else if (problem) {
@@ -751,7 +774,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
             // From a product's Buy part (ADR 0065 d3).
             const variant = field('variant', 300);
             const quantity = Math.min(quantityOf(field('quantity', 6)) || 1, QUANTITY_MAX);
-            const line = await resolve(site, settings, { product, variant, quantity });
+            const line = await resolve(site, settings, { product, variant, quantity }, other);
             const there = lines.find((l) => l.product === product && l.variant === variant);
             const wanted = Math.min((there?.quantity ?? 0) + quantity, QUANTITY_MAX, line.left ?? QUANTITY_MAX);
             if (line.price === null || wanted < 1 || (!there && lines.length >= CART_LINES)) notice = 'notadded';
@@ -945,6 +968,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           totals,
           vat: settings.vat,
           currency,
+          // Bought in another currency (ADR 0134 d1): the frozen rate its prices were converted at.
+          ...(other ? { exchange: { main: mainCurrency, rate: other.rate } } : {}),
           note: typed.note ?? '',
           tracking: '',
           history: [],
@@ -1345,10 +1370,21 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       const paymentName = order.data.payment === 'transfer' ? said.checkoutTransfer : order.data.payment === 'cod' ? said.checkoutCod : (order.data.paymentName ?? '');
       // The invoice a credit note cancels: one the site made, or one the owner's app made before.
       let cancels: { number: string; issued: string } | undefined;
+      let exchange: InvoiceDoc['taxCurrency'] | undefined;
       if (of) {
         const first = await one('SELECT data FROM shop_invoice_docs WHERE invoice_id = ?', [of.id]);
         const doc = first ? (JSON.parse(String(first.data)) as InvoiceDoc) : null;
         cancels = doc ? { number: doc.number, issued: doc.issued } : { number: of.number.startsWith(of.series) ? of.number : `${of.series}${of.number}`, issued: of.createdAt.slice(0, 10) };
+        // A credit note takes back at the rate of the invoice it cancels.
+        exchange = doc?.taxCurrency;
+      }
+      // An order in another currency than the seller's (ADR 0134 d6): today's rate, BNR's when either is the leu, else the ECB's; the frozen one when neither lists it.
+      const home = site.business?.currency || 'RON';
+      if (!exchange && order.data.currency !== home) {
+        const today = rateBetween(normalizeKeptRates(await store.shopRates()), order.data.currency, home);
+        const frozen = order.data.exchange?.rate;
+        if (today) exchange = { code: home, rate: today.rate, source: today.source, day: today.day, vat: 0 };
+        else if (frozen) exchange = { code: home, rate: Number((1 / frozen).toPrecision(6)), source: 'shop', day: '', vat: 0 };
       }
       for (let tries = 0; tries < 20 && !kept; tries++) {
         const last = Number((await one('SELECT MAX(seq) AS seq FROM shop_invoice_docs WHERE series = ?', [series]))?.seq ?? 0);
@@ -1363,6 +1399,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           paymentName,
           ...(cancels ? { of: cancels } : {}),
           fallbackCountry: seller.country || countryOf(site.business?.country),
+          ...(exchange ? { exchange: { code: exchange.code, rate: exchange.rate, source: exchange.source, day: exchange.day } } : {}),
         });
         try {
           await db.run('INSERT INTO shop_invoice_docs (code, invoice_id, series, seq, data, pdf, xml, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [`${series}#${seq}`, row.id, series, seq, JSON.stringify(doc), '', '', new Date().toISOString()]);
@@ -1798,6 +1835,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     async chores(now) {
       await db.run('DELETE FROM shop_carts WHERE updated_at <= ?', [new Date(now.getTime() - CART_DAYS * DAY).toISOString()]);
       await invoiceChores(now);
+      // Today's exchange rates (ADR 0134 d2), about once a day, only while the shop sells in another currency.
+      if ((await settingsOf()).currencies.length) await keepRates(store, now).catch(() => undefined);
     },
     ordersOf,
     lent: {
@@ -1911,7 +1950,10 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     if (!line) throw new Error(`order ${earlier.number} has no line of "${String(product).slice(0, 80)}" that renews`);
     const site = await store.site();
     const settings = await settingsOf();
-    const now = await resolve(site, settings, { product: line.product, variant: line.variant, quantity: 1 });
+    // Renewed in the currency it was bought in, while the shop still sells in it (ADR 0134 d1); otherwise in the main one.
+    const main = site.business?.currency || 'RON';
+    const kept = earlier.data.currency === main ? null : (settings.currencies.find((c) => c.code === earlier.data.currency) ?? null);
+    const now = await resolve(site, settings, { product: line.product, variant: line.variant, quantity: 1 }, kept);
     if (now.price === null || !now.renews) throw new Error(`${line.name} is no longer sold as a product that renews`);
     const rate = settings.vat ? now.rate : 0;
     const data: OrderData = {
@@ -1923,7 +1965,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       transfer: earlier.data.payment === 'transfer' && settings.transfer.on ? { holder: settings.transfer.holder, iban: settings.transfer.iban, bank: settings.transfer.bank } : null,
       totals: totalsOf([{ price: now.price, quantity: 1, rate }], null, settings),
       vat: settings.vat,
-      currency: site.business?.currency || earlier.data.currency,
+      currency: kept?.code ?? main,
+      ...(kept ? { exchange: { main, rate: kept.rate } } : {}),
       note: '',
       tracking: '',
       history: [{ state: 'waiting', at: new Date().toISOString() }],

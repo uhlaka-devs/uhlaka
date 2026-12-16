@@ -11,7 +11,7 @@ import { lockOf, membersOf } from './export.ts';
 import { contentsOf, SiteBuilder } from './built.ts';
 import { mediaResponse } from './serve-media.ts';
 import { faviconOf } from './favicon.ts';
-import { contentTypes, EMBED_ORIGINS, fillSections, hasWho, LANGUAGE_COOKIE, mediaKindOf, mediaNameOf, nextWhoChange, preferredLanguage, prefixOf, showWho, type SitePage, VISITOR_MARKS, whoAsksVisitor } from '../core/index.ts';
+import { contentTypes, CURRENCY_COOKIE, currenciesShown, currencyCode, EMBED_ORIGINS, fillSections, hasWho, LANGUAGE_COOKIE, mediaKindOf, mediaNameOf, nextWhoChange, preferredLanguage, prefixOf, showWho, type SitePage, VISITOR_MARKS, whoAsksVisitor } from '../core/index.ts';
 import { fillVisitorParts, hasVisitorParts } from './visitor-parts.ts';
 import { wordsFor } from '../blocks/words.ts';
 import { lockCookie, lockedPage } from './locks.ts';
@@ -502,6 +502,26 @@ export function startRuntime(
       return new Response(null, {
         status: 303,
         headers: { location: next, 'cache-control': 'no-store', 'set-cookie': `${LANGUAGE_COOKIE}=${encodeURIComponent(chosen)}; Path=/; SameSite=Lax; Max-Age=31536000${secure ? '; Secure' : ''}` },
+      });
+    }
+    if (url.pathname === '/_/currency' && (request.method === 'GET' || request.method === 'HEAD')) {
+      // A currency chosen with the switcher (ADR 0134 d3): kept while the shop sells in it, then back to the page it was chosen on.
+      const back = (() => {
+        try {
+          const from = new URL(request.headers.get('referer') ?? '');
+          return from.host === url.host && /^\/(?!\/)[^\s\\]*$/.test(from.pathname) ? `${from.pathname}${from.search}` : '/';
+        } catch {
+          return '/';
+        }
+      })();
+      const chosen = currencyCode(url.searchParams.get('c'));
+      const now = await shop.settings();
+      const main = (await store.site()).business?.currency || 'RON';
+      if (!now.on || !chosen || !currenciesShown(main, now.currencies).includes(chosen)) return new Response(null, { status: 303, headers: { location: back, 'cache-control': 'no-store' } });
+      const secure = url.protocol === 'https:' || request.headers.get('x-forwarded-proto') === 'https';
+      return new Response(null, {
+        status: 303,
+        headers: { location: back, 'cache-control': 'no-store', 'set-cookie': `${CURRENCY_COOKIE}=${chosen}; Path=/; SameSite=Lax; Max-Age=31536000${secure ? '; Secure' : ''}` },
       });
     }
     if (url.pathname === '/_' || url.pathname === '/_/') return new Response('uhlaka runtime\n', { headers: { 'content-type': 'text/plain; charset=utf-8' } });

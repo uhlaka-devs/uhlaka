@@ -14,7 +14,7 @@
  */
 import { getContext, type Snippet } from 'svelte';
 import type { Alternate, MenuLink, Site } from '../core/index.ts';
-import { areaBlock, choicePath, popupHere, popupId, popupOfHref, holdsCurrent, isLink, isMega, layoutOf, measureFor, menuLeadsAway, pictureIn } from '../core/index.ts';
+import { areaBlock, buyerCurrency, choicePath, currenciesShown, popupHere, popupId, popupOfHref, holdsCurrent, isLink, isMega, layoutOf, measureFor, menuLeadsAway, pictureIn } from '../core/index.ts';
 import BlockView from './BlockView.svelte';
 import { type EntryLists, marker, setEditing, setLists, setMeasure, setPopups, setSite } from './editing.ts';
 import { ALTERNATES, wordsFor } from './words.ts';
@@ -106,6 +106,9 @@ const bottom = $derived(area(frame.bottom));
 const bar = $derived(frame.header ? area(site.header?.bar ?? '') : null);
 const search = $derived(site.header?.search === true);
 const cart = $derived(site.header?.cart === true && site.shop !== undefined);
+/** The currencies the shop sells in (ADR 0134 d3), beside the languages; the one of this page's language marked. */
+const moneys = $derived(site.shop?.currencies?.length ? currenciesShown(site.shop.currency, site.shop.currencies) : []);
+const money = $derived(site.shop ? buyerCurrency(site.shop.currency, site.shop.currencies ?? [], site.language) : '');
 /** What is new where a visitor signed in follows (ADR 0120 d5): shown by the site's small script only while there is something. */
 const notices = $derived((site.types ?? []).some((t) => t.comments && t.commentsBy));
 /** A Call button on a phone (ADR 0118 d2): to the phone of the business details, drawn only while there is one. */
@@ -198,6 +201,12 @@ const footerArea = $derived(frame.footer ? area(site.footerSection ?? '') : null
         {#each others as other}<a href={site.served && !editing ? choicePath(other.language, other.href) : other.href} hreflang={other.language} lang={other.language} aria-current={other.current ? 'true' : undefined}><span class="lang-long">{other.name}</span><span class="lang-short" aria-hidden="true">{other.language.toUpperCase()}</span></a>{/each}
       </nav>
     {/if}{#if !!split && !framing}{@html LANGUAGES_END}{/if}
+    {#if moneys.length > 1}
+      <!-- The buyer's currency (ADR 0134 d3): kept in a cookie by the site; the page's script marks it and shows its prices. -->
+      <nav class="site-currencies" aria-label={words.currencies}>
+        {#each moneys as code}<a href={editing ? undefined : `/_/currency?c=${code}`} data-currency-to={code} aria-current={code === money ? 'true' : undefined}>{code}</a>{/each}
+      </nav>
+    {/if}
     {#if site.schemeSwitch}
       <!-- Shown by the site's one script, which turns the colours (ADR 0074 d4); without it, the device decides. -->
       <button class="scheme-switch" type="button" hidden={!editing}>

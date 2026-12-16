@@ -21,6 +21,8 @@ export interface CartLine {
   weight: number;
   /** What one costs now, with VAT; null: it can no longer be bought. */
   price: number | null;
+  /** The same in the main currency (ADR 0134 d1), when the cart is in another; what an extension's delivery is asked with. */
+  main?: number | null;
   rate: number;
   /** What is left when its stock is counted; null when it is not. */
   left: number | null;
@@ -71,6 +73,12 @@ export interface OrderData {
   /** VAT was charged when it was placed. */
   vat: boolean;
   currency: string;
+  /**
+   * Bought in a currency other than the main one (ADR 0134 d1): the main one,
+   * and the frozen rate (how much of `currency` one unit of it was) the prices
+   * were converted at. Absent: in the main currency.
+   */
+  exchange?: { main: string; rate: number };
   note: string;
   tracking: string;
   history: { state: OrderState; at: string }[];

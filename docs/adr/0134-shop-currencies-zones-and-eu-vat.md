@@ -64,6 +64,50 @@ checkout, and any ISO 4217 currency.
 
 ## How it is being built
 
+- **d1, currencies.** `ShopSettings.currencies` (at most 10): each a code
+  of ISO 4217, a `rate` (how much of it one unit of the main currency,
+  `site.business.currency`, is), a `rounding` (`none`, `whole`, `99`) and
+  where the rate came from (`ecb`, `bnr`, `typed`, with its day). The rate
+  is frozen when the currency is added and changes only when the owner
+  presses "Use today's rate" or types one. Products are not rewritten: a
+  price in another currency is the owner's own (`product.prices[code]`, and
+  a combination's `variants[key].prices[code]`; a combination without a
+  price of its own takes the product's) or the main price converted at the
+  frozen rate and rounded (`priceIn`, `convert` in `src/core/currency.ts`).
+  A currency without minor units (the yen) is always whole. Delivery, a
+  coupon's sum and its smallest order are converted to the cent; an
+  extension's ways to deliver are asked in the main currency and their
+  prices converted. An order keeps its `currency` and `exchange` (the main
+  currency and the frozen rate); a renewal stays in its currency while the
+  shop sells in it. Payment extensions are told the order's currency.
+- **d2, rates.** `src/parts/shop/rates.ts` reads the ECB's
+  `eurofxref-daily.xml` and BNR's `nbrfxrates.xml` into `meta`
+  (`shop:rates`), from the clock about once a day while the shop sells in
+  another currency, and when the owner opens Settings → Shop
+  (`GET /api/shop/rates`, which also gives today's rate to each currency).
+  A bank that does not answer keeps its last rates; a failure is tried again
+  an hour later. `rateBetween` takes BNR's when either currency is the leu
+  and BNR lists the other, else the ECB's through the euro.
+- **d3, the buyer's currency.** `buyerCurrency`: the cookie `uhlaka_currency`
+  while the shop sells in it, else the currency of the language's country
+  (`languageCurrency`: a small map, a region in the language's code first;
+  Bulgaria in euro; English names none), else the main one. A built page
+  draws each price in every currency (`data-currency`, the language's
+  shown, the others `hidden`; a combination's words in `data-money`), and
+  the site's script shows the cookie's, so the page and the HTML cache stay
+  one per language. The switcher (`.site-currencies`, beside the languages)
+  links to `/_/currency?c=EUR`, which keeps the cookie and goes back to the
+  page. The cart, checkout and the order are drawn in the buyer's currency;
+  a change of currency during checkout shows the new total first, as any
+  change does.
+- **d6, invoices in another currency.** When an order's currency is not the
+  seller's (the main one), the invoice keeps `taxCurrency`: the main
+  currency, today's rate when it is made (BNR's for the leu, else the
+  ECB's; the frozen rate inverted when neither lists it), whose and of which
+  day, and the VAT total in it. The PDF says the rate and that VAT; the UBL
+  carries `TaxCurrencyCode` and a second `TaxTotal` with only the amount
+  (BT-6, BT-111, BR-53). A credit note takes the rate of the invoice it
+  cancels.
 - **d4, shipping zones.** `ShopSettings.zones` (at most 10), each a name, a
   list of countries and `rest` for every other country (one zone at most).
   A way that sends keeps its prices by zone in `zones`; a zone left out is
@@ -90,7 +134,7 @@ checkout, and any ISO 4217 currency.
   Reverse charge: both VAT numbers; category `K` (intra-Community supply,
   `VATEX-EU-IC`, with the delivery's country and day, BR-IC-11 and 12) when
   something is sent, `AE` (`VATEX-EU-AE`) otherwise, each with the article
-  of Directive 2006/112/EC on the PDF. The main-currency lines wait for d1.
+  of Directive 2006/112/EC on the PDF.
 
 ## Not done here
 

@@ -4533,6 +4533,15 @@ export class Store {
     await this.setMeta(SHOP_SETTINGS, value);
   }
 
+  /** The exchange rates the shop read last (ADR 0134 d2), as saved; `normalizeKeptRates` cleans them. Not a change any page shows. */
+  async shopRates(): Promise<unknown> {
+    return this.getMeta(SHOP_RATES);
+  }
+
+  async setShopRates(value: unknown): Promise<void> {
+    await this.setMeta(SHOP_RATES, value);
+  }
+
   /** The mail server set in Settings → E-mail (ADR 0064 d5), and the owner's words for each message to visitors. */
   async mailSettings(): Promise<unknown> {
     return this.getMeta(MAIL_SETTINGS);
@@ -4769,6 +4778,7 @@ const MAIL_SETTINGS = 'mail';
 const MAIL_TEMPLATES = 'mail:templates';
 /** Where the shop's settings are kept (ADR 0065). */
 const SHOP_SETTINGS = 'shop';
+const SHOP_RATES = 'shop:rates';
 /** Where the keys trusted to sign extensions are kept (ADR 0096 d2). */
 const EXTENSION_KEYS = 'extension:keys';
 

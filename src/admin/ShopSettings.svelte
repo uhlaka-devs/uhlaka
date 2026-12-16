@@ -5,7 +5,7 @@
  * of sale, and who handles orders. While off, nothing else is shown, and
  * nothing of the shop is loaded on the server.
  */
-import { countriesFor, countryName, EU_COUNTRIES, inEu, INVOICE_MAKERS, MAX_ZONES, INVOICES_WHEN, invoiceNumber, moneyOf, type Seller, sellerMissing, type ShippingMethod, type ShippingZone, type ShopSettings, typedMoney } from '../core/index.ts';
+import { allCurrencies, convert, countriesFor, countryName, currencyName, MAX_CURRENCIES, rateValue, ROUNDINGS, type Rounding, type ShopCurrency, EU_COUNTRIES, inEu, INVOICE_MAKERS, MAX_ZONES, INVOICES_WHEN, invoiceNumber, moneyOf, type Seller, sellerMissing, type ShippingMethod, type ShippingZone, type ShopSettings, typedMoney } from '../core/index.ts';
 import { api, type ExtensionInfo } from './api.ts';
 import PlacedViews from './PlacedViews.svelte';
 import TypeNaming, { type Naming } from './TypeNaming.svelte';
@@ -109,6 +109,40 @@ const saveSeller = (key: keyof Seller): Promise<void> => save({ seller: { [key]:
 const countries = countriesFor(adminLanguage());
 const missing = $derived(sellerMissing(settings.seller, settings.vat));
 const hasApp = $derived(extensions.some((e) => e.enabled && e.asks?.invoices));
+// Currencies (ADR 0134 d1, d2): each with a rate frozen when it is added, changed only by "Use today's rate" or by typing one.
+// svelte-ignore state_referenced_locally
+let currencies = $state<(Omit<ShopCurrency, 'rate'> & { rate: string })[]>(settings.currencies.map((c) => ({ ...c, rate: String(c.rate) })));
+let main = $state('');
+let today = $state<Record<string, { rate: number; source: 'ecb' | 'bnr'; day: string }>>({});
+$effect(() => {
+  if (!settings.on) return;
+  api
+    .shopRates()
+    .then((answer) => ((main = answer.main), (today = answer.today)))
+    .catch(() => {});
+});
+const saveCurrencies = (): Promise<void> =>
+  save({ currencies: currencies.filter((c) => rateValue(c.rate) !== null).map((c) => ({ ...c, rate: rateValue(c.rate) as number })) });
+const addCurrency = (code: string): void => {
+  if (!code || currencies.some((c) => c.code === code)) return;
+  const known = today[code];
+  currencies = [...currencies, known ? { code, rate: String(known.rate), rounding: 'none', source: known.source, day: known.day } : { code, rate: '', rounding: 'none', source: 'typed', day: '' }];
+  void saveCurrencies();
+};
+const useToday = (i: number): void => {
+  const c = currencies[i];
+  const known = c ? today[c.code] : undefined;
+  if (!c || !known) return;
+  currencies[i] = { ...c, rate: String(known.rate), source: known.source, day: known.day };
+  void saveCurrencies();
+};
+const SOURCES = { ecb: 'ECB', bnr: 'BNR', typed: '' } as const;
+const ROUNDING_WORDS: Record<Rounding, () => string> = { none: () => t.shop.roundingNone, whole: () => t.shop.roundingWhole, '99': () => t.shop.rounding99 };
+/** What 100 of the main currency comes to, as an example beside each currency. */
+const example = (c: { code: string; rate: string; rounding: Rounding }): string => {
+  const rate = rateValue(c.rate);
+  return rate === null ? '' : `100 ${main} → ${(convert(10000, { code: c.code, rate, rounding: c.rounding }) / 100).toFixed(2)} ${c.code}`;
+};
 const rates = (typed: string): number[] => typed.split(/[;,\s]+/).filter(Boolean).map((r) => Number(r.replace(',', '.')));
 </script>
 
@@ -148,6 +182,38 @@ const rates = (typed: string): number[] => typed.split(/[;,\s]+/).filter(Boolean
     <small>{t.shop.reverseHint}</small>
     {#if (settings.oss || settings.reverse) && !inEu(settings.seller.country)}<p class="bad" data-shop-eu-seller>{t.shop.euSeller}</p>{/if}
   {/if}
+  <h4>{t.shop.currencies}</h4>
+  <small>{say(t.shop.currenciesHint, { main: main || '…' })}</small>
+  {#each currencies as c, i (c.code)}
+    <div class="currency" data-shop-currency={c.code}>
+      <strong title={currencyName(c.code, adminLanguage())}>{c.code}</strong>
+      <label class="field">
+        <span>{say(t.shop.currencyRate, { main: main || '…', code: c.code })}</span>
+        <input type="text" inputmode="decimal" bind:value={c.rate} onchange={() => { c.source = 'typed'; c.day = ''; void saveCurrencies(); }} data-shop-currency-rate />
+        <small>{c.source === 'typed' ? (rateValue(c.rate) === null ? say(t.shop.currencyRateNone, { code: c.code }) : t.shop.currencyRateTyped) : say(t.shop.currencyRateFrom, { source: SOURCES[c.source], day: c.day })}{example(c) ? ` · ${example(c)}` : ''}</small>
+      </label>
+      <label class="field">
+        <span>{t.shop.currencyRounding}</span>
+        <select bind:value={c.rounding} onchange={saveCurrencies} data-shop-currency-rounding>
+          {#each ROUNDINGS as r}<option value={r}>{ROUNDING_WORDS[r]()}</option>{/each}
+        </select>
+      </label>
+      <button type="button" class="quiet" aria-label={say(t.shop.currencyRemove, { code: c.code })} onclick={() => { currencies = currencies.filter((_, j) => j !== i); void saveCurrencies(); }}>{t.shop.remove}</button>
+      {#if today[c.code]}
+        <div class="today">
+          <button type="button" class="quiet" disabled={String(today[c.code]?.rate) === c.rate} onclick={() => useToday(i)} data-shop-currency-today>{t.shop.currencyToday}</button>
+          <small>{say(t.shop.currencyTodayIs, { rate: today[c.code]?.rate ?? '', source: SOURCES[today[c.code]?.source ?? 'ecb'], day: today[c.code]?.day ?? '' })}</small>
+        </div>
+      {/if}
+    </div>
+  {/each}
+  {#if currencies.length < MAX_CURRENCIES}
+    <select aria-label={t.shop.currencyAdd} onchange={(e) => { addCurrency(e.currentTarget.value); e.currentTarget.value = ''; }} data-shop-currency-add>
+      <option value="">{t.shop.currencyAdd}…</option>
+      {#each allCurrencies().filter((code) => code !== main && !currencies.some((c) => c.code === code)) as code}<option value={code}>{code} · {currencyName(code, adminLanguage())}</option>{/each}
+    </select>
+  {/if}
+
   <h4>{t.shop.payments}</h4>
   <label class="check">
     <input type="checkbox" checked={transfer.on} onchange={(e) => { transfer.on = e.currentTarget.checked; void save({ transfer: { ...transfer } }); }} data-shop-transfer />
@@ -306,6 +372,9 @@ const rates = (typed: string): number[] => typed.split(/[;,\s]+/).filter(Boolean
   .zone-prices { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: 0 var(--sp-2); border: 0; padding: 0; margin: var(--sp-2) 0 0; }
   .zone-prices legend { font-size: var(--size-s); padding: 0; }
   .zone-prices small { grid-column: 1 / -1; }
+  .currency { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr) minmax(0, 12rem) auto; gap: var(--sp-2); align-items: end; border-top: 1px solid var(--outline-variant); padding-top: var(--sp-1); margin-top: var(--sp-2); }
+  .currency strong, .currency > button { align-self: center; }
+  .currency .today { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
   .zone { border-top: 1px solid var(--outline-variant); padding-top: var(--sp-1); margin-top: var(--sp-2); }
   .countries { display: flex; flex-wrap: wrap; gap: var(--sp-1); list-style: none; padding: 0; margin: var(--sp-2) 0 0; }
   .countries li { display: inline-flex; align-items: center; gap: 0.25rem; background: var(--surface-high); border-radius: 999px; padding: 0 0 0 var(--sp-2); font-size: var(--size-s); }

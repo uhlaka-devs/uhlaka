@@ -217,6 +217,23 @@ const PORT = 4431;
     }
     assert(zoned.zones.length === 0 && !zoned.shipping[0].zones, 'without zones, every way sends everywhere again');
 
+    // A second currency (ADR 0134 d1): added, its rate typed and its rounding chosen; then taken away again.
+    let moneySaved = zonesSaved((d) => d.includes('"currencies"') && d.includes('"EUR"'));
+    await page.locator('[data-shop-currency-add]').selectOption('EUR');
+    const euro = page.locator('[data-shop-currency="EUR"]');
+    await euro.waitFor();
+    await euro.locator('[data-shop-currency-rate]').fill('0.2');
+    await euro.locator('[data-shop-currency-rate]').blur();
+    moneySaved = zonesSaved((d) => d.includes('"rounding":"99"'));
+    await euro.locator('[data-shop-currency-rounding]').selectOption('99');
+    let moneyed = (await (await moneySaved).json()).settings;
+    assert(moneyed.currencies.length === 1 && moneyed.currencies[0].code === 'EUR' && moneyed.currencies[0].rate === 0.2 && moneyed.currencies[0].rounding === '99', 'a currency is added with a rate typed and a rounding');
+    if (shots) await page.screenshot({ path: join(shots, 'shop-currencies.png'), fullPage: true });
+    moneySaved = zonesSaved((d) => d.includes('"currencies":[]'));
+    await euro.getByRole('button', { name: 'Remove EUR' }).click();
+    moneyed = (await (await moneySaved).json()).settings;
+    assert(moneyed.currencies.length === 0, 'and taken away');
+
     // Selling to other EU countries (ADR 0134 d5): both boxes, and a word while the seller's country is not set.
     await page.locator('[data-shop-oss]').check();
     await page.locator('[data-shop-eu-seller]').waitFor();

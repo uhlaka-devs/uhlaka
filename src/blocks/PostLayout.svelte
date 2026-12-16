@@ -116,7 +116,7 @@ setEntry({ post, type: type ?? postsType(), language: site.language, editing: ed
   {#if forBar && site.shop}
     <!-- Shown once the Buy part has scrolled away, while the style keeps "Add to cart" in view (ADR 0085 d8). -->
     <div class="buy-bar" aria-hidden="true">
-      <p><strong>{post.title}</strong> <ShopPrice shop={site.shop} shown={forBar} language={site.language} tag="span" /></p>
+      <p><strong>{post.title}</strong> <ShopPrice shop={site.shop} shown={forBar} language={site.language} tag="span" product={post.product} type={kind.id} slug={post.of ?? post.slug} /></p>
       <a class="button" href="#buy" tabindex="-1">{words.shopBuy}</a>
     </div>
   {/if}

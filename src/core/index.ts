@@ -13,6 +13,7 @@ export * from './links.ts';
 export * from './structured.ts';
 export * from './content.ts';
 export * from './countries.ts';
+export * from './currency.ts';
 export * from './euvat.ts';
 export * from './css.ts';
 export * from './duplicate.ts';
