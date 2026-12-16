@@ -255,9 +255,10 @@ function mailServer(mails) {
           await Promise.all([page.waitForNavigation(), page.locator('main button[type="submit"]').click()]);
         } else {
           await page.goto(site('/_/account'));
-          await page.locator('input[name="email"]').fill(email);
-          await page.locator('input[name="current"]').fill('long enough pass');
-          await Promise.all([page.waitForNavigation(), page.locator('main button[type="submit"]').click()]);
+          const withPassword = page.locator('form[action^="/_/account/signin"]');
+          await withPassword.locator('input[name="email"]').fill(email);
+          await withPassword.locator('input[name="current"]').fill('long enough pass');
+          await Promise.all([page.waitForNavigation(), withPassword.locator('button[type="submit"]').click()]);
         }
         await check(page, 'My account');
         await page.goto(site('/community/'));
@@ -267,10 +268,17 @@ function mailServer(mails) {
         // Signing in, with a wrong password.
         const other = await open(as);
         await other.goto(site('/_/account'));
-        await other.locator('input[name="email"]').fill(email);
-        await other.locator('input[name="current"]').fill('not the password');
-        await Promise.all([other.waitForNavigation(), other.locator('main button[type="submit"]').click()]);
+        const withPassword = other.locator('form[action^="/_/account/signin"]');
+        await withPassword.locator('input[name="email"]').fill(email);
+        await withPassword.locator('input[name="current"]').fill('not the password');
+        await Promise.all([other.waitForNavigation(), withPassword.locator('button[type="submit"]').click()]);
         await check(other, 'signing in refused');
+        // Asking for a code by e-mail (ADR 0138 d3): the page that asks for it.
+        await other.goto(site('/_/account'));
+        const withCode = other.locator('form[action^="/_/account/code"]');
+        await withCode.locator('input[name="email"]').fill(email);
+        await Promise.all([other.waitForNavigation(), withCode.locator('button[type="submit"]').click()]);
+        await check(other, 'a code asked for');
         await other.context().close();
       }
       console.log(`ok  ${style}: every page and state checked, light and dark, wide and on a phone`);
