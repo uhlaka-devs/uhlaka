@@ -1,6 +1,7 @@
 # ADR 0141 — What beta promises: what stays, what may change, how updates come
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-16: "Accept așa" (accept it as it
+  is), on the decision card in the thread "Decide what beta promises")
 - **Date:** 2026-12-16
 - **Asked by:** David, 2026-12-16, project chat ("da", to the coordinator's
   proposal to write down what beta promises before beta 1)
