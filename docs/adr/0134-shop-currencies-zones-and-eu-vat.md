@@ -62,6 +62,36 @@ checkout, and any ISO 4217 currency.
 3. **d5:** checking a business buyer's VAT number with VIES at checkout (A, recommended; it is a call to an EU service), or only its form (B).
 4. **Which currencies to offer first:** any of ISO 4217 (A, recommended), or a short list (EUR, RON, USD, GBP, HUF, PLN, CZK, BGN, CHF) (B).
 
+## How it is being built
+
+- **d4, shipping zones.** `ShopSettings.zones` (at most 10), each a name, a
+  list of countries and `rest` for every other country (one zone at most).
+  A way that sends keeps its prices by zone in `zones`; a zone left out is
+  not offered that way, and a way with no zone prices sends everywhere at
+  its one price, so a shop that adds zones keeps working. A way picked up
+  is offered whatever the country. `methodsTo` and `deliversTo` in
+  `src/core/shop.ts` decide; the cart keeps the country with its lines.
+  The ways an extension offers are asked as before, without the country.
+- **d5, EU VAT.** Two settings, not one: `oss` ("I am registered for
+  OSS") and `reverse` (business buyers of other member states pay no VAT),
+  since reverse charge applies whether or not the seller uses OSS. The table
+  is `EU_VAT` in `src/core/euvat.ts`, checked on the day it names
+  (`EU_VAT_AS_OF`). A product's category is read from its rate in the
+  seller's country (`rateKind`: standard, the n-th reduced, super-reduced,
+  zero) and charged as the same kind there (`rateThere`); delivery takes the
+  buyer's standard rate. Under OSS the price with VAT stays as written and
+  only the VAT inside it changes, so a cached page and the cart agree.
+  Under reverse charge each price loses the VAT it held; the checkout shows
+  the new total and the buyer confirms it. VIES is asked only when the order
+  is sent (`src/parts/shop/vies.ts`, the number alone, 6 seconds at most,
+  an answer kept a day or an hour); one that does not answer leaves the VAT
+  charged. The order keeps `tax` (`rule`, `country`, `number`, `checked`).
+- **d6, invoices.** OSS: the buyer's rates and a sentence naming OSS.
+  Reverse charge: both VAT numbers; category `K` (intra-Community supply,
+  `VATEX-EU-IC`, with the delivery's country and day, BR-IC-11 and 12) when
+  something is sent, `AE` (`VATEX-EU-AE`) otherwise, each with the article
+  of Directive 2006/112/EC on the PDF. The main-currency lines wait for d1.
+
 ## Not done here
 
 - Gift cards, partial refunds, abandoned carts and the rest of ADR 0131

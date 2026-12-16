@@ -102,7 +102,7 @@ export function invoicePdf(doc: InvoiceDoc, logo: PdfImage | null = null): Uint8
     b.company?.name || b.name,
     ...(b.company ? [b.name] : []),
     ...place(b.street, b.postcode, b.town, b.county, b.country),
-    ...(b.company?.taxCode ? [`${said.invoiceTaxCode}: ${b.company.taxCode}`] : []),
+    ...(doc.tax?.number ? [`${said.invoiceVatId}: ${doc.tax.number}`] : b.company?.taxCode ? [`${said.invoiceTaxCode}: ${b.company.taxCode}`] : []),
     ...(b.company?.registration ? [`${said.invoiceRegistration}: ${b.company.registration}`] : []),
     ...[b.email, b.phone].filter(Boolean),
   ];
@@ -170,6 +170,16 @@ export function invoicePdf(doc: InvoiceDoc, logo: PdfImage | null = null): Uint8
   if (!vatShown) {
     page.text(LEFT, y + 4, said.invoiceNoVat, { size: 9, color: GREY });
     y += 16;
+  }
+  // Why the VAT is not the seller's country's (ADR 0134 d6).
+  const taxSaid = doc.tax?.rule === 'reverse' ? (doc.vat.some((v) => v.category === 'K') ? said.invoiceIntraEu : said.invoiceReverse) : doc.tax?.rule === 'oss' ? fill(said.invoiceOss, { country: countryName(doc.tax.country, doc.language) }) : '';
+  if (taxSaid) {
+    for (const line of pdf.wrap(taxSaid, 9, RIGHT - LEFT, doc.tax?.rule === 'reverse')) {
+      overflow(14);
+      page.text(LEFT, y + 4, line, { size: 9, bold: doc.tax?.rule === 'reverse' });
+      y += 13;
+    }
+    y += 3;
   }
 
   // How it is paid.

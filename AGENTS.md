@@ -145,6 +145,20 @@ Rules that keep the site editable and good-looking:
   `shop.files` (base64) and reach buyers only after payment. A type that
   sells may set `reviews: true`; reviews themselves are written by buyers on
   the site, never in a content file.
+- **Shipping zones** (ADR 0134 d4): `ShopSettings.zones` lists countries
+  (or `rest: true`, every country no other zone lists); a way that sends
+  may carry `zones` (zone id → price). `methodsTo(settings, country)` is the
+  one place that says which of the shop's own ways a country is offered and
+  at what price: use it, never `settings.shipping` directly, in the cart and
+  the checkout. Without zones it returns every way, as before.
+- **EU VAT** (ADR 0134 d5, d6): the rates of every member state are
+  `EU_VAT` in `src/core/euvat.ts`, carried and updated with a release
+  (change `EU_VAT_AS_OF` with them); never fetch them. `vatRuleOf` says how
+  an order is charged (`home`, `oss`, `reverse`), `rateThere` the rate of the
+  same kind in the buyer's country. VIES is asked only at checkout, with the
+  number alone (`viesCheck`; tests pass `vies` to `startRuntime`). An
+  order's `tax` is what its invoice says: category `K` or `AE` with their
+  exemption codes, and both VAT numbers.
 - **Comments and who writes them** (ADR 0120 d1): a type with `comments: true`
   may set `commentsBy` (`signed`, or `members` with `commentLevels`, the
   member levels' ids); left out, anyone writes with a name and an e-mail.
