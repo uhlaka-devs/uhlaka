@@ -8,6 +8,7 @@
  * number, so that no sum is ever a fraction a computer rounds.
  */
 import { countryOf } from './countries.ts';
+import { cleanCurrencies, cleanCurrencyPrices, convertPrice, type CurrencyPrice, type ShopCurrency } from './currency.ts';
 import type { ContentType } from './types.ts';
 import { isObject, str } from './util.ts';
 
@@ -24,6 +25,8 @@ export interface ProductVariant {
   sku: string;
   /** In grams (ADR 0079 d6); null: the product's. */
   weight: number | null;
+  /** Its own prices in other currencies (ADR 0134 d1), by code; absent: converted from its price in the main one. */
+  prices?: Record<string, CurrencyPrice>;
 }
 
 export interface Product {
@@ -31,6 +34,12 @@ export interface Product {
   price: number | null;
   /** The price it is sold at for now; null for none. */
   sale: number | null;
+  /**
+   * The owner's own prices in the shop's other currencies (ADR 0134 d1), by
+   * code: they stay as written. A currency left out is the main price
+   * converted at the shop's frozen rate and rounded.
+   */
+  prices?: Record<string, CurrencyPrice>;
   sku: string;
   /** In grams, for a courier's price and AWB (ADR 0079 d6); null when not given. */
   weight: number | null;
@@ -178,14 +187,18 @@ export function normalizeProduct(input: unknown): Product {
   const variants: Record<string, ProductVariant> = {};
   for (const [key, given] of Object.entries(isObject(raw.variants) ? raw.variants : {})) {
     if (!keys.has(key) || !isObject(given)) continue;
-    const own = { price: moneyOf(given.price), sale: moneyOf(given.sale), sku: str(given.sku, 60).trim(), weight: weightOf(given.weight) };
+    const own: ProductVariant = { price: moneyOf(given.price), sale: moneyOf(given.sale), sku: str(given.sku, 60).trim(), weight: weightOf(given.weight) };
     const base = own.price ?? price;
     if (own.sale !== null && (base === null || own.sale >= base)) own.sale = null;
-    if (own.price !== null || own.sale !== null || own.sku || own.weight !== null) variants[key] = own;
+    const prices = cleanCurrencyPrices(given.prices, moneyOf);
+    if (prices) own.prices = prices;
+    if (own.price !== null || own.sale !== null || own.sku || own.weight !== null || prices) variants[key] = own;
   }
+  const prices = cleanCurrencyPrices(raw.prices, moneyOf);
   return {
     price,
     sale: sale !== null && price !== null && sale < price ? sale : null,
+    ...(prices ? { prices } : {}),
     sku: str(raw.sku, 60).trim(),
     weight: weightOf(raw.weight),
     vat,
@@ -241,6 +254,25 @@ export function priceOf(product: Product, variant = ''): { price: number | null;
   // A variant with a price of its own has only its own sale; one without takes the product's.
   const sale = own.price !== null ? own.sale : (own.sale ?? product.sale);
   return { price, sale: sale !== null && price !== null && sale < price ? sale : null, sku: own.sku || product.sku };
+}
+
+/**
+ * What one combination costs in a currency (ADR 0134 d1): in the main one
+ * ({@link priceOf}); in another, the price the owner wrote for it there (the
+ * combination's own, then the product's when the combination has no price of
+ * its own), otherwise its main price converted at the frozen rate and
+ * rounded. Null `currency` is the main one.
+ */
+export function priceIn(product: Product, variant: string, currency: Pick<ShopCurrency, 'code' | 'rate' | 'rounding'> | null): { price: number | null; sale: number | null; sku: string } {
+  const main = priceOf(product, variant);
+  if (!currency) return main;
+  const own = variant ? product.variants[variant] : undefined;
+  const written = own?.prices?.[currency.code] ?? (own?.price == null ? product.prices?.[currency.code] : undefined);
+  const converted = convertPrice(main, currency);
+  if (!written) return { ...converted, sku: main.sku };
+  const price = written.price ?? converted.price;
+  const sale = written.price !== null ? written.sale : (written.sale ?? converted.sale);
+  return { price, sale: sale !== null && price !== null && sale < price ? sale : null, sku: main.sku };
 }
 
 /** What one combination weighs, in grams: its own weight, or the product's; 0 when neither is given. */
@@ -348,6 +380,8 @@ export interface ShopSettings {
   shipping: ShippingMethod[];
   /** Where it delivers (ADR 0134 d4); none: everywhere, each way at its one price. */
   zones: ShippingZone[];
+  /** The currencies it sells in besides the main one (ADR 0134 d1), each with its frozen rate. */
+  currencies: ShopCurrency[];
   /** The site's terms page, which a buyer agrees to; '' for none yet. */
   terms: string;
   /** Only a visitor signed in buys (when visitor accounts are on). */
@@ -454,6 +488,7 @@ export const SHOP_OFF: ShopSettings = {
   cod: false,
   shipping: [],
   zones: [],
+  currencies: [],
   terms: '',
   account: false,
   editors: false,
@@ -553,6 +588,7 @@ export function normalizeShopSettings(input: unknown): ShopSettings {
     cod: raw.cod === true,
     shipping: cleanShipping(raw.shipping, zones),
     zones,
+    currencies: cleanCurrencies(raw.currencies),
     terms: pageLink(raw.terms),
     account: raw.account === true,
     editors: raw.editors === true,
@@ -638,7 +674,10 @@ export const vatIn = (gross: number, rate: number): number => (rate > 0 ? Math.r
  * site was built. Filled in to draw, never kept.
  */
 export interface ShopShown {
+  /** The main currency. */
   currency: string;
+  /** The others it sells in (ADR 0134 d1): a price is drawn in each, and the page's script shows the buyer's. Absent: none. */
+  currencies?: ShopCurrency[];
   vat: boolean;
   /** By {@link stockKey}: only products whose stock is counted. Absent: none left. */
   stock: Record<string, number>;
@@ -748,13 +787,13 @@ export const couponOff = (coupon: Pick<Coupon, 'kind' | 'value'>, subtotal: numb
  * differ; the old price when the one shown is on sale; whether any is left.
  * Null when it cannot be bought (no price).
  */
-export function shownPrice(shop: ShopShown, product: Product, type: string, slug: string): { price: number; sale: number | null; from: boolean; left: boolean } | null {
+export function shownPrice(shop: ShopShown, product: Product, type: string, slug: string, currency: Pick<ShopCurrency, 'code' | 'rate' | 'rounding'> | null = null): { price: number; sale: number | null; from: boolean; left: boolean } | null {
   if (!product.options.length) {
-    const own = priceOf(product);
+    const own = priceIn(product, '', currency);
     return own.price === null ? null : { price: own.price, sale: own.sale, from: false, left: inStock(shop, product, stockKey(type, slug)) };
   }
   const offered = combinations(product.options)
-    .map((key) => ({ ...priceOf(product, key), left: inStock(shop, product, stockKey(type, slug, key)) }))
+    .map((key) => ({ ...priceIn(product, key, currency), left: inStock(shop, product, stockKey(type, slug, key)) }))
     .filter((c): c is { price: number; sale: number | null; sku: string; left: boolean } => c.price !== null);
   if (!offered.length) return null;
   const cheapest = offered.reduce((a, b) => ((paid(b) as number) < (paid(a) as number) ? b : a));
@@ -775,3 +814,9 @@ export function renewsOf(type: Pick<ContentType, 'fields'>, fields: Record<strin
   const months = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() ? Number(raw.trim()) : Number.NaN;
   return Number.isInteger(months) && months >= 1 && months <= MAX_RENEW_MONTHS ? months : null;
 }
+
+/** Each currency a page draws prices in (ADR 0134 d3): the main one (null: no conversion), then the others. */
+export const drawnCurrencies = (shop: Pick<ShopShown, 'currency' | 'currencies'>): { code: string; currency: ShopCurrency | null }[] => [
+  { code: shop.currency, currency: null },
+  ...(shop.currencies ?? []).filter((c) => c.code !== shop.currency).map((c) => ({ code: c.code, currency: c })),
+];

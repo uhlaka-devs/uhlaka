@@ -272,6 +272,12 @@ export function contentSchema(): Schema {
         properties: {
           price: ref('money'),
           sale: { ...ref('money'), description: 'The price it is sold at for now; below `price`.' },
+          prices: {
+            type: 'object',
+            description: "The owner's own prices in the shop's other currencies (ADR 0134 d1), by ISO 4217 code: `{ \"EUR\": { \"price\": \"9.99\" } }`. A currency left out is `price` converted at the shop's rate. A combination in `variants` may carry its own `prices` too.",
+            propertyNames: { pattern: '^[A-Z]{3}$' },
+            additionalProperties: { type: 'object', properties: { price: ref('money'), sale: ref('money') } },
+          },
           sku: { type: 'string', maxLength: 60 },
           weight: { anyOf: [{ type: 'integer', minimum: 1, maximum: 1000000, description: 'In grams: 500 is half a kilogram.' }, { type: 'string', pattern: '^\\d{1,4}([.,]\\d{1,3})?$', description: 'In kilograms, as typed: "0.5" or "0,5".' }] },
           vat: { type: 'number', minimum: 0, maximum: 100, description: "One of the shop's rates; left out, the first." },
@@ -309,6 +315,12 @@ export function contentSchema(): Schema {
                 type: 'array',
                 maxItems: MAX_SHIPPING,
                 items: { type: 'object', required: ['name'], properties: { name: { type: 'string', maxLength: 80 }, price: ref('money'), free: { ...ref('money'), description: 'Free from this much.' }, pickup: { type: 'string', description: 'Picked up at this address.' } } },
+              },
+              currencies: {
+                type: 'array',
+                maxItems: 10,
+                description: 'The currencies it sells in besides the main one, `settings.business.currency` (ADR 0134 d1): each with its frozen `rate` (how much of it one unit of the main currency is) and how converted prices are rounded.',
+                items: { type: 'object', required: ['code', 'rate'], properties: { code: { type: 'string', pattern: '^[A-Z]{3}$' }, rate: { type: 'number', exclusiveMinimum: 0 }, rounding: { enum: ['none', 'whole', '99'] }, source: { enum: ['ecb', 'bnr', 'typed'] }, day: { type: 'string' } } },
               },
               terms: { type: 'string', description: 'The terms page, as /terms/.' },
               downloads: { type: 'object', description: "How long a buyer's links to their files work (ADR 0126 d4).", properties: { days: { type: 'integer', minimum: 1, maximum: 365 }, times: { type: 'integer', minimum: 1, maximum: 100, description: 'Downloads of each file.' } } },

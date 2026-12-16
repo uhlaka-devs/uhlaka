@@ -96,7 +96,7 @@ const shownNumbers = $derived.by(() => {
             {#if post.cover}{@const pa = pictureIn(site, kind.layout, post.cover.src, 'card')}<a class="post-picture" href={entryPath(typeOf(i), post.slug)} tabindex="-1" aria-hidden="true">{#if badge}{@render tag(badge, !shown?.left)}{/if}<img src={post.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} style={pa.style} alt="" loading="lazy" decoding="async" /></a>{:else if badge}{@render tag(badge, !shown?.left)}{/if}
             <PostMeta type={typeOf(i)} {post} language={site.language} />
             <h2><a href={entryPath(typeOf(i), post.slug)}>{post.title}</a></h2>
-            {#if shown && site.shop}<ShopPrice shop={site.shop} {shown} language={site.language} />{/if}
+            {#if shown && site.shop}<ShopPrice shop={site.shop} {shown} language={site.language} product={post.product} type={typeOf(i).id} slug={post.of ?? post.slug} />{/if}
             <p class="post-excerpt">{postExcerpt(post)}</p>
             <a class="post-more" href={entryPath(typeOf(i), post.slug)} aria-label={`${words.readMore}: ${post.title}`}>{words.readMore}</a>
           </li>

@@ -6,7 +6,7 @@
  * product only downloaded or used sends nothing, and gives its buyers files
  * (ADR 0126 d2, d3): uploaded to the shop, never to the library.
  */
-import { combinations, emptyProduct, MAX_PRODUCT_FILES, moneyOf, type Product, type ProductFile, type ProductOption, type ProductVariant, type ShopSettings, typedMoney, typedWeight, weightOf, MAX_PRODUCT_OPTIONS } from '../core/index.ts';
+import { combinations, convertPrice, type CurrencyPrice, emptyProduct, priceOf, type ShopCurrency, MAX_PRODUCT_FILES, moneyOf, type Product, type ProductFile, type ProductOption, type ProductVariant, type ShopSettings, typedMoney, typedWeight, weightOf, MAX_PRODUCT_OPTIONS } from '../core/index.ts';
 import { api } from './api.ts';
 import { say, t } from './messages.ts';
 
@@ -21,6 +21,23 @@ const kilos = (typed: string): number | null => weightOf(typed.trim());
 const setOption = (i: number, patch: Partial<ProductOption>): void => set({ options: p.options.map((o, j) => (j === i ? { ...o, ...patch } : o)) });
 const variant = (key: string): ProductVariant => p.variants[key] ?? { price: null, sale: null, sku: '', weight: null };
 const setVariant = (key: string, patch: Partial<ProductVariant>): void => set({ variants: { ...p.variants, [key]: { ...variant(key), ...patch } } });
+
+/**
+ * Prices in the shop's other currencies (ADR 0134 d1): the owner's own, by
+ * code, on the product or on one combination. An empty one is the main price
+ * converted at the shop's rate, shown as the placeholder.
+ */
+const ownIn = (key: string, code: string): CurrencyPrice | undefined => (key ? p.variants[key]?.prices?.[code] : p.prices?.[code]);
+const convertedIn = (key: string, c: ShopCurrency): CurrencyPrice => convertPrice(priceOf(p, key), c);
+function setIn(key: string, code: string, patch: Partial<CurrencyPrice>): void {
+  const now = { price: null, sale: null, ...ownIn(key, code), ...patch };
+  const others = { ...(key ? variant(key).prices : p.prices) };
+  if (now.price === null && now.sale === null) delete others[code];
+  else others[code] = now;
+  const prices = Object.keys(others).length ? others : undefined;
+  if (key) setVariant(key, { prices });
+  else set({ prices });
+}
 
 /** What is left, by combination ('' for the product itself), as the server keeps it. */
 let stock = $state<Record<string, string>>({});
@@ -75,6 +92,19 @@ async function saveStock(): Promise<void> {
     <label class="field"><span>{t.shop.sale}</span><input type="text" inputmode="decimal" value={typedMoney(p.sale)} onchange={(e) => set({ sale: money(e.currentTarget.value) })} data-product-sale /></label>
   </div>
   <small>{t.shop.saleHint}</small>
+  {#each shop.currencies as c (c.code)}
+    <fieldset class="in-currency" data-product-currency={c.code}>
+      <legend>{say(t.shop.pricesIn, { code: c.code })}</legend>
+      {#each keys.length ? keys : [''] as key (key)}
+        <div class="two" data-product-currency-row={key}>
+          {#if key}<span class="key">{key}</span>{/if}
+          <label class="field"><span>{t.shop.price}</span><input type="text" inputmode="decimal" placeholder={typedMoney(convertedIn(key, c).price)} value={typedMoney(ownIn(key, c.code)?.price ?? null)} onchange={(e) => setIn(key, c.code, { price: money(e.currentTarget.value) })} data-product-currency-price /></label>
+          <label class="field"><span>{t.shop.sale}</span><input type="text" inputmode="decimal" placeholder={typedMoney(convertedIn(key, c).sale)} value={typedMoney(ownIn(key, c.code)?.sale ?? null)} onchange={(e) => setIn(key, c.code, { sale: money(e.currentTarget.value) })} data-product-currency-sale /></label>
+        </div>
+      {/each}
+      <small>{t.shop.pricesInHint}</small>
+    </fieldset>
+  {/each}
   <div class="two">
     <label class="field"><span>{t.shop.sku}</span><input type="text" maxlength="60" value={p.sku} onchange={(e) => set({ sku: e.currentTarget.value })} data-product-sku /></label>
     {#if shop.vat}
@@ -172,6 +202,9 @@ async function saveStock(): Promise<void> {
   .variants th { text-align: left; font-weight: 600; overflow-wrap: anywhere; }
   .variants input { width: 100%; min-width: 0; box-sizing: border-box; }
   .two input, .two select { width: 100%; box-sizing: border-box; }
+  .in-currency { border: 0; padding: 0; margin: 0; display: grid; gap: var(--sp-1); }
+  .in-currency legend { font-size: var(--size-s); font-weight: 600; padding: 0; }
+  .in-currency .key { flex: 0 0 8rem !important; font-size: var(--size-xs); overflow-wrap: anywhere; align-self: center; }
   .row { display: flex; gap: var(--sp-2); align-items: center; }
   .bad { color: var(--error); }
   .size { flex: none !important; color: var(--on-surface-variant); }

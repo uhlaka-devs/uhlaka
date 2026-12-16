@@ -5,24 +5,44 @@
  * from, a quantity and "Add to cart", a plain form posted to the site's cart.
  * Drawn only while the shop is on, and never in a static export.
  */
-import { combinations, inStock, moneyText, paid, type Post, priceOf, type ShopShown, stockKey, VARIANT_JOIN } from '../core/index.ts';
+import { buyerCurrency, combinations, drawnCurrencies, inStock, moneyText, paid, type Post, priceIn, type ShopCurrency, type ShopShown, stockKey, VARIANT_JOIN } from '../core/index.ts';
 import { wordsFor } from './words.ts';
 
 let { shop, post, typeId, language }: { shop: ShopShown; post: Post; typeId: string; language: string } = $props();
 const said = $derived(wordsFor(language));
 const product = $derived(post.product);
 const slug = $derived(post.of ?? post.slug);
-const money = (value: number): string => moneyText(value, shop.currency, language);
-/** Each combination as it is offered, with what it costs and whether it is left; none without options. */
-const offered = $derived(
-  product
-    ? combinations(product.options).map((key) => ({ key, ...priceOf(product, key), left: inStock(shop, product, stockKey(typeId, slug, key)) })).filter((c) => c.price !== null)
-    : [],
-);
-const own = $derived(product ? { ...priceOf(product), left: inStock(shop, product, stockKey(typeId, slug)) } : null);
-/** The lowest a combination costs, said when they differ. */
-const lowest = $derived(offered.length ? Math.min(...offered.map((c) => paid(c) as number)) : null);
-const differ = $derived(new Set(offered.map((c) => paid(c))).size > 1);
+/**
+ * What it costs in one currency (ADR 0134 d1): each combination as it is
+ * offered, with whether it is left (none without options), the product's
+ * own price, the lowest and whether they differ.
+ */
+const pricesIn = (currency: ShopCurrency | null) => {
+  if (!product) return null;
+  const offered = combinations(product.options)
+    .map((key) => ({ key, ...priceIn(product, key, currency), left: inStock(shop, product, stockKey(typeId, slug, key)) }))
+    .filter((c) => c.price !== null);
+  return {
+    offered,
+    own: { ...priceIn(product, '', currency), left: inStock(shop, product, stockKey(typeId, slug)) },
+    lowest: offered.length ? Math.min(...offered.map((c) => paid(c) as number)) : null,
+    differ: new Set(offered.map((c) => paid(c))).size > 1,
+  };
+};
+/** Every currency the shop sells in (ADR 0134 d3), the main one first; the language's shows, the page's script shows the buyer's. */
+const each = $derived(drawnCurrencies(shop).map((c) => ({ code: c.code, p: pricesIn(c.currency) })));
+const main = $derived(each[0]?.p ?? null);
+const offered = $derived(main?.offered ?? []);
+const own = $derived(main?.own ?? null);
+const differ = $derived(main?.differ ?? false);
+const showing = $derived(buyerCurrency(shop.currency, shop.currencies ?? [], language));
+const many = $derived(each.length > 1);
+/** A combination's words in the list in one currency: its name, its price when they differ, and whether it is left. */
+const optionText = (key: string, code: string, p: ReturnType<typeof pricesIn>): string => {
+  const c = p?.offered.find((o) => o.key === key);
+  if (!c) return key;
+  return `${key}${p?.differ ? ` — ${moneyText(paid(c) as number, code, language)}` : ''}${c.left ? '' : ` (${said.shopOutOfStock})`}`;
+};
 /** What buyers said of it (ADR 0126 d1): their stars beside the price, leading to the reviews. */
 const rated = $derived(shop.reviews?.[`${typeId}/${slug}`] ?? null);
 const any = $derived(product?.options.length ? offered.some((c) => c.left) : (own?.left ?? false));
@@ -33,13 +53,8 @@ const any = $derived(product?.options.length ? offered.some((c) => c.left) : (ow
     <input type="hidden" name="product" value={`${typeId}/${slug}`} />
     {#if language}<input type="hidden" name="language" value={language} />{/if}
     <p class="buy-price">
-      {#if product.options.length}
-        {#if differ && lowest !== null}{said.shopFrom.replace('{price}', money(lowest))}{:else if offered[0]}{#if offered[0].sale !== null}<del><span class="buy-said">{said.shopWas}</span> {money(offered[0].price as number)}</del> <ins>{money(offered[0].sale)}</ins>{:else}{money(offered[0].price as number)}{/if}{/if}
-      {:else if own.sale !== null}
-        <del><span class="buy-said">{said.shopWas}</span> {money(own.price as number)}</del> <ins>{money(own.sale)}</ins>
-      {:else}
-        {money(own.price as number)}
-      {/if}
+      {#if many}{#each each as one (one.code)}{#if one.p}<span data-currency={one.code} hidden={one.code !== showing}>{@render priced(one.code, one.p)}</span>{/if}{/each}
+      {:else if main}{@render priced(shop.currency, main)}{/if}
       {#if shop.vat}<small>{said.shopVat}</small>{/if}
     </p>
     {#if rated}<p class="buy-rating"><a href="#reviews"><span class="stars" aria-hidden="true">{'★'.repeat(Math.round(rated.average))}{'☆'.repeat(5 - Math.round(rated.average))}</span> {said.reviewsAverage.replace('{average}', String(rated.average))} · {rated.count === 1 ? said.reviewsOne : said.reviewsCount.replace('{count}', String(rated.count))}</a></p>{/if}
@@ -48,7 +63,7 @@ const any = $derived(product?.options.length ? offered.some((c) => c.left) : (ow
       <label>{product.options.map((o) => o.name).join(VARIANT_JOIN)}
         <select name="variant" required>
           <option value="">{said.shopChoose}…</option>
-          {#each offered as c (c.key)}<option value={c.key} disabled={!c.left}>{c.key}{differ ? ` — ${money(paid(c) as number)}` : ''}{c.left ? '' : ` (${said.shopOutOfStock})`}</option>{/each}
+          {#each offered as c (c.key)}<option value={c.key} disabled={!c.left} data-money={many ? JSON.stringify(Object.fromEntries(each.map((one) => [one.code, optionText(c.key, one.code, one.p)]))) : undefined}>{optionText(c.key, many ? showing : shop.currency, many ? (each.find((one) => one.code === showing)?.p ?? main) : main)}</option>{/each}
         </select>
       </label>
     {/if}
@@ -56,3 +71,13 @@ const any = $derived(product?.options.length ? offered.some((c) => c.left) : (ow
     <button type="submit" disabled={!any}>{said.shopBuy}</button>
   </form>
 {/if}
+
+{#snippet priced(code: string, p: NonNullable<ReturnType<typeof pricesIn>>)}
+  {#if product?.options.length}
+    {#if p.differ && p.lowest !== null}{said.shopFrom.replace('{price}', moneyText(p.lowest, code, language))}{:else if p.offered[0]}{#if p.offered[0].sale !== null}<del><span class="buy-said">{said.shopWas}</span> {moneyText(p.offered[0].price as number, code, language)}</del> <ins>{moneyText(p.offered[0].sale, code, language)}</ins>{:else}{moneyText(p.offered[0].price as number, code, language)}{/if}{/if}
+  {:else if p.own.sale !== null}
+    <del><span class="buy-said">{said.shopWas}</span> {moneyText(p.own.price as number, code, language)}</del> <ins>{moneyText(p.own.sale, code, language)}</ins>
+  {:else}
+    {moneyText(p.own.price as number, code, language)}
+  {/if}
+{/snippet}

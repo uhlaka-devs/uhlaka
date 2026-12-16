@@ -4,7 +4,7 @@
  * admin's calls about it say only that it is off. Turned on, the shop is
  * loaded the first time it is needed, and makes its tables then.
  */
-import { type AccountSection, type ContentType, normalizeShopSettings, sellerMissing, type ShopSettings, type ShopShown, slugify, str } from '../../core/index.ts';
+import { type AccountSection, type ContentType, normalizeShopSettings, rateBetween, sellerMissing, type ShopSettings, type ShopShown, slugify, str } from '../../core/index.ts';
 import { wordsFor } from '../../blocks/words.ts';
 import type { OrdersLent, Shop, ShopDeps } from './shop.ts';
 import type { Invoicer } from './pages.ts';
@@ -116,6 +116,19 @@ export function shopGate(store: Store): ShopGate {
         await store.setShopSettings(asked);
         return json({ settings: asked, site: await store.site() });
       }
+      if (url.pathname === '/api/shop/rates' && request.method === 'GET') {
+        // Today's rates from the main currency to every one the banks list (ADR 0134 d2), read again when a day old: the owner's request, never a visitor's.
+        if (me.role !== 'owner') return json({ error: 'only the owner may do this' }, 403);
+        const main = (await store.site()).business?.currency || 'RON';
+        const kept = await (await import('./rates.ts')).keepRates(store);
+        const codes = new Set([...Object.keys(kept.ecb?.rates ?? {}), ...Object.keys(kept.bnr?.rates ?? {}), 'EUR', 'RON']);
+        const today: Record<string, { rate: number; source: 'ecb' | 'bnr'; day: string }> = {};
+        for (const code of codes) {
+          const found = code === main ? null : rateBetween(kept, main, code);
+          if (found) today[code] = found;
+        }
+        return json({ main, today });
+      }
       // Off: only the settings, and nothing is loaded or made.
       if (!now.on) return json({ error: 'the shop is off' }, 404);
       return (await open()).admin(request, url, me, body);
@@ -126,7 +139,10 @@ export function shopGate(store: Store): ShopGate {
       const site = await store.site();
       const shop = await open();
       const reviews = site.types.some((t) => t.sells && t.reviews) ? await shop.reviews() : {};
-      return { currency: site.business?.currency || 'RON', vat: now.vat, stock: await shop.stock(), ...(Object.keys(reviews).length ? { reviews } : {}) };
+      const currency = site.business?.currency || 'RON';
+      // The other currencies it sells in (ADR 0134 d1): every price is drawn in each.
+      const currencies = now.currencies.filter((c) => c.code !== currency);
+      return { currency, ...(currencies.length ? { currencies } : {}), vat: now.vat, stock: await shop.stock(), ...(Object.keys(reviews).length ? { reviews } : {}) };
     },
     async fetch(request, url, deps) {
       if (!(await settings()).on) return new Response('not found\n', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } });

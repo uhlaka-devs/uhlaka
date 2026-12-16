@@ -74,10 +74,10 @@ main:focus{outline:0}
 .site-bar>.b{padding-block:var(--t-space-xs)}
 .site-bar p{margin:0}
 .menu-close{display:none}
-.site-languages{display:flex;flex-wrap:wrap;gap:var(--t-space-xs) var(--t-space-sm);font-size:var(--t-size-sm)}
-.site-languages a{color:inherit;text-decoration:none;opacity:.75}
-.site-languages a:hover{text-decoration:underline}
-.site-languages a[aria-current]{opacity:1;font-weight:700}
+.site-languages,.site-currencies{display:flex;flex-wrap:wrap;gap:var(--t-space-xs) var(--t-space-sm);font-size:var(--t-size-sm)}
+.site-languages a,.site-currencies a{color:inherit;text-decoration:none;opacity:.75}
+.site-languages a:hover,.site-currencies a:hover{text-decoration:underline}
+.site-languages a[aria-current],.site-currencies a[aria-current]{opacity:1;font-weight:700}
 .lang-short{display:none}
 /* The switch between light and dark colours (ADR 0074 d4): it offers the scheme the page is not in; the style's stylesheet says which. */
 .scheme-switch{display:inline-flex;align-items:center;justify-content:center;width:2.25rem;height:2.25rem;padding:0;border:1px solid color-mix(in srgb,currentColor 35%,transparent);border-radius:999px;background:none;color:inherit;cursor:pointer}
@@ -377,7 +377,7 @@ summary.faq-question{cursor:pointer}
 .menu-check:checked~.site-nav{display:flex}
 /* The languages stay in the header's row, as short codes, between the name and the menu button (ADR 0071 d2). */
 .site-name{order:0;margin-inline-end:auto}
-.site-languages{order:1;flex-wrap:nowrap;gap:var(--t-space-sm)}
+.site-languages,.site-currencies{order:1;flex-wrap:nowrap;gap:var(--t-space-sm)}
 .scheme-switch{order:1}
 .site-tools{display:contents}
 .site-search,.site-cart{order:1}

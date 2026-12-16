@@ -109,7 +109,7 @@ describe('a countdown', () => {
     expect(page).toContain('data-until="2099-12-12T16:00:00.000Z"');
     expect(page).toContain(`<script src="${SITE_SCRIPT_PATH}" defer></script>`);
     expect(SITE_SCRIPT).not.toContain('fetch');
-    // The cookies it reads are counts, numbers: the cart's (ADR 0117 d4) and the notices' (ADR 0120 d5); it writes none.
+    // The cookies it reads are counts, numbers: the cart's (ADR 0117 d4) and the notices' (ADR 0120 d5), and a currency's code (ADR 0134 d3); it writes none.
     expect(SITE_SCRIPT.match(/cookie/g)).toEqual(['cookie']);
     expect(SITE_SCRIPT).not.toContain('document.cookie=');
   });

@@ -151,6 +151,19 @@ Rules that keep the site editable and good-looking:
   one place that says which of the shop's own ways a country is offered and
   at what price: use it, never `settings.shipping` directly, in the cart and
   the checkout. Without zones it returns every way, as before.
+- **More than one currency** (ADR 0134 d1–d3): prices are written in the
+  main currency (`settings.business.currency`); `shop.settings.currencies`
+  adds others, each with a frozen `rate` and a `rounding`. Write a
+  product's own price in another currency only when the owner gave one
+  (`product.prices: { "EUR": { "price": "9.99" } }`); left out, it is
+  converted. In code, a price in a currency is `priceIn(product, variant,
+  currency)`, never `priceOf` times a rate; the rates are read only by the
+  clock or the owner (`keepRates`, meta `shop:rates`), never at a visitor's
+  request. A page draws every currency (`data-currency`) and the site's
+  script shows the buyer's, so nothing in a built page depends on the
+  visitor. An extension that charges is told the order's `currency`; one
+  that offers delivery is asked in the main currency, and its prices are
+  converted.
 - **EU VAT** (ADR 0134 d5, d6): the rates of every member state are
   `EU_VAT` in `src/core/euvat.ts`, carried and updated with a release
   (change `EU_VAT_AS_OF` with them); never fetch them. `vatRuleOf` says how

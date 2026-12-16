@@ -4074,6 +4074,24 @@
           "$ref": "#/$defs/money",
           "description": "The price it is sold at for now; below `price`."
         },
+        "prices": {
+          "type": "object",
+          "description": "The owner's own prices in the shop's other currencies (ADR 0134 d1), by ISO 4217 code: `{ \"EUR\": { \"price\": \"9.99\" } }`. A currency left out is `price` converted at the shop's rate. A combination in `variants` may carry its own `prices` too.",
+          "propertyNames": {
+            "pattern": "^[A-Z]{3}$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "price": {
+                "$ref": "#/$defs/money"
+              },
+              "sale": {
+                "$ref": "#/$defs/money"
+              }
+            }
+          }
+        },
         "sku": {
           "type": "string",
           "maxLength": 60
@@ -4235,6 +4253,45 @@
                   "pickup": {
                     "type": "string",
                     "description": "Picked up at this address."
+                  }
+                }
+              }
+            },
+            "currencies": {
+              "type": "array",
+              "maxItems": 10,
+              "description": "The currencies it sells in besides the main one, `settings.business.currency` (ADR 0134 d1): each with its frozen `rate` (how much of it one unit of the main currency is) and how converted prices are rounded.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "code",
+                  "rate"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "pattern": "^[A-Z]{3}$"
+                  },
+                  "rate": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "rounding": {
+                    "enum": [
+                      "none",
+                      "whole",
+                      "99"
+                    ]
+                  },
+                  "source": {
+                    "enum": [
+                      "ecb",
+                      "bnr",
+                      "typed"
+                    ]
+                  },
+                  "day": {
+                    "type": "string"
                   }
                 }
               }

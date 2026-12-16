@@ -131,7 +131,7 @@ try {
   await call('PUT', '/api/mail', { host: '127.0.0.1', security: 'plain', port: Number(process.argv[3] ?? 2525), from: 'site@example.com' });
   await call('PUT', '/api/visitors', { on: true, signup: 'open', privacy: '/about/' });
 
-  // The shop: a product in two sizes, one to download, two ways to deliver, two to pay, a coupon.
+  // The shop: a product in two sizes, one to download, two ways to deliver, two to pay, a coupon, two currencies.
   await call('PUT', '/api/shop', { on: true });
   await store.saveEntry('products', { title: 'Oak stool', excerpt: 'A stool for the kitchen.', cover: first, product: { price: '250', sale: '220', options: [{ name: 'Height', values: ['45 cm', '65 cm'] }], counted: true, sku: 'STOOL', vat: 21 } });
   await store.saveEntry('products', { title: 'Plans for a table', excerpt: 'Drawings to build it yourself.', product: { price: '40', delivered: false } });
@@ -146,6 +146,8 @@ try {
       { name: 'Pick up', price: '0', pickup: 'Str. Lemnului 1, Cluj' },
     ],
     terms: '/about/',
+    // A second currency (ADR 0134 d1): every price drawn in both, and the switcher in the header.
+    currencies: [{ code: 'EUR', rate: 0.2, rounding: '99' }],
   });
   await call('PUT', '/api/shop/coupons', { code: 'WELCOME', kind: 'percent', value: '10' });
 } finally {
