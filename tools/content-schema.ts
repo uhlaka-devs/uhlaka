@@ -186,7 +186,11 @@ export function contentSchema(): Schema {
         properties: { draft: nullable({ type: 'object' }), published: nullable({ type: 'object' }) },
       },
       layouts: { type: 'array', items: { type: 'object' }, description: "The site's layouts (ADR 0035). Leave it out for the ready ones." },
-      redirects: { type: 'array', items: { type: 'object', required: ['from', 'to'], properties: { from: { type: 'string' }, to: { type: 'string' } } } },
+      redirects: {
+        type: 'array',
+        description: 'Old addresses (ADR 0036, 0142). `from` is a path, or a whole section ending in `/*`; `to` a path on this site or an `https://` address, ending in `*` after a section to keep the rest; `code` 302 for a while, 410 gone (then `to` is empty); left out, 301.',
+        items: { type: 'object', required: ['from', 'to'], properties: { from: { type: 'string' }, to: { type: 'string' }, code: { enum: [302, 410] } } },
+      },
       pages: { type: 'array', items: docSchema(ref('page'), 'A page.') },
       sections: { type: 'array', items: docSchema(ref('section'), 'Blocks written once and shown on many pages by a `section` block (ADR 0033).') },
       forms: { type: 'array', items: ref('form') },

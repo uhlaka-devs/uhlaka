@@ -32,7 +32,7 @@ const ADMIN_PATHS = new Set(['/admin', '/preview']);
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compile } from 'svelte/compiler';
-import { exampleWordsIn, prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_PACKAGE_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, parseSiteStyle, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss, fontSlug, defaultSitePage, isSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage, withOwnPart, FieldRulesError, CLOSED_LAYOUT, closedSite } from '../core/index.ts';
+import { exampleWordsIn, importRedirects, likelyPage, prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_PACKAGE_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, parseSiteStyle, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss, fontSlug, defaultSitePage, isSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage, withOwnPart, FieldRulesError, CLOSED_LAYOUT, closedSite } from '../core/index.ts';
 import type { EntryLists } from '../blocks/editing.ts';
 import { type FetchImage, fetchImage as fetchOverNetwork, IMPORT_MAX_BYTES, type ImportReport, runImport } from '../import/run.ts';
 import { type ImportPlan, planImport } from '../import/wxr.ts';
@@ -60,7 +60,7 @@ import { extensionHost, type Isolation, type Spawn } from './extensions.ts';
 import { BUILT_ADMIN } from './built-admin.ts';
 import { downloadGoogle, FONT_FILE_MAX_BYTES, GOOGLE_FAMILIES, googleFamily, isWoff2 } from './google-fonts.ts';
 import { ADMIN_ICON, ADMIN_TOKENS, BASE_CSS, SHIPPED_FACES, SHIPPED_STATS, SHIPPED_STYLES, shippedFont } from './shipped.ts';
-import { STATS, type Store, type User, writesAll } from './store.ts';
+import { STATS, type NotFound, type Store, type User, writesAll } from './store.ts';
 import { reportsOf, rowWrites } from '../view/index.ts';
 import { newer, newestTag, outsideRange, RELEASES } from './update.ts';
 import { reportSignature, type SecurityReport, securityReport } from './security.ts';
@@ -70,7 +70,7 @@ import { exportedFiles, fullCheck, publishedSite } from './export.ts';
 import { type Fetch, uploads } from './upload.ts';
 import { describeNext, describePictures, describer } from './describe-media.ts';
 import { mediaStorage } from './media-storage.ts';
-import { indexNow } from './indexnow.ts';
+import { indexNow, sitemapUrls } from './indexnow.ts';
 import { seoRows, setSeo } from './seo-table.ts';
 
 
@@ -1775,6 +1775,11 @@ export async function startEditor(
         return json({ redirects: await store.redirects() });
       case 'PUT /api/redirects':
         return json({ redirects: await store.setRedirects(body.redirects) });
+      // A list brought in whole (ADR 0142 d1): CSV, or a host's `_redirects`; each line not kept is named.
+      case 'POST /api/redirects/import': {
+        const brought = importRedirects(await store.redirects(), str(body.text, 2_000_000));
+        return json({ ...brought, redirects: await store.setRedirects(brought.redirects) });
+      }
       // Every page and entry with what it says to search engines, written in one table (ADR 0077 d2).
       case 'GET /api/seo':
         return json({ rows: await seoRows(store) });
@@ -1782,10 +1787,10 @@ export async function startEditor(
         return json({ row: await setSeo(store, body) });
       // The addresses visitors asked for that the site does not have (ADR 0063 d1).
       case 'GET /api/not-found':
-        return json({ notFound: await store.notFound() });
+        return json({ notFound: await notFoundLikely() });
       case 'DELETE /api/not-found':
         await store.forgetNotFound(url.searchParams.get('path'));
-        return json({ notFound: await store.notFound() });
+        return json({ notFound: await notFoundLikely() });
       case 'POST /api/publish': {
         // Example words of a ready-made part left as they were are not published (ADR 0107 d1).
         const draft = await store.draft(String(body.slug ?? ''));
@@ -2261,6 +2266,22 @@ export async function startEditor(
     const index = String((await site.file('sitemap.xml')) ?? '');
     const parts = [...index.matchAll(/<sitemap><loc>[^<]*\/(sitemap-\d+\.xml)<\/loc><\/sitemap>/g)].map((found) => found[1] as string);
     return parts.length ? (await Promise.all(parts.map(async (part) => String((await site.file(part)) ?? '')))).join('\n') : index;
+  };
+  /** The addresses not found, each with the page a visitor most likely meant (ADR 0142 d6), read from the sitemap. */
+  const notFoundLikely = async (): Promise<(NotFound & { likely?: string })[]> => {
+    const missing = await store.notFound();
+    if (!missing.length) return missing;
+    const pages = [...sitemapUrls(await sitemap())].flatMap((address) => {
+      try {
+        return [new URL(address).pathname];
+      } catch {
+        return [];
+      }
+    });
+    return missing.map((item) => {
+      const likely = likelyPage(item.path, pages);
+      return likely ? { ...item, likely } : item;
+    });
   };
   const told = indexNow(store, { files: async () => new Map([['sitemap.xml', await sitemap()]]), claim: (key, ms) => shared.claim(key, ms), fetch: options.indexNowFetch, log: options.log });
   const unlisten = extensions.listen();

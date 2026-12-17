@@ -3,7 +3,7 @@
  * the key from the address the command printed; on a served admin, the
  * session cookie and a header only the admin's own page sends (ADR 0022).
  */
-import type { AccountSection, Closed, Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, ExtensionCollection, ExtensionTemplates, ExtensionType, Page, Post, ShopSettings, Site, SiteStyle, OrderState, Coupon, Popup, FieldIssue, KeptPart } from '../core/index.ts';
+import type { AccountSection, Closed, Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, RedirectRefused, ExtensionCollection, ExtensionTemplates, ExtensionType, Page, Post, ShopSettings, Site, SiteStyle, OrderState, Coupon, Popup, FieldIssue, KeptPart } from '../core/index.ts';
 import { SECTION_KIND, SITE_PAGE_KIND } from '../core/index.ts';
 import type { DownloadShown, Order } from '../parts/shop/pages.ts';
 import type { ViewDocument } from '../view/index.ts';
@@ -797,10 +797,11 @@ export const api = {
   setForms: (forms: Form[]) => call<FormsState>('PUT', '/api/forms', { forms }),
   redirects: () => call<{ redirects: Redirect[] }>('GET', '/api/redirects'),
   setRedirects: (redirects: Redirect[]) => call<{ redirects: Redirect[] }>('PUT', '/api/redirects', { redirects }),
+  importRedirects: (text: string) => call<{ redirects: Redirect[]; added: number; replaced: number; refused: RedirectRefused[] }>('POST', '/api/redirects/import', { text }),
   seoRows: () => call<{ rows: SeoRow[] }>('GET', '/api/seo'),
   setSeo: (row: { type: string; slug: string; seoTitle: string; description: string }) => call<{ row: SeoRow }>('PUT', '/api/seo', row),
-  notFound: () => call<{ notFound: NotFound[] }>('GET', '/api/not-found'),
-  forgetNotFound: (path: string | null) => call<{ notFound: NotFound[] }>('DELETE', path === null ? '/api/not-found' : `/api/not-found?path=${encodeURIComponent(path)}`),
+  notFound: () => call<{ notFound: (NotFound & { likely?: string })[] }>('GET', '/api/not-found'),
+  forgetNotFound: (path: string | null) => call<{ notFound: (NotFound & { likely?: string })[] }>('DELETE', path === null ? '/api/not-found' : `/api/not-found?path=${encodeURIComponent(path)}`),
   /** A page is opened through the public API, as any front end opens it (ADR 0104 d2). */
   page: async (slug: string, kind: Kind = 'page'): Promise<{ page: Doc; translation?: TranslationInfo; revision?: string | null }> => {
     const at = v1Of(kind);

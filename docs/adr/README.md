@@ -143,3 +143,4 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0139 — A "coming soon" and maintenance page](0139-a-coming-soon-and-maintenance-page.md)
 - [ADR 0140 — A request limit on the public API](0140-a-request-limit-on-the-public-api.md)
 - [ADR 0141 — What beta promises: what stays, what may change, how updates come](0141-what-beta-promises.md)
+- [ADR 0142 — Redirects in bulk, by section, for a while, to another site, and gone](0142-redirects-in-bulk-by-section-and-gone.md)
