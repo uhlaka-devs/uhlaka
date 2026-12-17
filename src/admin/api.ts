@@ -30,6 +30,8 @@ export interface Moderation {
   topics: { type: string; slug: string; title: string; text: string; name: string; question: boolean; at: string }[];
   reports: Record<string, { count: number; reasons: string[] }>;
   conversations: Record<string, { question?: true; closed?: true; pinned?: true; answer?: string; by?: string }>;
+  /** Long conversations' summaries (d7): written by an extension, waiting for a moderator, or shown. */
+  summaries: { type: string; slug: string; language: string; title: string; shown: string; waiting: string; by: string; count: number; at: string }[];
   trust: number;
 }
 

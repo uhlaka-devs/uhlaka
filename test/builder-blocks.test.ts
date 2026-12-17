@@ -108,8 +108,10 @@ describe('a countdown', () => {
     expect(page).toContain('6:00');
     expect(page).toContain('data-until="2099-12-12T16:00:00.000Z"');
     expect(page).toContain(`<script src="${SITE_SCRIPT_PATH}" defer></script>`);
-    // It sends one thing, to the site itself: the checkout's box for a cart left behind (ADR 0135 d3).
-    expect(SITE_SCRIPT.match(/fetch\([^,]*/g)).toEqual(['fetch("/_/checkout/remind"']);
+    // It sends one thing, to the site itself: the checkout's box for a cart left behind (ADR 0135 d3);
+    // and it reads one, the page it is on again, when new replies are shown there (ADR 0120 d8).
+    expect(SITE_SCRIPT.match(/fetch\([^,]*/g)).toEqual(['fetch("/_/checkout/remind"', 'fetch(location.pathname+location.search']);
+    expect(SITE_SCRIPT.match(/new EventSource\([^)]*\)/g)).toEqual(['new EventSource(box.dataset.live||"")']);
     // The cookies it reads are counts, numbers: the cart's (ADR 0117 d4) and the notices' (ADR 0120 d5), and a currency's code (ADR 0134 d3); it writes none.
     expect(SITE_SCRIPT.match(/cookie/g)).toEqual(['cookie']);
     expect(SITE_SCRIPT).not.toContain('document.cookie=');

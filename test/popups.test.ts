@@ -109,7 +109,8 @@ describe('on a page', () => {
     expect(SITE_SCRIPT).not.toContain('document.cookie=');
     // Nothing is sent anywhere but the checkout's box for a cart left behind, to the site itself (ADR 0135 d3).
     expect(SITE_SCRIPT).not.toMatch(/XMLHttpRequest|sendBeacon/);
-    expect(SITE_SCRIPT.match(/fetch\(/g)).toHaveLength(1);
+    // The checkout's box, and the page itself again for new replies (ADR 0120 d8).
+    expect(SITE_SCRIPT.match(/fetch\(/g)).toHaveLength(2);
     expect(SITE_SCRIPT).toContain('fetch("/_/checkout/remind",');
     expect(() => new Function(SITE_SCRIPT)).not.toThrow();
   });

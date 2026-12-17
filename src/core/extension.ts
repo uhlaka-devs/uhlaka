@@ -135,11 +135,48 @@ export interface ExtensionAction {
 export const PROGRAM_DATA = ['published', 'members', 'mail', 'orders'] as const;
 export type ProgramData = (typeof PROGRAM_DATA)[number];
 
-/** The questions the program asks an extension and waits for (ADR 0062 d3), and what each may answer. */
-export const QUESTIONS = { 'comment.check': ['hold', 'approve', 'spam'] } as const;
+/**
+ * The questions the program asks an extension and waits for (ADR 0062 d3), and what each may answer.
+ * `none` (ADR 0120 d7): the extension has nothing to say, and the program does what it does without it,
+ * as an AI that only flags what looks wrong answers for everything else. An answer may also be
+ * `{ "answer": "hold", "reason": "…" }`: the reason is shown to the moderator beside the post.
+ */
+export const QUESTIONS = { 'comment.check': ['hold', 'approve', 'spam', 'none'] } as const;
 export type Question = keyof typeof QUESTIONS;
 /** How long the program waits for an answer before it goes on without it. */
 export const ANSWER_SECONDS = 10;
+/** A reason an extension gives with its answer to `comment.check`, at most. */
+export const CHECK_REASON_MAX = 200;
+/** One extension's answer to `comment.check`, as the program keeps it: the word, which extension said it, and why. */
+export interface CheckAnswer {
+  answer: string;
+  by: string;
+  reason?: string;
+}
+/** The strictest of the answers (ADR 0062 d3): spam, then hold, then approve; null when none said anything. */
+export const strictest = (answers: CheckAnswer[]): 'spam' | 'hold' | 'approve' | null =>
+  answers.some((a) => a.answer === 'spam') ? 'spam' : answers.some((a) => a.answer === 'hold') ? 'hold' : answers.some((a) => a.answer === 'approve') ? 'approve' : null;
+/** What the moderator reads of why a post was held or taken for spam: each extension's name and its reason. */
+export const checkReasons = (answers: CheckAnswer[], kept: 'spam' | 'hold' | 'approve' | null): string[] =>
+  answers.filter((a) => a.reason && a.answer === kept).map((a) => `${a.by}: ${a.reason}`);
+
+/**
+ * The questions about conversations (ADR 0120 d7), which the AI extension
+ * answers: `conversation.similar`, before a visitor posts a question, with
+ * the questions already answered, answered by the addresses of those that
+ * ask the same; `conversation.summary`, once a conversation is long, with
+ * what was said, answered by a few sentences the moderator approves before
+ * they are shown.
+ */
+export const CONVERSATION_QUESTIONS = ['conversation.similar', 'conversation.summary'] as const;
+export type ConversationQuestion = (typeof CONVERSATION_QUESTIONS)[number];
+/** How long a summary is waited for: it is asked in the background, and a model writes it. */
+export const SUMMARY_SECONDS = 120;
+/** A summary, at most. */
+export const SUMMARY_MAX = 1200;
+/** The questions already answered given with `conversation.similar`, at most, and how many it may name. */
+export const SIMILAR_CANDIDATES = 100;
+export const SIMILAR_SHOWN = 5;
 
 /**
  * The questions a shop asks at checkout (ADR 0076 d4.1), in the fourth
@@ -266,7 +303,7 @@ export interface PaymentMethod {
 }
 
 export interface ExtensionAnswer {
-  question: Question | CheckoutQuestion | InvoiceQuestion | AccountQuestion;
+  question: Question | ConversationQuestion | CheckoutQuestion | InvoiceQuestion | AccountQuestion;
   action: string;
   /** For `checkout.payment`, the ways to pay it offers. */
   methods: PaymentMethod[];
@@ -1038,7 +1075,7 @@ function thirdParts(m: Record<string, unknown>, actions: ExtensionAction[], prob
   for (const u of list(m.uses)) if (!PROGRAM_DATA.includes(u as ProgramData)) problems.push(`an extension reads ${PROGRAM_DATA.join(', ')} of the program's data ("${text(u, 40)}")`);
   for (const a of actions) for (const u of a.uses) if (!uses.includes(u)) problems.push(`${a.name}: it reads "${u}", which the extension does not declare in "uses"`);
   const answers: ExtensionAnswer[] = [];
-  const asked: string[] = [...Object.keys(QUESTIONS), ...(format >= 4 ? [...CHECKOUT_QUESTIONS, ...INVOICE_QUESTIONS] : []), ...(format >= 5 ? ACCOUNT_QUESTIONS : [])];
+  const asked: string[] = [...Object.keys(QUESTIONS), ...CONVERSATION_QUESTIONS, ...(format >= 4 ? [...CHECKOUT_QUESTIONS, ...INVOICE_QUESTIONS] : []), ...(format >= 5 ? ACCOUNT_QUESTIONS : [])];
   for (const q of list(m.answers).slice(0, 12)) {
     if (!isObject(q)) continue;
     const question = asked.find((x) => x === q.question) as ExtensionAnswer['question'] | undefined;

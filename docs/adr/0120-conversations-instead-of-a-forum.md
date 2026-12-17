@@ -225,6 +225,45 @@ a reply names, `parent` on the reply. Tests: `test/conversations.test.ts`.
 - Found on the way: the site's script read the cart's count with `\d` inside
   a template string, which is `d`; the count never showed. It reads `[0-9]`.
 
+**Step 7 (2026-12-17): d7 and d8.**
+
+- *Questions the AI extension answers (d7).* `comment.check` may now be
+  answered `none` (nothing to say: the site does what it does), and any
+  answer may be `{ answer, reason }`. A post held or taken for spam with a
+  reason gets one report from `@check` (`CHECKER`), "<extension>: <reason>",
+  so the moderator reads why under Waiting and Reported; approving it takes
+  that report away. The owner's e-mail says it too. Two new questions,
+  `conversation.similar` and `conversation.summary` (any format that has
+  `answers`). Before a visitor posts a question (not another topic), the
+  questions of that type already answered (at most 100, newest first: id,
+  title, the answer's first 600 characters) are given; the ids named back (at
+  most 5, only those given) are shown on a page of the site, "Already
+  answered?", with links and a form that posts the same question with
+  `seen=yes`. A comment shown in a conversation that has reached 20 comments
+  in its language, and then each 10 more, asks for a summary (names and
+  words, never addresses; waited for 120 s, in the background); it is kept
+  in `conversation_summaries` (schema version 17) as *waiting*, counted in
+  the admin bar, and shown under Conversations → Waiting, where the
+  moderator edits it and shows it, or drops it; one shown is drawn at the top
+  of the conversation ("The conversation so far", with a line saying it was
+  written with AI and read by a moderator) until a new one is shown or it is
+  taken off (All). The AI extension 1.6.0 answers all three, each of which
+  the owner turns off under Settings → AI in conversations; it never answers
+  `approve`. Nothing is published or removed by AI alone.
+- *Live (d8).* On a site its own server serves, a conversation's list
+  carries `data-live` (`/_/live?e=<type>/<entry>&l=<language>&n=<count>`). The
+  runtime answers it with server-sent events (`src/site/live.ts`): one look
+  every 3 s at the site's version while anyone listens, and, once the pages
+  are built, `event: comments` with the number now shown to each page whose
+  number grew; a comment line every 8 s keeps the connection; at most 2,000
+  pages a process and 20 an address. The site's script (`live`) then fetches
+  the same page and puts its list in place, saying so for a moment; while the
+  visitor is writing or has a reply open it offers "Show them" instead, and
+  keeps what they typed. A static export draws no `data-live`; a Cloudflare
+  Worker answers `/_/live` with 204, which tells the browser not to ask again.
+- Tests: `test/conversations-ai-live.test.ts`; the extension's in
+  `uhlaka-extensions` (`ai/test/ai.test.ts`).
+
 Not done here: a picture on a profile (the account had none; done in ADR 0130), a notice
 when a question is answered (done in ADR 0124 d6), and the conversations'
 state in a content file.

@@ -50,6 +50,9 @@ try {
   );
   const comment = await store.addComment({ type: 'posts', entry: 'a-table-for-twelve', name: 'Ana', email: 'ana@example.com', body: 'Beautiful work.', consent: 'yes' });
   await store.approveComment(comment.id);
+  // A long conversation's summary a moderator approved (ADR 0120 d7), drawn above the comments.
+  await store.addSummary('posts', 'a-table-for-twelve', '', 'Readers ask how it was carried up; the answer is in two pieces.', 'AI writing', 20);
+  await store.setSummary('posts', 'a-table-for-twelve', '', { show: 'Readers ask how it was carried up; the answer is in two pieces.' });
 
   // A form with every kind of field, in two steps, with prices and its total (ADR 0143).
   await store.setForms([

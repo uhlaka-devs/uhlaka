@@ -114,6 +114,8 @@ export interface Conversation {
   answer?: string;
   /** The reactions on the topic itself (d6). */
   reactions?: Record<string, number>;
+  /** A long conversation's summary a moderator approved (d7), by the language its comments are in ('' for the main one). */
+  summaries?: Record<string, string>;
 }
 
 /** Where an entry's comments are kept and found: by its type and main address, and the language they were written in (ADR 0054 d6). */
