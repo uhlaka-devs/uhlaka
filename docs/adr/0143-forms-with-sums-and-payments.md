@@ -1,6 +1,8 @@
 # ADR 0143 — Forms with sums and payments
 
-- **Status:** Proposed (waiting for David)
+- **Status:** Accepted (David, 2026-12-17, given by Elena in the thread
+  "Adaugă formulare cu sume și plăți": "ai da de la David"), with the
+  answers proposed to the three questions below
 - **Date:** 2026-12-17
 - **Asked by:** Elena, 2026-12-17 (work through what is left before beta 1,
   "începi cu ce vrei tu"): item 1 of the list in `uhlaka-private`'s handoff
@@ -81,7 +83,7 @@ total: that service does not know Uhlaka's shop.
   booking (ADR 0114) or a product with stock.
 - **Sums other than adding**: a percentage, a discount for more, a formula.
 
-## Questions for David
+## Questions for David, answered as proposed
 
 1. **A VAT rate for each form?** Proposed: yes, chosen among the shop's
    rates, the shop's first when none is chosen (a course and a book are
