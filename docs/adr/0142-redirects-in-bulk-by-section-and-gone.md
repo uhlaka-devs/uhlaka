@@ -1,11 +1,11 @@
 # ADR 0142 — Redirects in bulk, by section, for a while, to another site, and gone
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-17, through Elena: "are da", has his yes)
 - **Date:** 2026-12-17
 - **Asked by:** the beta 1 list (`uhlaka-private`, handoff of 2026-12-16:
   "bulk redirects with a 404 monitor", among the new ideas); built in Elena's
   thread "Află ce mai lipsește până la beta" ("incepi cu ce vrei tu",
-  2026-12-17). Waits for David's yes.
+  2026-12-17).
 - **Builds on:** ADR 0009 (old addresses from an import), ADR 0036 (redirects
   written by hand, kept without hops, written for every host), ADR 0063 d1
   (addresses not found), ADR 0131 (everything built before beta)
