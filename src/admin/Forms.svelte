@@ -4,9 +4,13 @@
  * has its fields in order, the consent every visitor ticks, and the words
  * around them, written in the main language and translated by field into
  * the others. It is kept when saved; one a page shows is not deleted.
+ *
+ * Prices and payment (ADR 0143): once the form adds up a price, each option
+ * of a choice and each number may have one, the form a fee, and the form may
+ * be paid through the shop at one of its VAT rates.
  */
 import { onMount } from 'svelte';
-import { CHOICE_KINDS, contactForm, emptyForm, FILE_KINDS, type FileKind, type Form, FORM_FIELD_KINDS, FORM_FILES_MAX, type FormField, type FormFieldKind, type FormTranslation, languageName, MAX_FORM_TO, nextFieldId, type Site, slugify } from '../core/index.ts';
+import { CHOICE_KINDS, contactForm, hasPrices, moneyOf, type ShopSettings, emptyForm, FILE_KINDS, type FileKind, type Form, FORM_FIELD_KINDS, FORM_FILES_MAX, type FormField, type FormFieldKind, type FormTranslation, languageName, MAX_FORM_TO, nextFieldId, type Site, slugify } from '../core/index.ts';
 import { api } from './api.ts';
 import { say, t } from './messages.ts';
 
@@ -24,6 +28,16 @@ let start = $state<'contact' | 'empty'>('contact');
 let addKind = $state<FormFieldKind>('text');
 let problem = $state('');
 let notice = $state('');
+/** The shop's settings, when they can be read: whether a form may be paid, and at which VAT rates (ADR 0143 d3). */
+let shop = $state.raw<ShopSettings | null>(null);
+/** Whether the form being changed adds up a price; turned off, its prices are taken away when it is saved. */
+let summing = $state(false);
+const currency = $derived(site.business?.currency || 'RON');
+/** Cents as an amount the owner types: `12.5` → `12.50`, whole amounts without decimals. */
+const amount = (cents: number | undefined): string => (cents ? (cents % 100 ? (cents / 100).toFixed(2) : String(cents / 100)) : '');
+const cents = (typed: string): number => moneyOf(typed) ?? 0;
+/** Whether a paid form has where to send the order: a required e-mail field always shown. */
+const mailed = $derived(!!editing?.fields.some((f) => f.kind === 'email' && f.required && !f.when));
 
 const main = $derived(!language || language === site.language);
 /** The words the ready forms are made with: the main language's, from the ready Contact form the site has, or English. */
@@ -39,6 +53,7 @@ function take(state: { forms: Form[]; usedOn: Record<string, string[]>; counts: 
 onMount(async () => {
   try {
     take(await api.forms());
+    shop = (await api.shop().catch(() => null))?.settings ?? null;
     const asked = forms.find((f) => f.name === open);
     if (asked) edit(asked);
   } catch (error) {
@@ -49,6 +64,7 @@ onMount(async () => {
 function edit(form: Form): void {
   editing = structuredClone($state.snapshot(form) as Form);
   was = form.name;
+  summing = hasPrices(form);
   language = '';
   problem = notice = '';
 }
@@ -77,6 +93,7 @@ function create(): void {
   const name = freeName(title);
   editing = start === 'contact' ? { ...contactForm(words), name, title } : emptyForm(words, name, title);
   was = '';
+  summing = false;
   language = '';
   newTitle = '';
   problem = notice = '';
@@ -96,6 +113,16 @@ async function keep(next: Form[]): Promise<boolean> {
 async function save(): Promise<void> {
   if (!editing) return;
   const form = $state.snapshot(editing) as Form;
+  // A form that no longer adds up a price keeps none (ADR 0143).
+  if (!summing) {
+    delete form.base;
+    delete form.pay;
+    delete form.rate;
+    for (const field of form.fields) {
+      delete field.prices;
+      delete field.unit;
+    }
+  }
   const next = was ? forms.map((f) => (f.name === was ? form : f)) : [...forms, form];
   if (await keep(next)) {
     const kept = forms.find((f) => f.name === form.name);
@@ -155,6 +182,11 @@ function setWords(key: 'consent' | 'button' | 'sent' | 'failed', value: string):
   else own()[key] = value;
 }
 const lines = (value: string): string[] => value.split('\n');
+function setPrice(field: FormField, i: number, typed: string): void {
+  const prices = field.options.map((_, j) => field.prices?.[j] ?? 0);
+  prices[i] = cents(typed);
+  field.prices = prices;
+}
 </script>
 
 <section class="screen" data-list="forms">
@@ -222,6 +254,27 @@ const lines = (value: string): string[] => value.split('\n');
                   <textarea rows="4" value={field.options.join('\n')} oninput={(e) => (field.options = lines(e.currentTarget.value))} data-field-options></textarea>
                 </label>
               {/if}
+              {#if summing && CHOICE_KINDS.includes(field.kind)}
+                <fieldset class="wide prices" data-field-prices>
+                  <legend>{t.forms.prices}</legend>
+                  {#each field.options.filter(Boolean) as option, j (j)}
+                    <label>
+                      <span>{sayWith(t.forms.priceOf, { option })}</span>
+                      <input type="text" inputmode="decimal" placeholder="0" value={amount(field.prices?.[field.options.indexOf(option)])} onchange={(e) => setPrice(field, field.options.indexOf(option), e.currentTarget.value)} data-option-price={j} />
+                    </label>
+                  {/each}
+                </fieldset>
+              {/if}
+              {#if summing && field.kind === 'number'}
+                <label class="wide">
+                  <span>{t.forms.unit}</span>
+                  <input type="text" inputmode="decimal" placeholder="0" value={amount(field.unit)} onchange={(e) => {
+                    const unit = cents(e.currentTarget.value);
+                    if (unit) field.unit = unit;
+                    else delete field.unit;
+                  }} data-field-unit />
+                </label>
+              {/if}
               {#if field.kind === 'file'}
                 <fieldset class="wide choices" data-field-accept>
                   <legend>{t.forms.accept}</legend>
@@ -280,6 +333,46 @@ const lines = (value: string): string[] => value.split('\n');
       {/if}
 
       {#if main}
+        <fieldset class="wide pricing" data-form-prices>
+          <legend>{t.forms.prices}</legend>
+          <label class="tick"><input type="checkbox" bind:checked={summing} data-form-summing /> {t.forms.pricesOn}</label>
+          {#if summing}
+            <p class="hint">{sayWith(t.forms.pricesHint, { currency })}{#if site.formsOutside} {t.forms.outsidePrices}{/if}</p>
+            <label>
+              <span>{t.forms.base}</span>
+              <input type="text" inputmode="decimal" placeholder="0" value={amount(editing.base)} onchange={(e) => {
+                if (!editing) return;
+                const base = cents(e.currentTarget.value);
+                if (base) editing.base = base;
+                else delete editing.base;
+              }} data-form-base />
+            </label>
+            <label class="tick"><input type="checkbox" checked={editing.pay === true} disabled={!shop?.on} onchange={(e) => {
+              if (!editing) return;
+              if (e.currentTarget.checked) editing.pay = true;
+              else delete editing.pay;
+            }} data-form-pay /> {t.forms.pay}</label>
+            {#if !shop?.on}<p class="hint">{t.forms.payNoShop}</p>
+            {:else if editing.pay}
+              <p class="hint">{t.forms.payHint}</p>
+              {#if !mailed}<p class="bad" role="alert" data-form-pay-email>{t.forms.payNoEmail}</p>{/if}
+              {#if shop.vat && shop.rates.length > 1}
+                <label>
+                  <span>{t.forms.rate}</span>
+                  <select value={editing.rate === undefined ? '' : String(editing.rate)} onchange={(e) => {
+                    if (!editing) return;
+                    const value = e.currentTarget.value;
+                    if (value) editing.rate = Number(value);
+                    else delete editing.rate;
+                  }} data-form-rate>
+                    <option value="">{sayWith(t.forms.rateFirst, { rate: String(shop.rates[0] ?? 0) })}</option>
+                    {#each shop.rates.slice(1) as rate (rate)}<option value={String(rate)}>{rate}%</option>{/each}
+                  </select>
+                </label>
+              {/if}
+            {/if}
+          {/if}
+        </fieldset>
         <label class="wide">
           <span>{t.forms.to}</span>
           <textarea rows={MAX_FORM_TO} value={(editing.to ?? []).join('\n')} oninput={(e) => editing && (editing.to = lines(e.currentTarget.value))} data-form-to></textarea>
@@ -372,6 +465,8 @@ const lines = (value: string): string[] => value.split('\n');
   .tick { display: flex !important; gap: var(--sp-2); align-items: center; }
   .choices { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); }
   .choices legend { font-weight: 600; font-size: var(--size-m); padding: 0; margin-bottom: var(--sp-1); }
+  .pricing, .prices { border: 0; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+  .pricing legend, .prices legend { font-weight: 600; font-size: var(--size-m); padding: 0; margin-bottom: var(--sp-1); }
   .fields li[data-kind='step'] { background: var(--surface-container); }
   .tools, .add { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
   .add input { flex: 1 1 14rem; }

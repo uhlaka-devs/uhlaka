@@ -252,6 +252,26 @@ export interface Shop {
   forgetVisitor: (visitorId: string) => Promise<void>;
   /** What an extension that uses `orders` is lent (ADR 0065 d9). */
   lent: OrdersLent;
+  /** The order a paid form makes (ADR 0143 d3), with its page's link. Never lent to an extension. */
+  formOrder: (asked: FormOrder) => Promise<{ number: number; link: string }>;
+}
+
+/** What a paid form asks an order to be made with (ADR 0143 d3): one line without a product. */
+export interface FormOrder {
+  /** The form's title: the line's name. */
+  title: string;
+  /** The form's total, in cents of the main currency, more than 0. */
+  total: number;
+  /** The priced choices, under the line's name. */
+  detail: string;
+  /** The form's VAT rate; one the shop does not have is its first. */
+  rate?: number;
+  name: string;
+  email: string;
+  phone?: string;
+  /** The visitor signed in, by id; '' for none. */
+  visitor?: string;
+  language?: string;
 }
 
 /** An order as an extension that uses `orders` reads it (ADR 0065 d9): everything but the buyer's secret link. */
@@ -2687,6 +2707,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       completed: (id) => changeFor(id, (o) => (onward(o, 'completed') ? { state: 'completed' } : null)),
       invoiceSent,
     },
+    formOrder,
   };
 
   /** Where an extension sent an invoice the site made, kept as {@link OrdersLent.invoiceSent} says. */
@@ -2767,6 +2788,39 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     await tell(email, 'orderReceived', order, link);
     await tell(await ownerAddress(settings), 'orderNew', order, link);
     return { ...lentOrder(order), link };
+  }
+
+  /** The order a paid form makes (ADR 0143 d3): one line without a product, priced at the form's total, paid on its page. */
+  async function formOrder(asked: FormOrder): Promise<{ number: number; link: string }> {
+    const clean = (value: string | undefined, most: number): string => String(value ?? '').replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, most);
+    const email = cleanEmail(String(asked.email ?? '').slice(0, 300));
+    const name = clean(asked.name, 120) || email.split('@')[0] || '';
+    const total = Math.round(Number(asked.total));
+    if (!email) throw new Error('an order is made for an e-mail address');
+    if (!Number.isSafeInteger(total) || total <= 0) throw new Error('a form with nothing to pay makes no order');
+    const site = await store.site();
+    const settings = await settingsOf();
+    const rate = !settings.vat ? 0 : asked.rate !== undefined && settings.rates.includes(asked.rate) ? asked.rate : (settings.rates[0] ?? 0);
+    const detail = clean(asked.detail, 200);
+    const data: OrderData = {
+      buyer: { name, email, phone: clean(asked.phone, 40), street: '', town: '', county: '', postcode: '', company: null },
+      lines: [{ product: '', variant: '', name: clean(asked.title, 120) || 'Form', sku: '', weight: 0, price: total, quantity: 1, rate, ...(detail ? { detail } : {}) }],
+      shipping: { id: '', name: '', price: 0, pickup: '' },
+      payment: '',
+      transfer: null,
+      totals: totalsOf([{ price: total, quantity: 1, rate }], null, settings),
+      vat: settings.vat,
+      currency: site.business?.currency || 'RON',
+      note: '',
+      tracking: '',
+      history: [{ state: 'waiting', at: new Date().toISOString() }],
+    };
+    const order = await place(data, email, clean(asked.visitor, 100), languageOf(site, String(asked.language ?? '')), 'waiting');
+    told('order.made', order);
+    const link = orderLink(site, null, order);
+    await tell(email, 'orderReceived', order, link);
+    await tell(await ownerAddress(settings), 'orderNew', order, link);
+    return { number: order.number, link };
   }
 
   /** A renewal (ADR 0112 d2), as {@link OrdersLent.again} says. */

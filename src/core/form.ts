@@ -8,6 +8,7 @@
  * the server and the tests read the same rules.
  */
 import type { Block } from './blocks.ts';
+import { moneyOf } from './shop.ts';
 import { isObject, slugify, str } from './util.ts';
 
 export type FormFieldKind = 'text' | 'textarea' | 'email' | 'phone' | 'number' | 'date' | 'select' | 'radio' | 'checkboxes' | 'file' | 'step';
@@ -55,6 +56,10 @@ export interface FormField {
   accept?: FileKind[];
   /** A file field's number of files, 1 to 3; absent for the other kinds. */
   most?: number;
+  /** A choice's price for each of its options, in cents of the main currency, in their order; 0 is no price (ADR 0143 d1). Absent: none has one. */
+  prices?: number[];
+  /** A number's price for one (ADR 0143 d1), in cents: the number is then a quantity, a whole number from 0 to {@link QUANTITY_MOST}. */
+  unit?: number;
 }
 
 /** A form's words in another language: each a value over the main language's, which shows where one is missing. */
@@ -86,7 +91,18 @@ export interface Form {
   to: string[];
   /** After sending, the page the visitor is taken to, by its address in the main language (`''` is the home page); absent: the thank-you words. */
   then?: string;
+  /** A price always counted (ADR 0143 d1), in cents of the main currency; absent: none. */
+  base?: number;
+  /** Paid through the shop when its total is more than 0 (ADR 0143 d3). */
+  pay?: true;
+  /** The VAT rate a paid form's order is charged at, one of the shop's (ADR 0143 d3); absent: the shop's first. */
+  rate?: number;
 }
+
+/** The most a priced number may say: a quantity (ADR 0143 d1). */
+export const QUANTITY_MOST = 999;
+/** The most a form's total may come to, in cents: what the shop writes as a price. */
+export const FORM_TOTAL_MAX = 999_999_999;
 
 export const MAX_FORMS = 50;
 export const MAX_FORM_FIELDS = 30;
@@ -96,7 +112,7 @@ export const ANSWER_MAX: Record<FormFieldKind, number> = { text: 200, textarea: 
 /** How many more addresses a form's messages may go to. */
 export const MAX_FORM_TO = 3;
 /** The names the form itself sends, which no field may take. */
-const RESERVED = new Set(['back', 'form', 'website', 'consent']);
+const RESERVED = new Set(['back', 'form', 'website', 'consent', 'total', 'order']);
 const FIELD_ID = /^[a-z][a-z0-9-]{0,39}$/;
 
 /** The words the ready forms are made with, in the site's language. */
@@ -166,6 +182,16 @@ function cleanField(raw: unknown, taken: Set<string>, before: FormField[]): Form
     field.accept = accept.length ? accept : [...FILE_KINDS];
     field.most = Number.isFinite(most) ? Math.min(FORM_FILES_MAX, Math.max(1, most)) : 1;
   }
+  // Prices (ADR 0143 d1): one for each option of a choice, kept in the options' order; a price for one on a number.
+  if (CHOICE_KINDS.includes(kind) && Array.isArray(raw.prices)) {
+    const given = raw.prices as unknown[];
+    const prices = options.map((_, i) => moneyOf(given[i]) ?? 0);
+    if (prices.some((p) => p > 0)) field.prices = prices;
+  }
+  if (kind === 'number') {
+    const unit = moneyOf(raw.unit);
+    if (unit) field.unit = unit;
+  }
   return field;
 }
 
@@ -218,6 +244,8 @@ export function normalizeForm(raw: unknown, fallback: FormWords): Form | null {
   if (fields.filter(isStep).length === 1 && fields[0] && isStep(fields[0])) fields.shift();
   const to = Array.isArray(raw.to) ? [...new Set(raw.to.map((a) => words(a, 254).toLowerCase()).filter(isEmail))].slice(0, MAX_FORM_TO) : [];
   const then = typeof raw.then === 'string' ? raw.then.split('/').map(slugify).filter(Boolean).join('/') : undefined;
+  const base = moneyOf(raw.base);
+  const rate = typeof raw.rate === 'number' && Number.isFinite(raw.rate) && raw.rate >= 0 && raw.rate <= 100 ? Math.round(raw.rate * 100) / 100 : null;
   const translations: Record<string, FormTranslation> = {};
   if (isObject(raw.translations)) {
     for (const [language, value] of Object.entries(raw.translations).slice(0, 10)) {
@@ -235,6 +263,10 @@ export function normalizeForm(raw: unknown, fallback: FormWords): Form | null {
     translations,
     to,
     ...(then !== undefined ? { then } : {}),
+    ...(base ? { base } : {}),
+    // Paid only with an address to send the order to: a required e-mail field always shown (ADR 0143 d3).
+    ...(raw.pay === true && fields.some((f) => f.kind === 'email' && f.required && !f.when) ? { pay: true as const } : {}),
+    ...(rate !== null ? { rate } : {}),
   };
 }
 
@@ -257,7 +289,7 @@ export interface ShownField extends FormField {
   /** The options' words in this language, one for each of `options`. */
   shown: string[];
 }
-export interface ShownForm extends Omit<Form, 'fields' | 'translations' | 'to' | 'then'> {
+export interface ShownForm extends Omit<Form, 'fields' | 'translations' | 'to' | 'then' | 'pay' | 'rate'> {
   fields: ShownField[];
 }
 
@@ -271,6 +303,7 @@ export function formIn(form: Form, language: string): ShownForm {
     button: own.button || form.button,
     sent: own.sent || form.sent,
     failed: own.failed || form.failed,
+    ...(form.base ? { base: form.base } : {}),
     fields: form.fields.map((field) => ({
       ...field,
       label: own.labels?.[field.id] || field.label,
@@ -306,6 +339,7 @@ const EMAIL = /^[^\s@<>,;:"\\]+@[^\s@<>,;:"\\]+\.[^\s@<>,;:"\\]+$/;
 export const isEmail = (value: string): boolean => value.length <= 254 && EMAIL.test(value);
 const PHONE = /^\+?[\d\s().\/-]{3,40}$/;
 const NUMBER = /^-?\d{1,20}([.,]\d{1,8})?$/;
+const QUANTITY = /^\d{1,3}$/;
 
 function validDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -399,8 +433,9 @@ export function conditionHolds(when: FormCondition | undefined, given: (id: stri
  * 0107 d5): it is not required, and what came under its name is dropped. A
  * step is not a field and has no answer.
  */
-export function checkAnswers(form: Pick<Form, 'fields'>, values: (name: string) => string[], files: (name: string) => SentFile[] = () => []): { answers: Answer[] } | { wrong: string } {
+export function checkAnswers(form: Pick<Form, 'fields' | 'base'>, values: (name: string) => string[], files: (name: string) => SentFile[] = () => []): { answers: Answer[]; total: number } | { wrong: string } {
   const answers: Answer[] = [];
+  let total = form.base ?? 0;
   /** What each field shown was given, for the conditions after it. */
   const shown = new Map<string, string[]>();
   for (const field of form.fields) {
@@ -437,17 +472,38 @@ export function checkAnswers(form: Pick<Form, 'fields'>, values: (name: string) 
     const ok =
       field.kind === 'email' ? isEmail(value)
       : field.kind === 'phone' ? PHONE.test(value)
-      : field.kind === 'number' ? NUMBER.test(value)
+      : field.kind === 'number' ? (field.unit ? QUANTITY.test(value) && Number(value) <= QUANTITY_MOST : NUMBER.test(value))
       : field.kind === 'date' ? validDate(value)
       : field.kind === 'checkboxes' ? given.every((v) => field.options.includes(v))
       : field.kind === 'select' || field.kind === 'radio' ? field.options.includes(value)
       : field.kind === 'text' ? !/[\r\n]/.test(value)
       : true;
     if (!ok) return { wrong: field.id };
-    shown.set(field.id, field.kind === 'checkboxes' ? given : [value]);
+    const picked = field.kind === 'checkboxes' ? [...new Set(given)] : [value];
+    shown.set(field.id, picked);
+    // What it adds (ADR 0143 d1): each option chosen, or the number times its price for one.
+    if (field.prices) for (const one of picked) total += field.prices[field.options.indexOf(one)] ?? 0;
+    if (field.unit) total += field.unit * Number(value);
     answers.push({ id: field.id, label: field.label, value });
   }
-  return { answers };
+  if (total > FORM_TOTAL_MAX) return { wrong: 'total' };
+  return { answers, total };
+}
+
+/** Whether a form adds up a sum (ADR 0143 d1): it has a price somewhere. */
+export const hasPrices = (form: Pick<Form, 'fields' | 'base'>): boolean => !!form.base || form.fields.some((f) => !!f.prices || !!f.unit);
+
+/**
+ * What a paid form's order says under its line (ADR 0143 d3): each answer
+ * that added to the sum, as `label: value`, at most 200 characters.
+ */
+export function pricedDetail(form: Pick<Form, 'fields'>, answers: Answer[]): string {
+  const priced = new Set(form.fields.filter((f) => f.prices || f.unit).map((f) => f.id));
+  const text = answers
+    .filter((a) => a.value && priced.has(a.id))
+    .map((a) => `${a.label}: ${a.value}`)
+    .join('; ');
+  return text.length > 200 ? `${text.slice(0, 199)}…` : text;
 }
 
 /** A form's fields in steps (ADR 0107 d5): each step's title (empty for an untitled one) and its fields. A form without steps is one. */
