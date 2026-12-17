@@ -92,7 +92,7 @@ site's address, are not followed.
 ### d6. Where a visitor most likely meant to go
 
 Each address not found is shown with the page the visitor most likely meant,
-read from the sitemap: the page whose last part is the same
+among the pages and entries published: the page whose last part is the same
 (`/old/web-design/` → `/services/web-design/`), else one a few letters away
 (`/abuot/` → `/about/`, at most a quarter of the address's length). Its
 button says "Redirect to /about/" and fills both fields; the owner still

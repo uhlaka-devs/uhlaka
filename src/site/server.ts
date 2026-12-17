@@ -70,7 +70,7 @@ import { exportedFiles, fullCheck, publishedSite } from './export.ts';
 import { type Fetch, uploads } from './upload.ts';
 import { describeNext, describePictures, describer } from './describe-media.ts';
 import { mediaStorage } from './media-storage.ts';
-import { indexNow, sitemapUrls } from './indexnow.ts';
+import { indexNow } from './indexnow.ts';
 import { seoRows, setSeo } from './seo-table.ts';
 
 
@@ -2267,17 +2267,11 @@ export async function startEditor(
     const parts = [...index.matchAll(/<sitemap><loc>[^<]*\/(sitemap-\d+\.xml)<\/loc><\/sitemap>/g)].map((found) => found[1] as string);
     return parts.length ? (await Promise.all(parts.map(async (part) => String((await site.file(part)) ?? '')))).join('\n') : index;
   };
-  /** The addresses not found, each with the page a visitor most likely meant (ADR 0142 d6), read from the sitemap. */
+  /** The addresses not found, each with the page a visitor most likely meant (ADR 0142 d6): among what is published. */
   const notFoundLikely = async (): Promise<(NotFound & { likely?: string })[]> => {
     const missing = await store.notFound();
     if (!missing.length) return missing;
-    const pages = [...sitemapUrls(await sitemap())].flatMap((address) => {
-      try {
-        return [new URL(address).pathname];
-      } catch {
-        return [];
-      }
-    });
+    const pages = (await seoRows(store)).filter((row) => row.published).map((row) => row.path);
     return missing.map((item) => {
       const likely = likelyPage(item.path, pages);
       return likely ? { ...item, likely } : item;
