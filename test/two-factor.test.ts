@@ -137,14 +137,16 @@ describe('the served admin', () => {
     expect(first).toMatchObject({ status: 200, cookie: '', data: { twoFactor: true } });
     const ticket = String(first.data.ticket);
     expect((await call('POST', '/api/session', { ticket, code: 'nonsense' })).data).toEqual({ error: 'that code is not right', twoFactor: true });
-    const inside = await call('POST', '/api/session', { ticket, code: codeFor(secret, 1) });
+    // The code taken, kept: computed again it may fall in the next step and be a new one.
+    const taken = codeFor(secret, 1);
+    const inside = await call('POST', '/api/session', { ticket, code: taken });
     expect(inside.status).toBe(200);
     expect(inside.cookie).toStartWith('uhlaka_session=');
     expect((await call('GET', '/api/state', undefined, inside.cookie)).status).toBe(200);
     // A ticket works once; a code is not taken twice.
-    expect((await call('POST', '/api/session', { ticket, code: codeFor(secret, 1) })).status).toBe(401);
+    expect((await call('POST', '/api/session', { ticket, code: taken })).status).toBe(401);
     const again = String((await signIn()).data.ticket);
-    expect((await call('POST', '/api/session', { ticket: again, code: codeFor(secret, 1) })).data.error).toBe('that code is not right');
+    expect((await call('POST', '/api/session', { ticket: again, code: taken })).data.error).toBe('that code is not right');
     expect((await call('POST', '/api/session', { ticket: 'made up', code: codeFor(secret) })).data).toMatchObject({ signIn: true });
 
     // A backup code instead of the app, once.
@@ -179,9 +181,10 @@ describe('the served admin', () => {
     const { secret, cookie } = await turnedOn();
     expect((await call('POST', '/api/me/two-factor', {}, cookie)).data.error).toBe('two-factor is already on');
     expect((await call('POST', '/api/me/two-factor/codes', { code: 'wrong' }, cookie)).data.error).toBe('that code is not right');
-    const fresh = await call('POST', '/api/me/two-factor/codes', { code: codeFor(secret, 1) }, cookie);
+    const taken = codeFor(secret, 1);
+    const fresh = await call('POST', '/api/me/two-factor/codes', { code: taken }, cookie);
     expect(fresh.data).toMatchObject({ on: true, codesLeft: 10 });
-    expect((await call('POST', '/api/me/two-factor/off', { code: codeFor(secret, 1) }, cookie)).data.error).toBe('that code is not right');
+    expect((await call('POST', '/api/me/two-factor/off', { code: taken }, cookie)).data.error).toBe('that code is not right');
     const off = await call('POST', '/api/me/two-factor/off', { code: (fresh.data.backupCodes as string[])[3] }, cookie);
     expect(off.data).toMatchObject({ on: false, codesLeft: 0, me: { twoFactor: false } });
     expect(await store.backupCodesLeft((await store.users())[0]?.id ?? '')).toBe(0);
