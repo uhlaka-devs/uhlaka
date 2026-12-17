@@ -11,7 +11,7 @@ import { lockOf, membersOf } from './export.ts';
 import { contentsOf, SiteBuilder } from './built.ts';
 import { mediaResponse } from './serve-media.ts';
 import { faviconOf } from './favicon.ts';
-import { closedEnded, closedFile, closedOf, retryAfter, contentTypes, CURRENCY_COOKIE, currenciesShown, currencyCode, EMBED_ORIGINS, fillSections, hasWho, LANGUAGE_COOKIE, mediaKindOf, mediaNameOf, nextWhoChange, preferredLanguage, prefixOf, showWho, type SitePage, VISITOR_MARKS, whoAsksVisitor } from '../core/index.ts';
+import { closedEnded, closedFile, closedOf, retryAfter, contentTypes, CURRENCY_COOKIE, currenciesShown, currencyCode, EMBED_ORIGINS, fillSections, hasWho, LANGUAGE_COOKIE, mediaKindOf, mediaNameOf, nextWhoChange, preferredLanguage, prefixOf, redirectMatcher, type RedirectAnswer, showWho, type SitePage, VISITOR_MARKS, whoAsksVisitor } from '../core/index.ts';
 import { fillVisitorParts, hasVisitorParts } from './visitor-parts.ts';
 import { wordsFor } from '../blocks/words.ts';
 import { lockCookie, lockedPage } from './locks.ts';
@@ -620,7 +620,8 @@ export function startRuntime(
     const body = found ? contentsOf(own, found.body) : undefined;
     // An old address the export keeps answers here with a real 301, as Cloudflare and Apache do with its lists (ADR 0036).
     const moved = typeof body === 'string' ? /<meta http-equiv="refresh" content="0; url=([^"]+)">/.exec(body)?.[1] : undefined;
-    if (moved) return new Response(null, { status: 301, headers: { location: moved.replaceAll('&amp;', '&') } });
+    // One kept for a while says so (ADR 0142 d3): a 302, which search engines do not take as the new address.
+    if (moved) return new Response(null, { status: (body as string).includes('<meta name="uhlaka-moved" content="302">') ? 302 : 301, headers: { location: moved.replaceAll('&amp;', '&') } });
     // For visitors signed in or for members (ADR 0064 d4): asked of the accounts, and kept by no cache in between.
     const members = typeof body === 'string' ? membersOf(body) : null;
     if (members !== null) {
@@ -690,10 +691,29 @@ export function startRuntime(
     // The key that proves to IndexNow the site is the one telling it (ADR 0063 d2), only while the owner asks for that.
     const asked = /^\/([a-zA-Z0-9-]{8,128})\.txt$/.exec(url.pathname)?.[1];
     if (asked && (await store.site()).indexNow && asked === (await store.indexNowKey())) return new Response(asked, { headers: { 'content-type': 'text/plain; charset=utf-8', ...HEADERS } });
+    // A section moved or an address gone (ADR 0142 d2, d3): what no small page can say.
+    const led = path === '\0' ? null : await redirectFor(url.pathname);
+    if (led) return led.status === 410 ? goneAnswer() : new Response(null, { status: led.status, headers: { location: led.location } });
     // An address the site does not have is noted for the owner, unless it is a robot looking for another software's files (ADR 0063 d1).
     if (request.method === 'GET' && !PROBE.test(url.pathname)) void store.addNotFound(url.pathname, refererOf(request)).catch(() => {});
     const missing = await fileOf('404.html');
     return missing === undefined ? new Response('nothing is published yet\n', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } }) : file('404.html', missing, 404);
+  }
+
+  /**
+   * The redirects the published site wrote (ADR 0142), read again only when
+   * the list written for hosts changed: one file read on an address not found.
+   */
+  let redirects: { hash: string; find: (path: string) => RedirectAnswer | null } | null = null;
+  async function redirectFor(path: string): Promise<RedirectAnswer | null> {
+    const written = await builder.file('.htaccess');
+    if (!written) return null;
+    if (redirects?.hash !== written.hash) redirects = { hash: written.hash, find: redirectMatcher(await store.redirects()) };
+    return redirects.find(path);
+  }
+  async function goneAnswer(): Promise<Response> {
+    const missing = await fileOf('404.html');
+    return missing === undefined ? new Response('gone\n', { status: 410, headers: { 'content-type': 'text/plain; charset=utf-8' } }) : file('404.html', missing, 410);
   }
 
   let port = options.port ?? 4323;

@@ -56,7 +56,7 @@ export interface AccessProblem {
   text?: string;
 }
 
-export type ServerOnly = 'forms' | 'comments' | 'search' | 'locked' | 'members' | 'who' | 'extensions' | 'stats' | 'language' | 'closed';
+export type ServerOnly = 'forms' | 'comments' | 'search' | 'locked' | 'members' | 'who' | 'extensions' | 'stats' | 'language' | 'closed' | 'redirects';
 
 /**
  * What the built site uses that only its own server answers. A Uhlaka form
@@ -82,6 +82,9 @@ export function serverOnly(files: Map<string, string | Uint8Array>, options: { f
   if (options.visitorLanguage) found.push('language');
   // A closed site (ADR 0139 d7): a static host gets the closed page alone, and nobody gets in with the link.
   if (files.has('_closed.html')) found.push('closed');
+  // A section moved or an address gone (ADR 0142 d5) is only in the lists Cloudflare, Netlify and Apache read: no small page says it.
+  const listed = files.get('.htaccess');
+  if (typeof listed === 'string' && /^(RedirectMatch|Redirect gone)/m.test(listed)) found.push('redirects');
   return found;
 }
 
@@ -270,6 +273,7 @@ const STATIC: Record<ServerOnly, string> = {
   stats: 'visits are no longer counted in Statistics',
   language: 'the home page opens in the main language for everyone, whatever the browser asks for',
   closed: 'the site is closed: the export holds only the closed page, nobody gets in with the link, and it does not open by itself',
+  redirects: 'the redirects of whole sections and the addresses gone work only on a host that reads _redirects (Cloudflare, Netlify) or .htaccess (Apache)',
 };
 
 const SAID: Record<RedirectProblem['problem'], string> = {

@@ -48,6 +48,9 @@ import {
   typeCategoryPath,
   typeTagPath,
   type Redirect,
+  codeOf,
+  isExternal,
+  isPattern,
   redirectFile,
   redirectsFile,
   htaccessFile,
@@ -1008,18 +1011,27 @@ export async function buildSite(
   // An old address is kept only where nothing lives now and what it leads to is published.
   const written: Redirect[] = [];
   const reachable = new Set([...paths, ...unlisted, ...members.keys()]);
-  for (const { from, to } of redirects) {
+  // A section, an address gone (ADR 0142 d2, d3) cannot be a small page: the lists below carry them, and the runtime answers them.
+  for (const redirect of redirects) {
+    const { from, to } = redirect;
+    const outside = isExternal(redirect);
     const file = redirectFile(from);
     const target = to.split('#')[0] as string;
-    if (all.has(file) || !reachable.has(target)) continue;
-    written.push({ from, to });
+    if (isPattern(redirect) || codeOf(redirect) === 410) {
+      if (!isPattern(redirect) && all.has(file)) continue;
+      if (codeOf(redirect) === 410 || outside || to.endsWith('*') || reachable.has(target)) written.push(redirect);
+      continue;
+    }
+    if (all.has(file) || (!outside && !reachable.has(target))) continue;
+    written.push(redirect);
     const href = xml(to);
+    const code = codeOf(redirect);
     await emit(
       file,
-      () => hashed('moved', site.language, site.name, site.url, to),
+      () => hashed('moved', site.language, site.name, site.url, to, code),
       () =>
         `<!doctype html><html lang="${xml(site.language)}"><head><meta charset="utf-8"><title>${xml(site.name)}</title>` +
-        `<link rel="canonical" href="${xml(site.url)}${href}"><meta name="robots" content="noindex"><meta http-equiv="refresh" content="0; url=${href}"></head>` +
+        `<link rel="canonical" href="${outside ? href : `${xml(site.url)}${href}`}"><meta name="robots" content="noindex">${code === 302 ? '<meta name="uhlaka-moved" content="302">' : ''}<meta http-equiv="refresh" content="0; url=${href}"></head>` +
         `<body><p><a href="${href}">${xml(site.name)}</a></p></body></html>\n`,
     );
   }
