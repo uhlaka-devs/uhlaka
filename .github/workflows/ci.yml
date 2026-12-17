@@ -123,6 +123,7 @@ jobs:
           node e2e/builder-blocks.cjs
           node e2e/popups.cjs
           node e2e/stronger-forms.cjs
+          node e2e/form-sums.cjs
           node e2e/page-tree.cjs
           node e2e/who-sees.cjs
           node e2e/filled-from.cjs
