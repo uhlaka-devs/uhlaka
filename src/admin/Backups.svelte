@@ -255,7 +255,7 @@ const bring = () =>
 
     <h2>{t.backups.upload}</h2>
     <p class="hint">{say(t.backups.uploadHint, { size: size(shown.limit) })}</p>
-    <input type="file" accept=".uhlaka-backup,.thecms-backup" bind:this={input} onchange={(e) => (uploading = e.currentTarget.files?.[0] ?? null)} data-backup-file />
+    <input type="file" accept=".uhlaka-backup,.thecms-backup" aria-label={t.backups.upload} bind:this={input} onchange={(e) => (uploading = e.currentTarget.files?.[0] ?? null)} data-backup-file />
     {#if uploading}
       <div class="confirm" role="alertdialog" data-backup-upload-confirm>
         <p>{say(t.backups.confirmUpload, { name: uploading.name })}</p>

@@ -135,6 +135,11 @@ screens (pages, the editor, media, settings, orders), but a finding there
 is reported, not failing, until beta 1; before beta 1 they reach zero
 (ADR 0131 d4).
 
+Done before beta 1: the admin reached zero findings, and the check now
+fails on any, as the site's does. It reads every screen the menu reaches
+(a list's first item open too), and the editor with each of its first
+blocks chosen, in light on a wide screen and in dark on a phone.
+
 ## Not yet
 
 Everything above is to be built in this piece of work.

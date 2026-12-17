@@ -138,7 +138,7 @@ onMount(() => {
             {#if c.approved}
               <details class="more">
                 <summary>{t.comments.reply}</summary>
-                <textarea rows="3" maxlength="3000" bind:value={replies[c.id]} data-site-reply-text></textarea>
+                <textarea rows="3" maxlength="3000" aria-label={t.comments.reply} bind:value={replies[c.id]} data-site-reply-text></textarea>
                 <button type="button" disabled={!replies[c.id]?.trim()} onclick={() => act({ do: 'reply', comment: c.id, text: replies[c.id] }).then(() => (replies[c.id] = ''))} data-site-reply>{t.comments.replySend}</button>
               </details>
               <details class="more">

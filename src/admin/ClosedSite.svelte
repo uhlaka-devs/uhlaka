@@ -98,7 +98,7 @@ async function copy(): Promise<void> {
     <p class="hint">{t.closed.linkHint}</p>
     {#if whole}
       <div class="custom">
-        <input type="text" readonly value={whole} class="grow" data-closed-link />
+        <input type="text" readonly aria-label={t.closed.link} value={whole} class="grow" data-closed-link />
         <button type="button" onclick={copy} data-closed-copy>{copied ? t.closed.copied : t.closed.copy}</button>
       </div>
       <button type="button" class="quiet" onclick={makeLink} data-closed-link-new>{t.closed.linkNew}</button>

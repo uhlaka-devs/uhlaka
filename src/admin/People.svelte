@@ -67,7 +67,7 @@ onMount(() => void attempt(api.people));
     <div class="made" data-made-link>
       <p>{say(t.people.link, { email: made.email })}</p>
       <div class="row">
-        <input type="text" readonly value={made.link} onfocus={(e) => e.currentTarget.select()} data-link-text />
+        <input type="text" readonly aria-label={t.people.newLink} value={made.link} onfocus={(e) => e.currentTarget.select()} data-link-text />
         <button type="button" onclick={copy}>{copied ? t.people.copied : t.people.copy}</button>
       </div>
     </div>
