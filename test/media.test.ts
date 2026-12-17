@@ -203,6 +203,54 @@ describe('images stored with the site', () => {
     expect(await Bun.file(join(out, 'index.html')).text()).toContain(`<img src="${used.path}" width="1" height="1" alt="A pixel"`);
   });
 
+  test('a file is put in another\'s place everywhere it is used, drafts and the site at once (ADR 0144 d1)', async () => {
+    const old = await store.setMediaTexts((await store.addMedia(PNG, 'old.png')).name, { alt: 'The old door' });
+    const now = await store.setMediaTexts((await store.addMedia(Uint8Array.from([...PNG, 0]), 'new.png')).name, { alt: 'The new door' });
+    const home = (await store.draft('')) as NonNullable<Awaited<ReturnType<Store['draft']>>>;
+    await store.savePage({
+      ...home,
+      blocks: [
+        ...home.blocks,
+        { type: 'image', content: { image: { src: old.path, alt: 'The old door' } } },
+        { type: 'image', content: { image: { src: old.path, alt: 'Our door in May' } } },
+        { type: 'text', content: { body: [{ type: 'paragraph', children: [{ text: 'The plan', href: old.path }] }] } },
+      ],
+    });
+    await store.publish('');
+    await store.setSite({ ...(await store.site()), logo: { src: old.path, alt: '' } });
+    const version = await store.siteVersion();
+    const post = (body: unknown, token = editor.token) =>
+      editor.fetch(new Request(`http://${HOST}/api/media/replace`, { method: 'POST', headers: { host: HOST, 'x-uhlaka-token': token, 'content-type': 'application/json' }, body: JSON.stringify(body) }));
+    const done = await post({ name: old.name, to: now.name });
+    expect(done.status).toBe(200);
+    expect(((await done.json()) as { places: string[] }).places).toEqual(['the header (logo)', 'Home']);
+    expect(await store.mediaUsedBy(old.name)).toEqual([]);
+    expect(await store.mediaUsedBy(now.name)).toEqual(['the header (logo)', 'Home']);
+    // What visitors see changed too: the build is made again.
+    expect(await store.siteVersion()).not.toBe(version);
+    const live = (await store.published()).find((p) => p.slug === '') as unknown as { blocks: { content: { image?: { src: string; alt: string } } }[] };
+    const pictures = live.blocks.flatMap((b) => (b.content.image ? [b.content.image] : []));
+    // The library's words follow the picture; words written for this page stay.
+    expect(pictures.slice(-2)).toEqual([
+      { src: now.path, alt: 'The new door' },
+      { src: now.path, alt: 'Our door in May' },
+    ]);
+    expect(JSON.stringify(live)).toContain(`"href":"${now.path}"`);
+    // Both stay in the library; the old one, used nowhere now, may go.
+    expect((await store.media()).map((m) => m.name).sort()).toEqual([old.name, now.name].sort());
+    await store.deleteMedia(old.name);
+    // Refused: the same file, a file the library does not have.
+    expect((await post({ name: now.name, to: now.name })).status).toBe(400);
+    expect((await post({ name: now.name, to: old.name })).status).toBe(400);
+  });
+
+  test('a picture shown only in a section is used, and is not deleted', async () => {
+    const item = await store.addMedia(PNG);
+    await store.saveSection({ slug: 'banner', title: 'Banner', blocks: [{ type: 'image', content: { image: { src: item.path, alt: 'A pixel' } } }] });
+    expect(await store.mediaUsedBy(item.name)).toEqual(['the section "Banner"']);
+    await expect(store.deleteMedia(item.name)).rejects.toThrow('used on: the section "Banner"');
+  });
+
   test('a published page whose image is gone stops the export, and says which page', async () => {
     await show(`/media/${'0'.repeat(32)}.png`);
     await store.publish('');

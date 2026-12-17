@@ -3,10 +3,14 @@
  * result on a canvas and uploads it as a new picture; this is only the
  * geometry, so that it can be tested without a browser.
  *
+ * Its light and colour (ADR 0144 d4) are `tone.ts`'s, passed through after
+ * it is drawn.
+ *
  * The picture is turned first (a quarter turn at a time, clockwise), then
  * flipped, then cropped. The crop is kept in the pixels of the picture as it
  * is seen after turning and flipping.
  */
+import { type PictureTone, toneChanged } from './tone.ts';
 
 /** A part of a picture, in its pixels. */
 export interface CropRect {
@@ -23,6 +27,8 @@ export interface PictureEdit {
   flipY: boolean;
   /** In the turned and flipped picture's pixels; null keeps it whole. */
   crop: CropRect | null;
+  /** Light and colour (ADR 0144 d4); left out, the picture's own. */
+  tone?: PictureTone;
 }
 
 /** The shapes a crop can be held to; `free` holds none, `original` the picture's own. */
@@ -137,11 +143,11 @@ export function flipPicture(edit: PictureEdit, axis: 'x' | 'y', width: number, h
   return axis === 'x' ? { ...edit, flipX: !edit.flipX, crop } : { ...edit, flipY: !edit.flipY, crop };
 }
 
-/** Whether the edit changes anything: a crop of the whole picture does not. */
+/** Whether the edit changes anything: a crop of the whole picture does not, nor a tone left as it was. */
 export function pictureChanged(edit: PictureEdit, width: number, height: number): boolean {
   const seen = turnedSize(width, height, edit.turns);
   const cropped = !!edit.crop && (edit.crop.x > 0 || edit.crop.y > 0 || edit.crop.width < seen.width || edit.crop.height < seen.height);
-  return edit.turns !== 0 || edit.flipX || edit.flipY || cropped;
+  return edit.turns !== 0 || edit.flipX || edit.flipY || cropped || toneChanged(edit.tone);
 }
 
 /** How to draw the edited picture: the canvas's size, and the transform the original is drawn with (`setTransform(a, b, c, d, e, f)`). */

@@ -996,6 +996,8 @@ export const api = {
   removeComment: (id: string) => call<{ comments: Comment[] }>('DELETE', `/api/comments?id=${encodeURIComponent(id)}`),
   setMedia: (name: string, texts: { label?: string; alt?: string; focus?: { x: number; y: number } | null }) => call<{ item: MediaItem; media: MediaItem[] }>('PUT', `/api/media?name=${encodeURIComponent(name)}`, texts),
   mediaUsedBy: (name: string) => call<{ usedBy: string[] }>('GET', `/api/media/used?name=${encodeURIComponent(name)}`),
+  /** Puts `to` in the place of `name` everywhere it is used (ADR 0144 d1); answers the places changed. */
+  replaceMedia: (name: string, to: string) => call<{ places: string[]; media: MediaItem[] }>('POST', '/api/media/replace', { name, to }),
   /** The extension that describes the library's pictures (ADR 0119), by its name; null when none is on. */
   describer: () => call<{ describer: string | null }>('GET', '/api/media/describe'),
   /** The next twelve pictures without a description, described; those in `skip` were tried already. */

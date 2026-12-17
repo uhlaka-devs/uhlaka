@@ -306,3 +306,31 @@ export function pictureAttrs(
     ...focus,
   };
 }
+
+/**
+ * A value of a page, an entry or the settings with one file of the library put
+ * in another's place everywhere in it (ADR 0144 d1): a picture's `src`, a
+ * link's or a file's address. A picture whose words are the old file's own
+ * (as the library gave them) takes the new file's; words written for that
+ * place stay. `count` says how many places changed; nothing else is touched.
+ */
+export function replaceMediaIn(value: unknown, from: string, to: string, alts: { from: string; to: string } = { from: '', to: '' }): { value: unknown; count: number } {
+  const old = mediaPath(from);
+  const now = mediaPath(to);
+  let count = 0;
+  const walk = (v: unknown): unknown => {
+    if (v === old) {
+      count++;
+      return now;
+    }
+    if (Array.isArray(v)) return v.map(walk);
+    if (!v || typeof v !== 'object') return v;
+    const o = v as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const [key, inner] of Object.entries(o)) out[key] = walk(inner);
+    if (o.src === old && typeof o.alt === 'string' && alts.from && alts.to && o.alt === alts.from) out.alt = alts.to;
+    return out;
+  };
+  const next = walk(value);
+  return { value: count ? next : value, count };
+}

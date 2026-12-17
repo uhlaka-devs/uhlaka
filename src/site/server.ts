@@ -1038,6 +1038,7 @@ export async function startEditor(
     const reading = method === 'GET';
     if (path === '/api/me' || path === '/api/state' || path === '/api/lists' || path === '/api/check' || path === '/api/render' || path === '/api/versions' || path === '/api/version' || path === '/api/forms' || path === '/api/parts') return reading || path === '/api/me' || path === '/api/render' ? null : no();
     if (path === '/api/media/used') return null;
+    if (path === '/api/media/replace') return no('only the owner and the editors replace a file everywhere');
     if (path === '/api/media/describe') return reading ? null : no('only the owner and the editors describe pictures');
     if (path.startsWith('/api/fonts')) return reading ? null : no('only the owner chooses the typefaces');
     if (path === '/api/media') return method === 'DELETE' ? no('only the owner and the editors delete from the library') : method === 'PUT' ? no('only the owner and the editors rename files and describe pictures') : null;
@@ -1386,6 +1387,11 @@ export async function startEditor(
     if (url.pathname === '/api/media/used' && request.method === 'GET') {
       // Where a file is shown or linked to, as its details say (ADR 0072 d4).
       return json({ usedBy: await store.mediaUsedBy(url.searchParams.get('name') ?? '') });
+    }
+    if (url.pathname === '/api/media/replace' && request.method === 'POST') {
+      // One file put in another's place everywhere it is used (ADR 0144 d1): the pages change for visitors at once.
+      const asked = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+      return json({ places: await store.replaceMedia(String(asked.name ?? ''), String(asked.to ?? '')), media: await store.media() });
     }
     if (url.pathname === '/api/media') {
       if (request.method === 'GET') return json({ media: await store.media() });
