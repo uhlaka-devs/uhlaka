@@ -72,6 +72,7 @@ import {
   mediaExt,
   type MediaKind,
   mediaKindOf,
+  replaceMediaIn,
   type MediaExt,
   mediaNameOf,
   type MediaSize,
@@ -2809,7 +2810,62 @@ export class Store {
       const copies = [await this.sitePage(id), await this.publishedSitePage(id)];
       if (copies.some((blocks) => mediaSources(blocks ?? []).some((src) => mediaNameOf(src) === name))) titles.push(`the page "${SITE_PAGE_PATHS[id]}", in Design → Templates`);
     }
+    // A section (a header, a footer, a pop-up, a part shown on many pages) shows it wherever it is placed.
+    for (const row of await this.rows<{ draft: string; published: string | null }>('SELECT draft, published FROM sections ORDER BY position, slug')) {
+      const copies = [row.draft, row.published].filter((c): c is string => c !== null).map((c) => normalizePage(JSON.parse(c)).page);
+      if (copies.some((page) => mediaSources(page.blocks).some((src) => mediaNameOf(src) === name))) titles.push(`the section "${(copies[0] as Page).title}"`);
+    }
     return titles;
+  }
+
+  /**
+   * Puts one file of the library in another's place everywhere it is shown or
+   * linked to (ADR 0144 d1): pages, entries, sections, the types' pages, the
+   * site's own pages, the settings and the kept parts, in the draft and in
+   * what visitors see, at once. Both files stay in the library; the saved
+   * versions of a page are left as they were. Returns the places changed, as
+   * {@link mediaUsedBy} names them.
+   */
+  async replaceMedia(from: string, to: string): Promise<string[]> {
+    if (!isMediaName(from) || !isMediaName(to) || variantOf(from) || variantOf(to) || !(await this.hasMedia(from)) || !(await this.hasMedia(to))) throw new Error('no such file');
+    if (from === to) throw new Error('choose another file to put in its place');
+    if (mediaKindOf(from) !== mediaKindOf(to)) throw new Error(mediaKindOf(from) === 'image' ? 'a picture is replaced by a picture' : 'a file is replaced by a file of the same kind');
+    const places = await this.mediaUsedBy(from);
+    const alt = async (name: string): Promise<string> => String((await this.row<{ alt: string }>('SELECT alt FROM media_texts WHERE name = ?', [name]))?.alt ?? '');
+    const alts = { from: await alt(from), to: await alt(to) };
+    const swap = (json: string | null): string | null => {
+      if (json === null) return null;
+      const { value, count } = replaceMediaIn(JSON.parse(json), from, to, alts);
+      return count ? JSON.stringify(value) : json;
+    };
+    let seen = false;
+    for (const table of ['pages', 'sections'] as const) {
+      for (const row of await this.rows<{ slug: string; draft: string; published: string | null }>(`SELECT slug, draft, published FROM ${table}`)) {
+        const draft = swap(row.draft) as string;
+        const published = swap(row.published);
+        if (draft === row.draft && published === row.published) continue;
+        seen ||= published !== row.published;
+        await this.run(`UPDATE ${table} SET draft = ?, published = ? WHERE slug = ?`, [draft, published, row.slug]);
+      }
+    }
+    for (const row of await this.rows<{ type: string; slug: string; draft: string; published: string | null }>('SELECT type, slug, draft, published FROM entries')) {
+      const draft = swap(row.draft) as string;
+      const published = swap(row.published);
+      if (draft === row.draft && published === row.published) continue;
+      seen ||= published !== row.published;
+      await this.run('UPDATE entries SET draft = ?, published = ? WHERE type = ? AND slug = ?', [draft, published, row.type, row.slug]);
+    }
+    // The settings, the kept parts, the types' pages and the site's own pages live in `meta`; only what visitors see is a publication.
+    const key = this.dialect.key;
+    const kept = await this.rows<{ k: string; value: string }>(`SELECT ${key} AS k, value FROM meta WHERE ${key} = 'site' OR ${key} = 'kept_parts' OR ${key} LIKE 'template:%' OR ${key} LIKE 'sitepage:%'`);
+    for (const row of kept) {
+      const value = swap(row.value) as string;
+      if (value === row.value) continue;
+      seen ||= row.k === 'site' || row.k.endsWith(':published');
+      await this.setMeta(row.k, JSON.parse(value));
+    }
+    if (seen) await this.touch();
+    return places;
   }
 
   /**

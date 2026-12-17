@@ -530,7 +530,15 @@ What Uhlaka is and what it does: [README.md](README.md),
   `POST /api/v1/media`, so the server makes its sizes as for any picture.
   Never change a library file in place: its name is its bytes' hash, and
   pages name it. The result is a new picture, "<name> (edited)", with the
-  original's `alt`; only the field it was edited from takes it.
+  original's `alt`; only the field it was edited from takes it. Its light
+  and colour (ADR 0144 d4) go through `toneMatrix` / `applyTone` in
+  `src/core/tone.ts` on the canvas's pixels, never the canvas's `filter`.
+- **A file replaced everywhere** (ADR 0144 d1): `Store.replaceMedia(from,
+  to)` (`POST /api/media/replace`, the owner and the editors) rewrites the
+  address with `replaceMediaIn` in every copy that `mediaUsedBy` reads, plus
+  sections, kept parts and the settings, drafts and published at once, and
+  touches the site. A new place that holds a library file must be read by
+  both, or deleting and replacing miss it.
 - **Mail** goes one way for everything the site sends (`siteMailer` in
   `src/site/site-mail.ts`): the environment's server, else Settings →
   E-mail, else the platform's; a form's or a comment's notice goes to

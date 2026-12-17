@@ -1,15 +1,26 @@
 <script lang="ts">
 /**
- * A picture cropped, turned and flipped (ADR 0127), in the browser: the
+ * A picture cropped, turned and flipped (ADR 0127), its light and colour
+ * changed (ADR 0144 d4), in the browser: the
  * picture is drawn on a canvas and uploaded as a new picture beside the
  * original, through the library's ordinary upload, so the server makes its
  * smaller copies as for any other. The original is never changed.
  *
- * The geometry is the core's (`crop.ts`); this is only the screen.
+ * The geometry and the colour matrix are the core's (`crop.ts`, `tone.ts`);
+ * this is only the screen.
  */
 import { onMount } from 'svelte';
 import {
+  applyTone,
   CROP_SHAPES,
+  NEUTRAL_TONE,
+  PICTURE_FILTERS,
+  type PictureFilter,
+  type PictureTone,
+  TONE_SLIDES,
+  type ToneSlide,
+  toneChanged,
+  toneMatrix,
   type CropCorner,
   type CropRect,
   type CropShape,
@@ -52,6 +63,10 @@ let problem = $state('');
 let saving = $state(false);
 let edit = $state.raw<PictureEdit>(UNEDITED);
 let shape = $state<CropShape>('free');
+/** Light and colour; drawn over the preview and the result alike. */
+const tone = $derived<PictureTone>(edit.tone ?? NEUTRAL_TONE);
+/** Each filter shown on a small copy of the picture, to choose by sight. */
+let swatches = $state.raw<Partial<Record<PictureFilter, string>>>({});
 let preview: HTMLCanvasElement | undefined = $state();
 let stage: HTMLElement | undefined = $state();
 
@@ -73,6 +88,7 @@ onMount(() => {
       const blob = await response.blob();
       kind = blob.type;
       bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' });
+      swatches = filterSwatches(bitmap);
     } catch {
       problem = t.media.editCannot;
     }
@@ -97,7 +113,36 @@ $effect(() => {
   if (!context) return;
   context.setTransform(...plan.matrix);
   context.drawImage(bitmap, 0, 0);
+  toned(context, plan.width, plan.height, tone);
 });
+
+/** Passes what is drawn on a canvas through the tone's matrix; nothing when it changes nothing. */
+function toned(context: CanvasRenderingContext2D, width: number, height: number, look: PictureTone): void {
+  if (!toneChanged(look)) return;
+  const pixels = context.getImageData(0, 0, width, height);
+  applyTone(pixels.data, toneMatrix(look));
+  context.putImageData(pixels, 0, 0);
+}
+
+/** A small square of the picture's middle in each filter. */
+function filterSwatches(source: ImageBitmap): Partial<Record<PictureFilter, string>> {
+  const side = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = side;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) return {};
+  const cut = Math.min(source.width, source.height);
+  const out: Partial<Record<PictureFilter, string>> = {};
+  for (const filter of PICTURE_FILTERS) {
+    context.drawImage(source, (source.width - cut) / 2, (source.height - cut) / 2, cut, cut, 0, 0, side, side);
+    toned(context, side, side, { ...NEUTRAL_TONE, filter });
+    out[filter] = canvas.toDataURL();
+  }
+  return out;
+}
+
+const setSlide = (key: ToneSlide, value: number): void => void (edit = { ...edit, tone: { ...tone, [key]: value } });
+const setFilter = (filter: PictureFilter): void => void (edit = { ...edit, tone: { ...tone, filter } });
 
 function choose(next: CropShape): void {
   shape = next;
@@ -171,6 +216,7 @@ async function save(): Promise<void> {
     if (!context) throw new Error(t.media.editCannot);
     context.setTransform(...result.matrix);
     context.drawImage(bitmap, 0, 0);
+    toned(context, result.width, result.height, tone);
     // A PNG stays a PNG (a logo's sharp edges); a photograph becomes WebP, as an upload does.
     const png = kind === 'image/png';
     let blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, png ? 'image/png' : 'image/webp', 0.9));
@@ -231,6 +277,26 @@ async function save(): Promise<void> {
         </div>
       </div>
       <p class="hint">{t.media.cropHint}</p>
+      <fieldset class="tone" data-edit-tone>
+        <legend>{t.media.tone}</legend>
+        <div class="slides">
+          {#each TONE_SLIDES as key (key)}
+            <label>
+              <span>{t.media.slides[key] ?? key}</span>
+              <input type="range" min="-100" max="100" step="5" value={tone[key]} oninput={(e) => setSlide(key, Number(e.currentTarget.value))} data-edit-slide={key} />
+              <output>{tone[key] > 0 ? `+${tone[key]}` : tone[key]}</output>
+            </label>
+          {/each}
+        </div>
+        <div class="filters" role="group" aria-label={t.media.filter}>
+          {#each PICTURE_FILTERS as filter (filter)}
+            <button type="button" class="quiet" aria-pressed={tone.filter === filter} onclick={() => setFilter(filter)} data-edit-filter={filter}>
+              {#if swatches[filter]}<img src={swatches[filter]} alt="" />{/if}
+              <span>{t.media.filters[filter] ?? filter}</span>
+            </button>
+          {/each}
+        </div>
+      </fieldset>
       {#if result}<p class="size" data-edit-size>{say(t.media.newSize, { width: result.width, height: result.height })}</p>{/if}
       <p class="hint">{t.media.editNote}</p>
       {#if problem}<p class="bad" role="alert">{problem}</p>{/if}
@@ -262,5 +328,14 @@ async function save(): Promise<void> {
   .se { right: -0.5rem; bottom: -0.5rem; cursor: nwse-resize; }
   p { margin: 0; }
   .size { font-weight: 600; }
+  .tone { display: grid; gap: var(--sp-2); margin: 0; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--outline-variant); border-radius: var(--shape-sm); }
+  .tone legend { font-weight: 600; padding: 0 var(--sp-1); }
+  .slides { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--sp-2) var(--sp-4); }
+  .slides label { display: grid; grid-template-columns: 6.5rem 1fr 2.5rem; align-items: center; gap: var(--sp-2); }
+  .slides output { text-align: end; font-variant-numeric: tabular-nums; }
+  .filters { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+  .filters button { display: grid; justify-items: center; gap: 0.2rem; padding: var(--sp-1); }
+  .filters img { width: 3.5rem; height: 3.5rem; border-radius: var(--shape-xs); }
+  .filters [aria-pressed='true'] { font-weight: 700; outline: 2px solid var(--primary); outline-offset: 1px; }
   .grow { flex: 1; }
 </style>

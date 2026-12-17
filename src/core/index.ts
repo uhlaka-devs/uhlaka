@@ -49,6 +49,7 @@ export * from './contrast.ts';
 export * from './palettes.ts';
 export * from './patterns.ts';
 export * from './translation.ts';
+export * from './tone.ts';
 export * from './tree.ts';
 export * from './types.ts';
 export * from './util.ts';

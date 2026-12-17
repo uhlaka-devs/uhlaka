@@ -7,7 +7,9 @@
  * is offered with, what it is, its address, and where it is used; for a
  * picture, the point that stays in sight when a page crops it (ADR 0100 d4).
  * The owner also chooses where the files are kept (ADR 0100 d2). A picture
- * is cropped, turned or flipped into a new one beside it (ADR 0127).
+ * is cropped, turned or flipped into a new one beside it (ADR 0127), its
+ * light and colour changed (ADR 0144 d4); and a file is replaced by another
+ * everywhere it is used (ADR 0144 d1).
  */
 import { onMount } from 'svelte';
 import { canEditPicture } from '../core/index.ts';
@@ -99,6 +101,9 @@ async function show(item: MediaItem): Promise<void> {
   note = '';
   copied = false;
   usedBy = null;
+  replacing = false;
+  replaceTo = null;
+  editedFrom = null;
   try {
     const { usedBy: where } = await api.mediaUsedBy(item.name);
     if (open === item.name) usedBy = where;
@@ -111,9 +116,55 @@ async function show(item: MediaItem): Promise<void> {
 let editing = $state<MediaItem | null>(null);
 
 function edited(item: MediaItem, media: MediaItem[]): void {
+  // The original's places, when its details were open: the new picture may take them all (ADR 0144 d2).
+  const from = editing && open === editing.name && usedBy?.length ? { name: editing.name, places: usedBy } : null;
   editing = null;
   items = media;
   void show(item);
+  editedFrom = from;
+}
+
+/** Replacing the open file everywhere it is used (ADR 0144 d1): the panel, and the file chosen to take its place. */
+let replacing = $state(false);
+let replaceTo = $state<string | null>(null);
+let replaceBusy = $state(false);
+let replaceInput: HTMLInputElement | undefined = $state();
+/** The picture just made from another in the editor, and where that one is used. */
+let editedFrom = $state<{ name: string; places: string[] } | null>(null);
+/** The files that may take the open one's place: the same kind, another file. */
+const others = $derived(chosen ? (items ?? []).filter((item) => item.kind === chosen.kind && item.name !== chosen.name) : []);
+const nameOf = (name: string): string => items?.find((item) => item.name === name)?.label || name;
+
+async function uploadReplacement(event: Event): Promise<void> {
+  const file = (event.currentTarget as HTMLInputElement).files?.[0];
+  if (!file) return;
+  replaceBusy = true;
+  problem = '';
+  try {
+    const { item, media } = await uploadFile(file);
+    items = media;
+    replaceTo = item.name;
+  } catch (error) {
+    problem = error instanceof Error ? error.message : String(error);
+  }
+  replaceBusy = false;
+  if (replaceInput) replaceInput.value = '';
+}
+
+/** Puts `to` where `from` is used, then opens `to`'s details, which now list those places. */
+async function replace(from: string, to: string): Promise<void> {
+  replaceBusy = true;
+  problem = '';
+  try {
+    const done = await api.replaceMedia(from, to);
+    items = done.media;
+    const item = done.media.find((m) => m.name === to);
+    if (item) await show(item);
+    note = t.media.replaceDone;
+  } catch (error) {
+    problem = error instanceof Error ? error.message : String(error);
+  }
+  replaceBusy = false;
 }
 
 async function save(): Promise<void> {
@@ -299,6 +350,45 @@ onMount(() => {
               {#if usedBy === null}…{:else if usedBy.length === 0}<span class="hint">{t.media.unused}</span>{:else}<ul class="used">{#each usedBy as title, i (i)}<li>{title}</li>{/each}</ul>{/if}
             </dd>
           </dl>
+          {#if signedIn.staff && editedFrom}
+            <div class="replace" data-media-use-edited>
+              <p class="hint">{say(t.media.useEditedHint, { places: editedFrom.places.join(', ') })}</p>
+              <p class="row"><button type="button" onclick={() => editedFrom && chosen && replace(editedFrom.name, chosen.name)} disabled={replaceBusy}>{replaceBusy ? t.media.replaceWorking : t.media.useEdited}</button></p>
+            </div>
+          {/if}
+          {#if signedIn.staff && usedBy?.length}
+            {#if !replacing}
+              <p class="row"><button type="button" onclick={() => ((replacing = true), (replaceTo = null))} data-media-replace>{t.media.replace}</button></p>
+            {:else}
+              <section class="replace" aria-labelledby="media-replace-title" data-media-replace-panel>
+                <h3 id="media-replace-title">{t.media.replaceTitle}</h3>
+                <p class="hint">{t.media.replaceIntro}</p>
+                {#if chosen.kind === 'image'}<p class="hint">{t.media.replaceWords}</p>{/if}
+                <p class="row">
+                  <button type="button" onclick={() => replaceInput?.click()} disabled={replaceBusy}>{t.media.replaceUpload}</button>
+                  <input type="file" accept={chosen.kind === 'image' ? 'image/png,image/jpeg,image/gif,image/webp,image/avif' : ACCEPT_FILES} bind:this={replaceInput} onchange={uploadReplacement} hidden data-media-replace-file />
+                </p>
+                {#if others.length}
+                  <p class="hint">{t.media.replaceChoose}</p>
+                  <div class="others" role="group" aria-label={t.media.replaceChoose}>
+                    {#each others as other (other.name)}
+                      <button type="button" class="quiet" aria-pressed={replaceTo === other.name} onclick={() => (replaceTo = other.name)} title={other.label || other.name} data-media-replace-with={other.name}>
+                        {#if other.kind === 'image'}<img src={other.path} alt="" loading="lazy" />{/if}
+                        <span>{other.label || other.name}</span>
+                      </button>
+                    {/each}
+                  </div>
+                {:else}
+                  <p class="hint">{t.media.replaceNone}</p>
+                {/if}
+                {#if replaceTo}<p class="title" role="status">{say(t.media.replaceWith, { name: nameOf(replaceTo) })}</p>{/if}
+                <p class="row">
+                  <button type="button" class="primary" onclick={() => chosen && replaceTo && replace(chosen.name, replaceTo)} disabled={!replaceTo || replaceBusy} data-media-replace-go>{replaceBusy ? t.media.replaceWorking : t.media.replaceConfirm}</button>
+                  <button type="button" class="quiet" onclick={() => ((replacing = false), (replaceTo = null))} disabled={replaceBusy}>{t.media.replaceCancel}</button>
+                </p>
+              </section>
+            {/if}
+          {/if}
           {#if signedIn.staff}<button type="button" class="danger" onclick={() => chosen && remove(chosen)}>{chosen.kind === 'image' ? t.media.remove : t.media.removeFile}</button>{/if}
         </aside>
       {/if}
@@ -350,6 +440,14 @@ onMount(() => {
   .crops .square { aspect-ratio: 1; }
   .crops .tall { aspect-ratio: 3 / 4; }
   .used { display: block; padding: 0; }
+  .replace { display: grid; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--outline-variant); border-radius: var(--shape-sm); }
+  .replace h3 { margin: 0; font-size: var(--size-m); }
+  .replace p { margin: 0; }
+  .others { display: grid; grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr)); gap: var(--sp-2); max-height: 16rem; overflow: auto; }
+  .others button { display: grid; gap: 0.2rem; padding: var(--sp-1); min-width: 0; text-align: start; }
+  .others img { aspect-ratio: 1; }
+  .others span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--size-s); }
+  .others [aria-pressed='true'] { outline: 2px solid var(--primary); outline-offset: 1px; font-weight: 700; }
   .used li { display: list-item; padding: 0; border: 0; background: none; list-style: disc inside; }
   @media (max-width: 900px) {
     .split.open { grid-template-columns: 1fr; }

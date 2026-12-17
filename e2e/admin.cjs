@@ -285,6 +285,39 @@ function png(width, height) {
     assert((await details.locator('[data-media-label]').inputValue()) === 'Workshop sample (edited)' && (await details.innerText()).includes('48 × 48 px'), 'the edited picture is a new one, named after the original, and its details open');
     assert((await details.locator('[data-media-alt]').inputValue()) === 'A grey sample of the workshop', 'it keeps the words the original is offered with');
     assert((await page.locator('[data-media-item]', { hasText: 'Workshop sample' }).count()) === 2, 'the original stays in the library');
+    // Replaced everywhere (ADR 0144 d1): the server is asked where the original is used as if a page showed it.
+    await page.route('**/api/media/used?*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ usedBy: ['Home'] }) }));
+    const original = () => page.locator('[data-media-name]').filter({ hasText: /^Workshop sample$/ }).click();
+    await original();
+    await details.locator('[data-media-used]', { hasText: 'Home' }).waitFor();
+    await details.locator('[data-media-replace]').click();
+    const panel = details.locator('[data-media-replace-panel]');
+    assert(await panel.locator('[data-media-replace-go]').isDisabled(), 'nothing is replaced before a file is chosen');
+    await panel.locator('[data-media-replace-file]').setInputFiles({ name: 'spare.png', mimeType: 'image/png', buffer: png(32, 32) });
+    await panel.getByText('Put spare.png in its place').waitFor();
+    await panel.locator('[data-media-replace-with]').filter({ hasText: 'Workshop sample (edited)' }).click();
+    await panel.getByText('Put Workshop sample (edited) in its place').waitFor();
+    if (shots) await page.screenshot({ path: join(shots, 'media-replace.png') });
+    await panel.locator('[data-media-replace-go]').click();
+    await details.getByText('Replaced.', { exact: false }).waitFor();
+    assert((await details.locator('[data-media-label]').inputValue()) === 'Workshop sample (edited)', 'a file is replaced everywhere by one uploaded there or chosen from the library, and the new one opens');
+    // Light and colour (ADR 0144 d4), then the new picture takes the original's places (d5).
+    await original();
+    await details.locator('[data-media-edit]').click();
+    await editor.locator('[data-edit-tone]').waitFor();
+    await editor.locator('[data-edit-filter="sepia"] img').waitFor();
+    await editor.locator('[data-edit-filter="mono"]').click();
+    await editor.locator('[data-edit-slide="brightness"]').fill('50');
+    assert((await editor.locator('[data-edit-tone]').innerText()).includes('+50') && (await editor.locator('[data-edit-filter="mono"]').getAttribute('aria-pressed')) === 'true', 'a filter is chosen by sight and a slide moves');
+    if (shots) await page.screenshot({ path: join(shots, 'media-tone.png') });
+    await editor.locator('[data-edit-save]').click();
+    await editor.waitFor({ state: 'detached' });
+    const use = details.locator('[data-media-use-edited]');
+    await use.getByText('The original is used on: Home.').waitFor();
+    await use.locator('button').click();
+    await details.getByText('Replaced.', { exact: false }).waitFor();
+    assert((await use.count()) === 0, 'a picture whose light and colour changed is new, and may take every place of the original');
+    await page.unroute('**/api/media/used?*');
     await page.locator('[data-nav="pages"]').click();
     // Before publishing: the site is read for links that lead nowhere and pictures with no words.
     await page.locator('[data-check-run]').click();
