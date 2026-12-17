@@ -51,12 +51,13 @@ try {
   const comment = await store.addComment({ type: 'posts', entry: 'a-table-for-twelve', name: 'Ana', email: 'ana@example.com', body: 'Beautiful work.', consent: 'yes' });
   await store.approveComment(comment.id);
 
-  // A form with every kind of field, in two steps.
+  // A form with every kind of field, in two steps, with prices and its total (ADR 0143).
   await store.setForms([
     ...(await store.forms()),
     {
       name: 'everything',
       title: 'Everything',
+      base: 1000,
       fields: [
         { id: 's1', kind: 'step', label: 'About you' },
         { id: 'name', kind: 'text', label: 'Name', required: true },
@@ -67,7 +68,8 @@ try {
         { id: 's2', kind: 'step', label: 'What you need' },
         { id: 'room', kind: 'select', label: 'Room', options: ['Garden', 'Hall'] },
         { id: 'for', kind: 'radio', label: 'For', options: ['Dinner', 'Event'], required: true },
-        { id: 'extras', kind: 'checkboxes', label: 'Extras', options: ['Flowers', 'Music'] },
+        { id: 'extras', kind: 'checkboxes', label: 'Extras', options: ['Flowers', 'Music'], prices: [2500, 0] },
+        { id: 'tickets', kind: 'number', label: 'Tickets', unit: 1500 },
         { id: 'plan', kind: 'file', label: 'The plan', accept: ['pictures', 'pdf'], most: 2 },
         { id: 'note', kind: 'textarea', label: 'Anything else' },
       ],

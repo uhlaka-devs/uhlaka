@@ -7,7 +7,11 @@
  * (not a discount) on the invoice of what it bought; money given back as one;
  * and the owner's own, stopped and started again.
  */
-import { afterAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, setSystemTime, test } from 'bun:test';
+
+// A card's day and its end are counted from today: the tests are written for 2026-12-16, whatever day they run.
+beforeAll(() => void setSystemTime(new Date('2026-12-16T10:00:00Z')));
+afterAll(() => void setSystemTime());
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

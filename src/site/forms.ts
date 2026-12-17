@@ -29,8 +29,11 @@ import {
   type Form,
   formBlocks,
   formIn,
+  hasPrices,
   looksLike,
+  moneyText,
   pagePath,
+  pricedDetail,
   prefixOf,
   type SentFile,
   type Site,
@@ -222,12 +225,39 @@ export function startForms(
     }
     if (await tooMany(ip || 'unknown')) return answer(false);
 
-    const answers = checked.answers;
+    const answers = [...checked.answers];
     // The name and the address to answer, when the form asks for them: the field so called, or the first of its kind.
     const pick = (id: string, kind: string): string =>
       (answers.find((a) => a.id === id && a.value) ?? answers.find((a) => kept.fields.find((f) => f.id === a.id)?.kind === kind && a.value))?.value ?? '';
     const from = pick('name', 'text');
     const email = pick('email', 'email');
+    // A form with prices (ADR 0143 d2): the total the server counted is one more line; a paid one with something to pay makes an order (d3).
+    let paying = '';
+    if (hasPrices(kept)) {
+      const said = wordsFor(site.language);
+      answers.push({ id: 'total', label: said.formTotal, value: moneyText(checked.total, site.business?.currency || 'RON', site.language) });
+      if (kept.pay && checked.total > 0 && email) {
+        try {
+          const { shopGate } = await import('../parts/shop/gate.ts');
+          const visitor = options.visitor ? await options.visitor(request).catch(() => null) : null;
+          const made = await shopGate(store).formOrder({
+            title: kept.title,
+            total: checked.total,
+            detail: pricedDetail(kept, checked.answers),
+            ...(kept.rate !== undefined ? { rate: kept.rate } : {}),
+            name: from,
+            email,
+            phone: pick('phone', 'phone'),
+            visitor: visitor?.id ?? '',
+            language: languageAt(site, back),
+          });
+          answers.push({ id: 'order', label: said.formOrder, value: `#${made.number}` });
+          paying = made.link;
+        } catch (error) {
+          log(`A paid form's message was kept, but no order was made for it: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+    }
     const body = answersText(answers);
     const consent = formIn(kept, languageAt(site, back)).consent;
     await store.forgetOldMessages();
@@ -239,6 +269,8 @@ export function startForms(
       { ...(email ? { replyTo: email } : {}), subject: `${site.name}: ${kept.title}${from ? `, from ${from}` : ''}`, text: `${who} wrote, through the form "${kept.title}" on ${site.url}${back}:\n\n${body}${attached}\n` },
       kept.to,
     );
+    // A paid form takes the visitor to the order's page, to choose how to pay (ADR 0143 d3).
+    if (paying) return new Response(null, { status: 303, headers: { location: paying } });
     then = await thenPath(site, kept, languageAt(site, back));
     return answer(true);
   }

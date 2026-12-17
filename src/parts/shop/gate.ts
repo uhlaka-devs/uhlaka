@@ -6,7 +6,7 @@
  */
 import { type AccountSection, type ContentType, normalizeShopSettings, rateBetween, sellerMissing, type ShopSettings, type ShopShown, slugify, str } from '../../core/index.ts';
 import { wordsFor } from '../../blocks/words.ts';
-import type { OrdersLent, Shop, ShopDeps } from './shop.ts';
+import type { FormOrder, OrdersLent, Shop, ShopDeps } from './shop.ts';
 import type { Invoicer, Refunder } from './pages.ts';
 import type { Store, User } from '../../site/store.ts';
 
@@ -31,6 +31,8 @@ export interface ShopGate {
   forgetVisitor: (visitorId: string) => Promise<void>;
   /** What an extension that uses `orders` is lent (ADR 0065 d9): each call says the shop is off while it is. */
   lent: OrdersLent;
+  /** The order a paid form makes (ADR 0143 d3); it says the shop is off while it is. */
+  formOrder: (asked: FormOrder) => Promise<{ number: number; link: string }>;
   /** Whether the shop's code was loaded in this process: never, while it stays off (the tests ask). */
   loaded: () => boolean;
   /** Who makes the invoices (ADR 0081 d3): the extensions, given by the process that runs them. */
@@ -196,6 +198,10 @@ export function shopGate(store: Store): ShopGate {
       sent: (id, tracking) => lend((l) => l.sent(id, tracking)),
       completed: (id) => lend((l) => l.completed(id)),
       invoiceSent: (extension, invoice, said) => lend((l) => l.invoiceSent(extension, invoice, said)),
+    },
+    async formOrder(asked) {
+      if (!(await settings()).on) throw new Error('the shop is off');
+      return (await open()).formOrder(asked);
     },
     loaded: () => loading !== null,
     invoiceBy(given) {

@@ -126,7 +126,13 @@ Rules that keep the site editable and good-looking:
   (`pictures`, `pdf`, `documents`) and `most` (1–3 files, 10 MB each). A
   form's `to` adds up to three addresses its messages go to, and `then`
   names the page (its main-language address) the visitor goes to after
-  sending (ADR 0107 d5).
+  sending (ADR 0107 d5). A form may add up a sum (ADR 0143): a choice's
+  `prices` (one per option, in cents of the main currency, 0 for none), a
+  number's `unit` (its price for one: it is then a quantity, 0–999), the
+  form's `base` (a fee). The server counts the total, never the page. With
+  `pay: true` (and a required `email` field with no `when`) a total above 0
+  becomes a shop order of one line without a product, at the form's `rate`
+  (one of the shop's), and the visitor goes to its page to pay.
 - **More than one language:** `settings.languages`, and each page's
   `translations` (ADR 0032). Write the main language first. An entry written
   in one other language only has `only: "<code>"` and no translations

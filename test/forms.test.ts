@@ -217,6 +217,8 @@ describe('telling the owner by email', () => {
     const said: string[] = [];
     let data = '';
     let inData = false;
+    // What came in that is not a whole line yet: TCP may cut a line, the message's last ".\r\n" too, anywhere.
+    let partial = '';
     const server = Bun.listen({
       hostname: '127.0.0.1',
       port: 0,
@@ -225,7 +227,9 @@ describe('telling the owner by email', () => {
           socket.write('220 test ready\r\n');
         },
         data(socket, chunk) {
-          for (const line of new TextDecoder().decode(chunk).split('\r\n').filter((l, i, all) => l || i < all.length - 1)) {
+          const lines = (partial + new TextDecoder().decode(chunk)).split('\r\n');
+          partial = lines.pop() ?? '';
+          for (const line of lines) {
             if (inData) {
               if (line === '.') {
                 inData = false;

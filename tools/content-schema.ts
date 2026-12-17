@@ -478,7 +478,7 @@ export function contentSchema(): Schema {
               type: 'object',
               required: ['id', 'kind', 'label', 'required'],
               properties: {
-                id: { type: 'string', pattern: '^[a-z][a-z0-9-]{0,39}$', not: { enum: ['back', 'form', 'website', 'consent'] } },
+                id: { type: 'string', pattern: '^[a-z][a-z0-9-]{0,39}$', not: { enum: ['back', 'form', 'website', 'consent', 'total', 'order'] } },
                 kind: { enum: [...FORM_FIELD_KINDS], description: '`step` is not a field: the line where the next step starts, its label the step\'s title (ADR 0107 d5).' },
                 label: { type: 'string' },
                 required: { type: 'boolean' },
@@ -491,6 +491,8 @@ export function contentSchema(): Schema {
                 },
                 accept: { type: 'array', items: { enum: [...FILE_KINDS] }, description: 'A `file` field: the kinds of file it takes.' },
                 most: { type: 'integer', minimum: 1, maximum: FORM_FILES_MAX, description: 'A `file` field: how many files, at most 10 MB each.' },
+                prices: { type: 'array', items: { type: 'integer', minimum: 0 }, description: 'A choice: the price of each option, in cents of the main currency, in their order; 0 is no price (ADR 0143 d1).' },
+                unit: { type: 'integer', minimum: 1, description: 'A `number` field: its price for one, in cents of the main currency; the number is then a quantity, 0 to 999 (ADR 0143 d1).' },
               },
             },
           },
@@ -501,6 +503,9 @@ export function contentSchema(): Schema {
           sent: { type: 'string' },
           failed: { type: 'string' },
           translations: { type: 'object' },
+          base: { type: 'integer', minimum: 1, description: 'A price always counted, in cents of the main currency (ADR 0143 d1).' },
+          pay: { type: 'boolean', description: 'Paid through the shop when its total is more than 0: the visitor is taken to an order of the total (ADR 0143 d3). Needs a required `email` field with no `when`, and the shop on.' },
+          rate: { type: 'number', minimum: 0, maximum: 100, description: "A paid form's VAT rate, one of the shop's; left out, the shop's first (ADR 0143 d3)." },
         },
       },
       settings: {
