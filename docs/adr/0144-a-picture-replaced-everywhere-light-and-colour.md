@@ -1,6 +1,7 @@
 # ADR 0144 — A picture replaced everywhere, its light and colour
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-17, given by Elena in the thread
+  "Înlocuiește imaginile și adaugă filtre": "da de la David")
 - **Date:** 2026-12-17
 - **Asked by:** Elena, 2026-12-17 (work through what is left before beta 1,
   "da continua"): item 2 of the list in `uhlaka-private`'s handoff of
