@@ -89,6 +89,43 @@ const PORT = 4399;
     await page.locator('[data-not-found-none]').waitFor();
     assert(true, 'one is forgotten, then all of them');
 
+    // ADR 0142: the page most likely meant, the list downloaded, a redirect for a while, an address gone, a list brought in.
+    await page.request.get(site('/abuot/'));
+    await page.evaluate(() => history.replaceState(null, "", location.href.replace(/[#&]at=[^&#]*/, "")));
+    await page.reload();
+    await page.locator('[data-nav="settings"]').click();
+    const likely = page.locator('[data-not-found-lead="/abuot/"]');
+    await likely.waitFor();
+    assert((await likely.textContent()).includes('/about/'), 'an address not found names the page most likely meant');
+    const [missingList] = await Promise.all([page.waitForEvent('download'), page.locator('[data-not-found-export]').click()]);
+    assert(missingList.suggestedFilename() === 'not-found.csv', 'the addresses not found are downloaded as CSV');
+    await likely.click();
+    assert((await page.locator('[data-redirect-to]').inputValue()) === '/about/', 'and its button fills both fields');
+    await page.locator('[data-redirect-code]').selectOption('302');
+    await page.locator('[data-redirect-add]').click();
+    await page.locator('[data-redirect="/abuot/"]', { hasText: 'for a while' }).waitFor();
+    assert(true, 'a redirect is kept for a while');
+    await page.locator('[data-redirect-from]').fill('/gone/');
+    await page.locator('[data-redirect-code]').selectOption('410');
+    assert((await page.locator('[data-redirect-to]').count()) === 0, 'an address gone has nowhere to lead');
+    await page.locator('[data-redirect-add]').click();
+    await page.locator('[data-redirect="/gone/"]', { hasText: 'gone' }).waitFor();
+    await page.locator('[data-redirect-import]').setInputFiles({ name: 'list.csv', mimeType: 'text/csv', buffer: Buffer.from('from;to\n/blog/*;/about/\nnonsense;/x/\n') });
+    await page.locator('[data-redirect-brought]').waitFor();
+    assert((await page.locator('[data-redirect-brought]').textContent()).includes('1 added'), 'a list is brought in');
+    assert((await page.getByRole('alert').textContent()).includes('line 3'), 'and the line not kept is named');
+    await page.locator('[data-redirect="/blog/*"]').waitFor();
+    const [list] = await Promise.all([page.waitForEvent('download'), page.locator('[data-redirect-export]').click()]);
+    assert((await require('node:fs').promises.readFile(await list.path(), 'utf8')).includes('/gone/,,410'), 'the list is downloaded as CSV');
+    let section = 0;
+    let gone = 0;
+    for (let i = 0; i < 30 && (section !== 301 || gone !== 410); i++) {
+      section = (await page.request.get(site('/blog/2019/hello/'), { maxRedirects: 0 })).status();
+      gone = (await page.request.get(site('/gone/'), { maxRedirects: 0 })).status();
+      if (section !== 301 || gone !== 410) await page.waitForTimeout(200);
+    }
+    assert(section === 301 && gone === 410, 'the site answers a whole section, and an address gone');
+
     // IndexNow, when the owner asks for it: kept, as the settings show it again.
     await page.locator('[data-site-indexnow]').check();
     await page.waitForTimeout(500);

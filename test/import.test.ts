@@ -356,6 +356,8 @@ describe('old addresses', () => {
     ]);
     expect(cleaned).toEqual([
       { from: '/old/', to: '/new/' },
+      // Another site's address, written out whole, is the owner's to choose (ADR 0142 d4); `//host` is not.
+      { from: '/out/', to: 'https://evil.example/' },
       { from: '/page.html', to: '/page/#part' },
     ]);
   });

@@ -405,6 +405,15 @@ What Uhlaka is and what it does: [README.md](README.md),
   `chores`). A static export of a closed site is `closedExport`: the closed
   page as `index.html` and `404.html`, and only the files it shows. Admin:
   `GET`/`PUT /api/closed`, `POST /api/closed/link`, the owner's only.
+- **Redirects** (ADR 0036, ADR 0142): one list, `store.redirects()`, cleaned
+  by `normalizeRedirects` (`src/core/redirect.ts`). `from` is a path or a
+  section ending in `/*`; `to` a path, an `https://` address, or after a
+  section a prefix ending in `*`; `code` 302 or 410 (left out: 301). One
+  address that is not gone is a small page in the build (`writtenAsPage`);
+  a section and 410 are answered by the runtime through `redirectMatcher`
+  and written only in `_redirects` and `.htaccess`. A list is brought with
+  `importRedirects` (`POST /api/redirects/import`); never add regular
+  expressions or a redirect made without the owner.
 - **Invoices made by the site** (ADR 0122): with Settings → Shop → Invoices
   set to "Uhlaka makes them" (`maker: 'uhlaka'`), the shop numbers each
   invoice itself (`shop_invoice_docs`, one row per number, `code` =

@@ -121,6 +121,7 @@
     },
     "redirects": {
       "type": "array",
+      "description": "Old addresses (ADR 0036, 0142). `from` is a path, or a whole section ending in `/*`; `to` a path on this site or an `https://` address, ending in `*` after a section to keep the rest; `code` 302 for a while, 410 gone (then `to` is empty); left out, 301.",
       "items": {
         "type": "object",
         "required": [
@@ -133,6 +134,12 @@
           },
           "to": {
             "type": "string"
+          },
+          "code": {
+            "enum": [
+              302,
+              410
+            ]
           }
         }
       }
