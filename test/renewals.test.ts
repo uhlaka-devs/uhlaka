@@ -231,7 +231,7 @@ describe('products that renew', () => {
   });
 });
 
-describe('weeks, days free, another plan and coupons on renewals (ADR 0147 d4, d5)', () => {
+describe('weeks, days free, another plan and coupons on renewals (ADR 0149 d4, d5)', () => {
   const type = {
     fields: [
       { key: 'every', label: 'E', kind: 'number' as const, renews: true as const },
@@ -304,6 +304,9 @@ describe('weeks, days free, another plan and coupons on renewals (ADR 0147 d4, d
       expect(o.data.lines).toMatchObject([{ product: 'products/yearly', price: 30000, renews: 12 }]);
       expect(o.data.totals).toMatchObject({ coupon: 'LOYAL', discount: 3000 });
       expect(o.total).toBe(27000);
+      // Without taking a use.
+      const uses = async () => ((await call('GET', '/api/shop/coupons')).body.coupons as { code: string; used: number }[]).find((c) => c.code === 'LOYAL')?.used;
+      expect(await uses()).toBe(1);
       // One not for renewals is not.
       await tab('POST', '/_/cart', { product: 'products/monthly', quantity: '1' });
       await tab('POST', '/_/cart', { coupon: 'ONCE' });

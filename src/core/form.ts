@@ -437,7 +437,7 @@ export function checkAnswers(
   form: Pick<Form, 'fields' | 'base'>,
   values: (name: string) => string[],
   files: (name: string) => SentFile[] = () => [],
-  /** Each price in the currency the total is counted in (ADR 0147 d6): the main one's as it is, by default. */
+  /** Each price in the currency the total is counted in (ADR 0149 d6): the main one's as it is, by default. */
   price: (cents: number) => number = (cents) => cents,
 ): { answers: Answer[]; total: number } | { wrong: string } {
   const answers: Answer[] = [];

@@ -94,7 +94,7 @@ describe('a WooCommerce shop planned (ADR 0136 d2)', () => {
     expect(shirt?.tax).toBe('reduced-rate');
   });
 
-  test('external, grouped, downloadable and a sale planned for later (ADR 0147 d1)', () => {
+  test('external, grouped, downloadable and a sale planned for later (ADR 0149 d1)', () => {
     expect(product('market-mug')).toMatchObject({ product: { price: null }, blocks: [{ type: 'buttons', content: { items: [{ action: { label: 'Buy on Market', href: 'https://market.example/mug' } }] } }] });
     expect(product('mug-set')?.blocks[0]).toMatchObject({ type: 'buttons', content: { items: [{ action: { label: 'Blue mug', href: '/products/blue-mug/' } }] } });
     expect(product('glaze-guide')).toMatchObject({ tax: 'none', product: { delivered: false, price: 2000 } });
@@ -113,7 +113,7 @@ describe('a WooCommerce shop planned (ADR 0136 d2)', () => {
     expect(plan.notes.join('\n')).not.toContain('comment');
   });
 
-  test('coupons: what a coupon here holds, with its limits (ADR 0147 d3), and what it cannot is said', () => {
+  test('coupons: what a coupon here holds, with its limits (ADR 0149 d3), and what it cannot is said', () => {
     expect(plan.shop?.coupons).toEqual([
       { code: 'SUMMER10', kind: 'percent', value: 10, ends: '2026-12-31', uses: 100, used: 7, minimum: null },
       { code: 'FIVEOFF', kind: 'amount', value: 500, ends: '', uses: null, used: 0, minimum: 5000, free: true },

@@ -133,7 +133,7 @@ export interface ExtensionHost {
      */
     again(id: string, product: string, to?: string): Promise<Record<string, unknown>>;
     /**
-     * A change of plan (ADR 0147 d4): a new order for `to` (`<type>/<slug>`,
+     * A change of plan (ADR 0149 d4): a new order for `to` (`<type>/<slug>`,
      * a product that renews) at its price now, less what is left of the
      * period the earlier paid order `id` bought for `product`: `from` and
      * `until` are when that period started and ends (ISO times), and what is

@@ -47,7 +47,7 @@ const optionText = (key: string, code: string, p: ReturnType<typeof pricesIn>): 
 /** What buyers said of it (ADR 0126 d1): their stars beside the price, leading to the reviews. */
 const rated = $derived(shop.reviews?.[`${typeId}/${slug}`] ?? null);
 const any = $derived(product?.options.length ? offered.some((c) => c.left) : (own?.left ?? false));
-/** Bought only on backorder now (ADR 0147 d2): counted, none left of any combination, and the owner lets it be ordered. */
+/** Bought only on backorder now (ADR 0149 d2): counted, none left of any combination, and the owner lets it be ordered. */
 const later = $derived(!!product?.backorders && (product.options.length ? offered.every((c) => onBackorder(shop, product, stockKey(typeId, slug, c.key))) : onBackorder(shop, product, stockKey(typeId, slug))));
 /** A gift card of the buyer's own value (ADR 0135 d2): the limits in each currency, the main one's first. */
 const giftOwn = $derived(product?.giftCard && !product.options.length ? (product.giftOwn ?? null) : null);
@@ -59,7 +59,7 @@ const limits = $derived(
       })
     : [],
 );
-/** The last day of a planned sale (ADR 0147 d1), said while it holds, in the page's language. */
+/** The last day of a planned sale (ADR 0149 d1), said while it holds, in the page's language. */
 const saleUntil = $derived.by(() => {
   if (!product?.saleUntil || !(own?.sale !== null || offered.some((c) => c.sale !== null))) return '';
   try {

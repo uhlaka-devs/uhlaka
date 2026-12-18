@@ -62,7 +62,7 @@
  * chosen (`data-price`), the quantities (`data-unit`) and the fee
  * (`data-base`), leaving out what a condition hid. Without this there is no
  * running total; the server counts the sum either way. In the buyer's
- * currency (ADR 0147 d6): the one the switcher kept, else the one the page
+ * currency (ADR 0149 d6): the one the switcher kept, else the one the page
  * shows (`data-total-showing`), from each price's own in it (`data-prices`,
  * `data-units`, `data-bases`).
  *

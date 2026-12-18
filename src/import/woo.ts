@@ -51,10 +51,10 @@ export interface PlannedProductData {
   options: { name: string; values: string[] }[];
   variants: Record<string, { price: number | null; sale: number | null; sku: string; weight: number | null }>;
   delivered: boolean;
-  /** A sale's days (ADR 0147 d1), as WooCommerce planned them. */
+  /** A sale's days (ADR 0149 d1), as WooCommerce planned them. */
   saleFrom?: string;
   saleUntil?: string;
-  /** Ordered past its stock (ADR 0147 d2), as WooCommerce allowed. */
+  /** Ordered past its stock (ADR 0149 d2), as WooCommerce allowed. */
   backorders?: true;
 }
 
@@ -162,7 +162,7 @@ interface ShopInput {
   asEntry: (item: WooItem, slug: string) => PlannedPost;
   /** A picture of the old site, by its attachment's number: the address to keep, which the import copies. */
   picture: (id: string) => { src: string; alt: string } | null;
-  /** The names of the products' categories, by their term's number (ADR 0147 d3): what a coupon's categories name. */
+  /** The names of the products' categories, by their term's number (ADR 0149 d3): what a coupon's categories name. */
   productCategories?: Map<string, string>;
 }
 
@@ -195,7 +195,7 @@ export function planShop(input: ShopInput): { shop: PlannedShop; notes: string[]
     const m = item.meta;
     const kind = item.categories.find((c) => c.domain === 'product_type')?.nicename || (variationsOf.has(item.id) ? 'variable' : 'simple');
     const extra: Block[] = [];
-    // A sale's days (ADR 0147 d1): the product's, or its first variation's that has some; one that ended is no sale.
+    // A sale's days (ADR 0149 d1): the product's, or its first variation's that has some; one that ended is no sale.
     let saleDays: { saleFrom?: string; saleUntil?: string } | null = null;
     const sale = (meta: Map<string, string>): number | null => {
       const from = dayOf(meta.get('_sale_price_dates_from'));
@@ -356,7 +356,7 @@ export function planShop(input: ShopInput): { shop: PlannedShop; notes: string[]
         if (yes(m.get('_manage_stock'))) stock = { '': left(m) };
         else if (m.get('_stock_status') === 'outofstock') stock = { '': 0 };
         product.counted = stock !== null;
-        // Backorders (ADR 0147 d2): counted here, at what WooCommerce had (0 when it did not count).
+        // Backorders (ADR 0149 d2): counted here, at what WooCommerce had (0 when it did not count).
         if (allows(m)) {
           backorders = true;
           stock ??= { '': 0 };
@@ -429,7 +429,7 @@ export function planShop(input: ShopInput): { shop: PlannedShop; notes: string[]
       if (!value || value === 'a:0:{}') return [];
       return (value.startsWith('a:') ? phpList(unserialize(value)).map(String) : value.split(',')).map((x) => x.trim()).filter(Boolean);
     };
-    // Its limits (ADR 0147 d3): products by their address here, categories by name, addresses, free delivery.
+    // Its limits (ADR 0149 d3): products by their address here, categories by name, addresses, free delivery.
     const products = listOf('product_ids').map((id) => slugById.get(id)).filter((x): x is string => !!x).map((slug) => `${type.id}/${slug}`);
     const categories = listOf('product_categories').map((id) => input.productCategories?.get(id)).filter((x): x is string => !!x);
     const emails = listOf('customer_email');

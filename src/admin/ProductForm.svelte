@@ -94,7 +94,7 @@ async function saveStock(): Promise<void> {
     <label class="field"><span>{t.shop.sale}</span><input type="text" inputmode="decimal" value={typedMoney(p.sale)} onchange={(e) => set({ sale: money(e.currentTarget.value) })} data-product-sale /></label>
   </div>
   <small>{t.shop.saleHint}</small>
-  <!-- A sale planned (ADR 0147 d1): its days, the last included. -->
+  <!-- A sale planned (ADR 0149 d1): its days, the last included. -->
   <div class="two">
     <label class="field"><span>{t.shop.saleFrom}</span><input type="date" value={p.saleFrom ?? ''} onchange={(e) => set({ saleFrom: e.currentTarget.value || undefined })} data-product-sale-from /></label>
     <label class="field"><span>{t.shop.saleUntil}</span><input type="date" min={p.saleFrom || undefined} value={p.saleUntil ?? ''} onchange={(e) => set({ saleUntil: e.currentTarget.value || undefined })} data-product-sale-until /></label>
@@ -178,7 +178,7 @@ async function saveStock(): Promise<void> {
   {/if}
   {#if p.counted}
     <!-- Its own low-stock number (ADR 0135 d4). -->
-    <!-- Backorders (ADR 0147 d2). -->
+    <!-- Backorders (ADR 0149 d2). -->
     <label class="check"><input type="checkbox" checked={p.backorders === true} onchange={(e) => set({ backorders: e.currentTarget.checked ? true : undefined })} data-product-backorders /><span>{t.shop.backorders}</span></label>
     {#if p.backorders}<small>{t.shop.backordersHint}</small>{/if}
     <label class="field"><span>{t.shop.lowStock}</span><input type="number" min="0" max="100000" value={p.lowStock ?? ''} onchange={(e) => set({ lowStock: e.currentTarget.value.trim() === '' ? undefined : Number(e.currentTarget.value) })} data-product-low-stock /><small>{t.shop.lowStockHint}</small></label>

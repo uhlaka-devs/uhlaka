@@ -148,3 +148,4 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0144 — A picture replaced everywhere, its light and colour](0144-a-picture-replaced-everywhere-light-and-colour.md)
 - [ADR 0145 — What a version number says: major, minor, patch, and the phase after a dash](0145-what-a-version-number-says.md)
 - [ADR 0146 — What the final check before beta 1 found: what a WordPress site expects is built, the rest left out with its reason](0146-what-the-final-check-before-beta-1-found.md)
+- [ADR 0149 — Planned sales, backorders, coupon limits, subscriptions by the week with days free and plan changes, and a form's sum in other currencies](0149-planned-sales-backorders-coupon-limits-and-subscriptions-grown.md)
