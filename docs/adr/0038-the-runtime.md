@@ -56,9 +56,7 @@ An address elsewhere (`https://forms.example.com`) works as before.
 
 ## Not yet
 
-- **The server install.** `install.sh --server` does not yet start `thecms
-  run` beside the editor, with Caddy in front of both.
-- **The runtime on Workers.** That is ADR 0037 stage 3.
+- ~~**The server install.**~~ Done in ADR 0048.
+- ~~**The runtime on Workers.**~~ Done in ADR 0116.
 - ~~**The jobs.**~~ The runtime has a clock since ADR 0039.
-- **Many pages.** The whole site is built again after 5 seconds. For a site
-  of thousands of pages, the build should follow the publications instead.
+- ~~**Many pages.**~~ Done in ADR 0099.

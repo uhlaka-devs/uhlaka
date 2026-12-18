@@ -72,15 +72,14 @@ in a language not listed gets the English ones.
 
 ## Not yet
 
-- **A "latest posts" block** to show the newest posts on the home page.
-- **Authors**, and a page per author.
-- **Comments.** A static site has nowhere to receive them; this belongs with
-  forms.
+- ~~**A "latest posts" block** to show the newest posts on the home page.~~ Done in ADR 0011.
+- ~~**Authors**, and a page per author.~~ Done in ADR 0055 and ADR 0056.
+- ~~**Comments.**~~ Done in ADR 0040.
 - **The post's title cannot be typed on the page**; it is edited in the panel.
 - **The list of posts is not shown in the editor**; it is seen in the export.
-- **Structured data** (`BlogPosting`) for search engines.
-- **Previous and next post** links at the foot of a post.
-- **Importing posts from WordPress**: the reason posts had to exist first.
+- ~~**Structured data** (`BlogPosting`) for search engines.~~ Done in ADR 0058.
+- ~~**Previous and next post** links at the foot of a post.~~ Done in the post's template (ADR 0088).
+- ~~**Importing posts from WordPress**~~: done in ADR 0009.
 
 ## Verification
 
