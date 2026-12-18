@@ -264,6 +264,13 @@ What Uhlaka is and what it does: [README.md](README.md),
   [`docs/adr/`](docs/adr/), written before the work it decides; a change of
   direction gets a new one, marked *Proposed* until the maintainer confirms
   it. [ADR 0037](docs/adr/0037-direction.md) says where Uhlaka is going.
+- **Version numbers** (ADR 0145): `MAJOR.MINOR.PATCH`. MAJOR when a release
+  breaks what ADR 0141 d1 keeps (the site's data, `/api/v1/`, the MCP tools,
+  the extension contract, a style) or takes a database step that cannot be
+  undone; MINOR when it adds and breaks nothing; PATCH when it only fixes.
+  The phase follows a dash: `-alpha.N`, `-beta.N`, `-rc.N`. Alpha is
+  `0.1.0-alpha.N`, beta starts at `1.0.0-beta.1`. A change that would break
+  what ADR 0141 d1 keeps, in beta or in `1.x`, needs its own ADR.
 - **The site is served by Uhlaka's own server** (ADR 0044); the static export
   is an option for simple sites. Extensions run in a process of their own with
   only what they declared (ADR 0026, ADR 0041).

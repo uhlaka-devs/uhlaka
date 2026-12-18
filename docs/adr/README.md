@@ -146,3 +146,4 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0142 — Redirects in bulk, by section, for a while, to another site, and gone](0142-redirects-in-bulk-by-section-and-gone.md)
 - [ADR 0143 — Forms with sums and payments](0143-forms-with-sums-and-payments.md)
 - [ADR 0144 — A picture replaced everywhere, its light and colour](0144-a-picture-replaced-everywhere-light-and-colour.md)
+- [ADR 0145 — What a version number says: major, minor, patch, and the phase after a dash](0145-what-a-version-number-says.md)

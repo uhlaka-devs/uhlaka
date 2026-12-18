@@ -306,6 +306,11 @@ describe('update', () => {
     expect(newer('0.1.0-beta.1', '0.1.0-alpha.7')).toBe(true);
     expect(newer('0.1.0-alpha.1', '0.1.0-alpha')).toBe(true);
     expect(newer('0.1.0-alpha.1', '0.1.0-alpha.1')).toBe(false);
+    // The road to 1.0.0 (ADR 0141 d4, ADR 0145 d2, d3): the last alpha, betas, release candidates, stable.
+    expect(newer('1.0.0-beta.1', '0.1.0-alpha.17')).toBe(true);
+    expect(newer('1.0.0-rc.1', '1.0.0-beta.9')).toBe(true);
+    expect(newer('1.0.0-rc.2', '1.0.0-rc.1')).toBe(true);
+    expect(newer('1.0.0', '1.0.0-rc.3')).toBe(true);
     expect(platformName('win32', 'x64')).toBe('windows-x64');
     expect(platformName('darwin', 'arm64')).toBe('darwin-arm64');
     expect(releaseFile('linux-arm64')).toBe(`${NAME}-linux-arm64`);
