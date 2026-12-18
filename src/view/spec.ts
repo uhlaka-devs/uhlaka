@@ -147,9 +147,9 @@ export interface CalendarView extends ViewBase {
   collection: string;
   date: string;
   name: string;
-  /** A row is drawn on each day from its `date` to this field's day (ADR 0147 d4): a stay. */
+  /** A row is drawn on each day from its `date` to this field's day (ADR 0148 d4): a stay. */
   until?: string;
-  /** A choice above the month of whose calendar is shown (ADR 0147 d4): each value this field takes, a person or a room, or everyone. */
+  /** A choice above the month of whose calendar is shown (ADR 0148 d4): each value this field takes, a person or a room, or everyone. */
   by?: string;
   create?: boolean;
   edit?: boolean;
@@ -372,7 +372,7 @@ class Checker {
         this.field(`${at}.name`, of, raw.name);
         const kind = of?.fields.find((f) => f.key === raw.date)?.kind;
         if (of && kind !== undefined && !DATE_KINDS.includes(kind)) this.say(`${at}.date`, `"${String(raw.date)}" is not a date or a date and time`);
-        // A stay drawn over its days, and a calendar for each person or room (ADR 0147 d4).
+        // A stay drawn over its days, and a calendar for each person or room (ADR 0148 d4).
         if (raw.until !== undefined) {
           this.field(`${at}.until`, of, raw.until);
           const until = of?.fields.find((f) => f.key === raw.until)?.kind;

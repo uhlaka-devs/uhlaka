@@ -192,7 +192,7 @@ export function monthOf<T extends Record<string, unknown>>(month: string, rows: 
   const on: Record<string, T[]> = {};
   for (const row of [...rows].sort((a, b) => compare(a[field], b[field]))) {
     const day = dayOf(row[field]);
-    // Drawn on every day up to its `until` (ADR 0147 d4): a stay, from the day it arrives to the day it leaves, at most 62 days.
+    // Drawn on every day up to its `until` (ADR 0148 d4): a stay, from the day it arrives to the day it leaves, at most 62 days.
     const last = until ? dayOf(row[until]) : '';
     if (!last || last <= day) {
       if (day.startsWith(`${month}-`)) (on[day] ??= []).push(row);
@@ -209,7 +209,7 @@ const dayAfter = (day: string): string => {
   return Number.isNaN(at) ? '' : new Date(at + 86_400_000).toISOString().slice(0, 10);
 };
 
-/** Whose calendar is shown (ADR 0147 d4): every value its `by` field takes in the rows, in order; '' (no one named) left out. */
+/** Whose calendar is shown (ADR 0148 d4): every value its `by` field takes in the rows, in order; '' (no one named) left out. */
 export const calendarPeople = (rows: Record<string, unknown>[], by: string): string[] =>
   [...new Set(rows.map((r) => (typeof r[by] === 'string' ? (r[by] as string).trim() : '')).filter(Boolean))].sort((a, b) => a.localeCompare(b));
 

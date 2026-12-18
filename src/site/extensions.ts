@@ -617,7 +617,7 @@ export function extensionHost(
         return shopGate(store).lent.make({ product: asked.product, detail: asked.detail, name: asked.name, email: asked.email, phone: asked.phone, visitor: asked.visitor, language: asked.language, quantity: asked.quantity, coupon: asked.coupon });
       }
       case 'orders.refund': {
-        // The whole order given back through the way that paid it (ADR 0147 d3): a visitor cancelling a paid booking.
+        // The whole order given back through the way that paid it (ADR 0148 d3): a visitor cancelling a paid booking.
         if (!action.uses.includes('orders')) throw new Error(`the action "${action.name}" did not declare that it uses "orders"`);
         const { shopGate } = await import('../parts/shop/gate.ts');
         return shopGate(store).lent.refund(String(args[0] ?? ''), extension.manifest.displayName, String(args[1] ?? '').replace(/\s+/g, ' ').trim().slice(0, 300));
@@ -676,7 +676,7 @@ export function extensionHost(
           const filled: Record<string, string> = { name: greeted, link, site: (await store.site()).name, title: entry.title, text: entry.text, unsubscribe: leave };
           const fill = (text: string): string => text.replace(/\{(name|link|site|title|text|unsubscribe)\}/g, (_whole, k: string) => filled[k] as string);
           const mails = await openMailQueue(store, {}, () => {});
-          // The issue drawn in HTML beside the text (ADR 0147 d5): by the program, from what the site published.
+          // The issue drawn in HTML beside the text (ADR 0148 d5): by the program, from what the site published.
           const site = await store.site();
           const html =
             values.html === true
@@ -736,7 +736,7 @@ export function extensionHost(
       // No address set: links of the site stay as they are written.
     }
     const blocks = translation ? localizeBlocks(entry.blocks, translation.fields) : entry.blocks;
-    // Drawn in HTML too (ADR 0147 d5), in the look of the site's published style, only when asked.
+    // Drawn in HTML too (ADR 0148 d5), in the look of the site's published style, only when asked.
     return { title, text: blocksMailText(blocks, origin), html: drawn ? blocksMailHtml(blocks, mailLook(await store.publishedSiteStyle()), origin) : '' };
   }
 

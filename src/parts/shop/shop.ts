@@ -293,7 +293,7 @@ export interface LentOrder {
   vat: boolean;
   /** A renewal (ADR 0112 d2): the id of the order it renews. */
   renews?: string;
-  /** Read by its id (ADR 0147 d3): paid, standing, and paid by a way that gives money back by itself. */
+  /** Read by its id (ADR 0148 d3): paid, standing, and paid by a way that gives money back by itself. */
   refundable?: boolean;
 }
 
@@ -308,13 +308,13 @@ export interface MakeOrder {
   /** The member it is for, by id; '' for a visitor with no account. */
   visitor?: unknown;
   language?: unknown;
-  /** How many (ADR 0147 d1): the nights of a stay. 1 when not given; at most {@link MAKE_QUANTITY_MAX}. */
+  /** How many (ADR 0148 d1): the nights of a stay. 1 when not given; at most {@link MAKE_QUANTITY_MAX}. */
   quantity?: unknown;
-  /** A coupon's code the buyer typed (ADR 0147 d2), checked and taken as checkout takes one. */
+  /** A coupon's code the buyer typed (ADR 0148 d2), checked and taken as checkout takes one. */
   coupon?: unknown;
 }
 
-/** The most an order an extension makes may count of its product (ADR 0147 d1): a year of nights. */
+/** The most an order an extension makes may count of its product (ADR 0148 d1): a year of nights. */
 export const MAKE_QUANTITY_MAX = 366;
 
 /**
@@ -335,7 +335,7 @@ export interface OrdersLent {
   again: (id: string, product: string, charge?: ChargeAgain) => Promise<LentOrder>;
   /**
    * An order an extension makes for one product (ADR 0114 d2): its price
-   * now, `quantity` of it (1, or the nights of a stay, ADR 0147 d1), with a
+   * now, `quantity` of it (1, or the nights of a stay, ADR 0148 d1), with a
    * coupon the buyer typed (d2), `detail` under its name, no delivery, the
    * way to pay chosen by the buyer on its page. With `link`, that page.
    */
@@ -344,7 +344,7 @@ export interface OrdersLent {
   refunded: (id: string) => Promise<LentOrder>;
   /**
    * Gives the whole of a paid order back through the extension whose way
-   * paid it (ADR 0147 d3), as the owner's Refund with "by the payment" does:
+   * paid it (ADR 0148 d3), as the owner's Refund with "by the payment" does:
    * a visitor cancelling a paid booking. Refused when that way gives nothing
    * back by itself (a transfer, a way without refunds): the owner does it.
    */
@@ -2708,7 +2708,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       get: async (id) => {
         const order = await orderBy('id', String(id));
         if (!order) return null;
-        // Whether the way that paid gives it back by itself (ADR 0147 d3): a booking's page offers to cancel it only then.
+        // Whether the way that paid gives it back by itself (ADR 0148 d3): a booking's page offers to cancel it only then.
         const refundable = paidFor(order) && !isFinal(order.state) && (await refundOffer(order)).provider;
         return { ...lentOrder(order), refundable };
       },
@@ -2719,7 +2719,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       refund: async (id, by, reason) => {
         const order = await orderBy('id', String(id));
         if (!order) throw new Error('there is no such order');
-        // All that is left of it, through the way that paid (ADR 0147 d3); nothing kept when that way cannot.
+        // All that is left of it, through the way that paid (ADR 0148 d3); nothing kept when that way cannot.
         const left = refundable(order.data);
         const done = await giveRefund(order, { lines: left.lines.map((quantity, index) => ({ index, quantity })).filter((l) => l.quantity > 0), shipping: left.shipping > 0, extra: 0, way: 'provider', reason }, by, null);
         if ('error' in done) throw new Error(done.error);
@@ -2792,7 +2792,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     if (!name) throw new Error('an order is made for a name');
     const site = await store.site();
     const settings = await settingsOf();
-    // The nights of a stay (ADR 0147 d1): a whole number, 1 when not given.
+    // The nights of a stay (ADR 0148 d1): a whole number, 1 when not given.
     const quantity = asked.quantity === undefined || asked.quantity === null ? 1 : Number(asked.quantity);
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAKE_QUANTITY_MAX) throw new Error(`an order an extension makes counts 1 to ${MAKE_QUANTITY_MAX} of its product`);
     const now = await resolve(site, settings, { product, variant: '', quantity });
@@ -2800,7 +2800,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     if (now.renews) throw new Error(`${now.name} renews: it is bought through the cart`);
     const rate = settings.vat ? now.rate : 0;
     const language = languageOf(site, String(asked.language ?? ''));
-    // A coupon the buyer typed (ADR 0147 d2): checked as the cart checks one, and one use taken, as checkout takes it.
+    // A coupon the buyer typed (ADR 0148 d2): checked as the cart checks one, and one use taken, as checkout takes it.
     const typed = couponCode(String(asked.coupon ?? '').slice(0, 80));
     const coupon = typed ? await couponOf(typed) : null;
     if (typed) {

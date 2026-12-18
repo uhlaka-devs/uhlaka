@@ -1,5 +1,5 @@
 /**
- * A newsletter's issue drawn in HTML (ADR 0147 d5): the entry's title, words
+ * A newsletter's issue drawn in HTML (ADR 0148 d5): the entry's title, words
  * and pictures, a button to its page and where to leave, in the colours and
  * type of the site's published style.
  *

@@ -31,7 +31,7 @@ const questions = $derived(def?.block.asks === 'questions' ? testQuestions(block
 // The page it is sent back to: on an entry, the entry's own address, not its list's, which the menu marks (ADR 0089 step 6).
 const entry = getEntry();
 const back = entry ? entryPath(entry.type, entry.post.slug) : (where?.path ?? '/');
-// Fields drawn on some entries' pages only, and choices whose options are the entry's own (ADR 0147 d4): a stay's leaving day, a service's people.
+// Fields drawn on some entries' pages only, and choices whose options are the entry's own (ADR 0148 d4): a stay's leaving day, a service's people.
 const entryFields = $derived((entry?.post.fields ?? null) as Record<string, unknown> | null);
 const fields = $derived((def?.block.fields ?? []).filter((field) => blockFieldShown(field, entryFields)));
 const optionsOf = (field: { options: string[]; from?: string }): string[] => (field.from ? fromOptions(entryFields?.[field.from]) : field.options);

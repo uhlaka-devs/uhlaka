@@ -40,7 +40,7 @@ export interface FailedMail {
 
 export interface MailQueue {
   /** Puts a message in the queue; `what` names it for the owner (`confirm`, `order-paid`). */
-  /** `html` (ADR 0147 d5): the same message drawn in HTML, sent beside the text. */
+  /** `html` (ADR 0148 d5): the same message drawn in HTML, sent beside the text. */
   queue: (to: string, what: string, message: { subject: string; text: string; unsubscribe?: string; html?: string }) => Promise<void>;
   /** Sends what is due; without a mail server, it waits and nothing is counted as failed. */
   send: (now: Date) => Promise<void>;

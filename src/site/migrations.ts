@@ -143,7 +143,7 @@ export const MIGRATIONS: readonly Migration[] = [
   },
   {
     to: 18,
-    what: "the mail queue keeps a newsletter's issue drawn in HTML beside its text (ADR 0147 d5)",
+    what: "the mail queue keeps a newsletter's issue drawn in HTML beside its text (ADR 0148 d5)",
     // The queue is made only once a part that sends is on: a site whose queue is made gains the column, empty.
     up: async (db, store) => {
       if (!(await store.hasTable('mail_queue')) || (await store.hasColumn('mail_queue', 'html'))) return;

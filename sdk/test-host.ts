@@ -30,7 +30,7 @@ export interface TestHostOptions {
   orders?: Row[];
   /** A renewal made by `orders.again` is paid at once, as by a card kept by the provider. */
   renewPaid?: boolean;
-  /** The coupons `orders.make` takes (ADR 0147 d2), by code; any other is refused. */
+  /** The coupons `orders.make` takes (ADR 0148 d2), by code; any other is refused. */
   coupons?: string[];
   /** The site's members, for `host.members`, and the levels the owner named. */
   members?: Member[];
@@ -206,7 +206,7 @@ export function testHost(options: TestHostOptions = {}) {
       },
       paid: async (id) => move(id, `paid ${id}`, { state: 'paid' }),
       refunded: async (id) => move(id, `refunded ${id}`, { state: 'refunded' }),
-      // Given back whole (ADR 0147 d3): only an order the test marked `refundable`.
+      // Given back whole (ADR 0148 d3): only an order the test marked `refundable`.
       refund: async (id, reason) => {
         const found = order(id);
         if (!found || found.refundable !== true) throw new Error('the way this order was paid gives nothing back by itself: give the money back yourself');

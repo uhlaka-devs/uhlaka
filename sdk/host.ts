@@ -109,7 +109,7 @@ export interface ExtensionHost {
      * `{unsubscribe}` and is said in the headers `List-Unsubscribe` and
      * `List-Unsubscribe-Post` (RFC 8058), which post to it.
      *
-     * `html: true` with an `entry` (ADR 0147 d5) adds the entry drawn in HTML
+     * `html: true` with an `entry` (ADR 0148 d5) adds the entry drawn in HTML
      * beside the text, in the colours and type of the site's published style:
      * its title, its words and pictures, a button to its page (`link`), and
      * where to leave. The program draws it, never the extension; it carries
@@ -128,7 +128,7 @@ export interface ExtensionHost {
    * completed when it is already so or past, changes nothing.
    */
   orders: {
-    /** Read by its id; `refundable` says whether `refund` would give it back (ADR 0147 d3). */
+    /** Read by its id; `refundable` says whether `refund` would give it back (ADR 0148 d3). */
     get(id: string): Promise<(Record<string, unknown> & { refundable?: boolean }) | null>;
     /**
      * A renewal (ADR 0112 d2): a new order for the line of `product`
@@ -142,9 +142,9 @@ export interface ExtensionHost {
     /**
      * An order for one product (`<type>/<slug>`, no options, not renewing) at
      * its price now (ADR 0114 d2): `quantity` of it (1 when not given, at most
-     * 366: the nights of a stay, ADR 0147 d1), `detail` under its name ("Sat
+     * 366: the nights of a stay, ADR 0148 d1), `detail` under its name ("Sat
      * 12 December, 10:00"), no delivery, waiting for the buyer to choose how
-     * to pay on its page, which `link` is. `coupon` (ADR 0147 d2) is a code
+     * to pay on its page, which `link` is. `coupon` (ADR 0148 d2) is a code
      * the buyer typed, checked and taken as checkout does; one that cannot be
      * used is refused with an error that starts `coupon:`. `order.made` is
      * told, then `order.paid`; the buyer and the owner are sent its messages.
@@ -153,7 +153,7 @@ export interface ExtensionHost {
     paid(id: string): Promise<Record<string, unknown>>;
     refunded(id: string): Promise<Record<string, unknown>>;
     /**
-     * Gives the whole of a paid order back (ADR 0147 d3), through the
+     * Gives the whole of a paid order back (ADR 0148 d3), through the
      * extension whose way paid it, as the owner's Refund "by the payment"
      * does: kept on the order, a credit note made, the buyer told, and
      * `order.refunded` told. Refused (it throws) when that way gives nothing

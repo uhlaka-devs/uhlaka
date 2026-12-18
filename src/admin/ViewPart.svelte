@@ -56,7 +56,7 @@ const H = 140;
 
 /** A calendar (ADR 0062 d7): the month shown, `YYYY-MM`. */
 let month = $state(new Date().toISOString().slice(0, 7));
-/** Whose calendar is shown (ADR 0147 d4): '' for everyone. */
+/** Whose calendar is shown (ADR 0148 d4): '' for everyone. */
 let person = $state('');
 const monthName = (at: string): string => new Date(`${at}-15T12:00:00Z`).toLocaleDateString(adminLanguage(), { month: 'long', year: 'numeric', timeZone: 'UTC' });
 /** Monday to Sunday, short, in the admin's language. */
@@ -289,7 +289,7 @@ onMount(() => {
       </form>
     {/if}
     {#if by && people.length}
-      <!-- One calendar for each person or room (ADR 0147 d4), or everyone's together. -->
+      <!-- One calendar for each person or room (ADR 0148 d4), or everyone's together. -->
       <p class="row">
         <label for={`calendar-by-${view.collection}`}>{labelOf(by)}</label>
         <select id={`calendar-by-${view.collection}`} bind:value={person} data-calendar-by>

@@ -1,6 +1,6 @@
 /**
  * What the program gained for stays, people's calendars and the newsletter in
- * HTML (ADR 0147): an order an extension makes for several nights, with a
+ * HTML (ADR 0148): an order an extension makes for several nights, with a
  * coupon (d1, d2); a paid order given back whole when an extension asks, by
  * the way that paid (d3); block fields drawn from the page's entry and a
  * calendar by person, over a stay's days (d4); an issue drawn in HTML beside
@@ -81,7 +81,7 @@ describe('block fields drawn from the page’s entry', () => {
   test('"from" only on a choice, "when" with a field and a value', () => {
     const bad = (field: Record<string, unknown>) =>
       parseExtension({ format: EXTENSION_FORMAT, manifest: { ...manifest, blocks: [{ ...manifest.blocks[0], fields: [field] }] }, code: 'export const actions = {}' }).problems.join('; ');
-    expect(bad({ key: 'x', label: 'X', kind: 'text', from: 'who' })).toContain('"from" names a field of the entry, on a choice');
+    expect(bad({ key: 'x', label: 'X', kind: 'text', from: 'who' })).toContain('a choice takes its options from a field of the entry it names');
     expect(bad({ key: 'x', label: 'X', kind: 'select' })).toContain('a choice needs its options');
     expect(bad({ key: 'x', label: 'X', kind: 'text', when: { field: 'by' } })).toContain('"when" is');
   });
@@ -135,8 +135,8 @@ describe('an issue drawn in HTML', () => {
   test('in the colours and type of the published style, light; a site without one is plain', () => {
     const { siteStyle } = parseSiteStyle(plain);
     const look = mailLook(siteStyle);
-    expect(look.primary).toBe(siteStyle!.tokens.color.primary);
-    expect(look.text).toBe(siteStyle!.tokens.color.text);
+    expect(look.primary).toBe(siteStyle!.tokens.color.primary!);
+    expect(look.text).toBe(siteStyle!.tokens.color.text!);
     expect(mailLook(null)).toEqual(PLAIN_LOOK);
     const page = issueHtml({ site: 'Studio & Co', title: 'December', body: '<p>x</p>', link: 'https://example.com/news/december/', unsubscribe: 'https://example.com/_/x/n/leave?s=1&k=a', language: 'en', look, words: { read: 'Read it on the site', why: 'You receive this because you signed up for the newsletter of {site}.', leave: 'Leave the newsletter' } });
     expect(page).toStartWith('<!DOCTYPE html><html lang="en">');
@@ -245,7 +245,7 @@ describe('an order for several nights, with a coupon, and given back when an ext
   async function shopWith(name: string, refunder?: Refunder) {
     const store = await Store.open(join(dir, `${name}.db`));
     await store.setSite({ name: 'Inn', url: 'https://example.com', language: 'en', languages: [] });
-    await store.setShopSettings({ ...(await store.shopSettings()), on: true } as Awaited<ReturnType<Store['shopSettings']>>);
+    await store.setShopSettings({ ...((await store.shopSettings()) as object | null), on: true });
     const type = await productsTypeFor(store);
     const site = await store.site();
     await store.setSite({ ...site, types: [...site.types, type] });
