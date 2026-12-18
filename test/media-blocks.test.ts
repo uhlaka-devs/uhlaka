@@ -17,6 +17,9 @@ import {
   TABLE_MAX_ROWS,
   type SiteStyle,
   localizeBlocks,
+  mediaExt,
+  mediaKindOf,
+  MAX_BYTES,
 } from '../src/core/index.ts';
 import { renderPage, renderParts } from '../src/site/document.ts';
 import { needsSiteScript } from '../src/site/site-script.ts';
@@ -154,6 +157,54 @@ describe('a video and sound', () => {
     expect(shown([{ type: 'audio', content: { audio: { src: MP3 }, title: 'Episode 1' } }])).toContain(`<audio class="audio" src="${MP3}" title="Episode 1" controls="" preload="metadata">`);
     expect(shownAtOnce([{ type: 'audio', content: { audio: { src: 'https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC' } } }])).toContain('class="embed embed-audio"');
     expect(edited([{ type: 'audio', content: {} }])).toContain('data-empty="audio"');
+  });
+});
+
+describe('captions and playlists (ADR 0147 d6)', () => {
+  const VTT = `/media/${'d'.repeat(32)}.vtt`;
+  const MP4B = `/media/${'e'.repeat(32)}.mp4`;
+  const MP3B = `/media/${'f'.repeat(32)}.mp3`;
+
+  test('a WebVTT file is captions, read from its bytes, and taken only from the library', () => {
+    const vtt = new TextEncoder().encode('WEBVTT\n\n00:00.000 --> 00:02.000\nHello\n');
+    expect(mediaExt(vtt)).toBe('vtt');
+    expect(mediaExt(new Uint8Array([0xef, 0xbb, 0xbf, ...vtt]))).toBe('vtt');
+    expect(mediaExt(new TextEncoder().encode('WEBVTTX nothing here at all'))).toBeNull();
+    expect(mediaExt(new Uint8Array([...new TextEncoder().encode('WEBVTT\n\n'), 0, 1, 2, 3, 4]))).toBeNull();
+    expect(mediaKindOf('x.vtt')).toBe('captions');
+    expect(MAX_BYTES.captions).toBe(1024 * 1024);
+    expect(cleanFile('captions', { src: VTT })).toEqual({ src: VTT, label: '' });
+    expect(cleanFile('captions', { src: MP4 })).toBeNull();
+    expect(cleanFile('captions', { src: 'https://example.com/c.vtt' })).toBeNull();
+    expect(cleanFile('video', { src: VTT })).toBeNull();
+  });
+
+  test('a video draws its captions as a track in the page\'s language, and a page needs the file', () => {
+    const own = shown([{ type: 'video', content: { video: { src: MP4 }, title: 'The workshop', captions: { src: VTT } } }]);
+    expect(own).toContain(`<track kind="captions" src="${VTT}" srclang="en" label="Captions" default=""/>`);
+    expect(own).not.toContain('data-playlist');
+    expect(mediaSources(blocks([{ type: 'video', content: { video: { src: MP4 }, captions: { src: VTT } } }]))).toContain(VTT);
+  });
+
+  test('a video or sound with others after it is a playlist: one player, the titles under it, each a link to its file', () => {
+    const video = shown([{ type: 'video', content: { video: { src: MP4 }, title: 'One', playlist: [{ video: { src: MP4B }, title: 'Two' }, { video: { src: 'https://youtu.be/dQw4w9WgXcQ' }, title: 'Elsewhere' }, { video: null, title: 'Empty' }] } }]);
+    expect(video).toContain('class="figure playlist" data-playlist=""');
+    expect(video).toContain('data-playlist-player=""');
+    expect([...video.matchAll(/<a href="([^"]+)" data-play=""[^>]*>([^<]+)<\/a>/g)].map((m) => [m[1], m[2]])).toEqual([
+      [MP4, 'One'],
+      [MP4B, 'Two'],
+    ]);
+    expect(video).toContain('aria-current="true">One</a>');
+    expect(video).toContain('<ol class="playlist-items" aria-label="Playlist">');
+    const sound = shown([{ type: 'audio', content: { audio: { src: MP3 }, playlist: [{ audio: { src: MP3B }, title: '' }] } }]);
+    expect(sound).toContain(`<a href="${MP3B}" data-play="">Part 2</a>`);
+    expect(sound).toContain(`<a href="${MP3}" data-play="" aria-current="true">Part 1</a>`);
+    // A player from a service is never a playlist.
+    expect(shownAtOnce([{ type: 'audio', content: { audio: { src: 'https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC' }, playlist: [{ audio: { src: MP3B } }] } }])).not.toContain('data-playlist');
+    expect(mediaSources(blocks([{ type: 'audio', content: { audio: { src: MP3 }, playlist: [{ audio: { src: MP3B } }] } }])).sort()).toEqual([MP3, MP3B].sort());
+    // Its titles are words, translated each on its own.
+    const [moved] = localizeBlocks(blocks([{ id: 'b_p', type: 'audio', content: { audio: { src: MP3 }, playlist: [{ audio: { src: MP3B }, title: 'Two' }] } }]), { 'b_p.playlist.0.title': 'Doi' });
+    expect((moved?.content.playlist as { title: string }[])[0]?.title).toBe('Doi');
   });
 });
 

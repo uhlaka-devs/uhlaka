@@ -32,6 +32,8 @@ export const FILE_TYPES = {
   wav: 'audio/wav',
   mp4: 'video/mp4',
   webm: 'video/webm',
+  /** Captions for a video (ADR 0147 d6): WebVTT, text the browser reads into a track, never a page. */
+  vtt: 'text/vtt',
 } as const;
 
 export const MEDIA_TYPES = { ...IMAGE_TYPES, ...FILE_TYPES } as const;
@@ -40,14 +42,15 @@ export type ImageExt = keyof typeof IMAGE_TYPES;
 export type FileExt = keyof typeof FILE_TYPES;
 export type MediaExt = keyof typeof MEDIA_TYPES;
 
-/** What a stored file is for: a picture, a document, sound or video. */
-export type MediaKind = 'image' | 'document' | 'audio' | 'video';
+/** What a stored file is for: a picture, a document, sound, video, or a video's captions. */
+export type MediaKind = 'image' | 'document' | 'audio' | 'video' | 'captions';
 
 export const mediaKindOf = (name: string): MediaKind => {
   const type: string = MEDIA_TYPES[name.split('.').pop() as MediaExt] ?? '';
   if (type.startsWith('image/')) return 'image';
   if (type.startsWith('audio/')) return 'audio';
   if (type.startsWith('video/')) return 'video';
+  if (type === 'text/vtt') return 'captions';
   return 'document';
 };
 
@@ -63,6 +66,7 @@ export const MAX_BYTES: Record<MediaKind, number> = {
   document: 25 * 1024 * 1024,
   audio: 50 * 1024 * 1024,
   video: 100 * 1024 * 1024,
+  captions: 1024 * 1024,
 };
 
 /** The most any upload may weigh: what the server reads before it knows what the file is. */
@@ -110,6 +114,9 @@ function zipExt(bytes: Uint8Array): FileExt {
 /** The kind of document, sound or video these bytes are, or null when they are not one we take (ADR 0046). */
 export function fileExt(bytes: Uint8Array): FileExt | null {
   if (bytes.length < 12) return null;
+  // WebVTT (ADR 0147 d6): "WEBVTT", after a byte order mark or not, then a space, a tab or a line's end; and text, never a NUL.
+  const from = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
+  if (ascii(bytes, from, 6) === 'WEBVTT' && [0x20, 0x09, 0x0a, 0x0d].includes(bytes[from + 6] ?? 0) && !bytes.subarray(0, 4096).includes(0)) return 'vtt';
   if (ascii(bytes, 0, 5) === '%PDF-') return 'pdf';
   if (ascii(bytes, 0, 4) === 'PK\x03\x04') return zipExt(bytes);
   if (ascii(bytes, 0, 3) === 'ID3') return 'mp3';

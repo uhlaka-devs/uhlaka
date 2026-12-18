@@ -148,6 +148,9 @@ main:focus{outline:0}
 .code code{font:inherit;white-space:inherit}
 .embed iframe,.video{display:block;width:100%;border:0;border-radius:var(--t-radius-md);background:var(--t-color-surface)}
 .embed-video iframe,.video{aspect-ratio:16/9}
+/* A playlist (ADR 0147 d6): its titles under the player, the one playing marked. */
+.playlist-items{margin:var(--t-space-xs) 0 0;padding-inline-start:1.5em;display:grid;gap:.25em}
+.playlist-items a[aria-current="true"]{font-weight:700}
 .embed-map iframe{aspect-ratio:4/3}
 .embed-audio iframe{height:166px}
 .embed-audio-tall iframe{height:380px}

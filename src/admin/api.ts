@@ -565,7 +565,7 @@ export interface LanguageInfo {
 export interface MediaItem {
   name: string;
   /** What it is (ADR 0046). */
-  kind: 'image' | 'document' | 'audio' | 'video';
+  kind: 'image' | 'document' | 'audio' | 'video' | 'captions';
   path: string;
   type: string;
   size: number;

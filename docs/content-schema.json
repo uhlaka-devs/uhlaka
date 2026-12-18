@@ -1880,6 +1880,42 @@
             "caption": {
               "type": "string",
               "maxLength": 300
+            },
+            "captions": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/file",
+                  "description": "A captions file from the library, or the address of a page on a service that plays it."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "playlist": {
+              "type": "array",
+              "maxItems": 30,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "video": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/file",
+                        "description": "A video file from the library, or the address of a page on a service that plays it."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                }
+              }
             }
           }
         },
@@ -1978,6 +2014,31 @@
             "caption": {
               "type": "string",
               "maxLength": 300
+            },
+            "playlist": {
+              "type": "array",
+              "maxItems": 30,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "audio": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/file",
+                        "description": "A audio file from the library, or the address of a page on a service that plays it."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                }
+              }
             }
           }
         },
