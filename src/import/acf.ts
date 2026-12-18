@@ -371,7 +371,9 @@ function fieldOf(def: Def, input: AcfInput, items: AcfItem[], loses: (what: stri
       const inner: TypeField[] = [];
       for (const sub of def.sub) {
         if (SILENT.has(sub.type)) continue;
-        const made = fieldOf(sub, input, [], loses);
+        // Named with its list, if it is left out ("Team: Projects").
+        const named = fieldOf({ ...sub, label: `${def.label}: ${sub.label}` }, input, [], loses);
+        const made = named && { ...named, label: sub.label.slice(0, 60) || named.label };
         if (!made || !(GROUP_FIELD_KINDS as readonly string[]).includes(made.kind)) {
           if (made) loses('a list inside a list, or links to entries inside a list', `${def.label}: ${sub.label}`);
           continue;

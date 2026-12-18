@@ -167,6 +167,85 @@ describe('Advanced Custom Fields (ADR 0147)', () => {
     expect(again.entries.project).toHaveLength(2);
   });
 
+  test('every other kind ACF has; more than a type holds is named; a translation keeps its own words', () => {
+    const more = [
+      item({ id: 300, type: 'acf-field-group', title: 'More', name: 'group_2' }),
+      field(301, 'field_about', 'about', 'About', { type: 'textarea' }, 300),
+      field(302, 'field_story', 'story', 'Story', { type: 'wysiwyg' }, 300),
+      field(303, 'field_site', 'site', 'Site', { type: 'url' }, 300),
+      field(304, 'field_press', 'press', 'Press', { type: 'link' }, 300),
+      field(305, 'field_home', 'home', 'Home page', { type: 'page_link' }, 300),
+      field(306, 'field_tools', 'tools', 'Tools', { type: 'checkbox', choices: { saw: 'Saw', axe: 'Axe' } }, 300),
+      field(307, 'field_size', 'size', 'Size', { type: 'select', multiple: 1, choices: { s: 'Small', l: 'Large' } }, 300),
+      field(308, 'field_mixed', 'mixed', 'Mixed', { type: 'post_object' }, 300),
+      field(309, 'field_rows', 'rows', 'Rows', { type: 'repeater' }, 300),
+      field(310, 'field_rows_link', 'link', 'Link', { type: 'relationship' }, 309),
+      field(311, 'field_rows_note', 'note', 'Note', { type: 'number' }, 309, 1),
+      field(312, 'field_empty', 'empty', 'Empty', { type: 'repeater' }, 300),
+      field(313, 'field_empty_map', 'map', 'Map', { type: 'google_map' }, 312),
+      field(314, 'field_box', 'box', 'Box', { type: 'group' }, 300),
+      field(315, 'field_box_width', 'width', 'Width', { type: 'number' }, 314),
+      field(316, 'field_when', 'when', 'When', { type: 'date_time_picker' }, 300),
+      field(317, 'field_gone', 'gone', 'Gone', { type: 'relationship' }, 300),
+      field(318, 'field_extra', 'extra', 'Extra', { type: 'text' }, 300),
+      field(319, 'field_last', 'last', 'Last', { type: 'text' }, 300),
+    ];
+    const page = item({ id: 70, type: 'page', title: 'Home', name: 'home-page' });
+    const post = item({ id: 71, type: 'post', title: 'A post', name: 'a-post' });
+    const own = (lang: string, group: string) => ({ _wpml_import_language_code: lang, _wpml_import_translation_group: group });
+    const entries = [
+      item({
+        id: 80,
+        type: 'work',
+        title: 'Barn',
+        name: 'barn',
+        meta: {
+          ...own('en', 'w1'),
+          _box: 'field_box',
+          box: '',
+          ...values({ about: 'Old\nbarn', story: '<p>One</p><p>Two <b>three</b></p>', site: 'https://barn.example/', press: php({ title: 'In the news', url: 'https://news.example/barn' }), home: '70', tools: php(['saw', 'axe']), size: php(['s']), mixed: '70', rows: '1', rows_0_link: php(['81']), rows_0_note: '5', empty: '0', box_width: '30', when: '2024-05-01 18:30:00', gone: php(['81', '999']), extra: 'More', last: 'Cut' }),
+        },
+      }),
+      item({ id: 81, type: 'work', title: 'Mill', name: 'mill', meta: { ...own('en', 'w2'), ...values({ mixed: '71', about: 'A mill' }) } }),
+      item({ id: 82, type: 'work', title: 'Hambar', name: 'hambar', meta: { ...own('ro', 'w1'), ...values({ about: 'Hambar\nvechi' }) } }),
+    ];
+    const plan = planImport(wxr([page, post, ...more, ...entries]), TODAY, { types: ['work'] });
+    const type = plan.types.find((t) => t.id === 'work') as ContentType;
+    expect(type.fields).toHaveLength(12);
+    expect(Object.fromEntries(type.fields.map((f) => [f.key, f.kind]))).toMatchObject({ about: 'longtext', story: 'longtext', site: 'link', press: 'link', home: 'link', tools: 'text', size: 'text', rows: 'group', box_width: 'number', when: 'date', gone: 'entries' });
+    const barn = plan.entries.work?.find((e) => e.slug === 'barn');
+    expect(barn?.fields).toMatchObject({
+      about: 'Old\nbarn',
+      story: 'One\nTwo three',
+      site: { label: 'barn.example', href: 'https://barn.example/' },
+      press: { label: 'In the news', href: 'https://news.example/barn' },
+      home: { label: 'Home', href: '/home-page/' },
+      extra: 'More',
+      tools: 'Saw, Axe',
+      size: 'Small',
+      rows: [{ note: 5 }],
+      box_width: 30,
+      when: '2024-05-01',
+      gone: ['mill'],
+    });
+    expect(barn?.translations?.ro?.values).toEqual({ about: 'Hambar\nvechi' });
+    const notes = plan.notes.join('\n');
+    expect(notes).toContain('Mixed');
+    expect(notes).toContain('Rows: Link');
+    expect(notes).toContain('(a list without fields that can come): Empty');
+    expect(notes).toContain('Last (Work)');
+    expect(notes).toContain('the hours were left out: When');
+    expect(notes).toContain('only those that came are linked: Gone');
+  });
+
+  test('read from values: links, addresses, long text and choices', () => {
+    const entries = [
+      item({ id: 90, type: 'work', title: 'One', name: 'one', meta: values({ press: php({ url: 'https://n.example/' }), site: 'https://one.example', story: '<p>Hi</p>', long: 'a\nb', count: '12', at: '2024-01-02 10:00:00', tags: php({ a: 'x' }) }) }),
+    ];
+    const type = planImport(wxr(entries), TODAY, { types: ['work'] }).types[0] as ContentType;
+    expect(Object.fromEntries(type.fields.map((f) => [f.key, f.kind]))).toEqual({ press: 'link', site: 'link', story: 'longtext', long: 'longtext', count: 'number', at: 'date', tags: 'text' });
+  });
+
   test("a page's or a post's fields are named, since they have no fields here", () => {
     const post = item({ id: 30, type: 'post', title: 'Hello', name: 'hello', meta: values({ mood: 'happy' }) });
     expect(planImport(wxr([post]), TODAY).notes.join('\n')).toContain('Pages and posts have no fields of their own here');
