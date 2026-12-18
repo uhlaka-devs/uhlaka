@@ -10,7 +10,7 @@
  * runtime from their session: a page never holds who they are.
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { type AccountSection, type CheckAnswer, checkReasons, commentKey, SIMILAR_CANDIDATES, strictest, type ContentType, contentTypes, entryPath, initialOf, paragraphs, pictureHref, REACTIONS, slugify, type Site, typeIn } from '../core/index.ts';
+import { type AccountSection, type CheckAnswer, checkReasons, commentKey, SIMILAR_CANDIDATES, strictest, type ContentType, contentTypes, entryIn, entryPath, initialOf, paragraphs, pictureHref, REACTIONS, slugify, type Site, typeIn } from '../core/index.ts';
 import { wordsFor } from '../blocks/words.ts';
 import { type CommentWriter, MAX_COMMENT, mayComment } from './forms.ts';
 import { badgesOf, type NoticeMail, NOTICE_MAILS, publicId, SITE_WRITER, type SiteEvent, type Store } from './store.ts';
@@ -271,6 +271,15 @@ export function conversationNotices(store: Store, deps: NoticeDeps): () => void 
       const type = contentTypes(site).find((t) => t.id === comment.type);
       const entry = type ? await store.publishedEntry(type.id, comment.entry) : null;
       if (!type || !entry) return;
+      // A comment that waited, approved: its writer is told once, at the address they gave with it (ADR 0147 d3).
+      if (event.name === 'comment.approved' && comment.email.includes('@') && !comment.visitor?.startsWith('@') && site.url) {
+        const language = comment.language && site.languages.includes(comment.language) ? comment.language : site.language;
+        const words = wordsFor(language);
+        const shownEntry = entryIn(site, type, entry, language) ?? entry;
+        const link = `${site.url}${entryPath(typeIn(site, type, language), shownEntry.slug)}#comment-${comment.id}`;
+        const fill = (text: string): string => text.replaceAll('{name}', comment.name).replaceAll('{title}', shownEntry.title).replaceAll('{link}', link).replaceAll('{site}', site.name);
+        await deps.queue(comment.email, 'comment', { subject: `${site.name}: ${fill(words.commentShownSubject)}`, text: `${fill(words.commentShownMail)}\n` });
+      }
       const followers = (await store.followers([`entry:${type.id}/${comment.entry}`])).filter((v) => v !== comment.visitor);
       await tellFollowers(store, deps, site, followers, {
         what: `entry:${type.id}/${comment.entry}`,

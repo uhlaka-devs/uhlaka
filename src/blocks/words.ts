@@ -146,6 +146,8 @@ export const en = {
   noticeAnswered: '“{title}” has its answer, from {name}',
   noticeDigest: '{site}: what is new where you follow',
   noticeMailEnd: 'You follow this on {site}. Change what you follow, or how you are told, in your account: {account}',
+  commentShownSubject: 'Your comment on “{title}” is published',
+  commentShownMail: 'Hello {name},\n\nyour comment on “{title}” was approved and is on the site now:\n{link}\n\nYou get this message once, because you wrote this comment on {site}.',
   following: 'What you follow',
   followingNone: 'You follow nothing yet. What you write is followed for you.',
   profileLink: 'Your public profile',

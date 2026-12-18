@@ -3622,6 +3622,8 @@
   "site.noticeAnswered": "„{title}” are răspunsul, de la {name}",
   "site.noticeDigest": "{site}: ce e nou acolo unde urmărești",
   "site.noticeMailEnd": "Urmărești asta pe {site}. Schimbi ce urmărești sau cum ești anunțat din contul tău: {account}",
+  "site.commentShownSubject": "Comentariul tău la „{title}” e publicat",
+  "site.commentShownMail": "Bună, {name},\n\ncomentariul tău la „{title}” a fost aprobat și e acum pe site:\n{link}\n\nPrimești acest mesaj o singură dată, pentru că ai scris acest comentariu pe {site}.",
   "site.following": "Ce urmărești",
   "site.followingNone": "Încă nu urmărești nimic. Ce scrii tu urmărești de la sine.",
   "site.profileLink": "Profilul tău public",
