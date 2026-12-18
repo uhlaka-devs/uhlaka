@@ -223,6 +223,8 @@ export const en = {
   cart: 'Your cart',
   /** The Call button in the header on a phone (ADR 0118 d2). */
   call: 'Call us',
+  /** The header's links to the business's profiles elsewhere (ADR 0147 d7). */
+  social: 'Find us elsewhere',
   cartEmpty: 'Your cart is empty.',
   cartBack: 'Back to the shop',
   cartProduct: 'Product',

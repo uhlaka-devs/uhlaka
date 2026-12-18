@@ -50,6 +50,9 @@ img{max-width:100%;height:auto;display:block}
 /* What the header holds besides the name, the menu and the button (ADR 0085 d3): a search, the cart, the languages, the switch of colours. */
 .site-tools{display:flex;align-items:center;gap:var(--t-space-sm)}
 .site-tools:empty{display:block}
+/* The business's profiles in the header (ADR 0147 d7): small links; on a phone, in the menu's panel when there is one. */
+.site-social ul{display:flex;flex-wrap:wrap;gap:var(--t-space-xs) var(--t-space-sm);margin:0;padding:0;list-style:none;font-size:var(--t-size-sm)}
+.social-phone{display:none}
 .site-search{position:relative}
 .button.site-action-phone{display:none}
 .site-search>summary,.site-cart,.site-call{display:inline-flex;align-items:center;justify-content:center;width:2.25rem;height:2.25rem;border-radius:999px;color:inherit;cursor:pointer;list-style:none}
@@ -386,6 +389,9 @@ summary.faq-question{cursor:pointer}
 .site-search,.site-cart{order:1}
 /* A Call button is for a phone only (ADR 0118 d2). */
 .site-call{display:inline-flex;order:1}
+.social-wide{display:none}
+.social-phone{display:block}
+.site-social{order:1}
 .menu-check,.menu-button{order:2}
 .site-nav{order:3}
 .site-languages .lang-long{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}

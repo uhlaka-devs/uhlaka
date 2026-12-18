@@ -181,6 +181,10 @@ import NeedsServer from './NeedsServer.svelte';
     </label>
   {/each}
   <small>{t.business.hoursHint}</small>
+  <label class="field"><span>{t.business.profiles}</span>
+    <textarea rows="3" maxlength="3200" value={(business.profiles ?? []).join('\n')} onchange={(e) => setBusiness({ profiles: e.currentTarget.value.split(/\s+/).filter(Boolean) })} data-business-profiles></textarea>
+  </label>
+  <small>{t.business.profilesHint}</small>
 </details>
 
 <h3>{t.site.forms}</h3>

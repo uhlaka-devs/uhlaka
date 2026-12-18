@@ -1094,7 +1094,7 @@ export async function buildSite(
     site.languages.map((language) => JSON.stringify(wordsFor(language))),
     chars,
   );
-  const used = facesUsed([`${BASE_CSS}${siteStyleCss(siteStyle)}`, ...texts], [...SHIPPED_FACES, ...(site.faces ?? [])], chars);
+  const used = facesUsed([`${BASE_CSS}${siteStyleCss(siteStyle)}`, ...texts], [...SHIPPED_FACES, ...(site.faces ?? [])], chars, site.languages);
   const css = `${used.length ? fontFacesCss(used) : ''}${BASE_CSS}${siteStyleCss(siteStyle)}`;
   await emit(STYLESHEET.slice(1), () => hashed(css), () => css);
   for (const face of used) await emit(`${FONTS_PATH.slice(1)}${face.file}`, () => face.file, async () => (await shippedFont(face.file)) ?? (await fontFile(face.file)) ?? new Uint8Array(0));

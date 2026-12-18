@@ -14,7 +14,7 @@
  */
 import { getContext, type Snippet } from 'svelte';
 import type { Alternate, MenuLink, Site } from '../core/index.ts';
-import { areaBlock, buyerCurrency, choicePath, currenciesShown, popupHere, popupId, popupOfHref, holdsCurrent, isLink, isMega, layoutOf, measureFor, menuLeadsAway, pictureIn } from '../core/index.ts';
+import { areaBlock, buyerCurrency, choicePath, currenciesShown, popupHere, popupId, popupOfHref, holdsCurrent, isLink, isMega, layoutOf, measureFor, menuLeadsAway, pictureIn, profileName } from '../core/index.ts';
 import BlockView from './BlockView.svelte';
 import { type EntryLists, marker, setEditing, setLists, setMeasure, setPopups, setSite } from './editing.ts';
 import { ALTERNATES, wordsFor } from './words.ts';
@@ -113,12 +113,20 @@ const money = $derived(site.shop ? buyerCurrency(site.shop.currency, site.shop.c
 const notices = $derived((site.types ?? []).some((t) => t.comments && t.commentsBy));
 /** A Call button on a phone (ADR 0118 d2): to the phone of the business details, drawn only while there is one. */
 const call = $derived(site.header?.call === true && site.business?.phone?.replace(/[^\d+]/g, '') ? `tel:${site.business.phone.replace(/[^\d+]/g, '')}` : '');
+/** The business's profiles elsewhere (ADR 0147 d7): in the menu's panel on a phone when there is one, else beside the header's tools. */
+const profiles = $derived(site.header?.social === true ? (site.business?.profiles ?? []) : []);
+const inNav = $derived(profiles.length > 0 && (hasMenu || isLink(site.action)));
 /** The footer's section, above its line (ADR 0085 d7). */
 const footerArea = $derived(frame.footer ? area(site.footerSection ?? '') : null);
 </script>
 
+{#snippet social(kind: string)}
+  <nav class={kind} aria-label={words.social}>
+    <ul>{#each profiles as href}<li><a {href} rel="me noopener">{profileName(href)}</a></li>{/each}</ul>
+  </nav>
+{/snippet}
 {#if site.background}{@const pa = pictureIn(site, layout, site.background.src, 'full')}
-<!-- Shown only while the style puts the page in a box (ADR 0085 d8). -->
+<!-- Around the box while the style puts the page in one (ADR 0085 d8); faintly behind a page that is not boxed (ADR 0147 d7). -->
 <div class="site-backdrop" aria-hidden="true"><img src={site.background.src} srcset={pa.srcset} sizes="100vw" style={pa.style} alt="" decoding="async" /></div>
 {/if}
 <a class="skip-link" href="#main">{words.skipToContent}</a>
@@ -173,9 +181,11 @@ const footerArea = $derived(frame.footer ? area(site.footerSection ?? '') : null
           </nav>
         {/if}
         {#if isLink(site.action)}{@const opens = popupOf(site.action.href)}{#if opens === null}<a class="button" href={site.action.href}>{site.action.label}</a>{:else if opens}{#if framing}{@html popupMark(opens)}{/if}<button type="button" class="button" popovertarget={popupId(opens)} data-opens={opens}>{site.action.label}</button>{#if framing}{@html POPUP_END}{/if}{/if}{/if}
+        {#if inNav}{@render social('site-social social-phone')}{/if}
       </div>
     {/if}
     <div class="site-tools">
+    {#if profiles.length}{@render social(inNav ? 'site-social social-wide' : 'site-social')}{/if}
     {#if call}
       <a class="site-call" href={call}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h3l2 5-2.5 1.5a11 11 0 0 0 6 6L15 14l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2" /></svg><span class="site-hide">{words.call}</span></a>
     {/if}
