@@ -110,7 +110,7 @@ describe('the Form block with prices', () => {
     expect(form).not.toMatch(/value="Tea"[^>]*data-price/);
     expect(form).toMatch(/type="number" min="0" max="999" step="1"[^>]*data-unit="2500"/);
     expect(form).toContain('(€25.00 each)');
-    expect(form).toMatch(/<p class="form-total" hidden="">Total: <output data-form-total="" data-total-currency="EUR" data-total-language="en" aria-live="polite">€50\.00<\/output><\/p>/);
+    expect(form).toMatch(/<p class="form-total" hidden="">Total: <output data-form-total="" data-total-currency="EUR" data-total-showing="EUR" data-total-language="en" aria-live="polite">€50\.00<\/output><\/p>/);
     expect(needsSiteScript(form)).toBe(true);
     expect(SITE_SCRIPT).toContain('data-form-total');
     // To an outside form service: neither prices nor a total.
@@ -141,9 +141,9 @@ describe('a form with prices on the server', () => {
     await store.publish((await store.savePage({ slug: 'workshop', title: 'Workshop', blocks: [shown] })).slug);
     const logs: string[] = [];
     const service = startForms(store, { listen: false, mailer: async () => {}, to: 'owner@example.com', log: (line) => void logs.push(line) });
-    const send = (fields: [string, string][], ip = '7.7.7.7') => {
+    const send = (fields: [string, string][], ip = '7.7.7.7', cookie = '') => {
       const body = new URLSearchParams([['back', '/workshop/'], ['form', shown.id], ['consent', 'yes'], ...fields]);
-      return service.fetch(new Request('http://x/send', { method: 'POST', headers: { origin: SITE, 'content-type': 'application/x-www-form-urlencoded' }, body }), ip);
+      return service.fetch(new Request('http://x/send', { method: 'POST', headers: { origin: SITE, 'content-type': 'application/x-www-form-urlencoded', ...(cookie ? { cookie } : {}) }, body }), ip);
     };
     return { send, logs };
   }
@@ -206,6 +206,30 @@ describe('a form with prices on the server', () => {
       const last = await store.database().rows<Record<string, unknown>>('SELECT data FROM shop_orders ORDER BY number DESC LIMIT 1', []);
       expect(JSON.parse(String(last[0]?.data)).lines[0]).toMatchObject({ name: 'Free', price: 10, rate: 21 });
       expect(JSON.parse(String(last[0]?.data)).buyer.name).toBe('b');
+    } finally {
+      editor.stop();
+    }
+  });
+  test('in a currency the shop also sells in, counts each price converted to the cent and makes the order in it (ADR 0147 d6)', async () => {
+    const editor = await startEditor(store, { listen: false, log: () => {} });
+    const call = (method: string, path: string, body?: unknown) =>
+      editor.fetch(new Request(`http://127.0.0.1:4321${path}`, { method, headers: { host: '127.0.0.1:4321', 'x-uhlaka-token': editor.token, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }));
+    try {
+      expect((await call('PUT', '/api/shop', { on: true, transfer: { on: true, holder: 'Atelier SRL', iban: 'RO49AAAA1B31007593840000', bank: 'Banca' }, currencies: [{ code: 'EUR', rate: 0.2, rounding: '99', source: 'bnr', day: '2026-12-15' }] })).status).toBe(200);
+      const { send } = await placed(workshop());
+      const answer = await send([...who, ['level', 'Advanced'], ['extras', 'Apron'], ['guests', '2']], '7.7.7.7', 'uhlaka_currency=EUR');
+      expect(answer.headers.get('location')).toContain('/_/order/');
+      const rows = await store.database().rows<Record<string, unknown>>('SELECT data FROM shop_orders', []);
+      const order = JSON.parse(String(rows[0]?.data));
+      // 50 + 150.50 + 20 + 2 × 25 RON at 0.2, each to the cent and never to .99: 10 + 30.10 + 4 + 2 × 5 EUR.
+      expect(order.currency).toBe('EUR');
+      expect(order.lines[0].price).toBe(1000 + 3010 + 400 + 1000);
+      const [kept] = await store.messages();
+      expect(spaced(kept?.answers)?.find((a) => a.id === 'total')?.value).toBe('€54.10 (RON 270.50)');
+      // A currency the shop does not sell in is the main one.
+      await send([...who, ['level', 'Beginner']], '8.8.8.8', 'uhlaka_currency=USD');
+      const last = await store.database().rows<Record<string, unknown>>('SELECT data FROM shop_orders ORDER BY number DESC LIMIT 1', []);
+      expect(JSON.parse(String(last[0]?.data)).lines[0].price).toBe(15000);
     } finally {
       editor.stop();
     }
