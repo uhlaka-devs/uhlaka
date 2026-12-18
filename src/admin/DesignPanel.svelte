@@ -77,7 +77,7 @@ let {
   onsite: (site: Site) => void;
   onsitestyle: (siteStyle: SiteStyle) => void;
   onchoose: (siteStyle: SiteStyle) => void;
-  /** The ready-made style shown on the page before it is chosen (ADR 0147 d8), by name; '' for none. */
+  /** The ready-made style shown on the page before it is chosen (ADR 0148 d8), by name; '' for none. */
   trying?: string;
   ontry?: (name: string) => void;
   onpublish: () => void;

@@ -39,9 +39,14 @@ Rules that keep the site editable and good-looking:
   invent token names. Each has light and dark colours and follows the
   visitor's device (`"shows": "visitor"`); leave that as it is.
 - **Pictures** are `{ "src": "https://…", "alt": "…" }`, or files carried in
-  `media`. Every picture says what it shows in `alt`. To crop or turn one,
-  upload the picture you made as a new one (`POST /api/v1/media`) and point
-  the page at it; the library's file is never changed in place (ADR 0127).
+  `media`. Every picture says what it shows in `alt`. To crop, turn, flip,
+  tone or scale one to an exact width on a running site, ask the server
+  (`POST /api/v1/media/edit`, MCP `edit_picture`, ADR 0148 d6): it keeps the
+  result as a new picture and gives its `src`; point the page at it, or put
+  it everywhere the old one is with `POST /api/v1/media/replace` (MCP
+  `replace_picture`, owner's and editors' keys). The library's file is never
+  changed in place (ADR 0127). Where a photo was taken is removed by the
+  server from every picture, whatever sends it (ADR 0148 d2).
 - **Accessible words** (ADR 0132 d4): a page's first heading is its hero's
   title (a page without a hero is named by its title, for screen readers
   only); go down one heading level at a time (rich text's `heading` 2, then
@@ -141,6 +146,8 @@ Rules that keep the site editable and good-looking:
 - **The header over a page's hero** (ADR 0117 d5): a page whose first block
   is a hero may set `over: true` or `false` against its style's choice; leave
   it out to follow the style.
+- **The logo's height** (ADR 0148 d4): `settings.logoSize`, 24–160 pixels;
+  leave it out for the style's 40.
 - **The header on a phone** (ADR 0118): `settings.header.call: true` puts a
   Call button beside the menu button on a phone, to the phone number in
   `settings.business` (drawn only while there is one). How the rest looks on a
@@ -340,7 +347,7 @@ What Uhlaka is and what it does: [README.md](README.md),
   `conversations` (who started a topic, question, closed, pinned, answer),
   `comment_votes`, `comment_reports`, `reactions`, `follows`, `notices`,
   `notice_settings`; a hidden comment is `approved = 2`, a reply by the site
-  has the writer `@site`. A page never holds a visitor's account id: a
+  has the writer `@site` (`@site:<user id>`, ADR 0148 d9). A page never holds a visitor's account id: a
   writer is shown by `publicId` (`/_/people/<id>`), and the asker's "Mark as
   the answer" is kept between `visitorMarks` that `showWho` passes only for
   that profile. Everything a visitor did is in their data download and goes
@@ -550,6 +557,38 @@ What Uhlaka is and what it does: [README.md](README.md),
   original's `alt`; only the field it was edited from takes it. Its light
   and colour (ADR 0144 d4) go through `toneMatrix` / `applyTone` in
   `src/core/tone.ts` on the canvas's pixels, never the canvas's `filter`.
+- **A picture edited by the server** (ADR 0148 d6): `editPicture` in
+  `src/site/picture-edit.ts` reads the picture as a PNG through `pngPicture`
+  (Bun's library, or the Images binding), turns, flips and crops the pixels
+  (`transform`, the same order as `drawPlan`), tones them with
+  `toneMatrix` / `applyTone`, and makes a WebP (a PNG stays a PNG) at the
+  width asked for through the same library. `Store.editMedia` keeps it as a
+  new picture with the original's `alt`; `cleanPictureEdit` cleans what an
+  agent sends. The admin still draws on a canvas (`PictureEditor.svelte`);
+  an edit's `width` is honoured by `drawPlan` there and `askedWidth` here.
+- **Where a photo was taken** (ADR 0148 d2): `withoutPlace`
+  (`src/core/placeless.ts`) wipes EXIF GPS fields and XMP that names a place
+  in place, without moving a byte (a PNG chunk's CRC is counted again).
+  `Store.addMedia` runs it on every picture before naming it; a new way into
+  the library must go through `addMedia`.
+- **Files dropped on the canvas** (ADR 0148 d1): `frame.ts` posts `files`
+  (the `File`s, the place, or `onto` a picture block's id); the admin's
+  `dropFiles` uploads each with `uploadFile` and inserts the blocks as one
+  step. **An entry's title** typed on the page is an `h1[data-edit-title]`
+  drawn only while that entry is edited, posted as `title`.
+- **Links offered by name** (ADR 0148 d3): `linkChoices`
+  (`src/core/choices.ts`) gives the admin's `#popup-links` datalist and the
+  canvas's `#cms-links` (sent with each render as `links`). A menu item is
+  moved by `moveMenuNode` (`src/core/menu.ts`), which refuses a place inside
+  itself, past `MENU_DEPTH` or in a full level.
+- **The style's Undo and a style tried** (ADR 0148 d7, d8): the admin keeps
+  `stylePast` / `styleFuture` (50 steps, changes under a second apart are
+  one) used by the bar while Design is open; a ready-made style is shown on
+  the canvas by name (`try` in `/api/render`, `/admin/site.css?try=`), never
+  saved until chosen.
+- **A reply by the site** is written `@site:<user id>` since ADR 0148 d9
+  (`siteWriterFor`; test with `isSiteWriter`, never `=== '@site'`); its
+  shown comment carries `face`, that person's picture from Me.
 - **A file replaced everywhere** (ADR 0144 d1): `Store.replaceMedia(from,
   to)` (`POST /api/media/replace`, the owner and the editors) rewrites the
   address with `replaceMediaIn` in every copy that `mediaUsedBy` reads, plus

@@ -1,5 +1,5 @@
 /**
- * A picture edited by the server (ADR 0147 d6), for the public API and MCP:
+ * A picture edited by the server (ADR 0148 d6), for the public API and MCP:
  * an agent has no canvas, so what the admin's picture editor draws in the
  * browser (ADR 0127, ADR 0144 d4) is done here, with the same geometry and
  * the same colour matrix from the core.

@@ -991,7 +991,7 @@
           "Media"
         ],
         "summary": "Edit a picture: crop, turn, flip, light and colour, an exact width",
-        "description": "The server draws the picture again (ADR 0147 d6) and keeps the result as a new picture beside it; the original is never changed. Everything is in the picture's own pixels as the library lists its `width` and `height`: `turns` (quarter turns clockwise, 0–3), `flipX`, `flipY`, `crop` (`x`, `y`, `width`, `height`, in the picture as turned), `tone` (`brightness`, `contrast`, `saturation`, `warmth` from -100 to 100, `filter` one of none, mono, sepia, vivid, warm, cool, fade, noir) and `width` (the result's width; its height follows; never larger). A PNG stays a PNG, the rest become WebP. An edit that changes nothing, a GIF, or a file that is not a picture is answered 400.\n\nNeeds a key that may `media`.",
+        "description": "The server draws the picture again (ADR 0148 d6) and keeps the result as a new picture beside it; the original is never changed. Everything is in the picture's own pixels as the library lists its `width` and `height`: `turns` (quarter turns clockwise, 0–3), `flipX`, `flipY`, `crop` (`x`, `y`, `width`, `height`, in the picture as turned), `tone` (`brightness`, `contrast`, `saturation`, `warmth` from -100 to 100, `filter` one of none, mono, sepia, vivid, warm, cool, fade, noir) and `width` (the result's width; its height follows; never larger). A PNG stays a PNG, the rest become WebP. An edit that changes nothing, a GIF, or a file that is not a picture is answered 400.\n\nNeeds a key that may `media`.",
         "security": [
           {
             "key": []

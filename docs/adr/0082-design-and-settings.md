@@ -128,4 +128,4 @@ ADR 0035 holds; what the API takes. The words of earlier ADRs keep their
 - Search engine settings (the codes for Google and Bing, robots.txt, IndexNow,
   the business) could join the Search engines screen; they stay in Settings
   until that screen is looked at on its own.
-- A picture of each ready-made style, larger, before choosing it.
+- ~~A picture of each ready-made style, larger, before choosing it.~~ *Built: ADR 0148 d8 (the page itself, in that style).*

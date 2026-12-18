@@ -75,7 +75,7 @@ in a language not listed gets the English ones.
 - ~~**A "latest posts" block** to show the newest posts on the home page.~~ Done in ADR 0011.
 - ~~**Authors**, and a page per author.~~ Done in ADR 0055 and ADR 0056.
 - ~~**Comments.**~~ Done in ADR 0040.
-- **The post's title cannot be typed on the page**; it is edited in the panel.
+- ~~**The post's title cannot be typed on the page**; it is edited in the panel.~~ *Built: ADR 0148 d5.*
 - **The list of posts is not shown in the editor**; it is seen in the export.
 - ~~**Structured data** (`BlogPosting`) for search engines.~~ Done in ADR 0058.
 - ~~**Previous and next post** links at the foot of a post.~~ Done in the post's template (ADR 0088).

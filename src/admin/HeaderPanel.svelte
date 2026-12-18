@@ -110,7 +110,7 @@ onMount(() => {
   {#if site.logo || site.logoDark}
     <ImageField label={t.site.logoDark} value={site.logoDark ?? null} named={false} onchange={(logo) => { const next: Site = { ...site }; if (logo.src) next.logoDark = logo; else delete next.logoDark; onsite(next); }} />
     <small>{t.site.logoDarkHint}</small>
-    <!-- The logo's height (ADR 0147 d4): drawn at once on the canvas; a smaller one on a phone when the style says so. -->
+    <!-- The logo's height (ADR 0148 d4): drawn at once on the canvas; a smaller one on a phone when the style says so. -->
     <label class="logo-size">
       <span>{t.site.logoSize}</span>
       <input type="range" min={LOGO_SIZE_MIN} max={LOGO_SIZE_MAX} step="4" value={site.logoSize ?? LOGO_SIZE_DEFAULT} oninput={(e) => { const n = Number(e.currentTarget.value); const next: Site = { ...site }; if (n === LOGO_SIZE_DEFAULT) delete next.logoSize; else next.logoSize = n; onsite(next); }} data-logo-size />

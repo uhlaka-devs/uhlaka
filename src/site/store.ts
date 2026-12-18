@@ -585,7 +585,7 @@ export function badgesOf(badges: Badges, visitor: string, entry: string): { badg
 
 /** The writer of a reply the site itself gives, from the moderation screen (ADR 0120 d9). */
 export const SITE_WRITER = '@site';
-/** A reply by the site, written by someone of the admin (ADR 0147 d9): `@site:<their id>`, so it can show their picture. */
+/** A reply by the site, written by someone of the admin (ADR 0148 d9): `@site:<their id>`, so it can show their picture. */
 export const siteWriterFor = (userId: string): string => (userId ? `${SITE_WRITER}:${userId}`.slice(0, 64) : SITE_WRITER);
 /** Whether a comment's writer is the site itself, by whoever of the admin wrote it. */
 export const isSiteWriter = (visitor: string): boolean => visitor === SITE_WRITER || visitor.startsWith(`${SITE_WRITER}:`);
@@ -2537,7 +2537,7 @@ export class Store {
     if (!ext && images) throw new Error('not an image this site can show (PNG, JPEG, GIF, WebP or AVIF)');
     if (!ext) throw new Error('not a file this site takes: an image (PNG, JPEG, GIF, WebP, AVIF), a document (PDF, Word, Excel, PowerPoint, OpenDocument, ZIP), sound (MP3, M4A, OGG, WAV) or video (MP4, WebM)');
     const kind = mediaKindOf(`x.${ext}`);
-    // Where a photo was taken goes before it is named or kept, whatever sent it (ADR 0147 d2).
+    // Where a photo was taken goes before it is named or kept, whatever sent it (ADR 0148 d2).
     if (kind === 'image') bytes = withoutPlace(bytes, ext);
     const max = MAX_BYTES[kind];
     if (bytes.length > max) throw new Error(`${kind === 'image' ? 'an image' : kind === 'document' ? 'a document' : kind === 'audio' ? 'a sound file' : 'a video'} is at most ${max / 1024 / 1024} MB${kind === 'video' ? '; a longer film goes on a video service, and the page shows it from there' : ''}`);
@@ -2760,7 +2760,7 @@ export class Store {
     const ext = mediaExt(bytes);
     if (!ext) throw new Error('not a file the shop takes: a document (PDF, Word, Excel, PowerPoint, OpenDocument, ZIP or EPUB), a picture, sound (MP3, M4A, OGG, WAV) or video (MP4, WebM)');
     const kind = mediaKindOf(`x.${ext}`);
-    // Where a photo was taken goes before it is named or kept, whatever sent it (ADR 0147 d2).
+    // Where a photo was taken goes before it is named or kept, whatever sent it (ADR 0148 d2).
     if (kind === 'image') bytes = withoutPlace(bytes, ext);
     const max = MAX_BYTES[kind];
     if (bytes.length > max) throw new Error(`${kind === 'image' ? 'a picture' : kind === 'document' ? 'a document' : kind === 'audio' ? 'a sound file' : 'a video'} is at most ${max / 1024 / 1024} MB`);
@@ -2862,7 +2862,7 @@ export class Store {
    * {@link mediaUsedBy} names them.
    */
   /**
-   * A picture of the library edited by the server (ADR 0147 d6): a new
+   * A picture of the library edited by the server (ADR 0148 d6): a new
    * picture beside it, named `label` (else "<its name> (edited)"), with its
    * words for what it shows. The original is never changed.
    */
@@ -3334,7 +3334,7 @@ export class Store {
     const votes = new Map((await this.rows<Row>('SELECT comment, COUNT(*) AS n FROM comment_votes GROUP BY comment')).map((r) => [String(r.comment), Number(r.n)]));
     const reactions = await this.reactionCounts();
     const badges = rows.some((r) => r.visitor && !isSiteWriter(String(r.visitor))) ? await this.conversationBadges() : null;
-    // The pictures of the admin's people (ADR 0056 d2), drawn beside the site's replies they wrote (ADR 0147 d9).
+    // The pictures of the admin's people (ADR 0056 d2), drawn beside the site's replies they wrote (ADR 0148 d9).
     const faces = rows.some((r) => r.visitor && String(r.visitor).startsWith(`${SITE_WRITER}:`)) ? new Map((await this.users()).filter((u) => u.picture).map((u) => [u.id, u.picture as string])) : null;
     const out: Record<string, ShownComment[]> = {};
     const shown = new Set(rows.filter((r) => !r.parent).map((r) => String(r.id)));

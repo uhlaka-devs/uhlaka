@@ -435,7 +435,7 @@ const paragraphsOf = (text: string) => paragraphs(...text.split(/\n{2,}/).map((p
  * topic, how many approved posts make a writer trusted; and turn a reply into
  * content (d4), an item of a page's questions or a new draft entry.
  * Returns what the screen shows after it, with what was made. `by` is the
- * admin's person who acts: a reply carries them, for their picture (ADR 0147 d9).
+ * admin's person who acts: a reply carries them, for their picture (ADR 0148 d9).
  */
 export async function moderate(store: Store, body: Record<string, unknown>, by = ''): Promise<Record<string, unknown>> {
   const text = (name: string, most = 3000): string => (typeof body[name] === 'string' ? (body[name] as string).trim().slice(0, most) : '');

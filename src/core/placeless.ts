@@ -1,5 +1,5 @@
 /**
- * Where a picture was taken, removed by the server (ADR 0147 d2), whatever
+ * Where a picture was taken, removed by the server (ADR 0148 d2), whatever
  * sent it: the admin, the public API, an agent, an import.
  *
  * A phone writes the place into a photo twice: as GPS fields of its EXIF

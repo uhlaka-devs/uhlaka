@@ -66,7 +66,7 @@ onMount(() => {
     if (reportedCount && !waitingCount) tab = 'reported';
   });
 });
-/** A reply by the site (ADR 0120 d9), and since ADR 0147 d9 with who of the admin wrote it: `@site:<id>`. */
+/** A reply by the site (ADR 0120 d9), and since ADR 0148 d9 with who of the admin wrote it: `@site:<id>`. */
 const fromSite = (visitor: string | undefined): boolean => visitor === '@site' || !!visitor?.startsWith('@site:');
 </script>
 

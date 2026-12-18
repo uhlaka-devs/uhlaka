@@ -75,5 +75,5 @@ rename and describe its files; in a field, whoever edits that page or entry.
 
 - Changing a picture everywhere it is used at once: done by ADR 0144 d1.
 - Brightness, contrast, filters (done by ADR 0144 d4), and a size in exact
-  pixels (the smaller copies are made by themselves).
-- An edit through the public API: an agent uploads the picture it made.
+  pixels (*built: ADR 0148 d6*).
+- ~~An edit through the public API: an agent uploads the picture it made.~~ *Built: ADR 0148 d6.*

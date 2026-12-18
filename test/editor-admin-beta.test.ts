@@ -1,5 +1,5 @@
 /**
- * ADR 0147: the editor's and the admin's pieces built before beta 1
+ * ADR 0148: the editor's and the admin's pieces built before beta 1
  * (ADR 0146 d2, items 8 to 16), as far as they can be held without a browser.
  * `e2e/editor-beta.cjs` drives the rest in one.
  */
@@ -141,7 +141,7 @@ describe('where a picture was taken, removed by the server (d2)', () => {
   let dir = '';
   let store: Store;
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'uhlaka-0147-'));
+    dir = await mkdtemp(join(tmpdir(), 'uhlaka-0148-'));
     store = await Store.open(join(dir, 'site.db'));
   });
   afterEach(async () => {
@@ -164,7 +164,7 @@ describe('a picture edited by the server, for the API and MCP (d6)', () => {
   let dir = '';
   let store: Store;
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'uhlaka-0147-edit-'));
+    dir = await mkdtemp(join(tmpdir(), 'uhlaka-0148-edit-'));
     store = await Store.open(join(dir, 'site.db'));
   });
   afterEach(async () => {
@@ -282,7 +282,7 @@ describe("the admin's people beside the site's replies (d9)", () => {
   let dir = '';
   let store: Store;
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'uhlaka-0147-face-'));
+    dir = await mkdtemp(join(tmpdir(), 'uhlaka-0148-face-'));
     store = await Store.open(join(dir, 'site.db'));
   });
   afterEach(async () => {
