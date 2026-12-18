@@ -32,7 +32,7 @@ const ADMIN_PATHS = new Set(['/admin', '/preview']);
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compile } from 'svelte/compiler';
-import { exampleWordsIn, importRedirects, likelyPage, prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_PACKAGE_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, parseSiteStyle, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss, fontSlug, defaultSitePage, isSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage, withOwnPart, FieldRulesError, CLOSED_LAYOUT, closedSite, slugify, entryTextKeys } from '../core/index.ts';
+import { exampleWordsIn, importRedirects, likelyPage, prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_PACKAGE_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, parseSiteStyle, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss, fontSlug, defaultSitePage, isSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage, withOwnPart, FieldRulesError, CLOSED_LAYOUT, closedSite, slugify, entryTextKeys, textPlaces, localizeBlocks } from '../core/index.ts';
 import type { EntryLists } from '../blocks/editing.ts';
 import { type FetchImage, fetchImage as fetchOverNetwork, IMPORT_MAX_BYTES, type ImportReport, runImport } from '../import/run.ts';
 import { type ImportPlan, planImport } from '../import/wxr.ts';
@@ -404,7 +404,13 @@ export async function startEditor(
   const templates = async (): Promise<Record<string, { custom: boolean; published: boolean; changed: boolean }>> => {
     const state = (draft: unknown, live: unknown) => ({ custom: draft !== null, published: live !== null || draft === null, changed: JSON.stringify(draft) !== JSON.stringify(live) });
     // Asked all at once: on D1 each read is a trip, and none waits for another.
-    const types = await Promise.all(contentTypes(await store.site()).map(async (type) => [type.id, state(...(await Promise.all([store.template(type.id), store.publishedTemplate(type.id)])))] as const));
+    // Its words in the other languages (ADR 0147 d5) are part of what changed.
+    const types = await Promise.all(
+      contentTypes(await store.site()).map(async (type) => {
+        const [draft, live, changed] = await Promise.all([store.template(type.id), store.publishedTemplate(type.id), store.templateChanged(type.id)]);
+        return [type.id, { ...state(draft, live), changed }] as const;
+      }),
+    );
     // A page for one of a type's categories (ADR 0147 d4), as `<type>@<category>`: listed while it has a draft or is published.
     const categories = (
       await Promise.all(
@@ -412,7 +418,7 @@ export async function startEditor(
           .filter((type) => type.categories)
           .map(async (type) => {
             const [drafts, live] = await Promise.all([store.categoryTemplates(type.id), store.categoryTemplates(type.id, true)]);
-            return [...new Set([...Object.keys(drafts), ...Object.keys(live)])].map((category) => [`${type.id}@${category}`, state(drafts[category] ?? null, live[category] ?? null)] as const);
+            return Promise.all([...new Set([...Object.keys(drafts), ...Object.keys(live)])].map(async (category) => [`${type.id}@${category}`, { ...state(drafts[category] ?? null, live[category] ?? null), changed: await store.templateChanged(`${type.id}@${category}`) }] as const));
           }),
       )
     ).flat();
@@ -1618,6 +1624,11 @@ export async function startEditor(
         case 'POST /api/publish':
           await store.publishTemplate(id);
           return json(await lists());
+        case 'GET /api/template-words':
+          // Its words in each other language (ADR 0147 d5), with the places it has.
+          return json({ words: await store.templateWords(id), places: textPlaces((await store.template(id)) ?? []) });
+        case 'PUT /api/template-words':
+          return json({ words: await store.setTemplateWords(id, String(body.language ?? ''), body.words), ...(await lists()) });
         case 'POST /api/render': {
           const { page } = normalizePage({ ...(body.page as object), title: 'template' });
           return json(renderPostParts(await framed(), await siteStyle(), await sampleEntry(type), await menu(), true, type, await entryLists(), await filled(page.blocks), true));
@@ -1723,7 +1734,7 @@ export async function startEditor(
           const post = normalizePost(raw, new Date().toISOString().slice(0, 10), local).post;
           // Drawn in the page of its first category that has one (ADR 0147 d4), else its type's.
           const main = language === site.language ? post : ((await store.locateEntry(type.id, at)) ? await store.entryDraft(type.id, (await store.locateEntry(type.id, at))?.of ?? '') : null);
-          const template = await store.entryTemplate(type.id, (main ?? post).categories);
+          const template = await store.entryTemplate(type.id, (main ?? post).categories, false, language === site.language ? '' : language);
           const setting = language === site.language ? null : pageSetting(site, prefixOf(language), await store.pages(), await menuLists());
           // Its byline as the site will show it (ADR 0055 d3); a translation's is its entry's.
           const author = (await store.bylines())[`${type.id}/${(await store.locateEntry(type.id, at))?.of ?? at}`];

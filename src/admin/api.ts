@@ -3,7 +3,7 @@
  * the key from the address the command printed; on a served admin, the
  * session cookie and a header only the admin's own page sends (ADR 0022).
  */
-import type { AccountSection, Closed, Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, RedirectRefused, ExtensionCollection, ExtensionTemplates, ExtensionType, Page, Post, ShopSettings, Site, SiteStyle, OrderState, Coupon, Popup, FieldIssue, KeptPart } from '../core/index.ts';
+import type { AccountSection, Closed, Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, RedirectRefused, ExtensionCollection, ExtensionTemplates, ExtensionType, Page, Post, ShopSettings, Site, SiteStyle, OrderState, Coupon, Popup, FieldIssue, KeptPart, Words } from '../core/index.ts';
 import { SECTION_KIND, SITE_PAGE_KIND } from '../core/index.ts';
 import type { DownloadShown, Order } from '../parts/shop/pages.ts';
 import type { ViewDocument } from '../view/index.ts';
@@ -444,7 +444,7 @@ export interface FormInfo {
   name: string;
   title: string;
 }
-interface Lists {
+export interface Lists {
   templates: Record<string, TemplateInfo>;
   pages: PageInfo[];
   sections: SectionInfo[];
@@ -842,6 +842,9 @@ export const api = {
   stopPreviews: () => call<{ ok: boolean }>('DELETE', '/api/preview'),
   /** What was written here, kept among the versions before theirs is taken (ADR 0098 d1); a translation's is not. */
   setAside: (page: Doc, kind: Kind, translation: TranslationInfo | null) => call<{ setAside: boolean }>('PUT', '/api/page', { page, kind, setAside: true, ...(translation ? { translation } : {}) }),
+  /** A type's own page (`<type>` or `<type>@<category>`) in the site's other languages (ADR 0147 d5): its words there, and the places it has. */
+  templateWords: (id: string) => call<{ words: Record<string, Record<string, Words>>; places: { key: string; value: Words }[] }>('GET', `/api/template-words?kind=${encodeURIComponent(`template:${id}`)}`),
+  setTemplateWords: (id: string, language: string, words: Record<string, Words>) => call<{ words: Record<string, Record<string, Words>> } & Lists>('PUT', `/api/template-words?kind=${encodeURIComponent(`template:${id}`)}`, { language, words }),
   remove: (slug: string, kind: Kind = 'page') => call<Lists>('DELETE', `/api/page?kind=${kind}&slug=${encodeURIComponent(slug)}`),
   publish: async (slug: string, kind: Kind = 'page'): Promise<Lists> => {
     const at = v1Of(kind);

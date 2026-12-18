@@ -121,6 +121,7 @@ import Stats from './Stats.svelte';
 import Forms from './Forms.svelte';
 import Comments from './Comments.svelte';
 import PageLock from './PageLock.svelte';
+import TemplateWords from './TemplateWords.svelte';
 import Audience from './Audience.svelte';
 import Fields from './Fields.svelte';
 import { adminLanguage, say, t } from './messages.ts';
@@ -1846,6 +1847,9 @@ onMount(() => {
         {:else}
           <h2>{say(t.design.heading, { singular: designed.singular.toLowerCase() })}</h2>
           <p class="hint">{say(t.design.intro, { name: designed.name })}</p>
+        {/if}
+        {#if site.templates[designedCategory ? `${designed.id}@${designedCategory}` : designed.id]?.custom && site.site.languages.some((l) => l !== site?.site.language)}
+          {#key kind}<TemplateWords id={designedCategory ? `${designed.id}@${designedCategory}` : designed.id} languages={site.site.languages.filter((l) => l !== site?.site.language)} onlists={(lists) => site && (site = { ...site, ...lists })} />{/key}
         {/if}
         {#if site.templates[designedCategory ? `${designed.id}@${designedCategory}` : designed.id]?.custom}
           <button type="button" class="danger" onclick={removePage} data-design-reset>{designedCategory ? t.design.resetCategory : t.design.reset}</button>

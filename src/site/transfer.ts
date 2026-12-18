@@ -73,7 +73,8 @@ export interface ContentMedia {
 export interface TypePart {
   type: ContentType;
   /** The type's own page (ADR 0015); null: the default one. */
-  template: { draft: unknown; published: unknown };
+  /** Its own page; `words`: its words in the site's other languages, by language (ADR 0147 d5). */
+  template: { draft: unknown; published: unknown; words?: Record<string, unknown> };
   /** Its categories' own pages (ADR 0147 d4), by the category's address. */
   categoryTemplates?: Record<string, { draft: unknown; published: unknown }>;
   /** Who sees the whole type and each of its entries (ADR 0064 d4). Absent: everyone. */
@@ -229,8 +230,9 @@ export async function exportContent(store: Store, asked: string[] = [], now = ne
       });
       const audience = audiences.types[type.id];
       const [drafts, live] = [await store.categoryTemplates(type.id), await store.categoryTemplates(type.id, true)];
+      const words = await store.templateWords(type.id);
       const categoryTemplates = Object.fromEntries([...new Set([...Object.keys(drafts), ...Object.keys(live)])].map((c) => [c, { draft: drafts[c] ?? null, published: live[c] ?? null }]));
-      file.types.push({ type, template: { draft: await store.template(type.id), published: await store.publishedTemplate(type.id) }, ...(Object.keys(categoryTemplates).length ? { categoryTemplates } : {}), ...(audience ? { audience } : {}), entries: own });
+      file.types.push({ type, template: { draft: await store.template(type.id), published: await store.publishedTemplate(type.id), ...(Object.keys(words).length ? { words } : {}) }, ...(Object.keys(categoryTemplates).length ? { categoryTemplates } : {}), ...(audience ? { audience } : {}), entries: own });
     }
     file.people = [...people.values()];
     const ids = new Set(chosen.map((t) => t.id));

@@ -129,7 +129,7 @@ export function readContentFile(text: string): ContentFile {
             .filter((pair): pair is [string, Record<string, unknown>] => isObject(pair[1]))
             .map(([category, kept]) => [category, { draft: Array.isArray(kept.draft) ? kept.draft : null, published: Array.isArray(kept.published) ? kept.published : null }]),
         );
-        return type ? [{ type, template: { draft: Array.isArray(template.draft) ? template.draft : null, published: Array.isArray(template.published) ? template.published : null }, ...(Object.keys(categoryTemplates).length ? { categoryTemplates } : {}), ...audienceOf(t), entries: docs(t.entries) }] : [];
+        return type ? [{ type, template: { draft: Array.isArray(template.draft) ? template.draft : null, published: Array.isArray(template.published) ? template.published : null, ...(isObject(template.words) ? { words: template.words } : {}) }, ...(Object.keys(categoryTemplates).length ? { categoryTemplates } : {}), ...audienceOf(t), entries: docs(t.entries) }] : [];
       }),
     people: list<unknown>(raw.people)
       .filter(isObject)
@@ -369,11 +369,17 @@ export async function runContentImport(store: Store, file: ContentFile, options:
   for (const { type, template, categoryTemplates, entries: own } of file.types) {
     if (!brought.includes(type.id)) continue;
     if ((template.draft || template.published) && (await store.template(type.id)) === null) {
+      // Its words in the languages this site has (ADR 0147 d5), set on each copy before it is kept.
+      const words = async (): Promise<void> => {
+        for (const [language, said] of Object.entries(template.words ?? {})) await store.setTemplateWords(type.id, language, said).catch(() => null);
+      };
       if (template.published) {
         await store.setTemplate(type.id, template.published);
+        await words();
         await store.publishTemplate(type.id);
       }
       await store.setTemplate(type.id, template.draft);
+      await words();
     }
     // A category's page, where this site has none for it (ADR 0147 d4).
     if (type.categories) {

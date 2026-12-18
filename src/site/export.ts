@@ -22,6 +22,7 @@ import {
   blockContrast,
   categoriesOf,
   slugify,
+  localizeBlocks,
   type ContentType,
   contentTypes,
   entryPath,
@@ -816,7 +817,8 @@ export async function buildSite(
     const { types } = inLanguage(language);
     const found = types.find((t) => t.type.id === typeId) as (typeof types)[number];
     const { type, main: original } = found;
-    const template = templates[type.id] ? fillSections(templates[type.id] as Block[], sections, language) : null;
+    const own = templates[`${type.id}:${language}`] ?? templates[type.id];
+    const template = own ? fillSections(own, sections, language) : null;
     return {
       ...languageSetting(language),
       type,
@@ -838,7 +840,7 @@ export async function buildSite(
     const at = `${language}\n${key}`;
     let found = categoryPages.get(at);
     if (!found) {
-      found = fillSections(templates[key] as Block[], sections, language);
+      found = fillSections((templates[`${key}:${language}`] ?? templates[key]) as Block[], sections, language);
       categoryPages.set(at, found);
     }
     return found;
@@ -997,7 +999,7 @@ export async function buildSite(
     ...posts.flatMap((p) => mediaOf(p).map((src): [string, string] => [`the entry "${p.title}"`, src])),
     ...main.types.flatMap(({ type }) => mediaSources(fillSections(templates[type.id] ?? [], sections, site.language)).map((src): [string, string] => [`the page of "${type.name}"`, src])),
     // And of its categories' pages (ADR 0147 d4).
-    ...Object.entries(templates).filter(([key]) => key.includes('@')).flatMap(([key, blocks]) => mediaSources(fillSections(blocks ?? [], sections, site.language)).map((src): [string, string] => [`the page of "${key.replace('@', '" in "')}"`, src])),
+    ...Object.entries(templates).filter(([key]) => key.includes('@') && !key.includes(':')).flatMap(([key, blocks]) => mediaSources(fillSections(blocks ?? [], sections, site.language)).map((src): [string, string] => [`the page of "${key.replace('@', '" in "')}"`, src])),
   ];
   for (const [name, blocks] of Object.entries(framed.areas ?? {})) for (const src of mediaSources(blocks)) shown.push([`the section "${name}" of a layout`, src]);
   // Each person's picture, beside what they wrote and on their page (ADR 0056 d2).
@@ -1355,6 +1357,12 @@ export async function publishedSite(store: Store, served = false, targets?: Map<
     templates[type.id] = await store.publishedTemplate(type.id);
     // A category's own page (ADR 0147 d4), as `<type>@<category>`.
     for (const [category, blocks] of Object.entries(await store.categoryTemplates(type.id, true))) templates[`${type.id}@${category}`] = blocks;
+    // Each in the site's other languages, with its words there (ADR 0147 d5), as `<page>:<language>`.
+    for (const id of Object.keys(templates).filter((key) => key === type.id || key.startsWith(`${type.id}@`))) {
+      const blocks = templates[id];
+      if (!blocks) continue;
+      for (const [language, words] of Object.entries(await store.templateWords(id, true))) if (site.languages.includes(language)) templates[`${id}:${language}`] = localizeBlocks(blocks, words);
+    }
   }
   const locks = new Set(await store.lockedPages());
   const locked = Object.fromEntries(pages.filter((p) => locks.has(p.of)).map((p) => [pagePath(p.slug), p.of]));

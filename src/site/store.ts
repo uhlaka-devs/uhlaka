@@ -86,6 +86,9 @@ import {
   type Audience,
   type Audiences,
   slugify,
+  cleanWords,
+  defaultTemplate,
+  type Words,
   variantName,
   variantOf,
   wantedWidths,
@@ -1297,11 +1300,14 @@ export class Store {
   }
 
   /** The page an entry is drawn in (ADR 0147 d4): its first category's that has one, else its type's; null for the default page. */
-  async entryTemplate(typeId: string, categories: string[], published = false): Promise<Block[] | null> {
+  async entryTemplate(typeId: string, categories: string[], published = false, language = ''): Promise<Block[] | null> {
     const own = await this.categoryTemplates(typeId, published);
     const found = categories.map((c) => slugify(c)).find((c) => own[c]);
-    if (found) return own[found] as Block[];
-    return published ? this.publishedTemplate(typeId) : this.template(typeId);
+    const id = found ? `${typeId}@${found}` : typeId;
+    const blocks = found ? (own[found] as Block[]) : published ? await this.publishedTemplate(typeId) : await this.template(typeId);
+    // In another language, with its words there (ADR 0147 d5).
+    const words = blocks && language ? (await this.templateWords(id, published))[language] : undefined;
+    return blocks && words ? localizeBlocks(blocks, words) : blocks;
   }
 
   private async readTemplate(key: string): Promise<Block[] | null> {
@@ -1318,12 +1324,49 @@ export class Store {
   }
 
   async publishTemplate(typeId: string): Promise<void> {
-    await this.setMeta(`${await this.templateKey(typeId)}:published`, await this.template(typeId));
+    const key = await this.templateKey(typeId);
+    await this.setMeta(`${key}:published`, await this.template(typeId));
+    // Its words in the other languages go with it (ADR 0147 d5).
+    await this.setMeta(`${key}:words:published`, await this.templateWords(typeId));
+  }
+
+  /**
+   * The words of a type's own page (or a category's) in each of the site's
+   * other languages (ADR 0147 d5), by language, then by place: what is being
+   * worked on, or what visitors see. A place with none shows the main
+   * language's words.
+   */
+  async templateWords(typeId: string, published = false): Promise<Record<string, Record<string, Words>>> {
+    const raw = await this.getMeta(`${await this.templateKey(typeId)}:words${published ? ':published' : ''}`);
+    const out: Record<string, Record<string, Words>> = {};
+    for (const [language, words] of Object.entries(isObject(raw) ? raw : {}).slice(0, 60)) {
+      const clean = cleanWords(words);
+      if (/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(language) && Object.keys(clean).length) out[language] = clean;
+    }
+    return out;
+  }
+
+  /** Sets a page's words in one of the site's other languages; only places its blocks still have are kept. */
+  async setTemplateWords(typeId: string, language: string, words: unknown): Promise<Record<string, Record<string, Words>>> {
+    const site = await this.site();
+    if (language === site.language || !site.languages.includes(language)) throw new Error(`this site has no other language "${language}"`);
+    const blocks = (await this.template(typeId)) ?? defaultTemplate();
+    const all = await this.templateWords(typeId);
+    const kept = keepWords(blocks, cleanWords(words));
+    if (Object.keys(kept).length) all[language] = kept;
+    else delete all[language];
+    await this.setMeta(`${await this.templateKey(typeId)}:words`, all);
+    return all;
+  }
+
+  /** Whether a type's page, or its words in another language, differ from what visitors see. */
+  private async templateWordsChanged(typeId: string): Promise<boolean> {
+    return JSON.stringify(await this.templateWords(typeId)) !== JSON.stringify(await this.templateWords(typeId, true));
   }
 
   /** Whether a type's page differs from what visitors see. */
   async templateChanged(typeId: string): Promise<boolean> {
-    return JSON.stringify(await this.template(typeId)) !== JSON.stringify(await this.publishedTemplate(typeId));
+    return JSON.stringify(await this.template(typeId)) !== JSON.stringify(await this.publishedTemplate(typeId)) || (await this.templateWordsChanged(typeId));
   }
 
   /**

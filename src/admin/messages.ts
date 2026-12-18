@@ -1523,6 +1523,15 @@ export const en = {
     published: 'This entry is published. An owner or an editor changes it now.',
   },
   list: { address: 'Address', status: 'Status', writtenIn: 'The language it is written in', onlyIn: 'Only in {language}', translations: 'Translations', translate: 'Translate into {language}', missing: '{count} texts still in the main language' },
+  /** A type's own page in the site's other languages (ADR 0147 d5). */
+  templateWords: {
+    heading: 'In other languages',
+    hint: 'What this page says in each of the site\'s other languages. A place left empty shows the main language\'s words. Publish the page to show them.',
+    none: 'This page holds no words of its own yet: add a block with text, then save.',
+    language: 'Language',
+    save: 'Save the words',
+    saved: 'Saved as a draft.',
+  },
   design: {
     heading: 'The page of each {singular}',
     headingCategory: 'The page of each {singular} in “{category}”',
