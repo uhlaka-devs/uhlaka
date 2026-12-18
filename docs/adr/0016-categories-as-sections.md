@@ -39,5 +39,5 @@ that pointed at either are rewritten to the new addresses.
 
 ## Not done here
 
-- Mapping a category onto a content type the site already has.
-- Turning a category's custom fields (from a plugin) into the type's fields.
+- ~~Mapping a category onto a content type the site already has.~~ Done in ADR 0147 d1.
+- ~~Turning a category's custom fields (from a plugin) into the type's fields.~~ Done in ADR 0147 d2 (Advanced Custom Fields).

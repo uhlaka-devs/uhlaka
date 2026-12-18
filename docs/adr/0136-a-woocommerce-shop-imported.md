@@ -138,7 +138,7 @@ Running the import again brings what is missing and touches no stock.
 ## Not done here
 
 - Orders and customers (d4), by David's choice.
-- Products in another language (WPML, Polylang): only the main language's
-  come, and the others are named.
+- ~~Products in another language (WPML, Polylang): only the main language's
+  come, and the others are named.~~ Done in ADR 0147 d4.
 - A sale planned for later, backorders, and a coupon's limits to products,
   e-mails or free shipping: named, since the shop here has none of them.

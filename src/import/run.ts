@@ -130,17 +130,36 @@ export async function runImport(store: Store, plan: ImportPlan, options: ImportO
   // Content types the owner asked for, added beside whatever the site already has. They come
   // first, so a type the site refuses (a page already lives at its address) is known before its entries.
   const added: typeof plan.types = [];
+  // A field that links to entries of another type waits until every type is there (ADR 0147).
+  const linking = (type: ContentType): boolean => type.fields.some((f) => f.kind === 'entries');
   for (const type of plan.types) {
     const site = await store.site();
     if (!site.types.some((t) => t.id === type.id)) {
       try {
-        await store.setSite({ ...site, types: [...site.types, type] });
+        await store.setSite({ ...site, types: [...site.types, { ...type, fields: type.fields.filter((f) => f.kind !== 'entries') }] });
       } catch (error) {
         notes.push(`The content type "${type.name}" was not added, and its entries were not imported: ${error instanceof Error ? error.message : String(error)}.`);
         continue;
       }
     }
     added.push(type);
+  }
+  // The site's own types that a category or a kind was mapped onto (ADR 0147), with the fields they gain.
+  for (const { id, fields } of plan.into ?? []) {
+    const site = await store.site();
+    const type = site.types.find((t) => t.id === id);
+    if (!type) {
+      notes.push(`The content type "${id}" is not in the site any more, so the entries meant for it were not imported.`);
+      continue;
+    }
+    const grown = { ...type, fields: [...type.fields, ...fields.filter((f) => !type.fields.some((own) => own.key === f.key))] };
+    if (grown.fields.length > type.fields.length) await store.setSite({ ...site, types: site.types.map((t) => (t.id === id ? grown : t)) });
+    added.push(grown);
+  }
+  if (added.some(linking)) {
+    const site = await store.site();
+    const full = new Map(added.map((t) => [t.id, t]));
+    await store.setSite({ ...site, types: site.types.map((t) => (full.has(t.id) && linking(full.get(t.id) as ContentType) ? { ...t, fields: (full.get(t.id) as ContentType).fields } : t)) });
   }
 
   // The posts go in the site's posts type; where the owner removed it, it comes back for them (ADR 0025).
@@ -182,6 +201,7 @@ export async function runImport(store: Store, plan: ImportPlan, options: ImportO
     }),
     posts: plan.posts.flatMap((post) => inLanguages(post) ?? []),
     entries: Object.fromEntries(Object.entries(plan.entries).map(([id, list]) => [id, list.flatMap((entry) => inLanguages(entry) ?? [])])),
+    ...(plan.shop ? { shop: { ...plan.shop, products: plan.shop.products.flatMap((product) => inLanguages(product) ?? []) } } : {}),
   };
   if (dropped.size) notes.push(`This site is not in ${[...dropped].join(', ')}: what WordPress kept in ${dropped.size === 1 ? 'that language' : 'those languages'} was left out. Add the language in Settings and import again to bring it.`);
 

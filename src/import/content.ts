@@ -25,6 +25,7 @@ type Piece = Span | 'break';
 type Item =
   | { kind: 'rich'; node: RichNode }
   | { kind: 'image'; src: string; alt: string; caption: string }
+  | { kind: 'gallery'; images: { src: string; alt: string; caption: string }[]; intro: string; slide: boolean }
   | { kind: 'code'; code: string; language: string }
   | { kind: 'table'; header: boolean; rows: string[][] };
 
@@ -47,6 +48,12 @@ const LOST = {
   dynamic: 'blocks WordPress fills in by itself',
   shortcode: 'shortcodes, which call a plugin of the old site',
 };
+
+/** How many pictures one gallery block holds (`BLOCKS.gallery`). */
+const GALLERY_MAX = 48;
+/** What WordPress, its classic galleries and Jetpack call a gallery: a block of pictures shown together. */
+const GALLERY = /(?:^|\s)(wp-block-gallery|blocks-gallery-grid|gallery|tiled-gallery|wp-block-jetpack-tiled-gallery|wp-block-jetpack-slideshow)(?:\s|$)/;
+const SLIDESHOW = /(?:^|\s)wp-block-jetpack-slideshow(?:\s|$)/;
 
 const sameFormat = (a: Span, b: Span): boolean => a.href === b.href && !!a.nofollow === !!b.nofollow && (a.marks ?? []).join() === (b.marks ?? []).join();
 
@@ -95,7 +102,21 @@ class Converter {
       }
       flush();
       if (item.kind === 'table') out.push({ id: newId(), type: 'table', content: { title: '', table: { header: item.header, rows: item.rows }, caption: '' } });
-      else if (item.kind === 'code') out.push({ id: newId(), type: 'code', content: { title: '', code: item.code, language: item.language, caption: '' } });
+      else if (item.kind === 'gallery') {
+        // A gallery block holds 48 pictures; a larger one goes on in the next (ADR 0147).
+        for (let i = 0; i < item.images.length; i += GALLERY_MAX) {
+          out.push({
+            id: newId(),
+            type: 'gallery',
+            content: {
+              title: '',
+              intro: i ? '' : item.intro,
+              images: item.images.slice(i, i + GALLERY_MAX).map(({ src, alt, caption }) => ({ image: { src, alt }, caption })),
+              ...(item.slide ? { slide: true } : {}),
+            },
+          });
+        }
+      } else if (item.kind === 'code') out.push({ id: newId(), type: 'code', content: { title: '', code: item.code, language: item.language, caption: '' } });
       else out.push({ id: newId(), type: 'image', content: { image: { src: item.src, alt: item.alt }, caption: item.caption } });
     }
     flush();
@@ -120,6 +141,8 @@ class Converter {
         continue;
       }
       if (node.tag === 'br') out.push('break');
+      // A gallery written inside a paragraph (a shortcode in the classic editor) is still one (ADR 0147).
+      else if ((GALLERY.test(node.attrs.class ?? '') || (node.tag === 'figure' && node.children.some((c) => isElement(c) && find([c], 'figure')))) && find(node.children, 'img')) this.gallery(node, images);
       else if (node.tag === 'img') {
         const image = this.image(node);
         if (image) images.push(image);
@@ -204,10 +227,39 @@ class Converter {
     into.push(...images);
   }
 
+  /**
+   * A gallery as a gallery block (ADR 0147): each picture with its own
+   * caption, in the order written; the gallery's own caption its words above.
+   */
+  private gallery(el: HtmlElement, into: Item[]): void {
+    const images: { src: string; alt: string; caption: string }[] = [];
+    let intro = '';
+    const walk = (nodes: HtmlNode[], top: boolean): void => {
+      for (const node of nodes) {
+        if (!isElement(node)) continue;
+        if (node.tag === 'img') {
+          const image = this.image(node);
+          if (image?.kind === 'image') images.push({ src: image.src, alt: image.alt, caption: '' });
+        } else if (node.tag === 'figcaption' || (node.tag === 'dd' && /\bgallery-caption\b/.test(node.attrs.class ?? ''))) {
+          // The gallery's own caption, beside its pictures rather than under one of them.
+          if (top || /\bblocks-gallery-caption\b/.test(node.attrs.class ?? '')) intro = plainText(node.children).slice(0, 600);
+        } else if (['figure', 'li', 'dl'].includes(node.tag) && find(node.children, 'img')) {
+          const img = find(node.children, 'img') as HtmlElement;
+          const caption = plainText((find(node.children, 'figcaption') ?? find(node.children, 'dd'))?.children ?? []).slice(0, 300);
+          const image = this.image(img);
+          if (image?.kind === 'image') images.push({ src: image.src, alt: image.alt, caption });
+        } else walk(node.children, false);
+      }
+    };
+    walk(el.children, true);
+    if (images.length) into.push({ kind: 'gallery', images, intro, slide: SLIDESHOW.test(el.attrs.class ?? '') });
+  }
+
   private figure(el: HtmlElement, into: Item[]): void {
     const inner = el.children.filter(isElement);
-    // A gallery is a figure of figures: each picture keeps its own caption.
-    if (inner.some((c) => find([c], 'figure')) || !find(el.children, 'img')) return this.flow(el.children, into);
+    // A gallery is a figure of figures, or says it is one: each picture keeps its own caption.
+    if (GALLERY.test(el.attrs.class ?? '') || inner.some((c) => find([c], 'figure'))) return find(el.children, 'img') ? this.gallery(el, into) : this.flow(el.children, into);
+    if (!find(el.children, 'img')) return this.flow(el.children, into);
     const caption = plainText(find(el.children, 'figcaption')?.children ?? []).slice(0, 300);
     const collect = (nodes: HtmlNode[]): void => {
       for (const node of nodes) {
@@ -294,6 +346,7 @@ class Converter {
       return;
     }
     if (SILENT.has(tag)) return;
+    if (GALLERY.test(el.attrs.class ?? '') && find(el.children, 'img')) return this.gallery(el, into);
     if (/\bwp-block-columns\b/.test(el.attrs.class ?? '')) this.ctx.lost(LOST.columns);
     this.flow(el.children, into);
   }
@@ -337,7 +390,8 @@ function shortcodes(html: string, ctx: ContentContext): string {
     const ids = /\bids\s*=\s*["']?([\d,\s]+)/.exec(attrs)?.[1]?.split(',').map((id) => id.trim()) ?? [];
     const images = ids.map((id) => ctx.attachment(id)).filter((image) => image !== null);
     if (!images.length) ctx.lost(LOST.shortcode, 'gallery');
-    return images.map((image) => `<figure><img src="${attr(image.src)}" alt="${attr(image.alt)}"></figure>`).join('');
+    // The pictures' own captions are their attachments' excerpts, which the export does not join to them here.
+    return images.length ? `<figure class="wp-block-gallery">${images.map((image) => `<figure><img src="${attr(image.src)}" alt="${attr(image.alt)}"></figure>`).join('')}</figure>` : '';
   });
   // Only what is plainly a call: `[name key="value"]`, or a pair `[name]…[/name]`. "[sic]" is someone's words.
   const closed = new Set([...out.matchAll(/\[\/([a-zA-Z][\w-]*)\]/g)].map((m) => m[1]));
