@@ -66,6 +66,16 @@ export interface Product {
   giftOwn?: { min: number; max: number };
   /** The owner is told when what is left of it goes down to this (ADR 0135 d4), in place of the shop's number. Absent: the shop's. */
   lowStock?: number;
+  /**
+   * A sale planned (ADR 0147 d1): its sale prices, the product's and its
+   * combinations', hold only from this day (`2026-12-24`, the site's clock,
+   * UTC). Absent: from now.
+   */
+  saleFrom?: string;
+  /** The last day its sale prices hold (ADR 0147 d1), that day included. Absent: until the owner takes them off. */
+  saleUntil?: string;
+  /** Counted, it may still be bought when none is left (ADR 0147 d2): what is ordered past its stock is sent when it comes. */
+  backorders?: true;
 }
 
 /** A file a product gives its buyer (ADR 0126 d2). */
@@ -224,8 +234,41 @@ export function normalizeProduct(input: unknown): Product {
     files: giftCard ? [] : cleanFiles(raw.files, keys),
     ...(giftCard ? { giftCard: true as const, ...(giftOwn ? { giftOwn } : {}) } : {}),
     ...(raw.lowStock !== undefined && raw.lowStock !== null && raw.lowStock !== '' && Number.isInteger(Number(raw.lowStock)) && Number(raw.lowStock) >= 0 && Number(raw.lowStock) <= LOW_STOCK_MAX ? { lowStock: Number(raw.lowStock) } : {}),
+    ...saleDays(raw.saleFrom, raw.saleUntil),
+    ...(raw.backorders === true && raw.counted === true && !giftCard ? { backorders: true as const } : {}),
   };
 }
+
+/** A day as the shop keeps it (`2026-12-24`), or '' for what is not one. */
+export const shopDay = (value: unknown): string => (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) ? value : '');
+
+/** A sale's days as kept (ADR 0147 d1): each only when it is a day, and the last never before the first. */
+function saleDays(from: unknown, until: unknown): { saleFrom?: string; saleUntil?: string } {
+  const first = shopDay(from);
+  const last = shopDay(until);
+  if (first && last && last < first) return { saleFrom: first };
+  return { ...(first ? { saleFrom: first } : {}), ...(last ? { saleUntil: last } : {}) };
+}
+
+/** Today by the site's clock, as the shop writes days: UTC. */
+export const todayOf = (now: Date = new Date()): string => now.toISOString().slice(0, 10);
+
+/**
+ * Whether a product's sale prices hold today (ADR 0147 d1): always, without
+ * days; from its first day and through its last, with them.
+ */
+export function saleOn(product: Pick<Product, 'saleFrom' | 'saleUntil'>, now: Date = new Date()): boolean {
+  const today = todayOf(now);
+  return (!product.saleFrom || product.saleFrom <= today) && (!product.saleUntil || today <= product.saleUntil);
+}
+
+/**
+ * What a planned sale makes a page depend on (ADR 0147 d1): '' for a product
+ * with no days, otherwise whether its sale holds today. A page's key carries
+ * it, so the day a sale starts or ends draws that page again.
+ */
+export const saleState = (product: Pick<Product, 'saleFrom' | 'saleUntil'> | null | undefined, now: Date = new Date()): string =>
+  product && (product.saleFrom || product.saleUntil) ? (saleOn(product, now) ? 'on' : 'off') : '';
 
 /** A product's files as kept: each named by where the shop keeps it, once, with a name to download it under. */
 function cleanFiles(raw: unknown, keys: Set<string>): ProductFile[] {
@@ -264,7 +307,12 @@ export const rateFor = (product: Product, rates: readonly number[]): number => (
 export const stockKey = (type: string, slug: string, variant = ''): string => (variant ? `${type}/${slug}#${variant}` : `${type}/${slug}`);
 
 /** What one combination costs, and is sold at: its own price, or the product's. */
-export function priceOf(product: Product, variant = ''): { price: number | null; sale: number | null; sku: string } {
+export function priceOf(product: Product, variant = '', now: Date = new Date()): { price: number | null; sale: number | null; sku: string } {
+  // A sale planned for other days (ADR 0147 d1): only the price holds today.
+  if (!saleOn(product, now)) {
+    const kept = priceOf({ ...product, saleFrom: undefined, saleUntil: undefined }, variant);
+    return { ...kept, sale: null };
+  }
   const own = variant ? product.variants[variant] : undefined;
   if (!own) return { price: product.price, sale: product.sale, sku: product.sku };
   const price = own.price ?? product.price;
@@ -280,15 +328,16 @@ export function priceOf(product: Product, variant = ''): { price: number | null;
  * its own), otherwise its main price converted at the frozen rate and
  * rounded. Null `currency` is the main one.
  */
-export function priceIn(product: Product, variant: string, currency: Pick<ShopCurrency, 'code' | 'rate' | 'rounding'> | null): { price: number | null; sale: number | null; sku: string } {
-  const main = priceOf(product, variant);
+export function priceIn(product: Product, variant: string, currency: Pick<ShopCurrency, 'code' | 'rate' | 'rounding'> | null, now: Date = new Date()): { price: number | null; sale: number | null; sku: string } {
+  const main = priceOf(product, variant, now);
   if (!currency) return main;
   const own = variant ? product.variants[variant] : undefined;
   const written = own?.prices?.[currency.code] ?? (own?.price == null ? product.prices?.[currency.code] : undefined);
   const converted = convertPrice(main, currency);
   if (!written) return { ...converted, sku: main.sku };
   const price = written.price ?? converted.price;
-  const sale = written.price !== null ? written.sale : (written.sale ?? converted.sale);
+  // A sale planned for other days (ADR 0147 d1) holds in no currency today.
+  const sale = !saleOn(product, now) ? null : written.price !== null ? written.sale : (written.sale ?? converted.sale);
   return { price, sale: sale !== null && price !== null && sale < price ? sale : null, sku: main.sku };
 }
 
@@ -789,7 +838,12 @@ export const REVIEW_MAX = 3000;
 
 /** Whether one combination of a product can be bought, as the site was built. */
 export function inStock(shop: ShopShown, product: Product, key: string): boolean {
-  return !product.counted || (shop.stock[key] ?? 0) > 0;
+  return !product.counted || product.backorders === true || (shop.stock[key] ?? 0) > 0;
+}
+
+/** Whether one combination is bought on backorder now (ADR 0147 d2): counted, none left, and the owner lets it be ordered. */
+export function onBackorder(shop: ShopShown, product: Product, key: string): boolean {
+  return product.counted && product.backorders === true && (shop.stock[key] ?? 0) <= 0;
 }
 
 /** How a coupon takes off (ADR 0065 d8): a percentage of the products, or a sum. */
@@ -819,7 +873,23 @@ export interface Coupon {
   used: number;
   /** The smallest sum of products it is taken from, in the smallest unit; null for any. */
   minimum: number | null;
+  /**
+   * Only these products are taken off (ADR 0147 d3), by `type/slug`; with
+   * {@link Coupon.categories}, a product in either. Absent: every product.
+   */
+  products?: string[];
+  /** Only products in these categories (ADR 0147 d3), by their name in the main language. Absent: any. */
+  categories?: string[];
+  /** Only for these buyers (ADR 0147 d3): an address, or `@example.com` for any address there. Absent: anyone. */
+  emails?: string[];
+  /** Delivery is free with it (ADR 0147 d3), whatever way is chosen; it may take nothing else off. */
+  free?: true;
+  /** A renewal of what it was bought with is taken off too (ADR 0147 d5), while the coupon has not ended. */
+  renewals?: true;
 }
+
+/** The most products, categories or addresses a coupon names (ADR 0147 d3). */
+export const COUPON_LIST_MAX = 100;
 
 /** A coupon's code as people type it: ` summer-10 ` → `SUMMER-10`; '' for what is not one. */
 export function couponCode(value: unknown): string {
@@ -834,7 +904,9 @@ export function normalizeCoupon(input: unknown): Coupon | null {
   const kind: CouponKind = raw.kind === 'amount' ? 'amount' : 'percent';
   const percent = typeof raw.value === 'number' ? raw.value : typeof raw.value === 'string' ? Number(raw.value.trim()) : Number.NaN;
   const value = kind === 'percent' ? (Number.isInteger(percent) && percent >= 1 && percent <= 100 ? percent : null) : moneyOf(raw.value);
-  if (!code || !value) return null;
+  const free = raw.free === true;
+  // A coupon that only makes delivery free takes nothing else off (ADR 0147 d3).
+  if (!code || (!value && !free)) return null;
   const ends = typeof raw.ends === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.ends) && !Number.isNaN(Date.parse(raw.ends)) ? raw.ends : '';
   const count = (v: unknown): number | null => {
     const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v.trim()) : Number.NaN;
@@ -842,7 +914,47 @@ export function normalizeCoupon(input: unknown): Coupon | null {
   };
   const uses = count(raw.uses);
   const minimum = moneyOf(raw.minimum);
-  return { code, kind, value, ends, uses: uses === 0 ? null : uses, used: count(raw.used) ?? 0, minimum: minimum ? minimum : null };
+  const listOf = (v: unknown, clean: (x: string) => string): string[] => [...new Set((Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[\n,]+/) : []).map((x) => clean(str(x, 300))).filter(Boolean))].slice(0, COUPON_LIST_MAX);
+  const products = listOf(raw.products, (x) => (/^[a-z0-9][a-z0-9-]{0,59}\/[a-z0-9][a-z0-9/-]{0,199}$/.test(x.trim()) ? x.trim() : ''));
+  const categories = listOf(raw.categories, (x) => x.trim().slice(0, 80));
+  const emails = listOf(raw.emails, (x) => {
+    const typed = x.trim().toLowerCase();
+    return /^[^\s@]*@[^\s@]+\.[^\s@]+$/.test(typed) && typed.length <= 254 ? typed : '';
+  });
+  return {
+    code,
+    kind,
+    value: value ?? 0,
+    ends,
+    uses: uses === 0 ? null : uses,
+    used: count(raw.used) ?? 0,
+    minimum: minimum ? minimum : null,
+    ...(products.length ? { products } : {}),
+    ...(categories.length ? { categories } : {}),
+    ...(emails.length ? { emails } : {}),
+    ...(free ? { free: true as const } : {}),
+    ...(raw.renewals === true ? { renewals: true as const } : {}),
+  };
+}
+
+/**
+ * Whether a coupon takes off one product (ADR 0147 d3): every product when it
+ * names none; otherwise one it names, or one in a category it names.
+ */
+export function couponTakes(coupon: Pick<Coupon, 'products' | 'categories'>, product: string, categories: readonly string[]): boolean {
+  if (!coupon.products?.length && !coupon.categories?.length) return true;
+  if (coupon.products?.includes(product)) return true;
+  const wanted = new Set((coupon.categories ?? []).map((c) => c.toLowerCase()));
+  return categories.some((c) => wanted.has(c.toLowerCase()));
+}
+
+/** Whether a coupon is for this buyer (ADR 0147 d3): anyone when it names no address; otherwise their address, or its domain. */
+export function couponFor(coupon: Pick<Coupon, 'emails'>, email: string): boolean {
+  if (!coupon.emails?.length) return true;
+  const address = email.trim().toLowerCase();
+  if (!address) return false;
+  const domain = address.slice(address.lastIndexOf('@'));
+  return coupon.emails.some((e) => e === address || (e.startsWith('@') && e === domain));
 }
 
 /** Why a coupon is not taken from products of this much, on this day: `ended`, `used` up, under its `minimum`; null when it is. */
@@ -885,10 +997,37 @@ export const MAX_RENEW_MONTHS = 36;
  * {@link MAX_RENEW_MONTHS}; null for a product bought once.
  */
 export function renewsOf(type: Pick<ContentType, 'fields'>, fields: Record<string, unknown> | undefined): number | null {
+  return renewalOf(type, fields)?.every ?? null;
+}
+
+/** The most weeks between two payments of a product that renews by the week (ADR 0147 d4): a year. */
+export const MAX_RENEW_WEEKS = 52;
+/** The most days a product that renews is free first (ADR 0147 d4). */
+export const MAX_TRIAL_DAYS = 90;
+
+/** How a product renews (ADR 0112 d1, ADR 0147 d4): every so many months or weeks, after so many days free (0 for none). */
+export interface Renewal {
+  every: number;
+  unit: 'months' | 'weeks';
+  trial: number;
+}
+
+/**
+ * How an entry, sold, is bought again (ADR 0147 d4): the number its type's
+ * field marked `renews` holds, counted in months, or in weeks when the
+ * field marked `renewsIn` holds its second option; and the days free that
+ * the field marked `trial` holds. Null for a product bought once.
+ */
+export function renewalOf(type: Pick<ContentType, 'fields'>, fields: Record<string, unknown> | undefined): Renewal | null {
+  const whole = (raw: unknown): number => (typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() ? Number(raw.trim()) : Number.NaN);
   const field = type.fields.find((f) => f.renews && f.kind === 'number');
-  const raw = field ? fields?.[field.key] : undefined;
-  const months = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() ? Number(raw.trim()) : Number.NaN;
-  return Number.isInteger(months) && months >= 1 && months <= MAX_RENEW_MONTHS ? months : null;
+  const every = whole(field ? fields?.[field.key] : undefined);
+  const by = type.fields.find((f) => f.renewsIn && f.kind === 'choice');
+  const unit: Renewal['unit'] = by && by.options?.length === 2 && fields?.[by.key] === by.options[1] ? 'weeks' : 'months';
+  if (!Number.isInteger(every) || every < 1 || every > (unit === 'weeks' ? MAX_RENEW_WEEKS : MAX_RENEW_MONTHS)) return null;
+  const free = type.fields.find((f) => f.trial && f.kind === 'number');
+  const days = whole(free ? fields?.[free.key] : undefined);
+  return { every, unit, trial: Number.isInteger(days) && days >= 1 && days <= MAX_TRIAL_DAYS ? days : 0 };
 }
 
 /** Each currency a page draws prices in (ADR 0134 d3): the main one (null: no conversion), then the others. */

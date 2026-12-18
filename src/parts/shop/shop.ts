@@ -46,7 +46,10 @@ import {
   REVIEWS_SHOWN,
   UPLOAD_MAX_BYTES,
   sellerMissing,
-  renewsOf,
+  renewalOf,
+  todayOf,
+  couponFor,
+  couponTakes,
   isFinal,
   isObject,
   MAX_COUPONS,
@@ -77,8 +80,8 @@ import { viesCheck } from './vies.ts';
 import { keepRates } from './rates.ts';
 import { openMailQueue } from '../../site/mail-queue.ts';
 import { normalizeTemplates, type OrderValues, renderTemplate, type TemplateName } from '../../site/site-mail.ts';
-import { byExtension, dueOf, GIFT_PAID, giftToText, type CartLine, type ChargeAgain, type DownloadShown, type Invoicer, type Refunder, checkoutForm, dayOf, linesPart, type Order, type ReviewAsked, type OrderData, orderPart, orderText, type PayAsk, type PaymentChoice, renewsText, type ShopProviders, stateName, type Totals, totalsPart, type Typed } from './pages.ts';
-import { asCoupon, sentId, shopSchema, stockId } from './schema.ts';
+import { byExtension, dueOf, GIFT_PAID, giftToText, type CartLine, type ChargeAgain, type DownloadShown, type Invoicer, type Refunder, backorderText, checkoutForm, dayOf, linesPart, type Order, type ReviewAsked, type OrderData, orderPart, orderText, type PayAsk, type PaymentChoice, renewsText, type ShopProviders, stateName, type Totals, totalsPart, type Typed } from './pages.ts';
+import { keepLimits, readCoupons, sentId, shopSchema, stockId } from './schema.ts';
 import { cardIn, cardTaken, forBuyer, GIFT_CARDS_PER_ORDER, type GiftCard, giftCodeOf, giftEnds, giftId, type GiftTo, giftToOf, lastFour, newGiftCode, type Rates, sameTo, withoutGifts } from './giftcards.ts';
 import { type InvoiceDoc, type InvoiceDocKind, invoiceDoc, ublOf } from './invoice.ts';
 import { invoicePdf } from './invoice-pdf.ts';
@@ -429,28 +432,34 @@ const asOrder = (row: Row): Order => ({
  * is free above its sum by what is paid for the products after it.
  */
 export function totalsOf(
-  lines: { price: number; quantity: number; rate: number; gift?: boolean; giftCard?: boolean }[],
+  lines: { price: number; quantity: number; rate: number; gift?: boolean; giftCard?: boolean; off?: boolean }[],
   method: ShippingMethod | null,
   settings: ShopSettings,
-  coupon: Pick<Coupon, 'code' | 'kind' | 'value'> | null = null,
+  coupon: Pick<Coupon, 'code' | 'kind' | 'value'> & Partial<Pick<Coupon, 'free'>> | null = null,
   shippingRate?: number,
 ): Totals {
   const subtotal = lines.reduce((sum, l) => sum + l.price * l.quantity, 0);
   // A gift card (ADR 0135 d2) takes no coupon, bears no VAT and counts nothing toward free delivery.
   const goods = lines.filter((l) => !l.gift && !l.giftCard);
   const goodsTotal = goods.reduce((sum, l) => sum + l.price * l.quantity, 0);
-  const discount = coupon ? couponOff(coupon, goodsTotal) : 0;
-  const shipping = method ? shippingCost(method, goodsTotal - discount) : 0;
+  // A coupon limited to some products (ADR 0147 d3) takes off only those (`off` not false).
+  const taken = goods.filter((l) => l.off !== false);
+  const takenTotal = taken.reduce((sum, l) => sum + l.price * l.quantity, 0);
+  const discount = coupon ? couponOff(coupon, takenTotal) : 0;
+  // A coupon that makes delivery free (ADR 0147 d3), whatever way delivers.
+  const shipping = method && !coupon?.free ? shippingCost(method, goodsTotal - discount) : 0;
   const vat: [number, number][] = [];
   if (settings.vat) {
     const gross = new Map<number, number>();
     for (const l of goods) gross.set(l.rate, (gross.get(l.rate) ?? 0) + l.price * l.quantity);
     if (discount) {
-      // Each rate gives up its share of the discount; the last gives what rounding left over.
-      const rates = [...gross.keys()];
+      // Each rate gives up its share of the discount, by the lines taken off; the last gives what rounding left over.
+      const off = new Map<number, number>();
+      for (const l of taken) off.set(l.rate, (off.get(l.rate) ?? 0) + l.price * l.quantity);
+      const rates = [...off.keys()];
       let left = discount;
       rates.forEach((rate, i) => {
-        const share = i === rates.length - 1 ? left : Math.round((discount * (gross.get(rate) ?? 0)) / goodsTotal);
+        const share = i === rates.length - 1 ? left : Math.round((discount * (off.get(rate) ?? 0)) / takenTotal);
         left -= share;
         gross.set(rate, (gross.get(rate) ?? 0) - share);
       });
@@ -463,7 +472,7 @@ export function totalsOf(
       if (amount && !vat.some(([r]) => r === rate)) vat.push([rate, amount]);
     }
   }
-  return { subtotal, ...(coupon && discount ? { coupon: coupon.code, discount } : {}), shipping, total: subtotal - discount + shipping, vat };
+  return { subtotal, ...(coupon && (discount || (coupon.free && method)) ? { coupon: coupon.code, discount, ...(coupon.free && method ? { freeShipping: true as const } : {}) } : {}), shipping, total: subtotal - discount + shipping, vat };
 }
 
 export async function openShop(store: Store, invoicerOf: () => Invoicer | null = () => null, refunderOf: () => Refunder | null = () => null): Promise<Shop> {
@@ -496,11 +505,13 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     const price = own ? typed : sold ? paid(priceIn(product, line.variant, currency)) : null;
     const main = own ? typed : sold ? paid(priceOf(product, line.variant)) : null;
     const counted = product.counted ? ((await one('SELECT quantity FROM shop_stock WHERE id = ?', [stockId(line.product, line.variant)]))?.quantity ?? 0) : null;
-    const renews = renewsOf(type, entry.fields);
+    const renewal = renewalOf(type, entry.fields);
     return {
       ...line,
-      // A product that renews is bought one at a time (ADR 0112 d1).
-      ...(renews ? { quantity: 1, renews } : {}),
+      // A product that renews is bought one at a time (ADR 0112 d1); by the week, or free at first (ADR 0147 d4).
+      ...(renewal ? { quantity: 1, renews: renewal.every, ...(renewal.unit === 'weeks' ? { renewsIn: 'weeks' as const } : {}), ...(renewal.trial ? { trial: renewal.trial } : {}) } : {}),
+      ...(entry.categories?.length ? { categories: entry.categories } : {}),
+      ...(product.backorders && counted !== null ? { backorders: true as const } : {}),
       name: entry.title,
       href: entryPath(type, slug),
       sku: priceOf(product, line.variant).sku,
@@ -546,8 +557,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
   // Coupons (ADR 0065 d8).
   const couponOf = async (code: string): Promise<Coupon | null> => {
     if (!code) return null;
-    const row = await one('SELECT * FROM shop_coupons WHERE code = ?', [code]);
-    return row ? asCoupon(row) : null;
+    return (await readCoupons(db, code))[0] ?? null;
   };
   /**
    * Takes one use of a coupon for an order, only while it has one left and
@@ -726,7 +736,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     const settings = await settingsOf();
     const { name, href, entry } = await productLink(product);
     if (now > (entry?.product?.lowStock ?? settings.stockMails.under)) await db.run('DELETE FROM shop_stock_low WHERE id = ?', [id]);
-    if (before > 0) return;
+    if (before > 0 || now <= 0) return;
     const waiting = await db.rows<Row>('SELECT * FROM shop_stock_waits WHERE stock = ? ORDER BY created_at, id', [id]);
     for (const w of waiting) {
       await mailTo(String(w.email), 'stockBack', String(w.language), { product: `${name}${variant ? ` (${variant})` : ''}`, link: href }, 'stock-back');
@@ -832,25 +842,32 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
    * product counted is taken only while enough is left, so two buyers never
    * take the last one both. The name of what ran short, or null.
    */
-  const take = async (lines: CartLine[]): Promise<{ short: string | null; crossed: boolean }> => {
-    const wanted = new Map<string, { quantity: number; name: string; product: string; variant: string }>();
+  const take = async (lines: CartLine[]): Promise<{ short: string | null; crossed: boolean; backordered: Map<string, number> }> => {
+    const wanted = new Map<string, { quantity: number; name: string; product: string; variant: string; backorders: boolean }>();
     for (const l of lines) {
       if (l.left === null) continue;
       const id = stockId(l.product, l.variant);
       const was = wanted.get(id);
-      wanted.set(id, { quantity: (was?.quantity ?? 0) + l.quantity, name: l.name, product: l.product, variant: l.variant });
+      wanted.set(id, { quantity: (was?.quantity ?? 0) + l.quantity, name: l.name, product: l.product, variant: l.variant, backorders: !!l.backorders });
     }
     const taken: [string, number][] = [];
+    const backordered = new Map<string, number>();
     let crossed = false;
     for (const [id, want] of wanted) {
-      if ((await db.changed('UPDATE shop_stock SET quantity = quantity - ? WHERE id = ? AND quantity >= ?', [want.quantity, id, want.quantity])) !== 1) {
+      // Ordered on backorder (ADR 0147 d2): taken whatever is left, the stock going below nought by what is owed.
+      const sql = want.backorders ? 'UPDATE shop_stock SET quantity = quantity - ? WHERE id = ?' : 'UPDATE shop_stock SET quantity = quantity - ? WHERE id = ? AND quantity >= ?';
+      if ((await db.changed(sql, want.backorders ? [want.quantity, id] : [want.quantity, id, want.quantity])) !== 1) {
         for (const [back, quantity] of taken) await db.run('UPDATE shop_stock SET quantity = quantity + ? WHERE id = ?', [quantity, back]);
-        return { short: want.name, crossed: false };
+        return { short: want.name, crossed: false, backordered: new Map() };
       }
       taken.push([id, want.quantity]);
-      if (Number((await one('SELECT quantity FROM shop_stock WHERE id = ?', [id]))?.quantity ?? 0) === 0) crossed = true;
+      const after = Number((await one('SELECT quantity FROM shop_stock WHERE id = ?', [id]))?.quantity ?? 0);
+      const before = after + want.quantity;
+      if (after <= 0 && before > 0) crossed = true;
+      const owed = want.quantity - Math.max(0, Math.min(want.quantity, before));
+      if (owed > 0) backordered.set(id, owed);
     }
-    return { short: null, crossed };
+    return { short: null, crossed, backordered };
   };
   /** Gives back what a cancelled order took; a product that comes back is said on its page again. */
   const giveBack = async (order: Order, only?: Refund['lines']): Promise<void> => {
@@ -863,7 +880,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       // Only what is still counted: a product whose stock the owner stopped counting has nothing to give back to.
       if (!row) continue;
       await db.run('UPDATE shop_stock SET quantity = quantity + ? WHERE id = ?', [l.quantity, id]);
-      if (Number(row.quantity) === 0) crossed = true;
+      if (Number(row.quantity) <= 0 && Number(row.quantity) + l.quantity > 0) crossed = true;
       // Back above its number, or back at all (ADR 0135 d4).
       await stockRose(l.product, l.variant, Number(row.quantity), Number(row.quantity) + l.quantity).catch(() => undefined);
     }
@@ -938,6 +955,47 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       }
     }
   };
+
+  /** Lines with days free (ADR 0147 d4) cost nothing now: their price is what the first renewal asks. */
+  const freeFirst = <L extends { price: number; trial?: number }>(lines: L[]): L[] => lines.map((l) => (l.trial ? { ...l, price: 0 } : l));
+  /** How many of a line were ordered past its stock (ADR 0147 d2), once for each stock. */
+  const owedOf = (l: { product: string; variant: string }, owed: Map<string, number>): number => owed.get(stockId(l.product, l.variant)) ?? 0;
+  /**
+   * Whether a buyer already had days free for a product (ADR 0147 d4): an
+   * order of theirs, by address or account, with such a line that was not
+   * cancelled.
+   */
+  const hadTrial = async (product: string, email: string, visitor: string): Promise<boolean> => {
+    if (!email && !visitor) return false;
+    const rows = await db.rows<Row>("SELECT data FROM shop_orders WHERE (email = ? OR (visitor_id <> '' AND visitor_id = ?)) AND state <> 'cancelled' ORDER BY number DESC LIMIT 500", [email, visitor]);
+    return rows.some((r) => (JSON.parse(String(r.data)) as OrderData).lines.some((l) => l.product === product && l.trial));
+  };
+
+  /** The last day the planned sales were looked at in this process (ADR 0147 d1); '' before the first. */
+  let saleDay = '';
+  /**
+   * Once a day (ADR 0147 d1): when a published product's sale starts today or
+   * ended yesterday, the site is said to have changed, and the build draws
+   * again the pages whose key carries that sale's state. The first look of a
+   * process says so for any planned sale, as a day may have passed unseen.
+   */
+  async function saleChores(now: Date): Promise<void> {
+    const day = todayOf(now);
+    if (day === saleDay) return;
+    const first = saleDay === '';
+    saleDay = day;
+    const yesterday = todayOf(new Date(now.getTime() - DAY));
+    for (const type of (await store.site()).types.filter((t) => t.sells)) {
+      for (const post of await store.publishedEntries(type.id)) {
+        const p = post.product;
+        if (!p || (!p.saleFrom && !p.saleUntil)) continue;
+        if (first || p.saleFrom === day || p.saleUntil === yesterday) {
+          await store.touch();
+          return;
+        }
+      }
+    }
+  }
 
   /** The language a page is drawn in: the one asked for when the site has it, otherwise the site's. */
   const languageOf = (site: Site, asked: string): string => ([site.language, ...site.languages].includes(asked) ? asked : site.language);
@@ -1136,7 +1194,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       let changed = false;
       for (const kept of cart.lines) {
         const line = await resolve(site, settings, kept, other);
-        if (line.left !== null && line.quantity > line.left && line.price !== null) {
+        // Ordered past its stock (ADR 0147 d2): kept whole, and said under the line.
+        if (line.left !== null && !line.backorders && line.quantity > line.left && line.price !== null) {
           changed = true;
           if (line.left === 0) {
             notices.push(`${line.name}: ${said.shopOutOfStock}`);
@@ -1161,6 +1220,11 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           code = '';
           changed = true;
         } else coupon = kept;
+        // Limited to some products (ADR 0147 d3): each line says whether it is taken off; none, and the cart says so.
+        if (coupon && (coupon.products?.length || coupon.categories?.length)) {
+          for (const l of lines) if (!l.giftCard) l.off = couponTakes(coupon, l.product, l.categories ?? []);
+          if (!coupon.free && !lines.some((l) => l.off)) notices.push(said.cartCouponNothing.replace('{code}', code));
+        }
       }
       // A gift card applied (ADR 0135 d2): taken off when it no longer pays, or not in this currency.
       let card: GiftCard | null = null;
@@ -1283,7 +1347,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
             const line = await resolve(site, settings, asked, other);
             const one: Kept = line.giftCard ? asked : { product, variant, quantity };
             const there = lines.find((l) => l.product === product && l.variant === variant && (l.amount ?? 0) === (one.amount ?? 0) && sameTo(l.to, one.to));
-            const wanted = Math.min((there?.quantity ?? 0) + quantity, QUANTITY_MAX, line.left ?? QUANTITY_MAX);
+            const wanted = Math.min((there?.quantity ?? 0) + quantity, QUANTITY_MAX, line.left === null || line.backorders ? QUANTITY_MAX : line.left);
             if (line.price === null || wanted < 1 || (!there && lines.length >= CART_LINES)) notice = 'notadded';
             else {
               if (there) there.quantity = wanted;
@@ -1359,14 +1423,14 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         const method = sending ? (methodOf(cart?.shipping ?? '') ?? (all.length === 1 ? (all[0] as ShippingMethod) : null)) : null;
         const rule = vatRuleOf(settings, homeCountry, shipTo, false);
         const taxed = taxedTo(bought(lines), method, rule, shipTo);
-        const totals = withCard(totalsOf(taxed.lines, taxed.method, settings, coupon, taxed.shippingRate), card);
+        const totals = withCard(totalsOf(freeFirst(taxed.lines), taxed.method, settings, coupon, taxed.shippingRate), card);
         const rows = lines
           .map(
             (l, i) =>
-              `<tr${l.price === null ? ' class="cart-gone"' : ''}><td>${l.href ? `<a href="${escape(l.href)}">${escape(l.name)}</a>` : escape(l.name)}${l.variant ? `<br><small>${escape(l.variant)}</small>` : ''}${l.renews ? `<br><small data-renews="${l.renews}">${escape(renewsText(said, l.renews))}</small>` : ''}${giftToText(said, l.to) ? `<br><small data-gift-to>${escape(giftToText(said, l.to))}</small>` : ''}${l.price === null ? `<br><small>${escape(said.cartGone)}</small>` : ''}</td>` +
-              `<td>${l.price === null ? '' : escape(money(l.price))}</td>` +
-              `<td><input type="number" name="q${i}" value="${l.quantity}" min="0" max="${Math.min(QUANTITY_MAX, l.left ?? QUANTITY_MAX)}" inputmode="numeric" aria-label="${escape(`${said.shopQuantity}: ${l.name}`)}"></td>` +
-              `<td>${l.price === null ? '' : escape(money(l.price * l.quantity))}</td>` +
+              `<tr${l.price === null ? ' class="cart-gone"' : ''}><td>${l.href ? `<a href="${escape(l.href)}">${escape(l.name)}</a>` : escape(l.name)}${l.variant ? `<br><small>${escape(l.variant)}</small>` : ''}${l.renews ? `<br><small data-renews="${l.renews}">${escape(renewsText(said, l.renews, l.renewsIn, l.trial))}</small>` : ''}${l.backorders && l.left !== null && l.quantity > Math.max(0, l.left) ? `<br><small data-backorder="${l.quantity - Math.max(0, l.left)}">${escape(backorderText(said, l.quantity - Math.max(0, l.left)))}</small>` : ''}${l.off === false ? `<br><small data-coupon-not>${escape(said.cartCouponNotThis)}</small>` : ''}${giftToText(said, l.to) ? `<br><small data-gift-to>${escape(giftToText(said, l.to))}</small>` : ''}${l.price === null ? `<br><small>${escape(said.cartGone)}</small>` : ''}</td>` +
+              `<td>${l.price === null ? '' : escape(money(l.trial ? 0 : l.price))}</td>` +
+              `<td><input type="number" name="q${i}" value="${l.quantity}" min="0" max="${Math.min(QUANTITY_MAX, l.left === null || l.backorders ? QUANTITY_MAX : l.left)}" inputmode="numeric" aria-label="${escape(`${said.shopQuantity}: ${l.name}`)}"></td>` +
+              `<td>${l.price === null ? '' : escape(money(l.trial ? 0 : l.price * l.quantity))}</td>` +
               `<td><button type="submit" form="cart-remove" name="remove" value="${i}" class="cart-remove">${escape(said.cartRemove)}</button></td></tr>`,
           )
           .join('');
@@ -1415,19 +1479,22 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           ? Object.fromEntries(['name', 'email', 'phone', 'street', 'town', 'county', 'postcode', 'country', 'company', 'companyName', 'taxCode', 'registration', 'shipping', 'payment', 'note', 'remind', 'noreview'].map((k) => [k, field(k, k === 'note' ? 1000 : 200)]))
           : { name: me?.name ?? '', email: me?.email ?? '', country: shipTo, shipping: methodOf(cart?.shipping ?? '')?.id ?? (methodsAll().length === 1 ? (methodsAll()[0]?.id ?? '') : ''), payment: payments.length === 1 ? (payments[0]?.id ?? '') : '' };
         const method = sending ? methodOf(typed.shipping ?? '') : null;
+        // Days free (ADR 0147 d4), once for a buyer: one who had them for a product pays it from the first day.
+        const asking = cleanEmail(typed.email ?? '') || me?.email || '';
+        for (const l of buying) if (l.trial && (await hadTrial(l.product, asking, me?.id ?? ''))) delete l.trial;
         // VAT by the buyer's country (ADR 0134 d5); a business's number is checked with VIES only when the order is sent.
         const buyerCountry = post ? countryOf(typed.country) : shipTo;
         const vatNumber = post && typed.company === 'yes' && settings.vat && settings.reverse && inEu(homeCountry) && buyerCountry !== homeCountry ? euVatNumber(typed.taxCode ?? '', buyerCountry) : '';
         const checked = vatNumber && (await (deps.vies ?? viesCheck)(vatNumber)) === true ? new Date().toISOString() : '';
         const rule = vatRuleOf(settings, homeCountry, buyerCountry, checked !== '');
         const taxed = taxedTo(buying, method, rule, buyerCountry);
-        const totals = withCard(totalsOf(taxed.lines, taxed.method, settings, coupon, taxed.shippingRate), card);
+        const totals = withCard(totalsOf(freeFirst(taxed.lines), taxed.method, settings, coupon, taxed.shippingRate), card);
         // Nothing left to pay once a gift card paid (ADR 0135 d2): no way to pay is asked.
         const due = dueOf(totals);
         const page = (notice?: Notice, bad = new Set<string>(), status = 200): Response =>
           draw(
             said.checkout,
-            linesPart(said, taxed.lines.map((l) => ({ ...l, href: l.href })), money) +
+            linesPart(said, freeFirst(taxed.lines).map((l) => ({ ...l, href: l.href })), money) +
               totalsPart(said, totals, money, method ? method.name : null, settings.vat, taxNote(rule, buyerCountry, vatNumber)) +
               checkoutForm(said, settings, { action: `/_/checkout${query}`, typed, bad, methods: methodsAll(), money, subtotal: totals.subtotal, total: totals.total, payments, countries: countriesFor(language, homeCountry), delivered: sending, digital, due, remind: settings.carts.on, reviewMail: settings.reviewMail.on }),
             notice,
@@ -1460,6 +1527,11 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           return page({ text: nowhere(country), failed: true }, bad, 400);
         }
         if (fields.get('terms') !== 'yes') bad.add('terms');
+        // A coupon only for some buyers (ADR 0147 d3): another address is told so, and may take it off in the cart.
+        if (coupon && email && !couponFor(coupon, email)) {
+          bad.add('email');
+          return page({ text: said.checkoutCouponEmail.replace('{code}', coupon.code), failed: true }, bad, 400);
+        }
         if (bad.size) return page({ text: said.checkoutInvalid, failed: true }, bad, 400);
         // The buyer agrees to what they saw: a price or a delivery that changed since is shown again first.
         if (field('total', 20) !== String(totals.total) || lines.some((l) => l.price === null)) {
@@ -1493,7 +1565,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
             ...(country ? { country } : {}),
             company: company ? { name: typed.companyName ?? '', taxCode: typed.taxCode ?? '', registration: typed.registration ?? '' } : null,
           },
-          lines: taxed.lines.map((l) => ({ product: l.product, variant: l.variant, name: l.name, sku: l.sku, weight: l.weight, price: l.price, quantity: l.quantity, rate: settings.vat ? l.rate : 0, ...(l.renews ? { renews: l.renews } : {}), ...(l.delivered ? {} : { delivered: false as const }), ...(l.giftCard ? { gift: true as const, ...(l.to ? { to: l.to } : {}) } : {}) })),
+          lines: freeFirst(taxed.lines).map((l) => ({ product: l.product, variant: l.variant, name: l.name, sku: l.sku, weight: l.weight, price: l.price, quantity: l.quantity, rate: settings.vat ? l.rate : 0, ...(l.renews ? { renews: l.renews, ...(l.renewsIn ? { renewsIn: l.renewsIn } : {}), ...(l.trial ? { trial: l.trial } : {}) } : {}), ...(owedOf(l, taken.backordered) ? { backorder: owedOf(l, taken.backordered) } : {}), ...(l.delivered ? {} : { delivered: false as const }), ...(l.giftCard ? { gift: true as const, ...(l.to ? { to: l.to } : {}) } : {}) })),
           // Delivery is taxed at the site's first rate (totalsOf): kept, since the rates may change. Nothing sent: no way to deliver.
           shipping: method ? { id: chosen.id, name: chosen.name, price: totals.shipping, pickup: chosen.pickup, ...(settings.vat ? { rate: taxed.shippingRate ?? settings.rates[0] ?? 0 } : {}) } : { id: '', name: '', price: 0, pickup: '' },
           payment: (paying as PaymentChoice).id,
@@ -2581,7 +2653,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     return list();
   }
 
-  const coupons = async (): Promise<Coupon[]> => (await db.rows<Row>('SELECT * FROM shop_coupons ORDER BY code')).map(asCoupon).filter((c): c is Coupon => c !== null);
+  const coupons = async (): Promise<Coupon[]> => readCoupons(db);
 
   /**
    * Keeps a coupon (ADR 0065 d8), by its code: a new one, or one changed with
@@ -2589,7 +2661,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
    */
   async function saveCoupon(input: unknown): Promise<{ coupon: Coupon } | { error: string }> {
     const coupon = normalizeCoupon(input);
-    if (!coupon) return { error: 'a coupon needs a code (letters, digits, "-" and "_") and what it takes off: a percentage from 1 to 100, or a sum' };
+    if (!coupon) return { error: 'a coupon needs a code (letters, digits, "-" and "_") and what it takes off: a percentage from 1 to 100, a sum, or free delivery' };
     const before = await couponOf(coupon.code);
     if (!before && Number((await one('SELECT COUNT(*) AS n FROM shop_coupons', []))?.n ?? 0) >= MAX_COUPONS) return { error: `a shop keeps at most ${MAX_COUPONS} coupons: delete some that ended first` };
     const kept = { ...coupon, used: before?.used ?? 0 };
@@ -2597,6 +2669,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       db.upsert('shop_coupons', ['code', 'kind', 'value', 'ends', 'uses', 'used', 'minimum', 'created_at'], ['code'], ['kind', 'value', 'ends', 'uses', 'minimum']),
       [kept.code, kept.kind, kept.value, kept.ends, kept.uses, kept.used, kept.minimum, new Date().toISOString()],
     );
+    await keepLimits(db, kept);
     return { coupon: kept };
   }
 
@@ -2610,6 +2683,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     if (request.method === 'DELETE') {
       const code = couponCode(url.searchParams.get('code') ?? body.code);
       if (!code || (await db.changed('DELETE FROM shop_coupons WHERE code = ?', [code])) !== 1) return json({ error: 'there is no such coupon' }, 404);
+      await db.run('DELETE FROM shop_coupon_limits WHERE code = ?', [code]);
       return json({ coupons: await coupons() });
     }
     return json({ error: 'not found' }, 404);
@@ -2637,7 +2711,10 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       let crossed = false;
       await db.run('DELETE FROM shop_stock WHERE product = ?', [product]);
       for (const key of keys) {
-        const quantity = quantityOf(given[key]);
+        // On backorder (ADR 0147 d2) the stock may stand below nought by what is owed; it stays so when saved again.
+        const typed = given[key];
+        const owed = entry.product.backorders && typeof typed !== 'object' && /^\s*-\d{1,9}\s*$/.test(String(typed ?? '')) ? Number(String(typed).trim()) : null;
+        const quantity = owed ?? quantityOf(typed);
         if (quantity !== null) await db.run('INSERT INTO shop_stock (id, product, variant, quantity) VALUES (?, ?, ?, ?)', [stockId(product, key), product, key, quantity]);
         if ((quantity ?? 0) > 0 !== (before[key] ?? 0) > 0) crossed = true;
         // Back above its number, or back at all (ADR 0135 d4): only while it is counted.
@@ -2677,6 +2754,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         const order = card.order ? await orderBy('id', card.order) : null;
         await sendCard(card, String(row.code), order?.language ?? (await store.site()).language, { name: order?.data.buyer.name ?? '', email: order?.email ?? '' }).catch(() => undefined);
       }
+      // A sale planned (ADR 0147 d1): the day one starts or ends, the site is drawn again, and its pages say the price of the day.
+      await saleChores(now).catch(() => undefined);
       // Today's exchange rates (ADR 0134 d2), about once a day, only while the shop sells in another currency.
       if ((await settingsOf()).currencies.length) await keepRates(store, now).catch(() => undefined);
     },

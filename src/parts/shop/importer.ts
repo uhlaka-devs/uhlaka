@@ -10,7 +10,7 @@ import { type ContentType, MAX_COUPONS, normalizeShopSettings } from '../../core
 import type { ShopImporter } from '../../import/run.ts';
 import type { Store } from '../../site/store.ts';
 import { productsTypeFor } from './gate.ts';
-import { shopSchema, stockId } from './schema.ts';
+import { shopSchema, stockId, keepLimits } from './schema.ts';
 
 export function shopImporter(store: Store): ShopImporter {
   const db = store.database();
@@ -65,6 +65,8 @@ export function shopImporter(store: Store): ShopImporter {
         await db.run('INSERT INTO shop_coupons (code, kind, value, ends, uses, used, minimum, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
           coupon.code, coupon.kind, coupon.value, coupon.ends, coupon.uses, coupon.used, coupon.minimum, now,
         ]);
+        // Its limits (ADR 0147 d3): products, categories, addresses, free delivery.
+        await keepLimits(db, coupon);
         have++;
         added++;
       }

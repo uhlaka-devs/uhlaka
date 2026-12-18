@@ -28,8 +28,18 @@ export interface CartLine {
   rate: number;
   /** What is left when its stock is counted; null when it is not. */
   left: number | null;
-  /** Bought again every so many months (ADR 0112 d1): one at a time. */
+  /** Bought again every so many months (ADR 0112 d1), or weeks (ADR 0147 d4): one at a time. */
   renews?: number;
+  /** `renews` counts weeks (ADR 0147 d4); absent: months. */
+  renewsIn?: 'weeks';
+  /** Days free before it is first paid (ADR 0147 d4): the line costs nothing now, and its first renewal comes after them. */
+  trial?: number;
+  /** Its categories (ADR 0147 d3), by their names in the main language: what a coupon limited to some reads. */
+  categories?: string[];
+  /** Taken off by the coupon applied (ADR 0147 d3): false for a line the coupon is not for. */
+  off?: boolean;
+  /** Counted, it may still be bought past its stock (ADR 0147 d2). */
+  backorders?: true;
   /** Something is sent for it (ADR 0126 d3); false for what is only downloaded or used. */
   delivered: boolean;
   /** How many files its buyer downloads once it is paid (ADR 0126 d2). */
@@ -48,6 +58,8 @@ export interface Totals {
   /** The coupon taken (ADR 0065 d8), and what it took off the products; '' and 0 for none. Absent on orders placed before coupons. */
   coupon?: string;
   discount?: number;
+  /** The coupon made delivery free (ADR 0147 d3). */
+  freeShipping?: true;
   shipping: number;
   total: number;
   /** The VAT in the total, by rate, in the order of the site's rates; empty when VAT is not charged. */
@@ -73,11 +85,15 @@ export interface OrderData {
   /** `detail`: what an extension's order says under the line's name (ADR 0114 d2): a booking's day and time. */
   /** `delivered: false`: nothing is sent for it (ADR 0126 d3). */
   /** `gift`: a gift card (ADR 0135 d2), VAT-free and on no invoice; `to`, who it is for. */
-  lines: { product: string; variant: string; name: string; sku: string; weight?: number; price: number; quantity: number; rate: number; renews?: number; detail?: string; delivered?: false; gift?: true; to?: GiftTo }[];
+  /** `renewsIn: 'weeks'`: `renews` counts weeks (ADR 0147 d4); `trial`: the days free before its first renewal. */
+  /** `backorder`: how many of it were ordered past its stock, sent when it comes (ADR 0147 d2). */
+  lines: { product: string; variant: string; name: string; sku: string; weight?: number; price: number; quantity: number; rate: number; renews?: number; renewsIn?: 'weeks'; trial?: number; backorder?: number; detail?: string; delivered?: false; gift?: true; to?: GiftTo }[];
   /** `rate`: the VAT rate delivery was taxed at (ADR 0122 d2); orders placed before it have none. */
   shipping: { id: string; name: string; price: number; pickup: string; rate?: number };
   /** A renewal (ADR 0112 d2): the order it renews. */
   renews?: string;
+  /** A change of plan (ADR 0147 d4): the paid order whose plan this one takes the place of, what was left of it counted. */
+  changes?: string;
   /**
    * `transfer`, `cod`, or a way to pay an extension offers (ADR 0076 d4.1):
    * `<extension>:<method>`, whose words as the buyer read them are `paymentName`.
@@ -269,20 +285,34 @@ export function totalsPart(said: Words, totals: Totals, money: (n: number) => st
 }
 
 /** The lines of an order, or of a cart that is only read. */
-/** Under a line that renews (ADR 0112 d1): every how many months it is bought again. */
-export const renewsText = (said: Words, months: number | undefined): string => (months ? (months === 1 ? said.shopRenewsMonth : said.shopRenewsMonths.replace('{months}', String(months))) : '');
+/** Under a line that renews (ADR 0112 d1): every how many months, or weeks (ADR 0147 d4), it is bought again; and the days free first. */
+export const renewsText = (said: Words, count: number | undefined, unit?: 'weeks', trial?: number): string => {
+  if (!count) return '';
+  const every =
+    unit === 'weeks'
+      ? count === 1
+        ? said.shopRenewsWeek
+        : said.shopRenewsWeeks.replace('{weeks}', String(count))
+      : count === 1
+        ? said.shopRenewsMonth
+        : said.shopRenewsMonths.replace('{months}', String(count));
+  return trial ? `${(trial === 1 ? said.shopTrialDay : said.shopTrialDays.replace('{days}', String(trial)))}, ${every.charAt(0).toLowerCase()}${every.slice(1)}` : every;
+};
+
+/** Under a line ordered past its stock (ADR 0147 d2): how many are sent when they come. */
+export const backorderText = (said: Words, count: number | undefined): string => (count ? said.shopBackordered.replace('{count}', String(count)) : '');
 
 /** Under a gift card's line (ADR 0135 d2): who it is for, and the day it goes; '' for the buyer's own. */
 export const giftToText = (said: Words, to: GiftTo | undefined): string =>
   to && (to.name || to.email) ? `${said.giftCardFor.replace('{name}', to.name || to.email)}${to.day ? ` · ${said.giftCardOn.replace('{day}', to.day)}` : ''}` : '';
 
-export function linesPart(said: Words, lines: { name: string; variant: string; price: number; quantity: number; href?: string; renews?: number; detail?: string; to?: GiftTo }[], money: (n: number) => string): string {
+export function linesPart(said: Words, lines: { name: string; variant: string; price: number; quantity: number; href?: string; renews?: number; renewsIn?: 'weeks'; trial?: number; backorder?: number; detail?: string; to?: GiftTo }[], money: (n: number) => string): string {
   return (
     `<table class="cart-lines"><thead><tr><th scope="col">${escape(said.cartProduct)}</th><th scope="col">${escape(said.cartPrice)}</th><th scope="col">${escape(said.shopQuantity)}</th><th scope="col">${escape(said.cartLineTotal)}</th></tr></thead><tbody>` +
     lines
       .map(
         (l) =>
-          `<tr><td>${l.href ? `<a href="${escape(l.href)}">${escape(l.name)}</a>` : escape(l.name)}${l.variant ? `<br><small>${escape(l.variant)}</small>` : ''}${l.renews ? `<br><small data-renews="${l.renews}">${escape(renewsText(said, l.renews))}</small>` : ''}${l.detail ? `<br><small data-line-detail>${escape(l.detail)}</small>` : ''}${giftToText(said, l.to) ? `<br><small data-gift-to>${escape(giftToText(said, l.to))}</small>` : ''}</td>` +
+          `<tr><td>${l.href ? `<a href="${escape(l.href)}">${escape(l.name)}</a>` : escape(l.name)}${l.variant ? `<br><small>${escape(l.variant)}</small>` : ''}${l.renews ? `<br><small data-renews="${l.renews}">${escape(renewsText(said, l.renews, l.renewsIn, l.trial))}</small>` : ''}${l.backorder ? `<br><small data-backorder="${l.backorder}">${escape(backorderText(said, l.backorder))}</small>` : ''}${l.detail ? `<br><small data-line-detail>${escape(l.detail)}</small>` : ''}${giftToText(said, l.to) ? `<br><small data-gift-to>${escape(giftToText(said, l.to))}</small>` : ''}</td>` +
           `<td>${escape(money(l.price))}</td><td>${l.quantity}</td><td>${escape(money(l.price * l.quantity))}</td></tr>`,
       )
       .join('') +
@@ -298,7 +328,8 @@ export function payText(said: Words, order: Pick<Order, 'number' | 'data'>, mone
   const { data } = order;
   // What a gift card left to pay (ADR 0135 d2).
   const due = dueOf(data.totals);
-  if (data.payment === GIFT_PAID) return said.orderPaidByCard;
+  // Nothing to pay at all (ADR 0147 d4: days free): no card paid it.
+  if (data.payment === GIFT_PAID) return data.totals.card ? said.orderPaidByCard : said.orderNothingToPay;
   if (data.payment === '') return said.orderPayChoose.replace('{total}', money(due));
   if (data.payment === 'cod') return said.orderPayCod.replace('{total}', money(due));
   if (byExtension(data.payment)) return said.orderPayWith.replace('{total}', money(due)).replace('{method}', data.paymentName || data.payment);
@@ -414,7 +445,7 @@ export function orderText(order: Order): string {
   const { data } = order;
   const money = (n: number): string => moneyText(n, data.currency, order.language);
   const out = [said.order.replace('{number}', String(order.number)), ''];
-  for (const l of data.lines) out.push(`${l.quantity} × ${l.name}${l.variant ? ` (${l.variant})` : ''}${l.renews ? ` (${renewsText(said, l.renews).toLowerCase()})` : ''}${l.detail ? ` (${l.detail})` : ''}${giftToText(said, l.to) ? ` (${giftToText(said, l.to)})` : ''}: ${money(l.price * l.quantity)}`);
+  for (const l of data.lines) out.push(`${l.quantity} × ${l.name}${l.variant ? ` (${l.variant})` : ''}${l.renews ? ` (${renewsText(said, l.renews, l.renewsIn, l.trial).toLowerCase()})` : ''}${l.backorder ? ` (${backorderText(said, l.backorder).toLowerCase()})` : ''}${l.detail ? ` (${l.detail})` : ''}${giftToText(said, l.to) ? ` (${giftToText(said, l.to)})` : ''}: ${money(l.price * l.quantity)}`);
   out.push('', `${said.cartSubtotal}: ${money(data.totals.subtotal)}`);
   if (data.totals.discount) out.push(`${said.cartCouponOff.replace('{code}', data.totals.coupon ?? '')}: −${money(data.totals.discount)}`);
   // A renewal is not delivered (ADR 0112 d2): it has no way to deliver.

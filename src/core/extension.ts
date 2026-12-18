@@ -633,6 +633,10 @@ export interface TraitField {
   many?: true;
   /** A number field: the months after which an entry, sold, renews (ADR 0112 d1). One field of a type at most. */
   renews?: true;
+  /** A choice field of two options: whether `renews` counts months (the first) or weeks (the second) (ADR 0147 d4). */
+  renewsIn?: true;
+  /** A number field: the days an entry that renews is free first (ADR 0147 d4). */
+  trial?: true;
 }
 
 /** A column of the admin's list of a type: its words, and the action that answers its values (`{ values: { <entry>: "12" } }`). */
@@ -703,6 +707,16 @@ function traitParts(raw: Record<string, unknown>, where: string, problems: strin
       if (kind !== 'number') problems.push(`${where}.fields.${key}: the months after which an entry renews are a number`);
       else if (fields.some((x) => x.renews)) problems.push(`${where}.fields.${key}: one field of a type says when its entries renew`);
       else field.renews = true;
+    }
+    if (f.renewsIn === true) {
+      if (kind !== 'choice' || field.options?.length !== 2) problems.push(`${where}.fields.${key}: what an entry renews by is a choice of two, months then weeks`);
+      else if (fields.some((x) => x.renewsIn)) problems.push(`${where}.fields.${key}: one field of a type says what its entries renew by`);
+      else field.renewsIn = true;
+    }
+    if (f.trial === true) {
+      if (kind !== 'number') problems.push(`${where}.fields.${key}: the days free before an entry is paid are a number`);
+      else if (fields.some((x) => x.trial)) problems.push(`${where}.fields.${key}: one field of a type says the days free`);
+      else field.trial = true;
     }
     fields.push(field);
   }
@@ -806,6 +820,8 @@ export function withTraits(manifest: Pick<ExtensionManifest, 'name' | 'types'>, 
       const field: TypeField = { key: f.key, label: word(f.label), kind: f.kind, trait: mark };
       if (f.options) field.options = f.options.map(word);
       if (f.renews) field.renews = true;
+      if (f.renewsIn) field.renewsIn = true;
+      if (f.trial) field.trial = true;
       if (f.kind === 'entries') {
         const to = byTrait.get(traitOf(manifest.name, f.to ?? ''));
         if (!to) continue;

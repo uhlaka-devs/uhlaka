@@ -94,6 +94,12 @@ async function saveStock(): Promise<void> {
     <label class="field"><span>{t.shop.sale}</span><input type="text" inputmode="decimal" value={typedMoney(p.sale)} onchange={(e) => set({ sale: money(e.currentTarget.value) })} data-product-sale /></label>
   </div>
   <small>{t.shop.saleHint}</small>
+  <!-- A sale planned (ADR 0147 d1): its days, the last included. -->
+  <div class="two">
+    <label class="field"><span>{t.shop.saleFrom}</span><input type="date" value={p.saleFrom ?? ''} onchange={(e) => set({ saleFrom: e.currentTarget.value || undefined })} data-product-sale-from /></label>
+    <label class="field"><span>{t.shop.saleUntil}</span><input type="date" min={p.saleFrom || undefined} value={p.saleUntil ?? ''} onchange={(e) => set({ saleUntil: e.currentTarget.value || undefined })} data-product-sale-until /></label>
+  </div>
+  <small>{t.shop.saleDaysHint}</small>
   {#each shop.currencies as c (c.code)}
     <fieldset class="in-currency" data-product-currency={c.code}>
       <legend>{say(t.shop.pricesIn, { code: c.code })}</legend>
@@ -162,16 +168,19 @@ async function saveStock(): Promise<void> {
             <td><input type="text" inputmode="decimal" aria-label={`${key}: ${t.shop.sale}`} value={typedMoney(variant(key).sale)} onchange={(e) => setVariant(key, { sale: money(e.currentTarget.value) })} /></td>
             <td><input type="text" maxlength="60" aria-label={`${key}: ${t.shop.sku}`} placeholder={p.sku} value={variant(key).sku} onchange={(e) => setVariant(key, { sku: e.currentTarget.value })} /></td>
             <td><input type="text" inputmode="decimal" aria-label={`${key}: ${t.shop.weight}`} placeholder={typedWeight(p.weight)} value={typedWeight(variant(key).weight)} onchange={(e) => setVariant(key, { weight: kilos(e.currentTarget.value) })} /></td>
-            {#if p.counted}<td><input type="number" min="0" aria-label={`${key}: ${t.shop.stock}`} value={stock[key] ?? ''} oninput={(e) => ((stock = { ...stock, [key]: e.currentTarget.value }), (saved = false))} data-product-stock={key} />{#if waiting[key]}<small data-product-waiting={key}>{say(t.shop.waiting, { count: waiting[key] })}</small>{/if}</td>{/if}
+            {#if p.counted}<td><input type="number" min={p.backorders ? undefined : 0} aria-label={`${key}: ${t.shop.stock}`} value={stock[key] ?? ''} oninput={(e) => ((stock = { ...stock, [key]: e.currentTarget.value }), (saved = false))} data-product-stock={key} />{#if waiting[key]}<small data-product-waiting={key}>{say(t.shop.waiting, { count: waiting[key] })}</small>{/if}</td>{/if}
           </tr>
         {/each}
       </tbody>
     </table>
   {:else if p.counted}
-    <label class="field"><span>{t.shop.stock}</span><input type="number" min="0" value={stock[''] ?? ''} oninput={(e) => ((stock = { ...stock, '': e.currentTarget.value }), (saved = false))} data-product-stock="" />{#if waiting['']}<small data-product-waiting="">{say(t.shop.waiting, { count: waiting[''] })}</small>{/if}</label>
+    <label class="field"><span>{t.shop.stock}</span><input type="number" min={p.backorders ? undefined : 0} value={stock[''] ?? ''} oninput={(e) => ((stock = { ...stock, '': e.currentTarget.value }), (saved = false))} data-product-stock="" />{#if waiting['']}<small data-product-waiting="">{say(t.shop.waiting, { count: waiting[''] })}</small>{/if}</label>
   {/if}
   {#if p.counted}
     <!-- Its own low-stock number (ADR 0135 d4). -->
+    <!-- Backorders (ADR 0147 d2). -->
+    <label class="check"><input type="checkbox" checked={p.backorders === true} onchange={(e) => set({ backorders: e.currentTarget.checked ? true : undefined })} data-product-backorders /><span>{t.shop.backorders}</span></label>
+    {#if p.backorders}<small>{t.shop.backordersHint}</small>{/if}
     <label class="field"><span>{t.shop.lowStock}</span><input type="number" min="0" max="100000" value={p.lowStock ?? ''} onchange={(e) => set({ lowStock: e.currentTarget.value.trim() === '' ? undefined : Number(e.currentTarget.value) })} data-product-low-stock /><small>{t.shop.lowStockHint}</small></label>
     <div class="row">
       <button type="button" onclick={saveStock} data-product-save-stock>{t.shop.stockSave}</button>
