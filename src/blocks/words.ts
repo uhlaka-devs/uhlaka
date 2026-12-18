@@ -531,6 +531,7 @@ export const en = {
   mailOrderNewSubject: 'A new order: {number}, {total}',
   shopRenewsMonth: 'Renews every month',
   shopRenewsMonths: 'Renews every {months} months',
+  shopPlanCredit: "Less {amount} left of {name}",
   shopRenewsWeek: "Renews every week",
   shopRenewsWeeks: "Renews every {weeks} weeks",
   shopTrialDay: "Free for the first day",

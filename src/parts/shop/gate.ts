@@ -190,7 +190,8 @@ export function shopGate(store: Store): ShopGate {
     },
     lent: {
       get: (id) => lend((l) => l.get(id)),
-      again: (id, product, charge) => lend((l) => l.again(id, product, charge)),
+      again: (id, product, charge, to) => lend((l) => l.again(id, product, charge, to)),
+      changePlan: (id, product, to, period, charge) => lend((l) => l.changePlan(id, product, to, period, charge)),
       make: (asked) => lend((l) => l.make(asked)),
       paid: (id) => lend((l) => l.paid(id)),
       refunded: (id) => lend((l) => l.refunded(id)),

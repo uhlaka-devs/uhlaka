@@ -94,14 +94,14 @@ describe('a WooCommerce shop planned (ADR 0136 d2)', () => {
     expect(shirt?.tax).toBe('reduced-rate');
   });
 
-  test('external, grouped, downloadable and a sale planned for later', () => {
+  test('external, grouped, downloadable and a sale planned for later (ADR 0147 d1)', () => {
     expect(product('market-mug')).toMatchObject({ product: { price: null }, blocks: [{ type: 'buttons', content: { items: [{ action: { label: 'Buy on Market', href: 'https://market.example/mug' } }] } }] });
     expect(product('mug-set')?.blocks[0]).toMatchObject({ type: 'buttons', content: { items: [{ action: { label: 'Blue mug', href: '/products/blue-mug/' } }] } });
     expect(product('glaze-guide')).toMatchObject({ tax: 'none', product: { delivered: false, price: 2000 } });
-    expect(product('green-mug')).toMatchObject({ publish: false, product: { sale: null, counted: true }, stock: { '': 0 } });
+    expect(product('green-mug')).toMatchObject({ publish: false, product: { sale: 3000, saleFrom: '2100-01-01', counted: true }, stock: { '': 0 } });
     const notes = plan.notes.join('\n');
     expect(notes).toContain('"Glaze guide"');
-    expect(notes).toContain('Sales planned for later');
+    expect(notes).not.toContain('Sales planned for later');
     expect(notes).toContain('Orders and customers are not brought (the file holds 1 order)');
   });
 
@@ -113,15 +113,15 @@ describe('a WooCommerce shop planned (ADR 0136 d2)', () => {
     expect(plan.notes.join('\n')).not.toContain('comment');
   });
 
-  test('coupons: what a coupon here holds, and what it cannot is said', () => {
+  test('coupons: what a coupon here holds, with its limits (ADR 0147 d3), and what it cannot is said', () => {
     expect(plan.shop?.coupons).toEqual([
       { code: 'SUMMER10', kind: 'percent', value: 10, ends: '2026-12-31', uses: 100, used: 7, minimum: null },
-      { code: 'FIVEOFF', kind: 'amount', value: 500, ends: '', uses: null, used: 0, minimum: 5000 },
-      { code: 'PERMUG', kind: 'amount', value: 200, ends: '', uses: null, used: 0, minimum: null },
+      { code: 'FIVEOFF', kind: 'amount', value: 500, ends: '', uses: null, used: 0, minimum: 5000, free: true },
+      { code: 'PERMUG', kind: 'amount', value: 200, ends: '', uses: null, used: 0, minimum: null, products: ['products/blue-mug'] },
     ]);
     const notes = plan.notes.join('\n');
-    expect(notes).toContain('without those limits');
-    expect(notes).toContain('"FIVEOFF", "PERMUG"');
+    expect(notes).not.toContain('without those limits');
+    expect(notes).toContain('"PERMUG"');
     expect(notes).toContain('"bad code!"');
   });
 

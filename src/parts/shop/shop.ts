@@ -296,6 +296,8 @@ export interface LentOrder {
   vat: boolean;
   /** A renewal (ADR 0112 d2): the id of the order it renews. */
   renews?: string;
+  /** A change of plan (ADR 0147 d4): the id of the paid order whose plan it takes the place of. */
+  changes?: string;
 }
 
 /** What an extension asks an order to be made with (ADR 0114 d2). */
@@ -326,7 +328,14 @@ export interface OrdersLent {
    * way. `charge` asks the way's extension to take it by itself; otherwise,
    * or when it cannot, the buyer is sent the order to pay.
    */
-  again: (id: string, product: string, charge?: ChargeAgain) => Promise<LentOrder>;
+  again: (id: string, product: string, charge?: ChargeAgain, to?: string) => Promise<LentOrder>;
+  /**
+   * A change of plan (ADR 0147 d4): a new order for `to`, a product that
+   * renews, at its price now less what is left of the period the earlier
+   * order paid for `product`, to the same buyer, paid the same way (or sent
+   * to them to pay). Its `changes` is the earlier order's id; `link` its page.
+   */
+  changePlan: (id: string, product: string, to: string, period: { from: unknown; until: unknown }, charge?: ChargeAgain) => Promise<LentOrder & { link: string }>;
   /**
    * An order an extension makes for one product (ADR 0114 d2): its price
    * now, quantity 1, `detail` under its name, no delivery, the way to pay
@@ -372,6 +381,7 @@ const lentOrder = (o: Order): LentOrder => ({
   tracking: o.data.tracking,
   vat: o.data.vat,
   ...(o.data.renews ? { renews: o.data.renews } : {}),
+  ...(o.data.changes ? { changes: o.data.changes } : {}),
   ...(o.data.refunds?.length ? { refunds: o.data.refunds } : {}),
 });
 
@@ -2772,6 +2782,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         return order ? lentOrder(order) : null;
       },
       again,
+      changePlan,
       make,
       paid: (id) => changeFor(id, (o) => (o.state === 'waiting' ? { state: 'paid' } : null)),
       refunded: (id) => changeFor(id, (o) => (o.state === 'refunded' ? null : { state: 'refunded' })),
@@ -2902,8 +2913,21 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     return { number: order.number, link };
   }
 
-  /** A renewal (ADR 0112 d2), as {@link OrdersLent.again} says. */
-  async function again(id: string, product: string, charge?: ChargeAgain): Promise<LentOrder> {
+  /** The way a renewal or a change of plan is paid (ADR 0147 d4): the earlier order's, unless nothing paid it, when the buyer chooses. */
+  const wayAgain = (earlier: Order, settings: ShopSettings): Pick<OrderData, 'payment' | 'paymentName' | 'transfer'> => {
+    if (earlier.data.payment === GIFT_PAID || earlier.data.payment === '') return { payment: '', transfer: null };
+    return {
+      payment: earlier.data.payment,
+      ...(earlier.data.paymentName ? { paymentName: earlier.data.paymentName } : {}),
+      transfer: earlier.data.payment === 'transfer' && settings.transfer.on ? { holder: settings.transfer.holder, iban: settings.transfer.iban, bank: settings.transfer.bank } : null,
+    };
+  };
+
+  /**
+   * The earlier paid order, its line that renews of `product`, and the
+   * currency it was bought in while the shop still sells in it (ADR 0134 d1).
+   */
+  const earlierLine = async (id: string, product: string): Promise<{ earlier: Order; line: OrderData['lines'][number]; site: Site; settings: ShopSettings; main: string; kept: ShopCurrency | null }> => {
     const earlier = await orderBy('id', String(id));
     if (!earlier) throw new Error('there is no such order');
     if (!PAID_STATES.includes(earlier.state)) throw new Error(`order ${earlier.number} was not paid: there is nothing to renew`);
@@ -2911,20 +2935,54 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     if (!line) throw new Error(`order ${earlier.number} has no line of "${String(product).slice(0, 80)}" that renews`);
     const site = await store.site();
     const settings = await settingsOf();
-    // Renewed in the currency it was bought in, while the shop still sells in it (ADR 0134 d1); otherwise in the main one.
     const main = site.business?.currency || 'RON';
     const kept = earlier.data.currency === main ? null : (settings.currencies.find((c) => c.code === earlier.data.currency) ?? null);
-    const now = await resolve(site, settings, { product: line.product, variant: line.variant, quantity: 1 }, kept);
-    if (now.price === null || !now.renews) throw new Error(`${line.name} is no longer sold as a product that renews`);
+    return { earlier, line, site, settings, main, kept };
+  };
+
+  /**
+   * Places a renewal or a change of plan made from an earlier order, then
+   * asks the way that paid it to take it by itself (ADR 0112 d3); otherwise
+   * the buyer is sent it to pay. One that costs nothing is paid at once.
+   */
+  async function placeAgain(earlier: Order, data: OrderData, site: Site, charge: ChargeAgain | undefined, what: TemplateName): Promise<Order> {
+    let order = await place(data, earlier.email, earlier.visitorId, earlier.language, 'waiting');
+    told('order.made', order);
+    let taken = data.totals.total === 0;
+    if (!taken && charge && byExtension(data.payment)) taken = await charge(data.payment, { order: askOf(order), earlier: earlier.id }).catch(() => false);
+    if (taken) {
+      const changed = await change(order, { state: 'paid' }, null);
+      if (!('error' in changed)) return changed.order;
+    }
+    await tell(order.email, what, order, orderLink(site, null, order));
+    order = (await orderBy('id', order.id)) ?? order;
+    return order;
+  }
+
+  /**
+   * A renewal (ADR 0112 d2), as {@link OrdersLent.again} says. With `to`, it
+   * renews into another plan that renews (ADR 0147 d4: a cheaper plan chosen
+   * takes the place of the one paid when it ends). The coupon of the earlier
+   * order is taken off again when it is one for renewals that has not ended
+   * (ADR 0147 d5).
+   */
+  async function again(id: string, product: string, charge?: ChargeAgain, to?: string): Promise<LentOrder> {
+    const { earlier, line, site, settings, main, kept } = await earlierLine(id, product);
+    const next = to && to !== line.product ? String(to).slice(0, 200) : line.product;
+    const now = await resolve(site, settings, { product: next, variant: next === line.product ? line.variant : '', quantity: 1 }, kept);
+    if (now.price === null || !now.renews) throw new Error(`${next === line.product ? line.name : now.name} is no longer sold as a product that renews`);
     const rate = settings.vat ? now.rate : 0;
+    // A coupon for renewals (ADR 0147 d5): its days, not its uses, and only off what it is for.
+    const code = earlier.data.totals.coupon ?? '';
+    const found = code ? await couponOf(code) : null;
+    const coupon = found?.renewals && (!found.ends || found.ends >= todayOf()) && couponTakes(found, now.product, now.categories ?? []) ? (kept && found.kind === 'amount' ? { ...found, value: convert(found.value, { ...kept, rounding: 'none' }) } : found) : null;
+    const lines = [{ product: now.product, variant: now.variant, name: now.name, sku: now.sku, weight: now.weight, price: now.price, quantity: 1, rate, renews: now.renews, ...(now.renewsIn ? { renewsIn: now.renewsIn } : {}) }];
     const data: OrderData = {
       buyer: earlier.data.buyer,
-      lines: [{ product: now.product, variant: now.variant, name: now.name, sku: now.sku, weight: now.weight, price: now.price, quantity: 1, rate, renews: now.renews }],
+      lines,
       shipping: { id: '', name: '', price: 0, pickup: '' },
-      payment: earlier.data.payment,
-      ...(earlier.data.paymentName ? { paymentName: earlier.data.paymentName } : {}),
-      transfer: earlier.data.payment === 'transfer' && settings.transfer.on ? { holder: settings.transfer.holder, iban: settings.transfer.iban, bank: settings.transfer.bank } : null,
-      totals: totalsOf([{ price: now.price, quantity: 1, rate }], null, settings),
+      ...wayAgain(earlier, settings),
+      totals: totalsOf(lines, null, settings, coupon ? { code: coupon.code, kind: coupon.kind, value: coupon.value } : null),
       vat: settings.vat,
       currency: kept?.code ?? main,
       ...(kept ? { exchange: { main, rate: kept.rate } } : {}),
@@ -2933,16 +2991,59 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       history: [{ state: 'waiting', at: new Date().toISOString() }],
       renews: earlier.id,
     };
-    const order = await place(data, earlier.email, earlier.visitorId, earlier.language, 'waiting');
-    told('order.made', order);
-    let taken = false;
-    if (charge && byExtension(data.payment)) taken = await charge(data.payment, { order: askOf(order), earlier: earlier.id }).catch(() => false);
-    if (taken) {
-      const changed = await change(order, { state: 'paid' }, null);
-      if (!('error' in changed)) return lentOrder(changed.order);
-    }
-    await tell(order.email, 'orderRenew', order, orderLink(site, null, order));
-    return lentOrder((await orderBy('id', order.id)) ?? order);
+    return lentOrder(await placeAgain(earlier, data, site, charge, 'orderRenew'));
+  }
+
+  /**
+   * A change of plan (ADR 0147 d4), as {@link OrdersLent.changePlan} says:
+   * an order for `to` at its price now, less what is left of the period the
+   * earlier order paid for `product` (`from` to `until`), counted by the
+   * minute, never below nought; paid the same way, or sent to the buyer.
+   */
+  async function changePlan(id: string, product: string, to: string, period: { from: unknown; until: unknown }, charge?: ChargeAgain): Promise<LentOrder & { link: string }> {
+    const { earlier, line, site, settings, main, kept } = await earlierLine(id, product);
+    const next = String(to ?? '').slice(0, 200);
+    if (!next || next === line.product) throw new Error('a plan is changed for another one');
+    const now = await resolve(site, settings, { product: next, variant: '', quantity: 1 }, kept);
+    if (now.price === null || !now.renews) throw new Error(`"${next.slice(0, 80)}" is not sold as a product that renews`);
+    const from = Date.parse(String(period?.from ?? ''));
+    const until = Date.parse(String(period?.until ?? ''));
+    if (!Number.isFinite(from) || !Number.isFinite(until) || until <= from) throw new Error('the period paid is given by when it started and when it ends');
+    const left = Math.max(0, Math.min(1, (until - Date.now()) / (until - from)));
+    const credit = Math.min(now.price, Math.round(line.price * left));
+    const said = wordsFor(earlier.language);
+    const rate = settings.vat ? now.rate : 0;
+    const lines = [
+      {
+        product: now.product,
+        variant: '',
+        name: now.name,
+        sku: now.sku,
+        weight: now.weight,
+        price: now.price - credit,
+        quantity: 1,
+        rate,
+        renews: now.renews,
+        ...(now.renewsIn ? { renewsIn: now.renewsIn } : {}),
+        ...(credit ? { detail: said.shopPlanCredit.replace('{amount}', moneyText(credit, kept?.code ?? main, earlier.language)).replace('{name}', line.name) } : {}),
+      },
+    ];
+    const data: OrderData = {
+      buyer: earlier.data.buyer,
+      lines,
+      shipping: { id: '', name: '', price: 0, pickup: '' },
+      ...wayAgain(earlier, settings),
+      totals: totalsOf(lines, null, settings),
+      vat: settings.vat,
+      currency: kept?.code ?? main,
+      ...(kept ? { exchange: { main, rate: kept.rate } } : {}),
+      note: '',
+      tracking: '',
+      history: [{ state: 'waiting', at: new Date().toISOString() }],
+      changes: earlier.id,
+    };
+    const order = await placeAgain(earlier, data, site, charge, 'orderReceived');
+    return { ...lentOrder(order), link: orderLink(site, null, order) };
   }
 
   /** A change an extension asks for: none when the order is already so. */
