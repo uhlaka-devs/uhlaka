@@ -148,3 +148,4 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0144 — A picture replaced everywhere, its light and colour](0144-a-picture-replaced-everywhere-light-and-colour.md)
 - [ADR 0145 — What a version number says: major, minor, patch, and the phase after a dash](0145-what-a-version-number-says.md)
 - [ADR 0146 — What the final check before beta 1 found: what a WordPress site expects is built, the rest left out with its reason](0146-what-the-final-check-before-beta-1-found.md)
+- [ADR 0147 — Content and the site before beta 1: entries moved and locked, comments approved, category pages, words per language, captions and playlists, the header's social links](0147-content-and-the-site-before-beta-1.md)

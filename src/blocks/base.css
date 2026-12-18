@@ -52,6 +52,7 @@ img{max-width:100%;height:auto;display:block}
 .site-tools:empty{display:block}
 /* The business's profiles in the header (ADR 0147 d7): small links; on a phone, in the menu's panel when there is one. */
 .site-social ul{display:flex;flex-wrap:wrap;gap:var(--t-space-xs) var(--t-space-sm);margin:0;padding:0;list-style:none;font-size:var(--t-size-sm)}
+.site-social a{color:inherit;text-decoration:none}.site-social a:hover{text-decoration:underline}
 .social-phone{display:none}
 .site-search{position:relative}
 .button.site-action-phone{display:none}
