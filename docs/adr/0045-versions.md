@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (owner, 2026-11-21: "clar trebuie alpha. si va ramane in alpha pana cand implementam tot ce am stabilit. apoi, trecem in beta pentru testare si corectare erori si abia apoi la stable. putem avea evident mai multe versiuni de alpha si de beta, in functie de dezvoltare si verificare.")
 - **Date:** 2026-11-21
+- **Changed by:** ADR 0141 d4 (beta is `1.0.0-beta.N`, stable `1.0.0`), ADR 0145 (what each number means; release candidates)
 - **Builds on:** ADR 0023 (installation: releases on GitHub, `thecms update`), ADR 0037 d4 (the four stages)
 
 The program had a version, 0.1.0, and a way to publish a release (a tag
