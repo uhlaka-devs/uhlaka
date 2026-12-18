@@ -45,5 +45,4 @@ within the runtime's five seconds.
   a script-free static search does not exist.
 - **Stemming and ranking by language** (`tables` finding `table`), and a
   search across the site's other languages chosen by the visitor's.
-- **A site of many thousands of pages**, for which the index should be kept
-  in the database and follow the publications.
+- ~~**A site of many thousands of pages**~~: done in ADR 0099, measured by ADR 0111.

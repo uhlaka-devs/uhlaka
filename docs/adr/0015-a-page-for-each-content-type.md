@@ -54,4 +54,4 @@ part, not for a template language.
 ## Not done here
 
 - A different page for each category of a type.
-- The type's list page (`/projects/`) designed the same way.
+- ~~The type's list page (`/projects/`) designed the same way.~~ Done in ADR 0088.

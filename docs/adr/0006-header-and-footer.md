@@ -76,7 +76,7 @@ the public page.
 ## Not yet
 
 - ~~A menu for small screens, menu order and sub-menus.~~ Done in ADR 0008.
-- **Several footer columns**, a logo with the name beside it, a favicon.
+- ~~**Several footer columns**, a logo with the name beside it, a favicon.~~ Done in ADR 0085 (stage 4), ADR 0091 and ADR 0117 d1.
 - ~~**Page templates** (a landing page without header, a page with a sidebar).~~ Done as layouts in ADR 0035.
 
 ## Verification

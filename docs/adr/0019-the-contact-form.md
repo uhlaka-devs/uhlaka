@@ -56,6 +56,6 @@ or erased at once.
 
 ## Not done here
 
-- Fields the owner chooses (a phone number, a subject, a file).
-- A notice in the admin of unread messages.
-- Running the form service inside the editor's process for one-machine setups.
+- ~~Fields the owner chooses (a phone number, a subject, a file).~~ Done in ADR 0049 and ADR 0107 d5.
+- ~~A notice in the admin of unread messages.~~ Done in ADR 0075.
+- ~~Running the form service inside the editor's process for one-machine setups.~~ Done in ADR 0038.

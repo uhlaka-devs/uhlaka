@@ -63,10 +63,6 @@ process under a user of its own, with no network but its declared hosts.
 
 ## Not yet
 
-- **Waiting on an extension's answer** before the change is made (an event
-  that can refuse a comment, a filter on a page's words). Events are told
-  after; a hook that decides comes with the shop's needs (stage 2).
-- **Workers.** Each extension as a Worker bound to the runtime comes with
-  stage 3 (ADR 0037 d4).
-- **More events**: an order paid, a member signed up, as the shop and the
-  accounts arrive.
+- ~~**Waiting on an extension's answer**~~ before the change is made: done in ADR 0062.
+- ~~**Workers.**~~ Done in ADR 0116.
+- ~~**More events**~~: done with ADR 0064 and ADR 0065.

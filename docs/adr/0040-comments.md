@@ -57,9 +57,7 @@ comments with it.
 
 ## Not yet
 
-- **Replies to a comment**, and the owner answering under it.
+- ~~**Replies to a comment**, and the owner answering under it.~~ Done in ADR 0120.
 - **Telling the writer** when their comment is approved.
-- **A filter for spam** beyond the hidden field, the limit per visitor and
-  moderation: a list of words, or a service, as an extension (ADR 0037 d3).
-- **Comments in other languages** of an entry: entries are in the main language
-  (ADR 0024), and so are their comments.
+- ~~**A filter for spam**~~ as an extension: done in ADR 0062 (`comment.check`).
+- ~~**Comments in other languages** of an entry.~~ Done in ADR 0054 and ADR 0120.

@@ -133,7 +133,7 @@ A phone was sent the same 2400-pixel picture as a wide screen. Now:
   smaller one.
 - **The logo** keeps one size; it is drawn small.
 - **Dropping a file onto the page** to upload it; upload is from the panel.
-- **SVG**, and replacing an image everywhere it is used.
+- **SVG**, and replacing an image everywhere it is used. *Replacing: built by ADR 0144.*
 - **Location data is removed only by the admin** (d3), not by the server.
 - **Formatting is tested in Chromium only.** d5 is what makes other browsers
   safe; it does not make them tested.

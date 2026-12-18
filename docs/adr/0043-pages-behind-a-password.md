@@ -43,4 +43,4 @@ then, a page that is not published is seen only in the admin.
 ## Not yet
 
 - **Entries behind a password**, and a whole section of the site behind one.
-- **A page for members only**, with the accounts of stage 2.
+- ~~**A page for members only**~~: done in ADR 0064.

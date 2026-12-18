@@ -69,6 +69,6 @@ The WordPress import still brings images only.
 
 ## Not done here
 
-- The blocks that use them (video, sound, a list of files): the next record.
+- ~~The blocks that use them (video, sound, a list of files)~~: done in ADR 0047.
 - Smaller copies or a poster frame of a video, made in the browser.
-- Storing large files outside the database (a folder, an object store).
+- ~~Storing large files outside the database (a folder, an object store).~~ Done in ADR 0100.

@@ -82,7 +82,7 @@ every form.
 
 ## Not yet
 
-- **Files** sent with a form, and **forms in several steps**.
+- ~~**Files** sent with a form, and **forms in several steps**.~~ Done in ADR 0107 d5.
 - **Where a message goes** by form (another address than the owner's), and
   an answer sent to the visitor.
-- **Conditions** (a field shown only when another is ticked).
+- ~~**Conditions** (a field shown only when another is ticked).~~ Done in ADR 0107 d5.

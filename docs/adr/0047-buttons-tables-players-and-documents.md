@@ -85,5 +85,4 @@ and of document links.
 - A gallery of videos, or a playlist of sounds.
 - Merged cells, or formatting inside a cell.
 - A video's poster made from the video itself.
-- Asking the visitor before a service's player loads (a consent banner): the
-  player loads lazily and YouTube's is cookie-free until played.
+- ~~Asking the visitor before a service's player loads~~: done in ADR 0125.

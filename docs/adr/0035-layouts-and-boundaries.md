@@ -95,4 +95,4 @@ opened to have a site.
 - **The link check of sections a layout shows.** It reads the exported files,
   so their links are checked with the pages that show them, but the report
   names the page, not the layout.
-- **A layout for the lists of a content type apart from its entries.**
+- ~~**A layout for the lists of a content type apart from its entries.**~~ Done in ADR 0088.

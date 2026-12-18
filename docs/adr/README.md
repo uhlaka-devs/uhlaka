@@ -146,3 +146,4 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0142 — Redirects in bulk, by section, for a while, to another site, and gone](0142-redirects-in-bulk-by-section-and-gone.md)
 - [ADR 0143 — Forms with sums and payments](0143-forms-with-sums-and-payments.md)
 - [ADR 0144 — A picture replaced everywhere, its light and colour](0144-a-picture-replaced-everywhere-light-and-colour.md)
+- [ADR 0146 — What the final check before beta 1 found: what a WordPress site expects is built, the rest left out with its reason](0146-what-the-final-check-before-beta-1-found.md)

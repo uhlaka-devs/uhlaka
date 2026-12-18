@@ -74,7 +74,7 @@ Stated so nobody assumes otherwise:
 
 - ~~Moving blocks is by buttons, rich text has no toolbar, images are given by
   address.~~ Done in ADR 0005.
-- **A page's address is fixed when it is created.**
+- ~~**A page's address is fixed when it is created.**~~ Done in ADR 0036.
 - ~~The theme can be chosen, not built.~~ Done in ADR 0004.
 
 ## Verification
