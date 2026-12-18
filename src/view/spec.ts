@@ -147,6 +147,10 @@ export interface CalendarView extends ViewBase {
   collection: string;
   date: string;
   name: string;
+  /** A row is drawn on each day from its `date` to this field's day (ADR 0147 d4): a stay. */
+  until?: string;
+  /** A choice above the month of whose calendar is shown (ADR 0147 d4): each value this field takes, a person or a room, or everyone. */
+  by?: string;
   create?: boolean;
   edit?: boolean;
 }
@@ -362,12 +366,19 @@ class Checker {
         return;
       }
       case 'calendar': {
-        this.keys(at, raw, [...base, 'collection', 'date', 'name', 'create', 'edit'], ['collection', 'date', 'name']);
+        this.keys(at, raw, [...base, 'collection', 'date', 'name', 'until', 'by', 'create', 'edit'], ['collection', 'date', 'name']);
         const of = this.collection(at, raw.collection);
         this.field(`${at}.date`, of, raw.date);
         this.field(`${at}.name`, of, raw.name);
         const kind = of?.fields.find((f) => f.key === raw.date)?.kind;
         if (of && kind !== undefined && !DATE_KINDS.includes(kind)) this.say(`${at}.date`, `"${String(raw.date)}" is not a date or a date and time`);
+        // A stay drawn over its days, and a calendar for each person or room (ADR 0147 d4).
+        if (raw.until !== undefined) {
+          this.field(`${at}.until`, of, raw.until);
+          const until = of?.fields.find((f) => f.key === raw.until)?.kind;
+          if (of && until !== undefined && !DATE_KINDS.includes(until)) this.say(`${at}.until`, `"${String(raw.until)}" is not a date or a date and time`);
+        }
+        if (raw.by !== undefined) this.field(`${at}.by`, of, raw.by);
         for (const key of ['create', 'edit']) if (raw[key] !== undefined && typeof raw[key] !== 'boolean') this.say(at, `"${key}" is true or false`);
         if (raw.actions !== undefined) this.buttons(`${at}.actions`, raw.actions, null);
         return;

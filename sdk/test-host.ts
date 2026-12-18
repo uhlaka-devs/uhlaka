@@ -30,6 +30,8 @@ export interface TestHostOptions {
   orders?: Row[];
   /** A renewal made by `orders.again` is paid at once, as by a card kept by the provider. */
   renewPaid?: boolean;
+  /** The coupons `orders.make` takes (ADR 0147 d2), by code; any other is refused. */
+  coupons?: string[];
   /** The site's members, for `host.members`, and the levels the owner named. */
   members?: Member[];
   levels?: { id: string; name: string }[];
@@ -69,7 +71,7 @@ export function testHost(options: TestHostOptions = {}) {
   const files: { order: string; name: string; type: string; data: string; buyer?: boolean }[] = [];
   const filed = new Map<string, (typeof files)[number]>();
   const moved: string[] = [];
-  const mail: { id: string; message: string; values?: { link?: string; name?: string; entry?: string; unsubscribe?: string } }[] = [];
+  const mail: { id: string; message: string; values?: { link?: string; name?: string; entry?: string; unsubscribe?: string; html?: boolean } }[] = [];
   const orders = options.orders ?? [];
   const members = options.members ?? [];
   /** What the extension said of the invoices it sent on (ADR 0122 d5), by the invoice's id. */
@@ -187,13 +189,29 @@ export function testHost(options: TestHostOptions = {}) {
       },
       // An order the extension makes (ADR 0114 d2): waiting, with its link.
       make: async (asked) => {
-        const made: Row & { link: string } = { id: `made-${orders.length + 1}`, number: orders.length + 1, state: 'waiting', email: asked.email, lines: [{ product: asked.product, quantity: 1, ...(asked.detail ? { detail: asked.detail } : {}) }], link: `/_/order/made-${orders.length + 1}` };
+        const quantity = asked.quantity ?? 1;
+        if (asked.coupon && !(options.coupons ?? []).includes(asked.coupon)) throw new Error('coupon: there is no such coupon, or it has ended');
+        const made: Row & { link: string } = {
+          id: `made-${orders.length + 1}`,
+          number: orders.length + 1,
+          state: 'waiting',
+          email: asked.email,
+          lines: [{ product: asked.product, quantity, ...(asked.detail ? { detail: asked.detail } : {}) }],
+          ...(asked.coupon ? { totals: { coupon: asked.coupon } } : {}),
+          link: `/_/order/made-${orders.length + 1}`,
+        };
         orders.push(made);
-        moved.push(`make ${asked.product}${asked.detail ? ` ${asked.detail}` : ''}`);
+        moved.push(`make ${asked.product}${quantity !== 1 ? ` ×${quantity}` : ''}${asked.detail ? ` ${asked.detail}` : ''}${asked.coupon ? ` coupon ${asked.coupon}` : ''}`);
         return made;
       },
       paid: async (id) => move(id, `paid ${id}`, { state: 'paid' }),
       refunded: async (id) => move(id, `refunded ${id}`, { state: 'refunded' }),
+      // Given back whole (ADR 0147 d3): only an order the test marked `refundable`.
+      refund: async (id, reason) => {
+        const found = order(id);
+        if (!found || found.refundable !== true) throw new Error('the way this order was paid gives nothing back by itself: give the money back yourself');
+        return move(id, `refund ${id}${reason ? ` ${reason}` : ''}`, { state: 'refunded', refundable: false });
+      },
       tracking: async (id, tracking) => move(id, `tracking ${id} ${tracking}`, { tracking }),
       sent: async (id, tracking) => move(id, `sent ${id} ${tracking}`, { state: 'sent', tracking }),
       completed: async (id) => move(id, `completed ${id}`, { state: 'completed' }),

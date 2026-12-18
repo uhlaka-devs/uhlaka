@@ -293,6 +293,8 @@ export interface LentOrder {
   vat: boolean;
   /** A renewal (ADR 0112 d2): the id of the order it renews. */
   renews?: string;
+  /** Read by its id (ADR 0147 d3): paid, standing, and paid by a way that gives money back by itself. */
+  refundable?: boolean;
 }
 
 /** What an extension asks an order to be made with (ADR 0114 d2). */
@@ -306,7 +308,14 @@ export interface MakeOrder {
   /** The member it is for, by id; '' for a visitor with no account. */
   visitor?: unknown;
   language?: unknown;
+  /** How many (ADR 0147 d1): the nights of a stay. 1 when not given; at most {@link MAKE_QUANTITY_MAX}. */
+  quantity?: unknown;
+  /** A coupon's code the buyer typed (ADR 0147 d2), checked and taken as checkout takes one. */
+  coupon?: unknown;
 }
+
+/** The most an order an extension makes may count of its product (ADR 0147 d1): a year of nights. */
+export const MAKE_QUANTITY_MAX = 366;
 
 /**
  * What the shop lends an extension that declared `orders` (ADR 0065 d9): an
@@ -326,12 +335,20 @@ export interface OrdersLent {
   again: (id: string, product: string, charge?: ChargeAgain) => Promise<LentOrder>;
   /**
    * An order an extension makes for one product (ADR 0114 d2): its price
-   * now, quantity 1, `detail` under its name, no delivery, the way to pay
-   * chosen by the buyer on its page. With `link`, that page.
+   * now, `quantity` of it (1, or the nights of a stay, ADR 0147 d1), with a
+   * coupon the buyer typed (d2), `detail` under its name, no delivery, the
+   * way to pay chosen by the buyer on its page. With `link`, that page.
    */
   make: (asked: MakeOrder) => Promise<LentOrder & { link: string }>;
   paid: (id: string) => Promise<LentOrder>;
   refunded: (id: string) => Promise<LentOrder>;
+  /**
+   * Gives the whole of a paid order back through the extension whose way
+   * paid it (ADR 0147 d3), as the owner's Refund with "by the payment" does:
+   * a visitor cancelling a paid booking. Refused when that way gives nothing
+   * back by itself (a transfer, a way without refunds): the owner does it.
+   */
+  refund: (id: string, by: string, reason: string) => Promise<LentOrder>;
   tracking: (id: string, tracking: string) => Promise<LentOrder>;
   sent: (id: string, tracking: string) => Promise<LentOrder>;
   completed: (id: string) => Promise<LentOrder>;
@@ -2690,12 +2707,24 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     lent: {
       get: async (id) => {
         const order = await orderBy('id', String(id));
-        return order ? lentOrder(order) : null;
+        if (!order) return null;
+        // Whether the way that paid gives it back by itself (ADR 0147 d3): a booking's page offers to cancel it only then.
+        const refundable = paidFor(order) && !isFinal(order.state) && (await refundOffer(order)).provider;
+        return { ...lentOrder(order), refundable };
       },
       again,
       make,
       paid: (id) => changeFor(id, (o) => (o.state === 'waiting' ? { state: 'paid' } : null)),
       refunded: (id) => changeFor(id, (o) => (o.state === 'refunded' ? null : { state: 'refunded' })),
+      refund: async (id, by, reason) => {
+        const order = await orderBy('id', String(id));
+        if (!order) throw new Error('there is no such order');
+        // All that is left of it, through the way that paid (ADR 0147 d3); nothing kept when that way cannot.
+        const left = refundable(order.data);
+        const done = await giveRefund(order, { lines: left.lines.map((quantity, index) => ({ index, quantity })).filter((l) => l.quantity > 0), shipping: left.shipping > 0, extra: 0, way: 'provider', reason }, by, null);
+        if ('error' in done) throw new Error(done.error);
+        return lentOrder(done.order);
+      },
       tracking: (id, tracking) => changeFor(id, () => ({ tracking: String(tracking) })),
       sent: (id, tracking) =>
         changeFor(id, (o) => {
@@ -2763,18 +2792,29 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     if (!name) throw new Error('an order is made for a name');
     const site = await store.site();
     const settings = await settingsOf();
-    const now = await resolve(site, settings, { product, variant: '', quantity: 1 });
+    // The nights of a stay (ADR 0147 d1): a whole number, 1 when not given.
+    const quantity = asked.quantity === undefined || asked.quantity === null ? 1 : Number(asked.quantity);
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAKE_QUANTITY_MAX) throw new Error(`an order an extension makes counts 1 to ${MAKE_QUANTITY_MAX} of its product`);
+    const now = await resolve(site, settings, { product, variant: '', quantity });
     if (now.price === null) throw new Error(`"${product.slice(0, 80)}" is not sold: it has no price, or it has options`);
     if (now.renews) throw new Error(`${now.name} renews: it is bought through the cart`);
     const rate = settings.vat ? now.rate : 0;
     const language = languageOf(site, String(asked.language ?? ''));
+    // A coupon the buyer typed (ADR 0147 d2): checked as the cart checks one, and one use taken, as checkout takes it.
+    const typed = couponCode(String(asked.coupon ?? '').slice(0, 80));
+    const coupon = typed ? await couponOf(typed) : null;
+    if (typed) {
+      const problem = coupon ? couponProblem(coupon, now.price * quantity) : 'ended';
+      if (problem) throw new Error(`coupon: ${problem === 'used' ? 'it has been used up' : problem === 'minimum' ? 'the order is below its least sum' : 'there is no such coupon, or it has ended'}`);
+      if (!(await takeCoupon(typed))) throw new Error('coupon: it has been used up');
+    }
     const data: OrderData = {
       buyer: { name, email, phone, street: '', town: '', county: '', postcode: '', company: null },
-      lines: [{ product: now.product, variant: '', name: now.name, sku: now.sku, weight: now.weight, price: now.price, quantity: 1, rate, ...(detail ? { detail } : {}) }],
+      lines: [{ product: now.product, variant: '', name: now.name, sku: now.sku, weight: now.weight, price: now.price, quantity, rate, ...(detail ? { detail } : {}) }],
       shipping: { id: '', name: '', price: 0, pickup: '' },
       payment: '',
       transfer: null,
-      totals: totalsOf([{ price: now.price, quantity: 1, rate }], null, settings),
+      totals: totalsOf([{ price: now.price, quantity, rate }], null, settings, coupon),
       vat: settings.vat,
       currency: site.business?.currency || 'RON',
       note: '',
@@ -2782,7 +2822,13 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       history: [{ state: 'waiting', at: new Date().toISOString() }],
     };
     const visitor = typeof asked.visitor === 'string' ? asked.visitor.slice(0, 100) : '';
-    const order = await place(data, email, visitor, language, 'waiting');
+    let order: Order;
+    try {
+      order = await place(data, email, visitor, language, 'waiting');
+    } catch (error) {
+      await giveCouponBack(data.totals.coupon);
+      throw error;
+    }
     told('order.made', order);
     const link = orderLink(site, null, order);
     await tell(email, 'orderReceived', order, link);
