@@ -1,5 +1,5 @@
 /**
- * The import's pieces before beta 1 (ADR 0147): a category or a kind brought
+ * The import's pieces before beta 1 (ADR 0150): a category or a kind brought
  * into a type the site has, the fields of Advanced Custom Fields, galleries,
  * and a WooCommerce shop's products in other languages.
  */
@@ -93,7 +93,7 @@ const projects = [
   item({ id: 11, type: 'project', title: 'Hill School', name: 'hill-school', body: '<p>A school.</p>', meta: values({ client: 'The town', kind: 'school', award: '0', related: php(['10']) }) }),
 ];
 
-describe('Advanced Custom Fields (ADR 0147)', () => {
+describe('Advanced Custom Fields (ADR 0150)', () => {
   test("its fields become the type's own, each value as its kind; what has no field is named", () => {
     const plan = planImport(wxr([...pictures, ...defined, ...projects]), TODAY, { types: ['project'] });
     const type = plan.types.find((t) => t.id === 'project') as ContentType;
@@ -252,7 +252,7 @@ describe('Advanced Custom Fields (ADR 0147)', () => {
   });
 });
 
-describe('galleries (ADR 0147)', () => {
+describe('galleries (ADR 0150)', () => {
   test("a block editor's gallery is a gallery block, with each picture's caption and its own", () => {
     const page = item({
       id: 40,
@@ -282,7 +282,7 @@ describe('galleries (ADR 0147)', () => {
   });
 });
 
-describe("a WooCommerce shop's products in other languages (ADR 0147)", () => {
+describe("a WooCommerce shop's products in other languages (ADR 0150)", () => {
   const PRODUCTS: ContentType = { id: 'products', name: 'Products', singular: 'Product', path: 'products', dated: false, categories: true, feed: false, fields: [], schema: 'product', sells: true };
   const product = (o: { id: number; title: string; name: string; body: string; lang: string; group?: string; price?: string; wpml: boolean; review?: string }) =>
     item({

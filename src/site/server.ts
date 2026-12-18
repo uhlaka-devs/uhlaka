@@ -221,7 +221,7 @@ export interface ImportPreview {
   others: { type: string; count: number }[];
   /** Categories of posts that could each become a content type (ADR 0016). */
   categories: { nicename: string; name: string; count: number }[];
-  /** The site's own types a category or a kind may go into instead (ADR 0147). */
+  /** The site's own types a category or a kind may go into instead (ADR 0150). */
   into?: { id: string; name: string }[];
   /** What the file holds of a WooCommerce shop (ADR 0136), and what the shop here is: absent when it holds none. */
   woo?: { products: number; coupons: number; reviews: number; currency: string; type: string; on: boolean };
@@ -698,7 +698,7 @@ export async function startEditor(
     const plan = planImport(text, new Date().toISOString().slice(0, 10), { types: listed('types'), categories: listed('categories'), shop: shopAsked, siteTypes: (await store.site()).types });
     if (url.pathname === '/api/import/plan') {
       const here = { currency: (await store.site()).business?.currency || 'RON', type: (await productsTypeFor(store)).name, on: (await shopGate(store).settings()).on };
-      // A category or a kind may go into one of the site's types that does not sell (ADR 0147).
+      // A category or a kind may go into one of the site's types that does not sell (ADR 0150).
       const into = (await store.site()).types.filter((t) => t.id !== POSTS_TYPE && !t.sells).map((t) => ({ id: t.id, name: t.name }));
       return json(preview(plan, here, into));
     }

@@ -130,7 +130,7 @@ export async function runImport(store: Store, plan: ImportPlan, options: ImportO
   // Content types the owner asked for, added beside whatever the site already has. They come
   // first, so a type the site refuses (a page already lives at its address) is known before its entries.
   const added: typeof plan.types = [];
-  // A field that links to entries of another type waits until every type is there (ADR 0147).
+  // A field that links to entries of another type waits until every type is there (ADR 0150).
   const linking = (type: ContentType): boolean => type.fields.some((f) => f.kind === 'entries');
   for (const type of plan.types) {
     const site = await store.site();
@@ -144,7 +144,7 @@ export async function runImport(store: Store, plan: ImportPlan, options: ImportO
     }
     added.push(type);
   }
-  // The site's own types that a category or a kind was mapped onto (ADR 0147), with the fields they gain.
+  // The site's own types that a category or a kind was mapped onto (ADR 0150), with the fields they gain.
   for (const { id, fields } of plan.into ?? []) {
     const site = await store.site();
     const type = site.types.find((t) => t.id === id);

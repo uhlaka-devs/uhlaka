@@ -28,7 +28,7 @@ let file = $state.raw<File | null>(null);
 let preview = $state.raw<ImportPreview | null>(null);
 let chosen = $state<string[]>([]);
 let sections = $state<string[]>([]);
-/** Where each ticked kind or category goes (ADR 0147): '' a new type, else one of the site's types, by its id. */
+/** Where each ticked kind or category goes (ADR 0150): '' a new type, else one of the site's types, by its id. */
 let onto = $state<Record<string, string>>({});
 /** A list as the server reads it: `name`, or `name:type` for one going into a type the site has. */
 const withOnto = (list: string[], prefix: string): string[] => list.map((name) => (onto[`${prefix}:${name}`] ? `${name}:${onto[`${prefix}:${name}`]}` : name));
@@ -122,7 +122,7 @@ onMount(() =>
 </script>
 
 {#snippet into(key: string, name: string)}
-  <!-- A new type, or one the site has already (ADR 0147). -->
+  <!-- A new type, or one the site has already (ADR 0150). -->
   <label class="onto">{say(t.imp.onto, { name })}
     <select value={onto[key] ?? ''} onchange={(e) => place(key, e.currentTarget.value)} disabled={busy} data-import-into={key}>
       <option value="">{t.imp.ontoNew}</option>

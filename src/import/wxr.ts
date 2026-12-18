@@ -72,7 +72,7 @@ export interface PlannedPost {
   translations?: Record<string, PlannedTranslation>;
   /** Written only in another language: no post of the main one was its original (ADR 0117 d6). */
   only?: string;
-  /** An entry's values for its type's fields, from Advanced Custom Fields (ADR 0147). */
+  /** An entry's values for its type's fields, from Advanced Custom Fields (ADR 0150). */
   fields?: Record<string, unknown>;
 }
 /** A page or an entry in another language, as WordPress kept it: its own words and blocks (a split translation, ADR 0032 d4). */
@@ -82,7 +82,7 @@ export interface PlannedTranslation {
   description: string;
   excerpt: string;
   fields: Record<string, never>;
-  /** Its type's text fields in this language, from Advanced Custom Fields (ADR 0147). */
+  /** Its type's text fields in this language, from Advanced Custom Fields (ADR 0150). */
   values: Record<string, string>;
   blocks: Block[];
 }
@@ -99,9 +99,9 @@ export interface ImportPlan {
   posts: PlannedPost[];
   /** Content types to add to the site, for the kinds of entry the owner asked to bring (ADR 0009 d10). */
   types: ContentType[];
-  /** The entries of those types, and of the site's own types the owner mapped a category or a kind onto (ADR 0147), by the type's id. */
+  /** The entries of those types, and of the site's own types the owner mapped a category or a kind onto (ADR 0150), by the type's id. */
   entries: Record<string, PlannedPost[]>;
-  /** Types the site has already that entries go into (ADR 0147), each with the fields it gains. */
+  /** Types the site has already that entries go into (ADR 0150), each with the fields it gains. */
   into?: { id: string; fields: TypeField[] }[];
   /** null: no menu was found, and the site makes one from its pages. */
   menu: MenuNode[] | null;
@@ -149,7 +149,7 @@ interface Item {
 const HOUSEKEEPING = new Set([
   'revision', 'custom_css', 'customize_changeset', 'oembed_cache', 'user_request', 'wp_global_styles', 'wp_template',
   'wp_template_part', 'wp_font_family', 'wp_font_face', 'attachment', 'nav_menu_item', 'wp_navigation', 'page', 'post',
-  // Advanced Custom Fields' own records: its fields are read from them (ADR 0147).
+  // Advanced Custom Fields' own records: its fields are read from them (ADR 0150).
   'acf-field-group', 'acf-field', 'acf-post-type', 'acf-taxonomy', 'acf-ui-options-page',
 ]);
 const SEO_TITLES = ['_yoast_wpseo_title', 'rank_math_title', '_aioseo_title', '_aioseop_title', '_seopress_titles_title'];
@@ -223,11 +223,11 @@ export function planImport(
   xml: string,
   today: string,
   options: {
-    /** WordPress post types to bring as content types (`portfolio`), or into a type the site has (`portfolio:projects`, ADR 0147). */
+    /** WordPress post types to bring as content types (`portfolio`), or into a type the site has (`portfolio:projects`, ADR 0150). */
     types?: string[];
-    /** Categories whose posts become a content type of their own (`projects`), by the category's address name (ADR 0016), or go into a type the site has (`projects:work`, ADR 0147). */
+    /** Categories whose posts become a content type of their own (`projects`), by the category's address name (ADR 0016), or go into a type the site has (`projects:work`, ADR 0150). */
     categories?: string[];
-    /** The site's own types, which a category or a kind may be mapped onto (ADR 0147). */
+    /** The site's own types, which a category or a kind may be mapped onto (ADR 0150). */
     siteTypes?: ContentType[];
     /** Bring a WooCommerce shop's products into this type that sells (ADR 0136), with what the owner said of the old shop. */
     shop?: { type: ContentType; answers: WooAnswers } | null;
@@ -280,7 +280,7 @@ export function planImport(
       postCategories.set(c.nicename, known);
     }
   }
-  // `name:type` maps a kind or a category onto a type the site has (ADR 0147): one that does not sell, and not the posts.
+  // `name:type` maps a kind or a category onto a type the site has (ADR 0150): one that does not sell, and not the posts.
   const siteTypes = (options.siteTypes ?? []).filter((t) => t.id !== POSTS_TYPE && !t.sells);
   const mapped = new Map<string, ContentType>();
   const split = (list: string[] | undefined, prefix: string): string[] =>
@@ -437,7 +437,7 @@ export function planImport(
   if (shopType) {
     const taken = new Set<string>();
     for (const item of items) {
-      // A translation comes beside its product (ADR 0147); one only in another language is a product of that language alone.
+      // A translation comes beside its product (ADR 0150); one only in another language is a product of that language alone.
       if (item.type !== 'product' || !live(item) || translationOf.has(item)) continue;
       const slug = unique(slugify(item.name) || slugify(item.title) || `product-${item.id}`, taken);
       productSlugs.set(item, slug);
@@ -568,7 +568,7 @@ export function planImport(
       return [login, { login, email: textOf(a, 'wp:author_email'), name: decodeHtml(textOf(a, 'wp:author_display_name')) || full || login }];
     }),
   );
-  // Advanced Custom Fields (ADR 0147): the fields of each type entries go into, and each entry's values.
+  // Advanced Custom Fields (ADR 0150): the fields of each type entries go into, and each entry's values.
   const filled = [...types, ...intoTypes].map((type) => ({
     type,
     items: [...entrySlugs.keys()].filter((item) => entryTypeOf(item) === type),
@@ -627,7 +627,7 @@ export function planImport(
   for (const [item, slug] of entrySlugs) {
     const type = entryTypeOf(item) as ContentType;
     const entry = asEntry(item, slug, false);
-    // A type of the site's own that keeps categories keeps the post's others, and its tags (ADR 0147).
+    // A type of the site's own that keeps categories keeps the post's others, and its tags (ADR 0150).
     if (type.categories && item.type === 'post') {
       entry.categories = item.categories.filter((c) => c.domain === 'category' && c.nicename !== 'uncategorized' && !typeOfCategory.has(c.nicename)).map((c) => c.name);
       entry.tags = item.categories.filter((c) => c.domain === 'post_tag').map((c) => c.name || c.nicename);

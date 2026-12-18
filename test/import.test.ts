@@ -146,7 +146,7 @@ describe('a WordPress export as a plan', () => {
     const about = p.pages[1]?.blocks.filter((b) => b.type === 'image').map((b) => b.content) ?? [];
     expect(about[0]).toEqual({ image: { src: 'https://old.example/wp-content/uploads/2024/01/pic2.png', alt: 'Team' }, caption: 'The team in 2012' });
     expect(about).toHaveLength(2);
-    // A gallery comes as a gallery block, its pictures in order (ADR 0147).
+    // A gallery comes as a gallery block, its pictures in order (ADR 0150).
     const gallery = p.pages[1]?.blocks.find((b) => b.type === 'gallery')?.content as { images: { image: { src: string } }[] } | undefined;
     expect(gallery?.images.map((i) => i.image.src)).toHaveLength(2);
     // WordPress has the theme print a page's title; here the page carries it.

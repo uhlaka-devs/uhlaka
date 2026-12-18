@@ -528,8 +528,8 @@ What Uhlaka is and what it does: [README.md](README.md),
   join them with `shop_orders` expecting a row. Orders and customers are
   never imported. A product's WPML or Polylang translations come as its
   translations (words, gallery, table of attributes; the price and stock are
-  the main one's), one only in another language with `only` (ADR 0147 d4).
-- **The WordPress import's types and fields** (ADR 0147): a category or a
+  the main one's), one only in another language with `only` (ADR 0150 d4).
+- **The WordPress import's types and fields** (ADR 0150): a category or a
   kind goes into a new type or into one of the site's (`categories=news:work`,
   `types=portfolio:work`; `planImport`'s `siteTypes`, the plan's `into`).
   Advanced Custom Fields are read by `src/import/acf.ts` from the meta pair

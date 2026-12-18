@@ -1,4 +1,4 @@
-# ADR 0147 — The import: a category into a type the site has, the fields of Advanced Custom Fields, galleries, and products in other languages
+# ADR 0150 — The import: a category into a type the site has, the fields of Advanced Custom Fields, galleries, and products in other languages
 
 - **Status:** Proposed
 - **Date:** 2026-12-18

@@ -103,7 +103,7 @@ class Converter {
       flush();
       if (item.kind === 'table') out.push({ id: newId(), type: 'table', content: { title: '', table: { header: item.header, rows: item.rows }, caption: '' } });
       else if (item.kind === 'gallery') {
-        // A gallery block holds 48 pictures; a larger one goes on in the next (ADR 0147).
+        // A gallery block holds 48 pictures; a larger one goes on in the next (ADR 0150).
         for (let i = 0; i < item.images.length; i += GALLERY_MAX) {
           out.push({
             id: newId(),
@@ -141,7 +141,7 @@ class Converter {
         continue;
       }
       if (node.tag === 'br') out.push('break');
-      // A gallery written inside a paragraph (a shortcode in the classic editor) is still one (ADR 0147).
+      // A gallery written inside a paragraph (a shortcode in the classic editor) is still one (ADR 0150).
       else if ((GALLERY.test(node.attrs.class ?? '') || (node.tag === 'figure' && node.children.some((c) => isElement(c) && find([c], 'figure')))) && find(node.children, 'img')) this.gallery(node, images);
       else if (node.tag === 'img') {
         const image = this.image(node);
@@ -228,7 +228,7 @@ class Converter {
   }
 
   /**
-   * A gallery as a gallery block (ADR 0147): each picture with its own
+   * A gallery as a gallery block (ADR 0150): each picture with its own
    * caption, in the order written; the gallery's own caption its words above.
    */
   private gallery(el: HtmlElement, into: Item[]): void {

@@ -157,9 +157,9 @@ interface ShopInput {
   asEntry: (item: WooItem, slug: string) => PlannedPost;
   /** A picture of the old site, by its attachment's number: the address to keep, which the import copies. */
   picture: (id: string) => { src: string; alt: string } | null;
-  /** Each product's translations from WPML or Polylang (ADR 0147): the item, its language, its own address here ('' for the main one's). */
+  /** Each product's translations from WPML or Polylang (ADR 0150): the item, its language, its own address here ('' for the main one's). */
   translated?: Map<WooItem, { item: WooItem; language: string; slug: string }[]>;
-  /** Products written only in another language (ADR 0117 d6, ADR 0147). */
+  /** Products written only in another language (ADR 0117 d6, ADR 0150). */
   only?: Map<WooItem, string>;
 }
 
@@ -169,7 +169,7 @@ type Attribute = { key: string; name: string; values: [string, string][]; variat
  * What a product shows at the top of its text (ADR 0136 d2): its gallery,
  * after the main picture (the entry's cover), and its attributes that are
  * not options in a table, as WooCommerce's "Additional information". A
- * translation reads its own (ADR 0147).
+ * translation reads its own (ADR 0150).
  */
 function shownOf(item: WooItem, kind: string, picture: ShopInput['picture']): { attributes: Attribute[]; blocks: Block[] } {
   const m = item.meta;
@@ -237,7 +237,7 @@ export function planShop(input: ShopInput): { shop: PlannedShop; notes: string[]
       return value;
     };
 
-    // The gallery and the table of attributes, at the top of the text; a translation draws its own (ADR 0147).
+    // The gallery and the table of attributes, at the top of the text; a translation draws its own (ADR 0150).
     const { attributes, blocks: shown } = shownOf(item, kind, input.picture);
     extra.push(...shown);
 
@@ -367,7 +367,7 @@ export function planShop(input: ShopInput): { shop: PlannedShop; notes: string[]
     if (product.sale !== null && product.price !== null && product.sale >= product.price) product.sale = null;
 
     const tax = m.get('_tax_status') === 'none' ? 'none' : (m.get('_tax_class') ?? '').trim() || 'standard';
-    // Its translations (ADR 0147): their own words, gallery and table; what the product costs and holds is the main one's.
+    // Its translations (ADR 0150): their own words, gallery and table; what the product costs and holds is the main one's.
     const translations: NonNullable<PlannedPost['translations']> = {};
     for (const one of input.translated?.get(item) ?? []) {
       const words = input.asEntry(one.item, one.slug || slug);

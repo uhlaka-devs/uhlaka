@@ -1,6 +1,6 @@
 /**
  * The custom fields of Advanced Custom Fields read from a WordPress export
- * (ADR 0147): each field a type's entries were given there becomes one of the
+ * (ADR 0150): each field a type's entries were given there becomes one of the
  * type's fields here, and each entry keeps its values.
  *
  * ACF keeps a value in the post's meta under the field's name (`client`), and
@@ -175,7 +175,7 @@ export interface AcfPlan {
   notes: string[];
 }
 
-/** Reads ACF's fields and values for the types the import fills (ADR 0147). */
+/** Reads ACF's fields and values for the types the import fills (ADR 0150). */
 export function planAcf(input: AcfInput): AcfPlan {
   const defs = readDefs(input.items);
   const notes: string[] = [];
