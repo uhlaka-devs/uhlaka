@@ -275,6 +275,8 @@ export interface FormOrder {
   /** The visitor signed in, by id; '' for none. */
   visitor?: string;
   language?: string;
+  /** The buyer's currency (ADR 0147 d6), one of the shop's others; `total` is then in it. Absent: the main one. */
+  currency?: string;
 }
 
 /** An order as an extension that uses `orders` reads it (ADR 0065 d9): everything but the buyer's secret link. */
@@ -2892,6 +2894,10 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     const settings = await settingsOf();
     const rate = !settings.vat ? 0 : asked.rate !== undefined && settings.rates.includes(asked.rate) ? asked.rate : (settings.rates[0] ?? 0);
     const detail = clean(asked.detail, 200);
+    // In another of the shop's currencies (ADR 0147 d6), at its frozen rate; one it no longer sells in is refused.
+    const main = site.business?.currency || 'RON';
+    const other = asked.currency && asked.currency !== main ? settings.currencies.find((c) => c.code === asked.currency) : null;
+    if (asked.currency && asked.currency !== main && !other) throw new Error(`the shop does not sell in ${String(asked.currency).slice(0, 8)}`);
     const data: OrderData = {
       buyer: { name, email, phone: clean(asked.phone, 40), street: '', town: '', county: '', postcode: '', company: null },
       lines: [{ product: '', variant: '', name: clean(asked.title, 120) || 'Form', sku: '', weight: 0, price: total, quantity: 1, rate, ...(detail ? { detail } : {}) }],
@@ -2900,7 +2906,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       transfer: null,
       totals: totalsOf([{ price: total, quantity: 1, rate }], null, settings),
       vat: settings.vat,
-      currency: site.business?.currency || 'RON',
+      currency: other?.code ?? main,
+      ...(other ? { exchange: { main, rate: other.rate } } : {}),
       note: '',
       tracking: '',
       history: [{ state: 'waiting', at: new Date().toISOString() }],

@@ -433,9 +433,15 @@ export function conditionHolds(when: FormCondition | undefined, given: (id: stri
  * 0107 d5): it is not required, and what came under its name is dropped. A
  * step is not a field and has no answer.
  */
-export function checkAnswers(form: Pick<Form, 'fields' | 'base'>, values: (name: string) => string[], files: (name: string) => SentFile[] = () => []): { answers: Answer[]; total: number } | { wrong: string } {
+export function checkAnswers(
+  form: Pick<Form, 'fields' | 'base'>,
+  values: (name: string) => string[],
+  files: (name: string) => SentFile[] = () => [],
+  /** Each price in the currency the total is counted in (ADR 0147 d6): the main one's as it is, by default. */
+  price: (cents: number) => number = (cents) => cents,
+): { answers: Answer[]; total: number } | { wrong: string } {
   const answers: Answer[] = [];
-  let total = form.base ?? 0;
+  let total = price(form.base ?? 0);
   /** What each field shown was given, for the conditions after it. */
   const shown = new Map<string, string[]>();
   for (const field of form.fields) {
@@ -482,8 +488,8 @@ export function checkAnswers(form: Pick<Form, 'fields' | 'base'>, values: (name:
     const picked = field.kind === 'checkboxes' ? [...new Set(given)] : [value];
     shown.set(field.id, picked);
     // What it adds (ADR 0143 d1): each option chosen, or the number times its price for one.
-    if (field.prices) for (const one of picked) total += field.prices[field.options.indexOf(one)] ?? 0;
-    if (field.unit) total += field.unit * Number(value);
+    if (field.prices) for (const one of picked) total += price(field.prices[field.options.indexOf(one)] ?? 0);
+    if (field.unit) total += price(field.unit) * Number(value);
     answers.push({ id: field.id, label: field.label, value });
   }
   if (total > FORM_TOTAL_MAX) return { wrong: 'total' };
