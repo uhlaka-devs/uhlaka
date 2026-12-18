@@ -152,6 +152,9 @@ export function contentPreview(file: ContentFile) {
   const notes: string[] = [`A Uhlaka content export of "${file.from.name}", made ${file.madeAt.slice(0, 10)} by ${file.program}.`];
   const locked = (file.pages ?? []).filter((p) => p.locked).length;
   if (locked) notes.push(`${locked === 1 ? 'One page was' : `${locked} pages were`} behind a password there. The password is not in the file, so ${locked === 1 ? 'it comes' : 'they come'} as a draft; give a password again, then publish.`);
+  // An entry too (ADR 0147 d2).
+  const lockedEntries = file.types.reduce((n, t) => n + t.entries.filter((e) => e.locked).length, 0);
+  if (lockedEntries) notes.push(`${lockedEntries === 1 ? 'One entry was' : `${lockedEntries} entries were`} behind a password there. The password is not in the file, so ${lockedEntries === 1 ? 'it comes' : 'they come'} as a draft; give a password again, then publish.`);
   const forMembers = forMembersCount(file);
   if (forMembers) notes.push(`${forMembers === 1 ? 'One page, entry or type is' : `${forMembers} pages, entries or types are`} for visitors signed in or for members, and stay${forMembers === 1 ? 's' : ''} so here: closed to everyone but you while visitor accounts are off.`);
   if (file.visitors?.length)
@@ -391,7 +394,7 @@ export async function runContentImport(store: Store, file: ContentFile, options:
             if (!(error instanceof FieldRulesError)) throw error;
             failed.push(`"${title}" (${type.name}: kept as a draft, ${error.message})`);
           });
-        }, !held))) drafts++;
+        }, !held && !doc.locked))) drafts++;
         // A comment is brought with its entry only once, when the entry arrives.
         if (here) updated++;
         else {

@@ -105,7 +105,7 @@ import { SITE_SCRIPT, SITE_SCRIPT_PATH } from './site-script.ts';
 import { type AccessProblem, checkAccess, checkRedirects, checkSeo, checkSite, describeCheck, type SiteCheck, serverOnly } from './check.ts';
 import { BASE_CSS, SHIPPED_FACES, shippedFont } from './shipped.ts';
 import { shopGate } from '../parts/shop/gate.ts';
-import { STATS, type Store } from './store.ts';
+import { entryLockKey, STATS, type Store } from './store.ts';
 import type { EditTarget } from './admin-bar.ts';
 
 const MARKER = '.uhlaka-export';
@@ -848,6 +848,8 @@ export async function buildSite(
     const path = entryPath(type, post.slug);
     const shown = site.languages.length ? entryAlternates(site, original, from, here, language) : [];
     const audience = audienceOf(original.id, from);
+    // Behind a password (ADR 0147 d2): marked by the key the runtime opens it with, in every language.
+    if (from.locked) locked[path] = entryLockKey(original.id, from.slug);
     const sold = stock ? Object.keys(stock).filter((key) => key === stockKey(original.id, from.slug) || key.startsWith(`${stockKey(original.id, from.slug)}#`)).map((key) => [key, (stock[key] ?? 0) > 0]) : null;
     // An entry in another language is opened in the editor at `ro/<address>` (ADR 0054).
     const target: EditTarget = { kind: original.id, slug: language === site.language ? post.slug : `${prefixOf(language)}/${post.slug}`, main: from.slug, singular: original.singular };
@@ -896,7 +898,8 @@ export async function buildSite(
       const { kind, byMain } = setting(language, type.id);
       for (const post of list) await drawEntry(language, type.id, post);
       // What only members see is in no list of data and in no feed; a list still names it, and its page asks who opens it.
-      const open = list.filter((post) => !audienceOf(original.id, byMain.get(post.of ?? post.slug) as Post));
+      // Nor what is behind a password (ADR 0147 d2).
+      const open = list.filter((post) => !audienceOf(original.id, byMain.get(post.of ?? post.slug) as Post) && !post.locked);
       const whole = audiences.types[original.id];
       if (!whole && site.data !== false) {
         const at = listPath(type);
@@ -1327,8 +1330,11 @@ export async function publishedSite(store: Store, served = false, targets?: Map<
   const site = { ...(await store.site()), faces: await store.siteFaces(), formDefs: await store.formsByName(), extensionBlocks: await store.extensionBlocks(), accounts, ...(shop ? { shop } : {}), ...(served ? { served: true } : {}) };
   const entries: Record<string, Post[]> = {};
   const templates: Record<string, Block[] | null> = {};
+  // An entry behind a password (ADR 0147 d2) is drawn marked, as a page is; its lists name it without its words.
+  const lockedEntries = new Set(await store.lockedEntries());
   for (const type of contentTypes(site)) {
-    entries[type.id] = out?.entries ? await out.entries(type) : await store.publishedEntries(type.id);
+    const kept = out?.entries ? await out.entries(type) : await store.publishedEntries(type.id);
+    entries[type.id] = lockedEntries.size ? kept.map((post) => (lockedEntries.has(`${type.id}/${post.slug}`) ? { ...post, locked: true as const } : post)) : kept;
     templates[type.id] = await store.publishedTemplate(type.id);
   }
   const locks = new Set(await store.lockedPages());

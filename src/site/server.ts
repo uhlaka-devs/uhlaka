@@ -1488,9 +1488,13 @@ export async function startEditor(
     }
     if (url.pathname === '/api/locks') {
       // Pages behind a password (ADR 0043): set, changed or taken away; the password itself is never given back.
-      if (request.method === 'POST') return json({ locked: await store.lockPage(String(body.slug ?? ''), String(body.password ?? '')) });
-      if (request.method === 'DELETE') return json({ locked: await store.lockPage(url.searchParams.get('slug') ?? '', null) });
-      return json({ locked: await store.lockedPages() });
+      // An entry too (ADR 0147 d2), named by its type: its list is beside the pages'.
+      const type = request.method === 'DELETE' ? (url.searchParams.get('type') ?? '') : String(body.type ?? '');
+      if (request.method === 'POST' && type) await store.lockEntry(type, String(body.slug ?? ''), String(body.password ?? ''));
+      else if (request.method === 'POST') await store.lockPage(String(body.slug ?? ''), String(body.password ?? ''));
+      else if (request.method === 'DELETE' && type) await store.lockEntry(type, url.searchParams.get('slug') ?? '', null);
+      else if (request.method === 'DELETE') await store.lockPage(url.searchParams.get('slug') ?? '', null);
+      return json({ locked: await store.lockedPages(), entries: await store.lockedEntries() });
     }
     if (url.pathname === '/api/audiences') {
       // Who sees a page, an entry or a whole type (ADR 0064 d4), with the levels to choose from. Nothing of it while the accounts are off (d8).
@@ -1760,8 +1764,8 @@ export async function startEditor(
         await store.deletePage(slug);
         return json(await lists());
       case 'POST /api/move': {
-        // A page at a new address (ADR 0036): what visitors knew leads there.
-        const page = await store.movePage(String(body.from ?? ''), String(body.to ?? ''));
+        // A page at a new address (ADR 0036): what visitors knew leads there. An entry too, named by its type (ADR 0147 d1).
+        const page = typeof body.kind === 'string' && body.kind !== 'page' ? await store.moveEntry(body.kind, String(body.from ?? ''), String(body.to ?? '')) : await store.movePage(String(body.from ?? ''), String(body.to ?? ''));
         return json({ page, ...(await lists()), redirects: await store.redirects() });
       }
       case 'GET /api/forms':

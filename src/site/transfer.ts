@@ -166,6 +166,7 @@ export async function exportContent(store: Store, asked: string[] = [], now = ne
   const site = await store.site();
   const scheduled = new Map((await store.scheduled()).map((s) => [`${s.kind}/${s.slug}`, s.at]));
   const locked = new Set(await store.lockedPages());
+  const lockedEntries = new Set(await store.lockedEntries());
   const audiences = await store.audiences();
   const audienceOf = (kind: string, slug: string): Audience | undefined => (kind === 'page' ? audiences.pages[slug] : kind === 'section' ? undefined : audiences.entries[`${kind}/${slug}`]);
   const doc = (kind: string, row: { slug: string; draft: unknown; published: unknown }): ContentDoc => {
@@ -175,7 +176,7 @@ export async function exportContent(store: Store, asked: string[] = [], now = ne
       draft: row.draft,
       published: row.published,
       ...(scheduled.has(`${kind}/${row.slug}`) ? { scheduled: scheduled.get(`${kind}/${row.slug}`) as string } : {}),
-      ...(kind === 'page' && locked.has(row.slug) ? { locked: true as const } : {}),
+      ...((kind === 'page' && locked.has(row.slug)) || lockedEntries.has(`${kind}/${row.slug}`) ? { locked: true as const } : {}),
       ...(audience ? { audience } : {}),
     };
   };

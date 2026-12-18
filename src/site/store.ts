@@ -83,7 +83,9 @@ import {
   normalizeSite,
   normalizeAudience,
   normalizeAudiences,
+  type Audience,
   type Audiences,
+  slugify,
   variantName,
   variantOf,
   wantedWidths,
@@ -408,6 +410,11 @@ const POSTGRES: Dialect = {
 };
 
 // Binary collation: an address compares as its bytes, as it does in the other two.
+/** Where an entry's password is kept among the pages' (ADR 0147 d2): no page's address starts so. */
+const ENTRY_LOCK = 'entry:';
+/** The key an entry behind a password is kept and opened by: what the runtime reads in its page. */
+export const entryLockKey = (typeId: string, slug: string): string => `${ENTRY_LOCK}${typeId}/${slug}`;
+
 const MYSQL_TABLE = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin';
 const MYSQL: Dialect = {
   kind: 'mysql',
@@ -1721,7 +1728,30 @@ export class Store {
 
   /** The pages behind a password, by the address of their main language. */
   async lockedPages(): Promise<string[]> {
-    return (await this.rows<{ slug: string }>('SELECT slug FROM page_locks ORDER BY slug')).map((r) => String(r.slug));
+    return (await this.rows<{ slug: string }>('SELECT slug FROM page_locks ORDER BY slug')).map((r) => String(r.slug)).filter((slug) => !slug.startsWith(ENTRY_LOCK));
+  }
+
+  /**
+   * Puts an entry, with each of its translations, behind a password, or takes
+   * it away (null), as a page (ADR 0147 d2). Kept beside the pages' own, under
+   * `entry:<type>/<address>`, which no page's address can be.
+   */
+  async lockEntry(typeId: string, at: string, password: string | null): Promise<string[]> {
+    await this.type(typeId);
+    const slug = (await this.locateEntry(typeId, at))?.of ?? at;
+    if (!(await this.row('SELECT 1 AS found FROM entries WHERE type = ? AND slug = ?', [typeId, slug]))) throw new Error(`no entry "${slug}"`);
+    const key = entryLockKey(typeId, slug);
+    if (password === null) await this.run('DELETE FROM page_locks WHERE slug = ?', [key]);
+    else {
+      if (password.length < 4 || password.length > 200) throw new Error('a password has 4 to 200 characters');
+      await this.run(this.dialect.upsert('page_locks', ['slug', 'hash'], ['slug'], ['hash']), [key, await Bun.password.hash(password, { algorithm: 'argon2id' })]);
+    }
+    return this.lockedEntries();
+  }
+
+  /** The entries behind a password, as `<type>/<address in the main language>`. */
+  async lockedEntries(): Promise<string[]> {
+    return (await this.rows<{ slug: string }>('SELECT slug FROM page_locks ORDER BY slug')).map((r) => String(r.slug)).filter((slug) => slug.startsWith(ENTRY_LOCK)).map((slug) => slug.slice(ENTRY_LOCK.length));
   }
 
   /**
@@ -2385,6 +2415,88 @@ export class Store {
     await this.withEntryTranslation(typeId, of, language, () => null);
   }
 
+  /** Where an entry is published, by language, at its full address. */
+  private async entryAddresses(type: ContentType, slug: string): Promise<Map<string, string>> {
+    const row = await this.row<{ published: string | null }>('SELECT published FROM entries WHERE type = ? AND slug = ? AND published IS NOT NULL', [type.id, slug]);
+    if (!row?.published) return new Map();
+    const site = await this.site();
+    const post = normalizePost(JSON.parse(String(row.published)), undefined, type).post;
+    const out = new Map<string, string>();
+    for (const language of [site.language, ...site.languages.filter((l) => l !== site.language)]) {
+      const shown = entryIn(site, type, post, language);
+      if (shown) out.set(language, entryPath(typeIn(site, type, language), shown.slug));
+    }
+    return out;
+  }
+
+  /**
+   * Gives an entry another address (ADR 0147 d1), as a page moves (ADR 0036):
+   * its draft, what is published, its versions, comments, conversation,
+   * password and who sees it go with it, entries that link to it follow, and
+   * every address of it visitors knew leads to the new one. A product keeps
+   * its address: carts, orders, stock and reviews name it.
+   */
+  async moveEntry(typeId: string, from: string, input: string): Promise<Post> {
+    const type = await this.type(typeId);
+    const to = slugify(input);
+    const draft = await this.entryDraft(typeId, from);
+    if (!draft) throw new Error(`no entry "${from}"`);
+    if (type.sells) throw new Error('a product keeps its address: carts, orders and stock name it');
+    if (!to || to === from) throw new Error('an entry moves to another address');
+    const problem = entrySlugProblem(type, to);
+    if (problem) throw new Error(problem);
+    if (await this.row('SELECT 1 AS found FROM entries WHERE type = ? AND slug = ?', [typeId, to])) throw new Error(`another entry of "${type.name}" is at "${to}"`);
+    const before = await this.entryAddresses(type, from);
+    const row = await this.row<{ draft: string; published: string | null }>('SELECT draft, published FROM entries WHERE type = ? AND slug = ?', [typeId, from]);
+    const moved = (doc: string | null): string | null => (doc === null ? null : JSON.stringify({ ...JSON.parse(doc), slug: to }));
+    await this.run('UPDATE entries SET slug = ?, draft = ?, published = ?, updated_at = ? WHERE type = ? AND slug = ?', [to, moved(String(row?.draft)), moved(row?.published ?? null), new Date().toISOString(), typeId, from]);
+    for (const table of ['entry_values', 'entry_authors', 'entry_reviews', 'conversations', 'conversation_summaries']) await this.run(`UPDATE ${table} SET slug = ? WHERE type = ? AND slug = ?`, [to, typeId, from]);
+    for (const table of ['versions', 'schedule', 'saved_by', 'editing']) await this.run(`UPDATE ${table} SET slug = ? WHERE kind = ? AND slug = ?`, [to, typeId, from]);
+    await this.run('UPDATE comments SET entry = ? WHERE type = ? AND entry = ?', [to, typeId, from]);
+    await this.run('UPDATE reactions SET target = ? WHERE target = ?', [`${typeId}/${to}`, `${typeId}/${from}`]);
+    await this.run('UPDATE follows SET what = ? WHERE what = ?', [`entry:${typeId}/${to}`, `entry:${typeId}/${from}`]);
+    await this.run('UPDATE page_locks SET slug = ? WHERE slug = ?', [entryLockKey(typeId, to), entryLockKey(typeId, from)]);
+    const audiences = await this.audiences();
+    if (audiences.entries[`${typeId}/${from}`]) {
+      audiences.entries[`${typeId}/${to}`] = audiences.entries[`${typeId}/${from}`] as Audience;
+      delete audiences.entries[`${typeId}/${from}`];
+      await this.setMeta(AUDIENCES, audiences);
+    }
+    // Entries that link to it name it by its address (ADR 0052): they follow it.
+    for (const other of contentTypes(await this.site())) {
+      if (!linkFields(other, typeId).length) continue;
+      for (const linking of await this.rows<{ slug: string; draft: string; published: string | null }>('SELECT slug, draft, published FROM entries WHERE type = ?', [other.id])) {
+        const follow = (doc: string): string | null => {
+          const raw = JSON.parse(doc) as Record<string, unknown>;
+          const fields = isObject(raw.fields) ? { ...raw.fields } : {};
+          let changed = false;
+          for (const field of linkFields(other, typeId)) {
+            const value = fields[field.key];
+            if (Array.isArray(value) && value.includes(from)) {
+              fields[field.key] = value.map((v) => (v === from ? to : v));
+              changed = true;
+            }
+          }
+          return changed ? JSON.stringify({ ...raw, fields }) : null;
+        };
+        const d = follow(linking.draft);
+        const p = linking.published === null ? null : follow(linking.published);
+        if (d === null && p === null) continue;
+        await this.run('UPDATE entries SET draft = ?, published = ? WHERE type = ? AND slug = ?', [d ?? linking.draft, p ?? linking.published, other.id, linking.slug]);
+      }
+    }
+    const after = await this.entryAddresses(type, to);
+    let redirects = await this.redirects();
+    const start = JSON.stringify(redirects);
+    for (const [language, old] of before) {
+      const now = after.get(language);
+      if (now !== undefined && now !== old) redirects = addRedirect(redirects, old, now);
+    }
+    if (JSON.stringify(redirects) !== start) await this.setRedirects(redirects);
+    await this.touch();
+    return { ...draft, slug: to };
+  }
+
   async entryDraft(typeId: string, slug: string): Promise<Post | null> {
     const type = await this.type(typeId);
     const row = await this.row<{ draft: string }>('SELECT draft FROM entries WHERE type = ? AND slug = ?', [typeId, slug]);
@@ -2430,6 +2542,7 @@ export class Store {
     await this.run('DELETE FROM reactions WHERE target = ?', [`${typeId}/${slug}`]);
     await this.forgetLooseComments();
     await this.forgetAudience('entries', `${typeId}/${slug}`);
+    await this.run('DELETE FROM page_locks WHERE slug = ?', [entryLockKey(typeId, slug)]);
   }
 
   /**

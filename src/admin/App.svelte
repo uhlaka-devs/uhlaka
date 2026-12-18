@@ -1222,6 +1222,22 @@ async function movePage(input: HTMLInputElement): Promise<void> {
   }
 }
 
+/** The entry at another address (ADR 0147 d1), as a page moves: saved first, then moved; the old address leads to the new one. */
+async function moveEntry(input: HTMLInputElement): Promise<void> {
+  if (!page || !site || !type || translation) return;
+  const from = page.slug;
+  const of = kind;
+  try {
+    await save();
+    const { page: moved, pages, sections, posts, entries, templates } = await api.move(from, input.value, of);
+    site = { ...site, pages, sections, posts, entries, templates };
+    await edit(moved.slug, of);
+  } catch (error) {
+    input.value = from;
+    fail(error);
+  }
+}
+
 /** The layouts as the owner set them (ADR 0035). Answers with the reason when the site refuses, '' when it took them. */
 async function saveLayouts(next: Layout[]): Promise<string> {
   if (!site) return '';
@@ -1905,6 +1921,13 @@ onMount(() => {
           {/if}
         {:else if type && 'date' in page}
           {@const post = page}
+          {#if staff && !type.sells}
+            <label class="field">
+              <span>{t.inspector.pageAddress}</span>
+              <input type="text" value={post.slug} onchange={(e) => moveEntry(e.currentTarget)} data-entry-address />
+              <small>{t.inspector.pageAddressHint}</small>
+            </label>
+          {/if}
           {#if type.dated}
           <label class="field">
             <span>{t.posts.date}</span>
@@ -2063,6 +2086,7 @@ onMount(() => {
         {#if !designing && !sectioning && !translation && !contributor}
           {#key `${kind}/${page.slug}`}<Schedule slug={page.slug} {kind} />{/key}
           {#if kind === 'page' && page.slug !== ''}{#key page.slug}<PageLock slug={page.slug} />{/key}{/if}
+          {#if type}{#key `${kind}/${page.slug}`}<PageLock slug={page.slug} type={kind} />{/key}{/if}
           {#if type || kind === 'page'}{#key `${kind}/${page.slug}`}<PreviewLink slug={page.slug} {kind} stopper={staff} />{/key}{/if}
           {#if type || page.slug !== ''}{#key `${kind}/${page.slug}`}<Audience kind={type ? 'entry' : 'page'} key={type ? `${kind}/${page.slug}` : page.slug} />{/key}{/if}
         {/if}

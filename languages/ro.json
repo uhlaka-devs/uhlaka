@@ -1375,6 +1375,8 @@
   "admin.lock.set": "Cere această parolă",
   "admin.lock.remove": "Deschide-o pentru toți",
   "admin.lock.done": "Salvat. Se aplică imediat la ce e publicat.",
+  "admin.lock.openEntry": "Oricine poate vedea această intrare.",
+  "admin.lock.closedEntry": "Vizitatorii au nevoie de o parolă ca să vadă această intrare. Listele o numesc cu titlul și poza ei, fără cuvintele ei; nu apare în sitemap, în căutare, în flux sau în datele site-ului.",
   "admin.audience.heading": "Cine o vede",
   "admin.audience.everyone": "Oricine",
   "admin.audience.signed": "Vizitatorii intrați în cont",

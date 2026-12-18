@@ -181,11 +181,12 @@ export function apiV1(options: V1Options) {
 
   /** What anyone may read, as the site shows it: nothing behind a password or kept for some visitors. */
   async function hidden(): Promise<{ page: (of: string) => boolean; entry: (type: string, slug: string) => boolean }> {
-    const [locked, audiences] = await Promise.all([store.lockedPages(), store.audiences()]);
+    const [locked, lockedEntries, audiences] = await Promise.all([store.lockedPages(), store.lockedEntries(), store.audiences()]);
     const locks = new Set(locked);
+    const entryLocks = new Set(lockedEntries);
     return {
       page: (of) => locks.has(of) || Boolean(audiences.pages[of]),
-      entry: (type, slug) => Boolean(audiences.types[type] || audiences.entries[`${type}/${slug}`]),
+      entry: (type, slug) => entryLocks.has(`${type}/${slug}`) || Boolean(audiences.types[type] || audiences.entries[`${type}/${slug}`]),
     };
   }
 

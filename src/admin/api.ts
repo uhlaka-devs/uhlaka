@@ -791,7 +791,8 @@ export const api = {
   runOnPage: (name: string, action: string, page: Doc, ask: Record<string, string>, fixed = false) => call<{ page: Page }>('POST', `/api/extensions/${name}/run/${action}`, { page, ask, fixed }),
   runEachLanguage: (name: string, action: string, slug: string, kind: Kind, ask: Record<string, string>) => call<{ done: string[]; skipped: string[] } & Lists>('POST', `/api/extensions/${name}/each/${action}`, { slug, kind, ask }),
   state: () => call<State>('GET', '/api/state'),
-  move: (from: string, to: string) => call<{ page: Page } & Lists>('POST', '/api/move', { from, to }),
+  /** A page at another address (ADR 0036), or an entry of the type `kind` (ADR 0147 d1). */
+  move: (from: string, to: string, kind = 'page') => call<{ page: Page } & Lists>('POST', '/api/move', { from, to, ...(kind === 'page' ? {} : { kind }) }),
   forms: () => call<FormsState>('GET', '/api/forms'),
   /** The blocks kept as ready-made (ADR 0107 d8). */
   parts: () => call<{ parts: KeptPart[] }>('GET', '/api/parts'),
@@ -988,9 +989,10 @@ export const api = {
     const name = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '')?.[1] ?? (what === 'content' ? 'site.uhlaka.json' : 'site.zip');
     return { blob: await response.blob(), name };
   },
-  locks: () => call<{ locked: string[] }>('GET', '/api/locks'),
-  lock: (slug: string, password: string) => call<{ locked: string[] }>('POST', '/api/locks', { slug, password }),
-  unlock: (slug: string) => call<{ locked: string[] }>('DELETE', `/api/locks?slug=${encodeURIComponent(slug)}`),
+  locks: () => call<{ locked: string[]; entries: string[] }>('GET', '/api/locks'),
+  /** A page behind a password, or an entry of `type` (ADR 0147 d2). */
+  lock: (slug: string, password: string, type = '') => call<{ locked: string[]; entries: string[] }>('POST', '/api/locks', { slug, password, ...(type ? { type } : {}) }),
+  unlock: (slug: string, type = '') => call<{ locked: string[]; entries: string[] }>('DELETE', `/api/locks?slug=${encodeURIComponent(slug)}${type ? `&type=${encodeURIComponent(type)}` : ''}`),
   comments: () => call<{ comments: Comment[] }>('GET', '/api/comments'),
   /** The moderation screen (ADR 0120 d9): comments, topics waiting, what was reported, each conversation's state. */
   conversations: () => call<Moderation>('GET', '/api/conversations'),

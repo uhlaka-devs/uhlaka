@@ -1677,6 +1677,8 @@ export const en = {
     set: 'Ask for this password',
     remove: 'Open it to everyone',
     done: 'Saved. It applies at once to what is published.',
+    openEntry: 'Anyone can see this entry.',
+    closedEntry: 'Visitors need a password to see this entry. Its lists name it with its title and picture, without its words; it is not in the sitemap, the search, the feed or the site\'s data.',
   },
   tree: {
     heading: 'The page\'s tree',

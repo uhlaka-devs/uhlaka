@@ -1,14 +1,15 @@
 <script lang="ts">
 /**
- * A page behind a password (ADR 0043): set, changed, or taken away. It
- * applies at once to what is published; the password is never shown again.
+ * A page behind a password (ADR 0043), or an entry of a type (ADR 0147 d2):
+ * set, changed, or taken away. It applies at once to what is published; the
+ * password is never shown again.
  */
 import { api } from './api.ts';
 import { t } from './messages.ts';
 import NeedsServer from './NeedsServer.svelte';
 import { needs, staticSite } from './staticSite.ts';
 
-let { slug }: { slug: string } = $props();
+let { slug, type = '' }: { slug: string; type?: string } = $props();
 const where = staticSite();
 
 let locked = $state<boolean | null>(null);
@@ -16,11 +17,12 @@ let password = $state('');
 let problem = $state('');
 let done = $state(false);
 
-async function attempt(work: () => Promise<{ locked: string[] }>, saved = false): Promise<void> {
+async function attempt(work: () => Promise<{ locked: string[]; entries: string[] }>, saved = false): Promise<void> {
   problem = '';
   done = false;
   try {
-    locked = (await work()).locked.includes(slug);
+    const answer = await work();
+    locked = type ? answer.entries.includes(`${type}/${slug}`) : answer.locked.includes(slug);
     password = '';
     done = saved;
   } catch (error) {
@@ -37,12 +39,12 @@ $effect(() => {
   <h3>{t.lock.heading}</h3>
   <NeedsServer what="locked" />
   {#if locked !== null}
-    <p data-lock-state={locked ? 'closed' : 'open'}>{locked ? t.lock.closed : t.lock.open}</p>
+    <p data-lock-state={locked ? 'closed' : 'open'}>{type ? (locked ? t.lock.closedEntry : t.lock.openEntry) : locked ? t.lock.closed : t.lock.open}</p>
     <div class="row">
       <input type="password" placeholder={t.lock.password} autocomplete="new-password" bind:value={password} data-lock-password />
-      <button type="button" disabled={password.length === 0} onclick={() => attempt(() => api.lock(slug, password), true)} data-lock-set>{t.lock.set}</button>
+      <button type="button" disabled={password.length === 0} onclick={() => attempt(() => api.lock(slug, password, type), true)} data-lock-set>{t.lock.set}</button>
     </div>
-    {#if locked}<button type="button" class="quiet" onclick={() => attempt(() => api.unlock(slug), true)} data-lock-remove>{t.lock.remove}</button>{/if}
+    {#if locked}<button type="button" class="quiet" onclick={() => attempt(() => api.unlock(slug, type), true)} data-lock-remove>{t.lock.remove}</button>{/if}
     <p class="hint">{t.lock.runtime}</p>
   {/if}
   {#if done}<p class="good" role="status">{t.lock.done}</p>{/if}

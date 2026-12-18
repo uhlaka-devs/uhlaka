@@ -1591,6 +1591,8 @@ export type Batches = ReturnType<typeof batches>;
 export async function publishedFor(store: Store): Promise<{ address: string; title: string; description: string; language: string; type: string; date: string }[]> {
   const site = await store.site();
   const locked = new Set(await store.lockedPages());
+  // Nor an entry behind a password (ADR 0147 d2).
+  const lockedEntries = new Set(await store.lockedEntries());
   // Nor is what is only for members (ADR 0064 d4).
   const audiences = await store.audiences();
   const times = await store.publishedTimes();
@@ -1602,7 +1604,7 @@ export async function publishedFor(store: Store): Promise<{ address: string; tit
   for (const type of contentTypes(site)) {
     if (audiences.types[type.id]) continue;
     for (const entry of await store.publishedEntries(type.id)) {
-      if (audiences.entries[`${type.id}/${entry.slug}`]) continue;
+      if (audiences.entries[`${type.id}/${entry.slug}`] || lockedEntries.has(`${type.id}/${entry.slug}`)) continue;
       for (const language of [site.language, ...site.languages.filter((l) => l !== site.language)]) {
         const shown = language === site.language ? entry : entryIn(site, type, entry, language);
         if (!shown) continue;
