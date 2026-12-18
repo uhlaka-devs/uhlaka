@@ -52,7 +52,6 @@ const moveTo = (id: string, parent: string | null, index: number): void => {
 };
 /** Where a drop over an item lands: before it in its top half, after it in its bottom half. */
 let over = $state<{ id: string; after: boolean } | null>(null);
-const MENU_MIME = 'application/x-uhlaka-menu';
 function dropAt(event: DragEvent, i: number, after: boolean): void {
   event.preventDefault();
   event.stopPropagation();
@@ -109,7 +108,7 @@ const missing = (target: MenuTarget): boolean => target.kind === 'page' && !page
         class:before={over?.id === node.id && !over.after}
         class:after={over?.id === node.id && over.after}
         ondragover={(e) => {
-          if (!dragged || !e.dataTransfer?.types.includes(MENU_MIME)) return;
+          if (!dragged) return;
           e.preventDefault();
           e.stopPropagation();
           const box = e.currentTarget.getBoundingClientRect();
@@ -130,7 +129,7 @@ const missing = (target: MenuTarget): boolean => target.kind === 'page' && !page
             aria-label={t.menu.drag}
             ondragstart={(e) => {
               dragged = { id: node.id, parent: parentId, index: i };
-              e.dataTransfer?.setData(MENU_MIME, node.id);
+              e.dataTransfer?.setData('text/plain', node.id);
               if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
             }}
             ondragend={() => ((dragged = null), (over = null))}
@@ -172,7 +171,7 @@ const missing = (target: MenuTarget): boolean => target.kind === 'page' && !page
               class="quiet"
               onclick={() => patch(i, { children: [fresh()] })}
               ondragover={(e) => {
-                if (!dragged || dragged.id === node.id || !e.dataTransfer?.types.includes(MENU_MIME)) return;
+                if (!dragged || dragged.id === node.id) return;
                 e.preventDefault();
                 e.stopPropagation();
               }}

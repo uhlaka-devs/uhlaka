@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { clearGps, crc32, hasPlace, withoutPlace } from '../src/core/index.ts';
+import { clearGps, crc32, drawPlan, hasPlace, linkChoices, LOGO_SIZE_MAX, type MenuNode, moveMenuNode, normalizeSite, pictureChanged, UNEDITED, withoutPlace } from '../src/core/index.ts';
+import { moderate } from '../src/site/conversations.ts';
 import { Store } from '../src/site/store.ts';
 
 const ascii = (text: string): number[] => [...text].map((c) => c.charCodeAt(0));
@@ -216,5 +217,92 @@ describe('a picture edited by the server, for the API and MCP (d6)', () => {
     expect(edit?.route).toBe('POST /media/edit');
     expect(edit?.call?.({ name: 'a.jpg', turns: 1, width: 300 })).toEqual({ method: 'POST', path: '/media/edit', json: { name: 'a.jpg', label: '', edit: { turns: 1, width: 300 } } });
     expect(TOOLS.find((t) => t.name === 'replace_picture')?.call?.({ name: 'a.jpg', to: 'b.webp' })).toEqual({ method: 'POST', path: '/media/replace', json: { name: 'a.jpg', to: 'b.webp' } });
+  });
+});
+
+describe('the width of an edited picture in the admin (d6)', () => {
+  test('a width alone changes the picture, its height follows, and it is never made larger', () => {
+    expect(pictureChanged({ ...UNEDITED, width: 300 }, 1200, 800)).toBe(true);
+    expect(pictureChanged({ ...UNEDITED, width: 1200 }, 1200, 800)).toBe(false);
+    const plan = drawPlan({ ...UNEDITED, width: 300 }, 1200, 800);
+    expect([plan.width, plan.height]).toEqual([300, 200]);
+    const cropped = drawPlan({ ...UNEDITED, crop: { x: 0, y: 0, width: 400, height: 400 }, width: 100 }, 1200, 800);
+    expect([cropped.width, cropped.height]).toEqual([100, 100]);
+  });
+});
+
+describe('the logo\'s size (d4)', () => {
+  test('kept in whole pixels within its bounds; the default is not kept', () => {
+    expect(normalizeSite({ logoSize: 64.4 }).logoSize).toBe(64);
+    expect(normalizeSite({ logoSize: 9999 }).logoSize).toBe(LOGO_SIZE_MAX);
+    expect(normalizeSite({ logoSize: 40 }).logoSize).toBeUndefined();
+    expect(normalizeSite({ logoSize: 'big' }).logoSize).toBeUndefined();
+  });
+});
+
+describe('where a link may lead (d3)', () => {
+  const site = normalizeSite({
+    name: 'Joinery',
+    types: [{ id: 'posts', name: 'Blog', singular: 'Post', path: 'blog', dated: true, categories: true }],
+  });
+  test('pages, a type\'s list, its entries newest first, its categories and the pop-ups, each by name', () => {
+    const choices = linkChoices(
+      site,
+      [{ slug: '', title: 'Home' }, { slug: 'about', title: 'About us' }, { slug: 'ro/despre', title: 'Despre noi', of: 'about' }],
+      { posts: [{ slug: 'old', title: 'Old', date: '2026-01-01', categories: ['Oak'] }, { slug: 'new', title: 'New', date: '2026-12-01', categories: ['Oak', 'Ash'] }, { slug: 'ro-only', title: 'Doar', date: '2026-12-02', only: 'ro' }] },
+      [{ slug: 'offer', title: 'Offer', popup: { where: 'all' } }, { slug: 'footer', title: 'Footer' }],
+      { page: 'Page: {name}', entry: '{type}: {name}', list: 'List: {type}', category: '{type}, category: {name}', popup: 'Pop-up: {name}' },
+    );
+    expect(choices.map((c) => c.href)).toEqual(['/', '/about/', '/blog/', '/blog/new/', '/blog/old/', '/blog/category/ash/', '/blog/category/oak/', '#popup-offer']);
+    expect(choices[3]?.label).toBe('Post: New');
+    expect(choices[6]?.label).toBe('Blog, category: Oak');
+  });
+});
+
+describe('menu items dragged (d3)', () => {
+  const item = (id: string, children: MenuNode[] = []): MenuNode => ({ id, label: id, target: { kind: 'none' }, children });
+  const menu = [item('a', [item('a1', [item('a1x')])]), item('b'), item('c')];
+  const ids = (nodes: MenuNode[] | null): unknown => nodes?.map((n) => (n.children.length ? { [n.id]: ids(n.children) } : n.id)) ?? null;
+  test('within a level, and under another item', () => {
+    expect(ids(moveMenuNode(menu, 'c', null, 0))).toEqual(['c', { a: [{ a1: ['a1x'] }] }, 'b']);
+    expect(ids(moveMenuNode(menu, 'b', 'a', 1))).toEqual([{ a: [{ a1: ['a1x'] }, 'b'] }, 'c']);
+    expect(ids(moveMenuNode(menu, 'a1x', null, 3))).toEqual([{ a: ['a1'] }, 'b', 'c', 'a1x']);
+  });
+  test('never into itself, nor deeper than three levels', () => {
+    expect(moveMenuNode(menu, 'a', 'a1', 0)).toBeNull();
+    expect(moveMenuNode(menu, 'a', 'a', 0)).toBeNull();
+    // a holds two levels under it: under b it would be four deep.
+    expect(moveMenuNode(menu, 'a', 'b', 0)).toBeNull();
+    expect(moveMenuNode(menu, 'b', 'a1x', 0)).toBeNull();
+    expect(moveMenuNode(menu, 'nobody', null, 0)).toBeNull();
+  });
+});
+
+describe("the admin's people beside the site's replies (d9)", () => {
+  let dir = '';
+  let store: Store;
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'uhlaka-0147-face-'));
+    store = await Store.open(join(dir, 'site.db'));
+  });
+  afterEach(async () => {
+    await store.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  test('a reply written from the moderation screen shows its writer\'s picture, and stays the site\'s', async () => {
+    const ana = await store.addUser({ email: 'ana@example.com', name: 'Ana', role: 'editor', password: 'a long enough password 1' });
+    const face = await store.addMedia(await new Bun.Image(bmp(64, 64)).png().bytes(), 'Ana');
+    await store.setProfile(ana.id, 'Ana', '', face.path);
+    const comment = await store.addComment({ type: 'posts', entry: 'hello', name: 'Ion', email: 'ion@example.com', body: 'Nice work.', consent: 'yes' }, new Date(), 'approve');
+    await moderate(store, { do: 'reply', comment: comment.id, text: 'Thank you!' }, ana.id);
+    // One written before this, or on one's own computer by nobody in particular, has no picture.
+    await moderate(store, { do: 'reply', comment: comment.id, text: 'Again.' });
+    const shown = (await store.shownComments())['posts/hello'] ?? [];
+    const replies = shown.filter((c) => c.parent);
+    expect(replies.map((c) => [c.site, c.face ?? null, c.by ?? null])).toEqual([
+      [true, face.path, null],
+      [true, null, null],
+    ]);
   });
 });

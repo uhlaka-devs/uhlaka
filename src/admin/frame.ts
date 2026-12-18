@@ -337,7 +337,7 @@ linkForm.append(linkInput, linkApply, linkRemove, linkNofollowLabel);
 const linkList = document.createElement('datalist');
 linkList.id = 'cms-links';
 linkInput.setAttribute('list', linkList.id);
-linkForm.append(linkList);
+document.body.append(linkList);
 let linksKey = '';
 function fillLinks(links: { href: string; label: string }[]): void {
   const key = JSON.stringify(links);

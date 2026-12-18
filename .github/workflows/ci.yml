@@ -81,6 +81,7 @@ jobs:
           npm install --no-save --no-package-lock playwright axe-core
           npx playwright install --with-deps chromium
           node e2e/editor.cjs
+          node e2e/editor-beta.cjs
           node e2e/import.cjs
           node e2e/templates.cjs
           node e2e/forms.cjs
