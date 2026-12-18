@@ -203,7 +203,7 @@ for (const [name, address] of databases) {
       const sent: Mail[] = [];
       const runtime = startRuntime(store, { listen: false, log: () => {}, mailer: async (m) => void sent.push(m), from: 'site@example.com' });
       const go = (method: string, path: string, fields?: Record<string, string>, cookie = '') =>
-        runtime.fetch(new Request(`https://example.com${path}`, { method, headers: { 'content-type': 'application/x-www-form-urlencoded', cookie }, body: fields ? new URLSearchParams(fields).toString() : undefined }));
+        runtime.fetch(new Request(`https://example.com${path}`, { method, headers: { ...(method === 'POST' ? { origin: 'https://example.com' } : {}), 'content-type': 'application/x-www-form-urlencoded', cookie }, body: fields ? new URLSearchParams(fields).toString() : undefined }));
       try {
         expect((await go('GET', '/_/account')).status).toBe(404);
         expect(await store.hasTable('visitors')).toBe(false);
