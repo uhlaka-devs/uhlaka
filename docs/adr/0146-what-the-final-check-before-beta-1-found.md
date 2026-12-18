@@ -1,6 +1,9 @@
 # ADR 0146 — What the final check before beta 1 found: what a WordPress site expects is built, the rest left out with its reason
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-18: "da. dar cu precizarea ca mai
+  evaluam o data dupa ce implementam astea si decidem daca le facem si pe
+  restul inainte de beta 1": yes, on condition that the rest is weighed
+  again once these are built, d4)
 - **Date:** 2026-12-18
 - **Asked by:** David, 2026-12-18, thread "Find what is left to build": the
   final check of ADR 0131 d4 ("ai da de la mine"), then, of its three
@@ -145,10 +148,12 @@ a record of its own if a site asks.
   (ADR 0135); **sums other than adding** (ADR 0143): separate plugins in
   WordPress, an extension's here.
 
-### d4. Then beta 1
+### d4. Weighed again, then beta 1
 
-When d2 is built, the check of ADR 0131 d4 is run again; with nothing left
-outside ADR 0131 d3 and this d3, the translations of ADR 0137 come last and
+When d2 is built, the check of ADR 0131 d4 is run again, and the list of d3
+is put before David once more: he decides then whether any of it is built
+before beta 1 too (David, 2026-12-18). With nothing left that he wants
+built, the translations of ADR 0137 come last and
 `package.json` goes to `1.0.0-beta.1` (ADR 0141).
 
 ## Consequences
