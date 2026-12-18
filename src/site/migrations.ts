@@ -141,6 +141,18 @@ export const MIGRATIONS: readonly Migration[] = [
     // A new table, `conversation_summaries`, which the schema makes; no conversation has one yet.
     up: async () => {},
   },
+  {
+    to: 18,
+    what: "two-factor secrets sealed with the site's key, and backup codes that say how they are kept (ADR 0106, amended 2026-12-18)",
+    // The secret's column grows to hold a sealed secret (Postgres and MySQL; SQLite has no lengths), the codes gain their
+    // version (1 for those already there: they stay valid until used or replaced), and every secret is sealed.
+    up: async (db, store) => {
+      if (db.kind === 'postgres') await db.run('ALTER TABLE two_factor ALTER COLUMN secret TYPE TEXT');
+      if (db.kind === 'mysql') await db.run('ALTER TABLE two_factor MODIFY secret TEXT NOT NULL');
+      if (!(await store.hasColumn('two_factor_codes', 'version'))) await db.run('ALTER TABLE two_factor_codes ADD COLUMN version INTEGER NOT NULL DEFAULT 1');
+      await store.sealTwoFactorSecrets();
+    },
+  },
 ];
 
 /** The newest version this program knows: what a new database is stamped with. */

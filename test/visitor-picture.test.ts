@@ -43,7 +43,7 @@ function browser(fetch: (request: Request) => Promise<Response>) {
     const response = await fetch(
       new Request(`${SITE}${path}`, {
         method,
-        headers: { ...(cookie ? { cookie } : {}), ...(body && !form ? { 'content-type': 'application/x-www-form-urlencoded' } : {}), ...headers },
+        headers: { ...(method === 'GET' || method === 'HEAD' ? {} : { origin: new URL(SITE).origin }), ...(cookie ? { cookie } : {}), ...(body && !form ? { 'content-type': 'application/x-www-form-urlencoded' } : {}), ...headers },
         body: body === undefined ? undefined : form ? body : new URLSearchParams(body).toString(),
       }),
     );

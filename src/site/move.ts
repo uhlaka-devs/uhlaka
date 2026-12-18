@@ -55,7 +55,8 @@ export async function fetchBackup(from: MoveFrom, keep: (file: Response) => Prom
   const address = oldAddress(from.address);
   if (!address) throw new Error('give the old installation\'s address, as https://example.com');
   if (!from.email || !from.password) throw new Error('give the email address and password of the old installation\'s owner');
-  const headers = { 'x-uhlaka-request': '1' };
+  // The old installation refuses a change that does not say it comes from its own address (ADR 0106, amended 2026-12-18).
+  const headers = { 'x-uhlaka-request': '1', origin: address };
   const ask = async (method: string, path: string, init: { body?: unknown; cookie?: string } = {}): Promise<Response> => {
     try {
       return await fetcher(`${address}${path}`, {
