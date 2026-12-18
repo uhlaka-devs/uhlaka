@@ -703,10 +703,13 @@ function extensionTypes(m: Record<string, unknown>, problems: string[], actions:
 /** The kinds of field a trait may add: a type's own, but files and pictures, which an extension has no way to fill. */
 const TRAIT_FIELD_KINDS: readonly TypeFieldKind[] = ['text', 'longtext', 'number', 'date', 'yesno', 'choice', 'link', 'entries'];
 
+/** The most fields a trait adds to a type: 8 until a service booked by the night needed more (ADR 0147 d4). */
+export const TRAIT_FIELDS_MAX = 16;
+
 /** A type's fields, parts and columns (ADR 0089 step 4), checked. */
 function traitParts(raw: Record<string, unknown>, where: string, problems: string[], actions: ExtensionAction[]): Pick<ExtensionType, 'fields' | 'parts' | 'columns'> {
   const fields: TraitField[] = [];
-  for (const f of list(raw.fields).slice(0, 8)) {
+  for (const f of list(raw.fields).slice(0, TRAIT_FIELDS_MAX)) {
     if (!isObject(f)) continue;
     const key = text(f.key, 40);
     const kind = TRAIT_FIELD_KINDS.find((k) => k === f.kind);
