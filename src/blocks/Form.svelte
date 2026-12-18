@@ -30,7 +30,7 @@
  * the server counts the same sum when it is sent. An outside service is sent
  * neither prices nor a total.
  *
- * In the shop's other currencies (ADR 0149 d6): each price is drawn in each
+ * In the shop's other currencies (ADR 0151 d6): each price is drawn in each
  * (`data-currency`, an option's words in `data-money`) and carried in each
  * (`data-prices`, `data-units`, `data-bases`, converted to the cent at the
  * shop's frozen rate); the script adds up in the buyer's, and the server
@@ -73,7 +73,7 @@ const currency = where?.site.business?.currency || 'RON';
 const money = (cents: number): string => moneyText(cents, currency, language);
 const priceOf = (field: ShownField, i: number): number => (priced ? (field.prices?.[i] ?? 0) : 0);
 const unitOf = (field: ShownField): number => (priced && field.kind === 'number' ? (field.unit ?? 0) : 0);
-/** Every currency the shop sells in (ADR 0149 d6), the main one first, while the shop is on; one is only the main. */
+/** Every currency the shop sells in (ADR 0151 d6), the main one first, while the shop is on; one is only the main. */
 const shop = where?.site.shop;
 const each = $derived(priced && shop ? drawnCurrencies(shop) : [{ code: currency, currency: null }]);
 const many = $derived(each.length > 1);

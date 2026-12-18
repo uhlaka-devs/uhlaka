@@ -142,4 +142,4 @@ Running the import again brings what is missing and touches no stock.
   come, and the others are named.
 - ~~A sale planned for later, backorders, and a coupon's limits to products,
   e-mails or free shipping: named, since the shop here has none of them.~~
-  Brought since ADR 0149 d8.
+  Brought since ADR 0151 d8.

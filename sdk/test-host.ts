@@ -187,7 +187,7 @@ export function testHost(options: TestHostOptions = {}) {
         moved.push(`again ${id} ${product}${to ? ` ${to}` : ''}`);
         return made;
       },
-      // A change of plan (ADR 0149 d4): a new order for the other plan, paid at once as a renewal would be when the test says so.
+      // A change of plan (ADR 0151 d4): a new order for the other plan, paid at once as a renewal would be when the test says so.
       changePlan: async (id, product, to, period) => {
         const earlier = order(id);
         if (!earlier) throw new Error('there is no such order');

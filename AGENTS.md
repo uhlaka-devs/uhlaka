@@ -133,7 +133,7 @@ Rules that keep the site editable and good-looking:
   `pay: true` (and a required `email` field with no `when`) a total above 0
   becomes a shop order of one line without a product, at the form's `rate`
   (one of the shop's), and the visitor goes to its page to pay. In a shop
-  with other currencies (ADR 0149 d7) the form is drawn in each and the
+  with other currencies (ADR 0151 d7) the form is drawn in each and the
   server counts the sum in the buyer's (the currency cookie), each price
   converted to the cent (`checkAnswers`' fourth argument); the order is
   made in it.
@@ -320,7 +320,7 @@ What Uhlaka is and what it does: [README.md](README.md),
   at a time and puts `renews` on the order's line. A renewal is always a new
   order, made by `host.orders.again`, taken by the way that paid when it
   answers `checkout.again`, otherwise sent to the buyer; never a charge
-  outside an order. Since ADR 0149 d4 a trait may also mark a choice of
+  outside an order. Since ADR 0151 d4 a trait may also mark a choice of
   two options `renewsIn` (months, then weeks: the second makes `renews`
   count weeks, at most 52) and a number `trial` (days free, 1–90); read
   them with `renewalOf`, never the fields yourself. A line with days free
@@ -473,7 +473,7 @@ What Uhlaka is and what it does: [README.md](README.md),
   order of its own; an order given back in parts never gets the whole storno.
   `POST /api/shop/refund` gives one; a payment extension is asked
   `checkout.refund` only when the owner chooses it, and a refusal keeps nothing.
-- **Planned sales, backorders, coupon limits** (ADR 0149 d1–d3): a
+- **Planned sales, backorders, coupon limits** (ADR 0151 d1–d3): a
   product's `saleFrom` / `saleUntil` (UTC days, the last included) decide
   whether its sale holds: always ask `priceOf(product, variant, now)` or
   `saleOn`, never `product.sale` alone. A page's key carries `saleState`

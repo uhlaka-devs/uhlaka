@@ -231,7 +231,7 @@ describe('products that renew', () => {
   });
 });
 
-describe('weeks, days free, another plan and coupons on renewals (ADR 0149 d4, d5)', () => {
+describe('weeks, days free, another plan and coupons on renewals (ADR 0151 d4, d5)', () => {
   const type = {
     fields: [
       { key: 'every', label: 'E', kind: 'number' as const, renews: true as const },

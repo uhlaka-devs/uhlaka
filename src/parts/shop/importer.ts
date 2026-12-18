@@ -65,7 +65,7 @@ export function shopImporter(store: Store): ShopImporter {
         await db.run('INSERT INTO shop_coupons (code, kind, value, ends, uses, used, minimum, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
           coupon.code, coupon.kind, coupon.value, coupon.ends, coupon.uses, coupon.used, coupon.minimum, now,
         ]);
-        // Its limits (ADR 0149 d3): products, categories, addresses, free delivery.
+        // Its limits (ADR 0151 d3): products, categories, addresses, free delivery.
         await keepLimits(db, coupon);
         have++;
         added++;

@@ -1,5 +1,5 @@
 /**
- * The shop's planned pieces (ADR 0149 d1–d3): a sale planned for some days,
+ * The shop's planned pieces (ADR 0151 d1–d3): a sale planned for some days,
  * products ordered on backorder, and coupons limited to products or
  * categories, to some buyers, or making delivery free.
  */
@@ -71,7 +71,7 @@ function browser(fetch: (request: Request) => Promise<Response>) {
 const buyer = { name: 'Ana Pop', email: 'ana@example.com', phone: '0722 000 000', street: 'Str. Mare 2', town: 'Cluj-Napoca', county: 'Cluj', shipping: 'm1', payment: 'cod', terms: 'yes' };
 const totalIn = (page: string): string => /name="total" value="(\d+)"/.exec(page)?.[1] as string;
 
-describe('a sale planned for some days (ADR 0149 d1)', () => {
+describe('a sale planned for some days (ADR 0151 d1)', () => {
   test('holds from its first day through its last, by the UTC day', () => {
     const product = normalizeProduct({ price: '50', sale: '40', saleFrom: '2026-12-20', saleUntil: '2026-12-26' });
     expect(product).toMatchObject({ saleFrom: '2026-12-20', saleUntil: '2026-12-26' });
@@ -122,7 +122,7 @@ describe('a sale planned for some days (ADR 0149 d1)', () => {
   });
 });
 
-describe('backorders (ADR 0149 d2)', () => {
+describe('backorders (ADR 0151 d2)', () => {
   test('only a counted product that is no gift card is ordered on backorder, and only once none is left', () => {
     expect(normalizeProduct({ price: '5', counted: true, backorders: true }).backorders).toBe(true);
     expect(normalizeProduct({ price: '5', backorders: true })).not.toHaveProperty('backorders');
@@ -168,7 +168,7 @@ describe('backorders (ADR 0149 d2)', () => {
   });
 });
 
-describe('coupons with limits (ADR 0149 d3)', () => {
+describe('coupons with limits (ADR 0151 d3)', () => {
   test('keeps products, categories, addresses and domains, free delivery and renewals', () => {
     const coupon = normalizeCoupon({ code: 'mugs', value: 10, products: 'products/mug\nnot a product\nproducts/mug', categories: ['Kitchen'], emails: 'Ana@Example.com, @atelier.ro, nope', free: true, renewals: true });
     expect(coupon).toEqual({ code: 'MUGS', kind: 'percent', value: 10, ends: '', uses: null, used: 0, minimum: null, products: ['products/mug'], categories: ['Kitchen'], emails: ['ana@example.com', '@atelier.ro'], free: true, renewals: true });

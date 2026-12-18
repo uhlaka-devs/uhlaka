@@ -250,7 +250,7 @@ export function startForms(
     if (hasPrices(kept)) {
       const said = wordsFor(site.language);
       const main = site.business?.currency || 'RON';
-      // In the buyer's currency (ADR 0149 d6): the one the shop's switcher keeps, each price converted to the cent, as the page added them.
+      // In the buyer's currency (ADR 0151 d6): the one the shop's switcher keeps, each price converted to the cent, as the page added them.
       const shop = normalizeShopSettings(await store.shopSettings());
       const cookie = (request.headers.get('cookie') ?? '').split(';').map((x) => x.trim().split('=')).find(([k]) => k === CURRENCY_COOKIE)?.[1] ?? '';
       const code = shop.on && shop.currencies.length ? buyerCurrency(main, shop.currencies, languageAt(site, back), cookie) : main;

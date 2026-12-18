@@ -4162,16 +4162,16 @@
         "saleFrom": {
           "type": "string",
           "format": "date",
-          "description": "The first day its sale prices hold (ADR 0149 d1), UTC; left out, from now."
+          "description": "The first day its sale prices hold (ADR 0151 d1), UTC; left out, from now."
         },
         "saleUntil": {
           "type": "string",
           "format": "date",
-          "description": "The last day its sale prices hold (ADR 0149 d1), included; left out, for good."
+          "description": "The last day its sale prices hold (ADR 0151 d1), included; left out, for good."
         },
         "backorders": {
           "type": "boolean",
-          "description": "A counted product (not a gift card) that may be ordered once none is left (ADR 0149 d2); its stock may then be below 0."
+          "description": "A counted product (not a gift card) that may be ordered once none is left (ADR 0151 d2); its stock may then be below 0."
         },
         "files": {
           "type": "array",
@@ -4426,7 +4426,7 @@
               "kind",
               "value"
             ],
-            "description": "A code a buyer types in the cart (ADR 0065 d8). One coupon an order; it takes off the products, and makes delivery free only with `free` (ADR 0149 d3).",
+            "description": "A code a buyer types in the cart (ADR 0065 d8). One coupon an order; it takes off the products, and makes delivery free only with `free` (ADR 0151 d3).",
             "properties": {
               "code": {
                 "type": "string",
@@ -4481,7 +4481,7 @@
                   "type": "string",
                   "pattern": "^[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9/-]*$"
                 },
-                "description": "Only these products (`<type>/<slug>`) are taken off (ADR 0149 d3)."
+                "description": "Only these products (`<type>/<slug>`) are taken off (ADR 0151 d3)."
               },
               "categories": {
                 "type": "array",
@@ -4490,7 +4490,7 @@
                   "type": "string",
                   "maxLength": 80
                 },
-                "description": "Only products in these categories are taken off (ADR 0149 d3)."
+                "description": "Only products in these categories are taken off (ADR 0151 d3)."
               },
               "emails": {
                 "type": "array",
@@ -4499,15 +4499,15 @@
                   "type": "string",
                   "maxLength": 254
                 },
-                "description": "Only these buyers: an address, or a domain written `@example.com` (ADR 0149 d3)."
+                "description": "Only these buyers: an address, or a domain written `@example.com` (ADR 0151 d3)."
               },
               "free": {
                 "type": "boolean",
-                "description": "The order's delivery costs nothing (ADR 0149 d3)."
+                "description": "The order's delivery costs nothing (ADR 0151 d3)."
               },
               "renewals": {
                 "type": "boolean",
-                "description": "Taken off again on every renewal of an order it was used on, until it ends (ADR 0149 d5)."
+                "description": "Taken off again on every renewal of an order it was used on, until it ends (ADR 0151 d5)."
               }
             }
           }

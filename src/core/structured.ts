@@ -127,7 +127,7 @@ export function entrySchemaData(site: Site, type: ContentType, post: Post, url: 
     const sold = keys.map((key) => ({ ...priceOf(product, key), left: inStock(site.shop as ShopShown, product, stockKey(type.id, slug, key)), later: onBackorder(site.shop as ShopShown, product, stockKey(type.id, slug, key)) })).filter((c) => c.price !== null);
     const prices = sold.map((c) => (paid(c) as number) / 100);
     const rated = site.shop.reviews?.[`${type.id}/${slug}`];
-    // Only on backorder (ADR 0149 d2) is said as such to search engines.
+    // Only on backorder (ADR 0151 d2) is said as such to search engines.
     const availability = `https://schema.org/${sold.some((c) => c.left && !c.later) ? 'InStock' : sold.some((c) => c.later) ? 'BackOrder' : 'OutOfStock'}`;
     const offers = !prices.length
       ? {}

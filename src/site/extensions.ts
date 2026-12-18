@@ -606,11 +606,11 @@ export function extensionHost(
         // A renewal (ADR 0112 d2), declared as using the orders: taken by itself by the way that paid the earlier order, when it can.
         if (!action.uses.includes('orders')) throw new Error(`the action "${action.name}" did not declare that it uses "orders"`);
         const { shopGate } = await import('../parts/shop/gate.ts');
-        // Into another plan that renews (ADR 0149 d4), when the third is given.
+        // Into another plan that renews (ADR 0151 d4), when the third is given.
         return shopGate(store).lent.again(String(args[0] ?? ''), String(args[1] ?? ''), chargeAgain, typeof args[2] === 'string' && args[2] ? args[2] : undefined);
       }
       case 'orders.changePlan': {
-        // A change of plan (ADR 0149 d4): what is left of the period paid counted, taken as a renewal is.
+        // A change of plan (ADR 0151 d4): what is left of the period paid counted, taken as a renewal is.
         if (!action.uses.includes('orders')) throw new Error(`the action "${action.name}" did not declare that it uses "orders"`);
         const { shopGate } = await import('../parts/shop/gate.ts');
         const period = (isObject(args[3]) ? args[3] : {}) as Record<string, unknown>;

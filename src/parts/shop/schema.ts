@@ -64,7 +64,7 @@ const SQLITE: Record<string, string> = {
   // A picture in a review (ADR 0135 d7): `name` is where its bytes are kept, beside the library's files but never in it.
   shop_review_pictures:
     'CREATE TABLE IF NOT EXISTS shop_review_pictures (id TEXT PRIMARY KEY, review TEXT NOT NULL, name TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, created_at TEXT NOT NULL)',
-  // What a coupon is limited to (ADR 0149 d3, d5), beside its row: products, categories, addresses, free delivery, renewals,
+  // What a coupon is limited to (ADR 0151 d3, d5), beside its row: products, categories, addresses, free delivery, renewals,
   // as JSON; a coupon with no limit has no row here. A table of its own, so a shop made before keeps its coupons' table as it is.
   shop_coupon_limits: 'CREATE TABLE IF NOT EXISTS shop_coupon_limits (code TEXT PRIMARY KEY, data TEXT NOT NULL)',
 };
@@ -108,7 +108,7 @@ export const stockId = (product: string, variant: string): string => createHash(
 /** The key of where an extension sent an invoice (ADR 0122 d5): the hash of `<invoice>|<extension>`. */
 export const sentId = (invoice: string, extension: string): string => createHash('sha256').update(`${invoice}|${extension}`).digest('hex').slice(0, 40);
 
-/** What a coupon is limited to (ADR 0149 d3, d5), as its row in `shop_coupon_limits` keeps it; '' for none. */
+/** What a coupon is limited to (ADR 0151 d3, d5), as its row in `shop_coupon_limits` keeps it; '' for none. */
 export const limitsOf = (coupon: Coupon): string => {
   const { products, categories, emails, free, renewals } = coupon;
   const kept = { ...(products ? { products } : {}), ...(categories ? { categories } : {}), ...(emails ? { emails } : {}), ...(free ? { free } : {}), ...(renewals ? { renewals } : {}) };
@@ -126,7 +126,7 @@ const parsed = (data: unknown): Record<string, unknown> => {
 
 /**
  * A coupon as kept: its numbers as numbers, whichever database gave them
- * (PostgreSQL gives a BIGINT as text), with its limits (ADR 0149 d3) from
+ * (PostgreSQL gives a BIGINT as text), with its limits (ADR 0151 d3) from
  * their own row, or from the row itself when a content file carried them.
  */
 export const asCoupon = (row: Record<string, unknown>, limits?: unknown): Coupon | null => {
@@ -142,7 +142,7 @@ export async function readCoupons(db: Database, code?: string): Promise<Coupon[]
   return rows.map((r) => asCoupon(r, limits.get(String(r.code)) ?? '')).filter((c): c is Coupon => c !== null);
 }
 
-/** Keeps a coupon's limits (ADR 0149 d3) beside it: its row replaced, or taken away when it has none. */
+/** Keeps a coupon's limits (ADR 0151 d3) beside it: its row replaced, or taken away when it has none. */
 export async function keepLimits(db: Database, coupon: Coupon): Promise<void> {
   const data = limitsOf(coupon);
   if (!data) await db.run('DELETE FROM shop_coupon_limits WHERE code = ?', [coupon.code]);

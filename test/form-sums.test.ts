@@ -210,7 +210,7 @@ describe('a form with prices on the server', () => {
       editor.stop();
     }
   });
-  test('in a currency the shop also sells in, counts each price converted to the cent and makes the order in it (ADR 0149 d6)', async () => {
+  test('in a currency the shop also sells in, counts each price converted to the cent and makes the order in it (ADR 0151 d6)', async () => {
     const editor = await startEditor(store, { listen: false, log: () => {} });
     const call = (method: string, path: string, body?: unknown) =>
       editor.fetch(new Request(`http://127.0.0.1:4321${path}`, { method, headers: { host: '127.0.0.1:4321', 'x-uhlaka-token': editor.token, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }));

@@ -78,7 +78,7 @@ total: that service does not know Uhlaka's shop.
 - **A least total** a form must reach before it is sent (asked of David:
   left out until a site needs it).
 - ~~**Prices in the shop's other currencies** (ADR 0134 d1): a form's sum is
-  in the main currency only.~~ Done in ADR 0149 d7.
+  in the main currency only.~~ Done in ADR 0151 d7.
 - **Places that run out** (a form for an event with 30 seats): that is a
   booking (ADR 0114) or a product with stock.
 - **Sums other than adding**: a percentage, a discount for more, a formula.

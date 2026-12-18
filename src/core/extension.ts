@@ -633,9 +633,9 @@ export interface TraitField {
   many?: true;
   /** A number field: the months after which an entry, sold, renews (ADR 0112 d1). One field of a type at most. */
   renews?: true;
-  /** A choice field of two options: whether `renews` counts months (the first) or weeks (the second) (ADR 0149 d4). */
+  /** A choice field of two options: whether `renews` counts months (the first) or weeks (the second) (ADR 0151 d4). */
   renewsIn?: true;
-  /** A number field: the days an entry that renews is free first (ADR 0149 d4). */
+  /** A number field: the days an entry that renews is free first (ADR 0151 d4). */
   trial?: true;
 }
 

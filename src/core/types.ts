@@ -69,11 +69,11 @@ export interface TypeField {
    */
   renews?: true;
   /**
-   * A trait's choice field of two options (ADR 0149 d4): what the field that
+   * A trait's choice field of two options (ADR 0151 d4): what the field that
    * `renews` counts, months for the first option, weeks for the second.
    */
   renewsIn?: true;
-  /** A trait's number field (ADR 0149 d4): the days an entry sold that renews is free first, 0 to 90. */
+  /** A trait's number field (ADR 0151 d4): the days an entry sold that renews is free first, 0 to 90. */
   trial?: true;
 }
 /**

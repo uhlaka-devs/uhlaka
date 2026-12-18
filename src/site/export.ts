@@ -495,7 +495,7 @@ export async function buildSite(
       key = hashed(post);
       POST_KEYS.set(post, key);
     }
-    // A sale planned for some days (ADR 0149 d1): the day it starts or ends draws the entry and its lists again.
+    // A sale planned for some days (ADR 0151 d1): the day it starts or ends draws the entry and its lists again.
     // Worked out at each build, never kept with the post, which may outlive the day.
     const sale = saleState(post.product);
     return sale ? `${key}:${sale}` : key;

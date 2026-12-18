@@ -23,7 +23,7 @@ let ends = $state('');
 let uses = $state('');
 let minimum = $state('');
 let known = $state(false);
-// What it is limited to (ADR 0149 d3, d5).
+// What it is limited to (ADR 0151 d3, d5).
 let products = $state('');
 let categories = $state('');
 let emails = $state('');

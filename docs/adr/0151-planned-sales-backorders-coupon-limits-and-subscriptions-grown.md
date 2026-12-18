@@ -1,4 +1,4 @@
-# ADR 0149 — Planned sales, backorders, coupon limits, subscriptions by the week with days free and plan changes, and a form's sum in other currencies
+# ADR 0151 — Planned sales, backorders, coupon limits, subscriptions by the week with days free and plan changes, and a form's sum in other currencies
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
