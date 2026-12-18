@@ -21,7 +21,7 @@ img{max-width:100%;height:auto;display:block}
 .site-header,.site-footer{--b-width:var(--t-width-wide);--b-gap:var(--t-space-sm);padding:var(--t-space-sm) var(--t-space-md);background-color:var(--t-color-background)}
 .site-in{display:flex;flex-wrap:wrap;flex-direction:var(--l-direction,row);align-items:var(--l-align,center);justify-content:var(--l-justify,space-between);gap:var(--b-gap) var(--t-space-md);max-width:var(--b-width);margin-inline:auto}
 .site-name{font-family:var(--t-font-heading);font-size:var(--t-size-lg);font-weight:700;color:inherit;text-decoration:none}
-.site-logo{height:2.5rem;width:auto}
+.site-logo{height:var(--uh-logo,2.5rem);width:auto;max-width:100%}
 /* The finishing a style may turn on (ADR 0085 d8): each is hidden until it does. */
 .logo-dark,.site-backdrop,.shop-badge,.buy-bar,.zoom-whole{display:none}
 .site-backdrop{position:fixed;inset:0;z-index:-1}

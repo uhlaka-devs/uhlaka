@@ -238,6 +238,46 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     call: (args) => ({ method: 'POST', path: '/media', query: { label: s(args.label) }, bytes: new Uint8Array(Buffer.from(s(args.data), 'base64')) }),
   },
+  {
+    name: 'edit_picture',
+    title: 'Edit a picture',
+    description:
+      'Crops, turns, flips, changes the light and colour of, or scales a picture of the library to an exact width (ADR 0147 d6). The result is a new picture; the original is never changed. Numbers are in the picture\'s own pixels, as `list_media` gives its width and height; a crop is in the picture as turned. Put the answer\'s `src` in a page, or call `replace_picture` to put it everywhere the old one is.',
+    needs: 'media',
+    route: 'POST /media/edit',
+    properties: {
+      name: { type: 'string', description: 'The picture\'s name in the library.' },
+      turns: { type: 'integer', minimum: 0, maximum: 3, description: 'Quarter turns clockwise.' },
+      flipX: { type: 'boolean', description: 'Mirrored left to right.' },
+      flipY: { type: 'boolean', description: 'Mirrored top to bottom.' },
+      crop: { type: 'object', properties: { x: { type: 'integer' }, y: { type: 'integer' }, width: { type: 'integer' }, height: { type: 'integer' } }, description: 'The part kept.' },
+      tone: {
+        type: 'object',
+        properties: { brightness: { type: 'integer', minimum: -100, maximum: 100 }, contrast: { type: 'integer', minimum: -100, maximum: 100 }, saturation: { type: 'integer', minimum: -100, maximum: 100 }, warmth: { type: 'integer', minimum: -100, maximum: 100 }, filter: { type: 'string', enum: ['none', 'mono', 'sepia', 'vivid', 'warm', 'cool', 'fade', 'noir'] } },
+        description: 'Light and colour.',
+      },
+      width: { type: 'integer', minimum: 16, description: 'The width of the result; its height follows. Never larger than the part kept.' },
+      label: { type: 'string', description: 'What the library calls the new picture.' },
+    },
+    required: ['name'],
+    readOnly: false,
+    call: (args) => ({
+      method: 'POST',
+      path: '/media/edit',
+      json: { name: s(args.name), label: s(args.label), edit: Object.fromEntries((['turns', 'flipX', 'flipY', 'crop', 'tone', 'width'] as const).filter((k) => args[k] !== undefined && args[k] !== null).map((k) => [k, args[k]])) },
+    }),
+  },
+  {
+    name: 'replace_picture',
+    title: 'Replace a file everywhere',
+    description: 'Puts one file of the library in another\'s place in every page, entry, section and setting that uses it, drafts and published at once (ADR 0144 d1). A picture by a picture. Only an owner\'s or an editor\'s key may.',
+    needs: 'media',
+    route: 'POST /media/replace',
+    properties: { name: { type: 'string', description: 'The file replaced.' }, to: { type: 'string', description: 'The file put in its place.' } },
+    required: ['name', 'to'],
+    readOnly: false,
+    call: (args) => ({ method: 'POST', path: '/media/replace', json: { name: s(args.name), to: s(args.to) } }),
+  },
 ];
 
 /** What the server says of itself to an agent, once, when they meet. */

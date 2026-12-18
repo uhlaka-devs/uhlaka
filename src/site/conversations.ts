@@ -13,7 +13,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { type AccountSection, type CheckAnswer, checkReasons, commentKey, SIMILAR_CANDIDATES, strictest, type ContentType, contentTypes, entryPath, initialOf, paragraphs, pictureHref, REACTIONS, slugify, type Site, typeIn } from '../core/index.ts';
 import { wordsFor } from '../blocks/words.ts';
 import { type CommentWriter, MAX_COMMENT, mayComment } from './forms.ts';
-import { badgesOf, type NoticeMail, NOTICE_MAILS, publicId, SITE_WRITER, type SiteEvent, type Store } from './store.ts';
+import { badgesOf, type NoticeMail, NOTICE_MAILS, publicId, siteWriterFor, type SiteEvent, type Store } from './store.ts';
 import { escape, framed } from './framed.ts';
 
 /** A topic's title, at most. */
@@ -434,9 +434,10 @@ const paragraphsOf = (text: string) => paragraphs(...text.split(/\n{2,}/).map((p
  * site, close or pin a conversation, mark its answer, approve or delete a
  * topic, how many approved posts make a writer trusted; and turn a reply into
  * content (d4), an item of a page's questions or a new draft entry.
- * Returns what the screen shows after it, with what was made.
+ * Returns what the screen shows after it, with what was made. `by` is the
+ * admin's person who acts: a reply carries them, for their picture (ADR 0147 d9).
  */
-export async function moderate(store: Store, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+export async function moderate(store: Store, body: Record<string, unknown>, by = ''): Promise<Record<string, unknown>> {
   const text = (name: string, most = 3000): string => (typeof body[name] === 'string' ? (body[name] as string).trim().slice(0, most) : '');
   const site = await store.site();
   const comment = text('comment', 40) ? await store.comment(text('comment', 40)) : null;
@@ -456,7 +457,7 @@ export async function moderate(store: Store, body: Record<string, unknown>): Pro
       // Under the comment, or under its own comment when it is a reply: one level deep.
       if (!comment?.approved || !text('text')) throw new Error('a reply is some words under a comment that is shown');
       const parent = comment.parent ?? comment.id;
-      const kept = await store.addComment({ type: comment.type, entry: comment.entry, name: site.name, email: '', body: text('text'), consent: '', ...(comment.language ? { language: comment.language } : {}), parent, visitor: SITE_WRITER }, new Date(), 'approve');
+      const kept = await store.addComment({ type: comment.type, entry: comment.entry, name: site.name, email: '', body: text('text'), consent: '', ...(comment.language ? { language: comment.language } : {}), parent, visitor: siteWriterFor(by) }, new Date(), 'approve');
       made = { reply: kept.id };
       break;
     }

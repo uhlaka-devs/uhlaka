@@ -984,6 +984,146 @@
         }
       }
     },
+    "/api/v1/media/edit": {
+      "post": {
+        "operationId": "postMediaEdit",
+        "tags": [
+          "Media"
+        ],
+        "summary": "Edit a picture: crop, turn, flip, light and colour, an exact width",
+        "description": "The server draws the picture again (ADR 0147 d6) and keeps the result as a new picture beside it; the original is never changed. Everything is in the picture's own pixels as the library lists its `width` and `height`: `turns` (quarter turns clockwise, 0–3), `flipX`, `flipY`, `crop` (`x`, `y`, `width`, `height`, in the picture as turned), `tone` (`brightness`, `contrast`, `saturation`, `warmth` from -100 to 100, `filter` one of none, mono, sepia, vivid, warm, cool, fade, noir) and `width` (the result's width; its height follows; never larger). A PNG stays a PNG, the rest become WebP. An edit that changes nothing, a GIF, or a file that is not a picture is answered 400.\n\nNeeds a key that may `media`.",
+        "security": [
+          {
+            "key": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The picture, by its name in the library, and what is done to it.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              },
+              "example": {
+                "name": "3f2e….jpg",
+                "edit": {
+                  "turns": 1,
+                  "crop": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 800,
+                    "height": 800
+                  },
+                  "width": 400,
+                  "tone": {
+                    "brightness": 10,
+                    "contrast": 0,
+                    "saturation": 0,
+                    "warmth": 0,
+                    "filter": "none"
+                  }
+                },
+                "label": "Team, square"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new picture: put its `src` in a page, or put it in the old one's place with `POST /media/replace`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "item": {
+                    "name": "9a1c….webp",
+                    "label": "Team, square",
+                    "src": "/media/9a1c….webp",
+                    "width": 400,
+                    "height": 400
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or not one of the site's."
+          },
+          "403": {
+            "description": "The key, or its person, may not do this."
+          },
+          "404": {
+            "description": "Nothing at that address."
+          },
+          "429": {
+            "description": "Too many calls (ADR 0140): by default 120 a minute from one address without a key, 600 with one key, of which 60 writes; the site's owner may change these. Wait the seconds in `Retry-After`; every counted answer says what is left in `RateLimit-Policy` and `RateLimit`."
+          }
+        }
+      }
+    },
+    "/api/v1/media/replace": {
+      "post": {
+        "operationId": "postMediaReplace",
+        "tags": [
+          "Media"
+        ],
+        "summary": "Put one file in another's place everywhere it is used",
+        "description": "Every page, entry, section, kept part and setting that shows or links to `name` shows `to` instead, drafts and what is published, at once (ADR 0144 d1). A picture is replaced by a picture, a file by one of its kind. Only a key of the owner or an editor may; the old file stays in the library.\n\nNeeds a key that may `media`.",
+        "security": [
+          {
+            "key": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The file replaced, and the one put in its place, by their names in the library.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              },
+              "example": {
+                "name": "3f2e….jpg",
+                "to": "9a1c….webp"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The places changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "places": [
+                    "Home",
+                    "About us"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or not one of the site's."
+          },
+          "403": {
+            "description": "The key, or its person, may not do this."
+          },
+          "404": {
+            "description": "Nothing at that address."
+          },
+          "429": {
+            "description": "Too many calls (ADR 0140): by default 120 a minute from one address without a key, 600 with one key, of which 60 writes; the site's owner may change these. Wait the seconds in `Retry-After`; every counted answer says what is left in `RateLimit-Policy` and `RateLimit`."
+          }
+        }
+      }
+    },
     "/api/v1/openapi.json": {
       "get": {
         "operationId": "getOpenApi",

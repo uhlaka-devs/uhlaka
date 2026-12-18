@@ -10,7 +10,7 @@
  * flipped, then cropped. The crop is kept in the pixels of the picture as it
  * is seen after turning and flipping.
  */
-import { type PictureTone, toneChanged } from './tone.ts';
+import { cleanTone, type PictureTone, toneChanged } from './tone.ts';
 
 /** A part of a picture, in its pixels. */
 export interface CropRect {
@@ -29,6 +29,19 @@ export interface PictureEdit {
   crop: CropRect | null;
   /** Light and colour (ADR 0144 d4); left out, the picture's own. */
   tone?: PictureTone;
+  /**
+   * How wide the result is, in pixels (ADR 0147 d6); its height follows the
+   * crop's proportions. Left out, as wide as the part kept. Never wider than
+   * that: a picture is not made larger.
+   */
+  width?: number;
+}
+
+/** How wide the result of an edit is asked to be, kept to whole pixels between {@link CROP_MIN} and the part kept; null when not asked. */
+export function askedWidth(edit: PictureEdit, keptWidth: number): number | null {
+  if (typeof edit.width !== 'number' || !Number.isFinite(edit.width)) return null;
+  const width = Math.round(edit.width);
+  return width >= keptWidth ? null : Math.max(CROP_MIN, width);
 }
 
 /** The shapes a crop can be held to; `free` holds none, `original` the picture's own. */
@@ -147,7 +160,8 @@ export function flipPicture(edit: PictureEdit, axis: 'x' | 'y', width: number, h
 export function pictureChanged(edit: PictureEdit, width: number, height: number): boolean {
   const seen = turnedSize(width, height, edit.turns);
   const cropped = !!edit.crop && (edit.crop.x > 0 || edit.crop.y > 0 || edit.crop.width < seen.width || edit.crop.height < seen.height);
-  return edit.turns !== 0 || edit.flipX || edit.flipY || cropped || toneChanged(edit.tone);
+  const crop = edit.crop ? clampCrop(edit.crop, seen.width, seen.height) : seen;
+  return edit.turns !== 0 || edit.flipX || edit.flipY || cropped || toneChanged(edit.tone) || askedWidth(edit, crop.width) !== null;
 }
 
 /** How to draw the edited picture: the canvas's size, and the transform the original is drawn with (`setTransform(a, b, c, d, e, f)`). */
@@ -190,10 +204,29 @@ export function drawPlan(edit: PictureEdit, width: number, height: number, longE
   if (edit.flipY) m = then(m, [1, 0, 0, -1, 0, seen.height]);
   const crop = edit.crop ? clampCrop(edit.crop, seen.width, seen.height) : { x: 0, y: 0, width: seen.width, height: seen.height };
   m = then(m, [1, 0, 0, 1, -crop.x, -crop.y]);
-  const scale = Math.min(1, longEdge / Math.max(crop.width, crop.height));
+  const asked = askedWidth(edit, crop.width);
+  const scale = Math.min(1, longEdge / Math.max(crop.width, crop.height), asked ? asked / crop.width : 1);
   if (scale < 1) m = then(m, [scale, 0, 0, scale, 0, 0]);
   return { width: Math.max(1, Math.round(crop.width * scale)), height: Math.max(1, Math.round(crop.height * scale)), matrix: m };
 }
 
 /** Whether a picture of this file can be edited: an animated GIF would keep only its first frame, and SVG is not a library picture. */
 export const canEditPicture = (name: string): boolean => /\.(png|jpe?g|webp|avif)$/i.test(name);
+
+/**
+ * An edit as an agent or a program sends it through the API (ADR 0147 d6),
+ * cleaned for a picture of this size as seen: quarter turns, flips, a crop in
+ * the turned picture's pixels, light and colour, and a width.
+ */
+export function cleanPictureEdit(raw: unknown, width: number, height: number): PictureEdit {
+  const given = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const turns = ((((Math.round(Number(given.turns) || 0) % 4) + 4) % 4) as PictureEdit['turns']);
+  const seen = turnedSize(width, height, turns);
+  const c = typeof given.crop === 'object' && given.crop !== null ? (given.crop as Record<string, unknown>) : null;
+  const n = (v: unknown): number => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  const crop = c ? clampCrop({ x: n(c.x), y: n(c.y), width: n(c.width) || seen.width, height: n(c.height) || seen.height }, seen.width, seen.height) : null;
+  const edit: PictureEdit = { turns, flipX: given.flipX === true, flipY: given.flipY === true, crop };
+  if (given.tone !== undefined) edit.tone = cleanTone(given.tone);
+  if (given.width !== undefined && Number.isFinite(Number(given.width))) edit.width = Math.round(Number(given.width));
+  return edit;
+}

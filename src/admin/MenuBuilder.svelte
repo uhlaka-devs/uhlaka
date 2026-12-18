@@ -1,3 +1,8 @@
+<script module lang="ts">
+/** The item being dragged (ADR 0147 d3), shared by every level of the builder: its id, the item it is under, and where. */
+let dragged: { id: string; parent: string | null; index: number } | null = null;
+</script>
+
 <script lang="ts">
 /**
  * The menu builder (ADR 0008). The menu is a short tree: top items, the items
@@ -7,7 +12,7 @@
  * Until the owner arranges it, the site makes the menu from its pages; this
  * shows that one and offers to take it over.
  */
-import { automaticMenu, contentTypes, MENU_DEPTH, MENU_MAX_ITEMS, type MenuList, type MenuNode, type MenuTarget, newId, type Site } from '../core/index.ts';
+import { automaticMenu, contentTypes, moveMenuNode, MENU_DEPTH, MENU_MAX_ITEMS, type MenuList, type MenuNode, type MenuTarget, newId, type Site } from '../core/index.ts';
 import type { PageInfo } from './api.ts';
 import Self from './MenuBuilder.svelte';
 import { t } from './messages.ts';
@@ -19,6 +24,8 @@ let {
   nodes,
   depth = 1,
   accounts = false,
+  parentId = null,
+  onmove,
   onchange,
 }: {
   site: Site;
@@ -30,8 +37,34 @@ let {
   depth?: number;
   /** Visitor accounts are on: an item may lead to "My account" (ADR 0064 d4). */
   accounts?: boolean;
+  /** The item this level is under; null at the top. */
+  parentId?: string | null;
+  /** An item dropped somewhere in the menu, handled by the top level, which holds the whole tree. */
+  onmove?: (id: string, parent: string | null, index: number) => void;
   onchange: (nodes: MenuNode[] | null) => void;
 } = $props();
+
+/** At the top, a drop moves the item in the whole tree; below, it is passed up. */
+const moveTo = (id: string, parent: string | null, index: number): void => {
+  if (onmove) return onmove(id, parent, index);
+  const next = moveMenuNode(list, id, parent, index);
+  if (next) onchange(next);
+};
+/** Where a drop over an item lands: before it in its top half, after it in its bottom half. */
+let over = $state<{ id: string; after: boolean } | null>(null);
+const MENU_MIME = 'application/x-uhlaka-menu';
+function dropAt(event: DragEvent, i: number, after: boolean): void {
+  event.preventDefault();
+  event.stopPropagation();
+  over = null;
+  const from = dragged;
+  dragged = null;
+  if (!from) return;
+  // The index among the items with the dragged one taken out.
+  let index = i + (after ? 1 : 0);
+  if (from.parent === parentId && from.index < index) index -= 1;
+  moveTo(from.id, parentId, index);
+}
 
 const fresh = (): MenuNode => ({ id: newId(), label: '', target: { kind: 'none' }, children: [] });
 const list = $derived(nodes ?? []);
@@ -71,8 +104,37 @@ const missing = (target: MenuTarget): boolean => target.kind === 'page' && !page
 {:else}
   <ul class="menu-items" data-menu-level={depth}>
     {#each list as node, i (node.id)}
-      <li data-menu-item>
+      <li
+        data-menu-item
+        class:before={over?.id === node.id && !over.after}
+        class:after={over?.id === node.id && over.after}
+        ondragover={(e) => {
+          if (!dragged || !e.dataTransfer?.types.includes(MENU_MIME)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const box = e.currentTarget.getBoundingClientRect();
+          over = { id: node.id, after: e.clientY > box.top + box.height / 2 };
+        }}
+        ondragleave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) over = null;
+        }}
+        ondrop={(e) => dropAt(e, i, over?.id === node.id ? over.after : false)}
+      >
         <div class="row">
+          <span
+            class="grip"
+            draggable="true"
+            role="button"
+            tabindex="-1"
+            title={t.menu.drag}
+            aria-label={t.menu.drag}
+            ondragstart={(e) => {
+              dragged = { id: node.id, parent: parentId, index: i };
+              e.dataTransfer?.setData(MENU_MIME, node.id);
+              if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+            }}
+            ondragend={() => ((dragged = null), (over = null))}
+            data-menu-grip>⠿</span>
           <input
             type="text"
             maxlength="60"
@@ -96,14 +158,33 @@ const missing = (target: MenuTarget): boolean => target.kind === 'page' && !page
         </select>
         {#if node.target.kind === 'url'}
           <input type="text" list="popup-links" value={node.target.href} placeholder="https://… /contact/" aria-label={t.inspector.linkHref} oninput={(e) => patch(i, { target: { kind: 'url', href: e.currentTarget.value.trim() } })} data-menu-href />
+          <small>{t.menu.linkHint}</small>
         {/if}
         {#if missing(node.target)}<small class="bad">{t.menu.goneHint}</small>{/if}
         {#if empty(node.target)}<small>{t.menu.noPosts}</small>{/if}
         {#if depth < MENU_DEPTH}
           {#if node.children.length}
-            <Self {site} {pages} {lists} {accounts} nodes={node.children} depth={depth + 1} onchange={(children) => patch(i, { children: children ?? [] })} />
+            <Self {site} {pages} {lists} {accounts} nodes={node.children} depth={depth + 1} parentId={node.id} onmove={moveTo} onchange={(children) => patch(i, { children: children ?? [] })} />
           {:else}
-            <button type="button" class="quiet" onclick={() => patch(i, { children: [fresh()] })} data-menu-sub>+ {depth === 1 ? t.menu.addSub : t.menu.addLink}</button>
+            <!-- Dropped on this button, a dragged item goes under this one. -->
+            <button
+              type="button"
+              class="quiet"
+              onclick={() => patch(i, { children: [fresh()] })}
+              ondragover={(e) => {
+                if (!dragged || dragged.id === node.id || !e.dataTransfer?.types.includes(MENU_MIME)) return;
+                e.preventDefault();
+                e.stopPropagation();
+              }}
+              ondrop={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const from = dragged;
+                dragged = null;
+                over = null;
+                if (from && from.id !== node.id) moveTo(from.id, node.id, 0);
+              }}
+              data-menu-sub>+ {depth === 1 ? t.menu.addSub : t.menu.addLink}</button>
           {/if}
         {/if}
       </li>
@@ -126,4 +207,7 @@ const missing = (target: MenuTarget): boolean => target.kind === 'page' && !page
   .row { display: flex; gap: 0.15rem; align-items: center; }
   .row input { flex: 1; min-width: 0; }
   .row button { padding: var(--sp-1) var(--sp-2) !important; }
+  .grip { cursor: grab; padding: 0 var(--sp-1); color: var(--on-surface-variant); user-select: none; }
+  li.before { box-shadow: 0 -3px 0 var(--primary); }
+  li.after { box-shadow: 0 3px 0 var(--primary); }
 </style>

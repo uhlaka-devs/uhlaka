@@ -347,6 +347,15 @@ export async function pngPicture(bytes: Uint8Array, width: number): Promise<Uint
   }
 }
 
+/** A WebP of a picture at this width, by Bun's library or Cloudflare's Images binding; null when it cannot be made. */
+export async function webpPicture(bytes: Uint8Array, width: number): Promise<Uint8Array | null> {
+  try {
+    return await pictures.webp(bytes, width);
+  } catch {
+    return null;
+  }
+}
+
 /** A square PNG of a picture, by Bun's library or Cloudflare's Images binding; null when it cannot be read. */
 export async function squarePicture(bytes: Uint8Array, side: number): Promise<Uint8Array | null> {
   try {

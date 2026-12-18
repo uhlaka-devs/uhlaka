@@ -39,13 +39,13 @@ const traitPart = $derived(shown && c.part.startsWith('trait:') ? shown.type.par
   {#if c.part === 'header'}
     <div class="post-head">
       <PostMeta {type} {post} {language} />
-      <h1>{post.title}</h1>
+      <h1 data-edit-title={shown.editing === 'entry' ? '' : undefined}>{post.title}</h1>
       {#if post.cover}{@const pa = pic(post.cover.src, 'full')}<img class="post-cover" src={post.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} style={pa.style} alt={post.cover.alt} />{/if}
       <EntryFields {type} {post} {language} />
       {#if shop && type.sells}<Buy {shop} {post} typeId={type.id} {language} />{/if}
     </div>
   {:else if c.part === 'title'}
-    <h1>{post.title}</h1>
+    <h1 data-edit-title={shown.editing === 'entry' ? '' : undefined}>{post.title}</h1>
   {:else if c.part === 'meta'}
     <PostMeta {type} {post} {language} />
   {:else if c.part === 'cover'}

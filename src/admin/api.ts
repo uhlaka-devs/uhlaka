@@ -418,6 +418,8 @@ export interface PostInfo extends PageInfo {
   translations?: { language: string; slug: string; missing: number; split: boolean }[];
   /** Its categories and tags, which each language may write its own way (ADR 0054 d3). */
   terms?: string[];
+  /** Its categories alone, for the list of links (ADR 0147 d3). */
+  categories?: string[];
   /** Written only in this other language (ADR 0117 d6). */
   only?: string;
   /** The id of whoever wrote it (ADR 0055 d2); none for an entry made before. */

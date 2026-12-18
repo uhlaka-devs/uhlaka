@@ -319,7 +319,7 @@ function phoneHeaderCss(siteStyle: SiteStyle): string {
       if (phone.search === 'menu') rules += '.menu-check:checked~.site-tools .site-search form{position:fixed;top:auto;inset-block-end:calc(var(--t-space-md) + 2.75rem);inset-inline-end:var(--t-space-md)}';
     }
   }
-  if (phone.logo === 'smaller') rules += '.site-logo{height:1.75rem}.site-name{font-size:var(--t-size-base)}';
+  if (phone.logo === 'smaller') rules += '.site-logo{height:calc(var(--uh-logo,2.5rem)*0.7)}.site-name{font-size:var(--t-size-base)}';
   // Beside the menu button: the copy drawn for a phone; the one in the menu goes. A button that opens a pop-up has no copy and stays in the menu.
   if (phone.button === 'beside') rules += '.button.site-action-phone{display:inline-flex;order:2;padding:.4em .9em}.site-nav>a.button{display:none}';
   if (phone.button === 'hidden') rules += '.site-nav>.button{display:none}';

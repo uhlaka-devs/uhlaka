@@ -359,7 +359,18 @@ export async function startEditor(
   /** On one's own computer, whoever has the key is the owner. */
   const LOCAL_OWNER: User = { id: 'local', email: '', name: '', role: 'owner', active: true, createdAt: '' };
 
-  const siteStyle = async (): Promise<SiteStyle> => {
+  /** The ready-made styles: the program's, then those of the extensions that are on, with the name of the one that brought each (ADR 0123 p4). */
+  const readyStyles = async (): Promise<{ siteStyles: SiteStyle[]; siteStylesFrom: Record<string, string> }> => {
+    const brought = (await store.extensions()).filter((e) => e.enabled).flatMap((e) => (e.manifest.styles ?? []).map((style) => ({ style, from: e.manifest.displayName })));
+    const more = brought.filter((b, i) => !siteStyles.some((s) => s.name === b.style.name) && brought.findIndex((o) => o.style.name === b.style.name) === i);
+    return { siteStyles: [...siteStyles, ...more.map((b) => b.style)], siteStylesFrom: Object.fromEntries(more.map((b) => [b.style.name, b.from])) };
+  };
+  /** The style the canvas draws with: the site's own, or a ready-made one named in `tried`, shown before it is chosen (ADR 0147 d8). */
+  const siteStyle = async (tried?: unknown): Promise<SiteStyle> => {
+    if (typeof tried === 'string' && tried) {
+      const found = (await readyStyles()).siteStyles.find((one) => one.name === tried);
+      if (found) return found;
+    }
     const current = await store.siteStyle();
     if (!current) throw new Error('this site has no style yet');
     return current;
@@ -620,12 +631,7 @@ export async function startEditor(
     site: await store.site(),
     siteStyle: await siteStyle(),
     siteStyleChanged: await store.siteStyleChanged(),
-    ...(await (async () => {
-      // The ready-made styles of the extensions that are on, beside the program's, with the name of the one that brought each (ADR 0123 p4).
-      const brought = (await store.extensions()).filter((e) => e.enabled).flatMap((e) => (e.manifest.styles ?? []).map((style) => ({ style, from: e.manifest.displayName })));
-      const more = brought.filter((b, i) => !siteStyles.some((s) => s.name === b.style.name) && brought.findIndex((o) => o.style.name === b.style.name) === i);
-      return { siteStyles: [...siteStyles, ...more.map((b) => b.style)], siteStylesFrom: Object.fromEntries(more.map((b) => [b.style.name, b.from])) };
-    })()),
+    ...(await readyStyles()),
     languages: languages(),
     me: shown(me),
     // Who may be named an entry's author, and whose name a list shows (ADR 0055 d2).
@@ -1039,7 +1045,7 @@ export async function startEditor(
     const method = request.method;
     const reading = method === 'GET';
     if (path === '/api/me' || path === '/api/state' || path === '/api/lists' || path === '/api/check' || path === '/api/render' || path === '/api/versions' || path === '/api/version' || path === '/api/forms' || path === '/api/parts') return reading || path === '/api/me' || path === '/api/render' ? null : no();
-    if (path === '/api/media/used') return null;
+    if (path === '/api/media/used' || path === '/api/media/edit') return null;
     if (path === '/api/media/replace') return no('only the owner and the editors replace a file everywhere');
     if (path === '/api/media/describe') return reading ? null : no('only the owner and the editors describe pictures');
     if (path.startsWith('/api/fonts')) return reading ? null : no('only the owner chooses the typefaces');
@@ -1370,7 +1376,7 @@ export async function startEditor(
       if (request.method === 'GET') return json(await moderation(store));
       if (request.method === 'POST') {
         try {
-          return json(await moderate(store, (await request.json().catch(() => ({}))) as Record<string, unknown>));
+          return json(await moderate(store, (await request.json().catch(() => ({}))) as Record<string, unknown>, me.id));
         } catch (error) {
           return json({ error: error instanceof Error ? error.message : String(error) }, 400);
         }
@@ -1389,6 +1395,15 @@ export async function startEditor(
     if (url.pathname === '/api/media/used' && request.method === 'GET') {
       // Where a file is shown or linked to, as its details say (ADR 0072 d4).
       return json({ usedBy: await store.mediaUsedBy(url.searchParams.get('name') ?? '') });
+    }
+    if (url.pathname === '/api/media/edit' && request.method === 'POST') {
+      // A picture edited by the server (ADR 0147 d6), for an agent without a canvas: a new picture beside the original.
+      const asked = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+      try {
+        return json({ item: await store.editMedia(String(asked.name ?? ''), asked.edit, String(asked.label ?? '')), media: await store.media() });
+      } catch (error) {
+        return json({ error: error instanceof Error ? error.message : String(error) }, 400);
+      }
     }
     if (url.pathname === '/api/media/replace' && request.method === 'POST') {
       // One file put in another's place everywhere it is used (ADR 0144 d1): the pages change for visitors at once.
@@ -1561,7 +1576,7 @@ export async function startEditor(
           const { page } = normalizePage(body.page);
           const site = await store.site();
           const language = languageOf(site, page.slug);
-          return json(renderParts(siteIn(site, language), await siteStyle(), page, [], true, await entryLists()));
+          return json(renderParts(siteIn(site, language), await siteStyle(body.try), page, [], true, await entryLists()));
         }
         case 'GET /api/versions':
         case 'GET /api/version': {
@@ -1598,7 +1613,7 @@ export async function startEditor(
           return json(await lists());
         case 'POST /api/render': {
           const { page } = normalizePage({ ...(body.page as object), title: 'template' });
-          return json(renderPostParts(await framed(), await siteStyle(), await sampleEntry(type), await menu(), true, type, await entryLists(), await filled(page.blocks), true));
+          return json(renderPostParts(await framed(), await siteStyle(body.try), await sampleEntry(type), await menu(), true, type, await entryLists(), await filled(page.blocks), true));
         }
       }
     }
@@ -1627,8 +1642,8 @@ export async function startEditor(
           const site = await store.site();
           const example = await ownExample(id, site.language, site.business?.currency || 'RON', await store.shopSettings(), { closed: await store.closed(), name: site.name });
           // The closed page is drawn as visitors get it (ADR 0139 d2): without the header, the footer or pop-ups.
-          if (id === 'closed') return json(renderParts(closedSite(await framed()), await siteStyle(), { ...page, slug: '_', layout: CLOSED_LAYOUT, blocks: withOwnPart(await filled(page.blocks)) }, [], true, await entryLists(), [], example));
-          return json(renderParts(await framed(), await siteStyle(), { ...page, slug: '_', blocks: withOwnPart(await filled(page.blocks)) }, await menu(), true, await entryLists(), [], example));
+          if (id === 'closed') return json(renderParts(closedSite(await framed()), await siteStyle(body.try), { ...page, slug: '_', layout: CLOSED_LAYOUT, blocks: withOwnPart(await filled(page.blocks)) }, [], true, await entryLists(), [], example));
+          return json(renderParts(await framed(), await siteStyle(body.try), { ...page, slug: '_', blocks: withOwnPart(await filled(page.blocks)) }, await menu(), true, await entryLists(), [], example));
         }
       }
       return json({ error: 'not found' }, 404);
@@ -1813,7 +1828,7 @@ export async function startEditor(
         const { page } = normalizePage(body.page);
         // Drawn in its own language, with that language's menu and words (ADR 0024).
         const setting = pageSetting(await store.site(), page.slug, await store.pages(), await menuLists());
-        return json(renderParts(await framed(setting.site), await siteStyle(), { ...page, blocks: await filled(page.blocks, setting.site.language) }, setting.menu, true, await entryLists(), setting.alternates));
+        return json(renderParts(await framed(setting.site), await siteStyle(body.try), { ...page, blocks: await filled(page.blocks, setting.site.language) }, setting.menu, true, await entryLists(), setting.alternates));
       }
       // `/api/theme` and a body's `theme` are the names before ADR 0121, still taken.
       case 'PUT /api/style':
@@ -2224,7 +2239,7 @@ export async function startEditor(
       case '/admin/site.css':
         // The canvas's: the style as it is being built. The structure first, the style after it: where both set the same thing, the style wins.
         // Every face is declared, for a block may name any of them; a browser asks for a file only when a page has its letters.
-        return text(`${fontFacesCss([...SHIPPED_FACES, ...(await store.siteFaces())])}${baseCss}${siteStyleCss(await siteStyle(), { preview: true })}`, 'text/css');
+        return text(`${fontFacesCss([...SHIPPED_FACES, ...(await store.siteFaces())])}${baseCss}${siteStyleCss(await siteStyle(url.searchParams.get('try')), { preview: true })}`, 'text/css');
       default:
         return json({ error: 'not found' }, 404);
     }

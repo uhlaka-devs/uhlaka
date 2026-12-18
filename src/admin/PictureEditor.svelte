@@ -141,6 +141,13 @@ function filterSwatches(source: ImageBitmap): Partial<Record<PictureFilter, stri
   return out;
 }
 
+/** The width typed, in pixels; empty takes it away. */
+function setWidth(value: string): void {
+  const n = Math.round(Number(value));
+  const { width: _w, ...rest } = edit;
+  edit = value.trim() && Number.isFinite(n) && n > 0 ? { ...rest, width: n } : rest;
+}
+
 const setSlide = (key: ToneSlide, value: number): void => void (edit = { ...edit, tone: { ...tone, [key]: value } });
 const setFilter = (filter: PictureFilter): void => void (edit = { ...edit, tone: { ...tone, filter } });
 
@@ -297,6 +304,12 @@ async function save(): Promise<void> {
           {/each}
         </div>
       </fieldset>
+      <!-- An exact width (ADR 0147 d6): the height follows the part kept; never larger than it. -->
+      <label class="exact">
+        <span>{t.media.exactWidth}</span>
+        <input type="number" min="16" max={crop.width} step="1" value={edit.width ?? ''} placeholder={String(crop.width)} oninput={(e) => setWidth(e.currentTarget.value)} data-edit-width />
+        <small>{say(t.media.exactHint, { width: crop.width })}</small>
+      </label>
       {#if result}<p class="size" data-edit-size>{say(t.media.newSize, { width: result.width, height: result.height })}</p>{/if}
       <p class="hint">{t.media.editNote}</p>
       {#if problem}<p class="bad" role="alert">{problem}</p>{/if}
@@ -328,6 +341,9 @@ async function save(): Promise<void> {
   .se { right: -0.5rem; bottom: -0.5rem; cursor: nwse-resize; }
   p { margin: 0; }
   .size { font-weight: 600; }
+  .exact { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+  .exact input { width: 7rem; }
+  .exact small { color: var(--on-surface-variant); }
   .tone { display: grid; gap: var(--sp-2); margin: 0; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--outline-variant); border-radius: var(--shape-sm); }
   .tone legend { font-weight: 600; padding: 0 var(--sp-1); }
   .slides { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--sp-2) var(--sp-4); }
