@@ -15,6 +15,13 @@ updates:
         update-types: ["minor", "patch"]
     commit-message:
       prefix: "Dependencies"
+    ignore:
+      # TypeScript 7 waits for svelte-check: today it needs TypeScript 6 beside
+      # 7 and the experimental --tsgo flag, which checks only part of the files
+      # (144 of 827 when tried on 2026-12-18). Remove this when svelte-check
+      # checks the whole project with TypeScript 7 alone.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "github-actions"
     directory: "/"

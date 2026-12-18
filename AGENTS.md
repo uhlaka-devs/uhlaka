@@ -259,7 +259,9 @@ What Uhlaka is and what it does: [README.md](README.md),
   pull request before its fix ships. Dependabot (`.github/dependabot.yml`)
   opens weekly grouped updates for the bun packages, the GitHub Actions and
   the Docker base image; treat them like any pull request: `bun run check`
-  and the CI `check` job must pass before one is merged.
+  and the CI `check` job must pass before one is merged. TypeScript stays on
+  6 until svelte-check checks the whole project with 7 (the reason is beside
+  the ignore rule in `dependabot.yml`).
 - **Read the decision first.** Every decision is an ADR in
   [`docs/adr/`](docs/adr/), written before the work it decides; a change of
   direction gets a new one, marked *Proposed* until the maintainer confirms
