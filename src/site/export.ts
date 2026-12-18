@@ -21,6 +21,7 @@ import {
   type Block,
   blockContrast,
   categoriesOf,
+  slugify,
   type ContentType,
   contentTypes,
   entryPath,
@@ -831,6 +832,17 @@ export async function buildSite(
       reviews: site.shop && original.sells && original.reviews ? (site.shop.reviews ?? {}) : null,
     };
   };
+  /** A category's page (ADR 0147 d4), its sections filled, once for each language. */
+  const categoryPages = new Map<string, Block[]>();
+  const categoryPage = (language: string, key: string): Block[] => {
+    const at = `${language}\n${key}`;
+    let found = categoryPages.get(at);
+    if (!found) {
+      found = fillSections(templates[key] as Block[], sections, language);
+      categoryPages.set(at, found);
+    }
+    return found;
+  };
   const setting = (language: string, typeId: string) => {
     const at = `${language}\n${typeId}`;
     let found = settings.get(at);
@@ -843,8 +855,11 @@ export async function buildSite(
   /** One entry's page, and its data beside it. */
   const drawEntry = async (language: string, typeId: string, post: Post): Promise<void> => {
     const { listable } = inLanguage(language);
-    const { inFrame, localMenu, here, type, original, template, kind, byMain, stock, reviews } = setting(language, typeId);
+    const { inFrame, localMenu, here, type, original, template: typePage, kind, byMain, stock, reviews } = setting(language, typeId);
     const from = byMain.get(post.of ?? post.slug) as Post;
+    // Drawn in the page of its first category that has one (ADR 0147 d4), else its type's.
+    const ownCategory = original.categories ? from.categories.map((c) => slugify(c)).find((c) => templates[`${original.id}@${c}`]) : undefined;
+    const template = ownCategory ? categoryPage(language, `${original.id}@${ownCategory}`) : typePage;
     const path = entryPath(type, post.slug);
     const shown = site.languages.length ? entryAlternates(site, original, from, here, language) : [];
     const audience = audienceOf(original.id, from);
@@ -862,7 +877,7 @@ export async function buildSite(
     await page(
       path,
       () =>
-        hashed('entry', kind, language, postKey(post), shown, sold, reviews ? (reviews[`${original.id}/${from.slug}`] ?? null) : null, sizesOf(pictures), readsOf(language, template ? [post.blocks, template] : [post.blocks], { type: original, post }), linksPopup(post.blocks) ? popupPlaces(site) : null),
+        hashed('entry', kind, ownCategory ? template : null, language, postKey(post), shown, sold, reviews ? (reviews[`${original.id}/${from.slug}`] ?? null) : null, sizesOf(pictures), readsOf(language, template ? [post.blocks, template] : [post.blocks], { type: original, post }), linksPopup(post.blocks) ? popupPlaces(site) : null),
       () => renderPost(marked(inFrame), siteStyle, post, localMenu, type, listable, template, shown),
       {
         frame: { language, layout: type.layout, lists: true },
@@ -981,6 +996,8 @@ export async function buildSite(
     ...pages.flatMap((p) => [...mediaSources(p.blocks), ...(p.shareImage ? [p.shareImage.src] : [])].map((src): [string, string] => [`the page "${p.title}"`, src])),
     ...posts.flatMap((p) => mediaOf(p).map((src): [string, string] => [`the entry "${p.title}"`, src])),
     ...main.types.flatMap(({ type }) => mediaSources(fillSections(templates[type.id] ?? [], sections, site.language)).map((src): [string, string] => [`the page of "${type.name}"`, src])),
+    // And of its categories' pages (ADR 0147 d4).
+    ...Object.entries(templates).filter(([key]) => key.includes('@')).flatMap(([key, blocks]) => mediaSources(fillSections(blocks ?? [], sections, site.language)).map((src): [string, string] => [`the page of "${key.replace('@', '" in "')}"`, src])),
   ];
   for (const [name, blocks] of Object.entries(framed.areas ?? {})) for (const src of mediaSources(blocks)) shown.push([`the section "${name}" of a layout`, src]);
   // Each person's picture, beside what they wrote and on their page (ADR 0056 d2).
@@ -1336,6 +1353,8 @@ export async function publishedSite(store: Store, served = false, targets?: Map<
     const kept = out?.entries ? await out.entries(type) : await store.publishedEntries(type.id);
     entries[type.id] = lockedEntries.size ? kept.map((post) => (lockedEntries.has(`${type.id}/${post.slug}`) ? { ...post, locked: true as const } : post)) : kept;
     templates[type.id] = await store.publishedTemplate(type.id);
+    // A category's own page (ADR 0147 d4), as `<type>@<category>`.
+    for (const [category, blocks] of Object.entries(await store.categoryTemplates(type.id, true))) templates[`${type.id}@${category}`] = blocks;
   }
   const locks = new Set(await store.lockedPages());
   const locked = Object.fromEntries(pages.filter((p) => locks.has(p.of)).map((p) => [pagePath(p.slug), p.of]));

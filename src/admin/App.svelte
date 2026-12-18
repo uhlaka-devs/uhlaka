@@ -268,7 +268,9 @@ const types = $derived(site ? contentTypes(site.site) : []);
 const designing = $derived(kind.startsWith('template:') || kind.startsWith(SITE_PAGE_KIND));
 /** One of the pages of the site is open (ADR 0089 d5): the cart, checkout, an order or My account, as blocks around its own part. */
 const sitePage = $derived<SitePage | undefined>(kind.startsWith(SITE_PAGE_KIND) && isSitePage(kind.slice(SITE_PAGE_KIND.length)) ? (kind.slice(SITE_PAGE_KIND.length) as SitePage) : undefined);
-const designed = $derived<ContentType | undefined>(designing ? types.find((ty) => `template:${ty.id}` === kind) : undefined);
+const designed = $derived<ContentType | undefined>(designing ? types.find((ty) => `template:${ty.id}` === kind.split('@')[0]) : undefined);
+/** The category whose own page is open (ADR 0147 d4), by its address; '' for the type's page. */
+const designedCategory = $derived(designed && kind.includes('@') ? kind.slice(kind.indexOf('@') + 1) : '');
 /** A section is being written (ADR 0033). */
 const sectioning = $derived(kind === SECTION_KIND);
 const type = $derived<ContentType | undefined>(kind === 'page' || designing || sectioning ? undefined : types.find((ty) => ty.id === kind));
@@ -286,7 +288,7 @@ const fieldIssues = $derived(
 const usedBy = $derived<string[]>(type && !designed ? ((site?.entries[type.id]?.find((p) => p.slug === page?.slug)?.usedBy) ?? []) : []);
 const info = $derived(
   designed
-    ? site?.templates[designed.id]
+    ? site?.templates[designedCategory ? `${designed.id}@${designedCategory}` : designed.id]
     : sitePage
       ? site?.templates[kind]
       : // An entry's translation is published with its entry (ADR 0054).
@@ -1737,6 +1739,7 @@ onMount(() => {
           bind:templateType
           ontype={showTemplate}
           custom={site.templates}
+          categories={Object.fromEntries(types.map((ty) => [ty.id, [...new Set((site?.entries[ty.id] ?? []).flatMap((e) => e.categories ?? []))]]))}
           brought={broughtTemplates}
           onpage={(id) => ((design = ''), edit(id, `template:${id}`))}
           onsitepage={(id) => ((design = ''), edit(id, `${SITE_PAGE_KIND}${id}`))}
@@ -1836,10 +1839,16 @@ onMount(() => {
           <small>{t.design.resetHint}</small>
         {/if}
       {:else if designed}
-        <h2>{say(t.design.heading, { singular: designed.singular.toLowerCase() })}</h2>
-        <p class="hint">{say(t.design.intro, { name: designed.name })}</p>
-        {#if site.templates[designed.id]?.custom}
-          <button type="button" class="danger" onclick={removePage} data-design-reset>{t.design.reset}</button>
+        {#if designedCategory}
+          {@const shownCategory = (site.entries[designed.id] ?? []).flatMap((e) => e.categories ?? []).find((c) => slugify(c) === designedCategory) ?? designedCategory}
+          <h2>{say(t.design.headingCategory, { singular: designed.singular.toLowerCase(), category: shownCategory })}</h2>
+          <p class="hint">{say(t.design.introCategory, { name: designed.name })}</p>
+        {:else}
+          <h2>{say(t.design.heading, { singular: designed.singular.toLowerCase() })}</h2>
+          <p class="hint">{say(t.design.intro, { name: designed.name })}</p>
+        {/if}
+        {#if site.templates[designedCategory ? `${designed.id}@${designedCategory}` : designed.id]?.custom}
+          <button type="button" class="danger" onclick={removePage} data-design-reset>{designedCategory ? t.design.resetCategory : t.design.reset}</button>
           <small>{t.design.resetHint}</small>
         {/if}
       {:else}

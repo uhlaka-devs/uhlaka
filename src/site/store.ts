@@ -1256,12 +1256,52 @@ export class Store {
    * type uses the default page.
    */
   async template(typeId: string): Promise<Block[] | null> {
-    return this.readTemplate(`template:${(await this.type(typeId)).id}`);
+    return this.readTemplate(await this.templateKey(typeId));
   }
 
   /** The page visitors see entries of this type in. */
   async publishedTemplate(typeId: string): Promise<Block[] | null> {
-    return this.readTemplate(`template:${(await this.type(typeId)).id}:published`);
+    return this.readTemplate(`${await this.templateKey(typeId)}:published`);
+  }
+
+  /**
+   * Where a type's page is kept: `template:<type>`, or, for the entries of
+   * one of its categories (ADR 0147 d4), `template:<type>@<category>`, the
+   * category by its address. A type with no categories has no such page.
+   */
+  private async templateKey(id: string): Promise<string> {
+    const at = id.indexOf('@');
+    const type = await this.type(at < 0 ? id : id.slice(0, at));
+    if (at < 0) return `template:${type.id}`;
+    const category = slugify(id.slice(at + 1));
+    if (!type.categories) throw new Error(`"${type.name}" has no categories`);
+    if (!category) throw new Error('a category has a name');
+    return `template:${type.id}@${category}`;
+  }
+
+  /** The pages for categories of a type (ADR 0147 d4), by the category's address: what is being worked on, or what visitors see. */
+  async categoryTemplates(typeId: string, published = false): Promise<Record<string, Block[]>> {
+    const type = await this.type(typeId);
+    if (!type.categories) return {};
+    const key = this.dialect.key;
+    const prefix = `template:${type.id}@`;
+    const rows = await this.rows<{ k: string; value: string }>(`SELECT ${key} AS k, value FROM meta WHERE ${key} LIKE ?`, [`${prefix}%`]);
+    const out: Record<string, Block[]> = {};
+    for (const row of rows) {
+      const rest = String(row.k).slice(prefix.length);
+      if (rest.endsWith(':published') !== published) continue;
+      const raw = JSON.parse(String(row.value)) as unknown;
+      if (Array.isArray(raw)) out[published ? rest.slice(0, -':published'.length) : rest] = cleanTemplate(raw);
+    }
+    return out;
+  }
+
+  /** The page an entry is drawn in (ADR 0147 d4): its first category's that has one, else its type's; null for the default page. */
+  async entryTemplate(typeId: string, categories: string[], published = false): Promise<Block[] | null> {
+    const own = await this.categoryTemplates(typeId, published);
+    const found = categories.map((c) => slugify(c)).find((c) => own[c]);
+    if (found) return own[found] as Block[];
+    return published ? this.publishedTemplate(typeId) : this.template(typeId);
   }
 
   private async readTemplate(key: string): Promise<Block[] | null> {
@@ -1269,16 +1309,16 @@ export class Store {
     return Array.isArray(raw) ? cleanTemplate(raw) : null;
   }
 
-  /** Replaces a type's page being worked on; null goes back to the default page. */
+  /** Replaces a type's page being worked on; null goes back to the default page (for a category's: back to the type's). */
   async setTemplate(typeId: string, blocks: unknown): Promise<Block[] | null> {
-    const type = await this.type(typeId);
+    const key = await this.templateKey(typeId);
     const clean = Array.isArray(blocks) ? cleanTemplate(blocks) : null;
-    await this.setMeta(`template:${type.id}`, clean);
+    await this.setMeta(key, clean);
     return clean;
   }
 
   async publishTemplate(typeId: string): Promise<void> {
-    await this.setMeta(`template:${(await this.type(typeId)).id}:published`, await this.template(typeId));
+    await this.setMeta(`${await this.templateKey(typeId)}:published`, await this.template(typeId));
   }
 
   /** Whether a type's page differs from what visitors see. */
@@ -2504,7 +2544,7 @@ export class Store {
   }
 
   /** Every entry of a type, in the order its list shows them, with whether its draft differs from what is published. */
-  async entries(typeId: string): Promise<{ slug: string; title: string; date: string; published: boolean; changed: boolean; translations?: { language: string; slug: string; missing: number; split: boolean }[]; terms?: string[]; only?: string }[]> {
+  async entries(typeId: string): Promise<{ slug: string; title: string; date: string; published: boolean; changed: boolean; translations?: { language: string; slug: string; missing: number; split: boolean }[]; terms?: string[]; categories?: string[]; only?: string }[]> {
     const type = await this.type(typeId);
     const rows = (await this.rows<{ draft: string; published: string | null }>('SELECT draft, published FROM entries WHERE type = ?', [typeId])).map((row) => ({
       post: normalizePost(JSON.parse(row.draft), undefined, type).post,
@@ -2517,7 +2557,7 @@ export class Store {
       // Each language it is in, at its address in the editor, with how much still shows the main language (ADR 0054).
       const translations = Object.entries(post.translations ?? {}).map(([language, t]) => ({ language, slug: `${prefixOf(language)}/${t.slug || post.slug}`, missing: missingEntryWords(type, post, t).length, split: t.blocks !== null }));
       const terms = [...post.categories, ...post.tags];
-      return { slug: post.slug, title: post.title, date: post.date, published, changed, ...(translations.length ? { translations } : {}), ...(terms.length ? { terms } : {}), ...(post.only ? { only: post.only } : {}) };
+      return { slug: post.slug, title: post.title, date: post.date, published, changed, ...(translations.length ? { translations } : {}), ...(terms.length ? { terms } : {}), ...(post.categories.length ? { categories: post.categories } : {}), ...(post.only ? { only: post.only } : {}) };
     });
   }
 
@@ -2942,6 +2982,9 @@ export class Store {
     for (const type of contentTypes(site)) {
       const copies = [await this.template(type.id), await this.publishedTemplate(type.id)];
       if (copies.some((blocks) => mediaSources(blocks ?? []).some((src) => mediaNameOf(src) === name))) titles.push(`the page of "${type.name}"`);
+      // And its categories' pages (ADR 0147 d4).
+      const own = [await this.categoryTemplates(type.id), await this.categoryTemplates(type.id, true)];
+      for (const category of new Set(own.flatMap((o) => Object.keys(o)))) if (own.some((o) => mediaSources(o[category] ?? []).some((src) => mediaNameOf(src) === name))) titles.push(`the page of "${type.name}" in "${category}"`);
     }
     for (const id of SITE_PAGES) {
       const copies = [await this.sitePage(id), await this.publishedSitePage(id)];

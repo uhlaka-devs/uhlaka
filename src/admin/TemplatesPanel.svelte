@@ -34,6 +34,7 @@ import {
   STANDARD,
   type Site,
   type SiteStyle,
+  slugify,
 } from '../core/index.ts';
 import type { SectionInfo } from './api.ts';
 import { layoutName } from './layouts.ts';
@@ -48,6 +49,7 @@ let {
   accounts = false,
   type = $bindable(''),
   custom = {},
+  categories = {},
   brought = [],
   onsite,
   onsitestyle,
@@ -64,8 +66,10 @@ let {
   accounts?: boolean;
   /** The type whose template is open; '' for the first. */
   type?: string;
-  /** Which types have a page of their own (ADR 0015). */
+  /** Which types have a page of their own (ADR 0015), and which of their categories (`<type>@<category>`, ADR 0147 d4). */
   custom?: Record<string, { custom: boolean }>;
+  /** The categories each type's entries are in, for a category's own page (ADR 0147 d4). */
+  categories?: Record<string, string[]>;
   /** The ready-made templates the extensions that are on bring for their types (ADR 0090 d5). */
   brought?: BroughtReady[];
   onsite: (site: Site) => void;
@@ -80,6 +84,12 @@ let {
 
 const types = $derived(contentTypes(site));
 const kind = $derived(types.find((ty) => ty.id === type) ?? types[0]);
+/** The category typed for a page of its own (ADR 0147 d4). */
+let category = $state('');
+/** The open type's categories that have a page of their own, by address. */
+const categoryPages = $derived(kind ? Object.keys(custom).filter((id) => id.startsWith(`${kind.id}@`)).map((id) => id.slice(kind.id.length + 1)) : []);
+/** A category's name as its entries write it, from its address. */
+const categoryName = (slug: string): string => (kind ? (categories[kind.id] ?? []).find((c) => slugify(c) === slug) : undefined) ?? slug;
 let tab = $state<'list' | 'entry'>('list');
 let problem = $state('');
 
@@ -319,6 +329,26 @@ const ownPages = $derived(SITE_PAGES.filter((id) => (id === 'closed' ? true : id
     <h3>{t.templates.ownPage}</h3>
     <p class="hint">{t.templates.ownPageHint}</p>
     <button type="button" onclick={() => onpage(kind.id)} data-design={kind.id}>{t.templates.ownPageOpen}</button>
+    {#if kind.categories}
+      <!-- A different page for the entries of one category (ADR 0147 d4). -->
+      <h3>{t.templates.categoryPages}</h3>
+      <p class="hint">{t.templates.categoryPagesHint}</p>
+      {#if categoryPages.length}
+        <ul class="site-pages" data-category-pages>
+          {#each categoryPages as slug (slug)}
+            <li><span><strong>{categoryName(slug)}</strong></span><button type="button" onclick={() => onpage(`${kind.id}@${slug}`)} data-category-page={slug}>{t.templates.categoryPageOpen}</button></li>
+          {/each}
+        </ul>
+      {/if}
+      <div class="row">
+        <label class="field grow">
+          <span>{t.templates.categoryPick}</span>
+          <input type="text" list={`categories-${kind.id}`} bind:value={category} data-category-new />
+          <datalist id={`categories-${kind.id}`}>{#each categories[kind.id] ?? [] as name (name)}<option value={name}></option>{/each}</datalist>
+        </label>
+        <button type="button" disabled={!slugify(category)} onclick={() => onpage(`${kind.id}@${slugify(category)}`)} data-category-make>{t.templates.categoryMake}</button>
+      </div>
+    {/if}
   {/if}
 {/if}
 <h3>{t.templates.ownPages}</h3>
@@ -397,6 +427,9 @@ const ownPages = $derived(SITE_PAGES.filter((id) => (id === 'closed' ? true : id
   .site-pages li { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-1) 0; border-bottom: 1px solid var(--outline-variant); }
   .site-pages em { margin-inline-start: var(--sp-2); font: var(--label-s); font-style: normal; padding: 0 var(--sp-1); border-radius: 4px; background: var(--secondary-container); color: var(--on-secondary-container); }
   .site-pages button { margin: 0; }
+  .row { display: flex; align-items: end; gap: var(--sp-2); }
+  .row .grow { flex: 1; min-width: 0; margin: 0; }
+  .row > button { margin: 0; }
   .tabs { display: grid; grid-template-columns: 1fr 1fr; margin: var(--sp-3) 0 var(--sp-4); border-bottom: 1px solid var(--outline-variant); }
   .tabs button { margin: 0; min-height: 44px; border: 0; border-radius: 0; background: transparent; font: var(--title-s); color: var(--on-surface-variant); border-bottom: 3px solid transparent; }
   .tabs button[aria-selected='true'] { color: var(--primary); border-bottom-color: var(--primary); }

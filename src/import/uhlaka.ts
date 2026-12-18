@@ -122,7 +122,14 @@ export function readContentFile(text: string): ContentFile {
       .flatMap((t) => {
         const type = normalizeTypes([t.type])[0];
         const template = isObject(t.template) ? t.template : {};
-        return type ? [{ type, template: { draft: Array.isArray(template.draft) ? template.draft : null, published: Array.isArray(template.published) ? template.published : null }, ...audienceOf(t), entries: docs(t.entries) }] : [];
+        // Its categories' pages (ADR 0147 d4), each a draft and a published copy.
+        const categoryTemplates = Object.fromEntries(
+          Object.entries(isObject(t.categoryTemplates) ? t.categoryTemplates : {})
+            .slice(0, 200)
+            .filter((pair): pair is [string, Record<string, unknown>] => isObject(pair[1]))
+            .map(([category, kept]) => [category, { draft: Array.isArray(kept.draft) ? kept.draft : null, published: Array.isArray(kept.published) ? kept.published : null }]),
+        );
+        return type ? [{ type, template: { draft: Array.isArray(template.draft) ? template.draft : null, published: Array.isArray(template.published) ? template.published : null }, ...(Object.keys(categoryTemplates).length ? { categoryTemplates } : {}), ...audienceOf(t), entries: docs(t.entries) }] : [];
       }),
     people: list<unknown>(raw.people)
       .filter(isObject)
@@ -359,7 +366,7 @@ export async function runContentImport(store: Store, file: ContentFile, options:
   let updated = 0;
   const arrived = new Set<string>();
   const left: string[] = [];
-  for (const { type, template, entries: own } of file.types) {
+  for (const { type, template, categoryTemplates, entries: own } of file.types) {
     if (!brought.includes(type.id)) continue;
     if ((template.draft || template.published) && (await store.template(type.id)) === null) {
       if (template.published) {
@@ -367,6 +374,16 @@ export async function runContentImport(store: Store, file: ContentFile, options:
         await store.publishTemplate(type.id);
       }
       await store.setTemplate(type.id, template.draft);
+    }
+    // A category's page, where this site has none for it (ADR 0147 d4).
+    if (type.categories) {
+      const here = await store.categoryTemplates(type.id);
+      for (const [category, kept] of Object.entries(categoryTemplates ?? {})) {
+        if (here[category] || !(kept.draft || kept.published)) continue;
+        await store.setTemplate(`${type.id}@${category}`, kept.published ?? kept.draft).catch(() => null);
+        if (kept.published) await store.publishTemplate(`${type.id}@${category}`).catch(() => null);
+        await store.setTemplate(`${type.id}@${category}`, kept.draft).catch(() => null);
+      }
     }
     // Replaced, the file is where these entries are written: what is here takes its version, the one before kept in History.
     const replaced = replace.has(type.id);
