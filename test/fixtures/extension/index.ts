@@ -26,7 +26,7 @@ export const actions = {
   async stamp(input: { page: { title: string; description: string; blocks: Block[]; fields?: Record<string, unknown> }; language: string; texts?: string[] }) {
     if (input.page.title === 'Nothing') return {};
     const mark = (value: unknown): unknown => (typeof value === 'string' ? (value ? `[${input.language}] ${value}` : value) : Array.isArray(value) ? value.map(mark) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, k === 'id' || k === 'type' || k === 'src' ? v : mark(v)])) : value);
-    // An entry's type fields that hold words (ADR 0147 d5): only those the program names.
+    // An entry's type fields that hold words (ADR 0152 d5): only those the program names.
     const fields = structuredClone(input.page.fields ?? {});
     for (const key of input.texts ?? []) {
       const path = key.split('.');

@@ -270,7 +270,7 @@ const designing = $derived(kind.startsWith('template:') || kind.startsWith(SITE_
 /** One of the pages of the site is open (ADR 0089 d5): the cart, checkout, an order or My account, as blocks around its own part. */
 const sitePage = $derived<SitePage | undefined>(kind.startsWith(SITE_PAGE_KIND) && isSitePage(kind.slice(SITE_PAGE_KIND.length)) ? (kind.slice(SITE_PAGE_KIND.length) as SitePage) : undefined);
 const designed = $derived<ContentType | undefined>(designing ? types.find((ty) => `template:${ty.id}` === kind.split('@')[0]) : undefined);
-/** The category whose own page is open (ADR 0147 d4), by its address; '' for the type's page. */
+/** The category whose own page is open (ADR 0152 d4), by its address; '' for the type's page. */
 const designedCategory = $derived(designed && kind.includes('@') ? kind.slice(kind.indexOf('@') + 1) : '');
 /** A section is being written (ADR 0033). */
 const sectioning = $derived(kind === SECTION_KIND);
@@ -1225,7 +1225,7 @@ async function movePage(input: HTMLInputElement): Promise<void> {
   }
 }
 
-/** The entry at another address (ADR 0147 d1), as a page moves: saved first, then moved; the old address leads to the new one. */
+/** The entry at another address (ADR 0152 d1), as a page moves: saved first, then moved; the old address leads to the new one. */
 async function moveEntry(input: HTMLInputElement): Promise<void> {
   if (!page || !site || !type || translation) return;
   const from = page.slug;

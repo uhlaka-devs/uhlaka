@@ -70,7 +70,7 @@ the `301`.
 ## Not yet
 
 - ~~Entries (posts, projects) keep their address; moving one waits for the
-  same field in the entry's inspector.~~ Done in ADR 0147 d1 (a product
+  same field in the entry's inspector.~~ Done in ADR 0152 d1 (a product
   still keeps its address).
 - Links inside the site's own pages to the old address are not rewritten:
   they keep working through the redirect.

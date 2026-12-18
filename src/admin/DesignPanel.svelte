@@ -64,7 +64,7 @@ let {
   templateType?: string;
   /** Which types have a page of their own (ADR 0015). */
   custom?: Record<string, { custom: boolean }>;
-  /** The categories each type's entries are in (ADR 0147 d4). */
+  /** The categories each type's entries are in (ADR 0152 d4). */
   categories?: Record<string, string[]>;
   /** The ready-made templates the extensions that are on bring for their types (ADR 0090 d5). */
   brought?: BroughtReady[];

@@ -148,13 +148,13 @@ Rules that keep the site editable and good-looking:
   `logo` `smaller`, `button` `beside` or `hidden`); leave it to the style.
   `settings.business.profiles` lists the business's pages elsewhere
   (`https://` addresses, at most ten, told to search engines as `sameAs`);
-  `settings.header.social: true` draws them in the header (ADR 0147 d7).
-- **Videos and sounds** (ADR 0147 d6): a `video` block's `captions` is a
+  `settings.header.social: true` draws them in the header (ADR 0152 d7).
+- **Videos and sounds** (ADR 0152 d6): a `video` block's `captions` is a
   WebVTT (`.vtt`) file carried in `media`, its `poster` a picture; a `video`
   or `audio` block's `playlist` lists up to 30 more files of the library
   (`{ video, title }` or `{ audio, title }`), played one after another. Neither works with a
   player of another service.
-- **A different page for a category** (ADR 0147 d4): a type with categories
+- **A different page for a category** (ADR 0152 d4): a type with categories
   may carry `categoryTemplates` (category slug → blocks) beside its
   `template`; an entry is drawn with the page of its first category that has
   one. A type's page's words in each language go in `template.words`
@@ -435,7 +435,7 @@ What Uhlaka is and what it does: [README.md](README.md),
   `chores`). A static export of a closed site is `closedExport`: the closed
   page as `index.html` and `404.html`, and only the files it shows. Admin:
   `GET`/`PUT /api/closed`, `POST /api/closed/link`, the owner's only.
-- **An entry moved or locked** (ADR 0147 d1, d2): `store.moveEntry(type,
+- **An entry moved or locked** (ADR 0152 d1, d2): `store.moveEntry(type,
   from, to)` (`POST /api/move` with `kind`) moves everything that names the
   entry and adds a redirect for each language; a type that sells refuses it.
   A new table or key that names an entry by `type/slug` must be moved there
@@ -444,7 +444,7 @@ What Uhlaka is and what it does: [README.md](README.md),
   sitemap, search, feed, data files, `/api/v1/` and what extensions publish,
   and is named in lists without its excerpt. A new place that shows entries
   to everyone must leave it out.
-- **Category pages and template words** (ADR 0147 d4, d5): meta
+- **Category pages and template words** (ADR 0152 d4, d5): meta
   `template:<type>@<category>` (and `:published`) beside the type's own;
   `store.entryTemplate(type, categories, published, language)` is the one
   place that picks an entry's page and puts in its words

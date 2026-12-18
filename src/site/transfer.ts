@@ -73,9 +73,9 @@ export interface ContentMedia {
 export interface TypePart {
   type: ContentType;
   /** The type's own page (ADR 0015); null: the default one. */
-  /** Its own page; `words`: its words in the site's other languages, by language (ADR 0147 d5). */
+  /** Its own page; `words`: its words in the site's other languages, by language (ADR 0152 d5). */
   template: { draft: unknown; published: unknown; words?: Record<string, unknown> };
-  /** Its categories' own pages (ADR 0147 d4), by the category's address. */
+  /** Its categories' own pages (ADR 0152 d4), by the category's address. */
   categoryTemplates?: Record<string, { draft: unknown; published: unknown }>;
   /** Who sees the whole type and each of its entries (ADR 0064 d4). Absent: everyone. */
   audience?: Audience;

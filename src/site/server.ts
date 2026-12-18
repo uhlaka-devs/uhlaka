@@ -404,14 +404,14 @@ export async function startEditor(
   const templates = async (): Promise<Record<string, { custom: boolean; published: boolean; changed: boolean }>> => {
     const state = (draft: unknown, live: unknown) => ({ custom: draft !== null, published: live !== null || draft === null, changed: JSON.stringify(draft) !== JSON.stringify(live) });
     // Asked all at once: on D1 each read is a trip, and none waits for another.
-    // Its words in the other languages (ADR 0147 d5) are part of what changed.
+    // Its words in the other languages (ADR 0152 d5) are part of what changed.
     const types = await Promise.all(
       contentTypes(await store.site()).map(async (type) => {
         const [draft, live, changed] = await Promise.all([store.template(type.id), store.publishedTemplate(type.id), store.templateChanged(type.id)]);
         return [type.id, { ...state(draft, live), changed }] as const;
       }),
     );
-    // A page for one of a type's categories (ADR 0147 d4), as `<type>@<category>`: listed while it has a draft or is published.
+    // A page for one of a type's categories (ADR 0152 d4), as `<type>@<category>`: listed while it has a draft or is published.
     const categories = (
       await Promise.all(
         contentTypes(await store.site())
@@ -466,7 +466,7 @@ export async function startEditor(
     title: `${type.singular} page`,
     description: '',
     inMenu: false,
-    // A category's page starts from the type's (ADR 0147 d4).
+    // A category's page starts from the type's (ADR 0152 d4).
     blocks: (category ? await store.template(`${type.id}@${category}`) : null) ?? (await store.template(type.id)) ?? defaultTemplate(),
   });
   /** A page of the site (ADR 0089 d5) as the builder edits it: a page whose blocks surround its own part. */
@@ -856,7 +856,7 @@ export async function startEditor(
       }
       const shown = had ? await store.locateEntry(type.id, `${prefixOf(language)}/${had.slug || main.slug}`) : await store.translateEntry(type.id, slug, language);
       if (!shown) continue;
-      // Told which of its fields hold words (ADR 0147 d5): what comes back there fills the type's text fields too.
+      // Told which of its fields hold words (ADR 0152 d5): what comes back there fills the type's text fields too.
       const answer = (await extensions.run(name, action.name, { page: shown.post, language, ask, texts: entryTextKeys(type, main), site: { name: site.name, language: site.language, languages: site.languages } })) as Record<string, unknown> | null;
       if (!isObject(answer?.page)) return json({ error: `${manifest.displayName} did not give back a page`, done }, 400);
       await store.fillEntryTranslation(type.id, slug, language, { ...answer.page, slug: main.slug });
@@ -1507,7 +1507,7 @@ export async function startEditor(
     }
     if (url.pathname === '/api/locks') {
       // Pages behind a password (ADR 0043): set, changed or taken away; the password itself is never given back.
-      // An entry too (ADR 0147 d2), named by its type: its list is beside the pages'.
+      // An entry too (ADR 0152 d2), named by its type: its list is beside the pages'.
       const type = request.method === 'DELETE' ? (url.searchParams.get('type') ?? '') : String(body.type ?? '');
       if (request.method === 'POST' && type) await store.lockEntry(type, String(body.slug ?? ''), String(body.password ?? ''));
       else if (request.method === 'POST') await store.lockPage(String(body.slug ?? ''), String(body.password ?? ''));
@@ -1603,7 +1603,7 @@ export async function startEditor(
     if (asked.startsWith('template:')) {
       // How a type's page looks is the owner's; an editor sees it around what they write.
       if (me.role !== 'owner' && route !== 'GET /api/page' && route !== 'POST /api/render') return json({ error: 'only the owner may change this' }, 403);
-      // A category's page is `template:<type>@<category>` (ADR 0147 d4).
+      // A category's page is `template:<type>@<category>` (ADR 0152 d4).
       const [typeId = '', rawCategory] = asked.slice(9).split('@');
       const type = await store.type(typeId);
       const category = rawCategory === undefined ? '' : slugify(rawCategory);
@@ -1625,7 +1625,7 @@ export async function startEditor(
           await store.publishTemplate(id);
           return json(await lists());
         case 'GET /api/template-words':
-          // Its words in each other language (ADR 0147 d5), with the places it has.
+          // Its words in each other language (ADR 0152 d5), with the places it has.
           return json({ words: await store.templateWords(id), places: textPlaces((await store.template(id)) ?? []) });
         case 'PUT /api/template-words':
           return json({ words: await store.setTemplateWords(id, String(body.language ?? ''), body.words), ...(await lists()) });
@@ -1732,7 +1732,7 @@ export async function startEditor(
           const local = language === site.language ? type : typeIn(site, type, language);
           const raw = isObject(body.page) ? { ...body.page, slug: language === site.language ? at : at.slice(prefixOf(language).length + 1) } : body.page;
           const post = normalizePost(raw, new Date().toISOString().slice(0, 10), local).post;
-          // Drawn in the page of its first category that has one (ADR 0147 d4), else its type's.
+          // Drawn in the page of its first category that has one (ADR 0152 d4), else its type's.
           const main = language === site.language ? post : ((await store.locateEntry(type.id, at)) ? await store.entryDraft(type.id, (await store.locateEntry(type.id, at))?.of ?? '') : null);
           const template = await store.entryTemplate(type.id, (main ?? post).categories, false, language === site.language ? '' : language);
           const setting = language === site.language ? null : pageSetting(site, prefixOf(language), await store.pages(), await menuLists());
@@ -1795,7 +1795,7 @@ export async function startEditor(
         await store.deletePage(slug);
         return json(await lists());
       case 'POST /api/move': {
-        // A page at a new address (ADR 0036): what visitors knew leads there. An entry too, named by its type (ADR 0147 d1).
+        // A page at a new address (ADR 0036): what visitors knew leads there. An entry too, named by its type (ADR 0152 d1).
         const page = typeof body.kind === 'string' && body.kind !== 'page' ? await store.moveEntry(body.kind, String(body.from ?? ''), String(body.to ?? '')) : await store.movePage(String(body.from ?? ''), String(body.to ?? ''));
         return json({ page, ...(await lists()), redirects: await store.redirects() });
       }

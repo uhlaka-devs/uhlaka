@@ -113,7 +113,7 @@ const money = $derived(site.shop ? buyerCurrency(site.shop.currency, site.shop.c
 const notices = $derived((site.types ?? []).some((t) => t.comments && t.commentsBy));
 /** A Call button on a phone (ADR 0118 d2): to the phone of the business details, drawn only while there is one. */
 const call = $derived(site.header?.call === true && site.business?.phone?.replace(/[^\d+]/g, '') ? `tel:${site.business.phone.replace(/[^\d+]/g, '')}` : '');
-/** The business's profiles elsewhere (ADR 0147 d7): in the menu's panel on a phone when there is one, else beside the header's tools. */
+/** The business's profiles elsewhere (ADR 0152 d7): in the menu's panel on a phone when there is one, else beside the header's tools. */
 const profiles = $derived(site.header?.social === true ? (site.business?.profiles ?? []) : []);
 const inNav = $derived(profiles.length > 0 && (hasMenu || isLink(site.action)));
 /** The footer's section, above its line (ADR 0085 d7). */
@@ -126,7 +126,7 @@ const footerArea = $derived(frame.footer ? area(site.footerSection ?? '') : null
   </nav>
 {/snippet}
 {#if site.background}{@const pa = pictureIn(site, layout, site.background.src, 'full')}
-<!-- Around the box while the style puts the page in one (ADR 0085 d8); faintly behind a page that is not boxed (ADR 0147 d7). -->
+<!-- Around the box while the style puts the page in one (ADR 0085 d8); faintly behind a page that is not boxed (ADR 0152 d7). -->
 <div class="site-backdrop" aria-hidden="true"><img src={site.background.src} srcset={pa.srcset} sizes="100vw" style={pa.style} alt="" decoding="async" /></div>
 {/if}
 <a class="skip-link" href="#main">{words.skipToContent}</a>

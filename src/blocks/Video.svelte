@@ -2,7 +2,7 @@
 /**
  * A video (ADR 0047): from the library, played by the browser itself, or from
  * YouTube or Vimeo, by their player. From the library it may have captions, a
- * WebVTT file, and be the first of a playlist (ADR 0147 d6): the site's script
+ * WebVTT file, and be the first of a playlist (ADR 0152 d6): the site's script
  * plays the one chosen in the same player and goes on to the next; without
  * it, each title opens its file.
  */
@@ -27,7 +27,7 @@ const list = $derived(c.video && !embed ? [{ src: c.video.src, title: c.title },
     {#if embed}
       <Player {embed} title={c.title} />
     {:else}
-      <!-- Captions when the owner gave them (ADR 0147 d6); otherwise the caption below says what the video shows. -->
+      <!-- Captions when the owner gave them (ADR 0152 d6); otherwise the caption below says what the video shows. -->
       <!-- svelte-ignore a11y_media_has_caption -->
       <video class="video" src={c.video.src} poster={c.poster?.src} title={c.title || undefined} controls preload="metadata" playsinline data-playlist-player={list.length > 1 ? '' : undefined}>
         {#if c.captions}<track kind="captions" src={c.captions.src} srclang={language} label={words.captions} default />{/if}

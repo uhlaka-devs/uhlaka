@@ -411,14 +411,14 @@ look; nothing new is on).
 - A count on the cart (d3). *Built: ADR 0117 d4.*
 - ~~Social links as a part of the header: the bar or the footer's section holds
   them until the business's profiles are a field of their own.~~ Done in ADR
-  0147 d7.
+  0152 d7.
 - A second header for the phone, built apart: the phone's menu panel covers
   what people ask for most; a whole other header waits for someone to ask.
   *Answered by ADR 0118: a few "On a phone" choices on the one header.*
 - "Over the first block" chosen page by page, in a layout. *Built page by
   page: ADR 0117 d5.*
-- ~~A picture behind a page that is not boxed (d8).~~ Done in ADR 0147 d7.
+- ~~A picture behind a page that is not boxed (d8).~~ Done in ADR 0152 d7.
 - ~~Han characters in Japanese or Korean forms on a page in those languages: the
   stack names the Chinese Noto first, so a Japanese page draws Han and kana in
   Noto Sans SC until the stack follows the page's language.~~ Done in ADR
-  0147 d7.
+  0152 d7.

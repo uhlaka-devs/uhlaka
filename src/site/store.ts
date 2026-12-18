@@ -413,7 +413,7 @@ const POSTGRES: Dialect = {
 };
 
 // Binary collation: an address compares as its bytes, as it does in the other two.
-/** Where an entry's password is kept among the pages' (ADR 0147 d2): no page's address starts so. */
+/** Where an entry's password is kept among the pages' (ADR 0152 d2): no page's address starts so. */
 const ENTRY_LOCK = 'entry:';
 /** The key an entry behind a password is kept and opened by: what the runtime reads in its page. */
 export const entryLockKey = (typeId: string, slug: string): string => `${ENTRY_LOCK}${typeId}/${slug}`;
@@ -1269,7 +1269,7 @@ export class Store {
 
   /**
    * Where a type's page is kept: `template:<type>`, or, for the entries of
-   * one of its categories (ADR 0147 d4), `template:<type>@<category>`, the
+   * one of its categories (ADR 0152 d4), `template:<type>@<category>`, the
    * category by its address. A type with no categories has no such page.
    */
   private async templateKey(id: string): Promise<string> {
@@ -1282,7 +1282,7 @@ export class Store {
     return `template:${type.id}@${category}`;
   }
 
-  /** The pages for categories of a type (ADR 0147 d4), by the category's address: what is being worked on, or what visitors see. */
+  /** The pages for categories of a type (ADR 0152 d4), by the category's address: what is being worked on, or what visitors see. */
   async categoryTemplates(typeId: string, published = false): Promise<Record<string, Block[]>> {
     const type = await this.type(typeId);
     if (!type.categories) return {};
@@ -1299,13 +1299,13 @@ export class Store {
     return out;
   }
 
-  /** The page an entry is drawn in (ADR 0147 d4): its first category's that has one, else its type's; null for the default page. */
+  /** The page an entry is drawn in (ADR 0152 d4): its first category's that has one, else its type's; null for the default page. */
   async entryTemplate(typeId: string, categories: string[], published = false, language = ''): Promise<Block[] | null> {
     const own = await this.categoryTemplates(typeId, published);
     const found = categories.map((c) => slugify(c)).find((c) => own[c]);
     const id = found ? `${typeId}@${found}` : typeId;
     const blocks = found ? (own[found] as Block[]) : published ? await this.publishedTemplate(typeId) : await this.template(typeId);
-    // In another language, with its words there (ADR 0147 d5).
+    // In another language, with its words there (ADR 0152 d5).
     const words = blocks && language ? (await this.templateWords(id, published))[language] : undefined;
     return blocks && words ? localizeBlocks(blocks, words) : blocks;
   }
@@ -1326,13 +1326,13 @@ export class Store {
   async publishTemplate(typeId: string): Promise<void> {
     const key = await this.templateKey(typeId);
     await this.setMeta(`${key}:published`, await this.template(typeId));
-    // Its words in the other languages go with it (ADR 0147 d5).
+    // Its words in the other languages go with it (ADR 0152 d5).
     await this.setMeta(`${key}:words:published`, await this.templateWords(typeId));
   }
 
   /**
    * The words of a type's own page (or a category's) in each of the site's
-   * other languages (ADR 0147 d5), by language, then by place: what is being
+   * other languages (ADR 0152 d5), by language, then by place: what is being
    * worked on, or what visitors see. A place with none shows the main
    * language's words.
    */
@@ -1816,7 +1816,7 @@ export class Store {
 
   /**
    * Puts an entry, with each of its translations, behind a password, or takes
-   * it away (null), as a page (ADR 0147 d2). Kept beside the pages' own, under
+   * it away (null), as a page (ADR 0152 d2). Kept beside the pages' own, under
    * `entry:<type>/<address>`, which no page's address can be.
    */
   async lockEntry(typeId: string, at: string, password: string | null): Promise<string[]> {
@@ -2513,7 +2513,7 @@ export class Store {
   }
 
   /**
-   * Gives an entry another address (ADR 0147 d1), as a page moves (ADR 0036):
+   * Gives an entry another address (ADR 0152 d1), as a page moves (ADR 0036):
    * its draft, what is published, its versions, comments, conversation,
    * password and who sees it go with it, entries that link to it follow, and
    * every address of it visitors knew leads to the new one. A product keeps
@@ -2945,7 +2945,7 @@ export class Store {
    */
   async addShopFile(bytes: Uint8Array, label: unknown = ''): Promise<{ id: string; label: string; size: number }> {
     const ext = mediaExt(bytes);
-    // A file of captions is a video's, not something sold (ADR 0147 d6).
+    // A file of captions is a video's, not something sold (ADR 0152 d6).
     if (!ext || ext === 'vtt') throw new Error('not a file the shop takes: a document (PDF, Word, Excel, PowerPoint, OpenDocument, ZIP or EPUB), a picture, sound (MP3, M4A, OGG, WAV) or video (MP4, WebM)');
     const kind = mediaKindOf(`x.${ext}`);
     const max = MAX_BYTES[kind];
@@ -3026,7 +3026,7 @@ export class Store {
     for (const type of contentTypes(site)) {
       const copies = [await this.template(type.id), await this.publishedTemplate(type.id)];
       if (copies.some((blocks) => mediaSources(blocks ?? []).some((src) => mediaNameOf(src) === name))) titles.push(`the page of "${type.name}"`);
-      // And its categories' pages (ADR 0147 d4).
+      // And its categories' pages (ADR 0152 d4).
       const own = [await this.categoryTemplates(type.id), await this.categoryTemplates(type.id, true)];
       for (const category of new Set(own.flatMap((o) => Object.keys(o)))) if (own.some((o) => mediaSources(o[category] ?? []).some((src) => mediaNameOf(src) === name))) titles.push(`the page of "${type.name}" in "${category}"`);
     }

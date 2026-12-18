@@ -122,7 +122,7 @@ export function readContentFile(text: string): ContentFile {
       .flatMap((t) => {
         const type = normalizeTypes([t.type])[0];
         const template = isObject(t.template) ? t.template : {};
-        // Its categories' pages (ADR 0147 d4), each a draft and a published copy.
+        // Its categories' pages (ADR 0152 d4), each a draft and a published copy.
         const categoryTemplates = Object.fromEntries(
           Object.entries(isObject(t.categoryTemplates) ? t.categoryTemplates : {})
             .slice(0, 200)
@@ -159,7 +159,7 @@ export function contentPreview(file: ContentFile) {
   const notes: string[] = [`A Uhlaka content export of "${file.from.name}", made ${file.madeAt.slice(0, 10)} by ${file.program}.`];
   const locked = (file.pages ?? []).filter((p) => p.locked).length;
   if (locked) notes.push(`${locked === 1 ? 'One page was' : `${locked} pages were`} behind a password there. The password is not in the file, so ${locked === 1 ? 'it comes' : 'they come'} as a draft; give a password again, then publish.`);
-  // An entry too (ADR 0147 d2).
+  // An entry too (ADR 0152 d2).
   const lockedEntries = file.types.reduce((n, t) => n + t.entries.filter((e) => e.locked).length, 0);
   if (lockedEntries) notes.push(`${lockedEntries === 1 ? 'One entry was' : `${lockedEntries} entries were`} behind a password there. The password is not in the file, so ${lockedEntries === 1 ? 'it comes' : 'they come'} as a draft; give a password again, then publish.`);
   const forMembers = forMembersCount(file);
@@ -369,7 +369,7 @@ export async function runContentImport(store: Store, file: ContentFile, options:
   for (const { type, template, categoryTemplates, entries: own } of file.types) {
     if (!brought.includes(type.id)) continue;
     if ((template.draft || template.published) && (await store.template(type.id)) === null) {
-      // Its words in the languages this site has (ADR 0147 d5), set on each copy before it is kept.
+      // Its words in the languages this site has (ADR 0152 d5), set on each copy before it is kept.
       const words = async (): Promise<void> => {
         for (const [language, said] of Object.entries(template.words ?? {})) await store.setTemplateWords(type.id, language, said).catch(() => null);
       };
@@ -381,7 +381,7 @@ export async function runContentImport(store: Store, file: ContentFile, options:
       await store.setTemplate(type.id, template.draft);
       await words();
     }
-    // A category's page, where this site has none for it (ADR 0147 d4).
+    // A category's page, where this site has none for it (ADR 0152 d4).
     if (type.categories) {
       const here = await store.categoryTemplates(type.id);
       for (const [category, kept] of Object.entries(categoryTemplates ?? {})) {

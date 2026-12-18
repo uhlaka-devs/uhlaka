@@ -80,7 +80,7 @@
  * keeps what they typed and the replies they opened.
  * Without this, a reload shows the new replies.
  *
- * A playlist (ADR 0147 d6): a video or a sound with others after it
+ * A playlist (ADR 0152 d6): a video or a sound with others after it
  * (`data-playlist`) plays the title chosen (`data-play`) in its one player
  * (`data-playlist-player`), and the next when one ends; the first's captions
  * and picture are only the first's. Without this, each title opens its file.

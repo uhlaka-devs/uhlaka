@@ -106,7 +106,7 @@ export interface Business {
   hours?: string[];
   /** The currency of the site's prices, three letters: `RON`. */
   currency?: string;
-  /** The business's pages elsewhere (ADR 0147 d7): `https://` addresses, at most ten, said to search engines and drawn in the header when it shows them. */
+  /** The business's pages elsewhere (ADR 0152 d7): `https://` addresses, at most ten, said to search engines and drawn in the header when it shows them. */
   profiles?: string[];
 }
 

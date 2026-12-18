@@ -42,5 +42,5 @@ then, a page that is not published is seen only in the admin.
 
 ## Not yet
 
-- ~~**Entries behind a password**~~ (done in ADR 0147 d2), and a whole section of the site behind one.
+- ~~**Entries behind a password**~~ (done in ADR 0152 d2), and a whole section of the site behind one.
 - ~~**A page for members only**~~: done in ADR 0064.

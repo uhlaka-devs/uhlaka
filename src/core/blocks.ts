@@ -255,9 +255,9 @@ export const BLOCKS = {
       title: text(200),
       poster: { kind: 'image' },
       caption: text(300),
-      /** Captions, a WebVTT file of the library (ADR 0147 d6). */
+      /** Captions, a WebVTT file of the library (ADR 0152 d6). */
       captions: { kind: 'file', accept: 'captions' },
-      /** A playlist: the videos after it (ADR 0147 d6). */
+      /** A playlist: the videos after it (ADR 0152 d6). */
       playlist: { kind: 'list', max: 30, item: { video: { kind: 'file', accept: 'video' }, title: text(200) } },
     },
     create: () => ({}),
@@ -268,7 +268,7 @@ export const BLOCKS = {
       audio: { kind: 'file', accept: 'audio' },
       title: text(200),
       caption: text(300),
-      /** A playlist: the sound after it (ADR 0147 d6). */
+      /** A playlist: the sound after it (ADR 0152 d6). */
       playlist: { kind: 'list', max: 30, item: { audio: { kind: 'file', accept: 'audio' }, title: text(200) } },
     },
     create: () => ({}),
@@ -544,7 +544,7 @@ export function cleanFile(accept: 'document' | 'audio' | 'video' | 'captions', r
   const stored = mediaNameOf(src);
   if (stored) return mediaKindOf(stored) === accept ? { src, label } : null;
   if (src.startsWith('/media/')) return null;
-  // Captions are read by the site's own player, from the site's own library (ADR 0147 d6).
+  // Captions are read by the site's own player, from the site's own library (ADR 0152 d6).
   if (accept === 'captions') return null;
   if (accept === 'document') return /^(https?:\/\/|\/)/i.test(src) ? { src, label } : null;
   return embedOf(src)?.kind === accept ? { src, label } : null;

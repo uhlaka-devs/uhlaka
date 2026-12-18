@@ -32,7 +32,7 @@ export const FILE_TYPES = {
   wav: 'audio/wav',
   mp4: 'video/mp4',
   webm: 'video/webm',
-  /** Captions for a video (ADR 0147 d6): WebVTT, text the browser reads into a track, never a page. */
+  /** Captions for a video (ADR 0152 d6): WebVTT, text the browser reads into a track, never a page. */
   vtt: 'text/vtt',
 } as const;
 
@@ -114,7 +114,7 @@ function zipExt(bytes: Uint8Array): FileExt {
 /** The kind of document, sound or video these bytes are, or null when they are not one we take (ADR 0046). */
 export function fileExt(bytes: Uint8Array): FileExt | null {
   if (bytes.length < 12) return null;
-  // WebVTT (ADR 0147 d6): "WEBVTT", after a byte order mark or not, then a space, a tab or a line's end; and text, never a NUL.
+  // WebVTT (ADR 0152 d6): "WEBVTT", after a byte order mark or not, then a space, a tab or a line's end; and text, never a NUL.
   const from = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
   if (ascii(bytes, from, 6) === 'WEBVTT' && [0x20, 0x09, 0x0a, 0x0d].includes(bytes[from + 6] ?? 0) && !bytes.subarray(0, 4096).includes(0)) return 'vtt';
   if (ascii(bytes, 0, 5) === '%PDF-') return 'pdf';

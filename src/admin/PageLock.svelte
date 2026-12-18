@@ -1,6 +1,6 @@
 <script lang="ts">
 /**
- * A page behind a password (ADR 0043), or an entry of a type (ADR 0147 d2):
+ * A page behind a password (ADR 0043), or an entry of a type (ADR 0152 d2):
  * set, changed, or taken away. It applies at once to what is published; the
  * password is never shown again.
  */

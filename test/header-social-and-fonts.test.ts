@@ -1,4 +1,4 @@
-/** ADR 0147 d7: social links in the header, the picture behind a page that is not boxed, and the Han faces in the page's language. */
+/** ADR 0152 d7: social links in the header, the picture behind a page that is not boxed, and the Han faces in the page's language. */
 import { describe, expect, test } from 'bun:test';
 import { charsOf, cleanBusiness, facesUsed, fontStack, hanOrder, normalizeSite, organizationData, parseSiteStyle, profileName, type SiteStyle, siteStyleCss } from '../src/core/index.ts';
 import { renderBlogList } from '../src/site/document.ts';

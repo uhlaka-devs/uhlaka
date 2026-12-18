@@ -160,7 +160,7 @@ describe('a video and sound', () => {
   });
 });
 
-describe('captions and playlists (ADR 0147 d6)', () => {
+describe('captions and playlists (ADR 0152 d6)', () => {
   const VTT = `/media/${'d'.repeat(32)}.vtt`;
   const MP4B = `/media/${'e'.repeat(32)}.mp4`;
   const MP3B = `/media/${'f'.repeat(32)}.mp3`;

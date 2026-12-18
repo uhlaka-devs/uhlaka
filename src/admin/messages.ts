@@ -1523,7 +1523,7 @@ export const en = {
     published: 'This entry is published. An owner or an editor changes it now.',
   },
   list: { address: 'Address', status: 'Status', writtenIn: 'The language it is written in', onlyIn: 'Only in {language}', translations: 'Translations', translate: 'Translate into {language}', missing: '{count} texts still in the main language' },
-  /** A type's own page in the site's other languages (ADR 0147 d5). */
+  /** A type's own page in the site's other languages (ADR 0152 d5). */
   templateWords: {
     heading: 'In other languages',
     hint: 'What this page says in each of the site\'s other languages. A place left empty shows the main language\'s words. Publish the page to show them.',

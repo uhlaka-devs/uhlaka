@@ -2,7 +2,7 @@
 /**
  * Sound (ADR 0047): a file from the library, played by the browser, or a song
  * or a show from Spotify or SoundCloud. From the library it may be the first
- * of a playlist (ADR 0147 d6): the site's script plays the one chosen in the
+ * of a playlist (ADR 0152 d6): the site's script plays the one chosen in the
  * same player and goes on to the next; without it, each title opens its file.
  */
 import { type AudioContent, type Block, embedOf, mediaNameOf } from '../core/index.ts';

@@ -65,7 +65,7 @@ function valueSpots(type: ContentType, post: Post): { key: string; value: string
 }
 
 /**
- * Where an entry's type fields hold words (ADR 0147 d5): `client`,
+ * Where an entry's type fields hold words (ADR 0152 d5): `client`,
  * `photo.alt`, `dates.0.place`, `@cover.alt`. An action for each language is
  * told them, so it translates those of `fields` and leaves the rest (a price,
  * a date, an address) alone.

@@ -1,5 +1,5 @@
 /**
- * A different page for each category of a type (ADR 0147 d4): designed in
+ * A different page for each category of a type (ADR 0152 d4): designed in
  * Templates beside the type's own page, it draws the entries of that
  * category; an entry in no such category keeps the type's page.
  */
@@ -105,7 +105,7 @@ describe('a page for a category', () => {
   });
 });
 
-describe('a type\'s own page in another language (ADR 0147 d5)', () => {
+describe('a type\'s own page in another language (ADR 0152 d5)', () => {
   test('keeps its words by place, publishes them with the page, and draws them there', async () => {
     const store = await site('words');
     try {

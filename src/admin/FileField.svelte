@@ -3,7 +3,7 @@
  * One file field (ADR 0047): upload a document, a sound or a video, pick one
  * already uploaded, or, for sound and video, paste the address of a known
  * service's page. A document also takes the words its link shows. Captions
- * (ADR 0147 d6) are a WebVTT file of the library only.
+ * (ADR 0152 d6) are a WebVTT file of the library only.
  */
 import { EMBED_SERVICES, embedOf, type FileValue } from '../core/index.ts';
 import { api, type MediaItem } from './api.ts';

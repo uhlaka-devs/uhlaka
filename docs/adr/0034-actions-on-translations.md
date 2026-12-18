@@ -61,7 +61,7 @@ translates "€100 a month" into "100 € pe lună" does not change the price.
 
 - ~~Entries (posts, projects) are not translated by field yet (ADR 0032), so
   an action for each language is offered only on pages and sections.~~
-  Done in ADR 0054, and for a type's own fields in ADR 0147 d5.
+  Done in ADR 0054, and for a type's own fields in ADR 0152 d5.
 - Sending only the places that are translated, to spend fewer tokens, needs
   the extension to be told which places those are. It waits until the cost
   is felt.

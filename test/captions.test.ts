@@ -1,4 +1,4 @@
-/** A video's captions in the library (ADR 0147 d6): taken by their bytes, kept small, served as WebVTT, never sold. */
+/** A video's captions in the library (ADR 0152 d6): taken by their bytes, kept small, served as WebVTT, never sold. */
 import { afterAll, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

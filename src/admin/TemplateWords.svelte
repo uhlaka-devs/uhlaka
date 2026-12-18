@@ -1,6 +1,6 @@
 <script lang="ts">
 /**
- * A type's own page in the site's other languages (ADR 0147 d5): each place
+ * A type's own page in the site's other languages (ADR 0152 d5): each place
  * of it that holds words, with what it says in the main language and what it
  * says in the language chosen. A place left empty shows the main language's
  * words. Saved as a draft; publishing the page publishes them.

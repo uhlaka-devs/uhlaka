@@ -58,6 +58,6 @@ comments with it.
 ## Not yet
 
 - ~~**Replies to a comment**, and the owner answering under it.~~ Done in ADR 0120.
-- ~~**Telling the writer** when their comment is approved.~~ Done in ADR 0147 d3.
+- ~~**Telling the writer** when their comment is approved.~~ Done in ADR 0152 d3.
 - ~~**A filter for spam**~~ as an extension: done in ADR 0062 (`comment.check`).
 - ~~**Comments in other languages** of an entry.~~ Done in ADR 0054 and ADR 0120.

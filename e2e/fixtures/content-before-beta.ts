@@ -1,5 +1,5 @@
 /**
- * The site `e2e/content-before-beta.cjs` drives (ADR 0147): the blog of
+ * The site `e2e/content-before-beta.cjs` drives (ADR 0152): the blog of
  * `blog.ts`, a second language, and the business's profiles elsewhere.
  * Run after `blog.ts`: `bun e2e/fixtures/content-before-beta.ts site.db`.
  */

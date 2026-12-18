@@ -1,5 +1,5 @@
 /**
- * An entry at another address and behind a password (ADR 0147 d1, d2), as a
+ * An entry at another address and behind a password (ADR 0152 d1, d2), as a
  * page has been since ADR 0036 and ADR 0043: what visitors knew leads to the
  * new address, and the runtime asks for the password the way it does for a
  * page.

@@ -271,7 +271,7 @@ export function conversationNotices(store: Store, deps: NoticeDeps): () => void 
       const type = contentTypes(site).find((t) => t.id === comment.type);
       const entry = type ? await store.publishedEntry(type.id, comment.entry) : null;
       if (!type || !entry) return;
-      // A comment that waited, approved: its writer is told once, at the address they gave with it (ADR 0147 d3).
+      // A comment that waited, approved: its writer is told once, at the address they gave with it (ADR 0152 d3).
       if (event.name === 'comment.approved' && comment.email.includes('@') && !comment.visitor?.startsWith('@') && site.url) {
         const language = comment.language && site.languages.includes(comment.language) ? comment.language : site.language;
         const words = wordsFor(language);

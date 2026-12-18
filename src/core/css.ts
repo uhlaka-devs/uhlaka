@@ -193,7 +193,7 @@ function finishCss(siteStyle: SiteStyle): string {
     css += `html{background-color:${around}}.site-backdrop{display:block}\n`;
     css += `${WIDE}{body{max-width:var(--t-width-wide);margin:var(--t-space-lg) auto;box-shadow:0 1px 3px rgb(0 0 0 / .08),0 4px 12px rgb(0 0 0 / .08)}}\n`;
   } else {
-    // A page that is not boxed shows the site's picture faintly behind it, under a veil of its background colour (ADR 0147 d7).
+    // A page that is not boxed shows the site's picture faintly behind it, under a veil of its background colour (ADR 0152 d7).
     css += `body:has(.site-backdrop){background-color:transparent}html:has(.site-backdrop){background-color:var(--t-color-background)}.site-backdrop{display:block}.site-backdrop::after{content:"";position:absolute;inset:0;background-color:color-mix(in srgb,var(--t-color-background) ${VEIL}%,transparent)}\n`;
   }
   if (page.stickySide) {

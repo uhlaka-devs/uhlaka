@@ -50,7 +50,7 @@ img{max-width:100%;height:auto;display:block}
 /* What the header holds besides the name, the menu and the button (ADR 0085 d3): a search, the cart, the languages, the switch of colours. */
 .site-tools{display:flex;align-items:center;gap:var(--t-space-sm)}
 .site-tools:empty{display:block}
-/* The business's profiles in the header (ADR 0147 d7): small links; on a phone, in the menu's panel when there is one. */
+/* The business's profiles in the header (ADR 0152 d7): small links; on a phone, in the menu's panel when there is one. */
 .site-social ul{display:flex;flex-wrap:wrap;gap:var(--t-space-xs) var(--t-space-sm);margin:0;padding:0;list-style:none;font-size:var(--t-size-sm)}
 .site-social a{color:inherit;text-decoration:none}.site-social a:hover{text-decoration:underline}
 .social-phone{display:none}
@@ -152,7 +152,7 @@ main:focus{outline:0}
 .code code{font:inherit;white-space:inherit}
 .embed iframe,.video{display:block;width:100%;border:0;border-radius:var(--t-radius-md);background:var(--t-color-surface)}
 .embed-video iframe,.video{aspect-ratio:16/9}
-/* A playlist (ADR 0147 d6): its titles under the player, the one playing marked. */
+/* A playlist (ADR 0152 d6): its titles under the player, the one playing marked. */
 .playlist-items{margin:var(--t-space-xs) 0 0;padding-inline-start:1.5em;display:grid;gap:.25em}
 .playlist-items a[aria-current="true"]{font-weight:700}
 .embed-map iframe{aspect-ratio:4/3}
@@ -573,6 +573,8 @@ div.divider{block-size:calc(2 * var(--d))}
 .slides{display:grid;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:100%;overflow-x:auto;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scrollbar-width:thin;scroll-marker-group:after;anchor-name:--slides}
 .slides>li{scroll-snap-align:start}
 .slides:focus-visible{outline:2px solid var(--t-color-link,var(--t-color-primary));outline-offset:4px}
+/* A player of the library: its controls take the focus inside it, so the ring is on the player itself. */
+.audio:focus-within,video.video:focus-within{outline:2px solid var(--t-color-link,var(--t-color-primary));outline-offset:2px}
 @media (prefers-reduced-motion:no-preference){.slides{scroll-behavior:smooth}}
 .slides::scroll-marker-group{display:flex;justify-content:center;gap:var(--t-space-xs);margin-top:var(--t-space-sm)}
 .slides>li::scroll-marker{content:'';width:.6rem;height:.6rem;border-radius:50%;background:var(--t-color-border)}

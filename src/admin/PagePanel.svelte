@@ -55,7 +55,7 @@ const setPicture = (src: string, alt: string): void => {
       </select>
     </label>
   {/if}
-  <!-- Around the box, or faintly behind a page that is not boxed (ADR 0147 d7). -->
+  <!-- Around the box, or faintly behind a page that is not boxed (ADR 0152 d7). -->
   <ImageField label={page.boxed ? t.pageLook.picture : t.pageLook.pictureBehind} value={site.background ?? null} named={false} onchange={(image) => setPicture(image.src, image.alt)} />
   <small>{page.boxed ? t.pageLook.pictureHint : t.pageLook.pictureBehindHint}</small>
   <details class="more" data-page-more>

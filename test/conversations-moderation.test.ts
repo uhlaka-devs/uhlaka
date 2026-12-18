@@ -156,7 +156,7 @@ describe('profiles, badges, following and notices', () => {
     expect(badgesOf(badges, 'v-ion', 'shop/chair').badges).toBeUndefined();
   });
 
-  test('a comment that waited tells its writer once it is approved, in their language (ADR 0147 d3)', async () => {
+  test('a comment that waited tells its writer once it is approved, in their language (ADR 0152 d3)', async () => {
     const { store } = await site('approved-mail');
     const queued: { to: string; what: string; subject: string; text: string; unsubscribe?: string }[] = [];
     const deps = { member: async () => null, queue: async (to: string, what: string, message: { subject: string; text: string; unsubscribe?: string }) => void queued.push({ to, what, ...message }), log: () => {} };

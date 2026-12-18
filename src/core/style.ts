@@ -119,7 +119,7 @@ export const choiceCss = (prop: StyleProp, name: unknown): string | null => {
  * Arabic, Hebrew, Thai or Chinese is drawn by a face the site carries too.
  * Chinese, Japanese and Korean share the Han characters but draw them
  * differently, so the order of their four faces follows the page's language
- * (ADR 0147 d7): `--t-han`, set for a Japanese, Korean or traditional Chinese
+ * (ADR 0152 d7): `--t-han`, set for a Japanese, Korean or traditional Chinese
  * page by `HAN_CSS`; the simplified Chinese order otherwise.
  */
 /** The order of the Han faces for each page language that has its own. */
@@ -129,14 +129,14 @@ const HAN = {
   ja: '"Noto Sans JP", "Noto Sans KR", "Noto Sans SC", "Noto Sans TC"',
   ko: '"Noto Sans KR", "Noto Sans JP", "Noto Sans TC", "Noto Sans SC"',
 };
-/** The order of the Han faces on a page in this language (ADR 0147 d7): simplified Chinese's for every language without its own. */
+/** The order of the Han faces on a page in this language (ADR 0152 d7): simplified Chinese's for every language without its own. */
 export function hanOrder(language: string): string {
   const [base = '', ...rest] = language.split('-');
   if (base === 'ja' || base === 'ko') return HAN[base];
   if (base === 'zh' && rest.some((p) => ['Hant', 'TW', 'HK', 'MO'].includes(p))) return HAN['zh-Hant'];
   return HAN.zh;
 }
-/** The Han faces in the page language's order (ADR 0147 d7), on the page's root, where the style's stacks are set. */
+/** The Han faces in the page language's order (ADR 0152 d7), on the page's root, where the style's stacks are set. */
 export const HAN_CSS =
   `:root:lang(ja){--t-han:${HAN.ja}}:root:lang(ko){--t-han:${HAN.ko}}` +
   `:root:is(:lang(zh-Hant),:lang(zh-TW),:lang(zh-HK),:lang(zh-MO)){--t-han:${HAN['zh-Hant']}}\n`;
@@ -253,7 +253,7 @@ const familiesOf = (stack: string): string[] => stack.split(',').map((f) => f.tr
  * a stack. Given the characters its pages hold (`chars`), only the faces that
  * draw one of them: for each character, the first family of the stack with a
  * face for it. A Romanian page carries Latin; it never carries Japanese.
- * The Han faces come in the order of each of the site's `languages` (ADR 0147
+ * The Han faces come in the order of each of the site's `languages` (ADR 0152
  * d7), so a Japanese site carries the Japanese face for its kana and Han.
  */
 export function facesUsed(css: Iterable<string>, faces: readonly FontFace[], chars?: Set<number>, languages: readonly string[] = []): FontFace[] {

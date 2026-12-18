@@ -28,7 +28,7 @@ try {
   const [first, second] = pictures as [{ src: string; alt: string }, { src: string; alt: string }];
 
   // A blog whose posts take comments from anyone, and a type for conversations, written by those signed in.
-  // The business's profiles in the header (ADR 0147 d7).
+  // The business's profiles in the header (ADR 0152 d7).
   const before = await store.site();
   await store.setSite({
     ...before,
@@ -113,7 +113,7 @@ try {
   // The same, sliding: a carousel of pictures, testimonials and entries.
   every.push({ type: 'gallery', content: { ...filled.gallery, title: 'Our work, one by one', slide: true } });
   every.push({ type: 'testimonials', content: { ...BLOCKS.testimonials.create(), slide: true } });
-  // A video of the library with captions and a playlist, and a playlist of sounds (ADR 0147 d6).
+  // A video of the library with captions and a playlist, and a playlist of sounds (ADR 0152 d6).
   const file = async (bytes: Uint8Array, name: string) => ({ src: (await store.addMedia(bytes, name, false)).path });
   const mp4 = (tag: number) => new Uint8Array([0, 0, 0, 24, ...new TextEncoder().encode('ftypisom'), 0, 0, 2, 0, ...new TextEncoder().encode('isomiso2'), tag]);
   const mp3 = (tag: number) => new Uint8Array([...new TextEncoder().encode('ID3'), 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, tag]);

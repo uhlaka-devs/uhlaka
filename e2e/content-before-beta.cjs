@@ -1,5 +1,5 @@
 /**
- * Content and the site before beta 1 (ADR 0147), in a real browser: a post
+ * Content and the site before beta 1 (ADR 0152), in a real browser: a post
  * moved to another address and put behind a password, a page for one
  * category with its words in another language, the business's profiles in
  * the header, and the site's picture behind a page that is not boxed.

@@ -228,7 +228,7 @@ export interface SiteHeader {
   cart?: true;
   /** A Call button beside the menu button on a phone, to the phone number in the business details; drawn only while there is one. */
   call?: true;
-  /** The business's profiles elsewhere as links in the header (ADR 0147 d7); drawn only while there are some. */
+  /** The business's profiles elsewhere as links in the header (ADR 0152 d7); drawn only while there are some. */
   social?: true;
 }
 

@@ -1,7 +1,9 @@
-# ADR 0147 — Content and the site before beta 1: entries moved and locked, comments approved, category pages, words per language, captions and playlists, the header's social links
+# ADR 0152 — Content and the site before beta 1: entries moved and locked, comments approved, category pages, words per language, captions and playlists, the header's social links
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
+- **Number:** 0147–0151 are taken by other pull requests of the same day,
+  not merged yet; checked again before merging
 - **Asked by:** David, 2026-12-18: ADR 0146 d2, "Content and the site",
   items 1–7, built in one piece of work ("da")
 - **Builds on:** ADR 0015 (a type's own page, designed in Templates), ADR

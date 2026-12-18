@@ -418,7 +418,7 @@ export interface PostInfo extends PageInfo {
   translations?: { language: string; slug: string; missing: number; split: boolean }[];
   /** Its categories and tags, which each language may write its own way (ADR 0054 d3). */
   terms?: string[];
-  /** Its categories alone, which a category's own page is chosen by (ADR 0147 d4). */
+  /** Its categories alone, which a category's own page is chosen by (ADR 0152 d4). */
   categories?: string[];
   /** Written only in this other language (ADR 0117 d6). */
   only?: string;
@@ -793,7 +793,7 @@ export const api = {
   runOnPage: (name: string, action: string, page: Doc, ask: Record<string, string>, fixed = false) => call<{ page: Page }>('POST', `/api/extensions/${name}/run/${action}`, { page, ask, fixed }),
   runEachLanguage: (name: string, action: string, slug: string, kind: Kind, ask: Record<string, string>) => call<{ done: string[]; skipped: string[] } & Lists>('POST', `/api/extensions/${name}/each/${action}`, { slug, kind, ask }),
   state: () => call<State>('GET', '/api/state'),
-  /** A page at another address (ADR 0036), or an entry of the type `kind` (ADR 0147 d1). */
+  /** A page at another address (ADR 0036), or an entry of the type `kind` (ADR 0152 d1). */
   move: (from: string, to: string, kind = 'page') => call<{ page: Page } & Lists>('POST', '/api/move', { from, to, ...(kind === 'page' ? {} : { kind }) }),
   forms: () => call<FormsState>('GET', '/api/forms'),
   /** The blocks kept as ready-made (ADR 0107 d8). */
@@ -842,7 +842,7 @@ export const api = {
   stopPreviews: () => call<{ ok: boolean }>('DELETE', '/api/preview'),
   /** What was written here, kept among the versions before theirs is taken (ADR 0098 d1); a translation's is not. */
   setAside: (page: Doc, kind: Kind, translation: TranslationInfo | null) => call<{ setAside: boolean }>('PUT', '/api/page', { page, kind, setAside: true, ...(translation ? { translation } : {}) }),
-  /** A type's own page (`<type>` or `<type>@<category>`) in the site's other languages (ADR 0147 d5): its words there, and the places it has. */
+  /** A type's own page (`<type>` or `<type>@<category>`) in the site's other languages (ADR 0152 d5): its words there, and the places it has. */
   templateWords: (id: string) => call<{ words: Record<string, Record<string, Words>>; places: { key: string; value: Words }[] }>('GET', `/api/template-words?kind=${encodeURIComponent(`template:${id}`)}`),
   setTemplateWords: (id: string, language: string, words: Record<string, Words>) => call<{ words: Record<string, Record<string, Words>> } & Lists>('PUT', `/api/template-words?kind=${encodeURIComponent(`template:${id}`)}`, { language, words }),
   remove: (slug: string, kind: Kind = 'page') => call<Lists>('DELETE', `/api/page?kind=${kind}&slug=${encodeURIComponent(slug)}`),
@@ -995,7 +995,7 @@ export const api = {
     return { blob: await response.blob(), name };
   },
   locks: () => call<{ locked: string[]; entries: string[] }>('GET', '/api/locks'),
-  /** A page behind a password, or an entry of `type` (ADR 0147 d2). */
+  /** A page behind a password, or an entry of `type` (ADR 0152 d2). */
   lock: (slug: string, password: string, type = '') => call<{ locked: string[]; entries: string[] }>('POST', '/api/locks', { slug, password, ...(type ? { type } : {}) }),
   unlock: (slug: string, type = '') => call<{ locked: string[]; entries: string[] }>('DELETE', `/api/locks?slug=${encodeURIComponent(slug)}${type ? `&type=${encodeURIComponent(type)}` : ''}`),
   comments: () => call<{ comments: Comment[] }>('GET', '/api/comments'),

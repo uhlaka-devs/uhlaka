@@ -94,7 +94,7 @@ function spots(blocks: Block[]): Spot[] {
 }
 
 /**
- * Each place of these blocks that holds words, with what it says (ADR 0147
+ * Each place of these blocks that holds words, with what it says (ADR 0152
  * d5): what a type's own page is translated by, place by place. Empty places
  * are left out.
  */

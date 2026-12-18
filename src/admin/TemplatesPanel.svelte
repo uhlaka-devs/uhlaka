@@ -66,9 +66,9 @@ let {
   accounts?: boolean;
   /** The type whose template is open; '' for the first. */
   type?: string;
-  /** Which types have a page of their own (ADR 0015), and which of their categories (`<type>@<category>`, ADR 0147 d4). */
+  /** Which types have a page of their own (ADR 0015), and which of their categories (`<type>@<category>`, ADR 0152 d4). */
   custom?: Record<string, { custom: boolean }>;
-  /** The categories each type's entries are in, for a category's own page (ADR 0147 d4). */
+  /** The categories each type's entries are in, for a category's own page (ADR 0152 d4). */
   categories?: Record<string, string[]>;
   /** The ready-made templates the extensions that are on bring for their types (ADR 0090 d5). */
   brought?: BroughtReady[];
@@ -84,7 +84,7 @@ let {
 
 const types = $derived(contentTypes(site));
 const kind = $derived(types.find((ty) => ty.id === type) ?? types[0]);
-/** The category typed for a page of its own (ADR 0147 d4). */
+/** The category typed for a page of its own (ADR 0152 d4). */
 let category = $state('');
 /** The open type's categories that have a page of their own, by address. */
 const categoryPages = $derived(kind ? Object.keys(custom).filter((id) => id.startsWith(`${kind.id}@`)).map((id) => id.slice(kind.id.length + 1)) : []);
@@ -330,7 +330,7 @@ const ownPages = $derived(SITE_PAGES.filter((id) => (id === 'closed' ? true : id
     <p class="hint">{t.templates.ownPageHint}</p>
     <button type="button" onclick={() => onpage(kind.id)} data-design={kind.id}>{t.templates.ownPageOpen}</button>
     {#if kind.categories}
-      <!-- A different page for the entries of one category (ADR 0147 d4). -->
+      <!-- A different page for the entries of one category (ADR 0152 d4). -->
       <h3>{t.templates.categoryPages}</h3>
       <p class="hint">{t.templates.categoryPagesHint}</p>
       {#if categoryPages.length}

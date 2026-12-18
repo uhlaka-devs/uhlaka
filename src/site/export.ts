@@ -834,7 +834,7 @@ export async function buildSite(
       reviews: site.shop && original.sells && original.reviews ? (site.shop.reviews ?? {}) : null,
     };
   };
-  /** A category's page (ADR 0147 d4), its sections filled, once for each language. */
+  /** A category's page (ADR 0152 d4), its sections filled, once for each language. */
   const categoryPages = new Map<string, Block[]>();
   const categoryPage = (language: string, key: string): Block[] => {
     const at = `${language}\n${key}`;
@@ -859,13 +859,13 @@ export async function buildSite(
     const { listable } = inLanguage(language);
     const { inFrame, localMenu, here, type, original, template: typePage, kind, byMain, stock, reviews } = setting(language, typeId);
     const from = byMain.get(post.of ?? post.slug) as Post;
-    // Drawn in the page of its first category that has one (ADR 0147 d4), else its type's.
+    // Drawn in the page of its first category that has one (ADR 0152 d4), else its type's.
     const ownCategory = original.categories ? from.categories.map((c) => slugify(c)).find((c) => templates[`${original.id}@${c}`]) : undefined;
     const template = ownCategory ? categoryPage(language, `${original.id}@${ownCategory}`) : typePage;
     const path = entryPath(type, post.slug);
     const shown = site.languages.length ? entryAlternates(site, original, from, here, language) : [];
     const audience = audienceOf(original.id, from);
-    // Behind a password (ADR 0147 d2): marked by the key the runtime opens it with, in every language.
+    // Behind a password (ADR 0152 d2): marked by the key the runtime opens it with, in every language.
     if (from.locked) locked[path] = entryLockKey(original.id, from.slug);
     const sold = stock ? Object.keys(stock).filter((key) => key === stockKey(original.id, from.slug) || key.startsWith(`${stockKey(original.id, from.slug)}#`)).map((key) => [key, (stock[key] ?? 0) > 0]) : null;
     // An entry in another language is opened in the editor at `ro/<address>` (ADR 0054).
@@ -915,7 +915,7 @@ export async function buildSite(
       const { kind, byMain } = setting(language, type.id);
       for (const post of list) await drawEntry(language, type.id, post);
       // What only members see is in no list of data and in no feed; a list still names it, and its page asks who opens it.
-      // Nor what is behind a password (ADR 0147 d2).
+      // Nor what is behind a password (ADR 0152 d2).
       const open = list.filter((post) => !audienceOf(original.id, byMain.get(post.of ?? post.slug) as Post) && !post.locked);
       const whole = audiences.types[original.id];
       if (!whole && site.data !== false) {
@@ -998,7 +998,7 @@ export async function buildSite(
     ...pages.flatMap((p) => [...mediaSources(p.blocks), ...(p.shareImage ? [p.shareImage.src] : [])].map((src): [string, string] => [`the page "${p.title}"`, src])),
     ...posts.flatMap((p) => mediaOf(p).map((src): [string, string] => [`the entry "${p.title}"`, src])),
     ...main.types.flatMap(({ type }) => mediaSources(fillSections(templates[type.id] ?? [], sections, site.language)).map((src): [string, string] => [`the page of "${type.name}"`, src])),
-    // And of its categories' pages (ADR 0147 d4).
+    // And of its categories' pages (ADR 0152 d4).
     ...Object.entries(templates).filter(([key]) => key.includes('@') && !key.includes(':')).flatMap(([key, blocks]) => mediaSources(fillSections(blocks ?? [], sections, site.language)).map((src): [string, string] => [`the page of "${key.replace('@', '" in "')}"`, src])),
   ];
   for (const [name, blocks] of Object.entries(framed.areas ?? {})) for (const src of mediaSources(blocks)) shown.push([`the section "${name}" of a layout`, src]);
@@ -1349,15 +1349,15 @@ export async function publishedSite(store: Store, served = false, targets?: Map<
   const site = { ...(await store.site()), faces: await store.siteFaces(), formDefs: await store.formsByName(), extensionBlocks: await store.extensionBlocks(), accounts, ...(shop ? { shop } : {}), ...(served ? { served: true } : {}) };
   const entries: Record<string, Post[]> = {};
   const templates: Record<string, Block[] | null> = {};
-  // An entry behind a password (ADR 0147 d2) is drawn marked, as a page is; its lists name it without its words.
+  // An entry behind a password (ADR 0152 d2) is drawn marked, as a page is; its lists name it without its words.
   const lockedEntries = new Set(await store.lockedEntries());
   for (const type of contentTypes(site)) {
     const kept = out?.entries ? await out.entries(type) : await store.publishedEntries(type.id);
     entries[type.id] = lockedEntries.size ? kept.map((post) => (lockedEntries.has(`${type.id}/${post.slug}`) ? { ...post, locked: true as const } : post)) : kept;
     templates[type.id] = await store.publishedTemplate(type.id);
-    // A category's own page (ADR 0147 d4), as `<type>@<category>`.
+    // A category's own page (ADR 0152 d4), as `<type>@<category>`.
     for (const [category, blocks] of Object.entries(await store.categoryTemplates(type.id, true))) templates[`${type.id}@${category}`] = blocks;
-    // Each in the site's other languages, with its words there (ADR 0147 d5), as `<page>:<language>`.
+    // Each in the site's other languages, with its words there (ADR 0152 d5), as `<page>:<language>`.
     for (const id of Object.keys(templates).filter((key) => key === type.id || key.startsWith(`${type.id}@`))) {
       const blocks = templates[id];
       if (!blocks) continue;
