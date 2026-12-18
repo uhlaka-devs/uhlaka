@@ -242,7 +242,7 @@ export const TOOLS: readonly Tool[] = [
     name: 'edit_picture',
     title: 'Edit a picture',
     description:
-      'Crops, turns, flips, changes the light and colour of, or scales a picture of the library to an exact width (ADR 0148 d6). The result is a new picture; the original is never changed. Numbers are in the picture\'s own pixels, as `list_media` gives its width and height; a crop is in the picture as turned. Put the answer\'s `src` in a page, or call `replace_picture` to put it everywhere the old one is.',
+      'Crops, turns, flips, changes the light and colour of, or scales a picture of the library to an exact width (ADR 0149 d6). The result is a new picture; the original is never changed. Numbers are in the picture\'s own pixels, as `list_media` gives its width and height; a crop is in the picture as turned. Put the answer\'s `src` in a page, or call `replace_picture` to put it everywhere the old one is.',
     needs: 'media',
     route: 'POST /media/edit',
     properties: {

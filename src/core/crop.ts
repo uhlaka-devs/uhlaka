@@ -30,7 +30,7 @@ export interface PictureEdit {
   /** Light and colour (ADR 0144 d4); left out, the picture's own. */
   tone?: PictureTone;
   /**
-   * How wide the result is, in pixels (ADR 0148 d6); its height follows the
+   * How wide the result is, in pixels (ADR 0149 d6); its height follows the
    * crop's proportions. Left out, as wide as the part kept. Never wider than
    * that: a picture is not made larger.
    */
@@ -214,7 +214,7 @@ export function drawPlan(edit: PictureEdit, width: number, height: number, longE
 export const canEditPicture = (name: string): boolean => /\.(png|jpe?g|webp|avif)$/i.test(name);
 
 /**
- * An edit as an agent or a program sends it through the API (ADR 0148 d6),
+ * An edit as an agent or a program sends it through the API (ADR 0149 d6),
  * cleaned for a picture of this size as seen: quarter turns, flips, a crop in
  * the turned picture's pixels, light and colour, and a width.
  */

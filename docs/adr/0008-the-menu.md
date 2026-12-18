@@ -84,11 +84,11 @@ under every theme.
 
 - ~~**Escape to close, and a real button for the phone menu.**~~ Done by the site's script (ADR 0085 stage 1).
 - ~~**Dragging items** in the builder. They move with up and down, within their
-  level.~~ *Built: ADR 0148 d3.*
+  level.~~ *Built: ADR 0149 d3.*
 - **Pictures or text in a wide menu's columns**, and an item that opens on
   hover.
 - ~~**A second menu** for the footer.~~ The footer's links and its sections (ADR 0085 stage 4).
-- ~~**Posts and categories as targets by name.** They can be linked by address.~~ *Offered by name as the address is typed: ADR 0148 d3.*
+- ~~**Posts and categories as targets by name.** They can be linked by address.~~ *Offered by name as the address is typed: ADR 0149 d3.*
 - **The width at which the menu folds** is fixed at 48rem. CSS cannot read it
   from a theme token.
 

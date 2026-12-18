@@ -1,5 +1,5 @@
 <script module lang="ts">
-/** The item being dragged (ADR 0148 d3), shared by every level of the builder: its id, the item it is under, and where. */
+/** The item being dragged (ADR 0149 d3), shared by every level of the builder: its id, the item it is under, and where. */
 let dragged: { id: string; parent: string | null; index: number } | null = null;
 </script>
 

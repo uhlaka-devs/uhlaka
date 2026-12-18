@@ -219,10 +219,10 @@ let frameReady = false;
 let siteStyleVersion = 0;
 /** The scheme the canvas shows the page in (ADR 0074 d5): null, what the style starts in. */
 let previewScheme = $state<'light' | 'dark' | null>(null);
-/** A ready-made style shown on the canvas before it is chosen (ADR 0148 d8), by name; '' for the site's own. */
+/** A ready-made style shown on the canvas before it is chosen (ADR 0149 d8), by name; '' for the site's own. */
 let tryingStyle = $state('');
 /**
- * The style's own history (ADR 0148 d7): each change of the style kept, so
+ * The style's own history (ADR 0149 d7): each change of the style kept, so
  * Undo and Redo bring it back while Design is open. It lasts while the admin
  * is open, across pages, as the style is one for the whole site.
  */
@@ -311,7 +311,7 @@ const info = $derived(
 const parts = $derived(designed ? [...ENTRY_PARTS.map((part) => ({ id: part, name: t.parts[part] ?? part })), ...designed.fields.map((f) => ({ id: `field:${f.key}`, name: f.label })), ...(designed.parts ?? []).map((p) => ({ id: `trait:${p.id}`, name: p.label }))] : []);
 /** The lists a menu can lead to: each content type that has an entry. */
 const menuLists = $derived<MenuList[]>(types.filter((ty) => (site?.entries[ty.id]?.length ?? 0) > 0).map((ty) => ({ id: ty.id, title: ty.name, href: listPath(ty) })));
-/** Where a link may lead, offered as its address is typed (ADR 0148 d3). */
+/** Where a link may lead, offered as its address is typed (ADR 0149 d3). */
 const choices = $derived(site ? linkChoices(site.site, site.pages, site.entries, site.sections, { ...t.linkChoices, popup: t.sections.popupLink }) : []);
 /** The list the open page or entry came from. */
 const home = $derived<typeof view>(designing ? 'types' : sectioning ? 'sections' : kind === 'page' ? 'pages' : `list:${kind}`);
@@ -823,7 +823,7 @@ const patch = (id: string, fn: (b: Block) => Block, options?: { redraw?: boolean
 };
 
 /**
- * Files dropped onto the page from the computer (ADR 0148 d1): each goes to
+ * Files dropped onto the page from the computer (ADR 0149 d1): each goes to
  * the library as the panel's upload sends it (a photograph made light), then
  * onto the page where it fell, as one step to undo: one picture as a picture
  * block, several as a gallery, a video or a sound as its block, documents as
@@ -906,7 +906,7 @@ function onFrameMessage(event: MessageEvent): void {
   } else if (message.type === 'insert' && isBlockType(message.blockType) && place()) {
     insert(message.blockType, message.parent, message.index);
   } else if (message.type === 'title' && typeof message.value === 'string') {
-    // An entry's title typed on the page (ADR 0148 d5): as the field in the panel takes it; an empty one keeps the last.
+    // An entry's title typed on the page (ADR 0149 d5): as the field in the panel takes it; an empty one keeps the last.
     const title = message.value.slice(0, 200);
     if (page && title.trim() && 'date' in page) change({ ...page, title }, { redraw: false, step: false });
   } else if (message.type === 'files' && Array.isArray(message.files) && place()) {
@@ -1221,7 +1221,7 @@ function editSiteStyle(siteStyle: SiteStyle, step = true): void {
   siteStyleTimer = setTimeout(() => void sendSiteStyle(), 250);
 }
 
-/** The style as it was before a change, kept for Undo (ADR 0148 d7); changes in quick succession are one step, unless `apart`. */
+/** The style as it was before a change, kept for Undo (ADR 0149 d7); changes in quick succession are one step, unless `apart`. */
 function keepStyleStep(before: SiteStyle, apart = false): void {
   const now = Date.now();
   if (apart || now - styleAt > 1000 || !stylePast.length) stylePast = [...stylePast.slice(-49), before];
@@ -1254,7 +1254,7 @@ $effect(() => {
   if (design !== 'style' && tryingStyle) void tryStyle('');
 });
 
-/** Shows a ready-made style on the page before it is chosen (ADR 0148 d8); '' goes back to the site's own. */
+/** Shows a ready-made style on the page before it is chosen (ADR 0149 d8); '' goes back to the site's own. */
 async function tryStyle(name: string): Promise<void> {
   tryingStyle = name;
   await draw();
@@ -1508,7 +1508,7 @@ onMount(() => {
   <p class="notice">{failure || '…'}</p>
 {:else}
   <!-- Where a link may lead besides an address: the sections shown as pop-ups (ADR 0107 d4), offered by each address field. -->
-  <!-- Where a link may lead (ADR 0148 d3): the site's pages, entries, categories and pop-ups, offered by each address field. -->
+  <!-- Where a link may lead (ADR 0149 d3): the site's pages, entries, categories and pop-ups, offered by each address field. -->
   <datalist id="popup-links">
     {#each choices as one (one.href)}<option value={one.href} label={one.label}></option>{/each}
   </datalist>

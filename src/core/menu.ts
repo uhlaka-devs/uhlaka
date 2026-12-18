@@ -84,7 +84,7 @@ function levelUnder(nodes: MenuNode[], id: string | null, level = 1): number | u
 }
 
 /**
- * A menu item dragged to another place (ADR 0148 d3): under `parent` (an
+ * A menu item dragged to another place (ADR 0149 d3): under `parent` (an
  * item's id, or null for the top), at `index` among the items already there
  * with it taken out. Refused (null) when the place is inside the item
  * itself, would be deeper than {@link MENU_DEPTH}, or already holds

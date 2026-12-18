@@ -85,9 +85,9 @@ contributors): replacing changes pages that are not theirs.
 
 ## Not done
 
-- ~~A size in exact pixels (the smaller copies are made by themselves).~~ *Built: ADR 0148 d6.*
+- ~~A size in exact pixels (the smaller copies are made by themselves).~~ *Built: ADR 0149 d6.*
 - ~~Replacing through the public API: an agent uploads the new file and saves
-  each page that shows the old one.~~ *Built: ADR 0148 d6.*
+  each page that shows the old one.~~ *Built: ADR 0149 d6.*
 - A file in a product's files to download (ADR 0126), in a review or in a
   visitor's picture: those are not the library's.
 

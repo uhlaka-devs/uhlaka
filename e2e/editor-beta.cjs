@@ -1,5 +1,5 @@
 /**
- * ADR 0148, in a real browser: files dropped onto the page, the site's own
+ * ADR 0149, in a real browser: files dropped onto the page, the site's own
  * addresses offered for a link, an entry's title typed on the page, the
  * style's own Undo, a ready-made style seen on the page before choosing it,
  * and a menu item dragged. Each step is checked by what the server keeps.
@@ -204,7 +204,7 @@ const assert = (condition, message) => {
     server.kill();
   }
   rmSync(dir, { recursive: true, force: true });
-  console.log('\nThe editor pieces of ADR 0148 work end to end.');
+  console.log('\nThe editor pieces of ADR 0149 work end to end.');
 })().catch((error) => {
   console.error(error.message ?? error);
   process.exit(1);

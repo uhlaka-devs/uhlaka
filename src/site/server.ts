@@ -365,7 +365,7 @@ export async function startEditor(
     const more = brought.filter((b, i) => !siteStyles.some((s) => s.name === b.style.name) && brought.findIndex((o) => o.style.name === b.style.name) === i);
     return { siteStyles: [...siteStyles, ...more.map((b) => b.style)], siteStylesFrom: Object.fromEntries(more.map((b) => [b.style.name, b.from])) };
   };
-  /** The style the canvas draws with: the site's own, or a ready-made one named in `tried`, shown before it is chosen (ADR 0148 d8). */
+  /** The style the canvas draws with: the site's own, or a ready-made one named in `tried`, shown before it is chosen (ADR 0149 d8). */
   const siteStyle = async (tried?: unknown): Promise<SiteStyle> => {
     if (typeof tried === 'string' && tried) {
       const found = (await readyStyles()).siteStyles.find((one) => one.name === tried);
@@ -1397,7 +1397,7 @@ export async function startEditor(
       return json({ usedBy: await store.mediaUsedBy(url.searchParams.get('name') ?? '') });
     }
     if (url.pathname === '/api/media/edit' && request.method === 'POST') {
-      // A picture edited by the server (ADR 0148 d6), for an agent without a canvas: a new picture beside the original.
+      // A picture edited by the server (ADR 0149 d6), for an agent without a canvas: a new picture beside the original.
       const asked = (await request.json().catch(() => ({}))) as Record<string, unknown>;
       try {
         return json({ item: await store.editMedia(String(asked.name ?? ''), asked.edit, String(asked.label ?? '')), media: await store.media() });

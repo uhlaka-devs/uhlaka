@@ -29,7 +29,7 @@ let {
   ondownload: () => void;
   /**
    * The ready-made style the page on the canvas is shown in, before it is
-   * chosen (ADR 0148 d8): the larger picture of it. Nothing is saved.
+   * chosen (ADR 0149 d8): the larger picture of it. Nothing is saved.
    */
   trying?: string;
   ontry?: (name: string) => void;

@@ -54,7 +54,7 @@ export interface Site {
   logo: ImageValue | null;
   /** Drawn in place of the logo while the site shows its dark colours (ADR 0085 d8). Absent: the one logo. */
   logoDark?: ImageValue;
-  /** How high the logo is drawn in the header, in pixels (ADR 0148 d4), from {@link LOGO_SIZE_MIN} to {@link LOGO_SIZE_MAX}. Absent: the style's 40. */
+  /** How high the logo is drawn in the header, in pixels (ADR 0149 d4), from {@link LOGO_SIZE_MIN} to {@link LOGO_SIZE_MAX}. Absent: the style's 40. */
   logoSize?: number;
   /** A picture around the page while the style puts it in a box (ADR 0085 d8). Absent: the style's colour only. */
   background?: ImageValue;
@@ -243,7 +243,7 @@ function cleanSiteHeader(raw: unknown): { header?: SiteHeader } {
   return Object.keys(header).length ? { header } : {};
 }
 
-/** The logo's height in the header, in pixels (ADR 0148 d4): the smallest and largest a site may choose, and what it is when none is chosen. */
+/** The logo's height in the header, in pixels (ADR 0149 d4): the smallest and largest a site may choose, and what it is when none is chosen. */
 export const LOGO_SIZE_MIN = 24;
 export const LOGO_SIZE_MAX = 160;
 export const LOGO_SIZE_DEFAULT = 40;

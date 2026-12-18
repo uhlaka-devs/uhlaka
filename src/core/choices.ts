@@ -1,5 +1,5 @@
 /**
- * Where a link may lead on the site (ADR 0148 d3): the addresses offered as
+ * Where a link may lead on the site (ADR 0149 d3): the addresses offered as
  * a link's address is typed, in the formatting bar's link, a block's link
  * field and the menu's "Another address". The author picks a page, an entry,
  * a category or a pop-up by its name instead of knowing its address.

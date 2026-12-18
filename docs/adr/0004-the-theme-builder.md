@@ -52,7 +52,7 @@ code, so opening one from a stranger runs nothing.
 
 - ~~Header and footer are fixed components.~~ Done in ADR 0006. Page
   templates are still not built.
-- ~~**Undo** covers a page's blocks, not theme changes.~~ *Built: ADR 0148 d7.*
+- ~~**Undo** covers a page's blocks, not theme changes.~~ *Built: ADR 0149 d7.*
 - **Dark mode** and per-screen-size values (ADR 0002 d2). *Built: ADR 0074, ADR 0085.*
 - ~~**Typefaces** are still the device's own (ADR 0002 d3).~~ Done in ADR 0068 and ADR 0085 d6.
 - ~~**A check of contrast** between text and background colours.~~ Done in ADR 0083.

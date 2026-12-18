@@ -70,7 +70,7 @@ export interface ShownComment {
   by?: string;
   /** Written by the site itself, from the moderation screen (ADR 0120 d9). */
   site?: true;
-  /** The picture of whoever of the admin wrote the site's reply (ADR 0148 d9), a library address; absent: the site's initial. */
+  /** The picture of whoever of the admin wrote the site's reply (ADR 0149 d9), a library address; absent: the site's initial. */
   face?: string;
   /** How many visitors signed in voted it up, on a question (ADR 0120 d3). */
   votes?: number;

@@ -20,9 +20,9 @@ type Up =
   | { type: 'insert'; blockType: string; parent: string | null; index: number }
   /** "Choose where messages go" on a form's band (ADR 0086 d7). */
   | { type: 'forms-service' }
-  /** An entry's title, typed on the page (ADR 0148 d5). */
+  /** An entry's title, typed on the page (ADR 0149 d5). */
   | { type: 'title'; value: string }
-  /** Files dropped from the computer (ADR 0148 d1): at a place among the blocks, or onto a picture block (`onto`). */
+  /** Files dropped from the computer (ADR 0149 d1): at a place among the blocks, or onto a picture block (`onto`). */
   | { type: 'files'; files: File[]; parent: string | null; index: number; onto: string | null };
 
 interface Render {
@@ -41,9 +41,9 @@ interface Render {
   needs?: Record<string, string>;
   /** The line for each, and the form's button. */
   needsLabels?: Record<string, string>;
-  /** The site's pages, entries and categories, offered when a link's address is typed (ADR 0148 d3). */
+  /** The site's pages, entries and categories, offered when a link's address is typed (ADR 0149 d3). */
   links?: { href: string; label: string }[];
-  /** A ready-made style shown on the page before it is chosen (ADR 0148 d8); absent: the site's own. */
+  /** A ready-made style shown on the page before it is chosen (ADR 0149 d8); absent: the site's own. */
   trying?: string;
 }
 
@@ -170,7 +170,7 @@ function prepare(): void {
     const field = (el.dataset.edit ?? '').split('.').pop() ?? '';
     el.dataset.placeholder = labels.fields[field] ?? field;
   }
-  // An entry's title, typed where it is drawn (ADR 0148 d5).
+  // An entry's title, typed where it is drawn (ADR 0149 d5).
   for (const el of root.querySelectorAll<HTMLElement>('[data-edit-title]')) {
     el.contentEditable = 'plaintext-only';
     el.spellcheck = true;
@@ -333,7 +333,7 @@ const linkNofollowLabel = document.createElement('label');
 const linkNofollowText = document.createElement('span');
 linkNofollowLabel.append(linkNofollow, linkNofollowText);
 linkForm.append(linkInput, linkApply, linkRemove, linkNofollowLabel);
-// The site's own pages, entries and categories, offered as the address is typed (ADR 0148 d3).
+// The site's own pages, entries and categories, offered as the address is typed (ADR 0149 d3).
 const linkList = document.createElement('datalist');
 linkList.id = 'cms-links';
 linkInput.setAttribute('list', linkList.id);
@@ -651,7 +651,7 @@ function endDrag(): void {
   dropMark.hidden = true;
 }
 
-/** Files from the computer (ADR 0148 d1), dragged over the page. */
+/** Files from the computer (ADR 0149 d1), dragged over the page. */
 const hasFiles = (event: DragEvent): boolean => dragging === null && (event.dataTransfer?.types.includes('Files') ?? false);
 const isOurs = (event: DragEvent): boolean => dragging !== null || (event.dataTransfer?.types.includes(TYPE_MIME) ?? false) || hasFiles(event);
 /** A picture block under the pointer, when files are dragged: dropped there, the first picture takes its place. */

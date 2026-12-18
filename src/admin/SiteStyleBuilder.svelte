@@ -54,7 +54,7 @@ let {
   readyFrom?: Record<string, string>;
   /** A ready-made style taken in place of this one. */
   onchoose?: (siteStyle: SiteStyle) => void;
-  /** The ready-made style shown on the page before it is chosen (ADR 0148 d8). */
+  /** The ready-made style shown on the page before it is chosen (ADR 0149 d8). */
   trying?: string;
   ontry?: (name: string) => void;
 } = $props();

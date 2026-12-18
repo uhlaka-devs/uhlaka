@@ -75,7 +75,7 @@ find a picture (ADR 0001 d3: nothing from a third party in a page).
 
 - Cutting the picture by hand before it is sent (the admin's picture editor,
   ADR 0127, is for the library); the middle is taken.
-- ~~A picture for the people of the admin beside the site's own replies.~~ *Built: ADR 0148 d9.*
+- ~~A picture for the people of the admin beside the site's own replies.~~ *Built: ADR 0149 d9.*
 - An extension asked to check a picture, as `comment.check` checks words.
 
 ## Versions

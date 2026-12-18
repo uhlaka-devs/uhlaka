@@ -304,7 +304,7 @@ async function save(): Promise<void> {
           {/each}
         </div>
       </fieldset>
-      <!-- An exact width (ADR 0148 d6): the height follows the part kept; never larger than it. -->
+      <!-- An exact width (ADR 0149 d6): the height follows the part kept; never larger than it. -->
       <label class="exact">
         <span>{t.media.exactWidth}</span>
         <input type="number" min="16" max={crop.width} step="1" value={edit.width ?? ''} placeholder={String(crop.width)} oninput={(e) => setWidth(e.currentTarget.value)} data-edit-width />
