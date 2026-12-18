@@ -19,6 +19,8 @@ import {
   answersText,
   type Block,
   checkAnswers,
+  type CheckAnswer,
+  checkReasons,
   type ContentType,
   contentTypes,
   entryIn,
@@ -38,6 +40,7 @@ import {
   type SentFile,
   type Site,
   SITE_PAGES,
+  strictest,
   translatedSlug,
   typeIn,
 } from '../core/index.ts';
@@ -46,8 +49,8 @@ import { isEmail, type Mailer } from './mail.ts';
 import { clientAddress } from './client-address.ts';
 import { siteMailer } from './site-mail.ts';
 import { localShared, type Shared } from './shared.ts';
-import { isTalkPath, talk } from './conversations.ts';
-import type { Store } from './store.ts';
+import { isTalkPath, talk, type TalkDeps } from './conversations.ts';
+import { CHECKER, type Store } from './store.ts';
 import './languages.ts';
 
 export interface FormsServer {
@@ -133,7 +136,11 @@ export function startForms(
     log?: (line: string) => void;
     shared?: Shared;
     /** Asks the extensions that answer a question, and waits for them (ADR 0062 d3). */
-    ask?: (question: 'comment.check', input: Record<string, unknown>) => Promise<string[]>;
+    ask?: (question: 'comment.check', input: Record<string, unknown>) => Promise<CheckAnswer[]>;
+    /** The questions already answered that ask the same as a new one (ADR 0120 d7), by the extensions that answer it. */
+    similar?: TalkDeps['similar'];
+    /** A page of the site drawn here, in its frame (the questions found before posting one); null while nothing is published. */
+    page?: TalkDeps['page'];
     /** The visitor signed in on a request, while visitor accounts are on (ADR 0120 d1); absent where nobody signs in. */
     visitor?: (request: Request) => Promise<CommentWriter | null>;
   } = {},
@@ -198,6 +205,8 @@ export function startForms(
         tooMany: async (key) => tooMany(key),
         tell: (id, mail) => tell(id, mail),
         ...(options.ask ? { ask: options.ask } : {}),
+        ...(options.similar ? { similar: options.similar } : {}),
+        ...(options.page ? { page: options.page } : {}),
       });
     }
     const form = FORM_ID.test(field('form')) ? field('form') : '';
@@ -340,7 +349,7 @@ export function startForms(
     await store.forgetOldMessages();
     // Checked first by the extensions that answer it (ADR 0062 d3), never with the writer's address: the strictest answer wins.
     const answers = options.ask ? await options.ask('comment.check', { name, words: body, language: language || site.language, entry: at, title: entry.title }) : [];
-    const said = answers.includes('spam') ? 'spam' : answers.includes('hold') ? 'hold' : answers.includes('approve') ? 'approve' : null;
+    const said = strictest(answers);
     // The owner may want more than one approved post before a visitor's are shown at once (ADR 0120 d9).
     const judged = !said && writer && (site.conversationTrust ?? 1) > 1 && (await store.visitorApprovedCount(writer.id)) < (site.conversationTrust ?? 1) ? 'hold' : said;
     const kept = await store.addComment(
@@ -348,9 +357,12 @@ export function startForms(
       new Date(),
       judged,
     );
+    // Why an extension held it or took it for spam (ADR 0120 d7): shown to the moderator, as a report is.
+    const why = checkReasons(answers, said);
+    if (why.length) await store.reportComment(kept.id, CHECKER, why.join(' · '));
     // Spam is kept apart and not told: the owner finds it under Spam.
     if (kept.spam) return answer(true);
-    const state = kept.approved ? (judged === 'approve' ? 'It is shown already: an extension that checks comments approved it.' : 'It is shown already: an earlier comment from this address was approved.') : 'It waits for your approval, under Comments in the admin.';
+    const state = kept.approved ? (judged === 'approve' ? 'It is shown already: an extension that checks comments approved it.' : 'It is shown already: an earlier comment from this address was approved.') : `It waits for your approval, under Conversations in the admin.${why.length ? `\n${why.join('\n')}` : ''}`;
     const what = parent ? `answered ${parent.name}'s comment` : 'commented';
     await tell(kept.id, { replyTo: email, subject: `${site.name}: ${parent ? 'a reply' : 'a comment'} from ${name}`, text: `${name} <${email}> ${what} on "${entry.title}", ${site.url}${at}:\n\n${body}\n\n${state}\n` });
     return answer(true);

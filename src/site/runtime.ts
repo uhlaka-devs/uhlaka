@@ -22,8 +22,10 @@ import { type Batches, batches, type DrawPage, type ExtensionHostApi, extensionH
 import { routePage, sitePageFrame } from './route-page.ts';
 import { PREVIEW_PATH, previewPage, readPreviewToken } from './preview.ts';
 import { startForms } from './forms.ts';
-import { conversationNotices, isTalkPath, NO_PICTURE, type NoticeDeps, NOTICES_COOKIE, noticesCookie, noticesSection, sendDigests, talkPage } from './conversations.ts';
+import { conversationNotices, conversationSummaries, isTalkPath, NO_PICTURE, type NoticeDeps, NOTICES_COOKIE, noticesCookie, noticesSection, sendDigests, talkPage } from './conversations.ts';
 import { localShared, type Shared } from './shared.ts';
+import { liveComments } from './live.ts';
+import { framed } from './framed.ts';
 import { hitsOf, resultsPage, SEARCH_MAX_QUERY, SEARCH_RESULTS } from './search.ts';
 import { visits as countVisits, type Visits } from './stats.ts';
 import { publicId, type Store } from './store.ts';
@@ -169,6 +171,8 @@ export function startRuntime(
     onBuildPaused?: () => void;
     /** Whether VIES finds an EU VAT number valid (ADR 0134 d5); the Commission's service when not given. */
     vies?: (number: string) => Promise<boolean | null>;
+    /** False where an answer cannot stay open (a Cloudflare Worker): `/_/live` tells the page not to listen (ADR 0120 d8). */
+    live?: boolean;
     /** How a visitor's sign-in with Google, Apple, Microsoft or Facebook reaches them (ADR 0138 d5); the tests give a fake provider. */
     signInFetch?: typeof fetch;
   } = {},
@@ -191,6 +195,12 @@ export function startRuntime(
     log: options.log,
     shared,
     ask: extensions.ask,
+    // Before a visitor posts a question, those already answered that ask the same (ADR 0120 d7), on a page of the site.
+    similar: extensions.similar,
+    page: async (language, title, inside) => {
+      const frame = await frameFor(language);
+      return frame === null ? null : new Response(framed(frame, title, inside), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store', ...HEADERS } });
+    },
     // Who writes a comment, when signed in (ADR 0120 d1); `visitors` is made below, and asked only once a comment arrives.
     visitor: async (request) => {
       const signed = await visitors.lent.visitor(request);
@@ -381,6 +391,19 @@ export function startRuntime(
     log,
   };
   const unheard = conversationNotices(store, noticeDeps);
+  // A long conversation's summary (ADR 0120 d7), asked of the AI extension and kept for a moderator.
+  const unsummed = conversationSummaries(store, { answers: () => extensions.answers('conversation.summary'), summarize: extensions.summarize, log });
+  /** New replies on an open page (ADR 0120 d8): one look at the site's version for every page that listens. */
+  const live =
+    options.live === false
+      ? null
+      : liveComments({
+          version,
+          built: () => builder.ready(),
+          counts: async () => new Map(Object.entries(await store.shownComments()).map(([key, list]) => [key, list.length])),
+          open: async (type, slug) => contentTypes(await store.site()).some((t) => t.id === type && t.comments) && (await store.publishedEntry(type, slug)) !== null,
+          log,
+        });
 
   /** Passwords a visitor may try in a window: enough for a person, too few to guess one. */
   const tooMany = async (ip: string): Promise<boolean> => (await shared.hit(`unlock:${ip}`, 10 * 60_000)) > 10;
@@ -488,6 +511,8 @@ export function startRuntime(
       inner.pathname = url.pathname.slice(2);
       return forms.fetch(new Request(inner, request), ip);
     }
+    // New replies, as they are shown (ADR 0120 d8); where an answer cannot stay open, the browser is told not to ask again.
+    if (url.pathname === '/_/live') return live ? live.answer(request, url, ip) : new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } });
     // An extension's own addresses: /_/x/<extension>/<path>.
     const routed = /^\/_\/x\/([a-z][a-z0-9-]{1,39})\/(.+)$/.exec(url.pathname);
     if (routed) {
@@ -779,6 +804,8 @@ export function startRuntime(
     health: () => operated.health(),
     stop: () => {
       unheard();
+      unsummed();
+      live?.stop();
       builder.stop();
       void visits.flush().then(() => told.stop());
       clock.stop();

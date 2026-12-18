@@ -12,6 +12,12 @@
  * follow the conversation (d5) and react (d6). A closed conversation takes
  * no more.
  *
+ * A long conversation's summary a moderator approved (ADR 0120 d7) is drawn
+ * at its top. On a site its own server serves, the list listens for new
+ * replies (d8, `data-live`): the site's script fetches the page again and puts
+ * the new list in place, or offers it with a button while the visitor is
+ * writing a reply. Without the script, a reload shows them.
+ *
  * Where only visitors signed in, or members, may write, the forms are kept
  * between marks for them and a line to sign in for everyone else: the server
  * leaves out what this visitor should not see (ADR 0107 d6), so a page built
@@ -40,6 +46,10 @@ const forSigned = (id: string) => whoMarks(id, { people: 'signed' });
 const forGuests = (id: string) => whoMarks(id, { people: 'guests' });
 const signIn = $derived(accountPath(site));
 const label: Record<string, () => string> = { like: () => words.reactLike, love: () => words.reactLove, celebrate: () => words.reactCelebrate, laugh: () => words.reactLaugh, think: () => words.reactThink };
+/** The summary for the language these comments are in (d7). */
+const summary = $derived(talk.summaries?.[post.language ?? ''] ?? '');
+/** Where the page listens for new replies (d8): only a site its own server serves; a static host keeps no answer open. */
+const live = $derived(site.served ? `/_/live?e=${encodeURIComponent(type.id)}/${encodeURIComponent(post.of ?? post.slug)}${post.language ? `&l=${encodeURIComponent(post.language)}` : ''}&n=${shown.length}` : '');
 const badgeText = (badge: string): string => (badge === 'bought' ? words.badgeBought : badge === 'moderator' ? words.badgeModerator : badge.startsWith('member:') ? badge.slice(7) : '');
 </script>
 
@@ -120,6 +130,15 @@ const badgeText = (badge: string): string => (badge === 'bought' ? words.badgeBo
     <div id="reactions">{@render reactions(entryKey, talk.reactions, 'entry')}</div>
     <p class="form-note form-sent" id="report-sent" role="status">{words.reported}</p>
     <p class="form-note form-sent" id="follow-sent" role="status">{words.followed}</p>
+    {#if summary}
+      <!-- A long conversation's summary (d7): written with the AI extension, shown once a moderator approved it. -->
+      <div class="comment-summary"><h3>{words.summaryTitle}</h3>{#each summary.split(/\n{2,}/) as part, i (i)}<p>{part}</p>{/each}<p class="comment-summary-note"><small>{words.summaryNote}</small></p></div>
+    {/if}
+    {#if live}
+      <!-- New replies (d8): the site's script says so here, and offers them while a reply is being written. -->
+      <p class="comment-live" data-live-new hidden><span role="status">{words.liveNew}</span> <button type="button" class="button quiet" data-live-show>{words.liveShow}</button></p>
+    {/if}
+    <div class="comment-list" data-live={live || undefined}>
     {#if tops.length}
       <ol class="comments">
         {#each tops as c (c.id)}
@@ -144,6 +163,7 @@ const badgeText = (badge: string): string => (badge === 'bought' ? words.badgeBo
         {/each}
       </ol>
     {/if}
+    </div>
     {#if talk.closed}
       <p class="comment-closed">{words.conversationClosed}</p>
     {:else}

@@ -338,7 +338,15 @@ What Uhlaka is and what it does: [README.md](README.md),
   with their account (`forgetVisitorConversations`). Those who follow are
   told from the store's events (`conversationNotices`), the digest goes from
   the runtime's chores through the mail queue, and the count in the header is
-  the cookie `uhlaka_notices` the site's script reads.
+  the cookie `uhlaka_notices` the site's script reads. With the AI extension
+  (d7) the program asks `comment.check` (`none` says nothing; a reason is kept
+  as a report by `@check`), `conversation.similar` before a question is
+  posted, and `conversation.summary` once a conversation has 20 comments
+  (`conversationSummaries`); a summary is kept in `conversation_summaries`
+  and shown only after a moderator approves it. Never let an extension's
+  answer publish or remove anything by itself. New replies (d8) are
+  server-sent events at `/_/live` (`src/site/live.ts`), on a served site
+  only; the site's script then reads the page again.
 - **A visitor's picture** (ADR 0130): given in My account
   (`/_/account/picture`, a plain multipart form), made a 256×256 WebP by
   `profilePicture` and kept in `visitor_pictures`, never in `media`. A page
@@ -366,7 +374,7 @@ What Uhlaka is and what it does: [README.md](README.md),
   forms are plain forms marked `data-passkey="get"` or `"make"` with the
   question in `data-options`, hidden until the site's script shows them; the
   script puts the browser's answer in `answer` and sends the form, so it
-  still fetches nothing but `/_/checkout/remind`. Each question is kept five
+  still fetches nothing but `/_/checkout/remind` and, for new replies, the page it is on. Each question is kept five
   minutes in `Shared` (`visitor-passkey-sign:<challenge>`,
   `visitor-passkey-new:<visitor>`) and used once. Google, Apple, Microsoft
   and Facebook (d5, d6) are OpenID Connect written by us with WebCrypto and

@@ -628,3 +628,8 @@ button.reaction{cursor:pointer}
 .comment-follow small{color:var(--t-color-muted)}
 .comment-closed,.comment-topic{color:var(--t-color-muted)}
 .comment-topic{display:flex;flex-wrap:wrap;gap:.4em .8em;align-items:center}
+.comment-summary{margin-block:var(--t-space-md);padding:var(--t-space-sm) var(--t-space-md);border:1px solid var(--t-color-border);border-radius:var(--t-radius-md)}
+.comment-summary h3{margin-block-start:0}
+.comment-summary-note{margin-block-end:0;color:var(--t-color-muted)}
+.comment-live{display:flex;flex-wrap:wrap;gap:.5em;align-items:center}
+.comment-live[hidden],.comment-live [hidden]{display:none}

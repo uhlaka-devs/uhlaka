@@ -21,6 +21,9 @@ let done = $state('');
 let tab = $state<'waiting' | 'reported' | 'all'>('waiting');
 /** What the moderator is writing as the site, by comment. */
 let replies = $state<Record<string, string>>({});
+/** A summary's words as the moderator changes them before showing it (ADR 0120 d7), by conversation and language. */
+let summaryWords = $state<Record<string, string>>({});
+const summaryKey = (s: { type: string; slug: string; language: string }) => `${s.type}/${s.slug}/${s.language}`;
 
 const attempt = async (work: () => Promise<Moderation & { made?: Record<string, string> }>, said?: (made: Record<string, string>) => string): Promise<void> => {
   problem = '';
@@ -54,7 +57,8 @@ const list = $derived.by((): Comment[] => {
   return all;
 });
 const reportedCount = $derived(Object.keys(shown?.reports ?? {}).length);
-const waitingCount = $derived((shown?.comments ?? []).filter((c) => !c.approved && !c.spam && !c.hidden).length + (shown?.topics.length ?? 0));
+const waitingSummaries = $derived((shown?.summaries ?? []).filter((s) => s.waiting));
+const waitingCount = $derived((shown?.comments ?? []).filter((c) => !c.approved && !c.spam && !c.hidden).length + (shown?.topics.length ?? 0) + waitingSummaries.length);
 
 onMount(() => {
   void attempt(api.conversations).then(() => {
@@ -99,7 +103,38 @@ onMount(() => {
       </ul>
     {/if}
 
-    {#if list.length === 0 && !(tab === 'waiting' && shown.topics.length)}
+    {#if (tab === 'waiting' && waitingSummaries.length) || (tab === 'all' && shown.summaries.some((s) => s.shown))}
+      <!-- Long conversations' summaries (d7): written by an extension, shown only once a moderator says so. -->
+      <h2>{t.comments.summaries}</h2>
+      <ul class="comments">
+        {#each tab === 'waiting' ? waitingSummaries : shown.summaries.filter((s) => s.shown) as summary (summaryKey(summary))}
+          {@const key = summaryKey(summary)}
+          {@const place = where(summary.type, summary.slug)}
+          <li data-summary={key}>
+            <p class="from">
+              <span class="state" class:waiting={tab === 'waiting'}>{tab === 'waiting' ? t.comments.waiting : t.comments.summaryShown}</span>
+              {#if place.href}<a href={place.href} target="_blank" rel="noopener">{summary.title}</a>{:else}<strong>{summary.title}</strong>{/if}
+              {#if summary.language}<small>{summary.language.toUpperCase()}</small>{/if}
+            </p>
+            {#if tab === 'waiting'}
+              <p class="hint">{say(t.comments.summaryHint, { by: summary.by, count: summary.count })}</p>
+              <textarea rows="5" aria-label={t.comments.summaries} value={summaryWords[key] ?? summary.waiting} oninput={(e) => (summaryWords[key] = e.currentTarget.value)} data-summary-words></textarea>
+              <div class="actions">
+                <button type="button" onclick={() => act({ do: 'summaryShow', type: summary.type, entry: summary.slug, language: summary.language, text: summaryWords[key] ?? summary.waiting })} data-summary-show>{t.comments.summaryShow}</button>
+                <button type="button" class="quiet" onclick={() => act({ do: 'summaryDrop', type: summary.type, entry: summary.slug, language: summary.language })} data-summary-drop>{t.comments.summaryDrop}</button>
+              </div>
+            {:else}
+              <p class="body">{summary.shown}</p>
+              <div class="actions">
+                <button type="button" class="quiet" onclick={() => act({ do: 'summaryHide', type: summary.type, entry: summary.slug, language: summary.language })} data-summary-hide>{t.comments.summaryHide}</button>
+              </div>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
+
+    {#if list.length === 0 && !(tab === 'waiting' && (shown.topics.length || waitingSummaries.length))}
       <p class="hint">{tab === 'reported' ? t.comments.nothingReported : t.comments.empty}</p>
     {:else if list.length}
       <ul class="comments">
@@ -191,6 +226,7 @@ onMount(() => {
   .more { margin-top: var(--sp-2); font-size: var(--size-s); }
   .more summary { cursor: pointer; color: var(--on-surface-variant); }
   .more textarea { display: block; width: 100%; margin: var(--sp-2) 0; }
+  li[data-summary] textarea { display: block; width: 100%; margin: var(--sp-2) 0; }
   .more label { display: grid; gap: var(--sp-1); margin-top: var(--sp-2); }
   .trust { margin-top: var(--sp-5); display: grid; gap: var(--sp-1); max-width: 46rem; }
   .trust input { width: 5rem; }

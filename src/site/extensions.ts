@@ -12,7 +12,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isIP } from 'node:net';
-import { isObject, paid, priceOf, markTest, testPass, testQuestions, type Block, newId, ACCESS_KEPT_SECONDS, ACCESS_SECONDS, ACCOUNT_DATA_BYTES, ACCOUNT_DATA_SECONDS, type AccountSection, ACCOUNT_SECONDS, cleanAccountRows, cleanColumnValues, COLUMN_SECONDS, type ContentType, traitOf, type TypeColumn, type ShippingMethod, ANSWER_SECONDS, extensionWord, cleanBlockPost, cleanFind, cleanRow, findRows, LATER_TRIES, uniqueFields, contentTypes, egressAllows, entryIn, entryPath, type ExtensionAction, type ExtensionEventName, pagePath, type Question, QUESTIONS, typeIn, type ExtensionManifest, extensionAsks, EXTENSION_PACKAGE_MAX_BYTES, mediaKindOf, mediaNameOf, parseExtension, variantOf, typesToMake, type TypeNames, blocksMailText, localizeBlocks } from '../core/index.ts';
+import { isObject, paid, priceOf, markTest, testPass, testQuestions, type Block, newId, ACCESS_KEPT_SECONDS, ACCESS_SECONDS, ACCOUNT_DATA_BYTES, ACCOUNT_DATA_SECONDS, type AccountSection, ACCOUNT_SECONDS, cleanAccountRows, cleanColumnValues, COLUMN_SECONDS, type ContentType, traitOf, type TypeColumn, type ShippingMethod, ANSWER_SECONDS, extensionWord, cleanBlockPost, cleanFind, cleanRow, findRows, LATER_TRIES, uniqueFields, contentTypes, egressAllows, entryIn, entryPath, type ExtensionAction, type ExtensionEventName, pagePath, type Question, QUESTIONS, CHECK_REASON_MAX, type CheckAnswer, type ConversationQuestion, SIMILAR_SHOWN, SUMMARY_MAX, SUMMARY_SECONDS, typeIn, type ExtensionManifest, extensionAsks, EXTENSION_PACKAGE_MAX_BYTES, mediaKindOf, mediaNameOf, parseExtension, variantOf, typesToMake, type TypeNames, blocksMailText, localizeBlocks } from '../core/index.ts';
 import { type FromRunner, lines, type ToRunner } from './extension-runner.ts';
 import type { Invoicer, PayAsk, PaymentChoice, Refunder, ShopProviders } from '../parts/shop/pages.ts';
 import { cleanEmail as cleanAddress, type InstalledExtension, type SiteEvent, type Store } from './store.ts';
@@ -1046,31 +1046,84 @@ export function extensionHost(
    * Asks the extensions that answer a question (ADR 0062 d3) and waits, at
    * most ANSWER_SECONDS, for each. What one does not answer, or answers with
    * what the question does not take, is said and left out: the program then
-   * does what it does without it.
+   * does what it does without it. An answer is a word, or `{ answer, reason }`
+   * (ADR 0120 d7): the reason is kept with the extension's name, for the
+   * moderator. `none` says nothing and is left out.
    */
-  async function ask(question: Question, input: Record<string, unknown>): Promise<string[]> {
+  async function ask(question: Question, input: Record<string, unknown>): Promise<CheckAnswer[]> {
     const allowed: readonly string[] = QUESTIONS[question];
-    const asked: Promise<string | null>[] = [];
+    const asked: Promise<CheckAnswer | null>[] = [];
     for (const extension of await store.extensions()) {
       if (!extension.enabled) continue;
       const answering = extension.manifest.answers.find((a) => a.question === question);
       if (!answering) continue;
-      let timer: ReturnType<typeof setTimeout> | null = null;
-      const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`no answer within ${ANSWER_SECONDS} seconds`)), ANSWER_SECONDS * 1000)));
+      const { manifest } = extension;
       asked.push(
-        Promise.race([run(extension.manifest.name, answering.action, { question, ...input }), late])
-          .then((answer) => {
-            if (typeof answer === 'string' && allowed.includes(answer)) return answer;
-            throw new Error(`"${String(answer).slice(0, 40)}" is not one of ${allowed.join(', ')}`);
+        within(run(manifest.name, answering.action, { question, ...input }), ANSWER_SECONDS)
+          .then((raw) => {
+            const answer = isObject(raw) ? raw.answer : raw;
+            if (typeof answer !== 'string' || !allowed.includes(answer)) throw new Error(`"${String(answer).slice(0, 40)}" is not one of ${allowed.join(', ')}`);
+            if (answer === 'none') return null;
+            const reason = isObject(raw) && typeof raw.reason === 'string' ? raw.reason.replace(/\s+/g, ' ').trim().slice(0, CHECK_REASON_MAX) : '';
+            return { answer, by: manifest.displayName, ...(reason ? { reason } : {}) };
           })
           .catch((error: unknown) => {
-            log(`${extension.manifest.displayName} did not answer ${question}: ${error instanceof Error ? error.message : String(error)}`);
+            log(`${manifest.displayName} did not answer ${question}: ${error instanceof Error ? error.message : String(error)}`);
             return null;
-          })
-          .finally(() => timer && clearTimeout(timer)),
+          }),
       );
     }
-    return (await Promise.all(asked)).filter((a): a is string => a !== null);
+    return (await Promise.all(asked)).filter((a): a is CheckAnswer => a !== null);
+  }
+
+  /**
+   * Before a visitor posts a question (ADR 0120 d7): the questions already
+   * answered that ask the same, by their ids, as the extensions that answer
+   * `conversation.similar` name them, at most SIMILAR_SHOWN, waited for
+   * ANSWER_SECONDS. An id that was not given is left out; a late or failing
+   * answer is said, and the question is posted as if none were found.
+   */
+  async function similar(input: { title: string; words: string; language: string; questions: { id: string; title: string; answer: string }[] }): Promise<string[]> {
+    if (!input.questions.length) return [];
+    const given = new Set(input.questions.map((q) => q.id));
+    const found: string[] = [];
+    for (const extension of await store.extensions()) {
+      if (!extension.enabled) continue;
+      const answering = extension.manifest.answers.find((a) => a.question === 'conversation.similar');
+      if (!answering) continue;
+      const raw = await within(run(extension.manifest.name, answering.action, { question: 'conversation.similar', ...input }), ANSWER_SECONDS).catch((error: unknown) => {
+        log(`${extension.manifest.displayName} did not answer conversation.similar: ${error instanceof Error ? error.message : String(error)}`);
+        return null;
+      });
+      const ids = isObject(raw) && Array.isArray(raw.similar) ? raw.similar : [];
+      for (const id of ids) if (typeof id === 'string' && given.has(id) && !found.includes(id)) found.push(id);
+    }
+    return found.slice(0, SIMILAR_SHOWN);
+  }
+
+  /**
+   * A long conversation's summary (ADR 0120 d7), from the first extension
+   * that answers `conversation.summary`, waited for SUMMARY_SECONDS: plain
+   * words, at most SUMMARY_MAX. Null when none answers, or none in time.
+   */
+  async function summarize(input: { title: string; language: string; comments: { name: string; words: string; answer?: boolean }[] }): Promise<{ summary: string; by: string } | null> {
+    for (const extension of await store.extensions()) {
+      if (!extension.enabled) continue;
+      const answering = extension.manifest.answers.find((a) => a.question === 'conversation.summary');
+      if (!answering) continue;
+      const raw = await within(run(extension.manifest.name, answering.action, { question: 'conversation.summary', ...input }), SUMMARY_SECONDS).catch((error: unknown) => {
+        log(`${extension.manifest.displayName} did not answer conversation.summary: ${error instanceof Error ? error.message : String(error)}`);
+        return null;
+      });
+      const summary = isObject(raw) && typeof raw.summary === 'string' ? raw.summary.replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, SUMMARY_MAX) : '';
+      if (summary) return { summary, by: extension.manifest.displayName };
+    }
+    return null;
+  }
+
+  /** Whether an extension that is on answers a question about conversations (ADR 0120 d7): asked before gathering what it is given. */
+  async function answers(question: ConversationQuestion): Promise<boolean> {
+    return (await store.extensions()).some((e) => e.enabled && e.manifest.answers.some((a) => a.question === question));
   }
 
   /**
@@ -1385,6 +1438,9 @@ export function extensionHost(
     deliver,
     listens,
     ask,
+    similar,
+    summarize,
+    answers,
     accountSections,
     accountData,
     typeColumns,

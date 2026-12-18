@@ -42,7 +42,12 @@ const PORT = 4486;
      const first = await store.addComment({ type: 'posts', entry: 'oak', name: 'Ana', email: 'ana@example.org', body: 'Which finish?', consent: 'yes' });
      await store.approveComment(first.id);
      const reply = await store.addComment({ type: 'posts', entry: 'oak', name: 'Ion', email: 'ion@example.org', body: 'Linseed oil.', consent: 'yes', parent: first.id, visitor: 'v-ion' }, new Date(Date.now() + 1000));
-     await store.close();`,
+     // Two long conversations' summaries written by the AI extension (ADR 0120 d7), waiting for a moderator.
+     await store.savePost({ slug: 'ash', title: 'On ash', date: '2026-11-02', blocks: [] });
+     await store.publishPost('ash');
+     await store.addSummary('posts', 'oak', '', 'Most use linsed oil.', 'AI writing', 20);
+     await store.addSummary('posts', 'ash', '', 'Nothing useful.', 'AI writing', 20);
+     await store.close();`
   );
 
   const server = spawn('bun', ['src/site/cli.ts', 'edit', db, String(PORT)], { cwd: root });
@@ -100,8 +105,17 @@ const PORT = 4486;
     await reply.locator('[data-comment-approve]').click();
     // Approved, it leaves what waits (ADR 0120 d9) and is under "All".
     await reply.waitFor({ state: 'detached' });
+    // A summary waits (d7): the moderator corrects it and shows it, and drops the other.
+    const summary = page.locator('[data-summary="posts/oak/"]');
+    assert(await summary.getByText('Written by AI writing from 20 comments', { exact: false }).isVisible(), 'a summary waits, saying who wrote it from how many comments');
+    await summary.locator('[data-summary-words]').fill('Most use linseed oil.');
+    await summary.locator('[data-summary-show]').click();
+    await summary.waitFor({ state: 'detached' });
+    await page.locator('[data-summary="posts/ash/"] [data-summary-drop]').click();
+    await page.locator('[data-summary="posts/ash/"]').waitFor({ state: 'detached' });
     await page.locator('[data-tab="all"]').click();
     await page.locator('[data-comment][data-approved="yes"]', { hasText: 'Linseed oil.' }).waitFor();
+    assert(await page.locator('[data-summary="posts/oak/"] [data-summary-hide]').isVisible(), 'the summary shown is under All, with a way to take it off');
     if (shots) await page.screenshot({ path: join(shots, 'conversations-comments.png') });
 
     // On the site: the reply under its comment, and a form to answer it that opens in place.
@@ -114,6 +128,8 @@ const PORT = 4486;
       if (!shown) await site.waitForTimeout(250);
     }
     assert(shown && (await site.locator('.comment-replies .comment-reply').textContent()).includes('Linseed oil.'), 'the reply is drawn under the comment it answers');
+    assert((await site.locator('.comment-summary').textContent()).includes('Most use linseed oil.'), 'the summary the moderator showed is at the top of the conversation, as they wrote it');
+    assert((await site.locator('[data-live]').getAttribute('data-live')).startsWith('/_/live?e=posts/oak'), 'the list listens for new replies (d8)');
     const answer = site.locator('.comment-answer').first();
     await answer.locator('summary').click();
     assert(await answer.locator('textarea[name="comment"]').isVisible(), 'Reply opens a form under the comment, without a script');

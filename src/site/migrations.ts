@@ -135,6 +135,12 @@ export const MIGRATIONS: readonly Migration[] = [
     // A new table, `api_key_ends`, which the schema makes; the keys that were there have no end.
     up: async () => {},
   },
+  {
+    to: 17,
+    what: "a long conversation's summary, written by the AI extension and approved by a moderator (ADR 0120 d7)",
+    // A new table, `conversation_summaries`, which the schema makes; no conversation has one yet.
+    up: async () => {},
+  },
 ];
 
 /** The newest version this program knows: what a new database is stamped with. */

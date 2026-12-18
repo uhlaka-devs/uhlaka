@@ -300,6 +300,7 @@ const SQLITE: Dialect = {
     'CREATE TABLE IF NOT EXISTS comment_languages (id TEXT PRIMARY KEY, language TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS comment_threads (id TEXT PRIMARY KEY, parent TEXT NOT NULL, visitor TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS conversations (type TEXT NOT NULL, slug TEXT NOT NULL, visitor TEXT NOT NULL, name TEXT NOT NULL, question INTEGER NOT NULL, closed INTEGER NOT NULL, pinned INTEGER NOT NULL, answer TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (type, slug))',
+    'CREATE TABLE IF NOT EXISTS conversation_summaries (type TEXT NOT NULL, slug TEXT NOT NULL, language TEXT NOT NULL, shown TEXT NOT NULL, waiting TEXT NOT NULL, writer TEXT NOT NULL, count INTEGER NOT NULL, at TEXT NOT NULL, PRIMARY KEY (type, slug, language))',
     'CREATE TABLE IF NOT EXISTS comment_votes (comment TEXT NOT NULL, visitor TEXT NOT NULL, PRIMARY KEY (comment, visitor))',
     'CREATE TABLE IF NOT EXISTS comment_reports (comment TEXT NOT NULL, reporter TEXT NOT NULL, reason TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (comment, reporter))',
     'CREATE TABLE IF NOT EXISTS reactions (target TEXT NOT NULL, visitor TEXT NOT NULL, reaction TEXT NOT NULL, PRIMARY KEY (target, visitor, reaction))',
@@ -368,6 +369,7 @@ const POSTGRES: Dialect = {
     'CREATE TABLE IF NOT EXISTS comment_languages (id VARCHAR(40) PRIMARY KEY, language VARCHAR(20) NOT NULL)',
     'CREATE TABLE IF NOT EXISTS comment_threads (id VARCHAR(40) PRIMARY KEY, parent VARCHAR(40) NOT NULL, visitor VARCHAR(64) NOT NULL)',
     'CREATE TABLE IF NOT EXISTS conversations (type VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, visitor VARCHAR(64) NOT NULL, name VARCHAR(120) NOT NULL, question INTEGER NOT NULL, closed INTEGER NOT NULL, pinned INTEGER NOT NULL, answer VARCHAR(40) NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (type, slug))',
+    'CREATE TABLE IF NOT EXISTS conversation_summaries (type VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, language VARCHAR(20) NOT NULL, shown TEXT NOT NULL, waiting TEXT NOT NULL, writer VARCHAR(120) NOT NULL, count INTEGER NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (type, slug, language))',
     'CREATE TABLE IF NOT EXISTS comment_votes (comment VARCHAR(40) NOT NULL, visitor VARCHAR(64) NOT NULL, PRIMARY KEY (comment, visitor))',
     'CREATE TABLE IF NOT EXISTS comment_reports (comment VARCHAR(40) NOT NULL, reporter VARCHAR(64) NOT NULL, reason VARCHAR(300) NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (comment, reporter))',
     'CREATE TABLE IF NOT EXISTS reactions (target VARCHAR(255) NOT NULL, visitor VARCHAR(64) NOT NULL, reaction VARCHAR(20) NOT NULL, PRIMARY KEY (target, visitor, reaction))',
@@ -435,6 +437,7 @@ const MYSQL: Dialect = {
     `CREATE TABLE IF NOT EXISTS comment_languages (id VARCHAR(40) PRIMARY KEY, language VARCHAR(20) NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS comment_threads (id VARCHAR(40) PRIMARY KEY, parent VARCHAR(40) NOT NULL, visitor VARCHAR(64) NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS conversations (type VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, visitor VARCHAR(64) NOT NULL, name VARCHAR(120) NOT NULL, question INTEGER NOT NULL, closed INTEGER NOT NULL, pinned INTEGER NOT NULL, answer VARCHAR(40) NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (type, slug)) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS conversation_summaries (type VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, language VARCHAR(20) NOT NULL, shown TEXT NOT NULL, waiting TEXT NOT NULL, writer VARCHAR(120) NOT NULL, count INTEGER NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (type, slug, language)) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS comment_votes (comment VARCHAR(40) NOT NULL, visitor VARCHAR(64) NOT NULL, PRIMARY KEY (comment, visitor)) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS comment_reports (comment VARCHAR(40) NOT NULL, reporter VARCHAR(64) NOT NULL, reason VARCHAR(300) NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (comment, reporter)) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS reactions (target VARCHAR(255) NOT NULL, visitor VARCHAR(64) NOT NULL, reaction VARCHAR(20) NOT NULL, PRIMARY KEY (target, visitor, reaction)) ${MYSQL_TABLE}`,
@@ -579,6 +582,24 @@ export function badgesOf(badges: Badges, visitor: string, entry: string): { badg
 
 /** The writer of a reply the site itself gives, from the moderation screen (ADR 0120 d9). */
 export const SITE_WRITER = '@site';
+/** A long conversation's summary (ADR 0120 d7), as `conversationSummaries` gives it. */
+export interface ConversationSummary {
+  type: string;
+  slug: string;
+  /** The language its comments are in; '' for the site's main one. */
+  language: string;
+  /** What visitors read at the top of the conversation; '' while none was approved. */
+  shown: string;
+  /** What the extension wrote last, waiting for a moderator; '' when nothing waits. */
+  waiting: string;
+  /** The extension that wrote it. */
+  by: string;
+  /** How many comments were shown when it was written. */
+  count: number;
+  at: string;
+}
+/** Who "reported" a post an extension held or took for spam (ADR 0120 d7): its reasons are shown to the moderator as a report's are. */
+export const CHECKER = '@check';
 
 /** How a visitor is told by e-mail of what is new where they follow (ADR 0120 d5). */
 export const NOTICE_MAILS = ['now', 'daily', 'weekly', 'off'] as const;
@@ -2025,7 +2046,9 @@ export class Store {
       comments:
         (await count('SELECT COUNT(*) AS n FROM comments WHERE approved = 0')) +
         (await count("SELECT COUNT(*) AS n FROM conversations c JOIN entries e ON e.type = c.type AND e.slug = c.slug WHERE c.visitor <> '' AND e.published IS NULL")) +
-        (await count('SELECT COUNT(DISTINCT comment) AS n FROM comment_reports')),
+        (await count('SELECT COUNT(DISTINCT comment) AS n FROM comment_reports')) +
+        // And a summary to approve (d7).
+        (await count("SELECT COUNT(*) AS n FROM conversation_summaries WHERE waiting <> ''")),
       review: await count("SELECT COUNT(*) AS n FROM entry_reviews WHERE state = 'waiting'"),
       // The shop's tables are there only once it was turned on (ADR 0065 d10).
       // With the reviews waiting for approval (ADR 0126 d1), the shop's other work.
@@ -2403,6 +2426,7 @@ export class Store {
     await this.run('DELETE FROM schedule WHERE kind = ? AND slug = ?', [typeId, slug]);
     await this.run('DELETE FROM comments WHERE type = ? AND entry = ?', [typeId, slug]);
     await this.run('DELETE FROM conversations WHERE type = ? AND slug = ?', [typeId, slug]);
+    await this.run('DELETE FROM conversation_summaries WHERE type = ? AND slug = ?', [typeId, slug]);
     await this.run('DELETE FROM reactions WHERE target = ?', [`${typeId}/${slug}`]);
     await this.forgetLooseComments();
     await this.forgetAudience('entries', `${typeId}/${slug}`);
@@ -3210,6 +3234,8 @@ export class Store {
 
   async approveComment(id: string): Promise<void> {
     if ((await this.changed('UPDATE comments SET approved = 1 WHERE id = ? AND approved <> 1', [id])) !== 1) return;
+    // What an extension flagged, the moderator has now looked at (ADR 0120 d7).
+    await this.run('DELETE FROM comment_reports WHERE comment = ? AND reporter = ?', [id, CHECKER]);
     const c = (await this.comments()).find((one) => one.id === id);
     if (c) this.emit('comment.approved', { id, type: c.type, entry: c.entry, name: c.name, body: c.body });
   }
@@ -3383,7 +3409,46 @@ export class Store {
     }
     // An entry the owner wrote has no row, but may have reactions all the same (d6).
     for (const [target, counts] of reactions) if (target.includes('/')) out[target] = { ...(out[target] ?? {}), reactions: counts };
+    // And a summary a moderator approved (d7).
+    for (const r of await this.rows<Row>("SELECT type, slug, language, shown FROM conversation_summaries WHERE shown <> ''")) {
+      const key = `${r.type}/${r.slug}`;
+      const one = (out[key] ??= {});
+      one.summaries = { ...(one.summaries ?? {}), [String(r.language)]: String(r.shown) };
+    }
     return out;
+  }
+
+  /** The summaries of long conversations (ADR 0120 d7): what is shown, what waits for a moderator, how many comments the last one read. */
+  async conversationSummaries(): Promise<ConversationSummary[]> {
+    return (await this.rows<Row>('SELECT type, slug, language, shown, waiting, writer, count, at FROM conversation_summaries ORDER BY at DESC')).map((r) => ({
+      type: String(r.type),
+      slug: String(r.slug),
+      language: String(r.language),
+      shown: String(r.shown),
+      waiting: String(r.waiting),
+      by: String(r.writer),
+      count: Number(r.count),
+      at: String(r.at),
+    }));
+  }
+
+  /** A new summary, written by an extension: it waits for a moderator, and what was shown stays until then. */
+  async addSummary(type: string, slug: string, language: string, words: string, by: string, count: number, at = new Date()): Promise<void> {
+    await this.run(this.dialect.insertNew('conversation_summaries', ['type', 'slug', 'language', 'shown', 'waiting', 'writer', 'count', 'at']), [str(type, 255), str(slug, 255), str(language, 20), '', '', '', 0, at.toISOString()]);
+    await this.run('UPDATE conversation_summaries SET waiting = ?, writer = ?, count = ?, at = ? WHERE type = ? AND slug = ? AND language = ?', [str(words, 4000), str(by, 120), count, at.toISOString(), type, slug, language]);
+  }
+
+  /** A moderator shows the summary that waits (its words as they edited them), drops it, or takes the shown one away (d7). */
+  async setSummary(type: string, slug: string, language: string, change: { show: string } | { drop: true } | { hide: true }): Promise<void> {
+    if ('show' in change) {
+      if (!change.show.trim()) throw new Error('a summary has some words');
+      if ((await this.changed("UPDATE conversation_summaries SET shown = ?, waiting = '' WHERE type = ? AND slug = ? AND language = ?", [str(change.show.trim(), 4000), type, slug, language])) !== 1) throw new Error('no such summary');
+      await this.touch();
+    } else if ('drop' in change) await this.run("UPDATE conversation_summaries SET waiting = '' WHERE type = ? AND slug = ? AND language = ?", [type, slug, language]);
+    else {
+      await this.run("UPDATE conversation_summaries SET shown = '' WHERE type = ? AND slug = ? AND language = ?", [type, slug, language]);
+      await this.touch();
+    }
   }
 
   /** Closes, opens, pins or unpins an entry's conversation, or marks its answer ('' for none) (ADR 0120 d3, d9). */
@@ -4954,6 +5019,7 @@ export const BACKUP_TABLES = [
   'comment_languages',
   'comment_threads',
   'conversations',
+  'conversation_summaries',
   'comment_votes',
   'comment_reports',
   'reactions',

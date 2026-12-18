@@ -10,7 +10,7 @@
  * runtime from their session: a page never holds who they are.
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { type AccountSection, type ContentType, contentTypes, entryPath, initialOf, paragraphs, pictureHref, REACTIONS, slugify, type Site, typeIn } from '../core/index.ts';
+import { type AccountSection, type CheckAnswer, checkReasons, commentKey, SIMILAR_CANDIDATES, strictest, type ContentType, contentTypes, entryPath, initialOf, paragraphs, pictureHref, REACTIONS, slugify, type Site, typeIn } from '../core/index.ts';
 import { wordsFor } from '../blocks/words.ts';
 import { type CommentWriter, MAX_COMMENT, mayComment } from './forms.ts';
 import { badgesOf, type NoticeMail, NOTICE_MAILS, publicId, SITE_WRITER, type SiteEvent, type Store } from './store.ts';
@@ -30,7 +30,11 @@ export interface TalkDeps {
   /** Tells the owner by e-mail. */
   tell: (id: string, mail: { replyTo?: string; subject: string; text: string }) => Promise<void>;
   /** Asks the extensions that check what visitors write (ADR 0062 d3). */
-  ask?: (question: 'comment.check', input: Record<string, unknown>) => Promise<string[]>;
+  ask?: (question: 'comment.check', input: Record<string, unknown>) => Promise<CheckAnswer[]>;
+  /** The questions already answered that ask the same as a new one, by their ids (ADR 0120 d7). */
+  similar?: (input: { title: string; words: string; language: string; questions: { id: string; title: string; answer: string }[] }) => Promise<string[]>;
+  /** A page of the site, in its frame, with its title and what it holds; null while nothing is published. */
+  page?: (language: string, title: string, inside: string) => Promise<Response | null>;
 }
 
 /** The addresses the conversations answer, under `/_/`. */
@@ -138,7 +142,20 @@ async function topic(store: Store, fields: URLSearchParams, site: Site, home: st
   const language = site.languages.includes(field('language')) && field('language') !== site.language ? field('language') : '';
   const question = field('question') === 'yes';
 
+  // Before a question is posted (ADR 0120 d7): those already answered that ask the same, with a way to post it all the same.
+  if (question && deps.similar && deps.page && field('seen') !== 'yes') {
+    const found = await similarQuestions(store, site, type, title, text, language || site.language, deps.similar);
+    if (found.length) {
+      const words = wordsFor(language || site.language);
+      const kept = ['back', 'type', 'title', 'text', 'category', 'language', 'question', 'consent'].map((name) => `<input type="hidden" name="${name}" value="${escape(fields.get(name) ?? '')}" />`).join('');
+      const inside = `<p>${escape(words.similarIntro)}</p><ul class="account-rows">${found.map((q) => `<li><a href="${escape(q.href)}">${escape(q.title)}</a></li>`).join('')}</ul><form class="form" method="post" action="/_/topic" accept-charset="utf-8">${kept}<input type="hidden" name="seen" value="yes" /><p><button class="button" type="submit">${escape(words.similarPost)}</button> <a class="button quiet" href="${escape(back || '/')}">${escape(words.similarBack)}</a></p></form>`;
+      const drawn = await deps.page(language || site.language, words.similarTitle, inside);
+      if (drawn) return drawn;
+    }
+  }
   const answers = deps.ask ? await deps.ask('comment.check', { name: writer.name, words: `${title}\n\n${text}`, language: language || site.language, entry: '', title }) : [];
+  const said = strictest(answers);
+  const why = checkReasons(answers, said);
   const slug = await freeSlug(store, type.id, title);
   await store.saveEntry(type.id, {
     slug,
@@ -152,15 +169,37 @@ async function topic(store: Store, fields: URLSearchParams, site: Site, home: st
   // What they started, they follow (d5).
   await store.setFollow(writer.id, `entry:${type.id}/${slug}`, true);
   // Shown at once for a writer the owner already let speak, as their comments are (ADR 0040 d3); held when an extension says so.
-  const trusted = !answers.includes('spam') && !answers.includes('hold') && (answers.includes('approve') || (await store.visitorApprovedCount(writer.id)) >= (site.conversationTrust ?? 1));
+  const trusted = said !== 'spam' && said !== 'hold' && (said === 'approve' || (await store.visitorApprovedCount(writer.id)) >= (site.conversationTrust ?? 1));
   if (trusted) await store.publishEntry(type.id, slug).catch(() => {});
   const where = entryPath(typeIn(site, type, language || site.language), slug);
   await deps.tell(`topic-${type.id}/${slug}`, {
     replyTo: writer.email,
     subject: `${site.name}: ${question ? 'a question' : 'a new conversation'} from ${writer.name}`,
-    text: `${writer.name} <${writer.email}> started "${title}" in ${type.name}:\n\n${text}\n\n${trusted ? `It is shown already, at ${site.url}${where}.` : 'It waits for your approval, under Conversations in the admin.'}\n`,
+    text: `${writer.name} <${writer.email}> started "${title}" in ${type.name}:\n\n${text}\n\n${trusted ? `It is shown already, at ${site.url}${where}.` : `It waits for your approval, under Conversations in the admin.${why.length ? `\n${why.join('\n')}` : ''}`}\n`,
   });
   return backTo(home, back, 'topic-sent');
+}
+
+/**
+ * The questions of a type already answered that ask the same as a new one
+ * (ADR 0120 d7): each published question with its answer is given to the
+ * extensions, at most SIMILAR_CANDIDATES, newest first; what they name comes
+ * back with its title and address.
+ */
+async function similarQuestions(store: Store, site: Site, type: ContentType, title: string, text: string, language: string, similar: NonNullable<TalkDeps['similar']>): Promise<{ title: string; href: string }[]> {
+  const answered = Object.entries(await store.conversations()).filter(([key, c]) => key.startsWith(`${type.id}/`) && c.question && c.answer);
+  const questions: { id: string; title: string; answer: string; date: string }[] = [];
+  for (const [key, c] of answered) {
+    const slug = key.slice(type.id.length + 1);
+    const entry = await store.publishedEntry(type.id, slug);
+    const answer = c.answer ? await store.comment(c.answer) : null;
+    if (entry && answer?.approved) questions.push({ id: slug, title: entry.title, answer: answer.body.slice(0, 600), date: entry.date ?? '' });
+  }
+  questions.sort((a, b) => b.date.localeCompare(a.date));
+  const given = questions.slice(0, SIMILAR_CANDIDATES);
+  const ids = await similar({ title, words: text, language, questions: given.map(({ id, title: t, answer }) => ({ id, title: t, answer })) }).catch(() => []);
+  const kind = typeIn(site, type, language);
+  return ids.map((id) => given.find((q) => q.id === id)).filter((q) => q !== undefined).map((q) => ({ title: q.title, href: entryPath(kind, q.id) }));
 }
 
 // Notices (d5): who is told what, in the site and by e-mail.
@@ -280,6 +319,61 @@ export function conversationNotices(store: Store, deps: NoticeDeps): () => void 
   return store.onEvent((event) => void heard(event).catch((error: unknown) => log(`Followers could not be told: ${error instanceof Error ? error.message : String(error)}`)));
 }
 
+/** A conversation is long, and gets a summary, from this many comments shown in its language (ADR 0120 d7). */
+export const SUMMARY_FROM = 20;
+/** And a new one after this many more. */
+export const SUMMARY_EVERY = 10;
+/** The comments a summary is written from, at most: the newest. */
+const SUMMARY_READS = 200;
+
+/** What the summaries need of the extensions (ADR 0120 d7). */
+export interface SummaryDeps {
+  /** Whether an extension that is on answers `conversation.summary`. */
+  answers: () => Promise<boolean>;
+  summarize: (input: { title: string; language: string; comments: { name: string; words: string; answer?: boolean }[] }) => Promise<{ summary: string; by: string } | null>;
+  log?: (line: string) => void;
+}
+
+/**
+ * Hears each comment shown and, once a conversation is long, asks the
+ * extensions for its summary (ADR 0120 d7): from SUMMARY_FROM comments in a
+ * language, again after SUMMARY_EVERY more. What comes back waits for a
+ * moderator under Conversations; nothing an extension writes is shown by
+ * itself. One conversation is asked once at a time.
+ */
+export function conversationSummaries(store: Store, deps: SummaryDeps): () => void {
+  const log = deps.log ?? ((line: string) => console.error(line));
+  const asking = new Set<string>();
+  const heard = async (event: SiteEvent): Promise<void> => {
+    const shown = event.name === 'comment.approved' || (event.name === 'comment.created' && event.data.approved === true);
+    if (!shown || !(await deps.answers())) return;
+    const comment = await store.comment(String(event.data.id));
+    if (!comment?.approved) return;
+    const language = comment.language ?? '';
+    const key = commentKey(comment.type, comment.entry, language);
+    if (asking.has(key)) return;
+    const said = (await store.shownComments())[key] ?? [];
+    const before = (await store.conversationSummaries()).find((one) => one.type === comment.type && one.slug === comment.entry && one.language === language);
+    if (said.length < SUMMARY_FROM || said.length - (before?.count ?? 0) < (before ? SUMMARY_EVERY : SUMMARY_FROM)) return;
+    const entry = await store.publishedEntry(comment.type, comment.entry);
+    if (!entry) return;
+    const site = await store.site();
+    const answer = (await store.conversation(comment.type, comment.entry))?.answer;
+    asking.add(key);
+    try {
+      const written = await deps.summarize({
+        title: entry.title,
+        language: language || site.language,
+        comments: said.slice(-SUMMARY_READS).map((c) => ({ name: c.site ? site.name : c.name, words: c.body.slice(0, 1500), ...(c.id === answer ? { answer: true } : {}) })),
+      });
+      if (written) await store.addSummary(comment.type, comment.entry, language, written.summary, written.by, said.length);
+    } finally {
+      asking.delete(key);
+    }
+  };
+  return store.onEvent((event) => void heard(event).catch((error: unknown) => log(`A conversation's summary was not written: ${error instanceof Error ? error.message : String(error)}`)));
+}
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Sends each digest that is due (ADR 0120 d5): the notices not yet sent, in one message a day or a week. */
@@ -322,7 +416,14 @@ export async function moderation(store: Store): Promise<Record<string, unknown>>
     const raw = await store.conversation(type, slug);
     conversations[key] = { ...one, ...(raw?.visitor ? { visitor: raw.visitor } : {}) };
   }
-  return { comments: await store.comments(), topics: await store.waitingTopics(), reports: await store.reports(), conversations, trust: (await store.site()).conversationTrust ?? 1 };
+  // Summaries (d7): those waiting for a moderator, and those shown, with the entry's title.
+  const summaries = [];
+  for (const one of await store.conversationSummaries()) {
+    if (!one.waiting && !one.shown) continue;
+    const entry = (await store.publishedEntry(one.type, one.slug)) ?? (await store.entryDraft(one.type, one.slug));
+    summaries.push({ ...one, title: entry?.title ?? one.slug });
+  }
+  return { comments: await store.comments(), topics: await store.waitingTopics(), reports: await store.reports(), conversations, summaries, trust: (await store.site()).conversationTrust ?? 1 };
 }
 
 /** The words of a reply, as paragraphs. */
@@ -376,6 +477,16 @@ export async function moderate(store: Store, body: Record<string, unknown>): Pro
     case 'deleteTopic':
       if (!(await store.conversation(type, slug))?.visitor) throw new Error('only a topic a visitor started is deleted here');
       await store.deleteEntry(type, slug);
+      break;
+    case 'summaryShow':
+      // The words the moderator read, as they changed them (d7).
+      await store.setSummary(type, slug, text('language', 20), { show: text('text', 4000) });
+      break;
+    case 'summaryDrop':
+      await store.setSummary(type, slug, text('language', 20), { drop: true });
+      break;
+    case 'summaryHide':
+      await store.setSummary(type, slug, text('language', 20), { hide: true });
       break;
     case 'trust': {
       const trust = Number(body.trust);
