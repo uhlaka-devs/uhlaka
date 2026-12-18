@@ -218,13 +218,13 @@ onMount(() => {
   <summary>{t.look.more}</summary>
 <fieldset class="field" data-menu-current>
   <legend>{t.layout.current}</legend>
-  <select value={siteStyle.layout.menu.current ?? MENU_CURRENT[0]} onchange={(e) => setMenu('current', e.currentTarget.value)} data-layout-current>
+  <select aria-label={t.layout.current} value={siteStyle.layout.menu.current ?? MENU_CURRENT[0]} onchange={(e) => setMenu('current', e.currentTarget.value)} data-layout-current>
     {#each MENU_CURRENT as name (name)}<option value={name}>{t.layout.currents[name] ?? name}</option>{/each}
   </select>
 </fieldset>
 <fieldset class="field" data-menu-phone>
   <legend>{t.layout.phone}</legend>
-  <select value={siteStyle.layout.menu.phone ?? MENU_PHONE[0]} onchange={(e) => setMenu('phone', e.currentTarget.value)} data-layout-phone>
+  <select aria-label={t.layout.phone} value={siteStyle.layout.menu.phone ?? MENU_PHONE[0]} onchange={(e) => setMenu('phone', e.currentTarget.value)} data-layout-phone>
     {#each MENU_PHONE as name (name)}<option value={name}>{t.layout.phones[name] ?? name}</option>{/each}
   </select>
 </fieldset>

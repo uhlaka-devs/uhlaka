@@ -258,7 +258,7 @@ const hex6 = (value: string): string => (/^#[0-9a-f]{6}$/i.test(value) ? value :
           data-new-token-name={group}
         />
         {#if group === 'font'}
-          <select value={pending(group).value} onchange={(e) => (adding[group] = { ...pending(group), value: e.currentTarget.value })}>
+          <select aria-label={t.siteStyle.groups.font} value={pending(group).value} onchange={(e) => (adding[group] = { ...pending(group), value: e.currentTarget.value })}>
             <option value=""></option>
             {#each Object.keys(FONT_STACKS) as font}<option value={font}>{font}</option>{/each}
           </select>

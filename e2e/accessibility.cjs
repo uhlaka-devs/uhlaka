@@ -12,8 +12,9 @@
  * menu opened and closed from the keyboard, a carousel moved by the arrows,
  * nothing wider than the screen at 320 pixels, nothing moving for a visitor
  * who asked for less. Each ready-made site (ADR 0123) is read the same way,
- * published whole in its own style. Last, the admin's main screens, reported
- * only (d6).
+ * published whole in its own style. Last, the admin (d6): every screen of its
+ * menu, a list's first item open, and the editor with its blocks chosen, in
+ * light and in dark: any finding fails there too, as on the site.
  *
  *   node e2e/accessibility.cjs [folder for screenshots]
  */
@@ -447,26 +448,75 @@ function mailServer(mails) {
       }
     }
 
-    // The admin's main screens (d6): reported, not failing, until beta 1.
-    const adminFound = new Map();
-    const screens = [];
-    {
-      const page = await browser.newPage({ bypassCSP: true, reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } });
-      await page.goto(url);
-      await page.locator('[data-nav="pages"]').first().waitFor();
-      for (const screen of ['pages', 'media', 'settings', 'products', 'orders', 'people']) {
-        const nav = page.locator(`[data-nav="${screen}"]`);
-        if (!(await nav.count())) continue;
-        await nav.first().click();
-        await page.waitForTimeout(500);
-        screens.push(screen);
+    // The admin (d6), held to the same rules since beta 1: every screen its menu reaches, the first item of a list
+    // opened, and the editor with each of the first blocks chosen, light and wide, then dark on a phone. Any finding fails.
+    const screens = new Set();
+    for (const [scheme, width] of [
+      ['light', 1440],
+      ['dark', 390],
+    ]) {
+      const page = await browser.newPage({ bypassCSP: true, reducedMotion: 'reduce', colorScheme: scheme, viewport: { width, height: 900 } });
+      page.on('pageerror', (error) => errors.push(`admin ${scheme}: ${error.message}`));
+      page.__as = `the admin, ${scheme}, ${width}px`;
+      const adminCheck = async (what) => {
         await page.evaluate(AXE);
-        const result = await page.evaluate((tags) => window.axe.run(document, { runOnly: { type: 'tag', values: tags }, resultTypes: ['violations'] }), WCAG);
-        for (const v of result.violations) adminFound.set(v.id, [...(adminFound.get(v.id) ?? []), `${screen} (${v.nodes.length})`]);
+        // The canvas is the site, checked above; the admin around it is checked here.
+        const result = await page.evaluate((tags) => window.axe.run({ exclude: [['iframe']] }, { runOnly: { type: 'tag', values: tags }, resultTypes: ['violations'] }), WCAG);
+        for (const v of result.violations) {
+          const key = `${v.id} on admin ${what}`;
+          const seen = found.get(key) ?? { rule: v.id, impact: v.impact, help: v.help, nodes: v.nodes.slice(0, 3).map((n) => `${n.target.join(' ')}: ${n.html.slice(0, 160)}`), seen: [] };
+          seen.seen.push(page.__as);
+          found.set(key, seen);
+        }
+        screens.add(what);
+      };
+      const home = async () => {
+        await page.goto('about:blank');
+        await page.goto(url);
+        await page.locator('[data-nav="pages"]').first().waitFor();
+      };
+      await home();
+      const navs = await page.locator('nav [data-nav]').evaluateAll((items) => [...new Set(items.map((b) => b.dataset.nav))]);
+      for (const nav of navs) {
+        // Some screens (the style, the header) leave the menu for the builder, so each starts from the admin's door.
+        await home();
+        const button = page.locator(`[data-nav="${nav}"]`).first();
+        if (!(await button.isVisible())) continue;
+        await button.click();
+        await page.waitForTimeout(400);
+        await adminCheck(nav);
+        for (const item of ['[data-order-open]', '[data-media-open]', '[data-list] [data-open]']) {
+          const first = page.locator(item).first();
+          if (!(await first.isVisible())) continue;
+          await first.click();
+          await page.waitForTimeout(400);
+          await adminCheck(`${nav}, its first item open`);
+          break;
+        }
+      }
+      // The editor on the page with every block, then each of its first blocks chosen in the tree: the inspector changes with the block.
+      await home();
+      await page.locator('[data-nav="pages"]').first().click();
+      await page.locator('button[data-open="everything"]').click();
+      await page.locator('.builder:not([hidden])').waitFor();
+      await page.frameLocator('.canvas > iframe').locator('main section.b').first().waitFor({ state: 'attached' });
+      await adminCheck('editor');
+      const tree = page.locator('[data-left-tab="tree"]');
+      if (await tree.isVisible()) {
+        await tree.click();
+        const blocks = page.locator('[data-tree-block]');
+        await blocks.first().waitFor();
+        const count = Math.min(await blocks.count(), 8);
+        for (let i = 0; i < count; i++) {
+          await blocks.nth(i).click();
+          await page.frameLocator('.canvas > iframe').locator('.cms-selected').first().waitFor({ state: 'attached' });
+          await page.waitForTimeout(200);
+          await adminCheck(`editor, block ${i + 1} chosen`);
+        }
       }
       await page.close();
     }
-    assert(screens.length >= 5, `the admin's screens are read: ${screens.join(', ')}`);
+    assert(['pages', 'media', 'settings', 'products', 'orders', 'style', 'editor', 'editor, block 8 chosen'].every((s) => screens.has(s)), `the admin's screens are read, light and dark (${screens.size}: ${[...screens].join(', ')})`);
     // The site check's Accessibility part (d4) and the statement it offers (d5), from the owner's side.
     {
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -482,8 +532,6 @@ function mailServer(mails) {
       assert((saved.pages ?? []).some((p) => p.slug === 'accessibility'), 'Start an accessibility statement makes the page, as a draft, and opens it');
       await page.close();
     }
-    console.log(`\nThe admin, reported until beta 1 (ADR 0132 d6): ${adminFound.size ? [...adminFound].map(([rule, at]) => `${rule} on ${at.join(', ')}`).join('; ') : 'nothing found'}`);
-    if (process.env.GITHUB_STEP_SUMMARY && adminFound.size) require('node:fs').appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Accessibility of the admin (ADR 0132 d6)\n\n${[...adminFound].map(([rule, at]) => `- \`${rule}\` on ${at.join(', ')}`).join('\n')}\n`);
 
     const list = [...found.values()];
     for (const f of list) console.log(`\n${f.rule} (${f.impact}): ${f.help}\n  on ${[...found].find(([, v]) => v === f)[0].split(' on ')[1]}, ${f.seen.length}x (${[...new Set(f.seen)].slice(0, 4).join('; ')})\n  ${f.nodes.join('\n  ')}`);

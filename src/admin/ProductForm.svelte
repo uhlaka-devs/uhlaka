@@ -158,11 +158,11 @@ async function saveStock(): Promise<void> {
         {#each keys as key (key)}
           <tr data-product-variant={key}>
             <td>{key}</td>
-            <td><input type="text" inputmode="decimal" placeholder={t.shop.sameAsProduct} value={typedMoney(variant(key).price)} onchange={(e) => setVariant(key, { price: money(e.currentTarget.value) })} /></td>
-            <td><input type="text" inputmode="decimal" value={typedMoney(variant(key).sale)} onchange={(e) => setVariant(key, { sale: money(e.currentTarget.value) })} /></td>
-            <td><input type="text" maxlength="60" placeholder={p.sku} value={variant(key).sku} onchange={(e) => setVariant(key, { sku: e.currentTarget.value })} /></td>
-            <td><input type="text" inputmode="decimal" placeholder={typedWeight(p.weight)} value={typedWeight(variant(key).weight)} onchange={(e) => setVariant(key, { weight: kilos(e.currentTarget.value) })} /></td>
-            {#if p.counted}<td><input type="number" min="0" value={stock[key] ?? ''} oninput={(e) => ((stock = { ...stock, [key]: e.currentTarget.value }), (saved = false))} data-product-stock={key} />{#if waiting[key]}<small data-product-waiting={key}>{say(t.shop.waiting, { count: waiting[key] })}</small>{/if}</td>{/if}
+            <td><input type="text" inputmode="decimal" aria-label={`${key}: ${t.shop.price}`} placeholder={t.shop.sameAsProduct} value={typedMoney(variant(key).price)} onchange={(e) => setVariant(key, { price: money(e.currentTarget.value) })} /></td>
+            <td><input type="text" inputmode="decimal" aria-label={`${key}: ${t.shop.sale}`} value={typedMoney(variant(key).sale)} onchange={(e) => setVariant(key, { sale: money(e.currentTarget.value) })} /></td>
+            <td><input type="text" maxlength="60" aria-label={`${key}: ${t.shop.sku}`} placeholder={p.sku} value={variant(key).sku} onchange={(e) => setVariant(key, { sku: e.currentTarget.value })} /></td>
+            <td><input type="text" inputmode="decimal" aria-label={`${key}: ${t.shop.weight}`} placeholder={typedWeight(p.weight)} value={typedWeight(variant(key).weight)} onchange={(e) => setVariant(key, { weight: kilos(e.currentTarget.value) })} /></td>
+            {#if p.counted}<td><input type="number" min="0" aria-label={`${key}: ${t.shop.stock}`} value={stock[key] ?? ''} oninput={(e) => ((stock = { ...stock, [key]: e.currentTarget.value }), (saved = false))} data-product-stock={key} />{#if waiting[key]}<small data-product-waiting={key}>{say(t.shop.waiting, { count: waiting[key] })}</small>{/if}</td>{/if}
           </tr>
         {/each}
       </tbody>

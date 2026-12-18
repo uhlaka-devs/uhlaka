@@ -141,7 +141,7 @@ const saveWords = (back = false) =>
         {/if}
       </select>
       {#if words.languages.length > 1}
-        <select bind:value={language} onchange={pick} data-mail-language>{#each words.languages as l (l)}<option value={l}>{l}</option>{/each}</select>
+        <select bind:value={language} onchange={pick} aria-label={t.door.language} data-mail-language>{#each words.languages as l (l)}<option value={l}>{l}</option>{/each}</select>
       {/if}
     </div>
     {#if which.startsWith('order')}<small data-mail-order-hint>{t.mail.orderHint}</small>{/if}

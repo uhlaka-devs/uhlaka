@@ -204,7 +204,7 @@ onMount(() => void list());
       <p data-order-state={o.state}><strong>{stateName(o.state)}</strong> · {t.orders.final}</p>
     {:else}
       <div class="row">
-        <select bind:value={chosen} data-order-state={o.state}>
+        <select aria-label={t.orders.state} bind:value={chosen} data-order-state={o.state}>
           {#each ORDER_STATES as s (s)}<option value={s}>{stateName(s)}</option>{/each}
         </select>
         <input type="text" maxlength="100" placeholder={t.orders.tracking} aria-label={t.orders.tracking} bind:value={tracking} data-order-tracking />

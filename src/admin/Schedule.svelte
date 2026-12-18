@@ -37,7 +37,7 @@ $effect(() => {
     <button type="button" class="quiet" onclick={() => attempt(() => api.unschedule(kind, slug))} data-schedule-cancel>{t.schedule.cancel}</button>
   {:else}
     <div class="row">
-      <input type="datetime-local" bind:value={chosen} data-schedule-at />
+      <input type="datetime-local" aria-label={t.schedule.heading} bind:value={chosen} data-schedule-at />
       <button type="button" disabled={!chosen} onclick={() => attempt(() => api.schedule(kind, slug, new Date(chosen).toISOString()))} data-schedule-save>{t.schedule.save}</button>
     </div>
     <p class="hint">{t.schedule.hint}</p>
