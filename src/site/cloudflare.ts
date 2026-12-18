@@ -26,7 +26,7 @@ import { isCompiled, releaseProblem, SIGNATURE_FILE } from './update.ts';
 import { VERSION } from './version.ts';
 
 /** The version of Cloudflare's tool the installer runs: the one the program is tried with (package.json). */
-export const WRANGLER_VERSION = '4.171.0';
+export const WRANGLER_VERSION = '4.173.1';
 
 /** The release file that holds the Worker, every file of it in one JSON. */
 export const WORKER_FILE = 'uhlaka-worker.json';
