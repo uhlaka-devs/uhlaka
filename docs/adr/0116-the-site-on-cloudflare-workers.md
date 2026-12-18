@@ -209,7 +209,8 @@ d7's isolate of its own, with its only binding the host.
 ## Not decided here
 
 - Several sites from one Cloudflare account, for managed hosting (stage 4).
-- A Cloudflare column in the speed figures, until it is measured.
+- A Cloudflare column in the speed figures, until it is measured: how it
+  is measured is ADR 0147.
 
 ## Built
 
@@ -293,7 +294,8 @@ The visitor's address is Cloudflare's `cf-connecting-ip`.
   [--name=]` installs the program and runs the step; `install.ps1` does with
   `$env:UHLAKA_HOST = 'cloudflare'`.
 
-Not built yet: a Cloudflare column in the speed figures.
+Not built yet: a Cloudflare column in the speed figures (its bench is
+ADR 0147).
 
 **The first run on a real account** (2026-12-08, Workers Paid, a
 `workers.dev` address, alpha.17 from the sources): `uhlaka cloudflare` made
