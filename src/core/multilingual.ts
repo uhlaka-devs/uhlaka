@@ -64,6 +64,14 @@ function valueSpots(type: ContentType, post: Post): { key: string; value: string
   return out;
 }
 
+/**
+ * Where an entry's type fields hold words (ADR 0147 d5): `client`,
+ * `photo.alt`, `dates.0.place`, `@cover.alt`. An action for each language is
+ * told them, so it translates those of `fields` and leaves the rest (a price,
+ * a date, an address) alone.
+ */
+export const entryTextKeys = (type: ContentType, post: Post): string[] => valueSpots(type, post).map((spot) => spot.key);
+
 /** Puts a value at a value's key in an entry's fields (or its cover); a group's item is copied, never changed in place. */
 function setValue(post: Post, key: string, value: string): void {
   if (key === COVER_ALT) {
