@@ -113,7 +113,8 @@ const assert = (condition, message) => {
     assert((await canvas.locator('.cms-selected').count()) === 0, "the type's page around a post cannot be selected while the post is edited");
     await canvas.locator('[data-live] .b-text').first().click();
     assert((await canvas.locator('[data-live] .cms-selected').count()) === 1, "the post's own blocks can");
-    assert((await canvas.locator('[data-frozen] [contenteditable]:not([data-live] *)').count()) === 0, 'nothing of the page around it can be typed into');
+    assert((await canvas.locator('[data-frozen] [contenteditable]:not([data-live] *):not([data-edit-title])').count()) === 0, 'nothing of the page around it can be typed into');
+    assert((await canvas.locator('[data-frozen] [data-edit-title][contenteditable]').count()) <= 1, "only the post's own title is typed on the page (ADR 0149 d5)");
     await canvas.locator('[data-live] .b-text [data-edit-rich]').first().click();
     await page.keyboard.press('End');
     await page.keyboard.type(' Typed inside the page.');
