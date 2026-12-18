@@ -53,15 +53,15 @@ const pick = (i: number, key: string): void => {
         </select>
         {#if one.op !== 'set' && one.op !== 'empty'}
           {#if field?.kind === 'yesno'}
-            <select value={one.value} onchange={(e) => patch(i, { value: e.currentTarget.value })} data-list-where-value>
+            <select value={one.value} aria-label={field?.label ?? one.field} onchange={(e) => patch(i, { value: e.currentTarget.value })} data-list-where-value>
               <option value="yes">{t.ctypes.yes}</option><option value="no">{t.ctypes.no}</option>
             </select>
           {:else if field?.kind === 'choice'}
-            <select value={one.value} onchange={(e) => patch(i, { value: e.currentTarget.value })} data-list-where-value>
+            <select value={one.value} aria-label={field?.label ?? one.field} onchange={(e) => patch(i, { value: e.currentTarget.value })} data-list-where-value>
               {#each field.options ?? [] as option (option)}<option value={option}>{option}</option>{/each}
             </select>
           {:else}
-            <input type={field?.kind === 'date' ? 'date' : field?.kind === 'number' ? 'number' : 'text'} step="any" value={one.value} onchange={(e) => patch(i, { value: e.currentTarget.value })} data-list-where-value />
+            <input type={field?.kind === 'date' ? 'date' : field?.kind === 'number' ? 'number' : 'text'} step="any" value={one.value} aria-label={field?.label ?? one.field} onchange={(e) => patch(i, { value: e.currentTarget.value })} data-list-where-value />
           {/if}
         {/if}
         <button type="button" class="quiet" onclick={() => send({ where: where.filter((_, j) => j !== i) })} aria-label={t.inspector.remove} title={t.inspector.remove}>✕</button>

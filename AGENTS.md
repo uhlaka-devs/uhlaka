@@ -633,7 +633,10 @@ What Uhlaka is and what it does: [README.md](README.md),
   everything Tab reaches, a pop-up, a carousel and the phone menu by keyboard,
   nothing moving with less motion asked for. A new block, a change to a
   style, the shop's or the account's pages, or a new state a visitor reaches
-  is added to the fixture or the test. Run it with `npm install --no-save
+  is added to the fixture or the test. The admin is held to the same rules
+  (d6): every screen of its menu, a list's first item open, and the editor
+  with its blocks chosen, light and wide, dark and 390 pixels; a field
+  without a label there fails CI as on the site. Run it with `npm install --no-save
   --no-package-lock playwright axe-core` then `node e2e/accessibility.cjs`.
   Motion goes under `@media (prefers-reduced-motion:no-preference)`; a
   focus is never hidden without a ring in its place.

@@ -325,7 +325,7 @@ function setPrice(field: FormField, i: number, typed: string): void {
       </ol>
       {#if main}
         <div class="add">
-          <select bind:value={addKind} data-add-kind>
+          <select bind:value={addKind} aria-label={t.forms.kind} data-add-kind>
             {#each FORM_FIELD_KINDS as kind (kind)}<option value={kind}>{t.forms.kinds[kind] ?? kind}</option>{/each}
           </select>
           <button type="button" onclick={addField} data-add-field>{t.forms.addField}</button>
