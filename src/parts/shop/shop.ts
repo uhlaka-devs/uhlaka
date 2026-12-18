@@ -2921,20 +2921,20 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
   }
 
   /** The way a renewal or a change of plan is paid (ADR 0147 d4): the earlier order's, unless nothing paid it, when the buyer chooses. */
-  const wayAgain = (earlier: Order, settings: ShopSettings): Pick<OrderData, 'payment' | 'paymentName' | 'transfer'> => {
+  function wayAgain(earlier: Order, settings: ShopSettings): Pick<OrderData, 'payment' | 'paymentName' | 'transfer'> {
     if (earlier.data.payment === GIFT_PAID || earlier.data.payment === '') return { payment: '', transfer: null };
     return {
       payment: earlier.data.payment,
       ...(earlier.data.paymentName ? { paymentName: earlier.data.paymentName } : {}),
       transfer: earlier.data.payment === 'transfer' && settings.transfer.on ? { holder: settings.transfer.holder, iban: settings.transfer.iban, bank: settings.transfer.bank } : null,
     };
-  };
+  }
 
   /**
    * The earlier paid order, its line that renews of `product`, and the
    * currency it was bought in while the shop still sells in it (ADR 0134 d1).
    */
-  const earlierLine = async (id: string, product: string): Promise<{ earlier: Order; line: OrderData['lines'][number]; site: Site; settings: ShopSettings; main: string; kept: ShopCurrency | null }> => {
+  async function earlierLine(id: string, product: string): Promise<{ earlier: Order; line: OrderData['lines'][number]; site: Site; settings: ShopSettings; main: string; kept: ShopCurrency | null }> {
     const earlier = await orderBy('id', String(id));
     if (!earlier) throw new Error('there is no such order');
     if (!PAID_STATES.includes(earlier.state)) throw new Error(`order ${earlier.number} was not paid: there is nothing to renew`);
@@ -2945,7 +2945,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     const main = site.business?.currency || 'RON';
     const kept = earlier.data.currency === main ? null : (settings.currencies.find((c) => c.code === earlier.data.currency) ?? null);
     return { earlier, line, site, settings, main, kept };
-  };
+  }
 
   /**
    * Places a renewal or a change of plan made from an earlier order, then
