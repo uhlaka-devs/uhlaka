@@ -98,6 +98,12 @@ describe('what isolates share, in D1 (ADR 0116)', () => {
     await shared.set('session:y', 'user-2', 5_000);
     await shared.del('session:y');
     expect(await shared.get('session:y')).toBeNull();
+    // take: one statement (DELETE … RETURNING), so of two isolates only one gets the value.
+    await shared.set('passkey:c', 'ana', 5_000);
+    expect(await Promise.all([shared.take('passkey:c'), shared.take('passkey:c')])).toEqual(['ana', null]);
+    await shared.set('passkey:d', 'bo', 5_000);
+    now += 6_000;
+    expect(await shared.take('passkey:d')).toBeNull();
     expect(shared.status().kind).toBe('d1');
   });
 });

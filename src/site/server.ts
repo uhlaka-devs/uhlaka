@@ -44,6 +44,7 @@ import { ownExample, sitePageTitle } from './site-pages.ts';
 import { PREVIEW_PATH, previewToken, readPreviewToken } from './preview.ts';
 import { languages, packFor, patternExamples } from './languages.ts';
 import { applyReadySite, hasNothingOwn, NeedsExtension, readyCards, readyExamples, readyPicture, readySites } from './ready-sites.ts';
+import { changes, sameOrigin } from './same-origin.ts';
 import { accounts, allowedBeforeSecondFactor, cleanPublicAddress, cookieOf, hasSecondFactor, ownerOnly, shown } from './accounts.ts';
 import { type ApiLimitNumbers, apiLimits, DEFAULT_LIMITS } from './api-limits.ts';
 import { API_V1, apiV1, PAUSED } from './api-v1.ts';
@@ -2045,6 +2046,8 @@ export async function startEditor(
     if (people) {
       if (request.headers.get('x-uhlaka-request') !== '1') return null;
       if (origin && origin !== own) return json({ error: 'wrong origin' }, 403);
+      // A change made with the session comes from the admin's own page, exactly (ADR 0106, amended 2026-12-18).
+      if (changes(request.method) && !sameOrigin(request, [own])) return json({ error: 'wrong origin' }, 403);
       const user = await people.user(request);
       if (user && !hasSecondFactor(user) && (await store.secondFactorRequired())) return json({ error: 'this site requires two-factor sign-in or a passkey: set one up in Me first', secondFactor: true }, 403);
       return user ? asKey(user) : json({ error: 'sign in first', signIn: true }, 401);
@@ -2146,6 +2149,9 @@ export async function startEditor(
       if (people && publicAddress.startsWith('https://') && url.protocol === 'http:' && request.headers.get('x-forwarded-proto') !== 'https') plainSeen = true;
       const origin = request.headers.get('origin');
       if (origin && origin !== (people ? publicAddress : `http://${host}`)) return json({ error: 'wrong origin' }, 403);
+      // Every call that changes something, signing in and out included, comes from the admin's public address, exactly:
+      // its Origin, or else its Referer (ADR 0106, amended 2026-12-18). SameSite=Strict on the cookie is the second wall.
+      if (people && changes(request.method) && !sameOrigin(request, [publicAddress])) return json({ error: 'wrong origin' }, 403);
       // Each request knows its own person: two people's calls can be answered at once.
       let me = LOCAL_OWNER;
       try {
@@ -2193,9 +2199,8 @@ export async function startEditor(
     if (!ADMIN_PATHS.has(url.pathname) && !url.pathname.startsWith('/admin/') && !url.pathname.startsWith(MEDIA_PREFIX)) return barred(request, url, ip);
     if (url.pathname === SIGN_OUT_PATH && request.method === 'POST' && people) {
       // The admin bar's form (ADR 0075): the session ends, and the person is left on the page, as a visitor.
-      // A form from another site is refused; the cookie is SameSite=Strict, so it would not come with one either.
-      const origin = request.headers.get('origin');
-      if (origin && origin !== publicAddress) return json({ error: 'wrong origin' }, 403);
+      // A form from another site is refused, by its Origin or Referer (ADR 0106, amended 2026-12-18); the cookie is SameSite=Strict, so it would not come with one either.
+      if (!sameOrigin(request, [publicAddress])) return json({ error: 'wrong origin' }, 403);
       const fields = new URLSearchParams((await request.text()).slice(0, 4096));
       return new Response(null, { status: 303, headers: { location: backTo(fields.get('back')), 'set-cookie': await people.signOut(request, ip), 'cache-control': 'no-store' } });
     }
