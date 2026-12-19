@@ -778,7 +778,10 @@ export function startRuntime(
       const name = part.split('=')[0]?.trim() ?? '';
       if (name && !EDGE_COOKIES.has(name)) return null;
     }
-    const live = await builder.current();
+    // The generation a page of the site would be served from: a publish not drawn yet is drawn first, as for a page asked
+    // of the site. Read from the live one alone, a page kept from before a publish was served until something else started
+    // the build, up to a minute on Cloudflare (found by bench/cloudflare.ts).
+    const live = await builder.ready();
     return live.gen > 0 ? `g${live.gen}` : null;
   }
   return {

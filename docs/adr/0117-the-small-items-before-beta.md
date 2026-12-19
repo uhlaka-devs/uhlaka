@@ -115,6 +115,11 @@ This is how ADR 0116 d3's "kept under its ETag" is built: keyed by each
 page's ETag, the cache could not be asked without reading the ETag from D1
 first, which is what it saves.
 
+The generation looked up is the one a page asked of the program would be
+served from: a publish not drawn yet is drawn first (ADR 0147 d3). Looked up
+by the live generation alone, a kept page hid a publish until something else
+started its build.
+
 ## Not decided here
 
 - A second header for phones (ADR 0085 waits for someone to ask).
