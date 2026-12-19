@@ -1,6 +1,6 @@
 # ADR 0150 — The import: a category into a type the site has, the fields of Advanced Custom Fields, galleries, and products in other languages
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-19: "fa-l atunci", after asking whether it was recommended)
 - **Date:** 2026-12-18
 - **Asked by:** David, 2026-12-18: ADR 0146 d2 items 17, 18 and 19, built in
   their own thread ("da")
