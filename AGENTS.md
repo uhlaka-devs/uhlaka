@@ -247,7 +247,10 @@ remove one without stopping the others.
   100,000 articles are in [`bench/figures.json`](bench/figures.json) (with
   the machine, the version and the date) and in the guide "How fast Uhlaka
   is" on uhlaka.org. Quote those, never a guess; `bun run bench` measures
-  them again on the machine at hand.
+  them again on the machine at hand. On Cloudflare (ADR 0147) they are
+  measured from outside, round trip included, by `bun bench/cloudflare.ts`
+  on a real account, into `bench/figures-cloudflare.json` once a run is
+  published.
 
 What Uhlaka is and what it does: [README.md](README.md),
 [docs/status.md](docs/status.md).
@@ -665,7 +668,9 @@ What Uhlaka is and what it does: [README.md](README.md),
   live generation (`src/worker/edge.ts`, ADR 0117 d9): a response that is
   anyone's own must carry `Set-Cookie`, `Vary` or `private`/`no-store`, or
   `edgeKey` in `runtime.ts` must refuse its address, or it is served to
-  everyone.
+  everyone. `edgeKey` looks pages up by the generation `builder.ready()`
+  gives, so a publish is drawn before a kept page is served (ADR 0147 d3);
+  never by the live generation alone.
 - **Accessibility is gated** (ADR 0132): `e2e/accessibility.cjs` builds a
   site with everything a visitor can be shown (`e2e/fixtures/everything.ts`)
   and runs axe-core with the rules of WCAG 2.0 and 2.1, A and AA, on every
