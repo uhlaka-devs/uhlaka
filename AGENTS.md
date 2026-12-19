@@ -347,6 +347,18 @@ What Uhlaka is and what it does: [README.md](README.md),
   (RFC 8058); that route must leave on a plain POST with no other values. A
   view may be placed in `people`, a screen in the People group. No tracker
   in a message, ever.
+- **Stays, people and lists** (ADR 0148): `host.orders.make` takes
+  `quantity` (1–366, the nights of a stay) and `coupon` (the shop's own rules
+  decide; an error starting `coupon:` makes no order). `host.orders.refund`
+  gives back a whole order only by the way that paid, when `orders.get` says
+  `refundable: true`; otherwise it throws and the owner refunds. A block's
+  `select` may take its options `from` a text field of the entry (one a
+  line), and any field may be shown only `when` an entry's field holds one
+  of some values. A calendar view may draw a row `until` a date and choose
+  `by` a field. A trait gives up to 16 fields (`TRAIT_FIELDS_MAX`).
+  `mail.send` with `entry` and `html: true` adds an HTML part the program
+  draws (`src/core/mailhtml.ts`, the site's look, inline styles); an
+  extension never writes HTML into a message itself.
 - **Conversations** (ADR 0120): what a visitor does besides a comment posts
   to `/_/topic`, `/_/vote`, `/_/answer`, `/_/report`, `/_/follow`, `/_/react`
   (`src/site/conversations.ts`, reached through the form service, a plain

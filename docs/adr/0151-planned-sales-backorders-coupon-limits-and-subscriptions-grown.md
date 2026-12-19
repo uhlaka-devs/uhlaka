@@ -1,6 +1,7 @@
 # ADR 0151 — Planned sales, backorders, coupon limits, subscriptions by the week with days free and plan changes, and a form's sum in other currencies
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-19: "poti uni tot", merge everything,
+  with the three questions below answered as proposed)
 - **Date:** 2026-12-18
 - **Asked by:** David, 2026-12-18 ("da" to building ADR 0146 d2 in parallel
   threads); this record builds its items 20, 21 and 24

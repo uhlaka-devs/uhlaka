@@ -12,7 +12,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isIP } from 'node:net';
-import { isObject, paid, priceOf, markTest, testPass, testQuestions, type Block, newId, ACCESS_KEPT_SECONDS, ACCESS_SECONDS, ACCOUNT_DATA_BYTES, ACCOUNT_DATA_SECONDS, type AccountSection, ACCOUNT_SECONDS, cleanAccountRows, cleanColumnValues, COLUMN_SECONDS, type ContentType, traitOf, type TypeColumn, type ShippingMethod, ANSWER_SECONDS, extensionWord, cleanBlockPost, cleanFind, cleanRow, findRows, LATER_TRIES, uniqueFields, contentTypes, egressAllows, entryIn, entryPath, type ExtensionAction, type ExtensionEventName, pagePath, type Question, QUESTIONS, CHECK_REASON_MAX, type CheckAnswer, type ConversationQuestion, SIMILAR_SHOWN, SUMMARY_MAX, SUMMARY_SECONDS, typeIn, type ExtensionManifest, extensionAsks, EXTENSION_PACKAGE_MAX_BYTES, mediaKindOf, mediaNameOf, parseExtension, variantOf, typesToMake, type TypeNames, blocksMailText, localizeBlocks } from '../core/index.ts';
+import { isObject, paid, priceOf, markTest, testPass, testQuestions, type Block, newId, ACCESS_KEPT_SECONDS, ACCESS_SECONDS, ACCOUNT_DATA_BYTES, ACCOUNT_DATA_SECONDS, type AccountSection, ACCOUNT_SECONDS, cleanAccountRows, cleanColumnValues, COLUMN_SECONDS, type ContentType, traitOf, type TypeColumn, type ShippingMethod, ANSWER_SECONDS, extensionWord, cleanBlockPost, cleanFind, cleanRow, findRows, LATER_TRIES, uniqueFields, contentTypes, egressAllows, entryIn, entryPath, type ExtensionAction, type ExtensionEventName, pagePath, type Question, QUESTIONS, CHECK_REASON_MAX, type CheckAnswer, type ConversationQuestion, SIMILAR_SHOWN, SUMMARY_MAX, SUMMARY_SECONDS, typeIn, type ExtensionManifest, extensionAsks, EXTENSION_PACKAGE_MAX_BYTES, mediaKindOf, mediaNameOf, parseExtension, variantOf, typesToMake, type TypeNames, blocksMailText, blocksMailHtml, issueHtml, localizeBlocks, mailLook } from '../core/index.ts';
+import { wordsFor as siteWords } from '../blocks/words.ts';
 import { type FromRunner, lines, type ToRunner } from './extension-runner.ts';
 import type { Invoicer, PayAsk, PaymentChoice, Refunder, ShopProviders } from '../parts/shop/pages.ts';
 import { cleanEmail as cleanAddress, type InstalledExtension, type SiteEvent, type Store } from './store.ts';
@@ -621,7 +622,13 @@ export function extensionHost(
         if (!action.uses.includes('orders')) throw new Error(`the action "${action.name}" did not declare that it uses "orders"`);
         const { shopGate } = await import('../parts/shop/gate.ts');
         const asked = (isObject(args[0]) ? args[0] : {}) as Record<string, unknown>;
-        return shopGate(store).lent.make({ product: asked.product, detail: asked.detail, name: asked.name, email: asked.email, phone: asked.phone, visitor: asked.visitor, language: asked.language });
+        return shopGate(store).lent.make({ product: asked.product, detail: asked.detail, name: asked.name, email: asked.email, phone: asked.phone, visitor: asked.visitor, language: asked.language, quantity: asked.quantity, coupon: asked.coupon });
+      }
+      case 'orders.refund': {
+        // The whole order given back through the way that paid it (ADR 0148 d3): a visitor cancelling a paid booking.
+        if (!action.uses.includes('orders')) throw new Error(`the action "${action.name}" did not declare that it uses "orders"`);
+        const { shopGate } = await import('../parts/shop/gate.ts');
+        return shopGate(store).lent.refund(String(args[0] ?? ''), extension.manifest.displayName, String(args[1] ?? '').replace(/\s+/g, ' ').trim().slice(0, 300));
       }
       case 'mail.forget': {
         // An address a visitor gave it, forgotten with what the extension kept of them (ADR 0114 d3).
@@ -657,7 +664,7 @@ export function extensionHost(
         const asked = String(args[1] ?? '');
         const own = extension.manifest.mails.find((m) => m.name === asked);
         if (asked !== 'welcome' && !own) throw new Error(`"${asked.slice(0, 40)}" is not one of its messages, nor the site's welcome`);
-        const values = (args[2] && typeof args[2] === 'object' ? args[2] : {}) as { link?: unknown; name?: unknown; entry?: unknown; unsubscribe?: unknown };
+        const values = (args[2] && typeof args[2] === 'object' ? args[2] : {}) as { link?: unknown; name?: unknown; entry?: unknown; unsubscribe?: unknown; html?: unknown };
         const link = await linkFor(extension, typeof values.link === 'string' ? values.link : asked === 'welcome' ? '/_/account' : '');
         const manifest = extension.manifest;
         const to = String(args[0] ?? '');
@@ -670,13 +677,20 @@ export function extensionHost(
           const words = saved[given.language]?.[key] ?? { subject: extensionWord(manifest, given.language, own.subject), text: extensionWord(manifest, given.language, own.text) };
           const greeted = typeof values.name === 'string' && values.name.trim() ? values.name.replace(/[\r\n]+/g, ' ').trim().slice(0, 80) : (given.address.split('@')[0] ?? '');
           // An entry of its own types, its title and words in the address's language (ADR 0115 d2); the page where the reader leaves (d3).
-          const entry = typeof values.entry === 'string' && values.entry ? await entryWords(extension, values.entry, given.language) : { title: '', text: '' };
+          if (values.html === true && !(typeof values.entry === 'string' && values.entry)) throw new Error('a message is drawn in HTML only from an entry of its own types');
+          const entry = typeof values.entry === 'string' && values.entry ? await entryWords(extension, values.entry, given.language, values.html === true) : { title: '', text: '', html: '' };
           const leave = typeof values.unsubscribe === 'string' && values.unsubscribe ? await linkFor(extension, values.unsubscribe) : '';
           if (leave && !values.unsubscribe?.toString().startsWith('/')) throw new Error('where a reader leaves is a page of the site (/…)');
           const filled: Record<string, string> = { name: greeted, link, site: (await store.site()).name, title: entry.title, text: entry.text, unsubscribe: leave };
           const fill = (text: string): string => text.replace(/\{(name|link|site|title|text|unsubscribe)\}/g, (_whole, k: string) => filled[k] as string);
           const mails = await openMailQueue(store, {}, () => {});
-          await mails.queue(given.address, key, { subject: fill(words.subject).replace(/[\r\n]+/g, ' ').slice(0, 300), text: fill(words.text), ...(leave ? { unsubscribe: leave } : {}) });
+          // The issue drawn in HTML beside the text (ADR 0148 d5): by the program, from what the site published.
+          const site = await store.site();
+          const html =
+            values.html === true
+              ? issueHtml({ site: site.name, title: entry.title, body: entry.html, link, unsubscribe: leave, language: given.language, look: mailLook(await store.publishedSiteStyle()), words: { read: siteWords(given.language).mailIssueRead, why: siteWords(given.language).mailIssueWhy, leave: siteWords(given.language).mailIssueLeave } })
+              : '';
+          await mails.queue(given.address, key, { subject: fill(words.subject).replace(/[\r\n]+/g, ' ').slice(0, 300), text: fill(words.text), ...(leave ? { unsubscribe: leave } : {}), ...(html ? { html } : {}) });
           return;
         }
         if (!own) return lent().send(to, 'welcome', link);
@@ -712,7 +726,7 @@ export function extensionHost(
    * language asked when it is translated. An entry or a type not for everyone
    * (ADR 0064 d4) gives its title and no words: the message carries its link.
    */
-  async function entryWords(extension: InstalledExtension, asked: string, language: string): Promise<{ title: string; text: string }> {
+  async function entryWords(extension: InstalledExtension, asked: string, language: string, drawn = false): Promise<{ title: string; text: string; html: string }> {
     const [typeId = '', slug = ''] = asked.split('/');
     const site = await store.site();
     const type = contentTypes(site).find((t) => t.id === typeId && extension.manifest.types.some((x) => traitOf(extension.manifest.name, x.trait) === t.trait));
@@ -722,14 +736,16 @@ export function extensionHost(
     const translation = language !== site.language ? entry.translations?.[language] : undefined;
     const title = (translation?.title || entry.title).replace(/[\r\n]+/g, ' ').trim();
     const audiences = await store.audiences();
-    if (audiences.types[type.id] || audiences.entries[`${type.id}/${entry.slug}`]) return { title, text: '' };
+    if (audiences.types[type.id] || audiences.entries[`${type.id}/${entry.slug}`]) return { title, text: '', html: '' };
     let origin = '';
     try {
       origin = new URL(site.url).origin;
     } catch {
       // No address set: links of the site stay as they are written.
     }
-    return { title, text: blocksMailText(translation ? localizeBlocks(entry.blocks, translation.fields) : entry.blocks, origin) };
+    const blocks = translation ? localizeBlocks(entry.blocks, translation.fields) : entry.blocks;
+    // Drawn in HTML too (ADR 0148 d5), in the look of the site's published style, only when asked.
+    return { title, text: blocksMailText(blocks, origin), html: drawn ? blocksMailHtml(blocks, mailLook(await store.publishedSiteStyle()), origin) : '' };
   }
 
   /**

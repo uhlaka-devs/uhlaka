@@ -182,7 +182,7 @@ export const dayOf = (value: unknown): string => (typeof value === 'string' && /
  * A month as a calendar draws it: its weeks, Monday first, each day
  * `YYYY-MM-DD` or '' outside the month, and the rows on each day, in order.
  */
-export function monthOf<T extends Record<string, unknown>>(month: string, rows: T[], field: string): { weeks: string[][]; on: Record<string, T[]> } {
+export function monthOf<T extends Record<string, unknown>>(month: string, rows: T[], field: string, until?: string): { weeks: string[][]; on: Record<string, T[]> } {
   const [year, index] = month.split('-').map(Number) as [number, number];
   const days = new Date(Date.UTC(year, index, 0)).getUTCDate();
   const lead = (new Date(Date.UTC(year, index - 1, 1)).getUTCDay() + 6) % 7;
@@ -192,10 +192,26 @@ export function monthOf<T extends Record<string, unknown>>(month: string, rows: 
   const on: Record<string, T[]> = {};
   for (const row of [...rows].sort((a, b) => compare(a[field], b[field]))) {
     const day = dayOf(row[field]);
-    if (day.startsWith(`${month}-`)) (on[day] ??= []).push(row);
+    // Drawn on every day up to its `until` (ADR 0148 d4): a stay, from the day it arrives to the day it leaves, at most 62 days.
+    const last = until ? dayOf(row[until]) : '';
+    if (!last || last <= day) {
+      if (day.startsWith(`${month}-`)) (on[day] ??= []).push(row);
+      continue;
+    }
+    for (let at = day, n = 0; at && at <= last && n < 62; at = dayAfter(at), n++) if (at.startsWith(`${month}-`)) (on[at] ??= []).push(row);
   }
   return { weeks, on };
 }
+
+/** The day after `YYYY-MM-DD`; '' for anything else. */
+const dayAfter = (day: string): string => {
+  const at = Date.parse(`${day}T00:00:00Z`);
+  return Number.isNaN(at) ? '' : new Date(at + 86_400_000).toISOString().slice(0, 10);
+};
+
+/** Whose calendar is shown (ADR 0148 d4): every value its `by` field takes in the rows, in order; '' (no one named) left out. */
+export const calendarPeople = (rows: Record<string, unknown>[], by: string): string[] =>
+  [...new Set(rows.map((r) => (typeof r[by] === 'string' ? (r[by] as string).trim() : '')).filter(Boolean))].sort((a, b) => a.localeCompare(b));
 
 /** The month before or after, `YYYY-MM`. */
 export function nextMonth(month: string, by: number): string {
