@@ -23,6 +23,8 @@ import { appReady, PROVIDER_NAMES, type ProviderName, PROVIDERS } from './provid
 /** The sign-in with a provider (ADR 0138 d5), loaded only when one is used (d10). */
 const oidc = (): Promise<typeof import('./oidc.ts')> => import('./oidc.ts');
 import { visitorSchema } from './schema.ts';
+import { throttle } from '../../site/throttle.ts';
+import { sameOrigin } from '../../site/same-origin.ts';
 
 export const VISITOR_COOKIE = `${NAME}_visitor`;
 const SESSION_DAYS = 30;
@@ -31,9 +33,6 @@ const LINK_HOURS = 24;
 /** An account whose address is not confirmed in this time is deleted (ADR 0064 d6). */
 const UNCONFIRMED_DAYS = 7;
 const PASSWORD_MAX = 200;
-/** Wrong passwords for one address in a window, as for the admin. */
-const TRIES = 10;
-const TRIES_MS = 15 * 60_000;
 /** Messages asked for one address, and from one visitor, in an hour: enough for a person, too few to fill someone's mailbox. */
 const MAILS_PER_ADDRESS = 3;
 const MAILS_PER_VISITOR = 10;
@@ -271,8 +270,10 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
   };
 
   // Limits, counted where the processes share them, by the address's hash: never the address itself, nor kept.
-  const tooMany = async (email: string): Promise<boolean> => (await shared.count(`visitor-tries:${hashed(email)}`)) >= TRIES;
-  const failed = (email: string): Promise<number> => shared.hit(`visitor-tries:${hashed(email)}`, TRIES_MS);
+  // Wrong passwords, as for the admin (ADR 0138, amended 2026-12-18): for one account from one place, and from one place for all.
+  const tries = throttle(shared, 'visitor-tries');
+  const tooMany = (email: string, ip: string): Promise<boolean> => tries.blocked(email, ip);
+  const failed = (email: string, ip: string): Promise<void> => tries.failed(email, ip);
   const mayMail = async (email: string, ip: string): Promise<boolean> =>
     (await shared.hit(`visitor-mail:${hashed(email)}`, HOUR)) <= MAILS_PER_ADDRESS && (await shared.hit(`visitor-mail-from:${hashed(ip || 'unknown')}`, HOUR)) <= MAILS_PER_VISITOR;
 
@@ -326,11 +327,11 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
     /** A picture sent from My account (ADR 0130), the one form that carries a file; or the ask to take it away. */
     let sent: { bytes: Uint8Array | null; remove: boolean } | null = null;
     if (post) {
-      // A form of another site cannot send here (the cookie is SameSite=Lax), and a browser that says where a form came from is believed.
-      const origin = request.headers.get('origin');
+      // A form of another site cannot send here (ADR 0138, amended 2026-12-18): its Origin, or else its Referer, must be the
+      // site's own address, or the address this request came to, exactly; the cookie's SameSite=Lax is the second wall.
       // Apple answers with a form posted from its own site (ADR 0138 d5): that answer is checked by its state and this browser's cookie instead.
       const answer = /^\/_\/account\/with\/[a-z]+$/.test(route);
-      if (!answer && (request.headers.get('sec-fetch-site') === 'cross-site' || (origin && origin !== 'null' && new URL(origin).host !== url.host))) return plain('a form of another site', 403);
+      if (!answer && !sameOrigin(request, [baseOf(site, url), `${secureOf(request, url) ? 'https' : 'http'}://${url.host}`])) return plain('a form of another site', 403);
       if (route === '/_/account/picture') {
         sent = { bytes: null, remove: false };
         const length = Number(request.headers.get('content-length') ?? 0);
@@ -566,7 +567,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         const { pending, back } = JSON.parse(raw) as { pending: Pending; back: string };
         const address = cleanEmail(field('email', 300));
         if (!address) return addressPage(t, pending.provider, { text: said.accountInvalid, failed: true }, 400);
-        await shared.del(`visitor-with-who:${hashed(t)}`);
+        if (!(await shared.take(`visitor-with-who:${hashed(t)}`))) return draw(said.accountLinkGone, `<p>${linkTo('', said.accountSignIn)}</p>`, undefined, 410);
         if (!(await byEmail(address)) && settings.signup !== 'open') return signInForm({ text: said.accountWithNoAccount, failed: true }, '', back, 403);
         return sendCode(address, backOf(back), pending);
       }
@@ -591,9 +592,9 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
       const given = (key: string, max = 2000): string => (post ? field(key, max) : (url.searchParams.get(key) ?? '').slice(0, max));
       const state = given('state', 200);
       const cookieState = cookieOf(request, PROVIDER_COOKIE).slice(0, 200);
-      const raw = state && state === cookieState ? await shared.get(`visitor-with:${hashed(state)}`) : null;
+      // Read and forgotten in one step: an answer with the same state that comes twice, even at once, goes on only once.
+      const raw = state && state === cookieState ? await shared.take(`visitor-with:${hashed(state)}`) : null;
       const clear = { 'set-cookie': withCookie('', 0) };
-      if (raw) await shared.del(`visitor-with:${hashed(state)}`);
       const kept = raw ? (JSON.parse(raw) as { provider: string; nonce: string; verifier: string; back: string; visitor: string; trying: boolean }) : null;
       const failed = (why: string): Response => {
         log(`visitor sign-in with ${named} failed: ${why}`);
@@ -752,14 +753,14 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         if (!post || !settings.ways.password) return to('/_/account');
         const address = cleanEmail(field('email', 300));
         const back = backOf(field('back'));
-        if (await tooMany(address)) return signInForm({ text: said.accountTooMany, failed: true }, address, back, 429);
+        if (await tooMany(address, ip)) return signInForm({ text: said.accountTooMany, failed: true }, address, back, 429);
         const visitor = address ? await byEmail(address) : null;
         const given = field('current', PASSWORD_MAX + 1);
         if (visitor?.confirmedAt && (await checkHash(given, visitor.password))) {
-          await shared.del(`visitor-tries:${hashed(address)}`);
+          await tries.clear(address, ip);
           return signIn(visitor, back);
         }
-        await failed(address);
+        await failed(address, ip);
         // An address not yet confirmed, with the password it was signed up with: the link goes again.
         if (visitor && !visitor.confirmedAt) {
           const pending = await db.rows<Row>("SELECT data FROM visitor_links WHERE visitor_id = ? AND kind = 'confirm' ORDER BY expires_at DESC LIMIT 3", [visitor.id]);
@@ -859,7 +860,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
           await welcomed(spent.visitor.id);
           await enqueue(spent.visitor.email, 'welcome', language, { name: named, link: `${base}/_/account` });
         } else await db.run('UPDATE visitors SET password = ? WHERE id = ?', [hash, spent.visitor.id]);
-        await shared.del(`visitor-tries:${hashed(spent.visitor.email)}`);
+        await tries.clear(spent.visitor.email, ip);
         return signIn(spent.visitor, '', isInvite ? 'confirmed' : 'password');
       }
       case '/_/account/code': {
@@ -903,10 +904,9 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         if (!post) return to('/_/account');
         const k = field('k', 100);
         if (k) {
-          const raw = await shared.get(`visitor-code-link:${hashed(k)}`);
+          const raw = await shared.take(`visitor-code-link:${hashed(k)}`);
           if (!raw) return draw(said.accountLinkGone, `<p>${linkTo('', said.accountSignIn)}</p>`, undefined, 410);
           const { email: address, back, attempt, pending } = JSON.parse(raw) as { email: string; back: string; attempt: string; pending?: Pending };
-          await shared.del(`visitor-code-link:${hashed(k)}`);
           await shared.del(`visitor-code:${attempt}`);
           return proved(address, backOf(back), {}, pending);
         }
@@ -915,21 +915,19 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         if (!address) return to('/_/account');
         const attempt = cookieOf(request, CODE_COOKIE).slice(0, 100);
         const key = `visitor-code:${hashed(attempt)}`;
-        const raw = attempt ? await shared.get(key) : null;
+        // Taken while it is checked, and put back after a wrong try: two tries at once never both use it.
+        const raw = attempt ? await shared.take(key) : null;
         const kept = raw ? (JSON.parse(raw) as { email: string; code: string; tries: number; ends: number; link: string; pending?: Pending }) : null;
         const given = field('code', 20).replace(/\s+/g, '');
         if (kept && kept.email === address && kept.ends > Date.now() && /^\d{8}$/.test(given) && hashed(`${attempt}:${given}`) === kept.code) {
-          await shared.del(key);
           await shared.del(`visitor-code-link:${kept.link}`);
           return proved(address, back, { 'set-cookie': codeCookie(secure, '', 0) }, kept.pending);
         }
         // Wrong tries are counted on the attempt: the fifth spends it.
         if (kept) {
           const tries = kept.tries + 1;
-          if (tries >= CODE_TRIES || kept.ends <= Date.now()) {
-            await shared.del(key);
-            await shared.del(`visitor-code-link:${kept.link}`);
-          } else await shared.set(key, JSON.stringify({ ...kept, tries }), kept.ends - Date.now());
+          if (tries >= CODE_TRIES || kept.ends <= Date.now()) await shared.del(`visitor-code-link:${kept.link}`);
+          else await shared.set(key, JSON.stringify({ ...kept, tries }), kept.ends - Date.now());
         }
         return codePage(address, back, { text: said.accountCodeWrong, failed: true }, 401, {}, kept?.pending?.provider);
       }
@@ -942,7 +940,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         const { email: address, back, pending } = JSON.parse(raw) as { email: string; back: string; pending?: Pending };
         const named = field('name', 120).trim();
         if (!named || fields.get('consent') !== 'yes') return finishPage(t, { text: said.accountInvalid, failed: true }, named, 400);
-        await shared.del(`visitor-code-new:${hashed(t)}`);
+        if (!(await shared.take(`visitor-code-new:${hashed(t)}`))) return draw(said.accountLinkGone, `<p>${linkTo('', said.accountSignIn)}</p>`, undefined, 410);
         const visitor = await byEmail(address);
         if (visitor?.confirmedAt) {
           if (pending) await linkIdentity(visitor.id, pending);
@@ -965,8 +963,8 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         } catch {
           return refused();
         }
-        if (!challenge || typeof answer.id !== 'string' || !(await shared.get(`visitor-passkey-sign:${challenge}`))) return refused();
-        await shared.del(`visitor-passkey-sign:${challenge}`);
+        // Read and forgotten in one step: of two answers to one question at once, only one signs in.
+        if (!challenge || typeof answer.id !== 'string' || !(await shared.take(`visitor-passkey-sign:${challenge}`))) return refused();
         const row = await one('SELECT * FROM visitor_passkeys WHERE credential = ?', [answer.id.replace(/=+$/, '').slice(0, 255)]);
         const kept = row ? asPasskey(row) : null;
         const visitor = row ? await byId(String(row.visitor_id)) : null;
@@ -983,8 +981,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         // Adding a passkey, by a visitor signed in (ADR 0138 d4).
         if (!settings.ways.passkey) return plain('not found', 404);
         if (!me || !post) return to('/_/account');
-        const challenge = await shared.get(`visitor-passkey-new:${me.id}`);
-        await shared.del(`visitor-passkey-new:${me.id}`);
+        const challenge = await shared.take(`visitor-passkey-new:${me.id}`);
         const keys = await passkeysOf(me.id);
         if (keys.length >= PASSKEYS_MAX) return accountPage(me, { text: said.accountPasskeyTooMany, failed: true }, 400);
         let made: ReturnType<typeof verifyRegistration>;
@@ -1056,11 +1053,11 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
       }
       case '/_/account/password': {
         if (!me || !post) return to('/_/account');
-        if (await tooMany(me.email)) return accountPage(me, { text: said.accountTooMany, failed: true }, 429);
+        if (await tooMany(me.email, ip)) return accountPage(me, { text: said.accountTooMany, failed: true }, 429);
         // One without a password sets a first one, while passwords are offered (ADR 0138 d6).
         if (!hasPassword(me) && !settings.ways.password) return to('/_/account');
         if (hasPassword(me) && !(await checkHash(field('current', PASSWORD_MAX + 1), me.password))) {
-          await failed(me.email);
+          await failed(me.email, ip);
           return accountPage(me, { text: said.accountWrong, failed: true }, 401);
         }
         const chosen = field('password', PASSWORD_MAX + 1);
@@ -1073,9 +1070,9 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
       }
       case '/_/account/delete': {
         if (!me || !post) return to('/_/account');
-        if (await tooMany(me.email)) return accountPage(me, { text: said.accountTooMany, failed: true }, 429);
+        if (await tooMany(me.email, ip)) return accountPage(me, { text: said.accountTooMany, failed: true }, 429);
         if (!hasPassword(me) ? fields.get('sure') !== 'yes' : !(await checkHash(field('current', PASSWORD_MAX + 1), me.password))) {
-          await failed(me.email);
+          await failed(me.email, ip);
           return accountPage(me, { text: said.accountWrong, failed: true }, 401);
         }
         await enqueue(me.email, 'deleted', me.language, { name: me.name, link: '' });

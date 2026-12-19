@@ -170,3 +170,67 @@ from.
   key may do**: agreed with David on 2026-12-04, to be decided in an ADR of
   their own.
 - **Codes by email or SMS**: still not offered (ADR 0105).
+
+## Amended 2026-12-18: the admin's sign-in hardened
+
+Asked by David on 2026-12-18, after an audit of the sign-in at `da3e07e`:
+seven fixes, each with node:crypto, the Store and what the processes share
+(ADR 0044 d4), and no new dependency, as ADR 0105, this ADR and ADR 0138
+say. This part also amends ADR 0105 d1 and d5 (how the secret and the
+backup codes are kept). The visitors' part is in ADR 0138's amendment.
+
+- **a1. The TOTP secret is sealed at rest.** It is kept as
+  `v1.<nonce, sealed secret, tag>` (AES-256-GCM, a 12-byte nonce each time),
+  under a key drawn (HKDF-SHA-256) from **the site's key for signing in**:
+  32 random bytes in the meta value `auth:key`, made the first time it is
+  needed. The person's id is bound to it (AAD), so a sealed secret copied
+  to another person's row does not open. It is opened only to check a code.
+  `auth:key` belongs to this server, as the two-factor tables do: it is
+  never in a backup (ADR 0105 d5 is unchanged: a backup put back elsewhere
+  turns two-factor off). **Schema version 19** seals every secret already
+  there, widens the column on Postgres and MySQL, and gives each backup code
+  its version.
+  *Open for a later decision:* the site's key lives in the same database
+  as what it seals (in `meta`, never in a backup). It protects the secrets
+  from a leak of the two-factor table or of a backup, not from a copy of
+  the whole database. A key held outside the database (an environment
+  variable, a Cloudflare secret) would close that, at the cost of every
+  TOTP secret being lost with the key; merged as built on 2026-12-19
+  (David: "poti uni tot"), the choice left to David.
+- **a2. Backup codes carry 64 bits, drawn without bias, kept as an HMAC.**
+  Thirteen letters of the 31 easy to read (`xxxxx-xxxx-xxxx`, 64.4 bits),
+  each drawn by rejection sampling (a random byte of 248 or more is passed
+  over). Each is kept as HMAC-SHA-256 under a second key drawn from the
+  site's key, with `version = 2`; a leaked table cannot be searched without
+  the key. Codes made before (ten letters, SHA-256, `version = 1`) stay
+  valid until used or replaced.
+- **a3. A passkey's question is taken in one step.** What the processes
+  share gains `take` (read and delete at once: one map operation in a
+  process, `GETDEL` in Valkey, `DELETE … RETURNING` on D1). The question
+  of d1 is taken with it, so two answers sent at once cannot both sign in;
+  a synced passkey reports the count 0 every time, so the count of d1 does
+  not stop that alone. The question for a new passkey is taken the same way.
+- **a4. Wrong tries count for one account from one place, and from one
+  place for all** (amends d1's last points and ADR 0105 d3). The lockout
+  counts wrong passwords, codes and passkey signatures for an account's
+  address *and* the client's address together: 10 in a quarter of an hour.
+  Each client's address also has a budget across every account: 50 wrong
+  tries in a quarter of an hour. An IPv6 address counts by its /64. A right
+  password from another place is never stopped by someone else's wrong
+  ones, so nobody can lock another person out. The price: an attacker with
+  many addresses gets 10 tries for each; the password rules and argon2id
+  keep that slow.
+- **a5. A change comes from the admin's own address.** Every request to the
+  admin's calls that is not GET or HEAD, signing in and out included, and
+  the admin bar's sign-out form, must carry an `Origin` equal to the
+  admin's public address, exactly (scheme, host, port); without one, its
+  `Referer`'s origin must be; without either, it is refused with 403. The
+  same holds for the public API used with the admin's session. SameSite
+  and the admin's own header stay, as the second and third walls. The move
+  between installations (ADR 0086) sends the old installation's address as
+  its Origin.
+- **a6. Codes are compared in constant time.** A TOTP code is compared with
+  `crypto.timingSafeEqual` on equal-length buffers, for each of the three
+  steps, whichever matches; a backup code is compared with each of the
+  person's kept codes the same way, and only then is the one that matched
+  deleted.

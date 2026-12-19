@@ -250,3 +250,45 @@ for one, proved by a code (d3) before anything is made or linked.
   provider in the tests to catch a provider's changes.
 - Then "da" to this record as proposed (d5: each site's own app; d6: an
   existing address linked only after a code).
+
+## Amended 2026-12-18: the visitors' sign-in hardened
+
+Asked by David on 2026-12-18, after an audit of the sign-in at `da3e07e`,
+with the admin's part in ADR 0106's amendment. Still written by us (d1),
+with WebCrypto and node:crypto, and no new dependency.
+
+- **a1. Each answer is used once, even twice at once.** The provider's
+  `state` (d5), a passkey's question (d4), a code's link and its attempt
+  (d3), and the token that waits for a new person's name are read and
+  deleted in one step (`take`, ADR 0106 a3). The same answer sent twice at
+  once goes on only once.
+- **a2. Wrong passwords count as the admin's do** (ADR 0106 a4): for one
+  account from one place (10 in a quarter of an hour) and from one place
+  for all (50), an IPv6 address by its /64; the same for a password asked
+  in My account. A visitor's right password from another place is never
+  stopped. Codes by e-mail keep their own count per attempt (d3).
+- **a3. A form comes from the site's own address.** Every POST to the
+  account's pages must carry an `Origin` equal to the site's address, or
+  the address the request came to with the scheme it really used, exactly;
+  without one, its `Referer`'s; without either, only a browser's own
+  `Sec-Fetch-Site: same-origin` is believed. Otherwise 403. Apple's answer
+  (`/_/account/with/apple`) stays the one exception, checked by its state
+  and the browser's cookie (d5).
+- **a4. OpenID Connect, stricter and open to more providers** (amends d5):
+  - each provider has an **allow-list of algorithms** (the four: RS256);
+    `none` and every HS* are refused whatever a list or a document says.
+    RS256/384/512, PS256/384/512, ES256 and ES384 can be checked.
+  - **`azp`** must equal the app's id when the token has it, and is
+    required when `aud` names several audiences (OpenID Connect Core
+    3.1.3.7).
+  - **Discovery**: a provider can be described from its
+    `/.well-known/openid-configuration` (`describeIssuer`): the document's
+    issuer must be the one asked, exactly, its addresses https; its keys are
+    kept an hour and asked again, at most once a minute, for a key not yet
+    seen. A generic provider can be added later without new code in the
+    module; offering one in the settings is still a later decision (see
+    "What this does not do").
+  - **Linking stays as d6 says**: an identity is never linked to an
+    existing account by its address alone, even one the provider vouches
+    for; a code is always asked first. (An owner's switch to link on a
+    verified address was not added: d6's stricter rule holds.)

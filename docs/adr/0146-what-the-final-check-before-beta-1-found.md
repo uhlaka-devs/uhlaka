@@ -95,7 +95,8 @@ Each piece gets its own record when it is built, as before, and its guide.
 
 25. Invoices through SmartBill and FGO, beside Oblio (ADR 0081), unless
     `uhlaka-extensions` already has them.
-26. A Cloudflare column in the speed figures (ADR 0116).
+26. A Cloudflare column in the speed figures (ADR 0116). The bench:
+    ADR 0147.
 
 ### d3. Left out of the program, with the reason
 

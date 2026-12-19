@@ -8,7 +8,9 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { clearGps, crc32, drawPlan, hasPlace, linkChoices, LOGO_SIZE_MAX, type MenuNode, moveMenuNode, normalizeSite, pictureChanged, UNEDITED, withoutPlace } from '../src/core/index.ts';
+import { deflateSync } from 'node:zlib';
 import { moderate } from '../src/site/conversations.ts';
+import { decodePng } from '../src/site/picture-edit.ts';
 import { Store } from '../src/site/store.ts';
 
 const ascii = (text: string): number[] => [...text].map((c) => c.charCodeAt(0));
@@ -99,6 +101,13 @@ describe('where a picture was taken, removed by the server (d2)', () => {
     const before = await new Bun.Image(photo).metadata();
     expect(meta.width).toBe(before.width);
     expect(meta.height).toBe(before.height);
+  });
+
+  test('a marker with no length before the EXIF is stepped over', async () => {
+    const photo = await jpegWithPlace();
+    // A fill byte's worth of restart marker (FF D0) right after the start.
+    const padded = Uint8Array.from([...photo.subarray(0, 2), 0xff, 0xd0, ...photo.subarray(2)]);
+    expect(hasPlace(withoutPlace(padded, 'jpg'), 'jpg')).toBe(false);
   });
 
   test('a picture without a place is given back as it came', async () => {
@@ -275,6 +284,59 @@ describe('menu items dragged (d3)', () => {
     expect(moveMenuNode(menu, 'a', 'b', 0)).toBeNull();
     expect(moveMenuNode(menu, 'b', 'a1x', 0)).toBeNull();
     expect(moveMenuNode(menu, 'nobody', null, 0)).toBeNull();
+  });
+  test('into an item two levels down, and never into a full level', () => {
+    expect(ids(moveMenuNode(menu, 'b', 'a1', 0))).toEqual([{ a: [{ a1: ['b', 'a1x'] }] }, 'c']);
+    const full = [item('a', [item('a1', Array.from({ length: 12 }, (_, i) => item(`x${i}`)))]), item('b')];
+    expect(moveMenuNode(full, 'b', 'a1', 0)).toBeNull();
+    const top = Array.from({ length: 12 }, (_, i) => item(`t${i}`, i ? [] : [item('deep')]));
+    expect(moveMenuNode(top, 'deep', null, 0)).toBeNull();
+  });
+});
+
+/** A PNG of rows given as they are stored: each row's filter byte, then its bytes. */
+function png(width: number, height: number, type: number, rows: number[][], extra: [string, number[]][] = []): Uint8Array {
+  const be32 = (n: number): number[] => [(n >>> 24) & 255, (n >> 16) & 255, (n >> 8) & 255, n & 255];
+  const chunk = (kind: string, body: number[]): number[] => {
+    const typed = [...ascii(kind), ...body];
+    return [...be32(body.length), ...typed, ...be32(crc32(new Uint8Array(typed)))];
+  };
+  const data = [...deflateSync(new Uint8Array(rows.flat()))];
+  return new Uint8Array([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    ...chunk('IHDR', [...be32(width), ...be32(height), 8, type, 0, 0, 0]),
+    ...extra.flatMap(([kind, body]) => chunk(kind, body)),
+    ...chunk('IDAT', data),
+    ...chunk('IEND', []),
+  ]);
+}
+
+describe('a PNG read by the server to be edited (d6)', () => {
+  test('every row filter gives back the same grey pixels', () => {
+    // Two pixels a row, grey (type 0): 10, 20 on the first row; 30, 50 on the second.
+    const plain = decodePng(png(2, 2, 0, [[0, 10, 20], [0, 30, 50]]));
+    expect([...(plain?.data ?? [])].filter((_, i) => i % 4 === 0)).toEqual([10, 20, 30, 50]);
+    // Sub, Up, Average and Paeth, each stored as the difference it predicts.
+    const sub = decodePng(png(2, 2, 0, [[1, 10, 10], [1, 30, 20]]));
+    const up = decodePng(png(2, 2, 0, [[2, 10, 20], [2, 20, 30]]));
+    const average = decodePng(png(2, 2, 0, [[3, 10, 15], [3, 25, 25]]));
+    const paeth = decodePng(png(2, 2, 0, [[4, 10, 10], [4, 20, 20]]));
+    for (const image of [sub, up, average, paeth]) expect([...(image?.data ?? [])].filter((_, i) => i % 4 === 0)).toEqual([10, 20, 30, 50]);
+  });
+  test('grey with alpha, and a palette with its transparency', () => {
+    const grey = decodePng(png(1, 1, 4, [[0, 99, 128]]));
+    expect([...(grey?.data ?? [])]).toEqual([99, 99, 99, 128]);
+    const indexed = decodePng(png(2, 1, 3, [[0, 0, 1]], [['PLTE', [255, 0, 0, 0, 0, 255]], ['tRNS', [64]]]));
+    expect([...(indexed?.data ?? [])]).toEqual([255, 0, 0, 64, 0, 0, 255, 255]);
+  });
+  test('a 16-bit PNG, broken data or too few rows are not read', () => {
+    expect(decodePng(png(1, 1, 0, [[0, 1]]).map((b, i) => (i === 24 ? 16 : b)))).toBeNull();
+    expect(decodePng(png(2, 2, 0, [[0, 10, 20]]))).toBeNull();
+    const broken = png(1, 1, 0, [[0, 1]]);
+    // The IDAT's deflated bytes, made nonsense: its first byte sits after the signature, IHDR (25) and the IDAT's length and name.
+    broken[8 + 25 + 8] = 0xff;
+    broken[8 + 25 + 9] = 0xff;
+    expect(decodePng(broken)).toBeNull();
   });
 });
 

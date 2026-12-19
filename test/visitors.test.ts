@@ -37,7 +37,7 @@ function browser(fetch: (request: Request) => Promise<Response>) {
     const response = await fetch(
       new Request(`https://example.com${path}`, {
         method,
-        headers: { ...(cookie ? { cookie } : {}), ...(fields ? { 'content-type': 'application/x-www-form-urlencoded' } : {}), ...headers },
+        headers: { ...(method === 'GET' || method === 'HEAD' ? {} : { origin: new URL('https://example.com').origin }), ...(cookie ? { cookie } : {}), ...(fields ? { 'content-type': 'application/x-www-form-urlencoded' } : {}), ...headers },
         body: fields ? new URLSearchParams(fields).toString() : undefined,
       }),
     );
@@ -61,7 +61,7 @@ describe('visitor accounts, off', () => {
     const runtime = startRuntime(store, { listen: false, log: () => {} });
     try {
       expect((await runtime.fetch(new Request('https://example.com/_/account'))).status).toBe(404);
-      expect((await runtime.fetch(new Request('https://example.com/_/account/signup', { method: 'POST' }))).status).toBe(404);
+      expect((await runtime.fetch(new Request('https://example.com/_/account/signup', { method: 'POST', headers: { origin: 'https://example.com' } }))).status).toBe(404);
       await runtime.chores(new Date());
       for (const table of VISITOR_TABLES) expect(await store.hasTable(table)).toBe(false);
       expect(runtime.visitors.loaded()).toBe(false);
