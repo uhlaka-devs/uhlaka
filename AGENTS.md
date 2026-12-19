@@ -759,6 +759,9 @@ What Uhlaka is and what it does: [README.md](README.md),
   network; the host's methods come from `extension-host.ts`), and a build's
   `budgetMs` (a build that stops keeps what it drew and the queue goes on
   from it). The installer's step is `uhlaka cloudflare` (`src/site/cloudflare.ts`).
+  These hooks hold for the whole process, and `bun test` runs every file in one
+  process in an order that changes: a test that sets one (or a `mock.module`)
+  gives it back in `afterAll`, as `test/worker.test.ts` does.
   A visitor's page is kept in Cloudflare's cache under its address and the
   live generation (`src/worker/edge.ts`, ADR 0117 d9): a response that is
   anyone's own must carry `Set-Cookie`, `Vary` or `private`/`no-store`, or

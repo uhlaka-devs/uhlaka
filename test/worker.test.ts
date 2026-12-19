@@ -9,7 +9,9 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { r2Files } from '../src/site/media-files.ts';
+import { connectMailWith } from '../src/site/mail.ts';
+import { makePicturesWith, r2Files } from '../src/site/media-files.ts';
+import { readFontsWith } from '../src/site/shipped.ts';
 import { buildWorker, wasmModules, wranglerSettings } from '../tools/worker.ts';
 import { fakeD1 } from './fake-d1.ts';
 import { fakeR2 } from './fake-r2.ts';
@@ -30,7 +32,16 @@ plugin({
 const { shim } = await import('../src/worker/bun.ts');
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-worker-test-'));
-afterAll(() => rm(dir, { recursive: true, force: true }));
+afterAll(async () => {
+  // The Worker, once started, sends mail over `cloudflare:sockets` and reads its fonts from its assets for
+  // the whole process (ADR 0116 d1, d6). Bun runs every test file in one process, in an order that changes
+  // from run to run, so a file after this one would mail through `worker-hooks.test.ts`'s stand-in socket,
+  // which never answers. Each way out is given back to Bun's own.
+  connectMailWith(null);
+  makePicturesWith(null);
+  readFontsWith((path) => Bun.file(path).bytes());
+  await rm(dir, { recursive: true, force: true });
+});
 
 describe('Bun, as the Worker is given it (ADR 0116 d1)', () => {
   test('a password hashed by Bun is checked by the Worker, and one hashed by the Worker by Bun', async () => {

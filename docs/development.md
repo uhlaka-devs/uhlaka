@@ -87,6 +87,16 @@ bun test                   # tests only
 node e2e/editor.cjs        # the editor in a real browser, start to exported files (needs Playwright)
 ```
 
+`bun test` runs every test file in one process, and in an order that changes
+from run to run. A test file that changes something the whole process shares
+gives it back when it ends: a Worker hook (`connectMailWith`,
+`makePicturesWith`, `readFontsWith`), a `mock.module`, a global. A file that
+runs after it would otherwise get its stand-in: once, a mail test timed out
+because the Worker's tests had left mail going through a socket that never
+answers. To look for such a leak, run the files in another order with
+`bun test --randomize --seed=<n> <files>` (it also reorders the tests inside
+each file, and some of them rely on their order, so read only the leak).
+
 Coverage is counted over the whole source tree: the unit tests, and what the
 browser ran in the end-to-end tests, traced back to the source lines. CI fails
 when it drops under the floor in `package.json`, or when a source file is
