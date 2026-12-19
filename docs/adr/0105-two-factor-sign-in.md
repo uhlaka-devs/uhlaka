@@ -86,6 +86,11 @@ on) and `two_factor_codes` (a backup code's hash and whose it is). The secret
 is kept as it is: a TOTP secret must be read to check a code, as every
 program that offers TOTP keeps it.
 
+*Amended 2026-12-18 (David, after the audit of the sign-in):* the secret is
+now kept sealed with the site's key (AES-256-GCM) and opened only to check a
+code, and backup codes carry 64 bits and are kept as an HMAC under the
+site's key; see ADR 0106, "Amended 2026-12-18", a1 and a2.
+
 Neither goes into a backup, as sessions and API keys do not. Putting a
 backup back on the same site keeps them; on a new installation, everyone
 signs in with their password and turns two-factor on again. A backup file

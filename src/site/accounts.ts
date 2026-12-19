@@ -13,7 +13,8 @@ import { NAME } from '../core/index.ts';
 import { languages } from './languages.ts';
 import { retellStart, startAs } from './start.ts';
 import { hasNothingOwn, readyCards } from './ready-sites.ts';
-import { backupHash, newBackupCodes, newTotpSecret, otpauthUri, totpStep } from './totp.ts';
+import { looksLikeBackupCode, newBackupCodes, newTotpSecret, otpauthUri, totpStep } from './totp.ts';
+import { throttle } from './throttle.ts';
 import { localShared, type Shared } from './shared.ts';
 import { cleanEmail, cleanRole, type LinkKind, passwordProblem, type Role, type Store, type User } from './store.ts';
 import { type AssertionAnswer, creationOptions, newChallenge, type RegistrationAnswer, requestOptions, verifyAssertion, verifyRegistration } from './webauthn.ts';
@@ -31,9 +32,6 @@ const BROWSER_SECONDS = 400 * 86_400;
 const SESSION_SECONDS = 30 * 86_400;
 const SETUP_HOURS = 1;
 const INVITE_HOURS = 72;
-/** Wrong passwords for one address in a window: enough for a person who mistypes, too few to guess. */
-const TRIES = 10;
-const TRIES_WINDOW_MS = 15 * 60 * 1000;
 /** How long who a session signs in is kept where the processes share it, before the database is asked again. */
 const SESSION_KEPT_MS = 60_000;
 /** How long the code may be typed after the password (ADR 0105 d3), and an app's new secret waits for its first code (d2). */
@@ -158,21 +156,24 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
     if (!kept) return false;
     const step = totpStep(kept.secret, typed);
     if (step !== null) return store.useTwoFactorStep(user.id, step);
-    return typed.replace(/[^A-Za-z0-9]/g, '').length === 10 && store.useBackupCode(user.id, backupHash(typed));
+    return looksLikeBackupCode(typed) && store.useBackupCode(user.id, typed);
   };
   /** A code asked of someone signed in (turning it off, new backup codes): wrong ones counted with their wrong passwords. */
-  const checkCode = async (user: User, typed: string): Promise<Response | null> => {
-    if (await tooMany(user.email)) return json({ error: 'too many wrong codes; wait a quarter of an hour' }, 429);
+  const checkCode = async (user: User, typed: string, from: string): Promise<Response | null> => {
+    if (await tooMany(user.email, from)) return json({ error: 'too many wrong codes; wait a quarter of an hour' }, 429);
     if (await codeIsRight(user, typed)) return null;
-    await failed(user.email);
+    await failed(user.email, from);
     return json({ error: 'that code is not right' }, 400);
   };
   const linkUrl = (secret: string): string => `${publicAddress}/admin/#link=${secret}`;
   const hasOwner = async (): Promise<boolean> => (await store.users()).some((u) => u.role === 'owner' && u.active);
 
-  // Wrong passwords are counted where the site's processes share them (ADR 0044 d4), by the address's hash.
-  const tooMany = async (email: string): Promise<boolean> => (await shared.count(`tries:${hashed(email)}`)) >= TRIES;
-  const failed = (email: string): Promise<number> => shared.hit(`tries:${hashed(email)}`, TRIES_WINDOW_MS);
+  // Wrong passwords, codes and passkeys are counted where the site's processes share them (ADR 0044 d4), by hashes:
+  // for one account from one place, and from one place for all (ADR 0106, amended 2026-12-18). Nobody can lock another out.
+  const tries = throttle(shared, 'tries');
+  const tooMany = (email: string, from: string): Promise<boolean> => tries.blocked(email, from);
+  const failed = (email: string, from: string): Promise<void> => tries.failed(email, from);
+  const forgetTries = (email: string, from: string): Promise<void> => tries.clear(email, from);
 
   /**
    * Who a session signs in is kept for a minute under the people's generation:
@@ -243,31 +244,31 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
               await shared.del(key);
               return startSession(user, 'password', caller);
             }
-            if (await tooMany(user.email)) {
+            if (await tooMany(user.email, caller.address)) {
               await shared.del(key);
               return json({ error: 'too many wrong codes; wait a quarter of an hour', signIn: true }, 429);
             }
             if (!(await codeIsRight(user, text('code')))) {
-              await failed(user.email);
+              await failed(user.email, caller.address);
               await log(user, 'sign-in-failed', 'code', caller);
               return json({ error: 'that code is not right', twoFactor: true }, 401);
             }
             await shared.del(key);
-            await shared.del(`tries:${hashed(user.email)}`);
+            await forgetTries(user.email, caller.address);
             return startSession(user, 'code', caller);
           }
           const email = text('email').trim().toLowerCase();
-          if (await tooMany(email)) return json({ error: 'too many wrong passwords; wait a quarter of an hour', signIn: true }, 429);
+          if (await tooMany(email, caller.address)) return json({ error: 'too many wrong passwords; wait a quarter of an hour', signIn: true }, 429);
           const user = await store.checkPassword(email, text('password'));
           if (!user) {
-            await failed(email);
+            await failed(email, caller.address);
             // Written only for an address that has an account here: what a stranger types is not kept.
             const known = (await store.users()).find((u) => u.email === email);
             if (known) await log(known, 'sign-in-failed', 'password', caller);
             return json({ error: 'that address and password do not match', signIn: true }, 401);
           }
           // With a second factor, the wrong tries are forgotten only once it is right too.
-          if (!hasSecondFactor(user)) await shared.del(`tries:${hashed(email)}`);
+          if (!hasSecondFactor(user)) await forgetTries(email, caller.address);
           return signedIn(user, 'password', caller);
         }
         case 'DELETE /api/session': {
@@ -356,9 +357,9 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
       } catch {
         return json({ error: 'that is not a passkey\'s answer' }, 400);
       }
-      const asked = challenge ? await shared.get(`passkey-sign:${challenge}`) : null;
+      // Read and forgotten in one step: of two answers to one question at once, only one goes on (a synced passkey's count stays 0).
+      const asked = challenge ? await shared.take(`passkey-sign:${challenge}`) : null;
       if (!asked) return json({ error: 'that took too long; try again' }, 400);
-      await shared.del(`passkey-sign:${challenge}`);
       const ticketKey = ticket ? `2fa-ticket:${hashed(ticket)}` : '';
       const ticketUser = ticketKey ? await shared.get(ticketKey) : null;
       if (ticket && (!ticketUser || ticketUser !== asked)) return json({ error: 'that took too long; sign in again', signIn: true }, 401);
@@ -366,17 +367,17 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
       const kept = await store.passkey(answer.id.replace(/=+$/, ''));
       const user = kept ? await store.user(kept.userId) : null;
       if (!kept || !user?.active || (ticketUser && kept.userId !== ticketUser)) return json({ error: 'this passkey is not one of this site\'s; sign in with your password' }, 401);
-      if (await tooMany(user.email)) return json({ error: 'too many wrong tries; wait a quarter of an hour', signIn: true }, 429);
+      if (await tooMany(user.email, caller.address)) return json({ error: 'too many wrong tries; wait a quarter of an hour', signIn: true }, 429);
       try {
         const count = verifyAssertion(answer, { challenge, origin: publicAddress, rpId, userVerified: !ticket }, kept);
         await store.passkeyUsed(kept.id, count);
       } catch (error) {
-        await failed(user.email);
+        await failed(user.email, caller.address);
         await log(user, 'sign-in-failed', 'passkey', caller);
         return json({ error: error instanceof Error ? error.message : String(error) }, 401);
       }
       if (ticketKey) await shared.del(ticketKey);
-      await shared.del(`tries:${hashed(user.email)}`);
+      await forgetTries(user.email, caller.address);
       return startSession(user, 'passkey', caller);
     },
 
@@ -427,7 +428,7 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
       };
       const newCodes = async (): Promise<string[]> => {
         const codes = newBackupCodes();
-        await store.setBackupCodes(me.id, codes.map(backupHash));
+        await store.setBackupCodes(me.id, codes);
         return codes;
       };
       const route = `${request.method} ${url.pathname}`;
@@ -443,14 +444,14 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
         if (me.twoFactor) return json({ error: 'two-factor is already on' }, 400);
         const secret = await shared.get(pending);
         if (!secret) return json({ error: 'that took too long; start again' }, 400);
-        if (await tooMany(me.email)) return json({ error: 'too many wrong codes; wait a quarter of an hour' }, 429);
+        if (await tooMany(me.email, caller.address)) return json({ error: 'too many wrong codes; wait a quarter of an hour' }, 429);
         const step = totpStep(secret, code);
         if (step === null) {
-          await failed(me.email);
+          await failed(me.email, caller.address);
           return json({ error: 'that code is not right; type the one the app shows now' }, 400);
         }
         const codes = newBackupCodes();
-        await store.setTwoFactor(me.id, secret, step, codes.map(backupHash));
+        await store.setTwoFactor(me.id, secret, step, codes);
         await shared.del(pending);
         // Signed out everywhere else (d2): a session someone else had does not keep them in.
         await store.endOtherSessions(me.id, cookieOf(request));
@@ -463,7 +464,7 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
         const off = !url.pathname.endsWith('/codes');
         // A site that requires a second factor keeps the last one (ADR 0106 d4).
         if (off && !me.passkeys && (await required())) return json({ error: 'this site requires a second factor: add a passkey before you turn this off' }, 400);
-        const refused = await checkCode(me, code);
+        const refused = await checkCode(me, code, caller.address);
         if (refused) return refused;
         if (!off) {
           await log(me, 'two-factor.codes', '', caller);
@@ -500,9 +501,8 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
           return json({ options: creationOptions({ id: rpId, name: site.name || rpId }, me, challenge, await store.passkeys(me.id)) });
         }
         case 'PUT': {
-          const challenge = await shared.get(pending);
+          const challenge = await shared.take(pending);
           if (!challenge) return json({ error: 'that took too long; start again' }, 400);
-          await shared.del(pending);
           let made: ReturnType<typeof verifyRegistration>;
           try {
             made = verifyRegistration(body.response as RegistrationAnswer, { challenge, origin: publicAddress, rpId });

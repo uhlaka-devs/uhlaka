@@ -587,6 +587,16 @@ What Uhlaka is and what it does: [README.md](README.md),
   `X-Forwarded-For` is believed only from a proxy on this machine, a private
   network or `UHLAKA_TRUSTED_PROXIES`, read from its end. Never read the
   header yourself; a limit counted by address would be the visitor's to pick.
+- **Signing in, hardened** (ADR 0106 and ADR 0138, amended 2026-12-18): a
+  one-time value in `Shared` (a passkey's question, a provider's `state`, a
+  code's link) is read with `take`, never `get` then `del`. Wrong tries are
+  counted by `throttle` (`src/site/throttle.ts`): per account *and* client
+  address, plus a budget per address; never by the account alone. Every
+  admin or account route that changes something passes `sameOrigin`
+  (`src/site/same-origin.ts`). A code is compared with `timingSafeEqual`
+  (`sameText`, `matchBackupCode` in `totp.ts`). The TOTP secret is kept
+  sealed (`sealSecret`) under the meta key `auth:key`, never in a backup.
+  An OpenID provider lists its `algorithms`; `none` and HS* are never taken.
 - **What anyone reads through the API** is what the site shows everyone: a
   published page or entry goes out through `forEveryone` in `api-v1.ts`
   (no block with a `who`, no quiz answers), as the export's data does.

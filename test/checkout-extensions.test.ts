@@ -110,7 +110,7 @@ function browser(fetch: (request: Request) => Promise<Response>) {
   const go = async (method: string, path: string, fields?: Record<string, string>): Promise<Response> => {
     const cookie = [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
     const response = await fetch(
-      new Request(`https://example.com${path}`, { method, headers: { ...(cookie ? { cookie } : {}), ...(fields ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) }, body: fields ? new URLSearchParams(fields).toString() : undefined }),
+      new Request(`https://example.com${path}`, { method, headers: { ...(method === 'GET' || method === 'HEAD' ? {} : { origin: new URL('https://example.com').origin }), ...(cookie ? { cookie } : {}), ...(fields ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) }, body: fields ? new URLSearchParams(fields).toString() : undefined }),
     );
     for (const set of response.headers.getSetCookie()) {
       const [pair] = set.split(';');

@@ -36,7 +36,7 @@ function browser(fetch: (request: Request) => Promise<Response>) {
     const response = await fetch(
       new Request(`https://example.com${path}`, {
         method,
-        headers: { ...(cookie ? { cookie } : {}), ...(fields ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) },
+        headers: { ...(method === 'GET' || method === 'HEAD' ? {} : { origin: new URL('https://example.com').origin }), ...(cookie ? { cookie } : {}), ...(fields ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) },
         body: fields ? new URLSearchParams(fields).toString() : undefined,
       }),
     );
@@ -77,7 +77,7 @@ describe('a code by e-mail', () => {
       expect(shown.settings.ways).toEqual({ password: true, code: false, passkey: false, google: false, apple: false, microsoft: false, facebook: false });
       // Off, the code's pages are not there.
       const runtime = startRuntime(store, { listen: false, log: () => {} });
-      expect((await runtime.fetch(new Request('https://example.com/_/account/code', { method: 'POST' }))).status).toBe(404);
+      expect((await runtime.fetch(new Request('https://example.com/_/account/code', { method: 'POST', headers: { origin: 'https://example.com' } }))).status).toBe(404);
       runtime.stop();
     } finally {
       editor.stop();

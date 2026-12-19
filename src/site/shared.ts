@@ -33,6 +33,12 @@ export interface Shared {
   /** Keeps a value for a while. Values kept for longer than a minute are also written to disk, when there is one. */
   set(key: string, value: string, ms: number): Promise<void>;
   del(key: string): Promise<void>;
+  /**
+   * Reads a value and forgets it in one step: of two requests that take the
+   * same key at once, only one gets the value (a passkey's question, a
+   * provider's `state`). Null when it is not there, or has run out.
+   */
+  take(key: string): Promise<string | null>;
   /** Counts one more try in a window that starts with the first one, and says how many there were, this one with them. */
   hit(key: string, windowMs: number): Promise<number>;
   /** How many tries were counted, without counting one. */
@@ -110,6 +116,13 @@ export function localShared(options: { dir?: string; now?: () => number } = {}):
     async del(key) {
       kept.delete(key);
       if (options.dir) rmSync(file(key), { force: true });
+    },
+    async take(key) {
+      // Nothing is awaited between the read and the delete: in one process, that is one step.
+      const value = fresh(key);
+      kept.delete(key);
+      if (options.dir) rmSync(file(key), { force: true });
+      return value;
     },
     async hit(key, windowMs) {
       const count = Number(fresh(key) ?? 0) + 1;
@@ -189,6 +202,15 @@ export function valkeyShared(
         async () => void (await send('DEL', key)),
         () => fallback.del(key),
       ),
+    // GETDEL (Valkey, Redis 6.2 and later) reads and deletes in one command.
+    take: (key) =>
+      ask(
+        async () => {
+          const value = await send('GETDEL', key);
+          return value === null || value === undefined ? null : String(value);
+        },
+        () => fallback.take(key),
+      ),
     hit: (key, windowMs) =>
       ask(
         async () => {
@@ -255,6 +277,7 @@ export function switchable(first: Shared): Shared & { use(next: Shared): void } 
     get: (key) => current.get(key),
     set: (key, value, ms) => current.set(key, value, ms),
     del: (key) => current.del(key),
+    take: (key) => current.take(key),
     hit: (key, windowMs) => current.hit(key, windowMs),
     count: (key) => current.count(key),
     claim: (key, ms) => current.claim(key, ms),
