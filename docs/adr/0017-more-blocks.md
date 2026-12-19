@@ -40,5 +40,5 @@ are exported with it, and cannot be deleted while it shows them.
 
 ## Not done here
 
-- Bringing a WordPress gallery over as a gallery block (it comes as pictures).
+- ~~Bringing a WordPress gallery over as a gallery block (it comes as pictures).~~ Done in ADR 0150 d3.
 - ~~Structured data for search engines (`FAQPage`).~~ Done in ADR 0061.

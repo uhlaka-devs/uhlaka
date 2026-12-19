@@ -164,6 +164,42 @@ interface ShopInput {
   picture: (id: string) => { src: string; alt: string } | null;
   /** The names of the products' categories, by their term's number (ADR 0151 d3): what a coupon's categories name. */
   productCategories?: Map<string, string>;
+  /** Each product's translations from WPML or Polylang (ADR 0150): the item, its language, its own address here ('' for the main one's). */
+  translated?: Map<WooItem, { item: WooItem; language: string; slug: string }[]>;
+  /** Products written only in another language (ADR 0117 d6, ADR 0150). */
+  only?: Map<WooItem, string>;
+}
+
+type Attribute = { key: string; name: string; values: [string, string][]; variation: boolean; position: number };
+
+/**
+ * What a product shows at the top of its text (ADR 0136 d2): its gallery,
+ * after the main picture (the entry's cover), and its attributes that are
+ * not options in a table, as WooCommerce's "Additional information". A
+ * translation reads its own (ADR 0150).
+ */
+function shownOf(item: WooItem, kind: string, picture: ShopInput['picture']): { attributes: Attribute[]; blocks: Block[] } {
+  const m = item.meta;
+  const blocks: Block[] = [];
+  const gallery = (m.get('_product_image_gallery') ?? '').split(',').map((id) => picture(id.trim())).filter((p): p is { src: string; alt: string } => p !== null);
+  if (gallery.length) blocks.push({ id: newId(), type: 'gallery', content: { title: '', images: gallery.slice(0, 48).map((image) => ({ image, caption: '' })) } });
+  const attributes = [...((unserialize(m.get('_product_attributes') ?? '') as Map<string, PhpValue> | null) ?? new Map<string, PhpValue>())]
+    .map(([key, raw]): Attribute => {
+      const taxonomy = phpGet(raw, 'is_taxonomy') === 1 || phpGet(raw, 'is_taxonomy') === true || String(phpGet(raw, 'is_taxonomy')) === '1';
+      const name = taxonomy ? title(key) : String(phpGet(raw, 'name') ?? key).trim();
+      // A taxonomy's values are the product's terms of it, by their address name; one's own are written `S | M | L`.
+      const values: [string, string][] = taxonomy
+        ? item.categories.filter((c) => c.domain === key).map((c) => [c.nicename, c.name || c.nicename])
+        : String(phpGet(raw, 'value') ?? '').split('|').map((v) => v.trim()).filter(Boolean).map((v) => [v, v]);
+      return { key: key.toLowerCase(), name, values, variation: String(phpGet(raw, 'is_variation') ?? '') === '1' || phpGet(raw, 'is_variation') === true, position: Number(phpGet(raw, 'position') ?? 0) };
+    })
+    .filter((a) => a.name && a.values.length)
+    .sort((a, b) => a.position - b.position);
+  const described = attributes.filter((a) => !a.variation || kind !== 'variable');
+  if (described.length) {
+    blocks.push({ id: newId(), type: 'table', content: { title: '', table: { header: false, rows: described.slice(0, 30).map((a) => [a.name.slice(0, 200), a.values.map(([, v]) => v).join(', ').slice(0, 500)]) }, caption: '' } });
+  }
+  return { attributes, blocks };
 }
 
 /** Reads the shop out of the export's items (ADR 0136 d2). */
@@ -214,27 +250,9 @@ export function planShop(input: ShopInput): { shop: PlannedShop; notes: string[]
     let backorders = false;
     const allows = (meta: Map<string, string>): boolean => ['yes', 'notify'].includes(meta.get('_backorders') ?? '') || meta.get('_stock_status') === 'onbackorder';
 
-    // The gallery, after the main picture (the entry's cover), at the top of the text.
-    const gallery = (m.get('_product_image_gallery') ?? '').split(',').map((id) => input.picture(id.trim())).filter((p): p is { src: string; alt: string } => p !== null);
-    if (gallery.length) extra.push({ id: newId(), type: 'gallery', content: { title: '', images: gallery.slice(0, 48).map((image) => ({ image, caption: '' })) } });
-
-    // Attributes: those of variations become options; the others are said in a table, as WooCommerce's "Additional information".
-    const attributes = [...((unserialize(m.get('_product_attributes') ?? '') as Map<string, PhpValue> | null) ?? new Map<string, PhpValue>())]
-      .map(([key, raw]) => {
-        const taxonomy = phpGet(raw, 'is_taxonomy') === 1 || phpGet(raw, 'is_taxonomy') === true || String(phpGet(raw, 'is_taxonomy')) === '1';
-        const name = taxonomy ? title(key) : String(phpGet(raw, 'name') ?? key).trim();
-        // A taxonomy's values are the product's terms of it, by their address name; one's own are written `S | M | L`.
-        const values: [string, string][] = taxonomy
-          ? item.categories.filter((c) => c.domain === key).map((c) => [c.nicename, c.name || c.nicename])
-          : String(phpGet(raw, 'value') ?? '').split('|').map((v) => v.trim()).filter(Boolean).map((v) => [v, v]);
-        return { key: key.toLowerCase(), name, values, variation: String(phpGet(raw, 'is_variation') ?? '') === '1' || phpGet(raw, 'is_variation') === true, position: Number(phpGet(raw, 'position') ?? 0) };
-      })
-      .filter((a) => a.name && a.values.length)
-      .sort((a, b) => a.position - b.position);
-    const described = attributes.filter((a) => !a.variation || kind !== 'variable');
-    if (described.length) {
-      extra.push({ id: newId(), type: 'table', content: { title: '', table: { header: false, rows: described.slice(0, 30).map((a) => [a.name.slice(0, 200), a.values.map(([, v]) => v).join(', ').slice(0, 500)]) }, caption: '' } });
-    }
+    // The gallery and the table of attributes, at the top of the text; a translation draws its own (ADR 0150).
+    const { attributes, blocks: shown } = shownOf(item, kind, input.picture);
+    extra.push(...shown);
 
     const product: PlannedProductData = {
       price: wooMoney(m.get('_regular_price')) ?? wooMoney(m.get('_price')),
@@ -369,8 +387,18 @@ export function planShop(input: ShopInput): { shop: PlannedShop; notes: string[]
     if (backorders && product.counted) product.backorders = true;
 
     const tax = m.get('_tax_status') === 'none' ? 'none' : (m.get('_tax_class') ?? '').trim() || 'standard';
+    // Its translations (ADR 0150): their own words, gallery and table; what the product costs and holds is the main one's.
+    const translations: NonNullable<PlannedPost['translations']> = {};
+    for (const one of input.translated?.get(item) ?? []) {
+      const words = input.asEntry(one.item, one.slug || slug);
+      const buttons = extra.filter((b) => b.type === 'buttons').map((b) => ({ ...b, id: newId() }));
+      translations[one.language] = { slug: one.slug, title: words.title, description: words.description, excerpt: words.excerpt, fields: {}, values: {}, blocks: [...shownOf(one.item, kind, input.picture).blocks, ...buttons, ...words.blocks] };
+    }
+    const only = input.only?.get(item);
     products.push({
       ...base,
+      ...(Object.keys(translations).length ? { translations } : {}),
+      ...(only ? { only } : {}),
       categories: item.categories.filter((c) => c.domain === 'product_cat' && c.nicename !== 'uncategorized').map((c) => c.name || c.nicename),
       tags: item.categories.filter((c) => c.domain === 'product_tag').map((c) => c.name || c.nicename),
       blocks: [...extra, ...base.blocks],
@@ -380,8 +408,9 @@ export function planShop(input: ShopInput): { shop: PlannedShop; notes: string[]
       stock,
     });
 
-    // Reviews: approved, with stars; the owner's first reply under one is the shop's answer.
-    const comments = childrenOf(item.el, 'wp:comment').map((c) => ({
+    // Reviews: approved, with stars; the owner's first reply under one is the shop's answer. Those written on a translation are the product's too.
+    const comments = [item, ...(input.translated?.get(item) ?? []).map((one) => one.item)].flatMap((written) => childrenOf(written.el, 'wp:comment').map((c) => ({
+      on: written.id,
       id: textOf(c, 'wp:comment_id'),
       parent: textOf(c, 'wp:comment_parent') || '0',
       approved: textOf(c, 'wp:comment_approved') === '1',
@@ -390,11 +419,11 @@ export function planShop(input: ShopInput): { shop: PlannedShop; notes: string[]
       at: textOf(c, 'wp:comment_date').replace(' ', 'T'),
       body: plainText(parseHtml(child(c, 'wp:comment_content')?.text ?? '')).trim(),
       rating: Number(childrenOf(c, 'wp:commentmeta').find((cm) => textOf(cm, 'wp:meta_key') === 'rating')?.children.find((x) => x.name === 'wp:meta_value')?.text.trim() ?? ''),
-    }));
+    })));
     for (const c of comments) {
       if (!c.approved || c.parent !== '0' || !['review', ''].includes(c.kind) || !Number.isInteger(c.rating) || c.rating < 1 || c.rating > 5) continue;
-      const answer = comments.find((r) => r.parent === c.id && r.approved)?.body ?? '';
-      reviews.push({ product: slug, key: `${item.id}:${c.id}`, name: (c.name || 'A buyer').slice(0, 80), stars: c.rating, body: c.body.slice(0, REVIEW_MAX), answer: answer.slice(0, REVIEW_MAX), at: /^\d{4}-\d{2}-\d{2}/.test(c.at) ? `${c.at}${c.at.length === 19 ? 'Z' : ''}` : `${today}T00:00:00Z` });
+      const answer = comments.find((r) => r.on === c.on && r.parent === c.id && r.approved)?.body ?? '';
+      reviews.push({ product: slug, key: `${c.on}:${c.id}`, name: (c.name || 'A buyer').slice(0, 80), stars: c.rating, body: c.body.slice(0, REVIEW_MAX), answer: answer.slice(0, REVIEW_MAX), at: /^\d{4}-\d{2}-\d{2}/.test(c.at) ? `${c.at}${c.at.length === 19 ? 'Z' : ''}` : `${today}T00:00:00Z` });
     }
   }
 
