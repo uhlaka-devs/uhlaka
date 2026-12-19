@@ -190,6 +190,13 @@ backup codes are kept). The visitors' part is in ADR 0138's amendment.
   turns two-factor off). **Schema version 19** seals every secret already
   there, widens the column on Postgres and MySQL, and gives each backup code
   its version.
+  *Open for a later decision:* the site's key lives in the same database
+  as what it seals (in `meta`, never in a backup). It protects the secrets
+  from a leak of the two-factor table or of a backup, not from a copy of
+  the whole database. A key held outside the database (an environment
+  variable, a Cloudflare secret) would close that, at the cost of every
+  TOTP secret being lost with the key; merged as built on 2026-12-19
+  (David: "poti uni tot"), the choice left to David.
 - **a2. Backup codes carry 64 bits, drawn without bias, kept as an HMAC.**
   Thirteen letters of the 31 easy to read (`xxxxx-xxxx-xxxx`, 64.4 bits),
   each drawn by rejection sampling (a random byte of 248 or more is passed
