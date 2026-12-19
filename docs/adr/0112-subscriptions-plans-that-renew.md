@@ -122,15 +122,16 @@ In `uhlaka-extensions`, `subscriptions/` (1.0.0), on the model of Courses
 
 ### d5. Left out, for now
 
-- Periods shorter than a month, free trials, and changing plan with what was
+- ~~Periods shorter than a month, free trials, and changing plan with what was
   paid counted (upgrades and downgrades). A member who wants another plan
-  stops one and buys the other.
-- A coupon on renewals: a renewal is at the price of the day.
-- A screen of the Shop listing every subscription. The owner sees them by
+  stops one and buys the other.~~ Done in ADR 0151 d4.
+- ~~A coupon on renewals: a renewal is at the price of the day.~~ Done in
+  ADR 0151 d5.
+- ~~A screen of the Shop listing every subscription. The owner sees them by
   plan (the column), by member (My account, as the member sees it), by order
   and in Statistics. A screen in the Shop group of the menu is a place a view
   cannot name yet (ADR 0089 d2); it is decided with bookings, whose calendar
-  needs the same.
+  needs the same.~~ Done in ADR 0151 d6.
 
 ## Versions
 

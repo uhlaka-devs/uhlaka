@@ -151,3 +151,4 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0147 — The speed figures on Cloudflare: measured on a real account from outside, and a publish no longer hidden by the edge cache](0147-the-speed-figures-on-cloudflare.md)
 - [ADR 0148 — Bookings by the night and by person, a paid booking cancelled and refunded, and newsletter issues in HTML, by list, at a chosen time](0148-stays-people-and-newsletter-lists.md)
 - [ADR 0150 — The import: a category into a type the site has, the fields of Advanced Custom Fields, galleries, and products in other languages](0150-import-fields-galleries-and-products-in-other-languages.md)
+- [ADR 0151 — Planned sales, backorders, coupon limits, subscriptions by the week with days free and plan changes, and a form's sum in other currencies](0151-planned-sales-backorders-coupon-limits-and-subscriptions-grown.md)

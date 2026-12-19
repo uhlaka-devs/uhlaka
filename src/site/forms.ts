@@ -18,6 +18,11 @@
 import {
   answersText,
   type Block,
+  buyerCurrency,
+  convert,
+  CURRENCY_COOKIE,
+  normalizeShopSettings,
+  type ShopCurrency,
   checkAnswers,
   type CheckAnswer,
   checkReasons,
@@ -244,14 +249,23 @@ export function startForms(
     let paying = '';
     if (hasPrices(kept)) {
       const said = wordsFor(site.language);
-      answers.push({ id: 'total', label: said.formTotal, value: moneyText(checked.total, site.business?.currency || 'RON', site.language) });
+      const main = site.business?.currency || 'RON';
+      // In the buyer's currency (ADR 0151 d6): the one the shop's switcher keeps, each price converted to the cent, as the page added them.
+      const shop = normalizeShopSettings(await store.shopSettings());
+      const cookie = (request.headers.get('cookie') ?? '').split(';').map((x) => x.trim().split('=')).find(([k]) => k === CURRENCY_COOKIE)?.[1] ?? '';
+      const code = shop.on && shop.currencies.length ? buyerCurrency(main, shop.currencies, languageAt(site, back), cookie) : main;
+      const other: ShopCurrency | null = code === main ? null : (shop.currencies.find((c) => c.code === code) ?? null);
+      const inOther = other ? checkAnswers(kept, (n) => fields.getAll(n), (n): SentFile[] => (sent.get(n) ?? []).map((f) => ({ name: f.name, size: f.size })), (cents) => convert(cents, { ...other, rounding: 'none' })) : null;
+      const total = other && inOther && 'total' in inOther ? inOther.total : checked.total;
+      answers.push({ id: 'total', label: said.formTotal, value: other ? `${moneyText(total, other.code, site.language)} (${moneyText(checked.total, main, site.language)})` : moneyText(checked.total, main, site.language) });
       if (kept.pay && checked.total > 0 && email) {
         try {
           const { shopGate } = await import('../parts/shop/gate.ts');
           const visitor = options.visitor ? await options.visitor(request).catch(() => null) : null;
           const made = await shopGate(store).formOrder({
             title: kept.title,
-            total: checked.total,
+            total,
+            ...(other ? { currency: other.code } : {}),
             detail: pricedDetail(kept, checked.answers),
             ...(kept.rate !== undefined ? { rate: kept.rate } : {}),
             name: from,

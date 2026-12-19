@@ -132,7 +132,11 @@ Rules that keep the site editable and good-looking:
   form's `base` (a fee). The server counts the total, never the page. With
   `pay: true` (and a required `email` field with no `when`) a total above 0
   becomes a shop order of one line without a product, at the form's `rate`
-  (one of the shop's), and the visitor goes to its page to pay.
+  (one of the shop's), and the visitor goes to its page to pay. In a shop
+  with other currencies (ADR 0151 d7) the form is drawn in each and the
+  server counts the sum in the buyer's (the currency cookie), each price
+  converted to the cent (`checkAnswers`' fourth argument); the order is
+  made in it.
 - **More than one language:** `settings.languages`, and each page's
   `translations` (ADR 0032). Write the main language first. An entry written
   in one other language only has `only: "<code>"` and no translations
@@ -319,7 +323,17 @@ What Uhlaka is and what it does: [README.md](README.md),
   at a time and puts `renews` on the order's line. A renewal is always a new
   order, made by `host.orders.again`, taken by the way that paid when it
   answers `checkout.again`, otherwise sent to the buyer; never a charge
-  outside an order.
+  outside an order. Since ADR 0151 d4 a trait may also mark a choice of
+  two options `renewsIn` (months, then weeks: the second makes `renews`
+  count weeks, at most 52) and a number `trial` (days free, 1–90); read
+  them with `renewalOf`, never the fields yourself. A line with days free
+  costs 0 and keeps `trial`; a buyer (address or account) gets them once
+  per product (`hadTrial`). A plan changes only through an extension:
+  `host.orders.again(id, product, to)` renews into another plan,
+  `host.orders.changePlan(id, product, to, { from, until })` makes an
+  order at once less what is left of the period (the order's `changes`
+  names the earlier one). A coupon with `renewals` is taken off renewals
+  again without taking a use (d5).
 - **A booking paid** (ADR 0114): an extension that uses `orders` makes an
   order of one product with `host.orders.make` (its price now, a `detail`
   under the line, no delivery); the buyer chooses how to pay on the order's
@@ -474,6 +488,20 @@ What Uhlaka is and what it does: [README.md](README.md),
   order of its own; an order given back in parts never gets the whole storno.
   `POST /api/shop/refund` gives one; a payment extension is asked
   `checkout.refund` only when the owner chooses it, and a refusal keeps nothing.
+- **Planned sales, backorders, coupon limits** (ADR 0151 d1–d3): a
+  product's `saleFrom` / `saleUntil` (UTC days, the last included) decide
+  whether its sale holds: always ask `priceOf(product, variant, now)` or
+  `saleOn`, never `product.sale` alone. A page's key carries `saleState`
+  so the daily chore (`saleChores`) redraws only the pages whose sale
+  started or ended. `backorders: true` (counted, not a gift card) lets the
+  stock go below 0 (`take` returns what was owed, kept on the line as
+  `backorder`); `inStock` is true for it, `onBackorder` says whether it is
+  bought so now. A coupon's `products`, `categories`, `emails`, `free` and
+  `renewals` live in `shop_coupon_limits` (code → JSON): read coupons with
+  `readCoupons`, write their limits with `keepLimits`, never `asCoupon` on
+  `shop_coupons` alone. `couponTakes` decides each line (`off`), and
+  `totalsOf` shares the discount and its VAT among the lines taken only;
+  `couponFor` is asked at checkout, once the address is known.
 - **Gift cards** (ADR 0135 d2): a product with `giftCard: true` (and
   `giftOwn: { min, max }` for the buyer's own value, kept on the cart's line
   as `amount`) is sold VAT-free, takes no coupon and is never delivered; its
