@@ -325,7 +325,33 @@ export interface PublicBlockField {
   required: boolean;
   /** For a choice, what it may be. */
   options: string[];
+  /**
+   * For a choice on an entry's page (ADR 0148 d4): its options are the lines
+   * of this field of the entry the page shows (a service's people or rooms).
+   * Drawn only when the entry has some; the extension checks the one sent.
+   */
+  from?: string;
+  /**
+   * Drawn only on the page of an entry whose field `field` is one of `is`
+   * (ADR 0148 d4), `''` naming an empty field: a stay's day of leaving. Its
+   * `required` is asked by the page where it is drawn, never by the server.
+   */
+  when?: { field: string; is: string[] };
 }
+
+/** What a field's value is when a block field's `when` compares it (ADR 0148 d4): a word, `true`, or '' for none. */
+export const whenValue = (value: unknown): string => (value === null || value === undefined || value === false ? '' : String(value).trim());
+
+/** Whether a block's field is drawn on the page of an entry with these fields (ADR 0148 d4); always, off an entry, unless it names one. */
+export function blockFieldShown(field: { when?: PublicBlockField['when']; from?: string }, fields: Record<string, unknown> | null | undefined): boolean {
+  if (field.when && !field.when.is.includes(whenValue(fields?.[field.when.field]))) return false;
+  if (field.from && !fromOptions(fields?.[field.from]).length) return false;
+  return true;
+}
+
+/** A choice's options drawn from an entry's field (ADR 0148 d4): its lines, each once, at most 30. */
+export const fromOptions = (value: unknown): string[] =>
+  typeof value === 'string' ? [...new Set(value.split(/\r?\n/).map((line) => line.trim().slice(0, 120)).filter(Boolean))].slice(0, 30) : [];
 
 /**
  * The groups of "Add a block" (ADR 0073) an extension's block may name
@@ -677,10 +703,13 @@ function extensionTypes(m: Record<string, unknown>, problems: string[], actions:
 /** The kinds of field a trait may add: a type's own, but files and pictures, which an extension has no way to fill. */
 const TRAIT_FIELD_KINDS: readonly TypeFieldKind[] = ['text', 'longtext', 'number', 'date', 'yesno', 'choice', 'link', 'entries'];
 
+/** The most fields a trait adds to a type: 8 until a service booked by the night needed more (ADR 0148 d4). */
+export const TRAIT_FIELDS_MAX = 16;
+
 /** A type's fields, parts and columns (ADR 0089 step 4), checked. */
 function traitParts(raw: Record<string, unknown>, where: string, problems: string[], actions: ExtensionAction[]): Pick<ExtensionType, 'fields' | 'parts' | 'columns'> {
   const fields: TraitField[] = [];
-  for (const f of list(raw.fields).slice(0, 8)) {
+  for (const f of list(raw.fields).slice(0, TRAIT_FIELDS_MAX)) {
     if (!isObject(f)) continue;
     const key = text(f.key, 40);
     const kind = TRAIT_FIELD_KINDS.find((k) => k === f.kind);
@@ -1025,8 +1054,27 @@ function blockField(raw: unknown, problems: string[], where: string): PublicBloc
     return null;
   }
   const options = kind === 'select' ? [...new Set(list(raw.options).map((o) => text(o, 120)).filter(Boolean))].slice(0, 30) : [];
-  if (kind === 'select' && options.length === 0) problems.push(`${where}.${key}: a choice needs its options`);
-  return { key, label: text(raw.label, 400) || key, kind, required: kind === 'consent' || raw.required === true, options };
+  // A choice whose options are an entry's field (ADR 0148 d4), and a field drawn only on some entries' pages.
+  const from = raw.from === undefined ? '' : text(raw.from, 40);
+  if (raw.from !== undefined && (kind !== 'select' || !KEY.test(from))) problems.push(`${where}.${key}: a choice takes its options from a field of the entry it names`);
+  if (kind === 'select' && options.length === 0 && !from) problems.push(`${where}.${key}: a choice needs its options`);
+  let when: PublicBlockField['when'];
+  if (raw.when !== undefined) {
+    const w = isObject(raw.when) ? raw.when : {};
+    const field = text(w.field, 40);
+    const is = (Array.isArray(w.is) ? w.is : [w.is]).filter((v) => typeof v === 'string' || typeof v === 'boolean').map((v) => (v === false ? '' : String(v).trim().slice(0, 120))).slice(0, 12);
+    if (!KEY.test(field) || !is.length) problems.push(`${where}.${key}: "when" is { "field": a field of the entry, "is": a value or a list of them }`);
+    else when = { field, is: [...new Set(is)] };
+  }
+  return {
+    key,
+    label: text(raw.label, 400) || key,
+    kind,
+    required: kind === 'consent' || raw.required === true,
+    options,
+    ...(from && kind === 'select' && KEY.test(from) ? { from } : {}),
+    ...(when ? { when } : {}),
+  };
 }
 
 /** The blocks an extension adds to the public site (ADR 0062 d6), each posted to one of its routes that takes POST. */
@@ -1376,7 +1424,9 @@ export function cleanBlockPost(block: PublicBlock, sent: URLSearchParams): { fie
           if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(given)) problems.push(`${f.key}: not a time of day`);
           break;
         case 'select':
-          if (!f.options.includes(given)) problems.push(`${f.key}: not one of its options`);
+          // Options drawn from the entry (ADR 0148 d4): any one line, which the extension checks against its entry.
+          if (f.from) value = given.replace(/\s+/g, ' ');
+          else if (!f.options.includes(given)) problems.push(`${f.key}: not one of its options`);
           break;
         case 'consent':
           value = given === 'yes';
@@ -1387,7 +1437,8 @@ export function cleanBlockPost(block: PublicBlock, sent: URLSearchParams): { fie
           break;
       }
     if (f.kind === 'consent' && value !== true) value = false;
-    if (f.required && (value === null || value === false)) problems.push(`${f.key}: needed`);
+    // A field drawn on some pages only (ADR 0148 d4) is never needed by the server: the page asks for it where it is drawn.
+    if (f.required && !f.when && !f.from && (value === null || value === false)) problems.push(`${f.key}: needed`);
     fields[f.key] = value;
   }
   return { fields, problems };
