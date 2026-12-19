@@ -1,8 +1,9 @@
 # ADR 0149 — The editor and the admin before beta 1: files dropped on the page, the site's own links, Undo for the style, and pictures edited by an agent
 
-- **Status:** Proposed (built on David's "da" of 2026-12-18 to building
-  ADR 0146 d2 in parallel threads, of which this is items 8 to 16; the way
-  each is done waits for his yes)
+- **Status:** Accepted (David, 2026-12-19: "poti uni tot", after
+  being told it merges once he accepts it; built on his "da" of
+  2026-12-18 to building ADR 0146 d2 in parallel threads, of which this is
+  items 8 to 16)
 - **Date:** 2026-12-18
 - **Asked by:** David, 2026-12-18, project thread "Build beta 1 editor and
   admin pieces", ADR 0146 d2 "The editor and the admin"
