@@ -23,10 +23,18 @@ let ends = $state('');
 let uses = $state('');
 let minimum = $state('');
 let known = $state(false);
+// What it is limited to (ADR 0151 d3, d5).
+let products = $state('');
+let categories = $state('');
+let emails = $state('');
+let free = $state(false);
+let renewals = $state(false);
+const lines = (typed: string): string[] => typed.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean);
 
 const money = (n: number): string => moneyText(n, currency, adminLanguage());
 const today = new Date().toISOString().slice(0, 10);
-const off = (c: Coupon): string => (c.kind === 'percent' ? `${c.value}%` : money(c.value));
+const off = (c: Coupon): string =>
+  [c.value ? (c.kind === 'percent' ? `${c.value}%` : money(c.value)) : '', c.free ? t.coupons.freeShort : '', c.products || c.categories || c.emails ? t.coupons.limited : ''].filter(Boolean).join(' · ');
 
 const attempt = async (work: () => Promise<void>): Promise<void> => {
   problem = '';
@@ -47,12 +55,17 @@ const write = (c: Coupon | null): void => {
   ends = c?.ends ?? '';
   uses = c?.uses === null || !c ? '' : String(c.uses);
   minimum = c?.minimum ? typedMoney(c.minimum) : '';
+  products = (c?.products ?? []).join('\n');
+  categories = (c?.categories ?? []).join('\n');
+  emails = (c?.emails ?? []).join('\n');
+  free = c?.free === true;
+  renewals = c?.renewals === true;
   note = '';
 };
 
 const save = (): Promise<void> =>
   attempt(async () => {
-    coupons = (await api.saveCoupon({ code, kind, value, ends, uses, minimum })).coupons;
+    coupons = (await api.saveCoupon({ code, kind, value, ends, uses, minimum, products: lines(products), categories: lines(categories), emails: lines(emails), free, renewals })).coupons;
     open = false;
     note = t.coupons.saved;
   });
@@ -77,10 +90,20 @@ onMount(() => void attempt(async () => void (coupons = (await api.coupons()).cou
         <label><input type="radio" value="percent" bind:group={kind} data-coupon-kind="percent" /> {t.coupons.percent}</label>
         <label><input type="radio" value="amount" bind:group={kind} data-coupon-kind="amount" /> {t.coupons.amount}</label>
       </fieldset>
-      <label class="field"><span>{t.coupons.value} ({kind === 'percent' ? '%' : currency})</span><input type="text" inputmode="decimal" required bind:value data-coupon-value /></label>
+      <label class="field"><span>{t.coupons.value} ({kind === 'percent' ? '%' : currency})</span><input type="text" inputmode="decimal" required={!free} bind:value data-coupon-value /></label>
       <label class="field"><span>{t.coupons.ends}</span><input type="date" bind:value={ends} data-coupon-ends /><small>{t.coupons.endsHint}</small></label>
       <label class="field"><span>{t.coupons.uses}</span><input type="number" min="0" step="1" bind:value={uses} data-coupon-uses /><small>{t.coupons.usesHint}</small></label>
       <label class="field"><span>{t.coupons.minimum} ({currency})</span><input type="text" inputmode="decimal" bind:value={minimum} data-coupon-minimum /><small>{t.coupons.minimumHint}</small></label>
+      <label class="check"><input type="checkbox" bind:checked={free} data-coupon-free /> {t.coupons.free}</label>
+      <small>{t.coupons.freeHint}</small>
+      <fieldset class="limits">
+        <legend>{t.coupons.limits}</legend>
+        <label class="field"><span>{t.coupons.products}</span><textarea rows="2" bind:value={products} data-coupon-products></textarea><small>{t.coupons.productsHint}</small></label>
+        <label class="field"><span>{t.coupons.categories}</span><textarea rows="2" bind:value={categories} data-coupon-categories></textarea><small>{t.coupons.categoriesHint}</small></label>
+        <label class="field"><span>{t.coupons.emails}</span><textarea rows="2" bind:value={emails} data-coupon-emails></textarea><small>{t.coupons.emailsHint}</small></label>
+      </fieldset>
+      <label class="check"><input type="checkbox" bind:checked={renewals} data-coupon-renewals /> {t.coupons.renewals}</label>
+      <small>{t.coupons.renewalsHint}</small>
       <div class="row">
         <button type="submit" class="primary" data-coupon-save>{t.coupons.save}</button>
         <button type="button" class="quiet" onclick={() => (open = false)}>{t.coupons.cancel}</button>
@@ -120,6 +143,8 @@ onMount(() => void attempt(async () => void (coupons = (await api.coupons()).cou
   .write { display: grid; gap: var(--sp-2); max-width: 28rem; margin: var(--sp-2) 0 var(--sp-4); }
   .field { display: grid; gap: 0.2rem; border: 0; padding: 0; margin: 0; }
   .field small { color: var(--on-surface-variant); }
+  .limits { display: grid; gap: var(--sp-2); border: 1px solid var(--outline-variant); border-radius: var(--radius-s, 4px); padding: var(--sp-2); margin: 0; }
+  .check { display: inline-flex; gap: var(--sp-1); align-items: center; }
   fieldset.field label { display: inline-flex; gap: var(--sp-1); margin-inline-end: var(--sp-4); }
   table { width: 100%; border-collapse: collapse; font-size: var(--size-m); }
   th, td { text-align: start; padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--outline-variant); vertical-align: top; }

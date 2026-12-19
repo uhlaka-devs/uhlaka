@@ -8,7 +8,7 @@ import type { Site } from './page.ts';
 import type { Post } from './post.ts';
 import { richTextPlain, type RichText } from './richtext.ts';
 import { WEEKDAYS } from './seo.ts';
-import { combinations, inStock, paid, priceOf, type ShopShown, stockKey } from './shop.ts';
+import { combinations, inStock, onBackorder, paid, priceOf, type ShopShown, stockKey } from './shop.ts';
 import { type ContentType, fieldMeaning, type FieldMeaning } from './types.ts';
 
 type Data = Record<string, unknown>;
@@ -125,10 +125,11 @@ export function entrySchemaData(site: Site, type: ContentType, post: Post, url: 
     const product = post.product;
     const slug = post.of ?? post.slug;
     const keys = product.options.length ? combinations(product.options) : [''];
-    const sold = keys.map((key) => ({ ...priceOf(product, key), left: inStock(site.shop as ShopShown, product, stockKey(type.id, slug, key)) })).filter((c) => c.price !== null);
+    const sold = keys.map((key) => ({ ...priceOf(product, key), left: inStock(site.shop as ShopShown, product, stockKey(type.id, slug, key)), later: onBackorder(site.shop as ShopShown, product, stockKey(type.id, slug, key)) })).filter((c) => c.price !== null);
     const prices = sold.map((c) => (paid(c) as number) / 100);
     const rated = site.shop.reviews?.[`${type.id}/${slug}`];
-    const availability = `https://schema.org/${sold.some((c) => c.left) ? 'InStock' : 'OutOfStock'}`;
+    // Only on backorder (ADR 0151 d2) is said as such to search engines.
+    const availability = `https://schema.org/${sold.some((c) => c.left && !c.later) ? 'InStock' : sold.some((c) => c.later) ? 'BackOrder' : 'OutOfStock'}`;
     const offers = !prices.length
       ? {}
       : prices.length === 1 || Math.min(...prices) === Math.max(...prices)

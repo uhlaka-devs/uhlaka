@@ -29,8 +29,14 @@
  * site's script adds them up in the total under the fields, drawn hidden;
  * the server counts the same sum when it is sent. An outside service is sent
  * neither prices nor a total.
+ *
+ * In the shop's other currencies (ADR 0151 d6): each price is drawn in each
+ * (`data-currency`, an option's words in `data-money`) and carried in each
+ * (`data-prices`, `data-units`, `data-bases`, converted to the cent at the
+ * shop's frozen rate); the script adds up in the buyer's, and the server
+ * counts the same sum in it.
  */
-import { acceptOf, type Block, FORM_FILE_MAX_BYTES, formIn, formOf, formsAddress, formSteps, hasPrices, moneyText, pagePath, QUANTITY_MOST, type ShownField } from '../core/index.ts';
+import { acceptOf, type Block, buyerCurrency, convert, drawnCurrencies, FORM_FILE_MAX_BYTES, formIn, formOf, formsAddress, formSteps, hasPrices, moneyText, pagePath, QUANTITY_MOST, type ShownField } from '../core/index.ts';
 import { getSite, isEditing, marker } from './editing.ts';
 import { wordsFor } from './words.ts';
 
@@ -66,8 +72,18 @@ const priced = $derived(!outside && !!found && hasPrices(found));
 const currency = where?.site.business?.currency || 'RON';
 const money = (cents: number): string => moneyText(cents, currency, language);
 const priceOf = (field: ShownField, i: number): number => (priced ? (field.prices?.[i] ?? 0) : 0);
-const shownOption = (field: ShownField, i: number): string => (priceOf(field, i) ? `${field.shown[i]} (+${money(priceOf(field, i))})` : (field.shown[i] ?? ''));
 const unitOf = (field: ShownField): number => (priced && field.kind === 'number' ? (field.unit ?? 0) : 0);
+/** Every currency the shop sells in (ADR 0151 d6), the main one first, while the shop is on; one is only the main. */
+const shop = where?.site.shop;
+const each = $derived(priced && shop ? drawnCurrencies(shop) : [{ code: currency, currency: null }]);
+const many = $derived(each.length > 1);
+const showing = $derived(shop ? buyerCurrency(currency, shop.currencies ?? [], language) : currency);
+/** A price of the main currency in one of the others, to the cent; the main one as it is. */
+const inCurrency = (cents: number, c: (typeof each)[number]): number => (c.currency ? convert(cents, { ...c.currency, rounding: 'none' }) : cents);
+/** The same price in every other currency, for the script, by code; undefined with only the main one or no price. */
+const others = (cents: number): string | undefined => (many && cents ? JSON.stringify(Object.fromEntries(each.slice(1).map((c) => [c.code, inCurrency(cents, c)]))) : undefined);
+const shownIn = (field: ShownField, i: number, c: (typeof each)[number]): string => (priceOf(field, i) ? `${field.shown[i]} (+${moneyText(inCurrency(priceOf(field, i), c), c.code, language)})` : (field.shown[i] ?? ''));
+const shownOption = (field: ShownField, i: number): string => shownIn(field, i, each.find((c) => c.code === showing) ?? (each[0] as (typeof each)[number]));
 const say = (text: string, values: Record<string, string | number>): string => text.replace(/\{(\w+)\}/g, (all, key: string) => String(values[key] ?? all));
 </script>
 
@@ -79,27 +95,27 @@ const say = (text: string, values: Record<string, string | number>): string => t
       <legend>{field.label}{#if field.required}<span class="form-required" aria-hidden="true">*</span>{/if}</legend>
       {#each field.options as option, i (option)}
         <label class="form-choice">
-          <input type={field.kind === 'radio' ? 'radio' : 'checkbox'} name={nameOf(field)} value={option} required={field.kind === 'radio' && required} disabled={editing} data-price={priceOf(field, i) || undefined} />
-          {shownOption(field, i)}
+          <input type={field.kind === 'radio' ? 'radio' : 'checkbox'} name={nameOf(field)} value={option} required={field.kind === 'radio' && required} disabled={editing} data-price={priceOf(field, i) || undefined} data-prices={others(priceOf(field, i))} />
+          {#if many && priceOf(field, i)}{#each each as one (one.code)}<span data-currency={one.code} hidden={one.code !== showing}>{shownIn(field, i, one)}</span>{/each}{:else}{shownOption(field, i)}{/if}
         </label>
       {/each}
     </fieldset>
   {:else}
     <p class="form-field" data-when={when ? nameOf({ id: when.field }) : undefined} data-is={when?.is || undefined} data-required={when && field.required ? '1' : undefined}>
-      <label for={id(field.id)}>{field.label}{#if unitOf(field)} <span class="form-price">({say(words.formEach, { price: money(unitOf(field)) })})</span>{/if}{#if field.required}<span class="form-required" aria-hidden="true">*</span>{/if}</label>
+      <label for={id(field.id)}>{field.label}{#if unitOf(field)} {#if many}{#each each as one (one.code)}<span class="form-price" data-currency={one.code} hidden={one.code !== showing}>({say(words.formEach, { price: moneyText(inCurrency(unitOf(field), one), one.code, language) })})</span>{/each}{:else}<span class="form-price">({say(words.formEach, { price: money(unitOf(field)) })})</span>{/if}{/if}{#if field.required}<span class="form-required" aria-hidden="true">*</span>{/if}</label>
       {#if field.kind === 'textarea'}
         <textarea id={id(field.id)} name={nameOf(field)} rows="6" maxlength="5000" required={required} disabled={editing}></textarea>
       {:else if field.kind === 'select'}
         <select id={id(field.id)} name={nameOf(field)} required={required} disabled={editing}>
           <option value="">{words.formChoose}</option>
-          {#each field.options as option, i (option)}<option value={option} data-price={priceOf(field, i) || undefined}>{shownOption(field, i)}</option>{/each}
+          {#each field.options as option, i (option)}<option value={option} data-price={priceOf(field, i) || undefined} data-prices={others(priceOf(field, i))} data-money={many && priceOf(field, i) ? JSON.stringify(Object.fromEntries(each.map((one) => [one.code, shownIn(field, i, one)]))) : undefined}>{shownOption(field, i)}</option>{/each}
         </select>
       {:else if field.kind === 'email'}
         <input id={id(field.id)} name={nameOf(field)} type="email" maxlength="254" autocomplete="email" required={required} disabled={editing} />
       {:else if field.kind === 'phone'}
         <input id={id(field.id)} name={nameOf(field)} type="tel" maxlength="40" autocomplete="tel" required={required} disabled={editing} />
       {:else if field.kind === 'number' && unitOf(field)}
-        <input id={id(field.id)} name={nameOf(field)} type="number" min="0" max={QUANTITY_MOST} step="1" inputmode="numeric" required={required} disabled={editing} data-unit={unitOf(field)} />
+        <input id={id(field.id)} name={nameOf(field)} type="number" min="0" max={QUANTITY_MOST} step="1" inputmode="numeric" required={required} disabled={editing} data-unit={unitOf(field)} data-units={others(unitOf(field))} />
       {:else if field.kind === 'number'}
         <input id={id(field.id)} name={nameOf(field)} type="number" step="any" required={required} disabled={editing} />
       {:else if field.kind === 'date'}
@@ -144,6 +160,7 @@ const say = (text: string, values: Record<string, string | number>): string => t
     data-back={stepped ? words.formBack : undefined}
     data-step-of={stepped ? words.formStep : undefined}
     data-base={priced ? (form.base ?? 0) : undefined}
+    data-bases={priced && many ? JSON.stringify(Object.fromEntries(each.slice(1).map((c) => [c.code, inCurrency(form.base ?? 0, c)]))) : undefined}
   >
     {#if outside}
       <input type="hidden" name="_subject" value={found?.title ?? form.title} />
@@ -166,7 +183,7 @@ const say = (text: string, values: Record<string, string | number>): string => t
     {/if}
     {#if priced}
       <!-- Shown and kept up to date by the site's script; the server counts the same sum (ADR 0143 d2). -->
-      <p class="form-total" hidden>{words.formTotal}: <output data-form-total data-total-currency={currency} data-total-language={language} aria-live="polite">{money(form.base ?? 0)}</output></p>
+      <p class="form-total" hidden>{words.formTotal}: <output data-form-total data-total-currency={currency} data-total-showing={showing} data-total-language={language} aria-live="polite">{moneyText(inCurrency(form.base ?? 0, each.find((c) => c.code === showing) ?? (each[0] as (typeof each)[number])), showing, language)}</output></p>
     {/if}
     <p class="form-consent"><input id={id('consent')} name={outside ? 'Consent' : 'consent'} type="checkbox" value={outside ? form.consent : 'yes'} required disabled={editing} /><label for={id('consent')}>{form.consent}</label></p>
     <p class="form-submit"><button class="button" type={editing ? 'button' : 'submit'}>{form.button}</button></p>

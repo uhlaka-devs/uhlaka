@@ -68,6 +68,13 @@ export interface TypeField {
    * extension's trait marks a field so; the owner fills it in like any field.
    */
   renews?: true;
+  /**
+   * A trait's choice field of two options (ADR 0151 d4): what the field that
+   * `renews` counts, months for the first option, weeks for the second.
+   */
+  renewsIn?: true;
+  /** A trait's number field (ADR 0151 d4): the days an entry sold that renews is free first, 0 to 90. */
+  trial?: true;
 }
 /**
  * What a part of the entry a trait adds shows, from a closed set: the
@@ -319,6 +326,8 @@ function cleanFields(input: unknown, inGroup = false): TypeField[] {
     if (!inGroup && typeof raw.means === 'string' && raw.means) field.means = raw.means as FieldMeaning;
     if (!inGroup && typeof raw.trait === 'string' && TRAIT.test(raw.trait)) field.trait = raw.trait;
     if (field.trait && kind === 'number' && raw.renews === true) field.renews = true;
+    if (field.trait && kind === 'choice' && raw.renewsIn === true) field.renewsIn = true;
+    if (field.trait && kind === 'number' && raw.trial === true) field.trial = true;
     if (kind === 'choice') field.options = choicesOf(raw.options);
     if (kind === 'entries') {
       field.to = slugify(raw.to);
