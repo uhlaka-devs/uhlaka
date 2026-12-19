@@ -38,7 +38,7 @@ function browser(fetch: (request: Request) => Promise<Response>) {
     const response = await fetch(
       new Request(`https://example.com${path}`, {
         method,
-        headers: { ...(cookie ? { cookie } : {}), ...(fields ? { 'content-type': 'application/x-www-form-urlencoded' } : {}), ...headers },
+        headers: { ...(method === 'GET' || method === 'HEAD' ? {} : { origin: new URL('https://example.com').origin }), ...(cookie ? { cookie } : {}), ...(fields ? { 'content-type': 'application/x-www-form-urlencoded' } : {}), ...headers },
         body: fields ? new URLSearchParams(fields).toString() : undefined,
       }),
     );
@@ -297,7 +297,7 @@ describe('signing in with a provider', () => {
       const back = await tab.go('POST', '/_/account/with/apple', { state: at.searchParams.get('state') as string, code: 'the-code', user: JSON.stringify({ name: { firstName: 'Dana', lastName: 'Ionescu' } }) }, { origin: 'https://appleid.apple.com', 'sec-fetch-site': 'cross-site' });
       expect(back.status).toBe(200);
       expect(await back.text()).toContain('value="Dana Ionescu"');
-      expect((await tab.go('POST', '/_/account/signout', {}, { 'sec-fetch-site': 'cross-site' })).status).toBe(403);
+      expect((await tab.go('POST', '/_/account/signout', {}, { origin: 'https://appleid.apple.com', 'sec-fetch-site': 'cross-site' })).status).toBe(403);
       // Apple's secret: the site's JWT, which the fake checked against the key's public half.
       const secret = fake.asked.at(-1)?.fields.get('client_secret') as string;
       expect(JSON.parse(Buffer.from(secret.split('.')[0] as string, 'base64url').toString())).toEqual({ alg: 'ES256', kid: 'KEY1234567', typ: 'JWT' });

@@ -158,6 +158,10 @@ export function d1Shared(db: D1Database, now: () => number = Date.now) {
     async del(key: string): Promise<void> {
       await all('DELETE FROM shared_values WHERE key = ?', key);
     },
+    /** One statement, so two isolates never both read what only one may use. */
+    async take(key: string): Promise<string | null> {
+      return (await all<{ value: string }>('DELETE FROM shared_values WHERE key = ? AND until_ms > ? RETURNING value', key, now()))[0]?.value ?? null;
+    },
     async hit(key: string, windowMs: number): Promise<number> {
       const at = now();
       const rows = await all<{ value: string }>(

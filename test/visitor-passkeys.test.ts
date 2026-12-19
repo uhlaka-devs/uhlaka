@@ -34,7 +34,7 @@ function browser(fetch: (request: Request) => Promise<Response>) {
     const response = await fetch(
       new Request(`${PUBLIC}${path}`, {
         method,
-        headers: { ...(cookie ? { cookie } : {}), ...(fields ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) },
+        headers: { ...(method === 'GET' || method === 'HEAD' ? {} : { origin: new URL(PUBLIC).origin }), ...(cookie ? { cookie } : {}), ...(fields ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) },
         body: fields ? new URLSearchParams(fields).toString() : undefined,
       }),
     );
@@ -127,7 +127,7 @@ describe('passkeys for visitors', () => {
       const page = await (await runtime.fetch(new Request(`${PUBLIC}/_/account`))).text();
       expect(page).not.toContain('data-passkey');
       expect(page).not.toContain('src="/assets/site.js"');
-      expect((await runtime.fetch(new Request(`${PUBLIC}/_/account/passkey`, { method: 'POST' }))).status).toBe(404);
+      expect((await runtime.fetch(new Request(`${PUBLIC}/_/account/passkey`, { method: 'POST', headers: { origin: PUBLIC } }))).status).toBe(404);
     } finally {
       runtime.stop();
       await store.close();

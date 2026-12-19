@@ -67,6 +67,12 @@ describe('pages in Cloudflare\'s cache (ADR 0117 d9)', () => {
       expect(cache.kept.size).toBe(before);
       // The cart's cookies change nothing of a page.
       expect((await ask('/about/', { cookie: 'uhlaka_items=2; uhlaka_cart=x' })).headers.get('x-uhlaka-edge')).toBe('hit');
+
+      // Published with nothing drawing it yet, as on Cloudflare: the next visitor's page is drawn, never the one kept before.
+      await store.savePage({ slug: 'about', title: 'About', blocks: [{ id: 't1', type: 'text', content: { body: paragraphs('Third words.') } }] });
+      await store.publish('about');
+      await Bun.sleep(1100);
+      expect(await (await ask('/about/')).text()).toContain('Third words.');
     } finally {
       server.stop();
       await store.close();

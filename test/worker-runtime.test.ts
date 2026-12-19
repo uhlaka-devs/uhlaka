@@ -58,7 +58,8 @@ test.skipIf(!process.env.UHLAKA_TEST_WORKER)('the Worker, in Cloudflare\'s runti
     await Bun.sleep(500);
   }
 
-  const admin = { 'content-type': 'application/json', 'x-uhlaka-request': '1' };
+  // A change says it comes from the admin's own address, as a browser does (ADR 0106, amended 2026-12-18).
+  const admin = { 'content-type': 'application/json', 'x-uhlaka-request': '1', origin: base };
   const call = (method: string, path: string, body?: unknown, cookie = '') =>
     fetch(`${base}${path}`, { method, headers: { ...admin, ...(cookie ? { cookie } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
 
@@ -89,7 +90,7 @@ test.skipIf(!process.env.UHLAKA_TEST_WORKER)('the Worker, in Cloudflare\'s runti
   await check(new TextDecoder().decode(bytes.slice(0, 4)) === 'wOF2', `the font ${font} was not served`);
 
   // Step 2 (d4): a picture uploaded to R2 gets its smaller copies from the Images binding, as WebP.
-  const uploaded = await fetch(`${base}/api/media?label=wide.png`, { method: 'POST', headers: { 'x-uhlaka-request': '1', cookie }, body: png(1000, 500) });
+  const uploaded = await fetch(`${base}/api/media?label=wide.png`, { method: 'POST', headers: { 'x-uhlaka-request': '1', origin: base, cookie }, body: png(1000, 500) });
   await check(uploaded.ok, `the picture was not uploaded: ${uploaded.status} ${await uploaded.clone().text()}`);
   const listed = ((await (await call('GET', '/api/media', undefined, cookie)).json()) as { media: { path: string; width: number; height: number; variants: number[] }[] }).media;
   const item = listed.find((m) => m.path.endsWith('.png')) ?? (await fail('the picture is not in the library'));

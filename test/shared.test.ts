@@ -45,6 +45,11 @@ function fakeValkey() {
           return 'OK';
         case 'DEL':
           return kept.delete(key) ? 1 : 0;
+        case 'GETDEL': {
+          const found = kept.get(key) ?? null;
+          kept.delete(key);
+          return found;
+        }
         case 'INCR': {
           const next = Number(kept.get(key) ?? 0) + 1;
           kept.set(key, String(next));
@@ -85,6 +90,20 @@ describe('what one process keeps', () => {
     local.close();
   });
 
+  test('take: read and forgotten in one step; of two at once, only one gets the value', async () => {
+    let clock = 0;
+    const at = join(dir, 'taken');
+    const local = localShared({ dir: at, now: () => clock });
+    await local.set('challenge', 'ana', 120_000);
+    expect(await Promise.all([local.take('challenge'), local.take('challenge')])).toEqual(['ana', null]);
+    expect(await local.get('challenge')).toBeNull();
+    // Gone from the disk too: a process started again does not find it.
+    expect(await localShared({ dir: at, now: () => clock }).get('challenge')).toBeNull();
+    await local.set('late', 'x', 1000);
+    clock = 1000;
+    expect(await local.take('late')).toBeNull();
+  });
+
   test('keeps what lasts longer than a minute on disk, so a process started again finds it', async () => {
     const at = join(dir, 'kept');
     await localShared({ dir: at }).set('page', 'built', 3_600_000);
@@ -112,6 +131,10 @@ describe('Valkey', () => {
     expect(kept.has('a')).toBe(false);
     expect([await shared.hit('n', 1000), await shared.hit('n', 1000), await shared.count('n'), await shared.count('m')]).toEqual([1, 2, 2, 0]);
     expect([await shared.claim('c', 1000), await shared.claim('c', 1000)]).toEqual([true, false]);
+    // take is one command, GETDEL: Valkey answers the value to one of two at once.
+    await shared.set('t', 'once', 1000);
+    expect(await Promise.all([shared.take('t'), shared.take('t')])).toEqual(['once', null]);
+    expect(kept.has('t')).toBe(false);
     expect(shared.status()).toEqual({ kind: 'valkey', address: 'redis://:***@127.0.0.1:6379', up: true, error: '' });
   });
 
@@ -123,6 +146,8 @@ describe('Valkey', () => {
     state.down = true;
     await shared.set('a', 'x', 1000);
     expect(await shared.get('a')).toBe('x');
+    await shared.set('t', 'y', 1000);
+    expect([await shared.take('t'), await shared.take('t')]).toEqual(['y', null]);
     expect(shared.status()).toMatchObject({ up: false, error: 'Connection refused' });
     expect(said).toEqual(['Valkey at valkey://127.0.0.1:6379 does not answer (Connection refused); the site goes on from what this process keeps.']);
     // Within RETRY_MS it is not asked at all.
@@ -177,6 +202,8 @@ describe('Valkey', () => {
     expect(await shared.get('a')).toBeNull();
     await shared.set('b', 'x', 1000);
     await shared.del('b');
+    await shared.set('t', 'x', 1000);
+    expect([await shared.take('t'), await shared.take('t')]).toEqual(['x', null]);
     expect([await shared.hit('n', 1000), await shared.count('n'), await shared.claim('c', 1000)]).toEqual([1, 1, true]);
     expect(shared.status().kind).toBe('valkey');
     shared.close();

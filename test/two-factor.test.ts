@@ -50,7 +50,7 @@ describe('the codes', () => {
     const codes = newBackupCodes();
     expect(codes).toHaveLength(10);
     expect(new Set(codes).size).toBe(10);
-    for (const code of codes) expect(code).toMatch(/^[a-hjkmnp-z2-9]{5}-[a-hjkmnp-z2-9]{5}$/);
+    for (const code of codes) expect(code).toMatch(/^[a-hjkmnp-z2-9]{5}-[a-hjkmnp-z2-9]{4}-[a-hjkmnp-z2-9]{4}$/);
     const code = codes[0] as string;
     expect(backupHash(code.toUpperCase().replace('-', ' '))).toBe(backupHash(code));
   });
@@ -218,7 +218,7 @@ describe('the served admin', () => {
     ]);
     expect((await call('POST', '/api/session', { email: 'ion@example.com', password: PASSWORD })).cookie).toStartWith('uhlaka_session=');
     // Removing someone removes theirs.
-    await store.setTwoFactor(ion.id, ionSecret, 0, [backupHash('aaaaa-aaaaa')]);
+    await store.setTwoFactor(ion.id, ionSecret, 0, ['aaaaa-aaaa-aaaaa']);
     await store.removeUser(ion.id);
     expect(await store.twoFactor(ion.id)).toBeNull();
     expect(await store.backupCodesLeft(ion.id)).toBe(0);
