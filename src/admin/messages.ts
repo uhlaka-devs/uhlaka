@@ -1092,6 +1092,7 @@ export const en = {
     shopOff: 'It works with the shop, which is off: it does that part once you turn it on in Settings → Shop.',
     earlier: 'The month before',
     later: 'The month after',
+    everyone: 'Everyone',
     blockMissing: 'An extension\'s block that is not there',
     replaces: "It replaces version {version}.",
     accept: "Accept and install",

@@ -8,7 +8,7 @@
  *
  * The extension's words are said in the page's language when it gives them.
  */
-import { type Block, entryPath, testQuestions, visitorMark } from '../core/index.ts';
+import { type Block, blockFieldShown, entryPath, fromOptions, testQuestions, visitorMark } from '../core/index.ts';
 import { getEntry, getSite, isEditing, marker } from './editing.ts';
 import { wordsFor } from './words.ts';
 
@@ -31,6 +31,10 @@ const questions = $derived(def?.block.asks === 'questions' ? testQuestions(block
 // The page it is sent back to: on an entry, the entry's own address, not its list's, which the menu marks (ADR 0089 step 6).
 const entry = getEntry();
 const back = entry ? entryPath(entry.type, entry.post.slug) : (where?.path ?? '/');
+// Fields drawn on some entries' pages only, and choices whose options are the entry's own (ADR 0148 d4): a stay's leaving day, a service's people.
+const entryFields = $derived((entry?.post.fields ?? null) as Record<string, unknown> | null);
+const fields = $derived((def?.block.fields ?? []).filter((field) => blockFieldShown(field, entryFields)));
+const optionsOf = (field: { options: string[]; from?: string }): string[] => (field.from ? fromOptions(entryFields?.[field.from]) : field.options);
 </script>
 
 {#if c.title || editing}<h2 data-edit={mark('title')}>{c.title}</h2>{/if}
@@ -47,7 +51,7 @@ const back = entry ? entryPath(entry.type, entry.post.slug) : (where?.path ?? '/
     <input type="hidden" name="form" value={block.id} />
     <!-- Left empty by people; a robot that fills every field gives itself away. -->
     <p class="form-trap" aria-hidden="true"><label>Website <input type="text" name="website" tabindex="-1" autocomplete="off" /></label></p>
-    {#each def.block.fields as field (field.key)}
+    {#each fields as field (field.key)}
       {#if field.kind === 'consent'}
         <p class="form-consent"><input id={id(field.key)} name={field.key} type="checkbox" value="yes" required disabled={editing} /><label for={id(field.key)}>{say(field.label)}</label></p>
       {:else}
@@ -58,7 +62,7 @@ const back = entry ? entryPath(entry.type, entry.post.slug) : (where?.path ?? '/
           {:else if field.kind === 'select'}
             <select id={id(field.key)} name={field.key} required={field.required} disabled={editing}>
               <option value="">{words.formChoose}</option>
-              {#each field.options as option (option)}<option value={option}>{say(option)}</option>{/each}
+              {#each optionsOf(field) as option (option)}<option value={option}>{field.from ? option : say(option)}</option>{/each}
             </select>
           {:else if field.kind === 'email'}
             <input id={id(field.key)} name={field.key} type="email" maxlength="254" autocomplete="email" required={field.required} disabled={editing} />
