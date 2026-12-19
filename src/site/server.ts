@@ -222,6 +222,8 @@ export interface ImportPreview {
   others: { type: string; count: number }[];
   /** Categories of posts that could each become a content type (ADR 0016). */
   categories: { nicename: string; name: string; count: number }[];
+  /** The site's own types a category or a kind may go into instead (ADR 0150). */
+  into?: { id: string; name: string }[];
   /** What the file holds of a WooCommerce shop (ADR 0136), and what the shop here is: absent when it holds none. */
   woo?: { products: number; coupons: number; reviews: number; currency: string; type: string; on: boolean };
   images: number;
@@ -237,7 +239,7 @@ export type ImportProgress =
   | { status: 'done'; report: ImportReport }
   | { status: 'failed'; error: string };
 
-const preview = (plan: ImportPlan, shop?: { currency: string; type: string; on: boolean }): ImportPreview => ({
+const preview = (plan: ImportPlan, shop?: { currency: string; type: string; on: boolean }, into: { id: string; name: string }[] = []): ImportPreview => ({
   site: { name: plan.site.name, url: plan.site.url },
   ...(plan.woo && shop ? { woo: { ...plan.woo, ...shop } } : {}),
   pages: plan.pages.length,
@@ -245,6 +247,7 @@ const preview = (plan: ImportPlan, shop?: { currency: string; type: string; on: 
   types: plan.types.map((type) => ({ id: type.id, name: type.name, count: plan.entries[type.id]?.length ?? 0 })),
   others: plan.others,
   categories: plan.categories,
+  ...(into.length ? { into } : {}),
   images: plan.images.length,
   redirects: plan.redirects.length,
   menu: plan.menu !== null,
@@ -699,10 +702,12 @@ export async function startEditor(
           answers: wooAnswers({ currency: url.searchParams.get('currency'), prices: url.searchParams.get('prices'), weight: url.searchParams.get('weight') }, (await store.site()).business?.currency || 'RON'),
         }
       : null;
-    const plan = planImport(text, new Date().toISOString().slice(0, 10), { types: listed('types'), categories: listed('categories'), shop: shopAsked });
+    const plan = planImport(text, new Date().toISOString().slice(0, 10), { types: listed('types'), categories: listed('categories'), shop: shopAsked, siteTypes: (await store.site()).types });
     if (url.pathname === '/api/import/plan') {
       const here = { currency: (await store.site()).business?.currency || 'RON', type: (await productsTypeFor(store)).name, on: (await shopGate(store).settings()).on };
-      return json(preview(plan, here));
+      // A category or a kind may go into one of the site's types that does not sell (ADR 0150).
+      const into = (await store.site()).types.filter((t) => t.id !== POSTS_TYPE && !t.sells).map((t) => ({ id: t.id, name: t.name }));
+      return json(preview(plan, here, into));
     }
     if (url.pathname !== '/api/import/run') return json({ error: 'not found' }, 404);
     if (importing.status === 'running') return json({ error: 'an import is already running' }, 409);

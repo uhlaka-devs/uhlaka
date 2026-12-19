@@ -151,3 +151,4 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0147 — The speed figures on Cloudflare: measured on a real account from outside, and a publish no longer hidden by the edge cache](0147-the-speed-figures-on-cloudflare.md)
 - [ADR 0148 — Bookings by the night and by person, a paid booking cancelled and refunded, and newsletter issues in HTML, by list, at a chosen time](0148-stays-people-and-newsletter-lists.md)
 - [ADR 0149 — The editor and the admin before beta 1: files dropped on the page, the site's own links, Undo for the style, and pictures edited by an agent](0149-the-editor-and-the-admin-before-beta-1.md)
+- [ADR 0150 — The import: a category into a type the site has, the fields of Advanced Custom Fields, galleries, and products in other languages](0150-import-fields-galleries-and-products-in-other-languages.md)

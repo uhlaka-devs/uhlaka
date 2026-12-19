@@ -28,6 +28,10 @@ let file = $state.raw<File | null>(null);
 let preview = $state.raw<ImportPreview | null>(null);
 let chosen = $state<string[]>([]);
 let sections = $state<string[]>([]);
+/** Where each ticked kind or category goes (ADR 0150): '' a new type, else one of the site's types, by its id. */
+let onto = $state<Record<string, string>>({});
+/** A list as the server reads it: `name`, or `name:type` for one going into a type the site has. */
+const withOnto = (list: string[], prefix: string): string[] => list.map((name) => (onto[`${prefix}:${name}`] ? `${name}:${onto[`${prefix}:${name}`]}` : name));
 let images = $state(true);
 let settings = $state(false);
 /** A WooCommerce shop comes (ADR 0136), with what the owner says of it. */
@@ -54,7 +58,7 @@ const attempt = async (work: () => Promise<void>): Promise<void> => {
 
 const read = (): Promise<void> =>
   attempt(async () => {
-    if (file) preview = await api.importPlan(file, chosen, sections, shopChoice());
+    if (file) preview = await api.importPlan(file, withOnto(chosen, 'type'), withOnto(sections, 'category'), shopChoice());
     if (preview?.woo && !currency) currency = preview.woo.currency;
   });
 
@@ -63,6 +67,7 @@ function choose(event: Event): void {
   preview = null;
   chosen = [];
   sections = [];
+  onto = {};
   shop = true;
   currency = '';
   progress = { status: 'idle' };
@@ -71,6 +76,11 @@ function choose(event: Event): void {
 
 function toggle(type: string, on: boolean): void {
   chosen = on ? [...chosen, type] : chosen.filter((name) => name !== type);
+  void read();
+}
+
+function place(key: string, type: string): void {
+  onto = { ...onto, [key]: type };
   void read();
 }
 
@@ -90,7 +100,7 @@ async function watch(): Promise<void> {
 const run = (): Promise<void> =>
   attempt(async () => {
     if (!file) return;
-    progress = await api.importRun(file, { types: chosen, categories: sections, images, settings, shop: shopChoice() });
+    progress = await api.importRun(file, { types: withOnto(chosen, 'type'), categories: withOnto(sections, 'category'), images, settings, shop: shopChoice() });
     await watch();
   });
 
@@ -110,6 +120,16 @@ onMount(() =>
   }),
 );
 </script>
+
+{#snippet into(key: string, name: string)}
+  <!-- A new type, or one the site has already (ADR 0150). -->
+  <label class="onto">{say(t.imp.onto, { name })}
+    <select value={onto[key] ?? ''} onchange={(e) => place(key, e.currentTarget.value)} disabled={busy} data-import-into={key}>
+      <option value="">{t.imp.ontoNew}</option>
+      {#each preview?.into ?? [] as type (type.id)}<option value={type.id}>{type.name}</option>{/each}
+    </select>
+  </label>
+{/snippet}
 
 <section class="screen" data-list="import">
   <header>
@@ -189,6 +209,7 @@ onMount(() =>
           <p class="hint">{t.imp.othersHint}</p>
           {#each [...chosen.map((type) => ({ type, count: preview?.types.find((p) => p.id === type)?.count ?? 0 })), ...preview.others.filter((o) => !chosen.includes(o.type))] as other (other.type)}
             <label class="check"><input type="checkbox" checked={chosen.includes(other.type)} onchange={(e) => toggle(other.type, e.currentTarget.checked)} disabled={busy} data-import-type={other.type} /> {other.type} <span class="quiet">({say(t.ctypes.entries, { count: other.count })})</span></label>
+            {#if chosen.includes(other.type) && preview.into?.length}{@render into(`type:${other.type}`, other.type)}{/if}
           {/each}
         {/if}
 
@@ -197,6 +218,7 @@ onMount(() =>
           <p class="hint">{t.imp.sectionsHint}</p>
           {#each preview.categories as category (category.nicename)}
             <label class="check"><input type="checkbox" checked={sections.includes(category.nicename)} onchange={(e) => section(category.nicename, e.currentTarget.checked)} disabled={busy} data-import-category={category.nicename} /> {category.name} <span class="quiet">({say(t.imp.postCount, { count: category.count })})</span></label>
+            {#if sections.includes(category.nicename) && preview.into?.length}{@render into(`category:${category.nicename}`, category.name)}{/if}
           {/each}
         {/if}
 
@@ -241,6 +263,8 @@ onMount(() =>
   .shop input { width: 6rem; text-transform: uppercase; }
   .shop select { width: auto; max-width: 100%; }
   .shop .hint { margin: 0; }
+  .onto { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: var(--sp-1) 0 0 var(--sp-6); }
+  .onto select { width: auto; max-width: 100%; }
   .check { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); }
   .quiet { color: var(--on-surface-variant); }
   progress { width: min(100%, 30rem); }

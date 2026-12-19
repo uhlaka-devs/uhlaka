@@ -19,6 +19,7 @@ import {
   postsType,
   listPath,
   normalizeTypes,
+  type TypeField,
   isDate,
   MAX_SEO_TITLE,
   MENU_DEPTH,
@@ -34,9 +35,10 @@ import {
   RESERVED_SLUGS,
   slugify,
 } from '../core/index.ts';
+import { planAcf } from './acf.ts';
 import { type ContentContext, htmlToBlocks } from './content.ts';
 import { decodeHtml, parseHtml, plainText } from './html.ts';
-import { type PlannedShop, planShop, type WooAnswers, WOO_TYPES, wooPage } from './woo.ts';
+import { type PlannedShop, planShop, type WooAnswers, type WooItem, WOO_TYPES, wooPage } from './woo.ts';
 import { child, childrenOf, parseXml, textOf, type XmlElement } from './xml.ts';
 
 export interface PlannedPage {
@@ -70,6 +72,8 @@ export interface PlannedPost {
   translations?: Record<string, PlannedTranslation>;
   /** Written only in another language: no post of the main one was its original (ADR 0117 d6). */
   only?: string;
+  /** An entry's values for its type's fields, from Advanced Custom Fields (ADR 0150). */
+  fields?: Record<string, unknown>;
 }
 /** A page or an entry in another language, as WordPress kept it: its own words and blocks (a split translation, ADR 0032 d4). */
 export interface PlannedTranslation {
@@ -78,7 +82,8 @@ export interface PlannedTranslation {
   description: string;
   excerpt: string;
   fields: Record<string, never>;
-  values: Record<string, never>;
+  /** Its type's text fields in this language, from Advanced Custom Fields (ADR 0150). */
+  values: Record<string, string>;
   blocks: Block[];
 }
 /** Someone who wrote what is brought (ADR 0056 d6): they come as a person without access. */
@@ -94,8 +99,10 @@ export interface ImportPlan {
   posts: PlannedPost[];
   /** Content types to add to the site, for the kinds of entry the owner asked to bring (ADR 0009 d10). */
   types: ContentType[];
-  /** The entries of those types, by the type's name. */
+  /** The entries of those types, and of the site's own types the owner mapped a category or a kind onto (ADR 0150), by the type's id. */
   entries: Record<string, PlannedPost[]>;
+  /** Types the site has already that entries go into (ADR 0150), each with the fields it gains. */
+  into?: { id: string; fields: TypeField[] }[];
   /** null: no menu was found, and the site makes one from its pages. */
   menu: MenuNode[] | null;
   /** Images the content shows that lived on the old site, by full address. */
@@ -142,6 +149,8 @@ interface Item {
 const HOUSEKEEPING = new Set([
   'revision', 'custom_css', 'customize_changeset', 'oembed_cache', 'user_request', 'wp_global_styles', 'wp_template',
   'wp_template_part', 'wp_font_family', 'wp_font_face', 'attachment', 'nav_menu_item', 'wp_navigation', 'page', 'post',
+  // Advanced Custom Fields' own records: its fields are read from them (ADR 0150).
+  'acf-field-group', 'acf-field', 'acf-post-type', 'acf-taxonomy', 'acf-ui-options-page',
 ]);
 const SEO_TITLES = ['_yoast_wpseo_title', 'rank_math_title', '_aioseo_title', '_aioseop_title', '_seopress_titles_title'];
 /** How each SEO plugin says a page is kept out of search engines (ADR 0050 d6). */
@@ -214,10 +223,12 @@ export function planImport(
   xml: string,
   today: string,
   options: {
-    /** WordPress post types to bring as content types (`portfolio`). */
+    /** WordPress post types to bring as content types (`portfolio`), or into a type the site has (`portfolio:projects`, ADR 0150). */
     types?: string[];
-    /** Categories whose posts become a content type of their own (`projects`), by the category's address name (ADR 0016). */
+    /** Categories whose posts become a content type of their own (`projects`), by the category's address name (ADR 0016), or go into a type the site has (`projects:work`, ADR 0150). */
     categories?: string[];
+    /** The site's own types, which a category or a kind may be mapped onto (ADR 0150). */
+    siteTypes?: ContentType[];
     /** Bring a WooCommerce shop's products into this type that sells (ADR 0136), with what the owner said of the old shop. */
     shop?: { type: ContentType; answers: WooAnswers } | null;
   } = {},
@@ -236,14 +247,14 @@ export function planImport(
   const byId = new Map(items.map((item) => [item.id, item]));
 
   // Attachments: the files the old site held.
-  const attachments = new Map<string, { src: string; alt: string }>();
+  const attachments = new Map<string, { src: string; alt: string; title: string }>();
   const attachmentKeys = new Map<string, string>();
   for (const el of childrenOf(channel, 'item')) {
     if (textOf(el, 'wp:post_type') !== 'attachment') continue;
     const url = parse(textOf(el, 'wp:attachment_url'), base);
     if (!url || !/^https?:$/.test(url.protocol)) continue;
     const item = byId.get(textOf(el, 'wp:post_id')) as Item;
-    attachments.set(item.id, { src: url.href, alt: (item.meta.get('_wp_attachment_image_alt') ?? '').trim() });
+    attachments.set(item.id, { src: url.href, alt: (item.meta.get('_wp_attachment_image_alt') ?? '').trim(), title: item.title });
     attachmentKeys.set(keyOf(url), url.href);
   }
 
@@ -269,8 +280,27 @@ export function planImport(
       postCategories.set(c.nicename, known);
     }
   }
-  const chosenPostTypes = [...new Set(options.types ?? [])].filter((name) => !['page', 'post', 'attachment', 'nav_menu_item'].includes(name) && !wooType(name) && items.some((i) => i.type === name && live(i)));
-  const chosenCategories = [...new Set(options.categories ?? [])].filter((nicename) => postCategories.has(nicename));
+  // `name:type` maps a kind or a category onto a type the site has (ADR 0150): one that does not sell, and not the posts.
+  const siteTypes = (options.siteTypes ?? []).filter((t) => t.id !== POSTS_TYPE && !t.sells);
+  const mapped = new Map<string, ContentType>();
+  const split = (list: string[] | undefined, prefix: string): string[] =>
+    [...new Set(list ?? [])].flatMap((given) => {
+      const [name = '', onto] = given.split(':').map((part) => part.trim());
+      if (onto === undefined) return [name];
+      const type = siteTypes.find((t) => t.id === onto);
+      if (!type || !name) return [];
+      mapped.set(`${prefix}:${name}`, type);
+      return [];
+    });
+  const askedTypes = split(options.types, 'type');
+  const askedCategories = split(options.categories, 'category');
+  const chosenPostTypes = askedTypes.filter((name) => !['page', 'post', 'attachment', 'nav_menu_item'].includes(name) && !wooType(name) && items.some((i) => i.type === name && live(i)) && !mapped.has(`type:${name}`));
+  const chosenCategories = askedCategories.filter((nicename) => postCategories.has(nicename) && !mapped.has(`category:${nicename}`));
+  for (const key of [...mapped.keys()]) {
+    const [kind, name = ''] = key.split(/:(.*)/s);
+    const real = kind === 'type' ? !['page', 'post', 'attachment', 'nav_menu_item'].includes(name) && !wooType(name) && items.some((i) => i.type === name && live(i)) : postCategories.has(name);
+    if (!real) mapped.delete(key);
+  }
   const types = normalizeTypes([
     ...chosenPostTypes.map((name) => ({ id: name, name: title(name), singular: title(name), path: name })),
     ...chosenCategories.map((nicename) => {
@@ -279,16 +309,35 @@ export function planImport(
       return { id: nicename, name, singular: name, path: nicename, dated: true, feed: true };
     }),
   ]);
+  // A type the plan would add that the site has already (an import run again) takes the entries as it is;
+  // one whose address another type of the site has is left out, as the site would refuse it.
+  const already = new Map<string, ContentType>();
+  for (let i = types.length - 1; i >= 0; i--) {
+    const type = types[i] as ContentType;
+    const same = siteTypes.find((t) => t.id === type.id);
+    if (same) already.set(type.id, same);
+    else if ((options.siteTypes ?? []).some((t) => t.id === type.id || t.path === type.path)) notes.push(`"${type.name}" was not made a content type: the site has a type with the same name or address already. Choose to bring it into that type instead.`);
+    else continue;
+    types.splice(i, 1);
+  }
   const typeOf = new Map<string, ContentType>();
   for (const name of chosenPostTypes) {
-    const type = types.find((t) => t.id === slugify(name) && t.name === title(name));
+    const type = types.find((t) => t.id === slugify(name) && t.name === title(name)) ?? already.get(slugify(name));
     if (type) typeOf.set(name, type);
+    if (already.has(slugify(name))) mapped.set(`type:${name}`, already.get(slugify(name)) as ContentType);
   }
   const typeOfCategory = new Map<string, ContentType>();
   for (const nicename of chosenCategories) {
-    const type = types.find((t) => t.id === slugify(nicename) && t.name === postCategories.get(nicename)?.name);
+    const type = types.find((t) => t.id === slugify(nicename) && t.name === postCategories.get(nicename)?.name) ?? already.get(slugify(nicename));
     if (type) typeOfCategory.set(nicename, type);
+    if (already.has(slugify(nicename))) mapped.set(`category:${nicename}`, already.get(slugify(nicename)) as ContentType);
   }
+  for (const [key, type] of mapped) {
+    const [kind, name = ''] = key.split(/:(.*)/s);
+    (kind === 'type' ? typeOf : typeOfCategory).set(name, type);
+  }
+  /** The site's own types entries go into. */
+  const intoTypes = [...new Map([...mapped.values()].map((t) => [t.id, t])).values()];
   /** The type a post becomes: that of the first category it is filed under that the owner chose. */
   const categoryTypeOf = (item: Item): ContentType | undefined => {
     for (const c of item.categories) if (c.domain === 'category' && typeOfCategory.has(c.nicename)) return typeOfCategory.get(c.nicename);
@@ -385,20 +434,15 @@ export function planImport(
     remember(item, `${onlyIn.has(item) ? `/${onlyIn.get(item)}` : ''}${entryPath(type, slug)}`);
   }
   const productSlugs = new Map<Item, string>();
-  const otherLanguageProducts: string[] = [];
   if (shopType) {
     const taken = new Set<string>();
     for (const item of items) {
-      if (item.type !== 'product' || !live(item)) continue;
-      if (translationOf.has(item) || onlyIn.has(item)) {
-        otherLanguageProducts.push(item.title || 'Untitled');
-        continue;
-      }
+      // A translation comes beside its product (ADR 0150); one only in another language is a product of that language alone.
+      if (item.type !== 'product' || !live(item) || translationOf.has(item)) continue;
       const slug = unique(slugify(item.name) || slugify(item.title) || `product-${item.id}`, taken);
       productSlugs.set(item, slug);
-      remember(item, entryPath(shopType, slug));
+      remember(item, `${onlyIn.has(item) ? `/${onlyIn.get(item)}` : ''}${entryPath(shopType, slug)}`);
     }
-    if (otherLanguageProducts.length) notes.push(`Products in other languages were not brought; only those of the main language came: ${list(new Set(otherLanguageProducts))}.`);
   }
   // Where each translation is here: under its language's prefix, at its own address or the main one's (ADR 0117 d7).
   const translationSlugs = new Map<Item, string>();
@@ -411,6 +455,9 @@ export function planImport(
     } else if (postSlugs.has(main)) {
       translationSlugs.set(item, slug && slug !== postSlugs.get(main) ? own(slug) : '');
       remember(item, `/${language}${postPath(translationSlugs.get(item) || (postSlugs.get(main) as string))}`);
+    } else if (productSlugs.has(main)) {
+      translationSlugs.set(item, slug && slug !== productSlugs.get(main) ? slug : '');
+      remember(item, `/${language}${entryPath(shopType as ContentType, translationSlugs.get(item) || (productSlugs.get(main) as string))}`);
     } else if (entrySlugs.has(main)) {
       translationSlugs.set(item, slug && slug !== entrySlugs.get(main) ? slug : '');
       remember(item, `/${language}${entryPath(entryTypeOf(main) as ContentType, translationSlugs.get(item) || (entrySlugs.get(main) as string))}`);
@@ -521,6 +568,36 @@ export function planImport(
       return [login, { login, email: textOf(a, 'wp:author_email'), name: decodeHtml(textOf(a, 'wp:author_display_name')) || full || login }];
     }),
   );
+  // Advanced Custom Fields (ADR 0150): the fields of each type entries go into, and each entry's values.
+  const filled = [...types, ...intoTypes].map((type) => ({
+    type,
+    items: [...entrySlugs.keys()].filter((item) => entryTypeOf(item) === type),
+    have: type.fields,
+  }));
+  const acfContext = contextFor('the custom fields');
+  const acf = planAcf({
+    items,
+    types: filled,
+    attachment: (id) => attachments.get(id) ?? null,
+    image: (src) => acfContext.image(src),
+    link: (href) => acfContext.link(href),
+    target(id) {
+      const item = byId.get(id);
+      const path = pathById.get(id);
+      if (!item || path === undefined) return null;
+      const type = entryTypeOf(item);
+      if (type && entrySlugs.has(item)) return { path, title: item.title, type: type.id, slug: entrySlugs.get(item) as string };
+      return { path, title: item.title };
+    },
+  });
+  for (const type of types) type.fields = [...type.fields, ...(acf.fields.get(type.id) ?? [])];
+  const into = intoTypes.map((type) => ({ id: type.id, fields: acf.fields.get(type.id) ?? [] }));
+  notes.push(...acf.notes);
+  if (acf.any) {
+    const elsewhere = new Set(items.filter((item) => live(item) && (pageSlugs.has(item) || postSlugs.has(item)) && [...item.meta].some(([key, value]) => key.startsWith('_') && /^field_[0-9a-z]+$/i.test(value))).map((item) => item.title || 'Untitled'));
+    if (elsewhere.size) notes.push(`Pages and posts have no fields of their own here, so their fields of Advanced Custom Fields were left out. To keep them, bring their category as a section, or into a type: ${list(elsewhere)}.`);
+  }
+
   const asEntry = (item: Item, slug: string, categories: boolean): PlannedPost => {
     const heading = item.title || 'Untitled';
     const thumb = attachments.get(item.meta.get('_thumbnail_id') ?? '');
@@ -538,6 +615,7 @@ export function planImport(
       blocks: htmlToBlocks(item.content, ctx),
       publish: publishOf(item),
       ...(item.creator && people.has(item.creator) ? { author: item.creator } : {}),
+      ...(acf.values.has(item) ? { fields: acf.values.get(item) } : {}),
     };
   };
   const posts: PlannedPost[] = [];
@@ -548,13 +626,19 @@ export function planImport(
   const unfiled = new Set<string>();
   for (const [item, slug] of entrySlugs) {
     const type = entryTypeOf(item) as ContentType;
-    (entries[type.id] ??= []).push({ ...asEntry(item, slug, false), ...(onlyIn.has(item) ? { only: onlyIn.get(item) as string } : {}) });
-    if (item.type === 'post' && item.categories.some((c) => c.domain === 'post_tag' || (c.domain === 'category' && c.nicename !== 'uncategorized' && typeOfCategory.get(c.nicename) !== type))) unfiled.add(item.title || 'Untitled');
+    const entry = asEntry(item, slug, false);
+    // A type of the site's own that keeps categories keeps the post's others, and its tags (ADR 0150).
+    if (type.categories && item.type === 'post') {
+      entry.categories = item.categories.filter((c) => c.domain === 'category' && c.nicename !== 'uncategorized' && !typeOfCategory.has(c.nicename)).map((c) => c.name);
+      entry.tags = item.categories.filter((c) => c.domain === 'post_tag').map((c) => c.name || c.nicename);
+    }
+    (entries[type.id] ??= []).push({ ...entry, ...(onlyIn.has(item) ? { only: onlyIn.get(item) as string } : {}) });
+    if (item.type === 'post' && !type.categories && item.categories.some((c) => c.domain === 'post_tag' || (c.domain === 'category' && c.nicename !== 'uncategorized' && typeOfCategory.get(c.nicename) !== type))) unfiled.add(item.title || 'Untitled');
   }
   // Each translation beside what it translates, with its own words and blocks (ADR 0117 d7).
   const counted = new Map<string, number>();
   for (const [item, { main, language }] of translationOf) {
-    if (!translationSlugs.has(item)) continue;
+    if (!translationSlugs.has(item) || productSlugs.has(main)) continue;
     const at = translationSlugs.get(item) as string;
     const heading = item.title || 'Untitled';
     if (pageSlugs.has(main)) {
@@ -567,7 +651,8 @@ export function planImport(
       const entry = list.find((one) => one.slug === (postSlugs.get(main) ?? entrySlugs.get(main)));
       if (!entry) continue;
       const planned = asEntry(item, at || entry.slug, false);
-      entry.translations = { ...entry.translations, [language]: { slug: at, title: heading, description: planned.description, excerpt: planned.excerpt, fields: {}, values: {}, blocks: planned.blocks } };
+      const values = entrySlugs.has(main) ? acf.words((entryTypeOf(main) as ContentType).id, main, item) : {};
+      entry.translations = { ...entry.translations, [language]: { slug: at, title: heading, description: planned.description, excerpt: planned.excerpt, fields: {}, values, blocks: planned.blocks } };
     }
     counted.set(language, (counted.get(language) ?? 0) + 1);
   }
@@ -584,6 +669,16 @@ export function planImport(
           const found = attachments.get(id);
           return found ? { src: contextFor('the products').image(found.src), alt: found.alt } : null;
         },
+        translated: (() => {
+          const out = new Map<Item, { item: Item; language: string; slug: string }[]>();
+          for (const [item, { main, language }] of translationOf) {
+            if (!productSlugs.has(main) || !translationSlugs.has(item)) continue;
+            out.set(main, [...(out.get(main) ?? []), { item, language, slug: translationSlugs.get(item) as string }]);
+            counted.set(language, (counted.get(language) ?? 0) + 1);
+          }
+          return out as Map<WooItem, { item: WooItem; language: string; slug: string }[]>;
+        })(),
+        only: new Map([...productSlugs.keys()].filter((item) => onlyIn.has(item)).map((item) => [item as WooItem, onlyIn.get(item) as string])),
       })
     : null;
   if (planned) notes.push(...planned.notes);
@@ -781,5 +876,5 @@ export function planImport(
   if (items.some((i) => i.type === 'page' && i.parent !== '0' && live(i))) notes.push('Pages that sat under other pages now sit at the top level (/services/web/ became /web/). Their old addresses lead to the new ones.');
 
   const language = textOf(channel, 'language');
-  return { site: { name, language: mainLanguage || language, url: /^https?:\/\//i.test(base) ? base : '', ...(otherLanguages.length ? { languages: otherLanguages } : {}) }, pages, posts, types, entries, menu, images: [...images], redirects, others: [...other].filter(([type]) => type !== 'wp_block').map(([type, n]) => ({ type, count: n })), categories: [...postCategories.values()], authors, notes, ...(planned ? { shop: planned.shop } : {}), ...(woo ? { woo } : {}) };
+  return { site: { name, language: mainLanguage || language, url: /^https?:\/\//i.test(base) ? base : '', ...(otherLanguages.length ? { languages: otherLanguages } : {}) }, pages, posts, types, entries, ...(into.length ? { into } : {}), menu, images: [...images], redirects, others: [...other].filter(([type]) => type !== 'wp_block').map(([type, n]) => ({ type, count: n })), categories: [...postCategories.values()], authors, notes, ...(planned ? { shop: planned.shop } : {}), ...(woo ? { woo } : {}) };
 }
