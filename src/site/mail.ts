@@ -26,6 +26,12 @@ export interface Mail {
    * program offers its own "Unsubscribe".
    */
   unsubscribe?: string;
+  /**
+   * The same message drawn in HTML (ADR 0148 d5): a newsletter's issue. Sent
+   * beside the text as `multipart/alternative`, the text first, so a mail
+   * program that shows only text, or is set to, shows that.
+   */
+  html?: string;
 }
 
 export type Mailer = (mail: Mail) => Promise<void>;
@@ -51,10 +57,17 @@ export function mailText(mail: Mail, now = new Date(), id: string = crypto.rando
     `Message-ID: <${id}@${domain}>`,
     ...(mail.unsubscribe && /^https:\/\/[^\s<>]+$/.test(mail.unsubscribe) ? [`List-Unsubscribe: <${mail.unsubscribe}>`, 'List-Unsubscribe-Post: List-Unsubscribe=One-Click'] : []),
     'MIME-Version: 1.0',
-    'Content-Type: text/plain; charset=utf-8',
-    'Content-Transfer-Encoding: base64',
   ];
-  const body = Buffer.from(mail.text.replace(/\r?\n/g, '\r\n'), 'utf8').toString('base64').replace(/.{76}/g, '$&\r\n');
+  const base64 = (text: string): string => Buffer.from(text.replace(/\r?\n/g, '\r\n'), 'utf8').toString('base64').replace(/.{76}/g, '$&\r\n');
+  if (!mail.html) {
+    headers.push('Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64');
+    return `${headers.join('\r\n')}\r\n\r\n${base64(mail.text)}`.replace(/\r\n\./g, '\r\n..');
+  }
+  // The text and the HTML as two parts of one message (ADR 0148 d5); base64 never holds the boundary.
+  const boundary = `=_uhlaka_${id.replace(/[^A-Za-z0-9]/g, '')}`;
+  headers.push(`Content-Type: multipart/alternative; boundary="${boundary}"`);
+  const part = (type: string, text: string): string => `--${boundary}\r\nContent-Type: ${type}; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${base64(text)}\r\n`;
+  const body = `${part('text/plain', mail.text)}${part('text/html', mail.html)}--${boundary}--`;
   return `${headers.join('\r\n')}\r\n\r\n${body}`.replace(/\r\n\./g, '\r\n..');
 }
 

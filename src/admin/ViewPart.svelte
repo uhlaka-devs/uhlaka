@@ -9,7 +9,7 @@
  */
 import { onMount } from 'svelte';
 import type { ExtensionCollection, ExtensionField } from '../core/index.ts';
-import { type ActionButton, type Button, buttonsFor, listRows, monthOf, nextMonth, readActionResult, readReport, REPORT_RANGES, type ReportAnswer, type ReportRange, resolveInput, shownFields, type View, type ViewContext } from '../view/index.ts';
+import { type ActionButton, type Button, buttonsFor, calendarPeople, listRows, monthOf, nextMonth, readActionResult, readReport, REPORT_RANGES, type ReportAnswer, type ReportRange, resolveInput, shownFields, type View, type ViewContext } from '../view/index.ts';
 import { api, type ExtensionInfo } from './api.ts';
 import { adminLanguage, t } from './messages.ts';
 import Self from './ViewPart.svelte';
@@ -56,6 +56,8 @@ const H = 140;
 
 /** A calendar (ADR 0062 d7): the month shown, `YYYY-MM`. */
 let month = $state(new Date().toISOString().slice(0, 7));
+/** Whose calendar is shown (ADR 0148 d4): '' for everyone. */
+let person = $state('');
 const monthName = (at: string): string => new Date(`${at}-15T12:00:00Z`).toLocaleDateString(adminLanguage(), { month: 'long', year: 'numeric', timeZone: 'UTC' });
 /** Monday to Sunday, short, in the admin's language. */
 const weekdays = Array.from({ length: 7 }, (_, i) => new Date(Date.UTC(2024, 0, 1 + i)).toLocaleDateString(adminLanguage(), { weekday: 'short', timeZone: 'UTC' }));
@@ -274,7 +276,9 @@ onMount(() => {
       </div>
     {/if}
   {:else if view.type === 'calendar' && collection}
-    {@const shownMonth = monthOf(month, rows, view.date)}
+    {@const by = view.by}
+    {@const people = by ? calendarPeople(rows, by) : []}
+    {@const shownMonth = monthOf(month, by && person ? rows.filter((r) => r[by] === person) : rows, view.date, view.until)}
     {#if draft}
       <form class="form" onsubmit={save} data-extension-form>
         {@render fieldInputs(collection.fields, draft)}
@@ -283,6 +287,16 @@ onMount(() => {
           <button type="button" class="quiet" onclick={() => (draft = null)}>{t.ext.cancel}</button>
         </div>
       </form>
+    {/if}
+    {#if by && people.length}
+      <!-- One calendar for each person or room (ADR 0148 d4), or everyone's together. -->
+      <p class="row">
+        <label for={`calendar-by-${view.collection}`}>{labelOf(by)}</label>
+        <select id={`calendar-by-${view.collection}`} bind:value={person} data-calendar-by>
+          <option value="">{t.ext.everyone}</option>
+          {#each people as one (one)}<option value={one}>{one}</option>{/each}
+        </select>
+      </p>
     {/if}
     <div class="row month">
       <button type="button" class="quiet" onclick={() => (month = nextMonth(month, -1))} aria-label={t.ext.earlier} data-calendar-earlier>‹</button>
