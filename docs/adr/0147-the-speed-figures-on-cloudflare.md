@@ -1,6 +1,8 @@
 # ADR 0147 — The speed figures on Cloudflare: measured on a real account from outside, and a publish no longer hidden by the edge cache
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-19, project chat: "tu o recomanzi?",
+  then "fa-l atunci": do it then, on whether to accept ADRs 0147, 0150
+  and 0152)
 - **Date:** 2026-12-18
 - **Asked by:** David, 2026-12-18 ("da" to building ADR 0146 d2): item 26,
   "A Cloudflare column in the speed figures (ADR 0116)"
