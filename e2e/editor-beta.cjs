@@ -193,8 +193,14 @@ const assert = (condition, message) => {
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type('A table for fourteen');
     await page.keyboard.press('Enter');
-    await saved();
-    const post = (await api('/api/page?kind=posts&slug=a-table-for-twelve')).page;
+    // The title is kept with the entry's next save, a moment after the typing stops.
+    let post = { title: '' };
+    for (let i = 0; i < 50; i++) {
+      await saved();
+      post = (await api('/api/page?kind=posts&slug=a-table-for-twelve')).page;
+      if (post.title === 'A table for fourteen') break;
+      await page.waitForTimeout(100);
+    }
     assert(post.title === 'A table for fourteen', `the title typed on the page is the entry's (${post.title})`);
     assert((await title.textContent()) === 'A table for fourteen', 'Enter adds no line to it');
 
