@@ -143,6 +143,16 @@ export const MIGRATIONS: readonly Migration[] = [
   },
   {
     to: 18,
+    what: "the mail queue keeps a newsletter's issue drawn in HTML beside its text (ADR 0148 d5)",
+    // The queue is made only once a part that sends is on: a site whose queue is made gains the column, empty.
+    up: async (db, store) => {
+      if (!(await store.hasTable('mail_queue')) || (await store.hasColumn('mail_queue', 'html'))) return;
+      // MySQL gives a long text no default: there it may be empty (NULL), which is read as none.
+      await db.run(`ALTER TABLE mail_queue ADD COLUMN html ${db.kind === 'mysql' ? 'LONGTEXT NULL' : "TEXT NOT NULL DEFAULT ''"}`);
+    },
+  },
+  {
+    to: 19,
     what: "two-factor secrets sealed with the site's key, and backup codes that say how they are kept (ADR 0106, amended 2026-12-18)",
     // The secret's column grows to hold a sealed secret (Postgres and MySQL; SQLite has no lengths), the codes gain their
     // version (1 for those already there: they stay valid until used or replaced), and every secret is sealed.

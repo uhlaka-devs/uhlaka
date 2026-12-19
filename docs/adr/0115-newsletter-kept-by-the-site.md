@@ -121,11 +121,12 @@ now sent whenever it is made: it is made by the first message queued.
 ### d6. Left out, for now
 
 - Opening and click tracking: never (ADR 0001 d3).
-- Mail in HTML, with pictures and a layout: later, if asked, as a decision
-  of its own (the site's mail is plain text, ADR 0019).
-- Lists and segments (several newsletters, by language or by interest), A/B
-  tests, sending at a time chosen apart from publishing (an issue scheduled
-  to be published is sent when it is).
+- ~~Mail in HTML, with pictures and a layout: later, if asked, as a decision
+  of its own (the site's mail is plain text, ADR 0019).~~ Built: ADR 0148 d5.
+- ~~Lists~~ and segments (several newsletters, by language or by interest), A/B
+  tests, ~~sending at a time chosen apart from publishing (an issue scheduled
+  to be published is sent when it is)~~ (lists a visitor chooses and a time
+  to send built: ADR 0148 d7).
 - Importing subscribers from another service: an address is written to only
   when its owner gave it in one of the extension's blocks (ADR 0114 d3), and
   a list brought from elsewhere carries no consent the site can show.

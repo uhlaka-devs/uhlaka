@@ -69,7 +69,7 @@ describe('the served admin', () => {
     await rm(siteDir, { recursive: true, force: true });
   });
 
-  test('1. the TOTP secret is sealed at rest (AES-256-GCM), for its person only; schema step 18 seals an older site\'s', async () => {
+  test('1. the TOTP secret is sealed at rest (AES-256-GCM), for its person only; schema step 19 seals an older site\'s', async () => {
     const { ana, secret } = await withTwoFactor();
     const [row] = await store.database().rows<{ secret: string }>('SELECT secret FROM two_factor');
     expect(row?.secret).toStartWith('v1.');
@@ -86,13 +86,13 @@ describe('the served admin', () => {
     // A site as a program before 2026-12-18 left it: the secret as it is, schema version 17.
     await store.database().run('UPDATE two_factor SET secret = ? WHERE id = ?', [secret, ana.id]);
     await store.database().run('DELETE FROM two_factor WHERE id = ?', [ion.id]);
-    await store.database().run("UPDATE meta SET value = '17' WHERE key = 'schema'");
+    await store.database().run("UPDATE meta SET value = '18' WHERE key = 'schema'");
     editor.stop();
     await store.close();
     const said: string[] = [];
     store = await Store.open(join(siteDir, 'site.db'), { log: (line) => said.push(line) });
     editor = await startEditor(store, { listen: false, public: `${PUBLIC}/` });
-    expect(said.join('\n')).toContain('schema version 18');
+    expect(said.join('\n')).toContain('schema version 19');
     const [after] = await store.database().rows<{ secret: string }>('SELECT secret FROM two_factor');
     expect(after?.secret).toStartWith('v1.');
     expect((await store.twoFactor(ana.id))?.secret).toBe(secret);

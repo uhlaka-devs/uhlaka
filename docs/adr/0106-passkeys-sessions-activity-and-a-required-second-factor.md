@@ -187,7 +187,7 @@ backup codes are kept). The visitors' part is in ADR 0138's amendment.
   to another person's row does not open. It is opened only to check a code.
   `auth:key` belongs to this server, as the two-factor tables do: it is
   never in a backup (ADR 0105 d5 is unchanged: a backup put back elsewhere
-  turns two-factor off). **Schema version 18** seals every secret already
+  turns two-factor off). **Schema version 19** seals every secret already
   there, widens the column on Postgres and MySQL, and gives each backup code
   its version.
 - **a2. Backup codes carry 64 bits, drawn without bias, kept as an HMAC.**

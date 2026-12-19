@@ -4041,7 +4041,7 @@ export class Store {
     return { secret: isSealed(kept) ? openSecret(key, userId, kept) : kept, lastStep: Number(row.last_step) };
   }
 
-  /** Seals every secret kept as it was before 2026-12-18 (the schema step to version 18); how many. */
+  /** Seals every secret kept as it was before 2026-12-18 (the schema step to version 19); how many. */
   async sealTwoFactorSecrets(): Promise<number> {
     const key = await this.authKey('totp');
     let sealed = 0;

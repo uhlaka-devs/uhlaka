@@ -108,8 +108,14 @@ export interface ExtensionHost {
      * everyone); `unsubscribe`, a page of the site (`/…`), fills
      * `{unsubscribe}` and is said in the headers `List-Unsubscribe` and
      * `List-Unsubscribe-Post` (RFC 8058), which post to it.
+     *
+     * `html: true` with an `entry` (ADR 0148 d5) adds the entry drawn in HTML
+     * beside the text, in the colours and type of the site's published style:
+     * its title, its words and pictures, a button to its page (`link`), and
+     * where to leave. The program draws it, never the extension; it carries
+     * no script and nothing that tells who opened it.
      */
-    send(to: string, message: string, values?: { link?: string; name?: string; entry?: string; unsubscribe?: string }): Promise<void>;
+    send(to: string, message: string, values?: { link?: string; name?: string; entry?: string; unsubscribe?: string; html?: boolean }): Promise<void>;
     /** An address a visitor gave it, no longer kept: called when the extension forgets that person (ADR 0114 d3). */
     forget(address: string): Promise<void>;
   };
@@ -122,7 +128,8 @@ export interface ExtensionHost {
    * completed when it is already so or past, changes nothing.
    */
   orders: {
-    get(id: string): Promise<Record<string, unknown> | null>;
+    /** Read by its id; `refundable` says whether `refund` would give it back (ADR 0148 d3). */
+    get(id: string): Promise<(Record<string, unknown> & { refundable?: boolean }) | null>;
     /**
      * A renewal (ADR 0112 d2): a new order for the line of `product`
      * (`<type>/<slug>`) of an earlier paid order, which renews, at its price
@@ -134,14 +141,26 @@ export interface ExtensionHost {
     again(id: string, product: string): Promise<Record<string, unknown>>;
     /**
      * An order for one product (`<type>/<slug>`, no options, not renewing) at
-     * its price now (ADR 0114 d2): quantity 1, `detail` under its name ("Sat
+     * its price now (ADR 0114 d2): `quantity` of it (1 when not given, at most
+     * 366: the nights of a stay, ADR 0148 d1), `detail` under its name ("Sat
      * 12 December, 10:00"), no delivery, waiting for the buyer to choose how
-     * to pay on its page, which `link` is. `order.made` is told, then
-     * `order.paid`; the buyer and the owner are sent its messages.
+     * to pay on its page, which `link` is. `coupon` (ADR 0148 d2) is a code
+     * the buyer typed, checked and taken as checkout does; one that cannot be
+     * used is refused with an error that starts `coupon:`. `order.made` is
+     * told, then `order.paid`; the buyer and the owner are sent its messages.
      */
-    make(asked: { product: string; detail?: string; name: string; email: string; phone?: string; visitor?: string; language?: string }): Promise<Record<string, unknown> & { link: string }>;
+    make(asked: { product: string; detail?: string; name: string; email: string; phone?: string; visitor?: string; language?: string; quantity?: number; coupon?: string }): Promise<Record<string, unknown> & { link: string }>;
     paid(id: string): Promise<Record<string, unknown>>;
     refunded(id: string): Promise<Record<string, unknown>>;
+    /**
+     * Gives the whole of a paid order back (ADR 0148 d3), through the
+     * extension whose way paid it, as the owner's Refund "by the payment"
+     * does: kept on the order, a credit note made, the buyer told, and
+     * `order.refunded` told. Refused (it throws) when that way gives nothing
+     * back by itself, or the order was not paid or no longer stands; `get`
+     * says `refundable` beforehand. `reason` is kept on the refund.
+     */
+    refund(id: string, reason?: string): Promise<Record<string, unknown>>;
     tracking(id: string, tracking: string): Promise<Record<string, unknown>>;
     sent(id: string, tracking: string): Promise<Record<string, unknown>>;
     completed(id: string): Promise<Record<string, unknown>>;
