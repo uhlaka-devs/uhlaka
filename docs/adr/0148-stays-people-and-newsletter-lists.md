@@ -1,6 +1,7 @@
 # ADR 0148 — Bookings by the night and by person, a paid booking cancelled and refunded, and newsletter issues in HTML, by list, at a chosen time
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-19: "Da, acceptă și unește", on the
+  question "Accepți ADR 0148 și unesc cele patru PR-uri când trece CI?")
 - **Date:** 2026-12-18
 - **Asked by:** David, 2026-12-18 ("da", to building the items of
   ADR 0146 d2 in parallel threads): items 22 (Bookings) and 23 (Newsletter)
