@@ -117,8 +117,30 @@ export const choiceCss = (prop: StyleProp, name: unknown): string | null => {
  *
  * Every stack ends in the Noto families of the other scripts, so a word in
  * Arabic, Hebrew, Thai or Chinese is drawn by a face the site carries too.
+ * Chinese, Japanese and Korean share the Han characters but draw them
+ * differently, so the order of their four faces follows the page's language
+ * (ADR 0152 d7): `--t-han`, set for a Japanese, Korean or traditional Chinese
+ * page by `HAN_CSS`; the simplified Chinese order otherwise.
  */
-const SANS_SCRIPTS = '"Noto Sans", "Noto Sans Arabic", "Noto Sans Hebrew", "Noto Sans Bengali", "Noto Sans Tamil", "Noto Sans Thai", "Noto Sans Georgian", "Noto Sans Armenian", "Noto Sans SC", "Noto Sans TC", "Noto Sans JP", "Noto Sans KR"';
+/** The order of the Han faces for each page language that has its own. */
+const HAN = {
+  zh: '"Noto Sans SC", "Noto Sans TC", "Noto Sans JP", "Noto Sans KR"',
+  'zh-Hant': '"Noto Sans TC", "Noto Sans SC", "Noto Sans JP", "Noto Sans KR"',
+  ja: '"Noto Sans JP", "Noto Sans KR", "Noto Sans SC", "Noto Sans TC"',
+  ko: '"Noto Sans KR", "Noto Sans JP", "Noto Sans TC", "Noto Sans SC"',
+};
+/** The order of the Han faces on a page in this language (ADR 0152 d7): simplified Chinese's for every language without its own. */
+export function hanOrder(language: string): string {
+  const [base = '', ...rest] = language.split('-');
+  if (base === 'ja' || base === 'ko') return HAN[base];
+  if (base === 'zh' && rest.some((p) => ['Hant', 'TW', 'HK', 'MO'].includes(p))) return HAN['zh-Hant'];
+  return HAN.zh;
+}
+/** The Han faces in the page language's order (ADR 0152 d7), on the page's root, where the style's stacks are set. */
+export const HAN_CSS =
+  `:root:lang(ja){--t-han:${HAN.ja}}:root:lang(ko){--t-han:${HAN.ko}}` +
+  `:root:is(:lang(zh-Hant),:lang(zh-TW),:lang(zh-HK),:lang(zh-MO)){--t-han:${HAN['zh-Hant']}}\n`;
+const SANS_SCRIPTS = `"Noto Sans", "Noto Sans Arabic", "Noto Sans Hebrew", "Noto Sans Bengali", "Noto Sans Tamil", "Noto Sans Thai", "Noto Sans Georgian", "Noto Sans Armenian", var(--t-han, ${HAN.zh})`;
 const SERIF_SCRIPTS = SANS_SCRIPTS.replace('"Noto Sans", ', '"Noto Serif", ');
 /** After the device's typefaces, which draw Latin, Greek and Cyrillic themselves: only the other scripts. */
 const OTHER_SCRIPTS = SANS_SCRIPTS.replace('"Noto Sans", ', '');
@@ -231,23 +253,28 @@ const familiesOf = (stack: string): string[] => stack.split(',').map((f) => f.tr
  * a stack. Given the characters its pages hold (`chars`), only the faces that
  * draw one of them: for each character, the first family of the stack with a
  * face for it. A Romanian page carries Latin; it never carries Japanese.
+ * The Han faces come in the order of each of the site's `languages` (ADR 0152
+ * d7), so a Japanese site carries the Japanese face for its kana and Han.
  */
-export function facesUsed(css: Iterable<string>, faces: readonly FontFace[], chars?: Set<number>): FontFace[] {
+export function facesUsed(css: Iterable<string>, faces: readonly FontFace[], chars?: Set<number>, languages: readonly string[] = []): FontFace[] {
+  const orders = [...new Set([HAN.zh, ...languages.map(hanOrder)])];
+  const variants = (stack: string): string[] => (stack.includes('var(--t-han') ? orders.map((order) => stack.replace(/var\(--t-han,[^)]*\)/, order)) : [stack]);
   const families = new Set(faces.map((f) => f.family));
   const stacks: string[][] = [];
   const named = new Set<string>();
   const seen = new Set<string>();
   for (const text of css)
     for (const match of text.matchAll(/font-family:([^;}]+)|--t-font-[a-z0-9-]+:([^;}]+)/g)) {
-      const stack = (match[1] ?? match[2] ?? '').trim();
-      if (seen.has(stack)) continue;
-      seen.add(stack);
-      const all = familiesOf(stack);
-      const list = all.filter((f) => families.has(f));
-      if (!list.length) continue;
-      // A stack that starts with the device's typefaces leaves to them the letters every device has.
-      stacks.push(families.has(all[0] as string) ? list : [DEVICE, ...list]);
-      for (const f of list) named.add(f);
+      for (const stack of variants((match[1] ?? match[2] ?? '').trim())) {
+        if (seen.has(stack)) continue;
+        seen.add(stack);
+        const all = familiesOf(stack);
+        const list = all.filter((f) => families.has(f));
+        if (!list.length) continue;
+        // A stack that starts with the device's typefaces leaves to them the letters every device has.
+        stacks.push(families.has(all[0] as string) ? list : [DEVICE, ...list]);
+        for (const f of list) named.add(f);
+      }
     }
   if (!chars) return faces.filter((f) => named.has(f.family));
   const ranges = new Map(faces.map((f) => [f, rangeIntervals(f.range)] as const));

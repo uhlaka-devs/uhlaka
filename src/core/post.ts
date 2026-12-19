@@ -40,6 +40,8 @@ export interface Post extends Seo {
   author?: Byline;
   /** What visitors wrote under it and the owner approved, oldest first (ADR 0040): filled in to draw it, never kept. */
   comments?: ShownComment[];
+  /** Behind a password (ADR 0152 d2): its lists name it without its words. Filled in to draw it, never kept. */
+  locked?: true;
   /** Its conversation (ADR 0120): who started it, a question, closed, pinned, its answer. Filled in to draw it, never kept. */
   conversation?: Conversation;
   /** The entry in the site's other languages, by language (ADR 0054). */
@@ -257,8 +259,8 @@ export const categoryPath = (name: string, page = 1): string =>
 export const tagPath = (name: string, page = 1): string => `/${BLOG_SLUG}/tag/${slugify(name)}/${page <= 1 ? '' : `page/${page}/`}`;
 export const FEED_PATH = `/${BLOG_SLUG}/feed.xml`;
 
-/** What a list shows under a post's title. */
-export const postExcerpt = (post: Post): string => post.excerpt || blocksText(post.blocks, 200);
+/** What a list shows under a post's title: its own excerpt, or its first words; none for one behind a password (ADR 0152 d2), whose words are for those given it. */
+export const postExcerpt = (post: Post): string => (post.locked ? '' : post.excerpt || blocksText(post.blocks, 200));
 /** What search engines are told: the description, else the excerpt the owner wrote, else the entry's first words, cut where a description ends (ADR 0058 d1). */
 export const postDescription = (post: Post): string => post.description || post.excerpt || describeBlocks(post.blocks);
 

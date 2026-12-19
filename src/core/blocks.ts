@@ -43,7 +43,7 @@ export type Field =
    * sound or a video may instead be the address of a known service's page
    * (`embedOf`), and is then played by that service.
    */
-  | { kind: 'file'; accept: 'document' | 'audio' | 'video' }
+  | { kind: 'file'; accept: 'document' | 'audio' | 'video' | 'captions' }
   /** A table: rows of cells, plain text each, the first row its headings when `header` (ADR 0047). */
   | { kind: 'table' }
   /** A box to tick: on or off. */
@@ -250,12 +250,27 @@ export const BLOCKS = {
   },
   /** A video: one from the library, or from YouTube or Vimeo (ADR 0047). */
   video: {
-    fields: { video: { kind: 'file', accept: 'video' }, title: text(200), poster: { kind: 'image' }, caption: text(300) },
+    fields: {
+      video: { kind: 'file', accept: 'video' },
+      title: text(200),
+      poster: { kind: 'image' },
+      caption: text(300),
+      /** Captions, a WebVTT file of the library (ADR 0152 d6). */
+      captions: { kind: 'file', accept: 'captions' },
+      /** A playlist: the videos after it (ADR 0152 d6). */
+      playlist: { kind: 'list', max: 30, item: { video: { kind: 'file', accept: 'video' }, title: text(200) } },
+    },
     create: () => ({}),
   },
   /** Sound: a file from the library, or from Spotify or SoundCloud (ADR 0047). */
   audio: {
-    fields: { audio: { kind: 'file', accept: 'audio' }, title: text(200), caption: text(300) },
+    fields: {
+      audio: { kind: 'file', accept: 'audio' },
+      title: text(200),
+      caption: text(300),
+      /** A playlist: the sound after it (ADR 0152 d6). */
+      playlist: { kind: 'list', max: 30, item: { audio: { kind: 'file', accept: 'audio' }, title: text(200) } },
+    },
     create: () => ({}),
   },
   /** Documents to read or download (ADR 0047): a menu, a price list, a form to fill in. */
@@ -522,13 +537,15 @@ export const MAX_DEPTH = 4;
  * the kind the field takes; a sound or a video may also be a known service's
  * address; a document may also be any address a link may lead to.
  */
-export function cleanFile(accept: 'document' | 'audio' | 'video', raw: unknown): FileValue | null {
+export function cleanFile(accept: 'document' | 'audio' | 'video' | 'captions', raw: unknown): FileValue | null {
   const src = isObject(raw) ? safeHref(raw.src) : '';
   const label = isObject(raw) ? str(raw.label, 200).replace(/\s*\n\s*/g, ' ').trim() : '';
   if (!src) return null;
   const stored = mediaNameOf(src);
   if (stored) return mediaKindOf(stored) === accept ? { src, label } : null;
   if (src.startsWith('/media/')) return null;
+  // Captions are read by the site's own player, from the site's own library (ADR 0152 d6).
+  if (accept === 'captions') return null;
   if (accept === 'document') return /^(https?:\/\/|\/)/i.test(src) ? { src, label } : null;
   return embedOf(src)?.kind === accept ? { src, label } : null;
 }

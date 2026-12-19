@@ -3,7 +3,7 @@
  * value written here has passed `isFreeValue` or names a token.
  */
 import type { Block } from './blocks.ts';
-import { type BlockStyle, freeValueCss, isFree, isFreeValue, ownValueCount, PHONE_WIDTH, STYLE_PROPS, type StyleProp, type StyleValue, TOKEN_GROUPS, type TokenGroup, tokenVar, withoutOwnValues } from './style.ts';
+import { type BlockStyle, freeValueCss, HAN_CSS, isFree, isFreeValue, ownValueCount, PHONE_WIDTH, STYLE_PROPS, type StyleProp, type StyleValue, TOKEN_GROUPS, type TokenGroup, tokenVar, withoutOwnValues } from './style.ts';
 import { colorsFor, type FooterArrangement, TEXT_PARTS, type TextPart, hasToken, type HeaderArrangement, otherPalette, otherScheme, ownScheme, type Scheme, shownBy, type SiteStyle } from './sitestyle.ts';
 import { isId } from './util.ts';
 
@@ -179,6 +179,9 @@ const BLOCK_MOTION =
 /** Cards and pictures not in a block that chose its own. */
 const UNCHOSEN = ':not([data-hover] *)';
 
+/** How much of the page's background colour covers the site's picture behind a page that is not boxed: enough for its words to stay readable. */
+const VEIL = 88;
+
 /** Motion, the page's box and the shop's products as the style has them (ADR 0085 d8); only a block's own motion when it has none. */
 function finishCss(siteStyle: SiteStyle): string {
   const { motion, page, shop, header } = siteStyle.layout;
@@ -189,6 +192,9 @@ function finishCss(siteStyle: SiteStyle): string {
     const around = page.background && hasToken(siteStyle, 'color', page.background) ? `var(${tokenVar('color', page.background)})` : 'var(--t-color-surface)';
     css += `html{background-color:${around}}.site-backdrop{display:block}\n`;
     css += `${WIDE}{body{max-width:var(--t-width-wide);margin:var(--t-space-lg) auto;box-shadow:0 1px 3px rgb(0 0 0 / .08),0 4px 12px rgb(0 0 0 / .08)}}\n`;
+  } else {
+    // A page that is not boxed shows the site's picture faintly behind it, under a veil of its background colour (ADR 0152 d7).
+    css += `body:has(.site-backdrop){background-color:transparent}html:has(.site-backdrop){background-color:var(--t-color-background)}.site-backdrop{display:block}.site-backdrop::after{content:"";position:absolute;inset:0;background-color:color-mix(in srgb,var(--t-color-background) ${VEIL}%,transparent)}\n`;
   }
   if (page.stickySide) {
     const top = header.sticky ? `calc(${ONE_ROW} + var(--t-space-md))` : 'var(--t-space-md)';
@@ -253,6 +259,7 @@ export function siteStyleCss(siteStyle: SiteStyle, options: { preview?: boolean 
     }
   }
   let css = rule(':root', [...colorVars(colorsFor(siteStyle, first)), ...vars, ...(otherPalette(siteStyle) || first === 'dark' ? [`color-scheme:${first}`] : [])].join(';'));
+  css += HAN_CSS;
   css += phoneSpace(siteStyle);
   if (!otherPalette(siteStyle)) css += logoRule(':root', first);
   if (otherPalette(siteStyle)) {

@@ -54,9 +54,10 @@ const setPicture = (src: string, alt: string): void => {
         {#each Object.keys(siteStyle.tokens.color).filter((n) => n !== 'surface') as name (name)}<option value={name}>{t.look.colours[name] ?? name}</option>{/each}
       </select>
     </label>
-    <ImageField label={t.pageLook.picture} value={site.background ?? null} named={false} onchange={(image) => setPicture(image.src, image.alt)} />
-    <small>{t.pageLook.pictureHint}</small>
   {/if}
+  <!-- Around the box, or faintly behind a page that is not boxed (ADR 0152 d7). -->
+  <ImageField label={page.boxed ? t.pageLook.picture : t.pageLook.pictureBehind} value={site.background ?? null} named={false} onchange={(image) => setPicture(image.src, image.alt)} />
+  <small>{page.boxed ? t.pageLook.pictureHint : t.pageLook.pictureBehindHint}</small>
   <details class="more" data-page-more>
     <summary>{t.look.more}</summary>
     <label class="field">

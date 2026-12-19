@@ -81,8 +81,9 @@ and of document links.
 
 ## Not done here
 
-- Captions for a video (a `.vtt` file in the library).
-- A gallery of videos, or a playlist of sounds.
+- ~~Captions for a video (a `.vtt` file in the library).~~ Done in ADR 0152 d6.
+- ~~A gallery of videos, or a playlist of sounds.~~ A playlist of videos or
+  sounds: done in ADR 0152 d6.
 - Merged cells, or formatting inside a cell.
 - A video's poster made from the video itself.
 - ~~Asking the visitor before a service's player loads~~: done in ADR 0125.

@@ -83,7 +83,12 @@ import {
   normalizeSite,
   normalizeAudience,
   normalizeAudiences,
+  type Audience,
   type Audiences,
+  slugify,
+  cleanWords,
+  defaultTemplate,
+  type Words,
   variantName,
   variantOf,
   wantedWidths,
@@ -409,6 +414,11 @@ const POSTGRES: Dialect = {
 };
 
 // Binary collation: an address compares as its bytes, as it does in the other two.
+/** Where an entry's password is kept among the pages' (ADR 0152 d2): no page's address starts so. */
+const ENTRY_LOCK = 'entry:';
+/** The key an entry behind a password is kept and opened by: what the runtime reads in its page. */
+export const entryLockKey = (typeId: string, slug: string): string => `${ENTRY_LOCK}${typeId}/${slug}`;
+
 const MYSQL_TABLE = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin';
 const MYSQL: Dialect = {
   kind: 'mysql',
@@ -1257,12 +1267,55 @@ export class Store {
    * type uses the default page.
    */
   async template(typeId: string): Promise<Block[] | null> {
-    return this.readTemplate(`template:${(await this.type(typeId)).id}`);
+    return this.readTemplate(await this.templateKey(typeId));
   }
 
   /** The page visitors see entries of this type in. */
   async publishedTemplate(typeId: string): Promise<Block[] | null> {
-    return this.readTemplate(`template:${(await this.type(typeId)).id}:published`);
+    return this.readTemplate(`${await this.templateKey(typeId)}:published`);
+  }
+
+  /**
+   * Where a type's page is kept: `template:<type>`, or, for the entries of
+   * one of its categories (ADR 0152 d4), `template:<type>@<category>`, the
+   * category by its address. A type with no categories has no such page.
+   */
+  private async templateKey(id: string): Promise<string> {
+    const at = id.indexOf('@');
+    const type = await this.type(at < 0 ? id : id.slice(0, at));
+    if (at < 0) return `template:${type.id}`;
+    const category = slugify(id.slice(at + 1));
+    if (!type.categories) throw new Error(`"${type.name}" has no categories`);
+    if (!category) throw new Error('a category has a name');
+    return `template:${type.id}@${category}`;
+  }
+
+  /** The pages for categories of a type (ADR 0152 d4), by the category's address: what is being worked on, or what visitors see. */
+  async categoryTemplates(typeId: string, published = false): Promise<Record<string, Block[]>> {
+    const type = await this.type(typeId);
+    if (!type.categories) return {};
+    const key = this.dialect.key;
+    const prefix = `template:${type.id}@`;
+    const rows = await this.rows<{ k: string; value: string }>(`SELECT ${key} AS k, value FROM meta WHERE ${key} LIKE ?`, [`${prefix}%`]);
+    const out: Record<string, Block[]> = {};
+    for (const row of rows) {
+      const rest = String(row.k).slice(prefix.length);
+      if (rest.endsWith(':published') !== published) continue;
+      const raw = JSON.parse(String(row.value)) as unknown;
+      if (Array.isArray(raw)) out[published ? rest.slice(0, -':published'.length) : rest] = cleanTemplate(raw);
+    }
+    return out;
+  }
+
+  /** The page an entry is drawn in (ADR 0152 d4): its first category's that has one, else its type's; null for the default page. */
+  async entryTemplate(typeId: string, categories: string[], published = false, language = ''): Promise<Block[] | null> {
+    const own = await this.categoryTemplates(typeId, published);
+    const found = categories.map((c) => slugify(c)).find((c) => own[c]);
+    const id = found ? `${typeId}@${found}` : typeId;
+    const blocks = found ? (own[found] as Block[]) : published ? await this.publishedTemplate(typeId) : await this.template(typeId);
+    // In another language, with its words there (ADR 0152 d5).
+    const words = blocks && language ? (await this.templateWords(id, published))[language] : undefined;
+    return blocks && words ? localizeBlocks(blocks, words) : blocks;
   }
 
   private async readTemplate(key: string): Promise<Block[] | null> {
@@ -1270,21 +1323,58 @@ export class Store {
     return Array.isArray(raw) ? cleanTemplate(raw) : null;
   }
 
-  /** Replaces a type's page being worked on; null goes back to the default page. */
+  /** Replaces a type's page being worked on; null goes back to the default page (for a category's: back to the type's). */
   async setTemplate(typeId: string, blocks: unknown): Promise<Block[] | null> {
-    const type = await this.type(typeId);
+    const key = await this.templateKey(typeId);
     const clean = Array.isArray(blocks) ? cleanTemplate(blocks) : null;
-    await this.setMeta(`template:${type.id}`, clean);
+    await this.setMeta(key, clean);
     return clean;
   }
 
   async publishTemplate(typeId: string): Promise<void> {
-    await this.setMeta(`template:${(await this.type(typeId)).id}:published`, await this.template(typeId));
+    const key = await this.templateKey(typeId);
+    await this.setMeta(`${key}:published`, await this.template(typeId));
+    // Its words in the other languages go with it (ADR 0152 d5).
+    await this.setMeta(`${key}:words:published`, await this.templateWords(typeId));
+  }
+
+  /**
+   * The words of a type's own page (or a category's) in each of the site's
+   * other languages (ADR 0152 d5), by language, then by place: what is being
+   * worked on, or what visitors see. A place with none shows the main
+   * language's words.
+   */
+  async templateWords(typeId: string, published = false): Promise<Record<string, Record<string, Words>>> {
+    const raw = await this.getMeta(`${await this.templateKey(typeId)}:words${published ? ':published' : ''}`);
+    const out: Record<string, Record<string, Words>> = {};
+    for (const [language, words] of Object.entries(isObject(raw) ? raw : {}).slice(0, 60)) {
+      const clean = cleanWords(words);
+      if (/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(language) && Object.keys(clean).length) out[language] = clean;
+    }
+    return out;
+  }
+
+  /** Sets a page's words in one of the site's other languages; only places its blocks still have are kept. */
+  async setTemplateWords(typeId: string, language: string, words: unknown): Promise<Record<string, Record<string, Words>>> {
+    const site = await this.site();
+    if (language === site.language || !site.languages.includes(language)) throw new Error(`this site has no other language "${language}"`);
+    const blocks = (await this.template(typeId)) ?? defaultTemplate();
+    const all = await this.templateWords(typeId);
+    const kept = keepWords(blocks, cleanWords(words));
+    if (Object.keys(kept).length) all[language] = kept;
+    else delete all[language];
+    await this.setMeta(`${await this.templateKey(typeId)}:words`, all);
+    return all;
+  }
+
+  /** Whether a type's page, or its words in another language, differ from what visitors see. */
+  private async templateWordsChanged(typeId: string): Promise<boolean> {
+    return JSON.stringify(await this.templateWords(typeId)) !== JSON.stringify(await this.templateWords(typeId, true));
   }
 
   /** Whether a type's page differs from what visitors see. */
   async templateChanged(typeId: string): Promise<boolean> {
-    return JSON.stringify(await this.template(typeId)) !== JSON.stringify(await this.publishedTemplate(typeId));
+    return JSON.stringify(await this.template(typeId)) !== JSON.stringify(await this.publishedTemplate(typeId)) || (await this.templateWordsChanged(typeId));
   }
 
   /**
@@ -1729,7 +1819,30 @@ export class Store {
 
   /** The pages behind a password, by the address of their main language. */
   async lockedPages(): Promise<string[]> {
-    return (await this.rows<{ slug: string }>('SELECT slug FROM page_locks ORDER BY slug')).map((r) => String(r.slug));
+    return (await this.rows<{ slug: string }>('SELECT slug FROM page_locks ORDER BY slug')).map((r) => String(r.slug)).filter((slug) => !slug.startsWith(ENTRY_LOCK));
+  }
+
+  /**
+   * Puts an entry, with each of its translations, behind a password, or takes
+   * it away (null), as a page (ADR 0152 d2). Kept beside the pages' own, under
+   * `entry:<type>/<address>`, which no page's address can be.
+   */
+  async lockEntry(typeId: string, at: string, password: string | null): Promise<string[]> {
+    await this.type(typeId);
+    const slug = (await this.locateEntry(typeId, at))?.of ?? at;
+    if (!(await this.row('SELECT 1 AS found FROM entries WHERE type = ? AND slug = ?', [typeId, slug]))) throw new Error(`no entry "${slug}"`);
+    const key = entryLockKey(typeId, slug);
+    if (password === null) await this.run('DELETE FROM page_locks WHERE slug = ?', [key]);
+    else {
+      if (password.length < 4 || password.length > 200) throw new Error('a password has 4 to 200 characters');
+      await this.run(this.dialect.upsert('page_locks', ['slug', 'hash'], ['slug'], ['hash']), [key, await Bun.password.hash(password, { algorithm: 'argon2id' })]);
+    }
+    return this.lockedEntries();
+  }
+
+  /** The entries behind a password, as `<type>/<address in the main language>`. */
+  async lockedEntries(): Promise<string[]> {
+    return (await this.rows<{ slug: string }>('SELECT slug FROM page_locks ORDER BY slug')).map((r) => String(r.slug)).filter((slug) => slug.startsWith(ENTRY_LOCK)).map((slug) => slug.slice(ENTRY_LOCK.length));
   }
 
   /**
@@ -2393,6 +2506,88 @@ export class Store {
     await this.withEntryTranslation(typeId, of, language, () => null);
   }
 
+  /** Where an entry is published, by language, at its full address. */
+  private async entryAddresses(type: ContentType, slug: string): Promise<Map<string, string>> {
+    const row = await this.row<{ published: string | null }>('SELECT published FROM entries WHERE type = ? AND slug = ? AND published IS NOT NULL', [type.id, slug]);
+    if (!row?.published) return new Map();
+    const site = await this.site();
+    const post = normalizePost(JSON.parse(String(row.published)), undefined, type).post;
+    const out = new Map<string, string>();
+    for (const language of [site.language, ...site.languages.filter((l) => l !== site.language)]) {
+      const shown = entryIn(site, type, post, language);
+      if (shown) out.set(language, entryPath(typeIn(site, type, language), shown.slug));
+    }
+    return out;
+  }
+
+  /**
+   * Gives an entry another address (ADR 0152 d1), as a page moves (ADR 0036):
+   * its draft, what is published, its versions, comments, conversation,
+   * password and who sees it go with it, entries that link to it follow, and
+   * every address of it visitors knew leads to the new one. A product keeps
+   * its address: carts, orders, stock and reviews name it.
+   */
+  async moveEntry(typeId: string, from: string, input: string): Promise<Post> {
+    const type = await this.type(typeId);
+    const to = slugify(input);
+    const draft = await this.entryDraft(typeId, from);
+    if (!draft) throw new Error(`no entry "${from}"`);
+    if (type.sells) throw new Error('a product keeps its address: carts, orders and stock name it');
+    if (!to || to === from) throw new Error('an entry moves to another address');
+    const problem = entrySlugProblem(type, to);
+    if (problem) throw new Error(problem);
+    if (await this.row('SELECT 1 AS found FROM entries WHERE type = ? AND slug = ?', [typeId, to])) throw new Error(`another entry of "${type.name}" is at "${to}"`);
+    const before = await this.entryAddresses(type, from);
+    const row = await this.row<{ draft: string; published: string | null }>('SELECT draft, published FROM entries WHERE type = ? AND slug = ?', [typeId, from]);
+    const moved = (doc: string | null): string | null => (doc === null ? null : JSON.stringify({ ...JSON.parse(doc), slug: to }));
+    await this.run('UPDATE entries SET slug = ?, draft = ?, published = ?, updated_at = ? WHERE type = ? AND slug = ?', [to, moved(String(row?.draft)), moved(row?.published ?? null), new Date().toISOString(), typeId, from]);
+    for (const table of ['entry_values', 'entry_authors', 'entry_reviews', 'conversations', 'conversation_summaries']) await this.run(`UPDATE ${table} SET slug = ? WHERE type = ? AND slug = ?`, [to, typeId, from]);
+    for (const table of ['versions', 'schedule', 'saved_by', 'editing']) await this.run(`UPDATE ${table} SET slug = ? WHERE kind = ? AND slug = ?`, [to, typeId, from]);
+    await this.run('UPDATE comments SET entry = ? WHERE type = ? AND entry = ?', [to, typeId, from]);
+    await this.run('UPDATE reactions SET target = ? WHERE target = ?', [`${typeId}/${to}`, `${typeId}/${from}`]);
+    await this.run('UPDATE follows SET what = ? WHERE what = ?', [`entry:${typeId}/${to}`, `entry:${typeId}/${from}`]);
+    await this.run('UPDATE page_locks SET slug = ? WHERE slug = ?', [entryLockKey(typeId, to), entryLockKey(typeId, from)]);
+    const audiences = await this.audiences();
+    if (audiences.entries[`${typeId}/${from}`]) {
+      audiences.entries[`${typeId}/${to}`] = audiences.entries[`${typeId}/${from}`] as Audience;
+      delete audiences.entries[`${typeId}/${from}`];
+      await this.setMeta(AUDIENCES, audiences);
+    }
+    // Entries that link to it name it by its address (ADR 0052): they follow it.
+    for (const other of contentTypes(await this.site())) {
+      if (!linkFields(other, typeId).length) continue;
+      for (const linking of await this.rows<{ slug: string; draft: string; published: string | null }>('SELECT slug, draft, published FROM entries WHERE type = ?', [other.id])) {
+        const follow = (doc: string): string | null => {
+          const raw = JSON.parse(doc) as Record<string, unknown>;
+          const fields = isObject(raw.fields) ? { ...raw.fields } : {};
+          let changed = false;
+          for (const field of linkFields(other, typeId)) {
+            const value = fields[field.key];
+            if (Array.isArray(value) && value.includes(from)) {
+              fields[field.key] = value.map((v) => (v === from ? to : v));
+              changed = true;
+            }
+          }
+          return changed ? JSON.stringify({ ...raw, fields }) : null;
+        };
+        const d = follow(linking.draft);
+        const p = linking.published === null ? null : follow(linking.published);
+        if (d === null && p === null) continue;
+        await this.run('UPDATE entries SET draft = ?, published = ? WHERE type = ? AND slug = ?', [d ?? linking.draft, p ?? linking.published, other.id, linking.slug]);
+      }
+    }
+    const after = await this.entryAddresses(type, to);
+    let redirects = await this.redirects();
+    const start = JSON.stringify(redirects);
+    for (const [language, old] of before) {
+      const now = after.get(language);
+      if (now !== undefined && now !== old) redirects = addRedirect(redirects, old, now);
+    }
+    if (JSON.stringify(redirects) !== start) await this.setRedirects(redirects);
+    await this.touch();
+    return { ...draft, slug: to };
+  }
+
   async entryDraft(typeId: string, slug: string): Promise<Post | null> {
     const type = await this.type(typeId);
     const row = await this.row<{ draft: string }>('SELECT draft FROM entries WHERE type = ? AND slug = ?', [typeId, slug]);
@@ -2400,7 +2595,7 @@ export class Store {
   }
 
   /** Every entry of a type, in the order its list shows them, with whether its draft differs from what is published. */
-  async entries(typeId: string): Promise<{ slug: string; title: string; date: string; published: boolean; changed: boolean; translations?: { language: string; slug: string; missing: number; split: boolean }[]; terms?: string[]; only?: string }[]> {
+  async entries(typeId: string): Promise<{ slug: string; title: string; date: string; published: boolean; changed: boolean; translations?: { language: string; slug: string; missing: number; split: boolean }[]; terms?: string[]; categories?: string[]; only?: string }[]> {
     const type = await this.type(typeId);
     const rows = (await this.rows<{ draft: string; published: string | null }>('SELECT draft, published FROM entries WHERE type = ?', [typeId])).map((row) => ({
       post: normalizePost(JSON.parse(row.draft), undefined, type).post,
@@ -2413,7 +2608,7 @@ export class Store {
       // Each language it is in, at its address in the editor, with how much still shows the main language (ADR 0054).
       const translations = Object.entries(post.translations ?? {}).map(([language, t]) => ({ language, slug: `${prefixOf(language)}/${t.slug || post.slug}`, missing: missingEntryWords(type, post, t).length, split: t.blocks !== null }));
       const terms = [...post.categories, ...post.tags];
-      return { slug: post.slug, title: post.title, date: post.date, published, changed, ...(translations.length ? { translations } : {}), ...(terms.length ? { terms } : {}), ...(post.only ? { only: post.only } : {}) };
+      return { slug: post.slug, title: post.title, date: post.date, published, changed, ...(translations.length ? { translations } : {}), ...(terms.length ? { terms } : {}), ...(post.categories.length ? { categories: post.categories } : {}), ...(post.only ? { only: post.only } : {}) };
     });
   }
 
@@ -2438,6 +2633,7 @@ export class Store {
     await this.run('DELETE FROM reactions WHERE target = ?', [`${typeId}/${slug}`]);
     await this.forgetLooseComments();
     await this.forgetAudience('entries', `${typeId}/${slug}`);
+    await this.run('DELETE FROM page_locks WHERE slug = ?', [entryLockKey(typeId, slug)]);
   }
 
   /**
@@ -2536,10 +2732,10 @@ export class Store {
   async addMedia(bytes: Uint8Array, label: unknown = '', images = false): Promise<MediaItem> {
     const ext = images ? imageExt(bytes) : mediaExt(bytes);
     if (!ext && images) throw new Error('not an image this site can show (PNG, JPEG, GIF, WebP or AVIF)');
-    if (!ext) throw new Error('not a file this site takes: an image (PNG, JPEG, GIF, WebP, AVIF), a document (PDF, Word, Excel, PowerPoint, OpenDocument, ZIP), sound (MP3, M4A, OGG, WAV) or video (MP4, WebM)');
+    if (!ext) throw new Error('not a file this site takes: an image (PNG, JPEG, GIF, WebP, AVIF), a document (PDF, Word, Excel, PowerPoint, OpenDocument, ZIP), sound (MP3, M4A, OGG, WAV) or video (MP4, WebM) and its captions (WebVTT)');
     const kind = mediaKindOf(`x.${ext}`);
     const max = MAX_BYTES[kind];
-    if (bytes.length > max) throw new Error(`${kind === 'image' ? 'an image' : kind === 'document' ? 'a document' : kind === 'audio' ? 'a sound file' : 'a video'} is at most ${max / 1024 / 1024} MB${kind === 'video' ? '; a longer film goes on a video service, and the page shows it from there' : ''}`);
+    if (bytes.length > max) throw new Error(`${kind === 'image' ? 'an image' : kind === 'document' ? 'a document' : kind === 'audio' ? 'a sound file' : kind === 'captions' ? 'a file of captions' : 'a video'} is at most ${max / 1024 / 1024} MB${kind === 'video' ? '; a longer film goes on a video service, and the page shows it from there' : ''}`);
     const name = `${new Bun.CryptoHasher('sha256').update(bytes).digest('hex').slice(0, 32)}.${ext}`;
     // The file first, then the row that names it: a row never names a file that is not there.
     await this.files.write(name, bytes);
@@ -2757,7 +2953,8 @@ export class Store {
    */
   async addShopFile(bytes: Uint8Array, label: unknown = ''): Promise<{ id: string; label: string; size: number }> {
     const ext = mediaExt(bytes);
-    if (!ext) throw new Error('not a file the shop takes: a document (PDF, Word, Excel, PowerPoint, OpenDocument, ZIP or EPUB), a picture, sound (MP3, M4A, OGG, WAV) or video (MP4, WebM)');
+    // A file of captions is a video's, not something sold (ADR 0152 d6).
+    if (!ext || ext === 'vtt') throw new Error('not a file the shop takes: a document (PDF, Word, Excel, PowerPoint, OpenDocument, ZIP or EPUB), a picture, sound (MP3, M4A, OGG, WAV) or video (MP4, WebM)');
     const kind = mediaKindOf(`x.${ext}`);
     const max = MAX_BYTES[kind];
     if (bytes.length > max) throw new Error(`${kind === 'image' ? 'a picture' : kind === 'document' ? 'a document' : kind === 'audio' ? 'a sound file' : 'a video'} is at most ${max / 1024 / 1024} MB`);
@@ -2837,6 +3034,9 @@ export class Store {
     for (const type of contentTypes(site)) {
       const copies = [await this.template(type.id), await this.publishedTemplate(type.id)];
       if (copies.some((blocks) => mediaSources(blocks ?? []).some((src) => mediaNameOf(src) === name))) titles.push(`the page of "${type.name}"`);
+      // And its categories' pages (ADR 0152 d4).
+      const own = [await this.categoryTemplates(type.id), await this.categoryTemplates(type.id, true)];
+      for (const category of new Set(own.flatMap((o) => Object.keys(o)))) if (own.some((o) => mediaSources(o[category] ?? []).some((src) => mediaNameOf(src) === name))) titles.push(`the page of "${type.name}" in "${category}"`);
     }
     for (const id of SITE_PAGES) {
       const copies = [await this.sitePage(id), await this.publishedSitePage(id)];

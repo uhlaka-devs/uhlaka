@@ -32,7 +32,7 @@ const ADMIN_PATHS = new Set(['/admin', '/preview']);
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compile } from 'svelte/compiler';
-import { exampleWordsIn, importRedirects, likelyPage, prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_PACKAGE_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, parseSiteStyle, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss, fontSlug, defaultSitePage, isSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage, withOwnPart, FieldRulesError, CLOSED_LAYOUT, closedSite } from '../core/index.ts';
+import { exampleWordsIn, importRedirects, likelyPage, prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_PACKAGE_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, parseSiteStyle, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss, fontSlug, defaultSitePage, isSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage, withOwnPart, FieldRulesError, CLOSED_LAYOUT, closedSite, slugify, entryTextKeys, textPlaces, localizeBlocks } from '../core/index.ts';
 import type { EntryLists } from '../blocks/editing.ts';
 import { type FetchImage, fetchImage as fetchOverNetwork, IMPORT_MAX_BYTES, type ImportReport, runImport } from '../import/run.ts';
 import { type ImportPlan, planImport } from '../import/wxr.ts';
@@ -408,10 +408,27 @@ export async function startEditor(
   const templates = async (): Promise<Record<string, { custom: boolean; published: boolean; changed: boolean }>> => {
     const state = (draft: unknown, live: unknown) => ({ custom: draft !== null, published: live !== null || draft === null, changed: JSON.stringify(draft) !== JSON.stringify(live) });
     // Asked all at once: on D1 each read is a trip, and none waits for another.
-    const types = await Promise.all(contentTypes(await store.site()).map(async (type) => [type.id, state(...(await Promise.all([store.template(type.id), store.publishedTemplate(type.id)])))] as const));
+    // Its words in the other languages (ADR 0152 d5) are part of what changed.
+    const types = await Promise.all(
+      contentTypes(await store.site()).map(async (type) => {
+        const [draft, live, changed] = await Promise.all([store.template(type.id), store.publishedTemplate(type.id), store.templateChanged(type.id)]);
+        return [type.id, { ...state(draft, live), changed }] as const;
+      }),
+    );
+    // A page for one of a type's categories (ADR 0152 d4), as `<type>@<category>`: listed while it has a draft or is published.
+    const categories = (
+      await Promise.all(
+        contentTypes(await store.site())
+          .filter((type) => type.categories)
+          .map(async (type) => {
+            const [drafts, live] = await Promise.all([store.categoryTemplates(type.id), store.categoryTemplates(type.id, true)]);
+            return Promise.all([...new Set([...Object.keys(drafts), ...Object.keys(live)])].map(async (category) => [`${type.id}@${category}`, { ...state(drafts[category] ?? null, live[category] ?? null), changed: await store.templateChanged(`${type.id}@${category}`) }] as const));
+          }),
+      )
+    ).flat();
     // The pages of the site (ADR 0089 d5), as `site:<page>`: no type's name has a colon.
     const pages = await Promise.all(SITE_PAGES.map(async (id) => [`${SITE_PAGE_KIND}${id}`, state(...(await Promise.all([store.sitePage(id), store.publishedSitePage(id)])))] as const));
-    return Object.fromEntries([...types, ...pages]);
+    return Object.fromEntries([...types, ...categories, ...pages]);
   };
   /** The forms, where each is shown, and how many messages each has (ADR 0049). */
   const formsState = async (): Promise<{ forms: Form[]; usedOn: Record<string, string[]>; counts: Record<string, number> }> => {
@@ -448,12 +465,13 @@ export async function startEditor(
   /** What the builder is told of a translation: the page it is of, its language, whether it is split. */
   const translationOf = (p: PlacedPage) => ({ of: p.of, language: p.language, split: p.split });
   /** A type's page as the builder edits it: a page whose blocks are the type's page, named after the type. */
-  const templateDoc = async (type: ContentType): Promise<Page> => ({
-    slug: type.id,
+  const templateDoc = async (type: ContentType, category = ''): Promise<Page> => ({
+    slug: category ? `${type.id}@${category}` : type.id,
     title: `${type.singular} page`,
     description: '',
     inMenu: false,
-    blocks: (await store.template(type.id)) ?? defaultTemplate(),
+    // A category's page starts from the type's (ADR 0152 d4).
+    blocks: (category ? await store.template(`${type.id}@${category}`) : null) ?? (await store.template(type.id)) ?? defaultTemplate(),
   });
   /** A page of the site (ADR 0089 d5) as the builder edits it: a page whose blocks surround its own part. */
   const sitePageDoc = async (id: SitePage): Promise<Page> => ({
@@ -844,7 +862,8 @@ export async function startEditor(
       }
       const shown = had ? await store.locateEntry(type.id, `${prefixOf(language)}/${had.slug || main.slug}`) : await store.translateEntry(type.id, slug, language);
       if (!shown) continue;
-      const answer = (await extensions.run(name, action.name, { page: shown.post, language, ask, site: { name: site.name, language: site.language, languages: site.languages } })) as Record<string, unknown> | null;
+      // Told which of its fields hold words (ADR 0152 d5): what comes back there fills the type's text fields too.
+      const answer = (await extensions.run(name, action.name, { page: shown.post, language, ask, texts: entryTextKeys(type, main), site: { name: site.name, language: site.language, languages: site.languages } })) as Record<string, unknown> | null;
       if (!isObject(answer?.page)) return json({ error: `${manifest.displayName} did not give back a page`, done }, 400);
       await store.fillEntryTranslation(type.id, slug, language, { ...answer.page, slug: main.slug });
       done.push(language);
@@ -1494,9 +1513,13 @@ export async function startEditor(
     }
     if (url.pathname === '/api/locks') {
       // Pages behind a password (ADR 0043): set, changed or taken away; the password itself is never given back.
-      if (request.method === 'POST') return json({ locked: await store.lockPage(String(body.slug ?? ''), String(body.password ?? '')) });
-      if (request.method === 'DELETE') return json({ locked: await store.lockPage(url.searchParams.get('slug') ?? '', null) });
-      return json({ locked: await store.lockedPages() });
+      // An entry too (ADR 0152 d2), named by its type: its list is beside the pages'.
+      const type = request.method === 'DELETE' ? (url.searchParams.get('type') ?? '') : String(body.type ?? '');
+      if (request.method === 'POST' && type) await store.lockEntry(type, String(body.slug ?? ''), String(body.password ?? ''));
+      else if (request.method === 'POST') await store.lockPage(String(body.slug ?? ''), String(body.password ?? ''));
+      else if (request.method === 'DELETE' && type) await store.lockEntry(type, url.searchParams.get('slug') ?? '', null);
+      else if (request.method === 'DELETE') await store.lockPage(url.searchParams.get('slug') ?? '', null);
+      return json({ locked: await store.lockedPages(), entries: await store.lockedEntries() });
     }
     if (url.pathname === '/api/audiences') {
       // Who sees a page, an entry or a whole type (ADR 0064 d4), with the levels to choose from. Nothing of it while the accounts are off (d8).
@@ -1586,22 +1609,32 @@ export async function startEditor(
     if (asked.startsWith('template:')) {
       // How a type's page looks is the owner's; an editor sees it around what they write.
       if (me.role !== 'owner' && route !== 'GET /api/page' && route !== 'POST /api/render') return json({ error: 'only the owner may change this' }, 403);
-      const type = await store.type(asked.slice(9));
+      // A category's page is `template:<type>@<category>` (ADR 0152 d4).
+      const [typeId = '', rawCategory] = asked.slice(9).split('@');
+      const type = await store.type(typeId);
+      const category = rawCategory === undefined ? '' : slugify(rawCategory);
+      if (rawCategory !== undefined && (!type.categories || !category)) return json({ error: `"${type.name}" has no such category` }, 400);
+      const id = category ? `${type.id}@${category}` : type.id;
       switch (route) {
         case 'GET /api/page':
-          return json({ page: await templateDoc(type) });
+          return json({ page: await templateDoc(type, category) });
         case 'PUT /api/page': {
           const { page, issues } = normalizePage({ ...(body.page as object), title: 'template' });
-          await store.setTemplate(type.id, page.blocks);
-          return json({ page: await templateDoc(type), issues, ...(await lists()) });
+          await store.setTemplate(id, page.blocks);
+          return json({ page: await templateDoc(type, category), issues, ...(await lists()) });
         }
         case 'DELETE /api/page':
-          // Back to the default page. Visitors keep what is published until it is published.
-          await store.setTemplate(type.id, null);
+          // Back to the default page (a category's: back to the type's). Visitors keep what is published until it is published.
+          await store.setTemplate(id, null);
           return json(await lists());
         case 'POST /api/publish':
-          await store.publishTemplate(type.id);
+          await store.publishTemplate(id);
           return json(await lists());
+        case 'GET /api/template-words':
+          // Its words in each other language (ADR 0152 d5), with the places it has.
+          return json({ words: await store.templateWords(id), places: textPlaces((await store.template(id)) ?? []) });
+        case 'PUT /api/template-words':
+          return json({ words: await store.setTemplateWords(id, String(body.language ?? ''), body.words), ...(await lists()) });
         case 'POST /api/render': {
           const { page } = normalizePage({ ...(body.page as object), title: 'template' });
           return json(renderPostParts(await framed(), await siteStyle(), await sampleEntry(type), await menu(), true, type, await entryLists(), await filled(page.blocks), true));
@@ -1705,7 +1738,9 @@ export async function startEditor(
           const local = language === site.language ? type : typeIn(site, type, language);
           const raw = isObject(body.page) ? { ...body.page, slug: language === site.language ? at : at.slice(prefixOf(language).length + 1) } : body.page;
           const post = normalizePost(raw, new Date().toISOString().slice(0, 10), local).post;
-          const template = await store.template(type.id);
+          // Drawn in the page of its first category that has one (ADR 0152 d4), else its type's.
+          const main = language === site.language ? post : ((await store.locateEntry(type.id, at)) ? await store.entryDraft(type.id, (await store.locateEntry(type.id, at))?.of ?? '') : null);
+          const template = await store.entryTemplate(type.id, (main ?? post).categories, false, language === site.language ? '' : language);
           const setting = language === site.language ? null : pageSetting(site, prefixOf(language), await store.pages(), await menuLists());
           // Its byline as the site will show it (ADR 0055 d3); a translation's is its entry's.
           const author = (await store.bylines())[`${type.id}/${(await store.locateEntry(type.id, at))?.of ?? at}`];
@@ -1766,8 +1801,8 @@ export async function startEditor(
         await store.deletePage(slug);
         return json(await lists());
       case 'POST /api/move': {
-        // A page at a new address (ADR 0036): what visitors knew leads there.
-        const page = await store.movePage(String(body.from ?? ''), String(body.to ?? ''));
+        // A page at a new address (ADR 0036): what visitors knew leads there. An entry too, named by its type (ADR 0152 d1).
+        const page = typeof body.kind === 'string' && body.kind !== 'page' ? await store.moveEntry(body.kind, String(body.from ?? ''), String(body.to ?? '')) : await store.movePage(String(body.from ?? ''), String(body.to ?? ''));
         return json({ page, ...(await lists()), redirects: await store.redirects() });
       }
       case 'GET /api/forms':

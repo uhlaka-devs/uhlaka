@@ -111,7 +111,7 @@ fields are sent with the entry and are written by hand for now.
 
 - An entry written only in another language, with no entry in the main one.
   *Built: ADR 0117 d6.*
-- The words written on a type's own page (ADR 0015) are the main language's in
-  every language.
+- ~~The words written on a type's own page (ADR 0015) are the main language's in
+  every language.~~ Done in ADR 0152 d5.
 - Bringing translations from WordPress (WPML, Polylang). *Built: ADR 0117 d7.*
-- An action for each language that also fills in a type's text fields.
+- ~~An action for each language that also fills in a type's text fields.~~ Done in ADR 0152 d5.

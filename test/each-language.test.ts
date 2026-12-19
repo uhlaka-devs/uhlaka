@@ -136,6 +136,12 @@ describe('an action for each language, in the editor', () => {
       expect(entry.data).toMatchObject({ done: ['ro', 'de'], skipped: ['fr'] });
       expect((await store.postDraft('oak'))?.translations?.de).toMatchObject({ title: '[de] On oak', fields: { 'b_t.body': paragraphs('[de] Oak is hard.') } });
       expect((await call('POST', '/api/extensions/shout/each/stamp', { slug: 'elm', kind: 'posts' })).data.error).toBe('no entry "elm" in the main language');
+      // The type's text fields are filled too, and nothing else of them (ADR 0152 d5).
+      await store.setSite({ name: 'Atelier', languages: ['ro', 'de', 'fr'], types: [postsType(), { name: 'Projects', id: 'projects', fields: [{ key: 'client', label: 'Client', kind: 'text' }, { key: 'year', label: 'Year', kind: 'number' }, { key: 'photo', label: 'Photo', kind: 'image' }] }] });
+      await store.saveEntry('projects', { slug: 'table', title: 'Table', blocks: [], fields: { client: 'A family', year: 2026, photo: { src: 'https://img.example/t.jpg', alt: 'The table' } } });
+      expect((await call('POST', '/api/extensions/shout/each/stamp', { slug: 'table', kind: 'projects' })).data.done).toEqual(['ro', 'de', 'fr']);
+      expect((await store.entryDraft('projects', 'table'))?.translations?.ro?.values).toEqual({ client: '[ro] A family', 'photo.alt': '[ro] The table' });
+      expect((await store.entryDraft('projects', 'table'))?.fields.year).toBe(2026);
       await expect(store.fillEntryTranslation('posts', 'oak', 'fr', {})).rejects.toThrow('has no translation into that language to fill in');
     } finally {
       editor.stop();

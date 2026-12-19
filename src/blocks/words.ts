@@ -149,6 +149,11 @@ export const en = {
   noticeAnswered: '“{title}” has its answer, from {name}',
   noticeDigest: '{site}: what is new where you follow',
   noticeMailEnd: 'You follow this on {site}. Change what you follow, or how you are told, in your account: {account}',
+  captions: 'Captions',
+  playlist: 'Playlist',
+  playlistItem: 'Part',
+  commentShownSubject: 'Your comment on “{title}” is published',
+  commentShownMail: 'Hello {name},\n\nyour comment on “{title}” was approved and is on the site now:\n{link}\n\nYou get this message once, because you wrote this comment on {site}.',
   following: 'What you follow',
   followingNone: 'You follow nothing yet. What you write is followed for you.',
   profileLink: 'Your public profile',
@@ -221,6 +226,8 @@ export const en = {
   cart: 'Your cart',
   /** The Call button in the header on a phone (ADR 0118 d2). */
   call: 'Call us',
+  /** The header's links to the business's profiles elsewhere (ADR 0152 d7). */
+  social: 'Find us elsewhere',
   cartEmpty: 'Your cart is empty.',
   cartBack: 'Back to the shop',
   cartProduct: 'Product',

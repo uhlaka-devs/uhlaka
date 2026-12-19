@@ -28,8 +28,12 @@ try {
   const [first, second] = pictures as [{ src: string; alt: string }, { src: string; alt: string }];
 
   // A blog whose posts take comments from anyone, and a type for conversations, written by those signed in.
+  // The business's profiles in the header (ADR 0152 d7).
+  const before = await store.site();
   await store.setSite({
-    ...(await store.site()),
+    ...before,
+    business: { ...before.business, profiles: ['https://instagram.com/atelier', 'https://www.linkedin.com/company/atelier'] },
+    header: { ...before.header, social: true },
     types: [
       { ...postsType(), comments: true },
       { ...postsType(), id: 'questions', name: 'Questions', single: 'Question', slug: 'questions', comments: true, commentsBy: 'signed', topics: true },
@@ -109,6 +113,14 @@ try {
   // The same, sliding: a carousel of pictures, testimonials and entries.
   every.push({ type: 'gallery', content: { ...filled.gallery, title: 'Our work, one by one', slide: true } });
   every.push({ type: 'testimonials', content: { ...BLOCKS.testimonials.create(), slide: true } });
+  // A video of the library with captions and a playlist, and a playlist of sounds (ADR 0152 d6).
+  const file = async (bytes: Uint8Array, name: string) => ({ src: (await store.addMedia(bytes, name, false)).path });
+  const mp4 = (tag: number) => new Uint8Array([0, 0, 0, 24, ...new TextEncoder().encode('ftypisom'), 0, 0, 2, 0, ...new TextEncoder().encode('isomiso2'), tag]);
+  const mp3 = (tag: number) => new Uint8Array([...new TextEncoder().encode('ID3'), 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, tag]);
+  const [film, film2, sound, sound2] = await Promise.all([file(mp4(1), 'table.mp4'), file(mp4(2), 'chair.mp4'), file(mp3(1), 'saw.mp3'), file(mp3(2), 'plane.mp3')]);
+  const captions = await file(new TextEncoder().encode('WEBVTT\n\n00:00.000 --> 00:02.000\nThe saw starts.\n'), 'table.vtt');
+  every.push({ type: 'video', content: { ...BLOCKS.video.create(), video: film, title: 'The table, filmed', captions, playlist: [{ video: film2, title: 'The chair, filmed' }] } });
+  every.push({ type: 'audio', content: { ...BLOCKS.audio.create(), audio: sound, title: 'The saw', playlist: [{ audio: sound2, title: 'The plane' }] } });
   await store.savePage({ slug: 'everything', title: 'Every block', description: 'Every block the site draws.', blocks: every, inMenu: true });
   await store.publish('everything');
 

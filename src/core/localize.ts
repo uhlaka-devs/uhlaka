@@ -93,6 +93,28 @@ function spots(blocks: Block[]): Spot[] {
   return out;
 }
 
+/**
+ * Each place of these blocks that holds words, with what it says (ADR 0152
+ * d5): what a type's own page is translated by, place by place. Empty places
+ * are left out.
+ */
+export function textPlaces(blocks: Block[]): { key: string; value: Words }[] {
+  return spots(blocks)
+    .filter((spot) => !isEmpty(spot.value))
+    .map(({ key, value }) => ({ key, value }));
+}
+
+/** Words for places, cleaned: only keys a place can have, rich text cleaned, at most the fields a page may hold. */
+export function cleanWords(input: unknown): Record<string, Words> {
+  const fields: Record<string, Words> = {};
+  for (const [key, value] of Object.entries(isObject(input) ? input : {}).slice(0, MAX_FIELDS)) {
+    if (!KEY.test(key)) continue;
+    if (typeof value === 'string' && value.trim()) fields[key] = str(value, 3000);
+    else if (Array.isArray(value) && !isEmpty(normalizeRichText(value))) fields[key] = normalizeRichText(value);
+  }
+  return fields;
+}
+
 /** The blocks with these values over their own; a field with none keeps its words. */
 export function localizeBlocks(blocks: Block[], words: Record<string, Words>): Block[] {
   const copy = structuredClone(blocks);

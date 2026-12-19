@@ -78,7 +78,8 @@ export async function previewPage(store: Store, opened: Previewed, frameFor: (la
     if (!found) return null;
     const language = languageOf(site, opened.slug) === site.language ? found.language : languageOf(site, opened.slug);
     const local = language === site.language ? type : typeIn(site, type, language);
-    const template = await store.template(type.id);
+    // Drawn in its category's page when it has one (ADR 0152 d4).
+    const template = await store.entryTemplate(type.id, ((await store.entryDraft(type.id, 'of' in found ? found.of : found.post.slug)) ?? found.post).categories, false, language === site.language ? '' : language);
     const post = { ...found.post, blocks: fillSections(found.post.blocks, sections, language) };
     drawn = { ...renderPostParts(siteIn(site, language), siteStyle, post, [], false, local, lists, template && fillSections(template, sections, language)), title: post.title, language };
   }
