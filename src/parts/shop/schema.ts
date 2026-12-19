@@ -5,7 +5,7 @@
  */
 import { createHash } from 'node:crypto';
 import { type Coupon, normalizeCoupon } from '../../core/index.ts';
-import type { DatabaseKind } from '../../site/store.ts';
+import type { Database, DatabaseKind } from '../../site/store.ts';
 
 const MYSQL = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin';
 
@@ -64,6 +64,9 @@ const SQLITE: Record<string, string> = {
   // A picture in a review (ADR 0135 d7): `name` is where its bytes are kept, beside the library's files but never in it.
   shop_review_pictures:
     'CREATE TABLE IF NOT EXISTS shop_review_pictures (id TEXT PRIMARY KEY, review TEXT NOT NULL, name TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, created_at TEXT NOT NULL)',
+  // What a coupon is limited to (ADR 0151 d3, d5), beside its row: products, categories, addresses, free delivery, renewals,
+  // as JSON; a coupon with no limit has no row here. A table of its own, so a shop made before keeps its coupons' table as it is.
+  shop_coupon_limits: 'CREATE TABLE IF NOT EXISTS shop_coupon_limits (code TEXT PRIMARY KEY, data TEXT NOT NULL)',
 };
 
 const translate = (statement: string, kind: DatabaseKind): string => {
@@ -97,7 +100,7 @@ export const shopTable = (table: string): string | undefined => SQLITE[table];
  * forgotten in 30 days anyway; nor are the reminders of carts and the addresses waiting for stock, which are
  * forgotten soon too.
  */
-export const BACKED_UP_SHOP_TABLES = ['shop_stock', 'shop_orders', 'shop_coupons', 'shop_invoices', 'shop_invoice_docs', 'shop_files', 'shop_downloads', 'shop_reviews', 'shop_invoice_sent', 'shop_gift_cards', 'shop_gift_uses', 'shop_wishlists', 'shop_review_pictures'] as const;
+export const BACKED_UP_SHOP_TABLES = ['shop_stock', 'shop_orders', 'shop_coupons', 'shop_coupon_limits', 'shop_invoices', 'shop_invoice_docs', 'shop_files', 'shop_downloads', 'shop_reviews', 'shop_invoice_sent', 'shop_gift_cards', 'shop_gift_uses', 'shop_wishlists', 'shop_review_pictures'] as const;
 
 /** The key of a stock's row: the hash of `type/slug#variant`, which may be longer than a key MySQL allows. */
 export const stockId = (product: string, variant: string): string => createHash('sha256').update(`${product}#${variant}`).digest('hex').slice(0, 40);
@@ -105,8 +108,43 @@ export const stockId = (product: string, variant: string): string => createHash(
 /** The key of where an extension sent an invoice (ADR 0122 d5): the hash of `<invoice>|<extension>`. */
 export const sentId = (invoice: string, extension: string): string => createHash('sha256').update(`${invoice}|${extension}`).digest('hex').slice(0, 40);
 
-/** A coupon as kept: its numbers as numbers, whichever database gave them (PostgreSQL gives a BIGINT as text). */
-export const asCoupon = (row: Record<string, unknown>): Coupon | null => {
-  const n = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
-  return normalizeCoupon({ code: row.code, kind: row.kind, value: n(row.value), ends: row.ends, uses: n(row.uses), used: n(row.used), minimum: n(row.minimum) });
+/** What a coupon is limited to (ADR 0151 d3, d5), as its row in `shop_coupon_limits` keeps it; '' for none. */
+export const limitsOf = (coupon: Coupon): string => {
+  const { products, categories, emails, free, renewals } = coupon;
+  const kept = { ...(products ? { products } : {}), ...(categories ? { categories } : {}), ...(emails ? { emails } : {}), ...(free ? { free } : {}), ...(renewals ? { renewals } : {}) };
+  return Object.keys(kept).length ? JSON.stringify(kept) : '';
 };
+
+const parsed = (data: unknown): Record<string, unknown> => {
+  try {
+    const value: unknown = typeof data === 'string' && data ? JSON.parse(data) : {};
+    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+};
+
+/**
+ * A coupon as kept: its numbers as numbers, whichever database gave them
+ * (PostgreSQL gives a BIGINT as text), with its limits (ADR 0151 d3) from
+ * their own row, or from the row itself when a content file carried them.
+ */
+export const asCoupon = (row: Record<string, unknown>, limits?: unknown): Coupon | null => {
+  const n = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
+  const { products, categories, emails, free, renewals } = limits === undefined ? row : parsed(limits);
+  return normalizeCoupon({ code: row.code, kind: row.kind, value: n(row.value), ends: row.ends, uses: n(row.uses), used: n(row.used), minimum: n(row.minimum), products, categories, emails, free, renewals });
+};
+
+/** Every coupon kept, or the one of `code`, with its limits. */
+export async function readCoupons(db: Database, code?: string): Promise<Coupon[]> {
+  const rows = await db.rows<Record<string, unknown>>(code === undefined ? 'SELECT * FROM shop_coupons ORDER BY code' : 'SELECT * FROM shop_coupons WHERE code = ?', code === undefined ? [] : [code]);
+  const limits = new Map((await db.rows<Record<string, unknown>>(code === undefined ? 'SELECT code, data FROM shop_coupon_limits' : 'SELECT code, data FROM shop_coupon_limits WHERE code = ?', code === undefined ? [] : [code])).map((r) => [String(r.code), String(r.data)]));
+  return rows.map((r) => asCoupon(r, limits.get(String(r.code)) ?? '')).filter((c): c is Coupon => c !== null);
+}
+
+/** Keeps a coupon's limits (ADR 0151 d3) beside it: its row replaced, or taken away when it has none. */
+export async function keepLimits(db: Database, coupon: Coupon): Promise<void> {
+  const data = limitsOf(coupon);
+  if (!data) await db.run('DELETE FROM shop_coupon_limits WHERE code = ?', [coupon.code]);
+  else await db.run(db.upsert('shop_coupon_limits', ['code', 'data'], ['code'], ['data']), [coupon.code, data]);
+}

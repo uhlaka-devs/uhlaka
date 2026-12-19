@@ -179,12 +179,25 @@ export function testHost(options: TestHostOptions = {}) {
     orders: {
       get: async (id) => order(id),
       // A renewal: a new order waiting for payment, or paid at once when the test says its way takes it by itself.
-      again: async (id, product) => {
+      again: async (id, product, to) => {
         const earlier = order(id);
         if (!earlier) throw new Error('there is no such order');
-        const made: Row = { id: `${id}+${orders.length}`, number: orders.length + 1, state: options.renewPaid ? 'paid' : 'waiting', renews: id, email: earlier.email, lines: ((earlier.lines as Row[] | undefined) ?? []).filter((l) => l.product === product) };
+        const was = ((earlier.lines as Row[] | undefined) ?? []).filter((l) => l.product === product);
+        const lines = to ? was.map((l) => ({ ...l, product: to })) : was;
+        const made: Row = { id: `${id}+${orders.length}`, number: orders.length + 1, state: options.renewPaid ? 'paid' : 'waiting', renews: id, email: earlier.email, lines };
         orders.push(made);
-        moved.push(`again ${id} ${product}`);
+        moved.push(`again ${id} ${product}${to ? ` ${to}` : ''}`);
+        return made;
+      },
+      // A change of plan (ADR 0151 d4): a new order for the other plan, paid at once as a renewal would be when the test says so.
+      changePlan: async (id, product, to, period) => {
+        const earlier = order(id);
+        if (!earlier) throw new Error('there is no such order');
+        const was = ((earlier.lines as Row[] | undefined) ?? []).find((l) => l.product === product);
+        if (!was) throw new Error(`order ${id} has no line of ${product}`);
+        const made: Row & { link: string } = { id: `${id}~${orders.length}`, number: orders.length + 1, state: options.renewPaid ? 'paid' : 'waiting', changes: id, email: earlier.email, lines: [{ ...was, product: to }], link: `/_/order/${id}~${orders.length}` };
+        orders.push(made);
+        moved.push(`change ${id} ${product} ${to} ${period.from} ${period.until}`);
         return made;
       },
       // An order the extension makes (ADR 0114 d2): waiting, with its link.

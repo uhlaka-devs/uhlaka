@@ -9,7 +9,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { EXTENSION_FORMAT, MAX_RENEW_MONTHS, normalizeSite, parseExtension, renewsOf, typesToMake, withTraits } from '../src/core/index.ts';
+import { EXTENSION_FORMAT, MAX_RENEW_MONTHS, MAX_RENEW_WEEKS, normalizeSite, parseExtension, renewalOf, renewsOf, typesToMake, withTraits } from '../src/core/index.ts';
 import { extensionHost } from '../src/site/extensions.ts';
 import type { Mail } from '../src/site/mail.ts';
 import { openMailQueue } from '../src/site/mail-queue.ts';
@@ -31,7 +31,15 @@ const CODE = `export const actions = {
   renew: async (input, host) => {
     const asked = JSON.parse(input.body);
     try {
-      return JSON.stringify(await host.orders.again(asked.order, asked.product));
+      return JSON.stringify(await host.orders.again(asked.order, asked.product, asked.to));
+    } catch (error) {
+      return { status: 409, body: error.message };
+    }
+  },
+  change: async (input, host) => {
+    const asked = JSON.parse(input.body);
+    try {
+      return JSON.stringify(await host.orders.changePlan(asked.order, asked.product, asked.to, asked.period));
     } catch (error) {
       return { status: 409, body: error.message };
     }
@@ -50,10 +58,12 @@ const manifest = {
     { name: 'again', label: 'Again' },
     { name: 'hook', label: 'Hook', uses: ['orders'] },
     { name: 'renew', label: 'Renew', uses: ['orders'] },
+    { name: 'change', label: 'Change', uses: ['orders'] },
   ],
   routes: [
     { path: 'hook', action: 'hook', methods: ['POST'] },
     { path: 'renew', action: 'renew', methods: ['POST'] },
+    { path: 'change', action: 'change', methods: ['POST'] },
   ],
   answers: [
     { question: 'checkout.payment', action: 'pay', methods: [{ id: 'card', label: 'Card' }] },
@@ -82,7 +92,7 @@ async function shop(name: string) {
   await call('PUT', '/api/shop', { on: true, terms: '/terms/', shipping: [{ id: 'm1', name: 'By e-mail', price: '0' }] });
   // A trait marks "Months" as when an entry renews, as a subscriptions extension would.
   const site = await store.site();
-  await store.setSite({ ...site, types: site.types.map((t) => (t.id === 'products' ? { ...t, fields: [...t.fields, { key: 'months', label: 'Months', kind: 'number', trait: 'plans/plan', renews: true }] } : t)) });
+  await store.setSite({ ...site, types: site.types.map((t) => (t.id === 'products' ? { ...t, fields: [...t.fields, { key: 'months', label: 'Months', kind: 'number', trait: 'plans/plan', renews: true }, { key: 'unit', label: 'Counted in', kind: 'choice', options: ['Months', 'Weeks'], trait: 'plans/plan', renewsIn: true }, { key: 'trial', label: 'Days free', kind: 'number', trait: 'plans/plan', trial: true }] } : t)) });
   await store.saveEntry('products', { title: 'Monthly', product: { price: '30', vat: 21 }, fields: { months: 1 } });
   await store.publishEntry('products', 'monthly');
   await store.saveEntry('products', { title: 'Mug', product: { price: '50', vat: 21 } });
@@ -113,7 +123,7 @@ async function shop(name: string) {
     expect(await (await post('/_/x/payer/hook', { order: id })).text()).toBe('ok');
     return id;
   };
-  const order = async (id: string) => (await call('GET', `/api/shop/orders?id=${id}`)).body.order as { number: number; state: string; total: number; data: { renews?: string; payment: string; lines: { product: string; quantity: number; renews?: number; price: number }[] } };
+  const order = async (id: string) => (await call('GET', `/api/shop/orders?id=${id}`)).body.order as { number: number; state: string; total: number; data: { renews?: string; changes?: string; payment: string; totals: { coupon?: string; discount: number }; lines: { product: string; quantity: number; renews?: number; renewsIn?: string; trial?: number; price: number; detail?: string }[] } };
   return { store, call, sent, tab, post, buy, order, stop: () => (runtime.stop(), editor.stop()) };
 }
 
@@ -215,6 +225,113 @@ describe('products that renew', () => {
       expect(page).toContain('<small data-renews="1">Renews every month</small>');
       expect(page).not.toContain('Shipping');
       expect((await post('/_/x/payer/renew', { order: waiting.id, product: 'products/monthly' })).status).toBe(409);
+    } finally {
+      stop();
+    }
+  });
+});
+
+describe('weeks, days free, another plan and coupons on renewals (ADR 0151 d4, d5)', () => {
+  const type = {
+    fields: [
+      { key: 'every', label: 'E', kind: 'number' as const, renews: true as const },
+      { key: 'unit', label: 'U', kind: 'choice' as const, options: ['Months', 'Weeks'], renewsIn: true as const },
+      { key: 'free', label: 'F', kind: 'number' as const, trial: true as const },
+    ],
+  };
+
+  test('a trait marks what an entry renews by and its days free; renewalOf reads them', () => {
+    expect(renewalOf(type, { every: 2 })).toEqual({ every: 2, unit: 'months', trial: 0 });
+    expect(renewalOf(type, { every: 2, unit: 'Weeks', free: 14 })).toEqual({ every: 2, unit: 'weeks', trial: 14 });
+    expect(renewalOf(type, { every: MAX_RENEW_WEEKS, unit: 'Weeks' })?.every).toBe(52);
+    expect(renewalOf(type, { every: MAX_RENEW_WEEKS + 1, unit: 'Weeks' })).toBeNull();
+    expect(renewalOf(type, { every: 36, unit: 'Months', free: 91 })).toEqual({ every: 36, unit: 'months', trial: 0 });
+    expect(renewsOf(type, { every: 3, unit: 'Weeks' })).toBe(3);
+    const plan = (fields: unknown[]) => parseExtension({ format: EXTENSION_FORMAT, manifest: { name: 'plans', displayName: 'Plans', version: '1.0.0', types: [{ trait: 'plan', name: 'Plans', fields }] }, code: 'export const actions = {};' }).problems;
+    expect(plan([{ key: 'u', label: 'U', kind: 'choice', options: ['Months', 'Weeks'], renewsIn: true }, { key: 'f', label: 'F', kind: 'number', trial: true }])).toEqual([]);
+    expect(plan([{ key: 'u', label: 'U', kind: 'text', renewsIn: true }])).toEqual(['types.plan.fields.u: what an entry renews by is a choice of two, months then weeks']);
+    expect(plan([{ key: 'f', label: 'F', kind: 'text', trial: true }])).toEqual(['types.plan.fields.f: the days free before an entry is paid are a number']);
+    expect(plan([{ key: 'f', label: 'F', kind: 'number', trial: true }, { key: 'g', label: 'G', kind: 'number', trial: true }])).toEqual(['types.plan.fields.g: one field of a type says the days free']);
+  });
+
+  test('days free once for a buyer, weeks said, renewed into another plan, a plan changed with what was left, a coupon kept on renewals', async () => {
+    const { store, call, tab, buy, order, post, stop } = await shop('plans');
+    try {
+      await store.saveEntry('products', { title: 'Weekly', product: { price: '10', vat: 21 }, fields: { months: 2, unit: 'Weeks', trial: 7 } });
+      await store.publishEntry('products', 'weekly');
+      await store.saveEntry('products', { title: 'Yearly', product: { price: '300', vat: 21 }, fields: { months: 12 } });
+      await store.publishEntry('products', 'yearly');
+
+      // Days free: the first period costs nothing, and the cart says so.
+      await tab('POST', '/_/cart', { product: 'products/weekly', quantity: '1' });
+      expect(await (await tab('GET', '/_/cart')).text()).toContain('Free for the first 7 days, renews every 2 weeks');
+      const trial = await buy('Card Kept', []);
+      let o = await order(trial);
+      expect(o.data.lines).toMatchObject([{ product: 'products/weekly', price: 0, renews: 2, renewsIn: 'weeks', trial: 7 }]);
+      expect(o.total).toBe(0);
+      // Bought again by the same address: no days free a second time, shown again at checkout once the address is known.
+      await tab('POST', '/_/cart', { product: 'products/weekly', quantity: '1' });
+      const shown = await tab('POST', '/_/checkout', { ...buyer, name: 'Card Kept', total: '0' });
+      expect(shown.status).toBe(409);
+      const again = await shown.text();
+      expect(again.replace(/\u00a0/g, ' ')).toContain('RON 10.00');
+      expect((await tab('POST', '/_/checkout', { ...buyer, name: 'Card Kept', total: /name="total" value="(\d+)"/.exec(again)?.[1] as string })).status).toBe(303);
+      const listed = (await call('GET', '/api/shop/orders')).body.orders as { id: string; number: number }[];
+      const second = (listed.find((x) => x.number === Math.max(...listed.map((y) => y.number))) as { id: string }).id;
+      await post('/_/x/payer/hook', { order: second });
+      o = await order(second);
+      expect(o.data.lines[0]).toMatchObject({ price: 1000, renewsIn: 'weeks' });
+      expect(o.data.lines[0]!.trial).toBeUndefined();
+      // Renewed after the days free: its price, by the week, never free again.
+      let answer = await post('/_/x/payer/renew', { order: trial, product: 'products/weekly' });
+      const renewed = JSON.parse(await answer.text()) as { id: string };
+      o = await order(renewed.id);
+      expect(o.data.lines).toMatchObject([{ product: 'products/weekly', price: 1000, renews: 2, renewsIn: 'weeks' }]);
+      expect(o.data.lines[0]!.trial).toBeUndefined();
+
+      // Renewed into another plan: the yearly one takes the monthly one's place.
+      await call('PUT', '/api/shop/coupons', { code: 'LOYAL', value: 10, renewals: true });
+      await call('PUT', '/api/shop/coupons', { code: 'ONCE', value: 10 });
+      await tab('POST', '/_/cart', { product: 'products/monthly', quantity: '1' });
+      await tab('POST', '/_/cart', { coupon: 'LOYAL' });
+      const monthly = await buy('Card Kept', []);
+      expect((await order(monthly)).total).toBe(2700);
+      answer = await post('/_/x/payer/renew', { order: monthly, product: 'products/monthly', to: 'products/yearly' });
+      const into = JSON.parse(await answer.text()) as { id: string; state: string };
+      expect(into.state).toBe('paid');
+      o = await order(into.id);
+      // The coupon for renewals is taken off again.
+      expect(o.data.lines).toMatchObject([{ product: 'products/yearly', price: 30000, renews: 12 }]);
+      expect(o.data.totals).toMatchObject({ coupon: 'LOYAL', discount: 3000 });
+      expect(o.total).toBe(27000);
+      // Without taking a use.
+      const uses = async () => ((await call('GET', '/api/shop/coupons')).body.coupons as { code: string; used: number }[]).find((c) => c.code === 'LOYAL')?.used;
+      expect(await uses()).toBe(1);
+      // One not for renewals is not.
+      await tab('POST', '/_/cart', { product: 'products/monthly', quantity: '1' });
+      await tab('POST', '/_/cart', { coupon: 'ONCE' });
+      const plain = await buy('Card Kept', []);
+      o = await order(JSON.parse(await (await post('/_/x/payer/renew', { order: plain, product: 'products/monthly' })).text()).id);
+      expect(o.total).toBe(3000);
+      expect(o.data.totals.coupon).toBeUndefined();
+      // Into a product that does not renew: refused.
+      expect((await post('/_/x/payer/renew', { order: monthly, product: 'products/monthly', to: 'products/mug' })).status).toBe(409);
+
+      // Changed halfway through a month: the yearly plan, less half of what the month cost.
+      const day = 86_400_000;
+      answer = await post('/_/x/payer/change', { order: plain, product: 'products/monthly', to: 'products/yearly', period: { from: new Date(Date.now() - 15 * day).toISOString(), until: new Date(Date.now() + 15 * day).toISOString() } });
+      expect(answer.status).toBe(200);
+      const changed = JSON.parse(await answer.text()) as { id: string; state: string; link: string };
+      expect(changed.link).toContain('/_/order/');
+      o = await order(changed.id);
+      expect(o.data.changes).toBe(plain);
+      expect(o.data.lines[0]).toMatchObject({ product: 'products/yearly', renews: 12 });
+      expect(Math.abs(o.data.lines[0]!.price - (30000 - 1500))).toBeLessThanOrEqual(2);
+      expect(o.data.lines[0]!.detail?.replace(/\u00a0/g, ' ')).toMatch(/^Less RON 15\.0\d left of Monthly$/);
+      expect(changed.state).toBe('paid');
+      // Not to the same plan, nor without the period.
+      expect((await post('/_/x/payer/change', { order: plain, product: 'products/monthly', to: 'products/monthly', period: { from: '2026-01-01', until: '2026-02-01' } })).status).toBe(409);
+      expect((await post('/_/x/payer/change', { order: plain, product: 'products/monthly', to: 'products/yearly', period: {} })).status).toBe(409);
     } finally {
       stop();
     }

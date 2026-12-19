@@ -138,7 +138,19 @@ export interface ExtensionHost {
      * the order to pay. Its `renews` is the earlier order's id. `order.made`
      * is told, then `order.paid` when it is paid.
      */
-    again(id: string, product: string): Promise<Record<string, unknown>>;
+    again(id: string, product: string, to?: string): Promise<Record<string, unknown>>;
+    /**
+     * A change of plan (ADR 0151 d4): a new order for `to` (`<type>/<slug>`,
+     * a product that renews) at its price now, less what is left of the
+     * period the earlier paid order `id` bought for `product`: `from` and
+     * `until` are when that period started and ends (ISO times), and what is
+     * left is counted by the minute, never below nought. Paid the same way as
+     * a renewal, or sent to the buyer, whose page `link` is; one that costs
+     * nothing is paid at once. Its `changes` is the earlier order's id. With
+     * `to` on {@link again}, a renewal is made into another plan instead: for
+     * a cheaper plan that starts when the one paid ends.
+     */
+    changePlan(id: string, product: string, to: string, period: { from: string; until: string }): Promise<Record<string, unknown> & { link: string }>;
     /**
      * An order for one product (`<type>/<slug>`, no options, not renewing) at
      * its price now (ADR 0114 d2): `quantity` of it (1 when not given, at most

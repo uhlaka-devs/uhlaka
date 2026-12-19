@@ -51,6 +51,11 @@ export interface PlannedProductData {
   options: { name: string; values: string[] }[];
   variants: Record<string, { price: number | null; sale: number | null; sku: string; weight: number | null }>;
   delivered: boolean;
+  /** A sale's days (ADR 0151 d1), as WooCommerce planned them. */
+  saleFrom?: string;
+  saleUntil?: string;
+  /** Ordered past its stock (ADR 0151 d2), as WooCommerce allowed. */
+  backorders?: true;
 }
 
 export interface PlannedProduct extends PlannedPost {
@@ -157,6 +162,8 @@ interface ShopInput {
   asEntry: (item: WooItem, slug: string) => PlannedPost;
   /** A picture of the old site, by its attachment's number: the address to keep, which the import copies. */
   picture: (id: string) => { src: string; alt: string } | null;
+  /** The names of the products' categories, by their term's number (ADR 0151 d3): what a coupon's categories name. */
+  productCategories?: Map<string, string>;
   /** Each product's translations from WPML or Polylang (ADR 0150): the item, its language, its own address here ('' for the main one's). */
   translated?: Map<WooItem, { item: WooItem; language: string; slug: string }[]>;
   /** Products written only in another language (ADR 0117 d6, ADR 0150). */
@@ -212,7 +219,6 @@ export function planShop(input: ShopInput): { shop: PlannedShop; notes: string[]
   const shared: string[] = [];
   const guessed: string[] = [];
   const downloads: string[] = [];
-  const backorders: string[] = [];
   const scheduled: string[] = [];
   const grouped: string[] = [];
   const external: string[] = [];
@@ -225,17 +231,24 @@ export function planShop(input: ShopInput): { shop: PlannedShop; notes: string[]
     const m = item.meta;
     const kind = item.categories.find((c) => c.domain === 'product_type')?.nicename || (variationsOf.has(item.id) ? 'variable' : 'simple');
     const extra: Block[] = [];
+    // A sale's days (ADR 0151 d1): the product's, or its first variation's that has some; one that ended is no sale.
+    let saleDays: { saleFrom?: string; saleUntil?: string } | null = null;
     const sale = (meta: Map<string, string>): number | null => {
       const from = dayOf(meta.get('_sale_price_dates_from'));
       const to = dayOf(meta.get('_sale_price_dates_to'));
       const value = wooMoney(meta.get('_sale_price'));
       if (value === null || (to && to < today)) return null;
-      if (from && from > today) {
-        scheduled.push(heading);
-        return null;
+      if (from || to) {
+        const days = { ...(from ? { saleFrom: from } : {}), ...(to ? { saleUntil: to } : {}) };
+        if (!saleDays) saleDays = days;
+        else if (saleDays.saleFrom !== days.saleFrom || saleDays.saleUntil !== days.saleUntil) {
+          if (!scheduled.includes(heading)) scheduled.push(heading);
+        }
       }
       return value;
     };
+    let backorders = false;
+    const allows = (meta: Map<string, string>): boolean => ['yes', 'notify'].includes(meta.get('_backorders') ?? '') || meta.get('_stock_status') === 'onbackorder';
 
     // The gallery and the table of attributes, at the top of the text; a translation draws its own (ADR 0150).
     const { attributes, blocks: shown } = shownOf(item, kind, input.picture);
@@ -325,7 +338,7 @@ export function planShop(input: ShopInput): { shop: PlannedShop; notes: string[]
           if (!shared.includes(heading)) shared.push(heading);
         } else if (v.meta.get('_stock_status') === 'outofstock') counts[key] = 0;
         else counts[key] = null;
-        if (v.meta.get('_stock_status') === 'onbackorder' && !backorders.includes(heading)) backorders.push(heading);
+        if (allows(v.meta) || allows(m)) backorders = true;
         if (yes(v.meta.get('_virtual')) === false) product.delivered = true;
       }
       if (variations.length && variations.every((v) => yes(v.meta.get('_virtual')))) product.delivered = false;
@@ -361,10 +374,17 @@ export function planShop(input: ShopInput): { shop: PlannedShop; notes: string[]
         if (yes(m.get('_manage_stock'))) stock = { '': left(m) };
         else if (m.get('_stock_status') === 'outofstock') stock = { '': 0 };
         product.counted = stock !== null;
-        if (m.get('_stock_status') === 'onbackorder') backorders.push(heading);
+        // Backorders (ADR 0151 d2): counted here, at what WooCommerce had (0 when it did not count).
+        if (allows(m)) {
+          backorders = true;
+          stock ??= { '': 0 };
+          product.counted = true;
+        }
       }
     }
     if (product.sale !== null && product.price !== null && product.sale >= product.price) product.sale = null;
+    if (saleDays) Object.assign(product, saleDays);
+    if (backorders && product.counted) product.backorders = true;
 
     const tax = m.get('_tax_status') === 'none' ? 'none' : (m.get('_tax_class') ?? '').trim() || 'standard';
     // Its translations (ADR 0150): their own words, gallery and table; what the product costs and holds is the main one's.
@@ -431,14 +451,23 @@ export function planShop(input: ShopInput): { shop: PlannedShop; notes: string[]
       unread.push(item.title || '(no code)');
       continue;
     }
-    coupons.push(coupon);
     if (m.get('discount_type') === 'fixed_product') perProduct.push(coupon.code);
-    const listed = (key: string): boolean => {
+    /** A list a coupon's meta holds: PHP's array, or numbers and words split by commas. */
+    const listOf = (key: string): string[] => {
       const value = (m.get(key) ?? '').trim();
-      if (!value || value === 'a:0:{}') return false;
-      return value.startsWith('a:') ? phpList(unserialize(value)).length > 0 : true;
+      if (!value || value === 'a:0:{}') return [];
+      return (value.startsWith('a:') ? phpList(unserialize(value)).map(String) : value.split(',')).map((x) => x.trim()).filter(Boolean);
     };
-    if (['product_ids', 'exclude_product_ids', 'product_categories', 'exclude_product_categories', 'customer_email'].some(listed) || yes(m.get('free_shipping')) || yes(m.get('exclude_sale_items')) || wooMoney(m.get('maximum_amount')) || Number(m.get('limit_usage_to_x_items') || 0) > 0 || Number(m.get('usage_limit_per_user') || 0) > 0) limited.push(coupon.code);
+    // Its limits (ADR 0151 d3): products by their address here, categories by name, addresses, free delivery.
+    const products = listOf('product_ids').map((id) => slugById.get(id)).filter((x): x is string => !!x).map((slug) => `${type.id}/${slug}`);
+    const categories = listOf('product_categories').map((id) => input.productCategories?.get(id)).filter((x): x is string => !!x);
+    const emails = listOf('customer_email');
+    const limitedTo = { ...(products.length ? { products } : {}), ...(categories.length ? { categories } : {}), ...(emails.length ? { emails } : {}), ...(yes(m.get('free_shipping')) ? { free: true as const } : {}) };
+    const whole = normalizeCoupon({ ...coupon, ...limitedTo }) ?? coupon;
+    coupons.push(whole);
+    // What a coupon here still cannot hold, or a product or category the import could not find.
+    const lost = listOf('product_ids').length !== products.length || listOf('product_categories').length !== categories.length;
+    if (lost || ['exclude_product_ids', 'exclude_product_categories'].some((k) => listOf(k).length) || yes(m.get('exclude_sale_items')) || wooMoney(m.get('maximum_amount')) || Number(m.get('limit_usage_to_x_items') || 0) > 0 || Number(m.get('usage_limit_per_user') || 0) > 0) limited.push(coupon.code);
   }
 
   const says: [string[], (list: string) => string][] = [
@@ -446,12 +475,11 @@ export function planShop(input: ShopInput): { shop: PlannedShop; notes: string[]
     [shared, (l) => `WooCommerce counted these products' stock once for every variation; here each combination has its own, so each was given the whole number. Check it: ${l}.`],
     [guessed, (l) => `Some combinations of these products could not be bought on the old shop, so their stock is counted here: 0 for those, 999 for the ones WooCommerce did not count. Check it: ${l}.`],
     [downloads, (l) => `The files these products gave their buyers were not copied, because WooCommerce keeps them out of reach. Add them again on each product: ${l}.`],
-    [backorders, (l) => `A product here cannot be ordered once it has run out; these were taken on backorder: ${l}.`],
-    [scheduled, (l) => `Sales planned for later were left out, since a sale here has no start day: ${l}.`],
+    [scheduled, (l) => `Variations of these products had sales on different days; here a product's sale has one set of days, its first variation's. Check them: ${l}.`],
     [grouped, (l) => `Grouped products are not a product here: each came as a page that links its products, with no price: ${l}.`],
     [external, (l) => `Products sold on another site came with a button to it and no price: ${l}.`],
     [perProduct, (l) => `Coupons that took a sum off each product take it once off the order here: ${l}.`],
-    [limited, (l) => `Coupons limited to some products, categories or e-mails, with free shipping, a largest order, or a limit for each buyer came without those limits; a coupon here has none of them. Check them in Shop, Coupons: ${l}.`],
+    [limited, (l) => `Coupons that left out some products or categories, or sale items, with a largest order, a limit for each buyer, or a product or category not brought, came without those limits; a coupon here has none of them. Check them in Shop, Coupons: ${l}.`],
     [unread, (l) => `Coupons whose code or value a coupon here cannot take (a code of letters, digits, - and _; 1 to 100 percent) were left out: ${l}.`],
   ];
   for (const [list, say] of says) if (list.length) notes.push(say(named(list)));

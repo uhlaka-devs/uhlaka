@@ -5,7 +5,7 @@
  * from, a quantity and "Add to cart", a plain form posted to the site's cart.
  * Drawn only while the shop is on, and never in a static export.
  */
-import { buyerCurrency, combinations, convert, drawnCurrencies, inStock, moneyText, paid, type Post, priceIn, type ShopCurrency, type ShopShown, stockKey, VARIANT_JOIN } from '../core/index.ts';
+import { buyerCurrency, combinations, convert, drawnCurrencies, inStock, moneyText, onBackorder, paid, type Post, priceIn, type ShopCurrency, type ShopShown, stockKey, VARIANT_JOIN } from '../core/index.ts';
 import { wordsFor } from './words.ts';
 
 let { shop, post, typeId, language }: { shop: ShopShown; post: Post; typeId: string; language: string } = $props();
@@ -41,11 +41,14 @@ const many = $derived(each.length > 1);
 const optionText = (key: string, code: string, p: ReturnType<typeof pricesIn>): string => {
   const c = p?.offered.find((o) => o.key === key);
   if (!c) return key;
-  return `${key}${p?.differ ? ` — ${moneyText(paid(c) as number, code, language)}` : ''}${c.left ? '' : ` (${said.shopOutOfStock})`}`;
+  const later = product ? onBackorder(shop, product, stockKey(typeId, slug, key)) : false;
+  return `${key}${p?.differ ? ` — ${moneyText(paid(c) as number, code, language)}` : ''}${c.left ? (later ? ` (${said.shopBackorder})` : '') : ` (${said.shopOutOfStock})`}`;
 };
 /** What buyers said of it (ADR 0126 d1): their stars beside the price, leading to the reviews. */
 const rated = $derived(shop.reviews?.[`${typeId}/${slug}`] ?? null);
 const any = $derived(product?.options.length ? offered.some((c) => c.left) : (own?.left ?? false));
+/** Bought only on backorder now (ADR 0151 d2): counted, none left of any combination, and the owner lets it be ordered. */
+const later = $derived(!!product?.backorders && (product.options.length ? offered.every((c) => onBackorder(shop, product, stockKey(typeId, slug, c.key))) : onBackorder(shop, product, stockKey(typeId, slug))));
 /** A gift card of the buyer's own value (ADR 0135 d2): the limits in each currency, the main one's first. */
 const giftOwn = $derived(product?.giftCard && !product.options.length ? (product.giftOwn ?? null) : null);
 const limits = $derived(
@@ -56,6 +59,15 @@ const limits = $derived(
       })
     : [],
 );
+/** The last day of a planned sale (ADR 0151 d1), said while it holds, in the page's language. */
+const saleUntil = $derived.by(() => {
+  if (!product?.saleUntil || !(own?.sale !== null || offered.some((c) => c.sale !== null))) return '';
+  try {
+    return said.shopSaleUntil.replace('{day}', new Intl.DateTimeFormat(language || 'en', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${product.saleUntil}T12:00:00Z`)));
+  } catch {
+    return said.shopSaleUntil.replace('{day}', product.saleUntil);
+  }
+});
 const uid = $derived(`buy-${typeId}-${slug}`.replace(/[^A-Za-z0-9_-]/g, '-'));
 /** What is sold out of a product whose stock is counted (ADR 0135 d4): its combinations, or '' for the product itself. */
 const soldOut = $derived(product?.counted ? (product.options.length ? offered.filter((c) => !c.left).map((c) => c.key) : own && !own.left && own.price !== null ? [''] : []) : []);
@@ -70,9 +82,10 @@ const soldOut = $derived(product?.counted ? (product.options.length ? offered.fi
       {:else if many}{#each each as one (one.code)}{#if one.p}<span data-currency={one.code} hidden={one.code !== showing}>{@render priced(one.code, one.p)}</span>{/if}{/each}
       {:else if main}{@render priced(shop.currency, main)}{/if}
       {#if shop.vat}<small>{said.shopVat}</small>{/if}
+      {#if saleUntil}<small class="buy-sale-until" data-sale-until={product.saleUntil}>{saleUntil}</small>{/if}
     </p>
     {#if rated}<p class="buy-rating"><a href="#reviews"><span class="stars" aria-hidden="true">{'★'.repeat(Math.round(rated.average))}{'☆'.repeat(5 - Math.round(rated.average))}</span> {said.reviewsAverage.replace('{average}', String(rated.average))} · {rated.count === 1 ? said.reviewsOne : said.reviewsCount.replace('{count}', String(rated.count))}</a></p>{/if}
-    {#if product.counted}<p class="buy-stock" data-left={any ? '' : undefined}>{any ? said.shopInStock : said.shopOutOfStock}</p>{/if}
+    {#if product.counted}<p class="buy-stock" data-left={any ? '' : undefined} data-backorder={later ? '' : undefined}>{later ? said.shopBackorder : any ? said.shopInStock : said.shopOutOfStock}</p>{/if}
     {#if product.options.length}
       <label>{product.options.map((o) => o.name).join(VARIANT_JOIN)}
         <select name="variant" required>

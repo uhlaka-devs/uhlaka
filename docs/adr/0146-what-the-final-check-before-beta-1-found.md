@@ -79,17 +79,17 @@ Each piece gets its own record when it is built, as before, and its guide.
 
 20. A sale planned for later (from a day, until a day); backorders; a coupon
     limited to products or categories, to e-mail addresses, or giving free
-    shipping (ADR 0136).
+    shipping (ADR 0136). Built: ADR 0151.
 21. Subscriptions: a free trial, periods of a week, changing plan with what
     was paid counted, a coupon on renewals, and a screen of every
-    subscription in the Shop (ADR 0112).
+    subscription in the Shop (ADR 0112). Built: ADR 0151.
 22. Bookings: stays by the night, a calendar for each person or room, a
     coupon on a booking, an iCal feed for the owner, and a visitor
     cancelling a paid booking within the owner's limit, refunded
     (ADR 0114).
 23. Newsletter: issues in HTML with the site's look, lists a visitor
     chooses, and an issue sent at a chosen time (ADR 0115).
-24. A form's sum in the shop's other currencies (ADR 0143).
+24. A form's sum in the shop's other currencies (ADR 0143). Built: ADR 0151.
 
 **Other**
 

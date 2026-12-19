@@ -669,6 +669,7 @@ export function planImport(
           const found = attachments.get(id);
           return found ? { src: contextFor('the products').image(found.src), alt: found.alt } : null;
         },
+        productCategories: new Map(childrenOf(channel, 'wp:term').filter((t) => textOf(t, 'wp:term_taxonomy') === 'product_cat').map((t) => [textOf(t, 'wp:term_id'), decodeHtml(textOf(t, 'wp:term_name'))])),
         translated: (() => {
           const out = new Map<Item, { item: Item; language: string; slug: string }[]>();
           for (const [item, { main, language }] of translationOf) {

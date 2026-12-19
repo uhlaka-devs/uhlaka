@@ -8,7 +8,7 @@
  */
 import { type Coupon, normalizeShopSettings, ORDER_STATES, type OrderState, type ShopSettings } from '../../core/index.ts';
 import type { OrderData } from './pages.ts';
-import { asCoupon, shopSchema, stockId } from './schema.ts';
+import { asCoupon, keepLimits, readCoupons, shopSchema, stockId } from './schema.ts';
 import { cleanEmail, type Store } from '../../site/store.ts';
 
 /** The shop's part of a content file. */
@@ -41,7 +41,7 @@ export async function exportShop(store: Store): Promise<ContentShop> {
   if (!(await store.hasTable('shop_stock'))) return { settings, stock: [], coupons: [] };
   const db = store.database();
   const stock = (await db.rows<Row>('SELECT product, variant, quantity FROM shop_stock ORDER BY product, variant')).map((r) => ({ product: String(r.product), variant: String(r.variant), quantity: Number(r.quantity) }));
-  const coupons = (await db.rows<Row>('SELECT * FROM shop_coupons ORDER BY code')).map(asCoupon).filter((c): c is Coupon => c !== null);
+  const coupons = await readCoupons(db);
   const files: NonNullable<ContentShop['files']> = [];
   if (await store.hasTable('shop_files')) {
     for (const r of await db.rows<Row>('SELECT name, label FROM shop_files ORDER BY name')) {
@@ -125,6 +125,7 @@ export async function importShop(store: Store, shop: ContentShop, fresh: boolean
       coupon.minimum,
       new Date().toISOString(),
     ]);
+    await keepLimits(db, coupon);
     coupons++;
   }
   // The files products give (ADR 0126 d2): kept under the name of their bytes, so a product names the same file here.

@@ -42,7 +42,8 @@ export function hostWith(asked: (method: string, args: unknown[]) => Promise<unk
     },
     orders: {
       get: (id) => ask('orders.get', id),
-      again: (id, product) => ask('orders.again', id, product),
+      again: (id, product, to) => ask('orders.again', id, product, ...(to ? [to] : [])),
+      changePlan: (id, product, to, period) => ask('orders.changePlan', id, product, to, period),
       make: (asked) => ask('orders.make', asked),
       paid: (id) => ask('orders.paid', id),
       refunded: (id) => ask('orders.refunded', id),
