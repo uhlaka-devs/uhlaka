@@ -94,7 +94,9 @@ Each piece gets its own record when it is built, as before, and its guide.
 **Other**
 
 25. Invoices through SmartBill and FGO, beside Oblio (ADR 0081), unless
-    `uhlaka-extensions` already has them.
+    `uhlaka-extensions` already has them. It has: `accounting-ro` 1.2.0
+    and 1.2.1 (2026-12-07), an invoice and its storno made on FGO's test
+    environment; nothing to build.
 26. A Cloudflare column in the speed figures (ADR 0116). The bench:
     ADR 0147.
 
