@@ -60,6 +60,21 @@ describe('the test host', () => {
     expect(await testHost().host.fetch('https://api.example.com/')).toEqual({ status: 404, headers: {}, body: 'no reply in this test' });
   });
 
+  test('makes an order of several with a coupon, and gives back only one it may (ADR 0148)', async () => {
+    const { host, moved, orders } = testHost({ coupons: ['WINTER'], orders: [{ id: 'o1', state: 'paid', refundable: true }, { id: 'o2', state: 'paid' }, { id: 'o3', state: 'paid', refundable: true }] });
+    const made = await host.orders.make({ product: 'room', name: 'Ana', email: 'a@example.com', quantity: 3, detail: '24–27 December', coupon: 'WINTER' });
+    expect(made).toMatchObject({ id: 'made-4', state: 'waiting', lines: [{ product: 'room', quantity: 3, detail: '24–27 December' }], totals: { coupon: 'WINTER' }, link: '/_/order/made-4' });
+    await host.orders.make({ product: 'room', name: 'Ana', email: 'a@example.com' });
+    await expect(host.orders.make({ product: 'room', name: 'Ana', email: 'a@example.com', coupon: 'NOPE' })).rejects.toThrow('coupon: there is no such coupon');
+    await host.orders.refund('o1', 'cancelled by the guest');
+    await host.orders.refund('o3');
+    await expect(host.orders.refund('o1')).rejects.toThrow('gives nothing back by itself');
+    await expect(host.orders.refund('o2')).rejects.toThrow('gives nothing back by itself');
+    await expect(host.orders.refund('o9')).rejects.toThrow('gives nothing back by itself');
+    expect(moved).toEqual(['make room ×3 24–27 December coupon WINTER', 'make room', 'refund o1 cancelled by the guest', 'refund o3']);
+    expect(orders[0]).toMatchObject({ state: 'refunded', refundable: false });
+  });
+
   test('moves orders, and says each move', async () => {
     const { host, moved, orders } = testHost({ orders: [{ id: 'o1', state: 'waiting' }] });
     expect(await host.orders.get('o1')).toEqual({ id: 'o1', state: 'waiting' });

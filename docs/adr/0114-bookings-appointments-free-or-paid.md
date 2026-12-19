@@ -164,14 +164,16 @@ Bookings reads it to know whether a service is free.
 
 ### d8. Left out, for now
 
-- Stays by the night (a room by the night, from a day to a day): later, as
-  Elena said.
-- People and rooms of their own (one calendar for each hairdresser): a
-  service is one calendar; a salon with two makes a service for each.
-- Several services in one booking, bookings that repeat, a deposit, a
-  coupon on a booking, SMS, a calendar feed (iCal) for the owner.
-- A visitor cancelling a paid booking by themselves, with its refund: the
-  owner does it, from the order.
+- ~~Stays by the night (a room by the night, from a day to a day): later, as
+  Elena said.~~ Built: ADR 0148 d6.
+- ~~People and rooms of their own (one calendar for each hairdresser): a
+  service is one calendar; a salon with two makes a service for each.~~
+  Built: ADR 0148 d6.
+- Several services in one booking, bookings that repeat, a deposit, ~~a
+  coupon on a booking~~, SMS, ~~a calendar feed (iCal) for the owner~~ (the
+  coupon and the feed built: ADR 0148 d6).
+- ~~A visitor cancelling a paid booking by themselves, with its refund: the
+  owner does it, from the order.~~ Built: ADR 0148 d3, d6.
 
 ## Versions
 
