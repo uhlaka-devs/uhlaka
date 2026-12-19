@@ -6,7 +6,7 @@
  * both are edited, opened by a click on the header.
  */
 import { onMount } from 'svelte';
-import { type BlockStyle, HEADER_ARRANGEMENTS, languageName, type LinkValue, MENU_CURRENT, MENU_PHONE, type MenuList, PHONE_BUTTON, PHONE_TOOLS, type HeaderPhone, type Site, type SiteHeader, type SiteText, type SiteStyle } from '../core/index.ts';
+import { type BlockStyle, HEADER_ARRANGEMENTS, languageName, LOGO_SIZE_DEFAULT, LOGO_SIZE_MAX, LOGO_SIZE_MIN, type LinkValue, MENU_CURRENT, MENU_PHONE, type MenuList, PHONE_BUTTON, PHONE_TOOLS, type HeaderPhone, type Site, type SiteHeader, type SiteText, type SiteStyle } from '../core/index.ts';
 import { api, type PageInfo, type SectionInfo } from './api.ts';
 import ImageField from './ImageField.svelte';
 import MenuBuilder from './MenuBuilder.svelte';
@@ -110,6 +110,12 @@ onMount(() => {
   {#if site.logo || site.logoDark}
     <ImageField label={t.site.logoDark} value={site.logoDark ?? null} named={false} onchange={(logo) => { const next: Site = { ...site }; if (logo.src) next.logoDark = logo; else delete next.logoDark; onsite(next); }} />
     <small>{t.site.logoDarkHint}</small>
+    <!-- The logo's height (ADR 0149 d4): drawn at once on the canvas; a smaller one on a phone when the style says so. -->
+    <label class="logo-size">
+      <span>{t.site.logoSize}</span>
+      <input type="range" min={LOGO_SIZE_MIN} max={LOGO_SIZE_MAX} step="4" value={site.logoSize ?? LOGO_SIZE_DEFAULT} oninput={(e) => { const n = Number(e.currentTarget.value); const next: Site = { ...site }; if (n === LOGO_SIZE_DEFAULT) delete next.logoSize; else next.logoSize = n; onsite(next); }} data-logo-size />
+      <output>{site.logoSize ?? LOGO_SIZE_DEFAULT} px</output>
+    </label>
   {/if}
 </div>
 
@@ -295,4 +301,6 @@ onMount(() => {
   details { margin: var(--sp-3) 0; border: 1px solid var(--outline-variant); border-radius: var(--shape-md); padding: var(--sp-2) var(--sp-3); }
   summary { cursor: pointer; font: var(--title-s); min-height: var(--target-dense); display: flex; align-items: center; }
   details[open] > summary { margin-bottom: var(--sp-3); }
+  .logo-size { display: grid; grid-template-columns: auto 1fr 4rem; align-items: center; gap: var(--sp-2); }
+  .logo-size output { text-align: end; font-variant-numeric: tabular-nums; }
 </style>

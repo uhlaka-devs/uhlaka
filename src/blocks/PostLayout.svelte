@@ -137,7 +137,7 @@ setEntry({ post, type: type ?? postsType(), language: site.language, editing: ed
         <div class="b-in">
           <PostMeta type={kind} {post} language={site.language} />
           {#if extras.readingTime}<p class="post-reading">{words.readingTime.replace('{n}', String(readingMinutes(post)))}</p>{/if}
-          <h1>{post.title}</h1>
+          <h1 data-edit-title={editing && !designing ? '' : undefined}>{post.title}</h1>
           {#if post.cover}{@const pa = pictureIn(site, kind.layout, post.cover.src, 'full')}
             {#if zooms}
               <a class="post-zoom post-cover" id="zoom-from" href="#zoom-whole" aria-label={words.zoomOpen}><img src={post.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} style={pa.style} alt={post.cover.alt} /></a>

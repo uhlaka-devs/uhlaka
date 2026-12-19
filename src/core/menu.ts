@@ -68,3 +68,70 @@ export function normalizeMenu(input: unknown): MenuNode[] | null {
       });
   return walk(input, 1);
 }
+
+/** How many levels a menu item takes with what is under it: 1 alone, 2 with sub-items, 3 with their links. */
+const levelsOf = (node: MenuNode): number => 1 + Math.max(0, ...node.children.map(levelsOf));
+
+/** The level an item's children sit at (the top is 1), by the item's id; null at the top; undefined when there is no such item. */
+function levelUnder(nodes: MenuNode[], id: string | null, level = 1): number | undefined {
+  if (id === null) return 1;
+  for (const node of nodes) {
+    if (node.id === id) return level + 1;
+    const found = levelUnder(node.children, id, level + 1);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+/**
+ * A menu item dragged to another place (ADR 0149 d3): under `parent` (an
+ * item's id, or null for the top), at `index` among the items already there
+ * with it taken out. Refused (null) when the place is inside the item
+ * itself, would be deeper than {@link MENU_DEPTH}, or already holds
+ * {@link MENU_MAX_ITEMS}.
+ */
+export function moveMenuNode(nodes: MenuNode[], id: string, parent: string | null, index: number): MenuNode[] | null {
+  let moved: MenuNode | null = null;
+  const without = (list: MenuNode[]): MenuNode[] =>
+    list.flatMap((node) => {
+      if (node.id === id) {
+        moved = node;
+        return [];
+      }
+      return [{ ...node, children: without(node.children) }];
+    });
+  const rest = without(nodes);
+  const node = moved as MenuNode | null;
+  if (!node) return null;
+  if (parent !== null && (parent === id || levelUnder(node.children, parent) !== undefined)) return null;
+  const level = levelUnder(rest, parent);
+  if (level === undefined || level + levelsOf(node) - 1 > MENU_DEPTH) return null;
+  const into = (list: MenuNode[], under: string | null): MenuNode[] | null => {
+    if (under === null) {
+      if (list.length >= MENU_MAX_ITEMS) return null;
+      const at = Math.max(0, Math.min(list.length, Math.round(index)));
+      return [...list.slice(0, at), node, ...list.slice(at)];
+    }
+    let done = false;
+    let refused = false;
+    const out = list.map((n) => {
+      if (done || refused) return n;
+      if (n.id === under) {
+        const children = into(n.children, null);
+        done = true;
+        if (!children) refused = true;
+        return children ? { ...n, children } : n;
+      }
+      const children = into(n.children, under);
+      if (children && children !== n.children) {
+        done = true;
+        return { ...n, children };
+      }
+      if (children === null) refused = true;
+      return n;
+    });
+    return refused ? null : done ? out : list;
+  };
+  const placed = into(rest, parent);
+  return placed && placed !== rest ? placed : parent === null ? placed : null;
+}

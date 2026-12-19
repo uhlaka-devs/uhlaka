@@ -41,6 +41,8 @@ let {
   ready = [],
   readyFrom = {},
   onchoose,
+  trying = '',
+  ontry,
 }: {
   siteStyle: SiteStyle;
   onchange: (siteStyle: SiteStyle) => void;
@@ -52,6 +54,9 @@ let {
   readyFrom?: Record<string, string>;
   /** A ready-made style taken in place of this one. */
   onchoose?: (siteStyle: SiteStyle) => void;
+  /** The ready-made style shown on the page before it is chosen (ADR 0149 d8). */
+  trying?: string;
+  ontry?: (name: string) => void;
 } = $props();
 
 /** What is typed in a field but not valid yet, by field. */
@@ -204,7 +209,7 @@ const hex6 = (value: string): string => (/^#[0-9a-f]{6}$/i.test(value) ? value :
 
 {#if onchoose && ready.length}
   <h3 class="part">{t.look.ready}</h3>
-  <StyleGallery {siteStyle} {ready} from={readyFrom} onchoose={onchoose} ondownload={download} />
+  <StyleGallery {siteStyle} {ready} from={readyFrom} onchoose={onchoose} ondownload={download} {trying} {ontry} />
 {/if}
 <!-- A style as a file, beside the ready-made ones (ADR 0123 p4): kept, shared, or taken from elsewhere. -->
 <div class="style-file" data-style-file>

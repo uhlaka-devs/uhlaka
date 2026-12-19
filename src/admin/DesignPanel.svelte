@@ -41,6 +41,8 @@ let {
   onsite,
   onsitestyle,
   onchoose,
+  trying = '',
+  ontry,
   onpublish,
 }: {
   part: DesignPart;
@@ -78,6 +80,9 @@ let {
   onsite: (site: Site) => void;
   onsitestyle: (siteStyle: SiteStyle) => void;
   onchoose: (siteStyle: SiteStyle) => void;
+  /** The ready-made style shown on the page before it is chosen (ADR 0149 d8), by name; '' for none. */
+  trying?: string;
+  ontry?: (name: string) => void;
   onpublish: () => void;
 } = $props();
 
@@ -98,7 +103,7 @@ let {
 <div role="tabpanel" data-design={part}>
   {#if part === 'style'}
     <p class="hint" data-panel-intro="style">{t.look.styleIntro}</p>
-    <SiteStyleBuilder {siteStyle} onchange={onsitestyle} {handPicked} {ready} {readyFrom} {onchoose} />
+    <SiteStyleBuilder {siteStyle} onchange={onsitestyle} {handPicked} {ready} {readyFrom} {onchoose} {trying} {ontry} />
     <PagePanel {site} {siteStyle} {onsite} {onsitestyle} />
   {:else if part === 'text'}
     <TextPanel {siteStyle} {onsitestyle} />

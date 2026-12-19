@@ -19,7 +19,11 @@ type Up =
   | { type: 'move'; id: string; parent: string | null; index: number }
   | { type: 'insert'; blockType: string; parent: string | null; index: number }
   /** "Choose where messages go" on a form's band (ADR 0086 d7). */
-  | { type: 'forms-service' };
+  | { type: 'forms-service' }
+  /** An entry's title, typed on the page (ADR 0149 d5). */
+  | { type: 'title'; value: string }
+  /** Files dropped from the computer (ADR 0149 d1): at a place among the blocks, or onto a picture block (`onto`). */
+  | { type: 'files'; files: File[]; parent: string | null; index: number; onto: string | null };
 
 interface Render {
   type: 'render';
@@ -37,6 +41,10 @@ interface Render {
   needs?: Record<string, string>;
   /** The line for each, and the form's button. */
   needsLabels?: Record<string, string>;
+  /** The site's pages, entries and categories, offered when a link's address is typed (ADR 0149 d3). */
+  links?: { href: string; label: string }[];
+  /** A ready-made style shown on the page before it is chosen (ADR 0149 d8); absent: the site's own. */
+  trying?: string;
 }
 
 const post = (message: Up): void => parent.postMessage({ uhlaka: true, ...message }, location.origin);
@@ -48,6 +56,8 @@ const siteStyleLink = document.getElementById('cms-style') as HTMLLinkElement;
 let selected: string | null = null;
 let labels: Render['labels'] = { types: {}, fields: {}, empty: {}, actions: {}, format: {} };
 let siteStyleVersion = 0;
+/** The ready-made style shown instead of the site's own, by name; '' for none. */
+let trying = '';
 let needs: Record<string, string> = {};
 let needsLabels: Record<string, string> = {};
 
@@ -66,7 +76,9 @@ style.textContent = `
 [data-site]:hover{outline:1px dashed #6d5dfc;outline-offset:-1px}
 [data-edit],[data-edit-rich]{cursor:text;min-width:1ch}
 [data-edit]:focus,[data-edit-rich]:focus{outline:2px dashed #6d5dfc;outline-offset:3px}
-[data-edit]:empty::before{content:attr(data-placeholder);opacity:.45}
+[data-edit]:empty::before,[data-edit-title]:empty::before{content:attr(data-placeholder);opacity:.45}
+[data-edit-title]{cursor:text;min-width:1ch}
+[data-edit-title]:focus{outline:2px dashed #6d5dfc;outline-offset:3px}
 .cms-empty{display:grid;place-items:center;min-height:6rem;border:2px dashed #b9b3ff;border-radius:8px;color:#6d5dfc;font:500 14px/1.4 system-ui,sans-serif}
 .cms-empty::after{content:attr(data-label)}
 .cms-needs{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:0 0 6px;padding:8px 12px;border-inline-start:4px solid #c98a00;background:#fff4d6;color:#3d2e00;font:500 13px/1.4 system-ui,sans-serif;text-align:start}
@@ -158,6 +170,12 @@ function prepare(): void {
     const field = (el.dataset.edit ?? '').split('.').pop() ?? '';
     el.dataset.placeholder = labels.fields[field] ?? field;
   }
+  // An entry's title, typed where it is drawn (ADR 0149 d5).
+  for (const el of root.querySelectorAll<HTMLElement>('[data-edit-title]')) {
+    el.contentEditable = 'plaintext-only';
+    el.spellcheck = true;
+    el.dataset.placeholder = labels.fields.title ?? 'Title';
+  }
   for (const el of root.querySelectorAll<HTMLElement>('[data-edit-rich]')) {
     el.contentEditable = 'true';
     el.spellcheck = true;
@@ -205,10 +223,13 @@ window.addEventListener('message', (event) => {
   // `body` is our own server's rendering of the document, every string escaped.
   root.innerHTML = message.body;
   own.textContent = message.css;
-  if (message.siteStyleVersion !== siteStyleVersion) {
+  const tried = message.trying ?? '';
+  if (message.siteStyleVersion !== siteStyleVersion || tried !== trying) {
     siteStyleVersion = message.siteStyleVersion;
-    siteStyleLink.href = `/admin/site.css?v=${siteStyleVersion}`;
+    trying = tried;
+    siteStyleLink.href = `/admin/site.css?v=${siteStyleVersion}${trying ? `&try=${encodeURIComponent(trying)}` : ''}`;
   }
+  if (message.links) fillLinks(message.links);
   if (message.scheme) document.documentElement.dataset.scheme = message.scheme;
   else delete document.documentElement.dataset.scheme;
   document.documentElement.toggleAttribute('data-cms-style', message.siteStyleMode);
@@ -245,6 +266,11 @@ document.addEventListener('click', (event) => {
 
 document.addEventListener('input', (event) => {
   const target = event.target as HTMLElement;
+  const title = target.closest<HTMLElement>('[data-edit-title]');
+  if (title) {
+    post({ type: 'title', value: title.innerText.replace(/\n/g, ' ').trim() });
+    return;
+  }
   const id = blockOf(target)?.dataset.b;
   if (!id) return;
   const rich = target.closest<HTMLElement>('[data-edit-rich]');
@@ -264,7 +290,7 @@ document.addEventListener('keydown', (event) => {
     askLink();
   }
   // A one-line field stays one line.
-  if (event.key === 'Enter' && target.matches('[data-edit]:not([data-multiline])')) event.preventDefault();
+  if (event.key === 'Enter' && target.matches('[data-edit]:not([data-multiline]),[data-edit-title]')) event.preventDefault();
 });
 
 // Pasting brings words, never markup.
@@ -307,6 +333,25 @@ const linkNofollowLabel = document.createElement('label');
 const linkNofollowText = document.createElement('span');
 linkNofollowLabel.append(linkNofollow, linkNofollowText);
 linkForm.append(linkInput, linkApply, linkRemove, linkNofollowLabel);
+// The site's own pages, entries and categories, offered as the address is typed (ADR 0149 d3).
+const linkList = document.createElement('datalist');
+linkList.id = 'cms-links';
+linkInput.setAttribute('list', linkList.id);
+document.body.append(linkList);
+let linksKey = '';
+function fillLinks(links: { href: string; label: string }[]): void {
+  const key = JSON.stringify(links);
+  if (key === linksKey) return;
+  linksKey = key;
+  linkList.replaceChildren(
+    ...links.map((link) => {
+      const option = document.createElement('option');
+      option.value = link.href;
+      option.label = link.label;
+      return option;
+    }),
+  );
+}
 document.body.append(formatBar);
 
 function buildFormatBar(): void {
@@ -596,13 +641,24 @@ function findPlace(x: number, y: number): Place | null {
   return { parent: parent?.dataset.b ?? null, index, box: line(rect, after), into: false };
 }
 
+/** The picture block files are being dragged onto, by id. */
+let droppedOnto: string | null = null;
+
 function endDrag(): void {
   dragging = null;
+  droppedOnto = null;
   place = null;
   dropMark.hidden = true;
 }
 
-const isOurs = (event: DragEvent): boolean => dragging !== null || (event.dataTransfer?.types.includes(TYPE_MIME) ?? false);
+/** Files from the computer (ADR 0149 d1), dragged over the page. */
+const hasFiles = (event: DragEvent): boolean => dragging === null && (event.dataTransfer?.types.includes('Files') ?? false);
+const isOurs = (event: DragEvent): boolean => dragging !== null || (event.dataTransfer?.types.includes(TYPE_MIME) ?? false) || hasFiles(event);
+/** A picture block under the pointer, when files are dragged: dropped there, the first picture takes its place. */
+function pictureUnder(x: number, y: number): HTMLElement | null {
+  const block = blockOf(document.elementFromPoint(x, y));
+  return block?.dataset.type === 'image' ? block : null;
+}
 
 document.addEventListener('dragstart', (event) => {
   const grip = event.target instanceof Element ? event.target.closest('.cms-grip') : null;
@@ -617,7 +673,15 @@ document.addEventListener('dragstart', (event) => {
 document.addEventListener('dragover', (event) => {
   if (!isOurs(event)) return;
   event.preventDefault();
-  place = findPlace(event.clientX, event.clientY);
+  const onto = hasFiles(event) ? pictureUnder(event.clientX, event.clientY) : null;
+  if (onto) {
+    const r = onto.getBoundingClientRect();
+    place = { parent: null, index: 0, box: { top: r.top, left: r.left, width: r.width, height: r.height }, into: true };
+    droppedOnto = onto.dataset.b ?? null;
+  } else {
+    place = findPlace(event.clientX, event.clientY);
+    droppedOnto = null;
+  }
   if (event.dataTransfer) event.dataTransfer.dropEffect = place ? (dragging ? 'move' : 'copy') : 'none';
   dropMark.hidden = !place;
   if (!place) return;
@@ -629,7 +693,9 @@ document.addEventListener('drop', (event) => {
   if (!isOurs(event)) return;
   event.preventDefault();
   const blockType = event.dataTransfer?.getData(TYPE_MIME) ?? '';
-  if (place && dragging) post({ type: 'move', id: dragging, parent: place.parent, index: place.index });
+  const files = [...(event.dataTransfer?.files ?? [])];
+  if (place && !dragging && !blockType && files.length) post({ type: 'files', files, parent: place.parent, index: place.index, onto: droppedOnto });
+  else if (place && dragging) post({ type: 'move', id: dragging, parent: place.parent, index: place.index });
   else if (place && blockType) post({ type: 'insert', blockType, parent: place.parent, index: place.index });
   endDrag();
 });

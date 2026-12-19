@@ -240,6 +240,22 @@ describe('the public API, on a served site', () => {
     expect((listed.data.media as { name: string }[]).map((m) => m.name)).toContain(item.name);
   });
 
+  test('a picture edited and replaced through the API (ADR 0149 d6)', async () => {
+    const key = await keyFor('ana', ['read', 'media']);
+    const item = (await v1('POST', '/media?label=Dot', { key, raw: PNG, headers: { 'content-type': 'image/png' } })).data.item as { name: string };
+    const edited = await v1('POST', '/media/edit', { key, body: { name: item.name, edit: { flipX: true, tone: { brightness: 40 } } } });
+    expect(edited.status).toBe(201);
+    const copy = edited.data.item as { name: string; label: string };
+    expect(copy.name).not.toBe(item.name);
+    expect(copy.label).toBe('Dot (edited)');
+    expect((await v1('POST', '/media/edit', { key, body: { name: item.name, edit: {} } })).status).toBe(400);
+    const replaced = await v1('POST', '/media/replace', { key, body: { name: item.name, to: copy.name } });
+    expect(replaced.status).toBe(200);
+    expect(replaced.data.places).toEqual([]);
+    const reader = await keyFor('ana', ['read']);
+    expect((await v1('POST', '/media/edit', { key: reader, body: { name: item.name, edit: { flipX: true } } })).status).toBe(403);
+  });
+
   test('the owner lets pages of other sites call the API from a browser', async () => {
     const front = 'https://front.example';
     expect((await v1('GET', '/pages', { origin: front })).status).toBe(403);

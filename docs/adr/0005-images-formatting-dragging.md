@@ -131,15 +131,15 @@ A phone was sent the same 2400-pixel picture as a wide screen. Now:
 - **Sizes of a picture in a sidebar** follow the content's width, not the
   sidebar's: a browser picks a copy larger than it needs there, never a
   smaller one.
-- **The logo** keeps one size; it is drawn small.
-- **Dropping a file onto the page** to upload it; upload is from the panel.
+- ~~**The logo** keeps one size; it is drawn small.~~ *Built: ADR 0149 d4.*
+- ~~**Dropping a file onto the page** to upload it; upload is from the panel.~~ *Built: ADR 0149 d1.*
 - **SVG**, and replacing an image everywhere it is used. *Replacing: built by ADR 0144.*
-- **Location data is removed only by the admin** (d3), not by the server.
+- ~~**Location data is removed only by the admin** (d3), not by the server.~~ *Built: ADR 0149 d2.*
 - **Formatting is tested in Chromium only.** d5 is what makes other browsers
   safe; it does not make them tested.
 - **Dragging on a touch screen**: the browser's drag does not start from a
   finger. The up and down buttons remain.
-- A link's address is typed; there is no list of the site's pages to pick from.
+- ~~A link's address is typed; there is no list of the site's pages to pick from.~~ *Built: ADR 0149 d3.*
 
 ## Verification
 

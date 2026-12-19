@@ -69,6 +69,8 @@ import {
   STANDARD,
   typeIn,
   type LinkTarget,
+  linkChoices,
+  altFromName,
   linkSuggestions,
   type Field,
   checkEntryFields,
@@ -76,7 +78,7 @@ import {
   type BroughtReady,
   traitOf,
 } from '../core/index.ts';
-import { api, type ExtensionInfo, ExamplesLeft, FieldsRefused, SavedByOther, type SaveConflict, signedIn, type Doc, type Kind, type PostInfo, type State, type TranslationInfo, type UploadStatus } from './api.ts';
+import { api, type ExtensionInfo, ExamplesLeft, FieldsRefused, SavedByOther, type SaveConflict, signedIn, type Doc, type Kind, type MediaItem, type PostInfo, type State, type TranslationInfo, type UploadStatus } from './api.ts';
 import EditingNow from './EditingNow.svelte';
 import PopupPanel from './PopupPanel.svelte';
 import PreviewLink from './PreviewLink.svelte';
@@ -125,6 +127,7 @@ import TemplateWords from './TemplateWords.svelte';
 import Audience from './Audience.svelte';
 import Fields from './Fields.svelte';
 import { adminLanguage, say, t } from './messages.ts';
+import { uploadFile } from './sizes.ts';
 import { setPath } from './paths.ts';
 import SeoPanel from './SeoPanel.svelte';
 import SeoTable from './SeoTable.svelte';
@@ -217,6 +220,17 @@ let frameReady = false;
 let siteStyleVersion = 0;
 /** The scheme the canvas shows the page in (ADR 0074 d5): null, what the style starts in. */
 let previewScheme = $state<'light' | 'dark' | null>(null);
+/** A ready-made style shown on the canvas before it is chosen (ADR 0149 d8), by name; '' for the site's own. */
+let tryingStyle = $state('');
+/**
+ * The style's own history (ADR 0149 d7): each change of the style kept, so
+ * Undo and Redo bring it back while Design is open. It lasts while the admin
+ * is open, across pages, as the style is one for the whole site.
+ */
+let stylePast = $state.raw<SiteStyle[]>([]);
+let styleFuture = $state.raw<SiteStyle[]>([]);
+/** When the style last changed: changes closer than this are one step (a colour dragged, a size slid). */
+let styleAt = 0;
 /** What the canvas shows: the scheme chosen above it, or what the site shows on this computer. */
 const canvasScheme = $derived.by(() => {
   if (previewScheme) return previewScheme;
@@ -300,6 +314,8 @@ const info = $derived(
 const parts = $derived(designed ? [...ENTRY_PARTS.map((part) => ({ id: part, name: t.parts[part] ?? part })), ...designed.fields.map((f) => ({ id: `field:${f.key}`, name: f.label })), ...(designed.parts ?? []).map((p) => ({ id: `trait:${p.id}`, name: p.label }))] : []);
 /** The lists a menu can lead to: each content type that has an entry. */
 const menuLists = $derived<MenuList[]>(types.filter((ty) => (site?.entries[ty.id]?.length ?? 0) > 0).map((ty) => ({ id: ty.id, title: ty.name, href: listPath(ty) })));
+/** Where a link may lead, offered as its address is typed (ADR 0149 d3). */
+const choices = $derived(site ? linkChoices(site.site, site.pages, site.entries, site.sections, { ...t.linkChoices, popup: t.sections.popupLink }) : []);
 /** The list the open page or entry came from. */
 const home = $derived<typeof view>(designing ? 'types' : sectioning ? 'sections' : kind === 'page' ? 'pages' : `list:${kind}`);
 /** An editor writes and publishes content; the site, the style and the people are the owner's (ADR 0022). */
@@ -493,6 +509,8 @@ async function draw(): Promise<void> {
         labels: { types: t.types, fields: t.fields, empty: t.empty, actions: t.actions, format: t.format },
         needs: serverMarks(page.blocks),
         needsLabels: { ...t.staticMarks },
+        links: $state.snapshot(choices),
+        trying: tryingStyle,
       },
       location.origin,
     );
@@ -807,9 +825,63 @@ const patch = (id: string, fn: (b: Block) => Block, options?: { redraw?: boolean
   if (page) setBlocks(patchById(page.blocks, id, fn), options);
 };
 
+/**
+ * Files dropped onto the page from the computer (ADR 0149 d1): each goes to
+ * the library as the panel's upload sends it (a photograph made light), then
+ * onto the page where it fell, as one step to undo: one picture as a picture
+ * block, several as a gallery, a video or a sound as its block, documents as
+ * one list of files. Dropped onto a picture block, the first picture takes
+ * its place there.
+ */
+async function dropFiles(files: File[], parent: string | null, index: number, onto: string | null): Promise<void> {
+  if (!page || !files.length || layoutFixed()) return;
+  notice = say(t.dropped.uploading, { n: String(files.length) });
+  const made: { item: MediaItem; file: File }[] = [];
+  const problems: string[] = [];
+  for (const file of files.slice(0, 48)) {
+    try {
+      made.push({ item: (await uploadFile(file)).item, file });
+    } catch (error) {
+      problems.push(say(t.dropped.failed, { name: file.name, error: error instanceof Error ? error.message : String(error) }));
+    }
+  }
+  const picture = (one: { item: MediaItem; file: File }) => ({ src: one.item.path, alt: one.item.alt || altFromName(one.file.name) });
+  const pictures = made.filter((m) => m.item.kind === 'image');
+  const blocks: Block[] = [];
+  const target = onto ? findById(page.blocks, onto) : null;
+  if (target?.type === 'image' && pictures[0]) {
+    const first = pictures.shift() as { item: MediaItem; file: File };
+    patch(target.id, (b) => ({ ...b, content: { ...b.content, image: picture(first) } }));
+  }
+  const fresh = (type: BlockType, content: Record<string, unknown>): Block => {
+    const b = createBlock(type);
+    return { ...b, content: { ...b.content, ...content } };
+  };
+  if (pictures.length === 1) blocks.push(fresh('image', { image: picture(pictures[0] as { item: MediaItem; file: File }) }));
+  else if (pictures.length > 1) blocks.push(fresh('gallery', { title: '', images: pictures.map((one) => ({ image: picture(one), caption: '' })) }));
+  for (const one of made) {
+    if (one.item.kind === 'video') blocks.push(fresh('video', { video: { src: one.item.path, label: '' }, title: one.item.label.replace(/\.[a-z0-9]{2,4}$/i, '') }));
+    if (one.item.kind === 'audio') blocks.push(fresh('audio', { audio: { src: one.item.path, label: '' }, title: one.item.label.replace(/\.[a-z0-9]{2,4}$/i, '') }));
+  }
+  const documents = made.filter((m) => m.item.kind === 'document');
+  if (documents.length) blocks.push(fresh('files', { title: '', items: documents.map((one) => ({ file: { src: one.item.path, label: one.item.label.replace(/\.[a-z0-9]{2,4}$/i, '') }, text: '' })) }));
+  if (page && blocks.length) {
+    if (!blocks.every((b) => fits(page?.blocks ?? [], parent, b))) {
+      parent = null;
+      index = page.blocks.length;
+    }
+    let next = page.blocks;
+    blocks.forEach((b, i) => (next = insertAt(next, parent, index + i, b)));
+    setBlocks(next);
+    selected = blocks[0]?.id ?? selected;
+  }
+  notice = problems.length ? problems.join(' ') : say(t.dropped.done, { n: String(made.length) });
+  setTimeout(() => (notice = ''), 8000);
+}
+
 function onFrameMessage(event: MessageEvent): void {
   if (event.origin !== location.origin || event.source !== frame?.contentWindow || event.data?.uhlaka !== true) return;
-  const message = event.data as { type: string; part?: string; id: string | null; path: string; value: unknown; action: 'up'; parent: string | null; index: number; blockType: string };
+  const message = event.data as { type: string; part?: string; id: string | null; path: string; value: unknown; action: 'up'; parent: string | null; index: number; blockType: string; files?: unknown[]; onto?: unknown };
   const place = (): boolean => (message.parent === null || typeof message.parent === 'string') && Number.isInteger(message.index);
   if (message.type === 'ready') {
     frameReady = true;
@@ -836,6 +908,12 @@ function onFrameMessage(event: MessageEvent): void {
     insert('extension', message.parent, message.index, { block: message.blockType.slice('extension:'.length) });
   } else if (message.type === 'insert' && isBlockType(message.blockType) && place()) {
     insert(message.blockType, message.parent, message.index);
+  } else if (message.type === 'title' && typeof message.value === 'string') {
+    // An entry's title typed on the page (ADR 0149 d5): as the field in the panel takes it; an empty one keeps the last.
+    const title = message.value.slice(0, 200);
+    if (page && title.trim() && 'date' in page) change({ ...page, title }, { redraw: false, step: false });
+  } else if (message.type === 'files' && Array.isArray(message.files) && place()) {
+    void dropFiles(message.files.filter((f): f is File => f instanceof File), message.parent, message.index, typeof message.onto === 'string' ? message.onto : null);
   }
 }
 
@@ -1120,6 +1198,8 @@ async function setAuthor(id: string): Promise<void> {
 /** A ready-made style in place of the site's own (ADR 0082 d4): the panel has asked first when that loses changes. */
 async function chooseSiteStyle(siteStyle: SiteStyle): Promise<void> {
   if (!site) return;
+  keepStyleStep(site.siteStyle, true);
+  tryingStyle = '';
   try {
     site = await api.setSiteStyle(siteStyle);
     siteStyleVersion += 1;
@@ -1134,13 +1214,53 @@ async function chooseSiteStyle(siteStyle: SiteStyle): Promise<void> {
  * server gets it a moment later, and then the canvas fetches the stylesheet
  * again. This is the style being worked on: visitors see it after "Publish style".
  */
-function editSiteStyle(siteStyle: SiteStyle): void {
+function editSiteStyle(siteStyle: SiteStyle, step = true): void {
   if (!site) return;
+  if (step) keepStyleStep(site.siteStyle);
   site = { ...site, siteStyle, siteStyleChanged: true };
   siteStyleToSend = siteStyle;
   siteStyleEdits += 1;
   clearTimeout(siteStyleTimer);
   siteStyleTimer = setTimeout(() => void sendSiteStyle(), 250);
+}
+
+/** The style as it was before a change, kept for Undo (ADR 0149 d7); changes in quick succession are one step, unless `apart`. */
+function keepStyleStep(before: SiteStyle, apart = false): void {
+  const now = Date.now();
+  if (apart || now - styleAt > 1000 || !stylePast.length) stylePast = [...stylePast.slice(-49), before];
+  styleAt = apart ? 0 : now;
+  styleFuture = [];
+}
+
+/** The style one step back, or forward again: sent as any change is, and visitors see it after "Publish style". */
+function undoStyle(): void {
+  const previous = stylePast[stylePast.length - 1];
+  if (!site || !previous) return;
+  stylePast = stylePast.slice(0, -1);
+  styleFuture = [...styleFuture, site.siteStyle];
+  styleAt = 0;
+  editSiteStyle(previous, false);
+}
+function redoStyle(): void {
+  const next = styleFuture[styleFuture.length - 1];
+  if (!site || !next) return;
+  styleFuture = styleFuture.slice(0, -1);
+  stylePast = [...stylePast, site.siteStyle];
+  styleAt = 0;
+  editSiteStyle(next, false);
+}
+/** While Design is open at the style, the header or the footer, Undo and Redo are the style's; else the page's. */
+const styleUndo = $derived(!!design && design !== 'templates');
+
+// Leaving the style's panel stops showing a ready-made style that was only being looked at.
+$effect(() => {
+  if (design !== 'style' && tryingStyle) void tryStyle('');
+});
+
+/** Shows a ready-made style on the page before it is chosen (ADR 0149 d8); '' goes back to the site's own. */
+async function tryStyle(name: string): Promise<void> {
+  tryingStyle = name;
+  await draw();
 }
 
 /** The style being edited, sent now: by its timer, or before it is published, so the publishing takes it. */
@@ -1362,7 +1482,10 @@ function onKey(event: KeyboardEvent): void {
   const target = event.target as HTMLElement;
   if (target.matches('input, textarea, select')) return;
   event.preventDefault();
-  if (event.shiftKey) redo();
+  if (styleUndo) {
+    if (event.shiftKey) redoStyle();
+    else undoStyle();
+  } else if (event.shiftKey) redo();
   else undo();
 }
 
@@ -1404,8 +1527,9 @@ onMount(() => {
   <p class="notice">{failure || '…'}</p>
 {:else}
   <!-- Where a link may lead besides an address: the sections shown as pop-ups (ADR 0107 d4), offered by each address field. -->
+  <!-- Where a link may lead (ADR 0149 d3): the site's pages, entries, categories and pop-ups, offered by each address field. -->
   <datalist id="popup-links">
-    {#each site.sections.filter((one) => one.popup) as one (one.slug)}<option value={popupHref(one.slug)} label={say(t.sections.popupLink, { name: one.title })}></option>{/each}
+    {#each choices as one (one.href)}<option value={one.href} label={one.label}></option>{/each}
   </datalist>
   <div class="editor admin" class:building={view === 'edit'}>
     <!-- Like a page builder elsewhere, the builder takes the whole window: the page needs the width. -->
@@ -1620,8 +1744,13 @@ onMount(() => {
     <header class="bar">
       <button type="button" class="quiet" onclick={() => (sitePage && design !== 'templates' ? openTemplates() : ((design = ''), (view = home)))} data-back>← {sitePage ? t.look.parts.templates : designed ? t.ctypes.heading : type ? type.name : t.nav.pages}</button>
       <strong class="doc">{page.title}</strong>
-      <button type="button" onclick={undo} disabled={past.length === 0} data-undo title={t.bar.undo} aria-label={t.bar.undo}>↶</button>
-      <button type="button" onclick={redo} disabled={future.length === 0} title={t.bar.redo} aria-label={t.bar.redo}>↷</button>
+      {#if styleUndo}
+        <button type="button" onclick={undoStyle} disabled={stylePast.length === 0} data-undo-style title={t.look.undoStyle} aria-label={t.look.undoStyle}>↶</button>
+        <button type="button" onclick={redoStyle} disabled={styleFuture.length === 0} data-redo-style title={t.look.redoStyle} aria-label={t.look.redoStyle}>↷</button>
+      {:else}
+        <button type="button" onclick={undo} disabled={past.length === 0} data-undo title={t.bar.undo} aria-label={t.bar.undo}>↶</button>
+        <button type="button" onclick={redo} disabled={future.length === 0} title={t.bar.redo} aria-label={t.bar.redo}>↷</button>
+      {/if}
       <span class="devices" role="group" aria-label={t.bar.device}>
         {#each DEVICES as d (d)}<button type="button" aria-pressed={device === d} onclick={() => (device = d)} data-device={d}>{t.bar[d]}</button>{/each}
       </span>
@@ -1748,6 +1877,8 @@ onMount(() => {
           onsite={editSite}
           onsitestyle={editSiteStyle}
           onchoose={chooseSiteStyle}
+          trying={tryingStyle}
+          ontry={tryStyle}
           onpublish={publishSiteStyle}
         />
       {:else if block && def}

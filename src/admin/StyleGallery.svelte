@@ -16,6 +16,8 @@ let {
   from = {},
   onchoose,
   ondownload,
+  trying = '',
+  ontry,
 }: {
   siteStyle: SiteStyle;
   /** The styles that ship (`styles/`). */
@@ -25,6 +27,12 @@ let {
   onchoose: (siteStyle: SiteStyle) => void;
   /** Keeps the style as it is now, as a file. */
   ondownload: () => void;
+  /**
+   * The ready-made style the page on the canvas is shown in, before it is
+   * chosen (ADR 0149 d8): the larger picture of it. Nothing is saved.
+   */
+  trying?: string;
+  ontry?: (name: string) => void;
 } = $props();
 
 const untouched = $derived(readyMade(siteStyle, ready));
@@ -59,6 +67,7 @@ function choose(style: SiteStyle): void {
 <div class="gallery" data-styles>
   {#each ready as style (style.name)}
     {@const current = style.name === siteStyle.name}
+    <div class="cell">
     <button
       type="button"
       class="card"
@@ -81,6 +90,10 @@ function choose(style: SiteStyle): void {
         {#if current}<small>{untouched ? t.look.inUse : t.look.inUseChanged}</small>{/if}
       </span>
     </button>
+    {#if ontry && !current}
+      <button type="button" class="quiet try" aria-pressed={trying === style.name} onclick={() => ontry(trying === style.name ? '' : style.name)} data-style-try={style.name}>{trying === style.name ? t.look.tryStop : say(t.look.tryOn, { name: style.name })}</button>
+    {/if}
+    </div>
   {/each}
   {#if !ready.some((r) => r.name === siteStyle.name)}
     <div class="card own current" data-style-own>
@@ -89,6 +102,19 @@ function choose(style: SiteStyle): void {
     </div>
   {/if}
 </div>
+
+{#if trying && ontry}
+  {@const shown = ready.find((r) => r.name === trying)}
+  {#if shown}
+    <div class="trying" role="status" data-style-trying>
+      <p>{say(t.look.trying, { name: shown.name })}</p>
+      <div class="row">
+        <button type="button" class="primary" onclick={() => { ontry(''); choose(shown); }} data-style-try-take>{say(t.look.tryTake, { name: shown.name })}</button>
+        <button type="button" class="quiet" onclick={() => ontry('')} data-style-try-back>{t.look.tryBack}</button>
+      </div>
+    </div>
+  {/if}
+{/if}
 
 {#if asking}
   {@const next = asking}
@@ -119,6 +145,10 @@ function choose(style: SiteStyle): void {
   .dots i { width: 12px; height: 12px; border-radius: 50%; border: 1px solid color-mix(in oklch, var(--on-surface) 15%, transparent); }
   .name { display: flex; flex-direction: column; padding: 0 var(--sp-1) 2px; font: var(--title-s); }
   .name small { font: var(--body-s); color: var(--on-surface-variant); }
+  .cell { display: grid; gap: var(--sp-1); align-content: start; }
+  .try { margin: 0; font: var(--body-s); justify-self: start; }
+  .trying { display: grid; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-3); border-radius: var(--shape-md); background: var(--secondary-container); color: var(--on-secondary-container); }
+  .trying p { margin: 0; }
   .ask { display: grid; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-4); border-radius: var(--shape-md); background: var(--warning-container); color: var(--on-warning-container); }
   .ask p { margin: 0; }
   .row { display: grid; gap: var(--sp-2); margin-top: var(--sp-1); }

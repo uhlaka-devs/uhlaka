@@ -54,6 +54,8 @@ export interface Site {
   logo: ImageValue | null;
   /** Drawn in place of the logo while the site shows its dark colours (ADR 0085 d8). Absent: the one logo. */
   logoDark?: ImageValue;
+  /** How high the logo is drawn in the header, in pixels (ADR 0149 d4), from {@link LOGO_SIZE_MIN} to {@link LOGO_SIZE_MAX}. Absent: the style's 40. */
+  logoSize?: number;
   /** A picture around the page while the style puts it in a box (ADR 0085 d8). Absent: the style's colour only. */
   background?: ImageValue;
   /** One button in the header: "Ask for a quote". */
@@ -244,6 +246,18 @@ function cleanSiteHeader(raw: unknown): { header?: SiteHeader } {
   return Object.keys(header).length ? { header } : {};
 }
 
+/** The logo's height in the header, in pixels (ADR 0149 d4): the smallest and largest a site may choose, and what it is when none is chosen. */
+export const LOGO_SIZE_MIN = 24;
+export const LOGO_SIZE_MAX = 160;
+export const LOGO_SIZE_DEFAULT = 40;
+
+/** A logo's height kept to whole pixels within the bounds; left out when it is the default or not a number. */
+function cleanLogoSize(raw: unknown): { logoSize?: number } {
+  const n = Math.round(Number(raw));
+  if (raw === undefined || raw === null || raw === '' || !Number.isFinite(n) || n === LOGO_SIZE_DEFAULT) return {};
+  return { logoSize: Math.min(LOGO_SIZE_MAX, Math.max(LOGO_SIZE_MIN, n)) };
+}
+
 export function normalizeSite(input: unknown): Site {
   const raw = isObject(input) ? input : {};
   const url = safeHref(raw.url);
@@ -254,6 +268,7 @@ export function normalizeSite(input: unknown): Site {
     url: /^https?:\/\//i.test(url) ? url.replace(/\/+$/, '') : '',
     logo: cleanImage(raw.logo),
     ...(cleanImage(raw.logoDark) ? { logoDark: cleanImage(raw.logoDark) as ImageValue } : {}),
+    ...cleanLogoSize(raw.logoSize),
     ...(cleanImage(raw.background) ? { background: cleanImage(raw.background) as ImageValue } : {}),
     action: cleanLink(raw.action),
     ...cleanSiteHeader(raw.header),

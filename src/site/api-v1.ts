@@ -124,6 +124,27 @@ export const ROUTES: readonly Route[] = [
     body: { description: 'The file.', example: null, binary: true },
     answer: { description: 'The file as kept: put its `src` in a page.', example: { item: { name: '3f2e….webp', label: 'Team', src: '/media/3f2e….webp', size: 48211 } } },
   },
+  {
+    method: 'POST',
+    path: '/media/edit',
+    tag: 'Media',
+    needs: 'media',
+    summary: 'Edit a picture: crop, turn, flip, light and colour, an exact width',
+    description:
+      'The server draws the picture again (ADR 0149 d6) and keeps the result as a new picture beside it; the original is never changed. Everything is in the picture\'s own pixels as the library lists its `width` and `height`: `turns` (quarter turns clockwise, 0–3), `flipX`, `flipY`, `crop` (`x`, `y`, `width`, `height`, in the picture as turned), `tone` (`brightness`, `contrast`, `saturation`, `warmth` from -100 to 100, `filter` one of none, mono, sepia, vivid, warm, cool, fade, noir) and `width` (the result\'s width; its height follows; never larger). A PNG stays a PNG, the rest become WebP. An edit that changes nothing, a GIF, or a file that is not a picture is answered 400.',
+    body: { description: 'The picture, by its name in the library, and what is done to it.', example: { name: '3f2e….jpg', edit: { turns: 1, crop: { x: 0, y: 0, width: 800, height: 800 }, width: 400, tone: { brightness: 10, contrast: 0, saturation: 0, warmth: 0, filter: 'none' } }, label: 'Team, square' } },
+    answer: { description: 'The new picture: put its `src` in a page, or put it in the old one\'s place with `POST /media/replace`.', example: { item: { name: '9a1c….webp', label: 'Team, square', src: '/media/9a1c….webp', width: 400, height: 400 } } },
+  },
+  {
+    method: 'POST',
+    path: '/media/replace',
+    tag: 'Media',
+    needs: 'media',
+    summary: 'Put one file in another\'s place everywhere it is used',
+    description: 'Every page, entry, section, kept part and setting that shows or links to `name` shows `to` instead, drafts and what is published, at once (ADR 0144 d1). A picture is replaced by a picture, a file by one of its kind. Only a key of the owner or an editor may; the old file stays in the library.',
+    body: { description: 'The file replaced, and the one put in its place, by their names in the library.', example: { name: '3f2e….jpg', to: '9a1c….webp' } },
+    answer: { description: 'The places changed.', example: { places: ['Home', 'About us'] } },
+  },
 ];
 
 /** What the API needs from the server it is part of. */
@@ -418,6 +439,16 @@ export function apiV1(options: V1Options) {
         const bytes = await request.arrayBuffer();
         const added = await admin(found as { user: User; key: ApiKey }, 'POST', `/api/media?label=${encodeURIComponent(label)}`, undefined, { bytes, length: String(bytes.byteLength) });
         return added.status === 200 ? answer({ item: added.data.item }, 201) : answer(added.data, added.status);
+      }
+      case 'POST /media/edit': {
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const done = await admin(found as { user: User; key: ApiKey }, 'POST', '/api/media/edit', { name: body.name, edit: body.edit, label: body.label });
+        return done.status === 200 ? answer({ item: done.data.item }, 201) : answer(done.data, done.status);
+      }
+      case 'POST /media/replace': {
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const done = await admin(found as { user: User; key: ApiKey }, 'POST', '/api/media/replace', { name: body.name, to: body.to });
+        return done.status === 200 ? answer({ places: done.data.places ?? [] }) : answer(done.data, done.status);
       }
     }
     return refused('no such call', 404);

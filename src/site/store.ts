@@ -62,6 +62,8 @@ import {
   cleanFocus,
   type Focus,
   imageExt,
+  withoutPlace,
+  cleanPictureEdit,
   imageSize,
   mediaSources,
   isMediaName,
@@ -163,6 +165,7 @@ import { type PackageSignature, signatureOf } from './signature.ts';
 import { outsideRange } from './update.ts';
 import { VERSION } from './version.ts';
 import { NewerDatabase, SCHEMA_VERSION, stepsFrom } from './migrations.ts';
+import { editPicture } from './picture-edit.ts';
 import { diskFiles, type MediaFiles, makeSizes, mediaFolder, memoryFiles, normalizeStorage, pictureSize, s3Files, type StorageSettings } from './media-files.ts';
 import { BACKED_UP_VISITOR_TABLES, VISITOR_TABLES, visitorSchema, visitorTable } from '../parts/visitors/schema.ts';
 import { BACKED_UP_SHOP_TABLES, SHOP_TABLES, shopSchema, shopTable } from '../parts/shop/schema.ts';
@@ -593,6 +596,10 @@ export function badgesOf(badges: Badges, visitor: string, entry: string): { badg
 
 /** The writer of a reply the site itself gives, from the moderation screen (ADR 0120 d9). */
 export const SITE_WRITER = '@site';
+/** A reply by the site, written by someone of the admin (ADR 0149 d9): `@site:<their id>`, so it can show their picture. */
+export const siteWriterFor = (userId: string): string => (userId ? `${SITE_WRITER}:${userId}`.slice(0, 64) : SITE_WRITER);
+/** Whether a comment's writer is the site itself, by whoever of the admin wrote it. */
+export const isSiteWriter = (visitor: string): boolean => visitor === SITE_WRITER || visitor.startsWith(`${SITE_WRITER}:`);
 /** A long conversation's summary (ADR 0120 d7), as `conversationSummaries` gives it. */
 export interface ConversationSummary {
   type: string;
@@ -2734,6 +2741,8 @@ export class Store {
     if (!ext && images) throw new Error('not an image this site can show (PNG, JPEG, GIF, WebP or AVIF)');
     if (!ext) throw new Error('not a file this site takes: an image (PNG, JPEG, GIF, WebP, AVIF), a document (PDF, Word, Excel, PowerPoint, OpenDocument, ZIP), sound (MP3, M4A, OGG, WAV) or video (MP4, WebM) and its captions (WebVTT)');
     const kind = mediaKindOf(`x.${ext}`);
+    // Where a photo was taken goes before it is named or kept, whatever sent it (ADR 0149 d2).
+    if (kind === 'image') bytes = withoutPlace(bytes, ext);
     const max = MAX_BYTES[kind];
     if (bytes.length > max) throw new Error(`${kind === 'image' ? 'an image' : kind === 'document' ? 'a document' : kind === 'audio' ? 'a sound file' : kind === 'captions' ? 'a file of captions' : 'a video'} is at most ${max / 1024 / 1024} MB${kind === 'video' ? '; a longer film goes on a video service, and the page shows it from there' : ''}`);
     const name = `${new Bun.CryptoHasher('sha256').update(bytes).digest('hex').slice(0, 32)}.${ext}`;
@@ -2956,6 +2965,8 @@ export class Store {
     // A file of captions is a video's, not something sold (ADR 0152 d6).
     if (!ext || ext === 'vtt') throw new Error('not a file the shop takes: a document (PDF, Word, Excel, PowerPoint, OpenDocument, ZIP or EPUB), a picture, sound (MP3, M4A, OGG, WAV) or video (MP4, WebM)');
     const kind = mediaKindOf(`x.${ext}`);
+    // Where a photo was taken goes before it is named or kept, whatever sent it (ADR 0149 d2).
+    if (kind === 'image') bytes = withoutPlace(bytes, ext);
     const max = MAX_BYTES[kind];
     if (bytes.length > max) throw new Error(`${kind === 'image' ? 'a picture' : kind === 'document' ? 'a document' : kind === 'audio' ? 'a sound file' : 'a video'} is at most ${max / 1024 / 1024} MB`);
     const name = `${new Bun.CryptoHasher('sha256').update(bytes).digest('hex').slice(0, 32)}.${ext}`;
@@ -3058,6 +3069,20 @@ export class Store {
    * versions of a page are left as they were. Returns the places changed, as
    * {@link mediaUsedBy} names them.
    */
+  /**
+   * A picture of the library edited by the server (ADR 0149 d6): a new
+   * picture beside it, named `label` (else "<its name> (edited)"), with its
+   * words for what it shows. The original is never changed.
+   */
+  async editMedia(name: string, raw: unknown, label = ''): Promise<MediaItem> {
+    const item = isMediaName(name) && !variantOf(name) ? await this.mediaItem(name) : null;
+    const file = item ? await this.mediaFile(name) : null;
+    if (!item || !file || item.kind !== 'image') throw new Error('no such picture');
+    const edited = await editPicture(file.bytes, cleanPictureEdit(raw, item.width, item.height));
+    const made = await this.addMedia(edited, str(label, 200).trim() || `${item.label || name} (edited)`.slice(0, 200), true);
+    return item.alt && !made.alt ? this.setMediaTexts(made.name, { alt: item.alt }) : made;
+  }
+
   async replaceMedia(from: string, to: string): Promise<string[]> {
     if (!isMediaName(from) || !isMediaName(to) || variantOf(from) || variantOf(to) || !(await this.hasMedia(from)) || !(await this.hasMedia(to))) throw new Error('no such file');
     if (from === to) throw new Error('choose another file to put in its place');
@@ -3516,7 +3541,9 @@ export class Store {
     // What visitors added to each (ADR 0120 d3, d6): counted here, never who.
     const votes = new Map((await this.rows<Row>('SELECT comment, COUNT(*) AS n FROM comment_votes GROUP BY comment')).map((r) => [String(r.comment), Number(r.n)]));
     const reactions = await this.reactionCounts();
-    const badges = rows.some((r) => r.visitor && r.visitor !== SITE_WRITER) ? await this.conversationBadges() : null;
+    const badges = rows.some((r) => r.visitor && !isSiteWriter(String(r.visitor))) ? await this.conversationBadges() : null;
+    // The pictures of the admin's people (ADR 0056 d2), drawn beside the site's replies they wrote (ADR 0149 d9).
+    const faces = rows.some((r) => r.visitor && String(r.visitor).startsWith(`${SITE_WRITER}:`)) ? new Map((await this.users()).filter((u) => u.picture).map((u) => [u.id, u.picture as string])) : null;
     const out: Record<string, ShownComment[]> = {};
     const shown = new Set(rows.filter((r) => !r.parent).map((r) => String(r.id)));
     for (const r of rows) {
@@ -3530,10 +3557,10 @@ export class Store {
         body: String(r.body),
         at: String(r.at),
         ...(r.parent ? { parent: String(r.parent) } : {}),
-        ...(visitor === SITE_WRITER ? { site: true as const } : visitor ? { by: publicId(visitor) } : {}),
+        ...(isSiteWriter(visitor) ? { site: true as const, ...(faces?.get(visitor.slice(SITE_WRITER.length + 1)) ? { face: faces.get(visitor.slice(SITE_WRITER.length + 1)) } : {}) } : visitor ? { by: publicId(visitor) } : {}),
         ...(votes.get(id) ? { votes: votes.get(id) } : {}),
         ...(reactions.has(id) ? { reactions: reactions.get(id) } : {}),
-        ...(badges && visitor && visitor !== SITE_WRITER ? badgesOf(badges, visitor, `${r.type}/${r.entry}`) : {}),
+        ...(badges && visitor && !isSiteWriter(visitor) ? badgesOf(badges, visitor, `${r.type}/${r.entry}`) : {}),
       });
     }
     return out;
@@ -3818,7 +3845,7 @@ export class Store {
   /** The visitor behind a public profile's id, among those who wrote something; null when none is. */
   async visitorOf(id: string): Promise<string | null> {
     const rows = await this.rows<Row>("SELECT DISTINCT visitor FROM comment_threads WHERE visitor <> '' UNION SELECT DISTINCT visitor FROM conversations WHERE visitor <> ''");
-    return rows.map((r) => String(r.visitor)).find((v) => v !== SITE_WRITER && publicId(v) === id) ?? null;
+    return rows.map((r) => String(r.visitor)).find((v) => !isSiteWriter(v) && publicId(v) === id) ?? null;
   }
 
   /** A visitor's picture (ADR 0130): the small square WebP kept beside their account, or null. */

@@ -51,7 +51,7 @@ Each piece gets its own record when it is built, as before, and its guide.
 7. Social links as a part of the header; a picture behind a page that is
    not boxed; Japanese and Korean pages drawn with their own Noto (ADR 0085).
 
-**The editor and the admin**
+**The editor and the admin** (8 to 16: *built by ADR 0149*)
 
 8. A file dropped onto the page uploaded there (ADR 0005).
 9. A picture's location data removed by the server, whatever sent it

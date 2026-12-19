@@ -137,7 +137,7 @@ const footerArea = $derived(frame.footer ? area(site.footerSection ?? '') : null
 <header class="site-header" data-site={mark('header')}>
   <div class="site-in">
     <a class="site-name" href={framing ? HOME_MARK : home}>
-      {#if site.logo}<img class="site-logo" class:logo-light={!!site.logoDark} src={site.logo.src} alt={site.logo.alt || site.name} />{#if site.logoDark}<img class="site-logo logo-dark" src={site.logoDark.src} alt={site.logoDark.alt || site.logo.alt || site.name} />{/if}{:else}{site.name}{/if}
+      {#if site.logo}<img class="site-logo" class:logo-light={!!site.logoDark} src={site.logo.src} alt={site.logo.alt || site.name} style:--uh-logo={site.logoSize ? `${site.logoSize}px` : undefined} />{#if site.logoDark}<img class="site-logo logo-dark" src={site.logoDark.src} alt={site.logoDark.alt || site.logo.alt || site.name} style:--uh-logo={site.logoSize ? `${site.logoSize}px` : undefined} />{/if}{:else}{site.name}{/if}
     </a>
     {#if isLink(site.action) && popupOf(site.action.href) === null}
       <!-- The header's button for a phone, shown beside the menu button only when the style says so (ADR 0118 d1). -->

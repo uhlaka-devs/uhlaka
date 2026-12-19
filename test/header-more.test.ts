@@ -172,7 +172,7 @@ describe('the header on a phone (ADR 0118)', () => {
     const below = siteStyleCss(withLayout({ header: { phone: { search: 'menu', cart: 'menu', logo: 'smaller', button: 'beside' } } }).siteStyle as SiteStyle);
     const phone = below.slice(below.indexOf('@media (max-width:48rem){.site-search,.site-cart{display:none}'));
     expect(phone).toContain('.menu-check:checked~.site-tools .site-search,.menu-check:checked~.site-tools .site-cart{display:inline-flex;order:4}');
-    expect(phone).toContain('.site-logo{height:1.75rem}');
+    expect(phone).toContain('.site-logo{height:calc(var(--uh-logo,2.5rem)*0.7)}');
     expect(phone).toContain('.button.site-action-phone{display:inline-flex;order:2');
     expect(phone).toContain('.site-nav>a.button{display:none}');
     // With the menu in a panel, they sit at its foot, one beside the other, and the search opens upwards.

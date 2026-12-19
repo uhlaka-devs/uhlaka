@@ -66,6 +66,8 @@ onMount(() => {
     if (reportedCount && !waitingCount) tab = 'reported';
   });
 });
+/** A reply by the site (ADR 0120 d9), and since ADR 0149 d9 with who of the admin wrote it: `@site:<id>`. */
+const fromSite = (visitor: string | undefined): boolean => visitor === '@site' || !!visitor?.startsWith('@site:');
 </script>
 
 <section class="screen" data-list="comments">
@@ -145,13 +147,13 @@ onMount(() => {
           <li data-comment={c.id} data-approved={c.approved ? 'yes' : c.spam ? 'spam' : c.hidden ? 'hidden' : 'no'}>
             <p class="from">
               <span class="state" class:waiting={!c.approved}>{c.approved ? t.comments.shown : c.spam ? t.comments.spam : c.hidden ? t.comments.hidden : t.comments.waiting}</span>
-              {#if c.visitor === '@site'}<strong>{t.comments.fromSite}</strong>{:else}<strong>{c.name}</strong> {#if c.email}<a href={`mailto:${c.email}`}>{c.email}</a>{/if}{/if}
+              {#if fromSite(c.visitor)}<strong>{t.comments.fromSite}</strong>{:else}<strong>{c.name}</strong> {#if c.email}<a href={`mailto:${c.email}`}>{c.email}</a>{/if}{/if}
               <small>{when(c.at)} · {#if on.href}<a href={on.href} target="_blank" rel="noopener">{say(t.comments.on, { entry: on.title })}</a>{:else}{say(t.comments.on, { entry: on.title })}{/if}</small>
             </p>
-            {#if c.parent || (c.visitor && c.visitor !== '@site') || reported || talk.answer === c.id || talk.closed || talk.pinned}
+            {#if c.parent || (c.visitor && !fromSite(c.visitor)) || reported || talk.answer === c.id || talk.closed || talk.pinned}
               <p class="about">
                 {#if c.parent}{@const answered = shown.comments.find((one) => one.id === c.parent)}<span data-comment-reply>{say(t.comments.replyTo, { name: answered?.name ?? '…' })}</span>{/if}
-                {#if c.visitor && c.visitor !== '@site'}<span class="signed">{t.comments.signed}</span>{/if}
+                {#if c.visitor && !fromSite(c.visitor)}<span class="signed">{t.comments.signed}</span>{/if}
                 {#if reported}<span class="reported" data-reported={reported.count}>{say(t.comments.reported, { count: reported.count })}{#if reported.reasons.length}: {reported.reasons.join(' · ')}{/if}</span>{/if}
                 {#if talk.answer === c.id}<span class="signed">{t.comments.isAnswer}</span>{/if}
                 {#if talk.closed}<span class="signed">{t.comments.closed}</span>{/if}
