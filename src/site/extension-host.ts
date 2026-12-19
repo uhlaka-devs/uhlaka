@@ -46,6 +46,7 @@ export function hostWith(asked: (method: string, args: unknown[]) => Promise<unk
       make: (asked) => ask('orders.make', asked),
       paid: (id) => ask('orders.paid', id),
       refunded: (id) => ask('orders.refunded', id),
+      refund: (id, reason) => ask('orders.refund', id, reason ?? ''),
       tracking: (id, tracking) => ask('orders.tracking', id, tracking),
       sent: (id, tracking) => ask('orders.sent', id, tracking),
       completed: (id) => ask('orders.completed', id),
