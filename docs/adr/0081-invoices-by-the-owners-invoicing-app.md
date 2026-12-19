@@ -78,7 +78,9 @@ is the program's rule for the Orders screen.
 
 1. This ADR and the generic part (d2, d3), one PR.
 2. `accounting-ro` with Oblio, one PR.
-3. SmartBill and FGO, later.
+3. ~~SmartBill and FGO, later.~~ Built in `uhlaka-extensions`,
+   `accounting-ro` 1.2.0 (`smartbill.ts`, `fgo.ts`), and FGO tried on its
+   test environment on 2026-12-07 (1.2.1); found by ADR 0146 d2 item 25.
 
 ## Not decided here
 
