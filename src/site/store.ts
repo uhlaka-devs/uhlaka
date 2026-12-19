@@ -169,7 +169,8 @@ import { BACKED_UP_SHOP_TABLES, SHOP_TABLES, shopSchema, shopTable } from '../pa
 import type { UpdateNote } from './rollback.ts';
 import { API_KEY_DAYS, API_KEY_PREFIX, API_KEYS_MAX, API_ORIGINS, API_PREVIEW, type ApiKey, cleanOrigins, cleanPreviewUrl, cleanScopes, keyEnded } from './api-keys.ts';
 import { API_LIMITS, type ApiLimitNumbers, cleanLimits } from './api-limits.ts';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, hkdfSync, timingSafeEqual } from 'node:crypto';
+import { BACKUP_VERSION, backupMac, isSealed, matchBackupCode, openSecret, sealSecret } from './totp.ts';
 import './languages.ts';
 
 /** What is kept with translations: a page, or a section (ADR 0033). */
@@ -329,7 +330,7 @@ const SQLITE: Dialect = {
     'CREATE TABLE IF NOT EXISTS webhooks (id TEXT PRIMARY KEY, url TEXT NOT NULL, events TEXT NOT NULL, secret TEXT NOT NULL, active INTEGER NOT NULL, created_at TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS webhook_deliveries (id TEXT PRIMARY KEY, hook_id TEXT NOT NULL, event TEXT NOT NULL, body TEXT NOT NULL, tries INTEGER NOT NULL, next_at TEXT NOT NULL, state TEXT NOT NULL, code INTEGER NOT NULL, error TEXT NOT NULL, created_at TEXT NOT NULL, done_at TEXT)',
     'CREATE TABLE IF NOT EXISTS two_factor (id TEXT PRIMARY KEY, secret TEXT NOT NULL, last_step INTEGER NOT NULL, created_at TEXT NOT NULL)',
-    'CREATE TABLE IF NOT EXISTS two_factor_codes (hash TEXT PRIMARY KEY, user_id TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS two_factor_codes (hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1)',
     'CREATE TABLE IF NOT EXISTS passkeys (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, name TEXT NOT NULL, public_key TEXT NOT NULL, alg INTEGER NOT NULL, sign_count INTEGER NOT NULL, transports TEXT NOT NULL, created_at TEXT NOT NULL, used_at TEXT)',
     'CREATE TABLE IF NOT EXISTS session_info (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, how TEXT NOT NULL, agent TEXT NOT NULL, address TEXT NOT NULL, created_at TEXT NOT NULL, seen_at TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS activity (id TEXT PRIMARY KEY, at TEXT NOT NULL, user_id TEXT NOT NULL, who TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL, via TEXT NOT NULL, address TEXT NOT NULL)',
@@ -397,8 +398,8 @@ const POSTGRES: Dialect = {
     'CREATE TABLE IF NOT EXISTS api_keys (id VARCHAR(40) PRIMARY KEY, hash VARCHAR(64) NOT NULL, user_id VARCHAR(40) NOT NULL, name VARCHAR(255) NOT NULL, scopes VARCHAR(255) NOT NULL, review INTEGER NOT NULL, created_at VARCHAR(40) NOT NULL, used_at VARCHAR(40))',
     'CREATE TABLE IF NOT EXISTS webhooks (id VARCHAR(40) PRIMARY KEY, url TEXT NOT NULL, events TEXT NOT NULL, secret VARCHAR(64) NOT NULL, active INTEGER NOT NULL, created_at VARCHAR(40) NOT NULL)',
     'CREATE TABLE IF NOT EXISTS webhook_deliveries (id VARCHAR(40) PRIMARY KEY, hook_id VARCHAR(40) NOT NULL, event VARCHAR(40) NOT NULL, body TEXT NOT NULL, tries INTEGER NOT NULL, next_at VARCHAR(40) NOT NULL, state VARCHAR(20) NOT NULL, code INTEGER NOT NULL, error TEXT NOT NULL, created_at VARCHAR(40) NOT NULL, done_at VARCHAR(40))',
-    'CREATE TABLE IF NOT EXISTS two_factor (id VARCHAR(40) PRIMARY KEY, secret VARCHAR(64) NOT NULL, last_step BIGINT NOT NULL, created_at VARCHAR(40) NOT NULL)',
-    'CREATE TABLE IF NOT EXISTS two_factor_codes (hash VARCHAR(64) PRIMARY KEY, user_id VARCHAR(40) NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS two_factor (id VARCHAR(40) PRIMARY KEY, secret TEXT NOT NULL, last_step BIGINT NOT NULL, created_at VARCHAR(40) NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS two_factor_codes (hash VARCHAR(64) PRIMARY KEY, user_id VARCHAR(40) NOT NULL, version INTEGER NOT NULL DEFAULT 1)',
     'CREATE TABLE IF NOT EXISTS passkeys (id VARCHAR(255) PRIMARY KEY, user_id VARCHAR(40) NOT NULL, name VARCHAR(255) NOT NULL, public_key TEXT NOT NULL, alg INTEGER NOT NULL, sign_count BIGINT NOT NULL, transports VARCHAR(255) NOT NULL, created_at VARCHAR(40) NOT NULL, used_at VARCHAR(40))',
     'CREATE TABLE IF NOT EXISTS session_info (id VARCHAR(64) PRIMARY KEY, user_id VARCHAR(40) NOT NULL, how VARCHAR(40) NOT NULL, agent VARCHAR(255) NOT NULL, address VARCHAR(64) NOT NULL, created_at VARCHAR(40) NOT NULL, seen_at VARCHAR(40) NOT NULL)',
     'CREATE TABLE IF NOT EXISTS activity (id VARCHAR(64) PRIMARY KEY, at VARCHAR(40) NOT NULL, user_id VARCHAR(40) NOT NULL, who VARCHAR(255) NOT NULL, action VARCHAR(64) NOT NULL, target VARCHAR(255) NOT NULL, via VARCHAR(255) NOT NULL, address VARCHAR(64) NOT NULL)',
@@ -470,8 +471,8 @@ const MYSQL: Dialect = {
     `CREATE TABLE IF NOT EXISTS api_keys (id VARCHAR(40) PRIMARY KEY, hash VARCHAR(64) NOT NULL, user_id VARCHAR(40) NOT NULL, name VARCHAR(255) NOT NULL, scopes VARCHAR(255) NOT NULL, review INTEGER NOT NULL, created_at VARCHAR(40) NOT NULL, used_at VARCHAR(40)) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS webhooks (id VARCHAR(40) PRIMARY KEY, url TEXT NOT NULL, events TEXT NOT NULL, secret VARCHAR(64) NOT NULL, active INTEGER NOT NULL, created_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS webhook_deliveries (id VARCHAR(40) PRIMARY KEY, hook_id VARCHAR(40) NOT NULL, event VARCHAR(40) NOT NULL, body LONGTEXT NOT NULL, tries INTEGER NOT NULL, next_at VARCHAR(40) NOT NULL, state VARCHAR(20) NOT NULL, code INTEGER NOT NULL, error TEXT NOT NULL, created_at VARCHAR(40) NOT NULL, done_at VARCHAR(40)) ${MYSQL_TABLE}`,
-    `CREATE TABLE IF NOT EXISTS two_factor (id VARCHAR(40) PRIMARY KEY, secret VARCHAR(64) NOT NULL, last_step BIGINT NOT NULL, created_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
-    `CREATE TABLE IF NOT EXISTS two_factor_codes (hash VARCHAR(64) PRIMARY KEY, user_id VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS two_factor (id VARCHAR(40) PRIMARY KEY, secret TEXT NOT NULL, last_step BIGINT NOT NULL, created_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS two_factor_codes (hash VARCHAR(64) PRIMARY KEY, user_id VARCHAR(40) NOT NULL, version INTEGER NOT NULL DEFAULT 1) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS passkeys (id VARCHAR(255) PRIMARY KEY, user_id VARCHAR(40) NOT NULL, name VARCHAR(255) NOT NULL, public_key TEXT NOT NULL, alg INTEGER NOT NULL, sign_count BIGINT NOT NULL, transports VARCHAR(255) NOT NULL, created_at VARCHAR(40) NOT NULL, used_at VARCHAR(40)) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS session_info (id VARCHAR(64) PRIMARY KEY, user_id VARCHAR(40) NOT NULL, how VARCHAR(40) NOT NULL, agent VARCHAR(255) NOT NULL, address VARCHAR(64) NOT NULL, created_at VARCHAR(40) NOT NULL, seen_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS activity (id VARCHAR(64) PRIMARY KEY, at VARCHAR(40) NOT NULL, user_id VARCHAR(40) NOT NULL, who VARCHAR(255) NOT NULL, action VARCHAR(64) NOT NULL, target VARCHAR(255) NOT NULL, via VARCHAR(255) NOT NULL, address VARCHAR(64) NOT NULL) ${MYSQL_TABLE}`,
@@ -795,6 +796,13 @@ const SECURITY_STATE = 'security:state';
 const PROGRAM = 'program';
 /** The key that signs links to preview a draft (ADR 0098 d3): this server's, so a site put back elsewhere does not open its links. */
 const PREVIEW_SECRET = 'preview:secret';
+/**
+ * The site's key for what signs people in (ADR 0106, amended 2026-12-18): 32
+ * random bytes from which the key that seals the TOTP secrets and the key of
+ * the backup codes' HMAC are drawn. This server's, as the two-factor tables
+ * are: never in a backup.
+ */
+const AUTH_KEY = 'auth:key';
 /** What the program noted before it changed the site's shape (ADR 0098 d6), for `uhlaka rollback`. */
 const UPDATE_NOTE = 'update:note';
 
@@ -4198,19 +4206,51 @@ export class Store {
     return rows.map((r) => ({ id: String(r.id), at: String(r.at), userId: String(r.user_id), who: String(r.who), action: String(r.action), target: String(r.target), via: String(r.via), address: String(r.address) }));
   }
 
-  // Two-factor sign-in (ADR 0105): the app's secret, the last step used, and the backup codes' hashes.
+  // Two-factor sign-in (ADR 0105): the app's secret, sealed, the last step used, and what is kept of the backup codes.
 
-  /** Turns it on with a secret the person's app has shown a right code for, and the hashes of new backup codes. */
-  async setTwoFactor(userId: string, secret: string, step: number, codeHashes: string[], now = new Date()): Promise<void> {
-    await this.deleteTwoFactor(userId);
-    await this.run('INSERT INTO two_factor (id, secret, last_step, created_at) VALUES (?, ?, ?, ?)', [userId, secret, step, now.toISOString()]);
-    await this.setBackupCodes(userId, codeHashes);
+  /**
+   * A key drawn from the site's key for what signs people in (HKDF-SHA-256),
+   * one for each use. The site's key is made the first time it is asked for;
+   * of two processes that make it at once, the first one written is kept.
+   */
+  private async authKey(use: 'totp' | 'backup'): Promise<Buffer> {
+    let kept = await this.getMeta(AUTH_KEY);
+    if (typeof kept !== 'string' || kept.length < 43) {
+      const made = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
+      await this.run(this.dialect.insertNew('meta', [this.dialect.key, 'value']), [AUTH_KEY, JSON.stringify(made)]);
+      kept = await this.getMeta(AUTH_KEY);
+    }
+    return Buffer.from(hkdfSync('sha256', Buffer.from(String(kept), 'base64url'), Buffer.alloc(0), `uhlaka ${use} v1`, 32));
   }
 
-  /** Someone's secret and the last step a code was taken for, or null when it is off. */
+  /** Turns it on with a secret the person's app has shown a right code for, and new backup codes. The secret is kept sealed. */
+  async setTwoFactor(userId: string, secret: string, step: number, codes: string[], now = new Date()): Promise<void> {
+    await this.deleteTwoFactor(userId);
+    await this.run('INSERT INTO two_factor (id, secret, last_step, created_at) VALUES (?, ?, ?, ?)', [userId, sealSecret(await this.authKey('totp'), userId, secret), step, now.toISOString()]);
+    await this.setBackupCodes(userId, codes);
+  }
+
+  /** Someone's secret, opened only to check a code, and the last step a code was taken for; null when it is off. */
   async twoFactor(userId: string): Promise<{ secret: string; lastStep: number } | null> {
     const row = await this.row<Row>('SELECT secret, last_step FROM two_factor WHERE id = ?', [userId]);
-    return row ? { secret: String(row.secret), lastStep: Number(row.last_step) } : null;
+    if (!row) return null;
+    const kept = String(row.secret);
+    const key = await this.authKey('totp');
+    // One written by a program from before 2026-12-18 after the schema step: sealed now.
+    if (!isSealed(kept)) await this.run('UPDATE two_factor SET secret = ? WHERE id = ? AND secret = ?', [sealSecret(key, userId, kept), userId, kept]);
+    return { secret: isSealed(kept) ? openSecret(key, userId, kept) : kept, lastStep: Number(row.last_step) };
+  }
+
+  /** Seals every secret kept as it was before 2026-12-18 (the schema step to version 19); how many. */
+  async sealTwoFactorSecrets(): Promise<number> {
+    const key = await this.authKey('totp');
+    let sealed = 0;
+    for (const row of await this.rows<Row>('SELECT id, secret FROM two_factor')) {
+      const kept = String(row.secret);
+      if (isSealed(kept)) continue;
+      sealed += await this.changed('UPDATE two_factor SET secret = ? WHERE id = ? AND secret = ?', [sealSecret(key, String(row.id), kept), String(row.id), kept]);
+    }
+    return sealed;
   }
 
   /** Takes a step's code once: false when that step, or a later one, was already used. The database's one answer, for two requests at once. */
@@ -4218,15 +4258,24 @@ export class Store {
     return (await this.changed('UPDATE two_factor SET last_step = ? WHERE id = ? AND last_step < ?', [step, userId, step])) === 1;
   }
 
-  /** Takes a backup code once: whether it was one of theirs. */
-  async useBackupCode(userId: string, hash: string): Promise<boolean> {
-    return (await this.changed('DELETE FROM two_factor_codes WHERE hash = ? AND user_id = ?', [hash, userId])) === 1;
+  /**
+   * Takes a backup code once: whether it was one of theirs. Each of the
+   * person's codes is compared in constant time, by its own version (1, the
+   * SHA-256 of the codes made before 2026-12-18; 2, the HMAC under the site's
+   * key), and the one that matched is deleted: the database's one answer, so
+   * two requests with the same code do not both get in.
+   */
+  async useBackupCode(userId: string, typed: string): Promise<boolean> {
+    const rows = await this.rows<Row>('SELECT hash, version FROM two_factor_codes WHERE user_id = ?', [userId]);
+    const found = matchBackupCode(rows.map((r) => ({ hash: String(r.hash), version: Number(r.version) })), typed, await this.authKey('backup'));
+    return found !== '' && (await this.changed('DELETE FROM two_factor_codes WHERE hash = ? AND user_id = ?', [found, userId])) === 1;
   }
 
-  /** Replaces someone's backup codes. */
-  async setBackupCodes(userId: string, hashes: string[]): Promise<void> {
+  /** Replaces someone's backup codes; only each one's HMAC under the site's key is kept. */
+  async setBackupCodes(userId: string, codes: string[]): Promise<void> {
+    const key = await this.authKey('backup');
     await this.run('DELETE FROM two_factor_codes WHERE user_id = ?', [userId]);
-    for (const hash of hashes) await this.run('INSERT INTO two_factor_codes (hash, user_id) VALUES (?, ?)', [hash, userId]);
+    for (const code of codes) await this.run('INSERT INTO two_factor_codes (hash, user_id, version) VALUES (?, ?, ?)', [backupMac(key, code), userId, BACKUP_VERSION]);
   }
 
   /** How many backup codes someone has left. */
@@ -5196,7 +5245,7 @@ const UPLOAD_SETTINGS = 'upload';
 const UPLOAD_SENT = 'upload:sent';
 const UPLOAD_HISTORY = 'upload:history';
 /** Meta that belongs to the server the site runs on, not to the site. */
-const NOT_BACKED_UP_META = [BACKUP_SETTINGS, BACKUP_LAST, 'valkey', UPLOAD_SETTINGS, UPLOAD_SENT, UPLOAD_HISTORY, SCHEMA, PROGRAM, PREVIEW_SECRET, UPDATE_NOTE, MEDIA_STORAGE];
+const NOT_BACKED_UP_META = [BACKUP_SETTINGS, BACKUP_LAST, 'valkey', UPLOAD_SETTINGS, UPLOAD_SENT, UPLOAD_HISTORY, SCHEMA, PROGRAM, PREVIEW_SECRET, AUTH_KEY, UPDATE_NOTE, MEDIA_STORAGE];
 /** The statistics extension (ADR 0062 d8), whose rows the totals kept before it are moved into. */
 export const STATS = 'stats';
 /** Every table a backup holds, in the order it is written and read back. Sessions and one-time links are not in it. */

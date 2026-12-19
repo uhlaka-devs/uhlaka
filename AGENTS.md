@@ -260,7 +260,10 @@ remove one without stopping the others.
   100,000 articles are in [`bench/figures.json`](bench/figures.json) (with
   the machine, the version and the date) and in the guide "How fast Uhlaka
   is" on uhlaka.org. Quote those, never a guess; `bun run bench` measures
-  them again on the machine at hand.
+  them again on the machine at hand. On Cloudflare (ADR 0147) they are
+  measured from outside, round trip included, by `bun bench/cloudflare.ts`
+  on a real account, into `bench/figures-cloudflare.json` once a run is
+  published.
 
 What Uhlaka is and what it does: [README.md](README.md),
 [docs/status.md](docs/status.md).
@@ -615,6 +618,16 @@ What Uhlaka is and what it does: [README.md](README.md),
   `X-Forwarded-For` is believed only from a proxy on this machine, a private
   network or `UHLAKA_TRUSTED_PROXIES`, read from its end. Never read the
   header yourself; a limit counted by address would be the visitor's to pick.
+- **Signing in, hardened** (ADR 0106 and ADR 0138, amended 2026-12-18): a
+  one-time value in `Shared` (a passkey's question, a provider's `state`, a
+  code's link) is read with `take`, never `get` then `del`. Wrong tries are
+  counted by `throttle` (`src/site/throttle.ts`): per account *and* client
+  address, plus a budget per address; never by the account alone. Every
+  admin or account route that changes something passes `sameOrigin`
+  (`src/site/same-origin.ts`). A code is compared with `timingSafeEqual`
+  (`sameText`, `matchBackupCode` in `totp.ts`). The TOTP secret is kept
+  sealed (`sealSecret`) under the meta key `auth:key`, never in a backup.
+  An OpenID provider lists its `algorithms`; `none` and HS* are never taken.
 - **What anyone reads through the API** is what the site shows everyone: a
   published page or entry goes out through `forEveryone` in `api-v1.ts`
   (no block with a `who`, no quiz answers), as the export's data does.
@@ -672,7 +685,9 @@ What Uhlaka is and what it does: [README.md](README.md),
   live generation (`src/worker/edge.ts`, ADR 0117 d9): a response that is
   anyone's own must carry `Set-Cookie`, `Vary` or `private`/`no-store`, or
   `edgeKey` in `runtime.ts` must refuse its address, or it is served to
-  everyone.
+  everyone. `edgeKey` looks pages up by the generation `builder.ready()`
+  gives, so a publish is drawn before a kept page is served (ADR 0147 d3);
+  never by the live generation alone.
 - **Accessibility is gated** (ADR 0132): `e2e/accessibility.cjs` builds a
   site with everything a visitor can be shown (`e2e/fixtures/everything.ts`)
   and runs axe-core with the rules of WCAG 2.0 and 2.1, A and AA, on every

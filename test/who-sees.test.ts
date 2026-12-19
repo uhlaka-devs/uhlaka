@@ -122,7 +122,7 @@ describe('on the runtime and in a static export', () => {
         const db = store.database();
         await db.run('INSERT INTO visitors (id, email, name, password, language, created_at, confirmed_at, last_at) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)', [id, 'ana@example.com', 'Ana', await Bun.password.hash('long enough pass', { algorithm: 'argon2id' }), 'en', new Date().toISOString(), new Date().toISOString()]);
         await db.run('INSERT INTO visitor_levels (visitor_id, level) VALUES (?, ?)', [id, 'gold']);
-        const signed = await runtime.fetch(new Request('https://example.com/_/account/signin', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ email: 'ana@example.com', current: 'long enough pass', back: '/club/' }).toString() }));
+        const signed = await runtime.fetch(new Request('https://example.com/_/account/signin', { method: 'POST', headers: { origin: 'https://example.com', 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ email: 'ana@example.com', current: 'long enough pass', back: '/club/' }).toString() }));
         const cookie = (signed.headers.get('set-cookie') ?? '').split(';')[0] as string;
         const member = await (await runtime.fetch(new Request('https://example.com/club/', { headers: { cookie } }))).text();
         expect(member).toContain('The gold recipe.');

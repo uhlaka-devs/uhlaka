@@ -95,3 +95,19 @@ export function clientAddress(request: Request, peer: string, trusted: string[] 
   // Every hop is a trusted one: the first of them is the visitor, on the same network.
   return forwarded[0] ?? peer;
 }
+
+/**
+ * What the limits on wrong tries count an address as: an IPv4 address alone,
+ * and an IPv6 address by its first 64 bits, the network one home or one
+ * server is given, so that an attacker does not get a new budget with each of
+ * its addresses. Anything that is not an address is counted as itself.
+ */
+export function addressGroup(address: string): string {
+  const at = parts(address);
+  if (!at) return address.trim().toLowerCase() || 'unknown';
+  if (at.v4) return at.n.join('.');
+  return `${at.n
+    .slice(0, 4)
+    .map((n) => n.toString(16))
+    .join(':')}::/64`;
+}
