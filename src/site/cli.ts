@@ -91,7 +91,7 @@ Usage:
   ${NAME} upload <site.db>
   ${NAME} forms <site.db> [port]
   ${NAME} run <site.db> [--port=4323] [--host=127.0.0.1]
-  ${NAME} import <site.db> <export.xml> [--no-images] [--types=portfolio,team] [--categories=projects]
+  ${NAME} import <site.db> <export.xml> [--no-images] [--types=portfolio,team] [--categories=projects,work:portfolio]
       [--no-shop] [--currency=EUR] [--prices=without] [--weight=kg|g|lb|oz]   (a WooCommerce shop, ADR 0136)
   ${NAME} import <site.db> <content.uhlaka.json> [--replace=docs,posts]
   ${NAME} extension <site.db> list | available
@@ -450,7 +450,7 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
       const shop = content || flags.includes('--no-shop')
         ? null
         : { type: await productsTypeFor(store), answers: wooAnswers({ currency: given('--currency'), prices: given('--prices'), weight: given('--weight') }, (await store.site()).business?.currency || 'RON') };
-      const plan = content ? null : planImport(text, new Date().toISOString().slice(0, 10), { types: listed('--types'), categories: listed('--categories'), shop });
+      const plan = content ? null : planImport(text, new Date().toISOString().slice(0, 10), { types: listed('--types'), categories: listed('--categories'), shop, siteTypes: (await store.site()).types });
       const fresh = await store.isEmpty();
       if (content) {
         if (fresh) {
