@@ -106,7 +106,39 @@ export interface Business {
   hours?: string[];
   /** The currency of the site's prices, three letters: `RON`. */
   currency?: string;
+  /** The business's pages elsewhere (ADR 0152 d7): `https://` addresses, at most ten, said to search engines and drawn in the header when it shows them. */
+  profiles?: string[];
 }
+
+/** The most profiles a business lists. */
+export const PROFILES_MAX = 10;
+
+/** The name a visitor knows a profile's service by, from its address: "Instagram"; else its host. */
+export function profileName(href: string): string {
+  let host = '';
+  try {
+    host = new URL(href).hostname.replace(/^(www|m)\./, '');
+  } catch {
+    return href;
+  }
+  for (const [name, hosts] of PROFILE_SERVICES) if (hosts.some((h) => host === h || host.endsWith(`.${h}`))) return name;
+  return host;
+}
+const PROFILE_SERVICES: [string, string[]][] = [
+  ['Facebook', ['facebook.com', 'fb.com']],
+  ['Instagram', ['instagram.com']],
+  ['LinkedIn', ['linkedin.com']],
+  ['YouTube', ['youtube.com', 'youtu.be']],
+  ['TikTok', ['tiktok.com']],
+  ['X', ['x.com', 'twitter.com']],
+  ['Pinterest', ['pinterest.com']],
+  ['Threads', ['threads.net', 'threads.com']],
+  ['Bluesky', ['bsky.app']],
+  ['Mastodon', ['mastodon.social']],
+  ['GitHub', ['github.com']],
+  ['WhatsApp', ['wa.me', 'whatsapp.com']],
+  ['Telegram', ['t.me']],
+];
 
 /**
  * One day's hours as written, in the form schema.org takes: `9-18`,
@@ -131,6 +163,13 @@ export function cleanBusiness(raw: unknown): Business | undefined {
   const email = line(given.email, 200);
   const country = line(given.country, 2).toUpperCase();
   const currency = line(given.currency, 3).toUpperCase();
+  const profiles = [
+    ...new Set(
+      (Array.isArray(given.profiles) ? given.profiles : [])
+        .map((p) => line(p, 300))
+        .filter((p) => /^https:\/\/[^\s/?#]+\.[^\s/?#]+(?:[/?#]\S*)?$/i.test(p) && !/["<>]/.test(p)),
+    ),
+  ].slice(0, PROFILES_MAX);
   const business: Business = {
     ...(BUSINESS_KINDS.includes(given.kind as BusinessKind) ? { kind: given.kind as BusinessKind } : {}),
     ...(line(given.street, 200) ? { street: line(given.street, 200) } : {}),
@@ -143,6 +182,7 @@ export function cleanBusiness(raw: unknown): Business | undefined {
     ...(line(given.priceRange, 40) ? { priceRange: line(given.priceRange, 40) } : {}),
     ...(hours.some(Boolean) ? { hours } : {}),
     ...(/^[A-Z]{3}$/.test(currency) ? { currency } : {}),
+    ...(profiles.length ? { profiles } : {}),
   };
   return Object.keys(business).length ? business : undefined;
 }

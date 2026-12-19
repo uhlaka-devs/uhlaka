@@ -156,6 +156,38 @@ describe('profiles, badges, following and notices', () => {
     expect(badgesOf(badges, 'v-ion', 'shop/chair').badges).toBeUndefined();
   });
 
+  test('a comment that waited tells its writer once it is approved, in their language (ADR 0152 d3)', async () => {
+    const { store } = await site('approved-mail');
+    const queued: { to: string; what: string; subject: string; text: string; unsubscribe?: string }[] = [];
+    const deps = { member: async () => null, queue: async (to: string, what: string, message: { subject: string; text: string; unsubscribe?: string }) => void queued.push({ to, what, ...message }), log: () => {} };
+    const off = conversationNotices(store, deps);
+    try {
+      const held = await store.addComment({ type: 'community', entry: 'oil', name: 'Mara', email: 'mara@example.org', body: 'Tung oil.', consent: 'yes' });
+      expect(held.approved).toBe(false);
+      await Bun.sleep(30);
+      expect(queued).toEqual([]);
+      await store.approveComment(held.id);
+      await Bun.sleep(50);
+      expect(queued).toHaveLength(1);
+      expect(queued[0]).toMatchObject({ to: 'mara@example.org', what: 'comment', subject: 'Atelier: Your comment on “Which oil?” is published' });
+      expect(queued[0]?.text).toContain(`Hello Mara,`);
+      expect(queued[0]?.text).toContain(`${SITE}/community/oil/#comment-${held.id}`);
+      // Approved once, told once; a comment shown at once tells nobody of itself.
+      await store.approveComment(held.id);
+      await store.addComment({ type: 'community', entry: 'oil', name: 'Mara', email: 'mara@example.org', body: 'And wax.', consent: 'yes' });
+      await Bun.sleep(50);
+      expect(queued).toHaveLength(1);
+      // A reply by the site is nobody's to be told of.
+      const site = await store.addComment({ type: 'community', entry: 'oil', name: 'Atelier', email: '', body: 'Thanks.', consent: '', visitor: '@site' });
+      await store.approveComment(site.id);
+      await Bun.sleep(50);
+      expect(queued).toHaveLength(1);
+    } finally {
+      off();
+      await store.close();
+    }
+  });
+
   test('a reply shown tells those who follow, never its writer; a digest gathers the rest', async () => {
     const { store } = await site('notices');
     const queued: { to: string; subject: string; text: string; unsubscribe?: string }[] = [];

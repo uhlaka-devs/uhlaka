@@ -119,11 +119,17 @@ export interface VideoContent {
   title: string;
   poster: ImageValue | null;
   caption: string;
+  /** Its captions, a WebVTT file of the library (ADR 0152 d6), in the page's language. */
+  captions?: FileValue | null;
+  /** More videos after it, a playlist (ADR 0152 d6): files of the library, each with its title. */
+  playlist?: { video: FileValue | null; title: string }[];
 }
 export interface AudioContent {
   audio: FileValue | null;
   title: string;
   caption: string;
+  /** More sound after it, a playlist (ADR 0152 d6): files of the library, each with its title. */
+  playlist?: { audio: FileValue | null; title: string }[];
 }
 export interface FilesContent {
   title: string;

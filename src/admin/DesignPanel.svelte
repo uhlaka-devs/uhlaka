@@ -32,6 +32,7 @@ let {
   handPicked = 0,
   templateType = $bindable(''),
   custom = {},
+  categories = {},
   brought = [],
   onpage,
   onsitepage,
@@ -65,6 +66,8 @@ let {
   templateType?: string;
   /** Which types have a page of their own (ADR 0015). */
   custom?: Record<string, { custom: boolean }>;
+  /** The categories each type's entries are in (ADR 0152 d4). */
+  categories?: Record<string, string[]>;
   /** The ready-made templates the extensions that are on bring for their types (ADR 0090 d5). */
   brought?: BroughtReady[];
   /** Opens a type's own page in the builder. */
@@ -107,7 +110,7 @@ let {
   {:else if part === 'header'}
     <HeaderPanel {site} {siteStyle} {pages} {lists} {sections} {shop} {onsite} {onsitestyle} />
   {:else if part === 'templates'}
-    <TemplatesPanel {site} {siteStyle} {sections} {shop} {accounts} {custom} {brought} {onsite} {onsitestyle} {onpage} {onsitepage} {ontype} bind:type={templateType} />
+    <TemplatesPanel {site} {siteStyle} {sections} {shop} {accounts} {custom} {categories} {brought} {onsite} {onsitestyle} {onpage} {onsitepage} {ontype} bind:type={templateType} />
   {:else}
     <FooterPanel {site} {siteStyle} {sections} {onsite} {onsitestyle} />
   {/if}

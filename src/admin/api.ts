@@ -3,7 +3,7 @@
  * the key from the address the command printed; on a served admin, the
  * session cookie and a header only the admin's own page sends (ADR 0022).
  */
-import type { AccountSection, Closed, Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, RedirectRefused, ExtensionCollection, ExtensionTemplates, ExtensionType, Page, Post, ShopSettings, Site, SiteStyle, OrderState, Coupon, Popup, FieldIssue, KeptPart } from '../core/index.ts';
+import type { AccountSection, Closed, Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, RedirectRefused, ExtensionCollection, ExtensionTemplates, ExtensionType, Page, Post, ShopSettings, Site, SiteStyle, OrderState, Coupon, Popup, FieldIssue, KeptPart, Words } from '../core/index.ts';
 import { SECTION_KIND, SITE_PAGE_KIND } from '../core/index.ts';
 import type { DownloadShown, Order } from '../parts/shop/pages.ts';
 import type { ViewDocument } from '../view/index.ts';
@@ -418,7 +418,7 @@ export interface PostInfo extends PageInfo {
   translations?: { language: string; slug: string; missing: number; split: boolean }[];
   /** Its categories and tags, which each language may write its own way (ADR 0054 d3). */
   terms?: string[];
-  /** Its categories alone, for the list of links (ADR 0149 d3). */
+  /** Its categories alone, which a category's own page is chosen by (ADR 0152 d4) and the list of links offers (ADR 0149 d3). */
   categories?: string[];
   /** Written only in this other language (ADR 0117 d6). */
   only?: string;
@@ -444,7 +444,7 @@ export interface FormInfo {
   name: string;
   title: string;
 }
-interface Lists {
+export interface Lists {
   templates: Record<string, TemplateInfo>;
   pages: PageInfo[];
   sections: SectionInfo[];
@@ -565,7 +565,7 @@ export interface LanguageInfo {
 export interface MediaItem {
   name: string;
   /** What it is (ADR 0046). */
-  kind: 'image' | 'document' | 'audio' | 'video';
+  kind: 'image' | 'document' | 'audio' | 'video' | 'captions';
   path: string;
   type: string;
   size: number;
@@ -793,7 +793,8 @@ export const api = {
   runOnPage: (name: string, action: string, page: Doc, ask: Record<string, string>, fixed = false) => call<{ page: Page }>('POST', `/api/extensions/${name}/run/${action}`, { page, ask, fixed }),
   runEachLanguage: (name: string, action: string, slug: string, kind: Kind, ask: Record<string, string>) => call<{ done: string[]; skipped: string[] } & Lists>('POST', `/api/extensions/${name}/each/${action}`, { slug, kind, ask }),
   state: () => call<State>('GET', '/api/state'),
-  move: (from: string, to: string) => call<{ page: Page } & Lists>('POST', '/api/move', { from, to }),
+  /** A page at another address (ADR 0036), or an entry of the type `kind` (ADR 0152 d1). */
+  move: (from: string, to: string, kind = 'page') => call<{ page: Page } & Lists>('POST', '/api/move', { from, to, ...(kind === 'page' ? {} : { kind }) }),
   forms: () => call<FormsState>('GET', '/api/forms'),
   /** The blocks kept as ready-made (ADR 0107 d8). */
   parts: () => call<{ parts: KeptPart[] }>('GET', '/api/parts'),
@@ -841,6 +842,9 @@ export const api = {
   stopPreviews: () => call<{ ok: boolean }>('DELETE', '/api/preview'),
   /** What was written here, kept among the versions before theirs is taken (ADR 0098 d1); a translation's is not. */
   setAside: (page: Doc, kind: Kind, translation: TranslationInfo | null) => call<{ setAside: boolean }>('PUT', '/api/page', { page, kind, setAside: true, ...(translation ? { translation } : {}) }),
+  /** A type's own page (`<type>` or `<type>@<category>`) in the site's other languages (ADR 0152 d5): its words there, and the places it has. */
+  templateWords: (id: string) => call<{ words: Record<string, Record<string, Words>>; places: { key: string; value: Words }[] }>('GET', `/api/template-words?kind=${encodeURIComponent(`template:${id}`)}`),
+  setTemplateWords: (id: string, language: string, words: Record<string, Words>) => call<{ words: Record<string, Record<string, Words>> } & Lists>('PUT', `/api/template-words?kind=${encodeURIComponent(`template:${id}`)}`, { language, words }),
   remove: (slug: string, kind: Kind = 'page') => call<Lists>('DELETE', `/api/page?kind=${kind}&slug=${encodeURIComponent(slug)}`),
   publish: async (slug: string, kind: Kind = 'page'): Promise<Lists> => {
     const at = v1Of(kind);
@@ -990,9 +994,10 @@ export const api = {
     const name = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '')?.[1] ?? (what === 'content' ? 'site.uhlaka.json' : 'site.zip');
     return { blob: await response.blob(), name };
   },
-  locks: () => call<{ locked: string[] }>('GET', '/api/locks'),
-  lock: (slug: string, password: string) => call<{ locked: string[] }>('POST', '/api/locks', { slug, password }),
-  unlock: (slug: string) => call<{ locked: string[] }>('DELETE', `/api/locks?slug=${encodeURIComponent(slug)}`),
+  locks: () => call<{ locked: string[]; entries: string[] }>('GET', '/api/locks'),
+  /** A page behind a password, or an entry of `type` (ADR 0152 d2). */
+  lock: (slug: string, password: string, type = '') => call<{ locked: string[]; entries: string[] }>('POST', '/api/locks', { slug, password, ...(type ? { type } : {}) }),
+  unlock: (slug: string, type = '') => call<{ locked: string[]; entries: string[] }>('DELETE', `/api/locks?slug=${encodeURIComponent(slug)}${type ? `&type=${encodeURIComponent(type)}` : ''}`),
   comments: () => call<{ comments: Comment[] }>('GET', '/api/comments'),
   /** The moderation screen (ADR 0120 d9): comments, topics waiting, what was reported, each conversation's state. */
   conversations: () => call<Moderation>('GET', '/api/conversations'),

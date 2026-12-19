@@ -122,7 +122,14 @@ export function readContentFile(text: string): ContentFile {
       .flatMap((t) => {
         const type = normalizeTypes([t.type])[0];
         const template = isObject(t.template) ? t.template : {};
-        return type ? [{ type, template: { draft: Array.isArray(template.draft) ? template.draft : null, published: Array.isArray(template.published) ? template.published : null }, ...audienceOf(t), entries: docs(t.entries) }] : [];
+        // Its categories' pages (ADR 0152 d4), each a draft and a published copy.
+        const categoryTemplates = Object.fromEntries(
+          Object.entries(isObject(t.categoryTemplates) ? t.categoryTemplates : {})
+            .slice(0, 200)
+            .filter((pair): pair is [string, Record<string, unknown>] => isObject(pair[1]))
+            .map(([category, kept]) => [category, { draft: Array.isArray(kept.draft) ? kept.draft : null, published: Array.isArray(kept.published) ? kept.published : null }]),
+        );
+        return type ? [{ type, template: { draft: Array.isArray(template.draft) ? template.draft : null, published: Array.isArray(template.published) ? template.published : null, ...(isObject(template.words) ? { words: template.words } : {}) }, ...(Object.keys(categoryTemplates).length ? { categoryTemplates } : {}), ...audienceOf(t), entries: docs(t.entries) }] : [];
       }),
     people: list<unknown>(raw.people)
       .filter(isObject)
@@ -152,6 +159,9 @@ export function contentPreview(file: ContentFile) {
   const notes: string[] = [`A Uhlaka content export of "${file.from.name}", made ${file.madeAt.slice(0, 10)} by ${file.program}.`];
   const locked = (file.pages ?? []).filter((p) => p.locked).length;
   if (locked) notes.push(`${locked === 1 ? 'One page was' : `${locked} pages were`} behind a password there. The password is not in the file, so ${locked === 1 ? 'it comes' : 'they come'} as a draft; give a password again, then publish.`);
+  // An entry too (ADR 0152 d2).
+  const lockedEntries = file.types.reduce((n, t) => n + t.entries.filter((e) => e.locked).length, 0);
+  if (lockedEntries) notes.push(`${lockedEntries === 1 ? 'One entry was' : `${lockedEntries} entries were`} behind a password there. The password is not in the file, so ${lockedEntries === 1 ? 'it comes' : 'they come'} as a draft; give a password again, then publish.`);
   const forMembers = forMembersCount(file);
   if (forMembers) notes.push(`${forMembers === 1 ? 'One page, entry or type is' : `${forMembers} pages, entries or types are`} for visitors signed in or for members, and stay${forMembers === 1 ? 's' : ''} so here: closed to everyone but you while visitor accounts are off.`);
   if (file.visitors?.length)
@@ -356,14 +366,30 @@ export async function runContentImport(store: Store, file: ContentFile, options:
   let updated = 0;
   const arrived = new Set<string>();
   const left: string[] = [];
-  for (const { type, template, entries: own } of file.types) {
+  for (const { type, template, categoryTemplates, entries: own } of file.types) {
     if (!brought.includes(type.id)) continue;
     if ((template.draft || template.published) && (await store.template(type.id)) === null) {
+      // Its words in the languages this site has (ADR 0152 d5), set on each copy before it is kept.
+      const words = async (): Promise<void> => {
+        for (const [language, said] of Object.entries(template.words ?? {})) await store.setTemplateWords(type.id, language, said).catch(() => null);
+      };
       if (template.published) {
         await store.setTemplate(type.id, template.published);
+        await words();
         await store.publishTemplate(type.id);
       }
       await store.setTemplate(type.id, template.draft);
+      await words();
+    }
+    // A category's page, where this site has none for it (ADR 0152 d4).
+    if (type.categories) {
+      const here = await store.categoryTemplates(type.id);
+      for (const [category, kept] of Object.entries(categoryTemplates ?? {})) {
+        if (here[category] || !(kept.draft || kept.published)) continue;
+        await store.setTemplate(`${type.id}@${category}`, kept.published ?? kept.draft).catch(() => null);
+        if (kept.published) await store.publishTemplate(`${type.id}@${category}`).catch(() => null);
+        await store.setTemplate(`${type.id}@${category}`, kept.draft).catch(() => null);
+      }
     }
     // Replaced, the file is where these entries are written: what is here takes its version, the one before kept in History.
     const replaced = replace.has(type.id);
@@ -391,7 +417,7 @@ export async function runContentImport(store: Store, file: ContentFile, options:
             if (!(error instanceof FieldRulesError)) throw error;
             failed.push(`"${title}" (${type.name}: kept as a draft, ${error.message})`);
           });
-        }, !held))) drafts++;
+        }, !held && !doc.locked))) drafts++;
         // A comment is brought with its entry only once, when the entry arrives.
         if (here) updated++;
         else {

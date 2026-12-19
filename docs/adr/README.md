@@ -153,3 +153,4 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0149 — The editor and the admin before beta 1: files dropped on the page, the site's own links, Undo for the style, and pictures edited by an agent](0149-the-editor-and-the-admin-before-beta-1.md)
 - [ADR 0150 — The import: a category into a type the site has, the fields of Advanced Custom Fields, galleries, and products in other languages](0150-import-fields-galleries-and-products-in-other-languages.md)
 - [ADR 0151 — Planned sales, backorders, coupon limits, subscriptions by the week with days free and plan changes, and a form's sum in other currencies](0151-planned-sales-backorders-coupon-limits-and-subscriptions-grown.md)
+- [ADR 0152 — Content and the site before beta 1: entries moved and locked, comments approved, category pages, words per language, captions and playlists, the header's social links](0152-content-and-the-site-before-beta-1.md)

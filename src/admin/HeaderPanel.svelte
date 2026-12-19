@@ -153,6 +153,10 @@ onMount(() => {
   <input type="checkbox" role="switch" checked={site.header?.cart === true} disabled={!shop} onchange={(e) => setHeader({ cart: e.currentTarget.checked })} data-site-cart />
   <span><strong>{t.layout.cart}</strong><small>{shop ? t.layout.cartHint : t.layout.cartOff}</small></span>
 </label>
+<label class="switch" data-header-social class:off={!site.business?.profiles?.length}>
+  <input type="checkbox" role="switch" checked={site.header?.social === true} disabled={!site.business?.profiles?.length && site.header?.social !== true} onchange={(e) => setHeader({ social: e.currentTarget.checked })} data-site-social />
+  <span><strong>{t.layout.social}</strong><small>{site.business?.profiles?.length ? t.layout.socialHint : t.layout.socialOff}</small></span>
+</label>
 
 {#each site.languages as language (language)}
   <fieldset class="field" data-own-action={language}>

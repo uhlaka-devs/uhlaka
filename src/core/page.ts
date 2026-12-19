@@ -230,6 +230,8 @@ export interface SiteHeader {
   cart?: true;
   /** A Call button beside the menu button on a phone, to the phone number in the business details; drawn only while there is one. */
   call?: true;
+  /** The business's profiles elsewhere as links in the header (ADR 0152 d7); drawn only while there are some. */
+  social?: true;
 }
 
 function cleanSiteHeader(raw: unknown): { header?: SiteHeader } {
@@ -239,6 +241,7 @@ function cleanSiteHeader(raw: unknown): { header?: SiteHeader } {
     ...(raw.search === true ? { search: true as const } : {}),
     ...(raw.cart === true ? { cart: true as const } : {}),
     ...(raw.call === true ? { call: true as const } : {}),
+    ...(raw.social === true ? { social: true as const } : {}),
   };
   return Object.keys(header).length ? { header } : {};
 }

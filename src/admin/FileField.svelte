@@ -2,14 +2,15 @@
 /**
  * One file field (ADR 0047): upload a document, a sound or a video, pick one
  * already uploaded, or, for sound and video, paste the address of a known
- * service's page. A document also takes the words its link shows.
+ * service's page. A document also takes the words its link shows. Captions
+ * (ADR 0152 d6) are a WebVTT file of the library only.
  */
 import { EMBED_SERVICES, embedOf, type FileValue } from '../core/index.ts';
 import { api, type MediaItem } from './api.ts';
 import { t } from './messages.ts';
 import { uploadFile } from './sizes.ts';
 
-let { label, accept, value, onchange }: { label: string; accept: 'document' | 'audio' | 'video'; value: FileValue | null; onchange: (value: FileValue | null) => void } = $props();
+let { label, accept, value, onchange }: { label: string; accept: 'document' | 'audio' | 'video' | 'captions'; value: FileValue | null; onchange: (value: FileValue | null) => void } = $props();
 
 let library = $state.raw<MediaItem[] | null>(null);
 let busy = $state(false);
@@ -23,6 +24,7 @@ const ACCEPT = {
   document: 'application/pdf,.docx,.xlsx,.pptx,.odt,.ods,.odp,.zip',
   audio: 'audio/mpeg,audio/mp4,audio/ogg,audio/wav,.mp3,.m4a,.ogg,.wav',
   video: 'video/mp4,video/webm,.mp4,.webm',
+  captions: 'text/vtt,.vtt',
 };
 const mine = (items: MediaItem[]): MediaItem[] => items.filter((item) => item.kind === accept);
 /** The words a document's link starts with: its name, without what it ends in. */
@@ -94,12 +96,14 @@ function paste(address: string): void {
       <input type="text" maxlength="200" value={words} oninput={(e) => onchange(src ? { src, label: e.currentTarget.value } : null)} data-file-words />
     </label>
   {/if}
+  {#if accept !== 'captions'}
   <details open={!!src && !stored}>
     <summary>{t.files.elsewhere[accept]}</summary>
     <label><span>{accept === 'document' ? t.files.address : t.files.service.replace('{services}', EMBED_SERVICES)}</span>
       <input type="url" value={stored ? '' : src} onchange={(e) => paste(e.currentTarget.value)} data-file-address />
     </label>
   </details>
+  {/if}
 </fieldset>
 
 <style>

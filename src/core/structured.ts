@@ -54,6 +54,7 @@ export function organizationData(site: Site): Data {
     ...(b?.email ? { email: b.email } : {}),
     ...(local && b?.priceRange ? { priceRange: b.priceRange } : {}),
     ...(local && opening.length ? { openingHoursSpecification: opening } : {}),
+    ...(b?.profiles?.length ? { sameAs: b.profiles } : {}),
   };
 }
 
