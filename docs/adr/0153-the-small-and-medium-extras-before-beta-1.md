@@ -1,6 +1,7 @@
 # ADR 0153 — The small and medium extras before beta 1: bookings that repeat or take several services, prices by day and season, text messages, more cart reminders, and forms that count more than sums
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-20: "da"), with a booking deposit
+  and A/B tests left out (d5)
 - **Date:** 2026-12-20
 - **Asked by:** David, 2026-12-20, thread "Review what was left out before
   beta 1": ADR 0146 d4 put its d3 list before him again; of the plugin
@@ -115,7 +116,7 @@ ADR 0143 adds prices. A form may now also have:
   in `accounting-ro`, which is larger than the rest.
 - **A/B tests for the newsletter**: left out, as recommended; without
   counting openings and clicks (never, ADR 0148 d8) there is nothing to
-  choose the better issue by. David confirms.
+  choose the better issue by (David accepted it so, 2026-12-20).
 - Everything else in ADR 0146 d3 stays as it is there.
 
 ### d6. Then beta 1
