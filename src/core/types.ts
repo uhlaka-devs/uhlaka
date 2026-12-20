@@ -298,6 +298,12 @@ export const RESERVED_SLUGS: readonly string[] = ['media', 'assets', 'admin', 'a
 
 export const MAX_TYPES = 12;
 export const MAX_TYPE_FIELDS = 12;
+/**
+ * The fields an extension's trait may add to a type, counted apart from the
+ * owner's own {@link MAX_TYPE_FIELDS} (ADR 0153 d1): a service with prices
+ * by day, a series and added services needs all sixteen.
+ */
+export const MAX_TRAIT_FIELDS = 16;
 
 /** The blog of an old site or of a WordPress import: dated, with categories and a feed. A type like any other, which the owner may rename or remove; never made for a new site (ADR 0093). */
 export const postsType = (name = 'Blog'): ContentType => ({
@@ -322,7 +328,10 @@ function cleanFields(input: unknown, inGroup = false): TypeField[] {
   /** What each kept field asked for as "shown only when", at the same place. */
   const whens: unknown[] = [];
   for (const raw of Array.isArray(input) ? input : []) {
-    if (!isObject(raw) || out.length >= (inGroup ? MAX_GROUP_FIELDS : MAX_TYPE_FIELDS)) continue;
+    if (!isObject(raw)) continue;
+    // A trait's fields are counted apart from the owner's (ADR 0153 d1).
+    const marked = !inGroup && typeof raw.trait === 'string' && TRAIT.test(raw.trait);
+    if (out.filter((f) => !!f.trait === marked).length >= (inGroup ? MAX_GROUP_FIELDS : marked ? MAX_TRAIT_FIELDS : MAX_TYPE_FIELDS)) continue;
     const label = str(raw.label, 60).replace(/\s+/g, ' ').trim();
     const key = keyOf(raw.key) || keyOf(label);
     if (!label || !key || seen.has(key)) continue;

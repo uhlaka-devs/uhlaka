@@ -16,7 +16,7 @@ import { ENTRY_PARTS } from './blocks.ts';
 import { cleanReadyEntry, cleanReadyList } from './ready.ts';
 import { cleanReadyHead, READY_SITE_LIMITS } from './readysite.ts';
 import { parseSiteStyle, type SiteStyle } from './sitestyle.ts';
-import { type ContentType, type EntryExtras, type ListTemplate, type TraitPart, TRAIT_PART_PLACES, type TraitPartPlace, TRAIT_PART_SHOWS, type TypeField, type TypeFieldKind } from './types.ts';
+import { type ContentType, type EntryExtras, type ListTemplate, type TraitPart, TRAIT_PART_PLACES, type TraitPartPlace, TRAIT_PART_SHOWS, type TypeField, type TypeFieldKind, MAX_TRAIT_FIELDS } from './types.ts';
 import { isObject, slugify, str } from './util.ts';
 
 /**
@@ -709,8 +709,8 @@ function extensionTypes(m: Record<string, unknown>, problems: string[], actions:
 /** The kinds of field a trait may add: a type's own, but files and pictures, which an extension has no way to fill. */
 const TRAIT_FIELD_KINDS: readonly TypeFieldKind[] = ['text', 'longtext', 'number', 'date', 'yesno', 'choice', 'link', 'entries'];
 
-/** The most fields a trait adds to a type: 8 until a service booked by the night needed more (ADR 0148 d4). */
-export const TRAIT_FIELDS_MAX = 16;
+/** The most fields a trait adds to a type: 8 until a service booked by the night needed more (ADR 0148 d4); counted apart from the owner's since ADR 0153 d1. */
+export const TRAIT_FIELDS_MAX = MAX_TRAIT_FIELDS;
 
 /** A type's fields, parts and columns (ADR 0089 step 4), checked. */
 function traitParts(raw: Record<string, unknown>, where: string, problems: string[], actions: ExtensionAction[]): Pick<ExtensionType, 'fields' | 'parts' | 'columns'> {
