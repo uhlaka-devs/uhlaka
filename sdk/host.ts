@@ -160,8 +160,16 @@ export interface ExtensionHost {
      * the buyer typed, checked and taken as checkout does; one that cannot be
      * used is refused with an error that starts `coupon:`. `order.made` is
      * told, then `order.paid`; the buyer and the owner are sent its messages.
+     *
+     * Since ADR 0153 d1: `on`, the days the line is for (`["2027-07-03"]`,
+     * one of it a day), prices it by the product's rules by day or season
+     * (a trait's field marked `prices`, read by `parsePriceRules`):
+     * the dearest that holds, else its price now; days of different prices
+     * are refused, each price is a line of its own. `lines` (at most 24,
+     * each `{ product, quantity?, detail?, on? }`) makes one order of
+     * several, under the same rules; the coupon is taken off the whole.
      */
-    make(asked: { product: string; detail?: string; name: string; email: string; phone?: string; visitor?: string; language?: string; quantity?: number; coupon?: string }): Promise<Record<string, unknown> & { link: string }>;
+    make(asked: { product?: string; detail?: string; name: string; email: string; phone?: string; visitor?: string; language?: string; quantity?: number; coupon?: string; on?: string[]; lines?: OrderLineAsked[] }): Promise<Record<string, unknown> & { link: string }>;
     paid(id: string): Promise<Record<string, unknown>>;
     refunded(id: string): Promise<Record<string, unknown>>;
     /**
@@ -170,9 +178,11 @@ export interface ExtensionHost {
      * does: kept on the order, a credit note made, the buyer told, and
      * `order.refunded` told. Refused (it throws) when that way gives nothing
      * back by itself, or the order was not paid or no longer stands; `get`
-     * says `refundable` beforehand. `reason` is kept on the refund.
+     * says `refundable` beforehand. `reason` is kept on the refund. With
+     * `part` (ADR 0153 d1), only `quantity` of the line at index `line`: one
+     * date of a series paid at once; `order.refunded` then says `partial`.
      */
-    refund(id: string, reason?: string): Promise<Record<string, unknown>>;
+    refund(id: string, reason?: string, part?: { line: number; quantity: number }): Promise<Record<string, unknown>>;
     tracking(id: string, tracking: string): Promise<Record<string, unknown>>;
     sent(id: string, tracking: string): Promise<Record<string, unknown>>;
     completed(id: string): Promise<Record<string, unknown>>;
@@ -187,6 +197,18 @@ export interface ExtensionHost {
   invoices: {
     sent(invoice: string, said: InvoiceSent): Promise<InvoiceSent & { extension: string; updatedAt: string }>;
   };
+}
+
+/** One line of an order an extension makes with several (ADR 0153 d1). */
+export interface OrderLineAsked {
+  /** `<type>/<slug>` of a product with no options, that does not renew. */
+  product: string;
+  /** How many, 1 to 366; when `on` is given, as many as its days. */
+  quantity?: number;
+  /** Under its name: "Tuesday 6 July, 10:00". At most 120 characters. */
+  detail?: string;
+  /** The days it is for, each once: priced by the product's rules by day or season. */
+  on?: string[];
 }
 
 /** Where an extension sent an invoice, and what came back (ADR 0122 d5). */

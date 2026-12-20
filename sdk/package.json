@@ -9,7 +9,7 @@
   "exports": {
     ".": "./index.ts"
   },
-  "files": ["index.ts", "host.ts", "test-host.ts", "LICENSE", "README.md"],
+  "files": ["index.ts", "host.ts", "prices.ts", "test-host.ts", "LICENSE", "README.md"],
   "repository": {
     "type": "git",
     "url": "https://github.com/uhlaka-devs/uhlaka",

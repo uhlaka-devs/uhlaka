@@ -75,6 +75,12 @@ export interface TypeField {
   renewsIn?: true;
   /** A trait's number field (ADR 0151 d4): the days an entry sold that renews is free first, 0 to 90. */
   trial?: true;
+  /**
+   * A trait's long text field of a type that sells (ADR 0153 d1): its prices
+   * by day of the week or by season, one rule a line, read by `parsePriceRules`
+   * (`sdk/prices.ts`) when an extension's order names the days it is for.
+   */
+  prices?: true;
 }
 /**
  * What a part of the entry a trait adds shows, from a closed set: the
@@ -328,6 +334,7 @@ function cleanFields(input: unknown, inGroup = false): TypeField[] {
     if (field.trait && kind === 'number' && raw.renews === true) field.renews = true;
     if (field.trait && kind === 'choice' && raw.renewsIn === true) field.renewsIn = true;
     if (field.trait && kind === 'number' && raw.trial === true) field.trial = true;
+    if (field.trait && kind === 'longtext' && raw.prices === true) field.prices = true;
     if (kind === 'choice') field.options = choicesOf(raw.options);
     if (kind === 'entries') {
       field.to = slugify(raw.to);

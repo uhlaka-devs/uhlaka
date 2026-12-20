@@ -663,6 +663,8 @@ export interface TraitField {
   renewsIn?: true;
   /** A number field: the days an entry that renews is free first (ADR 0151 d4). */
   trial?: true;
+  /** A long text field of a type that sells: its prices by day of the week or by season, one rule a line (ADR 0153 d1, `sdk/prices.ts`). */
+  prices?: true;
 }
 
 /** A column of the admin's list of a type: its words, and the action that answers its values (`{ values: { <entry>: "12" } }`). */
@@ -746,6 +748,11 @@ function traitParts(raw: Record<string, unknown>, where: string, problems: strin
       if (kind !== 'number') problems.push(`${where}.fields.${key}: the days free before an entry is paid are a number`);
       else if (fields.some((x) => x.trial)) problems.push(`${where}.fields.${key}: one field of a type says the days free`);
       else field.trial = true;
+    }
+    if (f.prices === true) {
+      if (kind !== 'longtext' || raw.sells !== true) problems.push(`${where}.fields.${key}: prices by day or season are a long text of a type that sells`);
+      else if (fields.some((x) => x.prices)) problems.push(`${where}.fields.${key}: one field of a type holds its prices by day or season`);
+      else field.prices = true;
     }
     fields.push(field);
   }
@@ -851,6 +858,7 @@ export function withTraits(manifest: Pick<ExtensionManifest, 'name' | 'types'>, 
       if (f.renews) field.renews = true;
       if (f.renewsIn) field.renewsIn = true;
       if (f.trial) field.trial = true;
+      if (f.prices) field.prices = true;
       if (f.kind === 'entries') {
         const to = byTrait.get(traitOf(manifest.name, f.to ?? ''));
         if (!to) continue;

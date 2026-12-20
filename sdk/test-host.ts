@@ -200,29 +200,38 @@ export function testHost(options: TestHostOptions = {}) {
         moved.push(`change ${id} ${product} ${to} ${period.from} ${period.until}`);
         return made;
       },
-      // An order the extension makes (ADR 0114 d2): waiting, with its link.
+      // An order the extension makes (ADR 0114 d2): waiting, with its link; of several lines (ADR 0153 d1), each its days.
       make: async (asked) => {
-        const quantity = asked.quantity ?? 1;
+        const asks = asked.lines ?? [{ product: asked.product ?? '', quantity: asked.quantity, detail: asked.detail, on: asked.on }];
+        if (!asks.length || asks.length > 24) throw new Error('an order an extension makes has 1 to 24 lines');
         if (asked.coupon && !(options.coupons ?? []).includes(asked.coupon)) throw new Error('coupon: there is no such coupon, or it has ended');
+        const lines = asks.map((l) => {
+          const quantity = l.quantity ?? l.on?.length ?? 1;
+          if (l.on && l.on.length !== quantity) throw new Error('a line that names its days counts one of it a day');
+          return { product: l.product, quantity, ...(l.detail ? { detail: l.detail } : {}), ...(l.on ? { on: l.on } : {}) };
+        });
         const made: Row & { link: string } = {
           id: `made-${orders.length + 1}`,
           number: orders.length + 1,
           state: 'waiting',
           email: asked.email,
-          lines: [{ product: asked.product, quantity, ...(asked.detail ? { detail: asked.detail } : {}) }],
+          lines,
           ...(asked.coupon ? { totals: { coupon: asked.coupon } } : {}),
           link: `/_/order/made-${orders.length + 1}`,
         };
         orders.push(made);
-        moved.push(`make ${asked.product}${quantity !== 1 ? ` ×${quantity}` : ''}${asked.detail ? ` ${asked.detail}` : ''}${asked.coupon ? ` coupon ${asked.coupon}` : ''}`);
+        const said = lines.map((l) => `${l.product}${l.quantity !== 1 ? ` ×${l.quantity}` : ''}${l.detail ? ` ${l.detail}` : ''}${l.on ? ` on ${l.on.join(',')}` : ''}`).join(' + ');
+        moved.push(`make ${said}${asked.coupon ? ` coupon ${asked.coupon}` : ''}`);
         return made;
       },
       paid: async (id) => move(id, `paid ${id}`, { state: 'paid' }),
       refunded: async (id) => move(id, `refunded ${id}`, { state: 'refunded' }),
       // Given back whole (ADR 0148 d3): only an order the test marked `refundable`.
-      refund: async (id, reason) => {
+      refund: async (id, reason, part) => {
         const found = order(id);
         if (!found || found.refundable !== true) throw new Error('the way this order was paid gives nothing back by itself: give the money back yourself');
+        // So many of one line (ADR 0153 d1): the order stands, refundable still.
+        if (part) return move(id, `refund ${id} line ${part.line} ×${part.quantity}${reason ? ` ${reason}` : ''}`, {});
         return move(id, `refund ${id}${reason ? ` ${reason}` : ''}`, { state: 'refunded', refundable: false });
       },
       tracking: async (id, tracking) => move(id, `tracking ${id} ${tracking}`, { tracking }),
