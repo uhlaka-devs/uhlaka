@@ -382,6 +382,19 @@ What Uhlaka is and what it does: [README.md](README.md),
   `mail.send` with `entry` and `html: true` adds an HTML part the program
   draws (`src/core/mailhtml.ts`, the site's look, inline styles); an
   extension never writes HTML into a message itself.
+- **Bookings that repeat, take several services or cost more on some days**
+  (ADR 0153 d1): `host.orders.make` takes `lines` (up to `MAKE_LINES_MAX`,
+  24, each `{ product, quantity, detail, on }`) for one order of several,
+  and `on`, the days a line is for, one of it a day. Such a line is priced
+  by the program from the product's rules by day or season: a trait's
+  `longtext` field marked `prices` (one per type that sells), read only by
+  `parsePriceRules` / `priceOn` in `sdk/prices.ts`, which the shop and the
+  extensions import alike, so what an extension shows is what is charged.
+  Days of different prices on one line are refused; never let an extension
+  send a price. `host.orders.refund(id, reason, { line, quantity })` gives
+  back part of one line (one date of a series); `order.refunded` then says
+  `refund.partial`. A trait's fields are counted apart from the owner's
+  (`MAX_TRAIT_FIELDS`, 16, beside `MAX_TYPE_FIELDS`, 12).
 - **Conversations** (ADR 0120): what a visitor does besides a comment posts
   to `/_/topic`, `/_/vote`, `/_/answer`, `/_/report`, `/_/follow`, `/_/react`
   (`src/site/conversations.ts`, reached through the form service, a plain

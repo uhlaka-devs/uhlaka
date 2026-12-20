@@ -307,8 +307,8 @@ export interface LentOrder {
 
 /** What an extension asks an order to be made with (ADR 0114 d2). */
 export interface MakeOrder {
-  /** `<type>/<slug>` of a product with no options, that does not renew. */
-  product: unknown;
+  /** `<type>/<slug>` of a product with no options, that does not renew; not read when `lines` are given. */
+  product?: unknown;
   detail?: unknown;
   name: unknown;
   email: unknown;

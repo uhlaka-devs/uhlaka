@@ -10,7 +10,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parsePriceRules, priceOn } from '../sdk/index.ts';
-import { EXTENSION_FORMAT, normalizeSite, parseExtension, withTraits } from '../src/core/index.ts';
+import { EXTENSION_FORMAT, MAX_TRAIT_FIELDS, MAX_TYPE_FIELDS, normalizeSite, parseExtension, withTraits } from '../src/core/index.ts';
 import type { Refunder } from '../src/parts/shop/pages.ts';
 import { productsTypeFor } from '../src/parts/shop/gate.ts';
 import { MAKE_LINES_MAX, openShop } from '../src/parts/shop/shop.ts';
@@ -92,6 +92,15 @@ describe('a trait’s field marked "prices"', () => {
     expect(again.types.find((t) => t.id === 'services')!.fields.find((f) => f.key === 'prices')?.prices).toBe(true);
     expect(again.types.find((t) => t.id === 'notes')!.fields[0]!.prices).toBeUndefined();
   });
+});
+
+test('a trait’s sixteen fields are counted apart from the owner’s twelve', () => {
+  const owner = Array.from({ length: 14 }, (_, i) => ({ key: `own_${i}`, label: `Own ${i}`, kind: 'text' }));
+  const trait = Array.from({ length: 18 }, (_, i) => ({ key: `t_${i}`, label: `T ${i}`, kind: 'text', trait: 'bookings/service' }));
+  const site = normalizeSite({ name: 'Salon', language: 'en', types: [{ id: 'services', name: 'Services', singular: 'Service', path: 'services', trait: 'bookings/service', fields: [...trait, ...owner] }] });
+  const fields = site.types.find((t) => t.id === 'services')!.fields;
+  expect(fields.filter((f) => f.trait).length).toBe(MAX_TRAIT_FIELDS);
+  expect(fields.filter((f) => !f.trait).length).toBe(MAX_TYPE_FIELDS);
 });
 
 describe('an order of several lines, each priced for its days', () => {
