@@ -80,7 +80,7 @@ import { viesCheck } from './vies.ts';
 import { keepRates } from './rates.ts';
 import { openMailQueue } from '../../site/mail-queue.ts';
 import { normalizeTemplates, type OrderValues, renderTemplate, type TemplateName } from '../../site/site-mail.ts';
-import { byExtension, dueOf, GIFT_PAID, giftToText, type CartLine, type ChargeAgain, type DownloadShown, type Invoicer, type Refunder, backorderText, checkoutForm, dayOf, linesPart, type Order, type ReviewAsked, type OrderData, orderPart, orderText, type PayAsk, type PaymentChoice, renewsText, type ShopProviders, stateName, type Totals, totalsPart, type Typed } from './pages.ts';
+import { byExtension, dueOf, GIFT_PAID, giftToText, type CartLine, type ChargeAgain, type DownloadShown, type Invoicer, type Refunder, type Texting, backorderText, checkoutForm, dayOf, linesPart, type Order, type ReviewAsked, type OrderData, orderPart, orderText, type PayAsk, type PaymentChoice, renewsText, type ShopProviders, stateName, type Totals, totalsPart, type Typed } from './pages.ts';
 import { keepLimits, readCoupons, sentId, shopSchema, stockId } from './schema.ts';
 import { cardIn, cardTaken, forBuyer, GIFT_CARDS_PER_ORDER, type GiftCard, giftCodeOf, giftEnds, giftId, type GiftTo, giftToOf, lastFour, newGiftCode, type Rates, sameTo, withoutGifts } from './giftcards.ts';
 import { type InvoiceDoc, type InvoiceDocKind, invoiceDoc, ublOf } from './invoice.ts';
@@ -90,6 +90,7 @@ import { type PdfImage, pdfImageOf } from './pdf.ts';
 import { pngPicture, reviewPicture } from '../../site/media-files.ts';
 import { needsSiteScript, SITE_SCRIPT_PATH } from '../../site/site-script.ts';
 import { zipFiles } from '../../site/zip.ts';
+import { callingCode, cleanNumber } from '../../site/extension-addresses.ts';
 import { escape, framed, type Notice } from '../../site/framed.ts';
 import { cleanEmail, type Database, type OrderEvent, type Store, type User } from '../../site/store.ts';
 import { type Refund, type RefundWay, refundable, refundedPart, refundedWhole, refundOf, REFUND_REASON_MAX } from './refund.ts';
@@ -504,7 +505,7 @@ export function totalsOf(
   return { subtotal, ...(coupon && (discount || (coupon.free && method)) ? { coupon: coupon.code, discount, ...(coupon.free && method ? { freeShipping: true as const } : {}) } : {}), shipping, total: subtotal - discount + shipping, vat };
 }
 
-export async function openShop(store: Store, invoicerOf: () => Invoicer | null = () => null, refunderOf: () => Refunder | null = () => null): Promise<Shop> {
+export async function openShop(store: Store, invoicerOf: () => Invoicer | null = () => null, refunderOf: () => Refunder | null = () => null, textingOf: () => Texting | null = () => null): Promise<Shop> {
   const db: Database = store.database();
   await db.make(shopSchema(db.kind));
   // Orders are told by e-mail through the site's queue (ADR 0065 d7); the runtime's clock sends it.
@@ -952,6 +953,29 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     await mails.queue(to, `order-${what.slice(5).toLowerCase()}`, message);
   };
   /** Where each new order is told: the address the owner gave, or the owner's own. */
+  /**
+   * A text message about an order (ADR 0153 d2), when the owner turned that
+   * one on and a text-message extension is on: to the buyer only when they
+   * ticked the box at checkout, or to the owner's own number. Never undoes
+   * what was done: a message not sent is in the site's log.
+   */
+  const textAbout = async (order: Order, what: 'paid' | 'sent' | 'ready' | 'owner', link: string): Promise<void> => {
+    const texting = textingOf();
+    if (!texting) return;
+    const settings = await settingsOf();
+    if (!settings.texts[what] || (what !== 'owner' && !order.data.texts)) return;
+    const site = await store.site();
+    const language = what === 'owner' ? site.language : order.language;
+    const said = wordsFor(language);
+    const words = { paid: said.textOrderPaid, sent: said.textOrderSent, ready: said.textOrderReady, owner: said.textOrderNew }[what];
+    const values: Record<string, string> = { site: site.name, number: String(order.number), tracking: order.data.tracking || '-', address: order.data.shipping.pickup, link };
+    const text = words.replace(/\{(site|number|tracking|address|link)\}/g, (_whole, k: string) => values[k] as string);
+    // The buyer's number in international form, read in their country, else the site's.
+    const to = what === 'owner' ? 'owner' : cleanNumber(order.data.buyer.phone, callingCode(order.data.buyer.country || countryOf(site.business?.country)));
+    if (!to) return;
+    await texting.send({ to, text, what: what === 'owner' ? 'order.new' : `order.${what}`, language, from: 'shop' }).catch(() => undefined);
+  };
+
   const ownerAddress = async (settings: ShopSettings): Promise<string> => settings.notify || ((await store.users()).find((u) => u.role === 'owner' && u.active)?.email ?? '');
 
   /**
@@ -1504,8 +1528,10 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           const back = `/_/checkout${query}`;
           return draw(said.checkout, `<p class="lead" data-checkout-sign-in>${escape(said.checkoutSignIn)}</p><p><a class="button" href="/_/account?back=${encodeURIComponent(back)}${language === site.language ? '' : `&amp;l=${encodeURIComponent(language)}`}">${escape(said.accountSignIn)}</a></p>`, undefined, 403);
         }
+        // The box for text messages (ADR 0153 d2): while a text-message extension is on and the owner sends buyers one.
+        const texting = (settings.texts.paid || settings.texts.sent || settings.texts.ready) && (await textingOf()?.who()) != null;
         const typed: Typed = post
-          ? Object.fromEntries(['name', 'email', 'phone', 'street', 'town', 'county', 'postcode', 'country', 'company', 'companyName', 'taxCode', 'registration', 'shipping', 'payment', 'note', 'remind', 'noreview'].map((k) => [k, field(k, k === 'note' ? 1000 : 200)]))
+          ? Object.fromEntries(['name', 'email', 'phone', 'street', 'town', 'county', 'postcode', 'country', 'company', 'companyName', 'taxCode', 'registration', 'shipping', 'payment', 'note', 'remind', 'noreview', 'texts'].map((k) => [k, field(k, k === 'note' ? 1000 : 200)]))
           : { name: me?.name ?? '', email: me?.email ?? '', country: shipTo, shipping: methodOf(cart?.shipping ?? '')?.id ?? (methodsAll().length === 1 ? (methodsAll()[0]?.id ?? '') : ''), payment: payments.length === 1 ? (payments[0]?.id ?? '') : '' };
         const method = sending ? methodOf(typed.shipping ?? '') : null;
         // Days free (ADR 0151 d4), once for a buyer: one who had them for a product pays it from the first day.
@@ -1525,7 +1551,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
             said.checkout,
             linesPart(said, freeFirst(taxed.lines).map((l) => ({ ...l, href: l.href })), money) +
               totalsPart(said, totals, money, method ? method.name : null, settings.vat, taxNote(rule, buyerCountry, vatNumber)) +
-              checkoutForm(said, settings, { action: `/_/checkout${query}`, typed, bad, methods: methodsAll(), money, subtotal: totals.subtotal, total: totals.total, payments, countries: countriesFor(language, homeCountry), delivered: sending, digital, due, remind: settings.carts.on, reviewMail: settings.reviewMail.on }),
+              checkoutForm(said, settings, { action: `/_/checkout${query}`, typed, bad, methods: methodsAll(), money, subtotal: totals.subtotal, total: totals.total, payments, countries: countriesFor(language, homeCountry), delivered: sending, digital, due, remind: settings.carts.on, reviewMail: settings.reviewMail.on, texts: texting }),
             notice,
             status,
           );
@@ -1610,6 +1636,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           history: [],
           ...(digital ? { waived: new Date().toISOString() } : {}),
           ...(settings.reviewMail.on && typed.noreview === 'yes' ? { noReviewMail: true as const } : {}),
+          ...(texting && typed.texts === 'yes' ? { texts: true as const } : {}),
           ...(card && cardTake ? { giftCard: { id: card.id, taken: cardTake, currency: card.currency } } : {}),
           ...(rule === 'oss' ? { tax: { rule, country: buyerCountry } } : rule === 'reverse' ? { tax: { rule, country: buyerCountry, number: vatNumber, checked } } : {}),
         };
@@ -1628,6 +1655,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         const link = orderLink(site, url, order);
         await tell(email, 'orderReceived', order, link);
         await tell(await ownerAddress(settings), 'orderNew', order, link);
+        await textAbout(order, 'owner', link);
         // Paid whole by a gift card (ADR 0135 d2): paid at once, its cards and files given, as any order paid.
         if (order.data.payment === GIFT_PAID) {
           const done = await change(order, { state: 'paid' }, url);
@@ -2283,6 +2311,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       const message: Partial<Record<OrderState, TemplateName>> = { paid: 'orderPaid', sent: 'orderSent', cancelled: 'orderCancelled' };
       const what = message[state];
       if (what) await tell(order.email, what, next, orderLink(site, url, next));
+      // A text too, to a buyer who asked for them (ADR 0153 d2): sent to a pickup point is ready to collect there.
+      if (state === 'paid' || state === 'sent') await textAbout(next, state === 'sent' && next.data.shipping.pickup ? 'ready' : state, orderLink(site, url, next));
       const event: Partial<Record<OrderState, OrderEvent>> = { paid: 'order.paid', sent: 'order.sent', refunded: 'order.refunded' };
       const heard = event[state];
       if (heard) told(heard, next);
@@ -2964,6 +2994,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     const link = orderLink(site, null, order);
     await tell(email, 'orderReceived', order, link);
     await tell(await ownerAddress(settings), 'orderNew', order, link);
+    await textAbout(order, 'owner', link);
     return { number: order.number, link };
   }
 

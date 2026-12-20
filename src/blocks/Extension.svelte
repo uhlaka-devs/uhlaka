@@ -54,6 +54,9 @@ const optionsOf = (field: { options: string[]; from?: string }): string[] => (fi
     {#each fields as field (field.key)}
       {#if field.kind === 'consent'}
         <p class="form-consent"><input id={id(field.key)} name={field.key} type="checkbox" value="yes" required disabled={editing} /><label for={id(field.key)}>{say(field.label)}</label></p>
+      {:else if field.kind === 'texts'}
+        <!-- Never ticked by default, never needed (ADR 0153 d2): only a visitor who asks gets text messages. -->
+        <p class="form-consent"><input id={id(field.key)} name={field.key} type="checkbox" value="yes" disabled={editing} /><label for={id(field.key)}>{say(field.label)}</label></p>
       {:else}
         <p class="form-field">
           <label for={id(field.key)}>{say(field.label)}{#if field.required}<span class="form-required" aria-hidden="true">*</span>{/if}</label>
