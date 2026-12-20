@@ -120,6 +120,27 @@ export interface ExtensionHost {
     forget(address: string): Promise<void>;
   };
   /**
+   * Text messages, for an action that declared `sms` (ADR 0153 d2), sent by
+   * the text-message extension the owner turned on, through the provider they
+   * pay. Only about something the visitor did (a booking, an order): never
+   * marketing, never a list.
+   */
+  sms: {
+    /**
+     * `to` is a number a visitor typed into one of the extension's blocks with
+     * its box for text messages (a field of kind `texts`) ticked, which the
+     * program keeps for it; or `owner`, the owner's own number, kept by the
+     * text-message extension. Any other number is refused, and so is a sixth
+     * message in an hour to one number. `text` is cut at 459 characters, on
+     * one line. `what` names what it is about (`booking.reminder`), as the
+     * text-message extension counts it. Throws when no text-message extension
+     * is on, or the message was not sent; the reason is in the site's log too.
+     */
+    send(to: string, text: string, what?: string): Promise<void>;
+    /** A number a visitor gave it, no longer kept: called when the extension forgets that person. */
+    forget(number: string): Promise<void>;
+  };
+  /**
    * The shop's orders, for an action that declared `orders` (ADR 0065 d9): one
    * read by its id (the id the `order.*` events carry), marked paid or
    * refunded, or given a tracking number; by a courier, marked sent with its

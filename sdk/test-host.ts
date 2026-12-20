@@ -30,6 +30,8 @@ export interface TestHostOptions {
   orders?: Row[];
   /** A renewal made by `orders.again` is paid at once, as by a card kept by the provider. */
   renewPaid?: boolean;
+  /** Every `host.sms.send` throws, as when no text-message extension is on (ADR 0153 d2). */
+  smsFails?: boolean;
   /** The coupons `orders.make` takes (ADR 0148 d2), by code; any other is refused. */
   coupons?: string[];
   /** The site's members, for `host.members`, and the levels the owner named. */
@@ -72,6 +74,8 @@ export function testHost(options: TestHostOptions = {}) {
   const filed = new Map<string, (typeof files)[number]>();
   const moved: string[] = [];
   const mail: { id: string; message: string; values?: { link?: string; name?: string; entry?: string; unsubscribe?: string; html?: boolean } }[] = [];
+  /** The text messages it sent (ADR 0153 d2); a test's `smsFails` makes each one throw. */
+  const texts: { to: string; text: string; what: string }[] = [];
   const orders = options.orders ?? [];
   const members = options.members ?? [];
   /** What the extension said of the invoices it sent on (ADR 0122 d5), by the invoice's id. */
@@ -176,6 +180,13 @@ export function testHost(options: TestHostOptions = {}) {
       send: async (id, message, values) => void mail.push(values ? { id, message, values } : { id, message }),
       forget: async (address) => void moved.push(`forget ${address}`),
     },
+    sms: {
+      send: async (to, text, what) => {
+        if (options.smsFails) throw new Error('no extension that is on sends text messages');
+        texts.push({ to, text, what: what ?? '' });
+      },
+      forget: async (number) => void moved.push(`forget ${number}`),
+    },
     orders: {
       get: async (id) => order(id),
       // A renewal: a new order waiting for payment, or paid at once when the test says its way takes it by itself.
@@ -242,5 +253,5 @@ export function testHost(options: TestHostOptions = {}) {
       sent: async (invoice, said) => (sent[invoice] = { ...said, extension: 'test', updatedAt: new Date().toISOString() }),
     },
   };
-  return { host, rows, calls, later, files, moved, mail, orders, members, sent };
+  return { host, rows, calls, later, files, moved, mail, texts, orders, members, sent };
 }

@@ -12,10 +12,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isIP } from 'node:net';
-import { isObject, paid, priceOf, markTest, testPass, testQuestions, type Block, newId, ACCESS_KEPT_SECONDS, ACCESS_SECONDS, ACCOUNT_DATA_BYTES, ACCOUNT_DATA_SECONDS, type AccountSection, ACCOUNT_SECONDS, cleanAccountRows, cleanColumnValues, COLUMN_SECONDS, type ContentType, traitOf, type TypeColumn, type ShippingMethod, ANSWER_SECONDS, extensionWord, cleanBlockPost, cleanFind, cleanRow, findRows, LATER_TRIES, uniqueFields, contentTypes, egressAllows, entryIn, entryPath, type ExtensionAction, type ExtensionEventName, pagePath, type Question, QUESTIONS, CHECK_REASON_MAX, type CheckAnswer, type ConversationQuestion, SIMILAR_SHOWN, SUMMARY_MAX, SUMMARY_SECONDS, typeIn, type ExtensionManifest, extensionAsks, EXTENSION_PACKAGE_MAX_BYTES, mediaKindOf, mediaNameOf, parseExtension, variantOf, typesToMake, type TypeNames, blocksMailText, blocksMailHtml, issueHtml, localizeBlocks, mailLook } from '../core/index.ts';
+import { isObject, paid, priceOf, markTest, testPass, testQuestions, type Block, newId, ACCESS_KEPT_SECONDS, ACCESS_SECONDS, ACCOUNT_DATA_BYTES, ACCOUNT_DATA_SECONDS, type AccountSection, ACCOUNT_SECONDS, cleanAccountRows, cleanColumnValues, COLUMN_SECONDS, type ContentType, traitOf, type TypeColumn, type ShippingMethod, ANSWER_SECONDS, extensionWord, cleanBlockPost, cleanFind, cleanRow, findRows, LATER_TRIES, uniqueFields, contentTypes, egressAllows, entryIn, entryPath, type ExtensionAction, type ExtensionEventName, pagePath, type Question, QUESTIONS, CHECK_REASON_MAX, type CheckAnswer, type ConversationQuestion, SIMILAR_SHOWN, SUMMARY_MAX, SUMMARY_SECONDS, typeIn, type ExtensionManifest, extensionAsks, EXTENSION_PACKAGE_MAX_BYTES, mediaKindOf, mediaNameOf, parseExtension, variantOf, typesToMake, type TypeNames, blocksMailText, blocksMailHtml, issueHtml, localizeBlocks, mailLook, countryOf, SMS_MAX, SMS_SECONDS } from '../core/index.ts';
 import { wordsFor as siteWords } from '../blocks/words.ts';
 import { type FromRunner, lines, type ToRunner } from './extension-runner.ts';
-import type { Invoicer, PayAsk, PaymentChoice, Refunder, ShopProviders } from '../parts/shop/pages.ts';
+import type { Invoicer, PayAsk, PaymentChoice, Refunder, ShopProviders, Texting } from '../parts/shop/pages.ts';
 import { cleanEmail as cleanAddress, type InstalledExtension, type SiteEvent, type Store } from './store.ts';
 import type { AccountsLent } from '../parts/visitors/gate.ts';
 import { extensionMailKey, normalizeTemplates, withoutExtension } from './site-mail.ts';
@@ -28,7 +28,7 @@ import { readReadySite } from './ready-sites.ts';
 import { VERSION } from './version.ts';
 import { ExtensionWork } from './extension-work.ts';
 import { openMailQueue } from './mail-queue.ts';
-import { addressMayBeWritten, ADDRESSES, cleanPosts, postsHtml, rememberAddress } from './extension-addresses.ts';
+import { addressMayBeWritten, ADDRESSES, callingCode, cleanNumber, cleanPosts, NUMBERS, numberMayBeTexted, postsHtml, rememberAddress, rememberNumber } from './extension-addresses.ts';
 import { METRICS, type Metrics } from './metrics.ts';
 
 const sha256 = (text: string): string => new Bun.CryptoHasher('sha256').update(text).digest('hex');
@@ -63,6 +63,8 @@ const FILE_MAX_BYTES = 10 * 1024 * 1024;
 const PAY_SECONDS = 20;
 /** How long an invoicing app may take to make an invoice (ADR 0081): the shop asks again later when it is longer. */
 const INVOICE_SECONDS = 60;
+/** What a text message is about, as the extension that sends it counts it: `booking.reminder`, `order.paid`. */
+const textWhat = (raw: unknown): string => (typeof raw === 'string' && /^[a-z][a-z0-9.-]{0,60}$/.test(raw) ? raw : 'message');
 /** Of what a delivery extension answers, at most this many ways, and places to pick up each. */
 const WAYS_MAX = 10;
 const POINTS_MAX = 20;
@@ -709,6 +711,24 @@ export function extensionHost(
           link,
         );
       }
+      case 'sms.send': {
+        // A text message (ADR 0153 d2), declared: to a number a visitor gave it with the box ticked, or to the owner's own.
+        if (!action.uses.includes('sms')) throw new Error(`the action "${action.name}" did not declare that it uses "sms"`);
+        const site = await store.site();
+        const to = String(args[0] ?? '');
+        const text = String(args[1] ?? '');
+        if (to === 'owner') return texting.send({ to, text, what: textWhat(args[2]), language: site.language, from: name });
+        const given = await numberMayBeTexted(store, name, to, callingCode(countryOf(site.business?.country)), Date.now());
+        return texting.send({ to: given.number, text, what: textWhat(args[2]), language: given.language, from: name });
+      }
+      case 'sms.forget': {
+        // A number a visitor gave it, forgotten with what the extension kept of them (ADR 0153 d2).
+        if (!action.uses.includes('sms')) throw new Error(`the action "${action.name}" did not declare that it uses "sms"`);
+        const number = cleanNumber(String(args[0] ?? ''), callingCode(countryOf((await store.site()).business?.country)));
+        const row = number ? await store.extensionRowBy(name, NUMBERS, 'number', number) : null;
+        if (row) await store.deleteExtensionRow(name, NUMBERS, row.id);
+        return null;
+      }
       case 'picture': {
         if (!action.pictures) throw new Error(`the action "${action.name}" did not declare that it sees the site's pictures`);
         const name = mediaNameOf(String(args[0]));
@@ -932,6 +952,11 @@ export function extensionHost(
       sent = { block: block.name, fields, page: to };
       // An address the visitor typed here may be written to by this extension (ADR 0114 d3).
       for (const f of block.fields) if (f.kind === 'email' && typeof fields[f.key] === 'string' && fields[f.key]) await rememberAddress(store, name, String(fields[f.key]), url.searchParams.get('l') ?? '');
+      // A number typed here with the box for text messages ticked may be texted by this extension (ADR 0153 d2).
+      if (block.fields.some((f) => f.kind === 'texts' && fields[f.key] === true)) {
+        const country = callingCode(countryOf((await store.site()).business?.country));
+        for (const f of block.fields) if (f.kind === 'phone' && typeof fields[f.key] === 'string' && fields[f.key]) await rememberNumber(store, name, String(fields[f.key]), url.searchParams.get('l') ?? '', country);
+      }
       // A Test is marked here, from the block as published, so the right answers never leave the site.
       if (block.asks === 'questions') {
         const placed = await publishedBlock(store, form.get('form') ?? '');
@@ -1446,6 +1471,39 @@ export function extensionHost(
     },
   };
 
+  /**
+   * Text messages (ADR 0153 d2): sent by the first extension that is on and
+   * answers `sms.send`, as a payment goes through the extension that takes it.
+   * The text is cleaned and cut here, whoever asks; an answer other than
+   * `{ sent: true }` in time is written to the site's log and said to the
+   * caller. The extension that sends keeps its own count and tries again.
+   */
+  const texting: Texting = {
+    async who() {
+      const extension = (await store.extensions()).find((e) => e.enabled && e.manifest.answers.some((a) => a.question === 'sms.send'));
+      return extension ? { name: extension.manifest.name, title: extension.manifest.displayName } : null;
+    },
+    async send(asked) {
+      const extension = (await store.extensions()).find((e) => e.enabled && e.manifest.answers.some((a) => a.question === 'sms.send'));
+      const answering = extension?.manifest.answers.find((a) => a.question === 'sms.send');
+      if (!extension || !answering) throw new Error('no extension that is on sends text messages');
+      const text = asked.text.replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, SMS_MAX);
+      if (!text) throw new Error('a text message has words');
+      const to = asked.to === 'owner' ? 'owner' : asked.to;
+      const what = /^[a-z][a-z0-9.-]{0,60}$/.test(asked.what) ? asked.what : 'message';
+      try {
+        const answer = await within(run(extension.manifest.name, answering.action, { question: 'sms.send', to, text, what, language: asked.language, from: asked.from }), SMS_SECONDS);
+        if (isObject(answer) && answer.sent === true) return;
+        const said = isObject(answer) && typeof answer.error === 'string' ? answer.error : 'it did not say the message was sent';
+        throw new Error(said.replace(/\s+/g, ' ').slice(0, 200));
+      } catch (error) {
+        const why = error instanceof Error ? error.message : String(error);
+        log(`${extension.manifest.displayName} did not send a text message (${what}, from ${asked.from}): ${why}`);
+        throw new Error(`${extension.manifest.displayName}: ${why}`);
+      }
+    },
+  };
+
   /** Which events an extension that is on listens to, asked at most once in LISTENING_MS. */
   let listening: { at: number; names: Promise<Set<string>> } | null = null;
   async function listens(event: ExtensionEventName): Promise<boolean> {
@@ -1479,6 +1537,7 @@ export function extensionHost(
     checkout,
     invoicing,
     refunding,
+    texting,
     /** What visitor accounts lend extensions (ADR 0064 d7), from the runtime that serves them. */
     lend(given: AccountsLent): void {
       accounts = given;

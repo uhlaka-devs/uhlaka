@@ -240,9 +240,9 @@ describe('a question the program waits for', () => {
       code: CHECKER,
     });
     expect(wrong.problems).toEqual([
-      'an extension reads published, members, mail, orders of the program\'s data ("payments")',
+      'an extension reads published, members, mail, orders, sms of the program\'s data ("payments")',
       'list: it reads "published", which the extension does not declare in "uses"',
-      'an extension answers one of comment.check, conversation.similar, conversation.summary, checkout.payment, checkout.delivery, checkout.again, checkout.refund, invoice.make, invoice.storno, account.section, access.check, account.data ("order.pay")',
+      'an extension answers one of comment.check, conversation.similar, conversation.summary, checkout.payment, checkout.delivery, checkout.again, checkout.refund, invoice.make, invoice.storno, account.section, access.check, account.data, sms.send ("order.pay")',
       'answering comment.check runs "nothing", which is not one of its actions',
     ]);
   });

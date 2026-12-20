@@ -40,6 +40,10 @@ export function hostWith(asked: (method: string, args: unknown[]) => Promise<unk
       send: (id, message, values) => ask('mail.send', id, message, values ?? {}),
       forget: (address) => ask('mail.forget', address),
     },
+    sms: {
+      send: (to, text, what) => ask('sms.send', to, text, what ?? ''),
+      forget: (number) => ask('sms.forget', number),
+    },
     orders: {
       get: (id) => ask('orders.get', id),
       again: (id, product, to) => ask('orders.again', id, product, ...(to ? [to] : [])),

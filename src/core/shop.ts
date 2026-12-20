@@ -490,6 +490,13 @@ export interface ShopSettings {
   wishlist: boolean;
   /** The e-mail that asks for a review (ADR 0135 d6): off until the owner turns it on; `days` after the order is completed. */
   reviewMail: { on: boolean; days: number };
+  /**
+   * Text messages (ADR 0153 d2), through the text-message extension that is
+   * on, each off until the owner turns it on: to a buyer who ticked the box at
+   * checkout when their order is paid, sent (with its tracking number), or
+   * ready to collect; and to the owner's own number when an order comes.
+   */
+  texts: { paid: boolean; sent: boolean; ready: boolean; owner: boolean };
 }
 
 /** A cart left behind is reminded an hour after by default (ADR 0135 d3), three days after at most. */
@@ -600,6 +607,7 @@ export const SHOP_OFF: ShopSettings = {
   stockMails: { low: false, under: LOW_STOCK_DEFAULT, back: false },
   wishlist: true,
   reviewMail: { on: false, days: REVIEW_DAYS_DEFAULT },
+  texts: { paid: false, sent: false, ready: false, owner: false },
 };
 
 /** An IBAN as people type it, in groups or not: `RO49 AAAA 1B31…` → `RO49AAAA1B31…`; '' for what is not one. */
@@ -719,6 +727,12 @@ export function normalizeShopSettings(input: unknown): ShopSettings {
     reviewMail: {
       on: isObject(raw.reviewMail) && raw.reviewMail.on === true,
       days: whole(isObject(raw.reviewMail) ? raw.reviewMail.days : undefined, 1, REVIEW_DAYS_MAX, REVIEW_DAYS_DEFAULT),
+    },
+    texts: {
+      paid: isObject(raw.texts) && raw.texts.paid === true,
+      sent: isObject(raw.texts) && raw.texts.sent === true,
+      ready: isObject(raw.texts) && raw.texts.ready === true,
+      owner: isObject(raw.texts) && raw.texts.owner === true,
     },
   };
 }

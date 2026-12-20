@@ -109,6 +109,8 @@ const saveSeller = (key: keyof Seller): Promise<void> => save({ seller: { [key]:
 const countries = countriesFor(adminLanguage());
 const missing = $derived(sellerMissing(settings.seller, settings.vat));
 const hasApp = $derived(extensions.some((e) => e.enabled && e.asks?.invoices));
+/** A text-message extension is on (ADR 0153 d2). */
+const hasTexts = $derived(extensions.some((e) => e.enabled && e.asks?.texts));
 // Currencies (ADR 0134 d1, d2): each with a rate frozen when it is added, changed only by "Use today's rate" or by typing one.
 // svelte-ignore state_referenced_locally
 let currencies = $state<(Omit<ShopCurrency, 'rate'> & { rate: string })[]>(settings.currencies.map((c) => ({ ...c, rate: String(c.rate) })));
@@ -381,6 +383,14 @@ const rates = (typed: string): number[] => typed.split(/[;,\s]+/).filter(Boolean
       <input type="number" min="1" max="90" value={settings.reviewMail.days} onchange={(e) => save({ reviewMail: { ...settings.reviewMail, days: Number(e.currentTarget.value) } })} data-shop-review-days />
     </label>
   {/if}
+  <h4>{t.shop.texts}</h4>
+  <small>{hasTexts ? t.shop.textsHint : t.shop.textsNone}</small>
+  {#each [['paid', t.shop.textPaid], ['sent', t.shop.textSent], ['ready', t.shop.textReady], ['owner', t.shop.textOwner]] as const as [key, label] (key)}
+    <label class="check">
+      <input type="checkbox" checked={settings.texts[key]} disabled={!hasTexts && !settings.texts[key]} onchange={(e) => save({ texts: { ...settings.texts, [key]: e.currentTarget.checked } })} data-shop-text={key} />
+      <span>{label}</span>
+    </label>
+  {/each}
   <h4>{t.shop.invoices}</h4>
   <label class="field">
     <span>{t.shop.maker}</span>
