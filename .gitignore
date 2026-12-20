@@ -11,3 +11,5 @@ bench/results/
 /media/
 *-media/
 dist-worker
+*-auth.key
+/auth/

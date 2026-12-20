@@ -89,7 +89,9 @@ program that offers TOTP keeps it.
 *Amended 2026-12-18 (David, after the audit of the sign-in):* the secret is
 now kept sealed with the site's key (AES-256-GCM) and opened only to check a
 code, and backup codes carry 64 bits and are kept as an HMAC under the
-site's key; see ADR 0106, "Amended 2026-12-18", a1 and a2.
+site's key; see ADR 0106, "Amended 2026-12-18", a1 and a2. Since
+2026-12-20 that key is kept outside the database, in a file the program
+makes or in `UHLAKA_AUTH_KEY` (ADR 0106, "Amended 2026-12-20").
 
 Neither goes into a backup, as sessions and API keys do not. Putting a
 backup back on the same site keeps them; on a new installation, everyone

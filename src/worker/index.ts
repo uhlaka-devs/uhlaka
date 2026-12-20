@@ -27,6 +27,7 @@ import { type EditorServer, startEditor } from '../site/server.ts';
 import { readFontsWith } from '../site/shipped.ts';
 import { fill } from '../site/start.ts';
 import { Store } from '../site/store.ts';
+import { givenPlace } from '../site/auth-key.ts';
 import { cloudflareEmail, type EmailBinding } from './email.ts';
 import { edgeCache, throughEdge } from './edge.ts';
 import { dynamicRunner, type WorkerLoader } from './extensions.ts';
@@ -49,6 +50,12 @@ export interface Env {
   UHLAKA_PUBLIC?: string;
   /** The first owner's link, chosen by `uhlaka cloudflare` and kept as a secret of the Worker (ADR 0116 d9). */
   UHLAKA_SETUP?: string;
+  /**
+   * The site's key for signing in, made by `uhlaka cloudflare` and kept as a
+   * secret of the Worker, outside D1 (ADR 0106, amended 2026-12-20). Without
+   * it the key is kept in D1, as before.
+   */
+  UHLAKA_AUTH_KEY?: string;
 }
 
 /** What Cloudflare gives each call besides the request: work it waits for before the call ends. */
@@ -77,7 +84,7 @@ function site(env: Env, asked: string): Promise<EditorServer> {
     // Pictures by the Images binding (d4), mail over Cloudflare's sockets (d6).
     if (env.IMAGES) makePicturesWith(imagesPictures(env.IMAGES));
     connectMailWith(cloudflareSmtp);
-    const store = await Store.openD1(env.DB, r2Files(env.MEDIA));
+    const store = await Store.openD1(env.DB, r2Files(env.MEDIA), env.UHLAKA_AUTH_KEY ? { authKey: givenPlace(env.UHLAKA_AUTH_KEY, 'the secret UHLAKA_AUTH_KEY') } : {});
     // Cloudflare's own module, asked for here so the program's tests load this file without it.
     const { RpcTarget } = env.LOADER ? await import('cloudflare:workers') : { RpcTarget: null };
     // A new site starts as on a server: the style published, the sample pages as drafts (ADR 0107).

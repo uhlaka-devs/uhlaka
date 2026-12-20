@@ -163,7 +163,20 @@ export const MIGRATIONS: readonly Migration[] = [
       await store.sealTwoFactorSecrets();
     },
   },
+  {
+    to: 20,
+    what: "the site's key for signing in moves out of the database, and every two-factor secret is sealed again with it (ADR 0106, amended 2026-12-20)",
+    // The key outside the database is made (or read from UHLAKA_AUTH_KEY), every secret sealed with the one in `meta` is
+    // sealed again with it, and the one in `meta` is deleted. A program from before would look for it there: it refuses the
+    // database by this version, and `uhlaka rollback` writes the key back for it (`keyForOlderProgram`).
+    up: async (_db, store) => {
+      await store.settleKeyForSigningIn();
+    },
+  },
 ];
+
+/** The schema version from which the site's key for signing in is kept outside the database. */
+export const KEY_OUTSIDE = 20;
 
 /** The newest version this program knows: what a new database is stamped with. */
 export const SCHEMA_VERSION: number = MIGRATIONS.at(-1)?.to ?? 1;

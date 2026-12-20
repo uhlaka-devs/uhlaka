@@ -15,6 +15,7 @@ import { rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { NAME } from '../core/index.ts';
 import { backups, backupName } from './backup.ts';
+import { KEY_OUTSIDE } from './migrations.ts';
 import type { Store } from './store.ts';
 import { isCompiled } from './update.ts';
 import { VERSION } from './version.ts';
@@ -121,6 +122,8 @@ export async function rollback(options: RollbackOptions): Promise<'program' | 's
     return 'program';
   }
 
+  // A program from before schema 20 looks for the site's key for signing in in the database (ADR 0106, amended 2026-12-20).
+  if (note.from < KEY_OUTSIDE) await store.keyForOlderProgram();
   // The tables go, so the previous program makes them in its own shape, then puts its backup back.
   await store.dropSiteTables(note.from);
   await store.close();

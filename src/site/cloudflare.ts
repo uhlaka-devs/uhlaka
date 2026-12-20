@@ -76,6 +76,13 @@ export interface CloudflareSite {
   domain: string;
   /** The first owner's link's secret, given to the Worker as `UHLAKA_SETUP`; kept so the link can be shown again. */
   setup: string;
+  /**
+   * The site's key for signing in, given to the Worker as `UHLAKA_AUTH_KEY`
+   * so it is kept outside D1 (ADR 0106, amended 2026-12-20); made once, and
+   * kept here so each update sends the same one. Lost, two-factor sign-in
+   * must be turned on again.
+   */
+  authKey?: string;
   version: string;
 }
 
@@ -239,7 +246,9 @@ export async function cloudflare(
   await Bun.write(join(worker, 'wrangler.json'), `${JSON.stringify(wranglerSettings(site, database, bucket, queue, domain), null, 2)}\n`);
   const setup = kept?.setup || Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
   const secrets = join(folder, 'secrets.json');
-  await Bun.write(secrets, JSON.stringify({ UHLAKA_SETUP: setup }));
+  // The key for signing in, outside D1: made once, here, and sent with every update (a site from before gains one, and moves its codes to it).
+  const authKey = kept?.authKey || Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
+  await Bun.write(secrets, JSON.stringify({ UHLAKA_SETUP: setup, UHLAKA_AUTH_KEY: authKey }), { mode: 0o600 });
   say(kept ? `Sending ${VERSION} to ${site}…` : `Sending the site ${site} to Cloudflare…`);
   let sent = await run(['deploy', '--secrets-file', secrets], { cwd: worker, env });
   // A queue just made is not yet in Cloudflare's lists for a while (seen on a real account, 2026-12-11): wrangler then calls it missing, or tries to make it again and is told the name is taken. Sent again once Cloudflare lists it.
@@ -256,8 +265,8 @@ export async function cloudflare(
     throw new Error(`Cloudflare did not take the site: ${lastLines(sent.out)}`);
   }
   const url = sent.out.match(/https:\/\/[a-z0-9.-]+\.workers\.dev/)?.[0] ?? kept?.url ?? '';
-  const state: CloudflareSite = { name: site, account: accountId, database, bucket, queue, url, domain, setup, version: VERSION };
-  await Bun.write(statePath, `${JSON.stringify(state, null, 2)}\n`);
+  const state: CloudflareSite = { name: site, account: accountId, database, bucket, queue, url, domain, setup, authKey, version: VERSION };
+  await Bun.write(statePath, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
 
   const address = domain ? `https://${domain}` : url;
   say(`The site is at ${address || 'the address Cloudflare gave above'}.`);

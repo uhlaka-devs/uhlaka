@@ -704,7 +704,12 @@ What Uhlaka is and what it does: [README.md](README.md),
   admin or account route that changes something passes `sameOrigin`
   (`src/site/same-origin.ts`). A code is compared with `timingSafeEqual`
   (`sameText`, `matchBackupCode` in `totp.ts`). The TOTP secret is kept
-  sealed (`sealSecret`) under the meta key `auth:key`, never in a backup.
+  sealed (`sealSecret`) under the site's key for signing in, which lives
+  outside the database (ADR 0106, amended 2026-12-20; `src/site/auth-key.ts`):
+  the file `<site>-auth.key` the program makes, or `UHLAKA_AUTH_KEY`, or on
+  a Worker the secret of that name. Never put it in `meta`, a backup or a
+  log; read it only through the store's `siteKey`. Keys from before are kept
+  sealed in `auth:earlier`, only for backup codes made under them.
   An OpenID provider lists its `algorithms`; `none` and HS* are never taken.
 - **What anyone reads through the API** is what the site shows everyone: a
   published page or entry goes out through `forEveryone` in `api-v1.ts`
