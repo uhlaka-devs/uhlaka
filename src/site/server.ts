@@ -32,7 +32,7 @@ const ADMIN_PATHS = new Set(['/admin', '/preview']);
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compile } from 'svelte/compiler';
-import { exampleWordsIn, importRedirects, likelyPage, prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_PACKAGE_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, parseSiteStyle, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss, fontSlug, defaultSitePage, isSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage, withOwnPart, FieldRulesError, CLOSED_LAYOUT, closedSite, slugify, entryTextKeys, textPlaces, localizeBlocks } from '../core/index.ts';
+import { exampleWordsIn, importRedirects, likelyPage, prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_PACKAGE_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, parseSiteStyle, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss, fontSlug, defaultSitePage, isSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage, withOwnPart, FieldRulesError, FormulaError, CLOSED_LAYOUT, closedSite, slugify, entryTextKeys, textPlaces, localizeBlocks } from '../core/index.ts';
 import type { EntryLists } from '../blocks/editing.ts';
 import { type FetchImage, fetchImage as fetchOverNetwork, IMPORT_MAX_BYTES, type ImportReport, runImport } from '../import/run.ts';
 import { type ImportPlan, planImport } from '../import/wxr.ts';
@@ -1827,7 +1827,8 @@ export async function startEditor(
         try {
           await store.setForms(body.forms);
         } catch (error) {
-          return json({ error: error instanceof Error ? error.message : String(error) }, 409);
+          // A formula that does not read (ADR 0153 d4) is the request's fault, not a conflict.
+          return json({ error: error instanceof Error ? error.message : String(error) }, error instanceof FormulaError ? 400 : 409);
         }
         return json(await formsState());
       // Blocks kept as ready-made (ADR 0107 d8): everyone who edits pages may use them and keep more.

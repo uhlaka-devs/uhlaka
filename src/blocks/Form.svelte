@@ -35,8 +35,15 @@
  * (`data-prices`, `data-units`, `data-bases`, converted to the cent at the
  * shop's frozen rate); the script adds up in the buyer's, and the server
  * counts the same sum in it.
+ *
+ * Counting more than a sum (ADR 0153 d4): a quantity's prices for more
+ * (`data-tiers`, by currency), each percentage a line of its own
+ * (`data-form-line`), and the owner's formula read by the server into a tree
+ * (`data-formula`) with what each name reads (`data-vars`): the script counts
+ * it with the same rules as the server, in the main currency, then converts
+ * it (`data-rates`: each other currency's rate and smallest unit).
  */
-import { acceptOf, type Block, buyerCurrency, convert, drawnCurrencies, FORM_FILE_MAX_BYTES, formIn, formOf, formsAddress, formSteps, hasPrices, moneyText, pagePath, QUANTITY_MOST, type ShownField } from '../core/index.ts';
+import { acceptOf, type Block, buyerCurrency, convert, drawnCurrencies, FORM_FILE_MAX_BYTES, formIn, formOf, formsAddress, formSteps, formulaName, formulaOf, hasPrices, minorDigits, moneyText, optionValues, pagePath, QUANTITY_MOST, type ShownField } from '../core/index.ts';
 import { getSite, isEditing, marker } from './editing.ts';
 import { wordsFor } from './words.ts';
 
@@ -84,6 +91,26 @@ const inCurrency = (cents: number, c: (typeof each)[number]): number => (c.curre
 const others = (cents: number): string | undefined => (many && cents ? JSON.stringify(Object.fromEntries(each.slice(1).map((c) => [c.code, inCurrency(cents, c)]))) : undefined);
 const shownIn = (field: ShownField, i: number, c: (typeof each)[number]): string => (priceOf(field, i) ? `${field.shown[i]} (+${moneyText(inCurrency(priceOf(field, i), c), c.code, language)})` : (field.shown[i] ?? ''));
 const shownOption = (field: ShownField, i: number): string => shownIn(field, i, each.find((c) => c.code === showing) ?? (each[0] as (typeof each)[number]));
+/** A quantity's prices for more (ADR 0153 d4), in each currency, for the script. */
+const tiers = (field: ShownField): string | undefined => (priced && field.steps?.length ? JSON.stringify(Object.fromEntries(each.map((c) => [c.code, (field.steps ?? []).map((s) => [s.from, inCurrency(s.unit, c)])]))) : undefined);
+const smallest = (code: string): number => (minorDigits(code) === 0 ? 100 : 1);
+/** The formula read (ADR 0153 d4), and what each of its names reads: a number typed, or a choice's options' values. */
+const tree = $derived(priced && found ? formulaOf(found) : null);
+const vars = $derived(
+  tree && found
+    ? JSON.stringify(
+        Object.fromEntries(
+          found.fields
+            .filter((f) => f.kind === 'number' || f.options.length)
+            .map((f) => {
+              const values = optionValues(f);
+              return [formulaName(f.id), f.kind === 'number' ? [nameOf(f), 'n'] : [nameOf(f), 'o', Object.fromEntries(f.options.map((o, i) => [o, values[i] ?? 0]))]];
+            }),
+        ),
+      )
+    : undefined,
+);
+const rates = $derived(priced && many && (tree || form?.percents) ? JSON.stringify(Object.fromEntries(each.slice(1).map((c) => [c.code, [c.currency?.rate ?? 1, smallest(c.code)]]))) : undefined);
 const say = (text: string, values: Record<string, string | number>): string => text.replace(/\{(\w+)\}/g, (all, key: string) => String(values[key] ?? all));
 </script>
 
@@ -102,7 +129,7 @@ const say = (text: string, values: Record<string, string | number>): string => t
     </fieldset>
   {:else}
     <p class="form-field" data-when={when ? nameOf({ id: when.field }) : undefined} data-is={when?.is || undefined} data-required={when && field.required ? '1' : undefined}>
-      <label for={id(field.id)}>{field.label}{#if unitOf(field)} {#if many}{#each each as one (one.code)}<span class="form-price" data-currency={one.code} hidden={one.code !== showing}>({say(words.formEach, { price: moneyText(inCurrency(unitOf(field), one), one.code, language) })})</span>{/each}{:else}<span class="form-price">({say(words.formEach, { price: money(unitOf(field)) })})</span>{/if}{/if}{#if field.required}<span class="form-required" aria-hidden="true">*</span>{/if}</label>
+      <label for={id(field.id)}>{field.label}{#if unitOf(field)}{' '}{#each many ? each : each.slice(0, 1) as one (one.code)}<span class="form-price" data-currency={many ? one.code : undefined} hidden={many && one.code !== showing}>({[say(words.formEach, { price: moneyText(inCurrency(unitOf(field), one), one.code, language) }), ...(field.steps ?? []).map((s) => say(words.formEachFrom, { price: moneyText(inCurrency(s.unit, one), one.code, language), count: s.from }))].join('; ')})</span>{/each}{/if}{#if field.required}<span class="form-required" aria-hidden="true">*</span>{/if}</label>
       {#if field.kind === 'textarea'}
         <textarea id={id(field.id)} name={nameOf(field)} rows="6" maxlength="5000" required={required} disabled={editing}></textarea>
       {:else if field.kind === 'select'}
@@ -115,7 +142,7 @@ const say = (text: string, values: Record<string, string | number>): string => t
       {:else if field.kind === 'phone'}
         <input id={id(field.id)} name={nameOf(field)} type="tel" maxlength="40" autocomplete="tel" required={required} disabled={editing} />
       {:else if field.kind === 'number' && unitOf(field)}
-        <input id={id(field.id)} name={nameOf(field)} type="number" min="0" max={QUANTITY_MOST} step="1" inputmode="numeric" required={required} disabled={editing} data-unit={unitOf(field)} data-units={others(unitOf(field))} />
+        <input id={id(field.id)} name={nameOf(field)} type="number" min="0" max={QUANTITY_MOST} step="1" inputmode="numeric" required={required} disabled={editing} data-unit={unitOf(field)} data-units={others(unitOf(field))} data-tiers={tiers(field)} />
       {:else if field.kind === 'number'}
         <input id={id(field.id)} name={nameOf(field)} type="number" step="any" required={required} disabled={editing} />
       {:else if field.kind === 'date'}
@@ -161,6 +188,11 @@ const say = (text: string, values: Record<string, string | number>): string => t
     data-step-of={stepped ? words.formStep : undefined}
     data-base={priced ? (form.base ?? 0) : undefined}
     data-bases={priced && many ? JSON.stringify(Object.fromEntries(each.slice(1).map((c) => [c.code, inCurrency(form.base ?? 0, c)]))) : undefined}
+    data-formula={tree ? JSON.stringify(tree) : undefined}
+    data-vars={vars}
+    data-rates={rates}
+    data-main-step={priced && (tree || form.percents) ? smallest(currency) : undefined}
+    data-bad={tree || form.percents ? words.formTotalBad : undefined}
   >
     {#if outside}
       <input type="hidden" name="_subject" value={found?.title ?? form.title} />
@@ -182,7 +214,8 @@ const say = (text: string, values: Record<string, string | number>): string => t
       {#each fields as field (field.id)}{@render one(field)}{/each}
     {/if}
     {#if priced}
-      <!-- Shown and kept up to date by the site's script; the server counts the same sum (ADR 0143 d2). -->
+      <!-- Shown and kept up to date by the site's script; the server counts the same sum (ADR 0143 d2), and the same percentages (ADR 0153 d4). -->
+      {#each form.percents ?? [] as line, i (i)}<p class="form-line" hidden>{line.label} ({line.percent > 0 ? '+' : ''}{line.percent}%): <output data-form-line={line.percent}></output></p>{/each}
       <p class="form-total" hidden>{words.formTotal}: <output data-form-total data-total-currency={currency} data-total-showing={showing} data-total-language={language} aria-live="polite">{moneyText(inCurrency(form.base ?? 0, each.find((c) => c.code === showing) ?? (each[0] as (typeof each)[number])), showing, language)}</output></p>
     {/if}
     <p class="form-consent"><input id={id('consent')} name={outside ? 'Consent' : 'consent'} type="checkbox" value={outside ? form.consent : 'yes'} required disabled={editing} /><label for={id('consent')}>{form.consent}</label></p>

@@ -10,7 +10,7 @@
  * be paid through the shop at one of its VAT rates.
  */
 import { onMount } from 'svelte';
-import { CHOICE_KINDS, contactForm, hasPrices, moneyOf, type ShopSettings, emptyForm, FILE_KINDS, type FileKind, type Form, FORM_FIELD_KINDS, FORM_FILES_MAX, type FormField, type FormFieldKind, type FormTranslation, languageName, MAX_FORM_TO, nextFieldId, type Site, slugify } from '../core/index.ts';
+import { CHOICE_KINDS, contactForm, FORM_PERCENTS_MAX, FORMULA_MAX, formulaName, formulaProblem, hasPrices, PRICE_STEPS_MAX, QUANTITY_MOST, moneyOf, type ShopSettings, emptyForm, FILE_KINDS, type FileKind, type Form, FORM_FIELD_KINDS, FORM_FILES_MAX, type FormField, type FormFieldKind, type FormTranslation, languageName, MAX_FORM_TO, nextFieldId, type Site, slugify } from '../core/index.ts';
 import { api } from './api.ts';
 import { say, t } from './messages.ts';
 
@@ -118,9 +118,12 @@ async function save(): Promise<void> {
     delete form.base;
     delete form.pay;
     delete form.rate;
+    delete form.percents;
+    delete form.formula;
     for (const field of form.fields) {
       delete field.prices;
       delete field.unit;
+      delete field.steps;
     }
   }
   const next = was ? forms.map((f) => (f.name === was ? form : f)) : [...forms, form];
@@ -182,6 +185,10 @@ function setWords(key: 'consent' | 'button' | 'sent' | 'failed', value: string):
   else own()[key] = value;
 }
 const lines = (value: string): string[] => value.split('\n');
+/** What the formula reads (ADR 0153 d4): `sum`, then each number and choice by its name, with its label. */
+const readable = $derived((editing?.fields ?? []).filter((f) => f.kind === 'number' || CHOICE_KINDS.includes(f.kind)));
+/** Why the formula would be refused, said as it is typed; the server says the same on saving. */
+const formulaSaid = $derived(editing?.formula?.trim() ? formulaProblem(editing.formula.trim(), editing.fields) : null);
 function setPrice(field: FormField, i: number, typed: string): void {
   const prices = field.options.map((_, j) => field.prices?.[j] ?? 0);
   prices[i] = cents(typed);
@@ -274,6 +281,23 @@ function setPrice(field: FormField, i: number, typed: string): void {
                     else delete field.unit;
                   }} data-field-unit />
                 </label>
+                {#if field.unit}
+                  <!-- Prices for more (ADR 0153 d4): each from a larger quantity, each cheaper. -->
+                  <fieldset class="wide steps" data-field-steps>
+                    <legend>{t.forms.steps}</legend>
+                    {#each field.steps ?? [] as step, j (j)}
+                      <div class="step-row" data-field-step={j}>
+                        <label><span>{t.forms.stepFrom}</span><input type="number" min="2" max={QUANTITY_MOST} step="1" bind:value={step.from} data-step-from /></label>
+                        <label><span>{t.forms.stepUnit}</span><input type="text" inputmode="decimal" placeholder="0" value={amount(step.unit)} onchange={(e) => (step.unit = cents(e.currentTarget.value))} data-step-unit /></label>
+                        <button type="button" class="quiet" onclick={() => field.steps?.splice(j, 1)} data-step-remove>{t.forms.remove}</button>
+                      </div>
+                    {/each}
+                    {#if (field.steps?.length ?? 0) < PRICE_STEPS_MAX}
+                      <button type="button" class="quiet" onclick={() => (field.steps = [...(field.steps ?? []), { from: Math.min(QUANTITY_MOST, (field.steps?.at(-1)?.from ?? 1) < 10 ? 10 : (field.steps?.at(-1)?.from ?? 1) * 2), unit: Math.max(1, Math.round((field.steps?.at(-1)?.unit ?? field.unit ?? 0) * 0.9)) }])} data-step-add>{t.forms.stepAdd}</button>
+                    {/if}
+                    <small class="hint">{t.forms.stepsHint}</small>
+                  </fieldset>
+                {/if}
               {/if}
               {#if field.kind === 'file'}
                 <fieldset class="wide choices" data-field-accept>
@@ -323,6 +347,18 @@ function setPrice(field: FormField, i: number, typed: string): void {
           </li>
         {/each}
       </ol>
+      {#if !main && editing.percents?.length}
+        <fieldset class="wide percents" data-form-percents-words>
+          <legend>{t.forms.percents}</legend>
+          {#each editing.percents as line, j (j)}
+            <label><span>{line.label}</span><input type="text" maxlength="120" placeholder={line.label} value={editing.translations[language]?.percents?.[j] ?? ''} oninput={(e) => {
+              const list = (own().percents ??= []);
+              while (list.length < (editing?.percents?.length ?? 0)) list.push('');
+              list[j] = e.currentTarget.value;
+            }} data-percent-label /></label>
+          {/each}
+        </fieldset>
+      {/if}
       {#if main}
         <div class="add">
           <select bind:value={addKind} aria-label={t.forms.kind} data-add-kind>
@@ -346,6 +382,34 @@ function setPrice(field: FormField, i: number, typed: string): void {
                 if (base) editing.base = base;
                 else delete editing.base;
               }} data-form-base />
+            </label>
+            <!-- Percentages (ADR 0153 d4): a fee or a discount, each a line of its own. -->
+            <fieldset class="wide percents" data-form-percents>
+              <legend>{t.forms.percents}</legend>
+              {#each editing.percents ?? [] as line, j (j)}
+                <div class="step-row" data-form-percent={j}>
+                  <label><span>{t.forms.percentLabel}</span><input type="text" maxlength="120" bind:value={line.label} data-percent-label /></label>
+                  <label><span>{t.forms.percentValue}</span><input type="number" min="-100" max="100" step="0.01" bind:value={line.percent} data-percent-value /></label>
+                  <button type="button" class="quiet" onclick={() => editing?.percents?.splice(j, 1)} data-percent-remove>{t.forms.remove}</button>
+                </div>
+              {/each}
+              {#if (editing.percents?.length ?? 0) < FORM_PERCENTS_MAX}
+                <button type="button" class="quiet" onclick={() => editing && (editing.percents = [...(editing.percents ?? []), { label: t.forms.percentNew, percent: 10 }])} data-percent-add>{t.forms.percentAdd}</button>
+              {/if}
+              <small class="hint">{t.forms.percentsHint}</small>
+            </fieldset>
+            <!-- The owner's formula (ADR 0153 d4), checked as it is typed and again by the server. -->
+            <label class="wide">
+              <span>{t.forms.formula}</span>
+              <textarea rows="2" maxlength={FORMULA_MAX} spellcheck="false" placeholder="sum + guests * 25" value={editing.formula ?? ''} oninput={(e) => {
+                if (!editing) return;
+                const typed = e.currentTarget.value;
+                if (typed.trim()) editing.formula = typed;
+                else delete editing.formula;
+              }} aria-describedby="form-formula-hint" data-form-formula></textarea>
+              <small class="hint" id="form-formula-hint">{t.forms.formulaHint}</small>
+              <small class="hint" data-form-formula-names>{t.forms.formulaNames} <code>sum</code> ({t.forms.formulaSum}){#each readable as f (f.id)}, <code>{formulaName(f.id)}</code> ({f.label}){/each}</small>
+              {#if formulaSaid}<small class="bad" role="alert" data-form-formula-bad>{formulaSaid}</small>{/if}
             </label>
             <label class="tick"><input type="checkbox" checked={editing.pay === true} disabled={!shop?.on} onchange={(e) => {
               if (!editing) return;
@@ -449,6 +513,8 @@ function setPrice(field: FormField, i: number, typed: string): void {
 </section>
 
 <style>
+  .step-row { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: end; }
+  .steps, .percents { display: grid; gap: var(--sp-2); }
   header { margin-bottom: var(--sp-2); }
   h1 { margin: 0; font-size: var(--size-2xl); }
   h2 { margin: var(--sp-6) 0 var(--sp-2); font-size: var(--size-l); }

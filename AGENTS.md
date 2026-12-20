@@ -141,7 +141,15 @@ Rules that keep the site editable and good-looking:
   with other currencies (ADR 0151 d7) the form is drawn in each and the
   server counts the sum in the buyer's (the currency cookie), each price
   converted to the cent (`checkAnswers`' fourth argument); the order is
-  made in it.
+  made in it. A form may count more (ADR 0153 d4): a quantity's `steps`
+  (`[{ from, unit }]`, from more and cheaper each; the whole quantity at the
+  last step it reaches), the form's `percents` (`[{ label, percent }]`, -100
+  to 100, each a line of the message), and `formula`, the total written by
+  the owner in the main currency (not cents): numbers, `+ - * /`, brackets,
+  comparisons, `min`, `max`, `round`, `if(c, a, b)`, the number and choice
+  fields by id (`-` written `_`) and `sum`. Write a formula only with names
+  the form has; one that does not read is refused on save and dropped on
+  import.
 - **More than one language:** `settings.languages`, and each page's
   `translations` (ADR 0032). Write the main language first. An entry written
   in one other language only has `only: "<code>"` and no translations
@@ -551,17 +559,22 @@ What Uhlaka is and what it does: [README.md](README.md),
   an order before any invoice or credit note (EN 16931 does not let category
   `O` sit with VAT); `invoiceDoc` shows a card as `paid` (BT-113). Between
   currencies, only `cardIn` / `cardTaken`. A content file holds no cards.
-- **Carts left behind** (ADR 0135 d3): only a buyer who ticked the box at
-  checkout (`remind=yes`, sent by the site's script to
+- **Carts left behind** (ADR 0135 d3, ADR 0153 d3): only a buyer who ticked
+  the box at checkout (`remind=yes`, sent by the site's script to
   `/_/checkout/remind` as soon as it is ticked, or with the form) gets a row
   in `shop_cart_mails`, keyed by the cart's hash. The clock (`remindCarts`)
-  sends one `cartLeft` e-mail once the cart has not changed for
-  `settings.carts.hours`, claims the row first (`state` waiting → sent),
-  forgets the address, and keeps only the hash of the link's token. The
-  link (`/_/cart/back/<token>`) copies the lines into a new cart with the
-  owner's coupon; an order from that cart marks it `back` (`cartOrdered`).
-  An emptied cart, or an order before the e-mail, deletes the row; every row
-  goes after 30 days. The admin reads the counts at `/api/shop/carts`.
+  sends the series' next `cartLeft` e-mail once the cart has not changed for
+  that e-mail's hours (`settings.carts.mails`, 1 to 3, each later, a week at
+  most), claiming the row first by its `token`. `token` holds the hash of
+  each e-mail's link, space-separated (so every link works and their number
+  is how many were sent: `sentCount`); no schema step was needed. The address
+  is kept between e-mails and forgotten after the last, or when the series
+  ends (`endSeries`: the tick taken away, the cart emptied, the stop link).
+  The link (`/_/cart/back/<token>`) copies the lines into a new cart with the
+  coupon of the last e-mail sent; an order from that cart marks it `back`
+  (`cartOrdered`), counted for that last e-mail. Every row goes after 30
+  days. The admin reads the counts, also by e-mail, at `/api/shop/carts`.
+  The template's `{more}` says how many may follow.
 - **Stock e-mails** (ADR 0135 d4): after checkout takes stock, `lowAfter`
   tells the owner (`stockLow`) once per stock key, the key written to
   `shop_stock_low` first; `stockRose` (called from the stock screen and from

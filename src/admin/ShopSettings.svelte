@@ -5,7 +5,7 @@
  * of sale, and who handles orders. While off, nothing else is shown, and
  * nothing of the shop is loaded on the server.
  */
-import { allCurrencies, convert, countriesFor, countryName, currencyName, MAX_CURRENCIES, rateValue, ROUNDINGS, type Rounding, type ShopCurrency, EU_COUNTRIES, inEu, INVOICE_MAKERS, MAX_ZONES, INVOICES_WHEN, invoiceNumber, moneyOf, type Seller, sellerMissing, type ShippingMethod, type ShippingZone, type ShopSettings, typedMoney } from '../core/index.ts';
+import { allCurrencies, CART_HOURS_MAX, CART_MAILS_MAX, type CartMail, convert, countriesFor, countryName, currencyName, MAX_CURRENCIES, rateValue, ROUNDINGS, type Rounding, type ShopCurrency, EU_COUNTRIES, inEu, INVOICE_MAKERS, MAX_ZONES, INVOICES_WHEN, invoiceNumber, moneyOf, type Seller, sellerMissing, type ShippingMethod, type ShippingZone, type ShopSettings, typedMoney } from '../core/index.ts';
 import { api, type ExtensionInfo } from './api.ts';
 import PlacedViews from './PlacedViews.svelte';
 import TypeNaming, { type Naming } from './TypeNaming.svelte';
@@ -115,7 +115,14 @@ let currencies = $state<(Omit<ShopCurrency, 'rate'> & { rate: string })[]>(setti
 let main = $state('');
 let today = $state<Record<string, { rate: number; source: 'ecb' | 'bnr'; day: string }>>({});
 /** Carts left behind (ADR 0135 d3): counted over the last 30 days, while they are reminded. */
-let cartCounts = $state<{ left: number; reminded: number; back: number } | null>(null);
+let cartCounts = $state<{ left: number; reminded: number; back: number; mails: { sent: number; back: number }[] } | null>(null);
+/** The series of e-mails (ADR 0153 d3), saved whole whenever one of them changes. */
+const saveMails = (mails: CartMail[]): Promise<void> => save({ carts: { ...settings.carts, mails } });
+const changeMail = (i: number, change: Partial<CartMail>): Promise<void> => saveMails(settings.carts.mails.map((m, j) => (j === i ? { ...m, ...change } : m)));
+const addMail = (): Promise<void> => {
+  const last = settings.carts.mails.at(-1)?.hours ?? 0;
+  return saveMails([...settings.carts.mails, { hours: Math.min(CART_HOURS_MAX, Math.max(last * 3, last + 1)), coupon: '' }]);
+};
 $effect(() => {
   if (!settings.on || !settings.carts.on) return;
   api
@@ -334,17 +341,26 @@ const rates = (typed: string): number[] => typed.split(/[;,\s]+/).filter(Boolean
   </label>
   <small>{t.shop.cartsHint}</small>
   {#if settings.carts.on}
-    <div class="pair">
-      <label class="field">
-        <span>{t.shop.cartsHours}</span>
-        <input type="number" min="1" max="72" value={settings.carts.hours} onchange={(e) => save({ carts: { ...settings.carts, hours: Number(e.currentTarget.value) } })} data-shop-carts-hours />
-      </label>
-      <label class="field">
-        <span>{t.shop.cartsCoupon}</span>
-        <input type="text" maxlength="40" value={settings.carts.coupon} onchange={(e) => save({ carts: { ...settings.carts, coupon: e.currentTarget.value } })} data-shop-carts-coupon />
-        <small>{t.shop.cartsCouponHint}</small>
-      </label>
-    </div>
+    <ol class="cart-mails" data-shop-cart-mails>
+      {#each settings.carts.mails as mail, i (i)}
+        <li data-shop-cart-mail={i}>
+          <div class="pair">
+            <label class="field">
+              <span>{say(t.shop.cartsMail, { n: i + 1 })}: {t.shop.cartsHours}</span>
+              <input type="number" min={i ? (settings.carts.mails[i - 1]?.hours ?? 0) + 1 : 1} max={CART_HOURS_MAX} value={mail.hours} onchange={(e) => changeMail(i, { hours: Number(e.currentTarget.value) })} data-shop-carts-hours />
+            </label>
+            <label class="field">
+              <span>{t.shop.cartsCoupon}</span>
+              <input type="text" maxlength="40" value={mail.coupon} onchange={(e) => changeMail(i, { coupon: e.currentTarget.value })} data-shop-carts-coupon />
+            </label>
+          </div>
+          {#if cartCounts?.mails[i]}<small data-shop-cart-mail-counts>{say(t.shop.cartsMailCounts, { sent: cartCounts.mails[i]?.sent ?? 0, back: cartCounts.mails[i]?.back ?? 0 })}</small>{/if}
+          {#if settings.carts.mails.length > 1}<button type="button" class="quiet" onclick={() => saveMails(settings.carts.mails.filter((_, j) => j !== i))} data-shop-cart-mail-remove>{say(t.shop.cartsMailRemove, { n: i + 1 })}</button>{/if}
+        </li>
+      {/each}
+    </ol>
+    {#if settings.carts.mails.length < CART_MAILS_MAX && (settings.carts.mails.at(-1)?.hours ?? 0) < CART_HOURS_MAX}<button type="button" onclick={addMail} data-shop-cart-mail-add>{t.shop.cartsMailAdd}</button>{/if}
+    <small>{t.shop.cartsCouponHint}</small>
     {#if cartCounts}<p data-shop-carts-counts>{say(t.shop.cartsCounts, { left: cartCounts.left, reminded: cartCounts.reminded, back: cartCounts.back })}</p>{/if}
   {/if}
   <h4>{t.shop.stockMails}</h4>
@@ -439,6 +455,7 @@ const rates = (typed: string): number[] => typed.split(/[;,\s]+/).filter(Boolean
   .method { display: grid; grid-template-columns: 1fr 1fr; gap: 0 var(--sp-2); border-top: 1px solid var(--outline-variant); padding-top: var(--sp-1); margin-top: var(--sp-2); }
   .method .wide { grid-column: 1 / -1; }
   .zone-prices { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: 0 var(--sp-2); border: 0; padding: 0; margin: var(--sp-2) 0 0; }
+  .cart-mails { display: grid; gap: var(--sp-2); padding-left: var(--sp-3); margin: var(--sp-2) 0; }
   .zone-prices legend { font-size: var(--size-s); padding: 0; }
   .zone-prices small { grid-column: 1 / -1; }
   .currency { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr) minmax(0, 12rem) auto; gap: var(--sp-2); align-items: end; border-top: 1px solid var(--outline-variant); padding-top: var(--sp-1); margin-top: var(--sp-2); }

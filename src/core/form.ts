@@ -8,6 +8,7 @@
  * the server and the tests read the same rules.
  */
 import type { Block } from './blocks.ts';
+import { evaluate, type Formula, FormulaError, formulaNames, parseFormula, FORMULA_MAX } from './formula.ts';
 import { moneyOf } from './shop.ts';
 import { isObject, slugify, str } from './util.ts';
 
@@ -60,7 +61,28 @@ export interface FormField {
   prices?: number[];
   /** A number's price for one (ADR 0143 d1), in cents: the number is then a quantity, a whole number from 0 to {@link QUANTITY_MOST}. */
   unit?: number;
+  /**
+   * Prices for more (ADR 0153 d4), beside `unit`: from `from` on, each one
+   * costs `unit` (cents), the whole quantity at the price of the last step it
+   * reaches. In order, each from more and each cheaper than the one before.
+   */
+  steps?: PriceStep[];
 }
+
+/** A price for one from a quantity on (ADR 0153 d4). */
+export interface PriceStep {
+  from: number;
+  unit: number;
+}
+/** A percentage of the total, added (a fee) or taken off (a discount), shown as a line of its own (ADR 0153 d4). */
+export interface FormPercent {
+  label: string;
+  /** -100 to 100, two decimals at most, never 0: negative takes off. */
+  percent: number;
+}
+/** The most steps a price for one may have, and the most percentages a form. */
+export const PRICE_STEPS_MAX = 5;
+export const FORM_PERCENTS_MAX = 3;
 
 /** A form's words in another language: each a value over the main language's, which shows where one is missing. */
 export interface FormTranslation {
@@ -72,6 +94,8 @@ export interface FormTranslation {
   labels?: Record<string, string>;
   /** Each choice's options, by the field's id, in the same order as the main language's. */
   options?: Record<string, string[]>;
+  /** Each percentage's label, in the same order as the main language's (ADR 0153 d4). */
+  percents?: string[];
 }
 
 export interface Form {
@@ -97,6 +121,10 @@ export interface Form {
   pay?: true;
   /** The VAT rate a paid form's order is charged at, one of the shop's (ADR 0143 d3); absent: the shop's first. */
   rate?: number;
+  /** Percentages of the total, each a line of its own (ADR 0153 d4); absent: none. */
+  percents?: FormPercent[];
+  /** The owner's formula for the total (ADR 0153 d4), read by `parseFormula`; absent: the prices' sum. */
+  formula?: string;
 }
 
 /** The most a priced number may say: a quantity (ADR 0143 d1). */
@@ -191,8 +219,88 @@ function cleanField(raw: unknown, taken: Set<string>, before: FormField[]): Form
   if (kind === 'number') {
     const unit = moneyOf(raw.unit);
     if (unit) field.unit = unit;
+    const steps = unit ? cleanSteps(raw.steps, unit) : [];
+    if (steps.length) field.steps = steps;
   }
   return field;
+}
+
+/** Prices for more (ADR 0153 d4): each from a larger quantity (2 to 999) and cheaper than the one before; the rest is left out. */
+function cleanSteps(raw: unknown, unit: number): PriceStep[] {
+  const out: PriceStep[] = [];
+  for (const one of Array.isArray(raw) ? raw.slice(0, 20) : []) {
+    if (!isObject(one) || out.length === PRICE_STEPS_MAX) continue;
+    const from = Math.floor(Number(one.from));
+    const price = moneyOf(one.unit);
+    const last = out.at(-1);
+    if (!Number.isFinite(from) || from < 2 || from > QUANTITY_MOST || price === null || from <= (last?.from ?? 1) || price >= (last?.unit ?? unit)) continue;
+    out.push({ from, unit: price });
+  }
+  return out;
+}
+
+/** The price for one at a quantity (ADR 0153 d4): the last step it reaches, else the field's own. */
+export function unitAt(field: Pick<FormField, 'unit' | 'steps'>, quantity: number): number {
+  let unit = field.unit ?? 0;
+  for (const step of field.steps ?? []) if (quantity >= step.from) unit = step.unit;
+  return unit;
+}
+
+/** Percentages as kept (ADR 0153 d4): each with a label and between -100 and 100, never 0; at most three. */
+function cleanPercents(raw: unknown): FormPercent[] {
+  const out: FormPercent[] = [];
+  for (const one of Array.isArray(raw) ? raw.slice(0, 10) : []) {
+    if (!isObject(one) || out.length === FORM_PERCENTS_MAX) continue;
+    const label = words(one.label, 120);
+    const typed = typeof one.percent === 'string' ? Number(one.percent.replace(',', '.')) : Number(one.percent);
+    const percent = Math.round(typed * 100) / 100;
+    if (label && Number.isFinite(percent) && percent !== 0 && percent >= -100 && percent <= 100) out.push({ label, percent });
+  }
+  return out;
+}
+
+/** The kinds a formula may read (ADR 0153 d4): a number, or a choice. */
+const READ_KINDS: readonly FormFieldKind[] = ['number', ...CHOICE_KINDS];
+/** The name a formula reads a field by: its id, with `_` for each `-`. */
+export const formulaName = (id: string): string => id.replace(/-/g, '_');
+
+/**
+ * Why a form's formula cannot be kept (ADR 0153 d4), said to the owner on
+ * saving, or null when it reads well: what the parser says, a name that is no
+ * field, or a field it cannot read (only numbers and choices; `sum` is what
+ * the prices add up to).
+ */
+export function formulaProblem(text: string, fields: Pick<FormField, 'id' | 'kind'>[]): string | null {
+  try {
+    const tree = parseFormula(text);
+    for (const name of formulaNames(tree)) {
+      if (name === 'sum') continue;
+      const field = fields.find((f) => formulaName(f.id) === name);
+      if (!field) return `"${name}" is not one of the form's fields`;
+      if (!READ_KINDS.includes(field.kind)) return `"${name}" cannot be read by a formula: only numbers and choices can`;
+    }
+    return null;
+  } catch (error) {
+    return error instanceof FormulaError ? `${error.message} (at character ${error.at + 1})` : String(error);
+  }
+}
+
+/** A form's formula read, when it has one that reads well. */
+export function formulaOf(form: Pick<Form, 'formula' | 'fields'>): Formula | null {
+  if (!form.formula || formulaProblem(form.formula, form.fields)) return null;
+  return parseFormula(form.formula);
+}
+
+/**
+ * What a formula reads for each option of a choice (ADR 0153 d4): its price
+ * in the main currency (50.5 for 50,50) when the choice has prices; else its
+ * position (1, 2, …) for a list or round buttons, and 1 for each box, so
+ * boxes count how many are ticked. A field's value is what its chosen
+ * options read, added.
+ */
+export function optionValues(field: Pick<FormField, 'kind' | 'options' | 'prices'>): number[] {
+  if (field.prices) return field.options.map((_, i) => (field.prices?.[i] ?? 0) / 100);
+  return field.options.map((_, i) => (field.kind === 'checkboxes' ? 1 : i + 1));
 }
 
 /** A condition names an earlier field that holds an answer, and, for a choice, one of its options; anything else is dropped. */
@@ -205,7 +313,7 @@ function cleanCondition(raw: unknown, before: FormField[]): FormCondition | unde
   return { field: on.id };
 }
 
-function cleanTranslation(raw: unknown, fields: FormField[]): FormTranslation {
+function cleanTranslation(raw: unknown, fields: FormField[], percents = 0): FormTranslation {
   if (!isObject(raw)) return {};
   const out: FormTranslation = {};
   for (const key of ['consent', 'button', 'sent', 'failed'] as const) {
@@ -224,6 +332,9 @@ function cleanTranslation(raw: unknown, fields: FormField[]): FormTranslation {
   }
   if (Object.keys(labels).length) out.labels = labels;
   if (Object.keys(options).length) out.options = options;
+  const given = Array.isArray(raw.percents) ? (raw.percents as unknown[]) : [];
+  const labels2 = Array.from({ length: percents }, (_, i) => words(given[i], 120));
+  if (labels2.some(Boolean)) out.percents = labels2;
   return out;
 }
 
@@ -245,11 +356,15 @@ export function normalizeForm(raw: unknown, fallback: FormWords): Form | null {
   const to = Array.isArray(raw.to) ? [...new Set(raw.to.map((a) => words(a, 254).toLowerCase()).filter(isEmail))].slice(0, MAX_FORM_TO) : [];
   const then = typeof raw.then === 'string' ? raw.then.split('/').map(slugify).filter(Boolean).join('/') : undefined;
   const base = moneyOf(raw.base);
+  const percents = cleanPercents(raw.percents);
+  // A formula is kept only when it reads well with these fields; saving one that does not is refused (`formulaProblem`).
+  const formula = typeof raw.formula === 'string' ? raw.formula.trim() : '';
+  const keepFormula = formula !== '' && formula.length <= FORMULA_MAX && formulaProblem(formula, fields) === null;
   const rate = typeof raw.rate === 'number' && Number.isFinite(raw.rate) && raw.rate >= 0 && raw.rate <= 100 ? Math.round(raw.rate * 100) / 100 : null;
   const translations: Record<string, FormTranslation> = {};
   if (isObject(raw.translations)) {
     for (const [language, value] of Object.entries(raw.translations).slice(0, 10)) {
-      if (/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(language)) translations[language] = cleanTranslation(value, fields);
+      if (/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(language)) translations[language] = cleanTranslation(value, fields, percents.length);
     }
   }
   return {
@@ -267,6 +382,8 @@ export function normalizeForm(raw: unknown, fallback: FormWords): Form | null {
     // Paid only with an address to send the order to: a required e-mail field always shown (ADR 0143 d3).
     ...(raw.pay === true && fields.some((f) => f.kind === 'email' && f.required && !f.when) ? { pay: true as const } : {}),
     ...(rate !== null ? { rate } : {}),
+    ...(percents.length ? { percents } : {}),
+    ...(keepFormula ? { formula } : {}),
   };
 }
 
@@ -289,7 +406,7 @@ export interface ShownField extends FormField {
   /** The options' words in this language, one for each of `options`. */
   shown: string[];
 }
-export interface ShownForm extends Omit<Form, 'fields' | 'translations' | 'to' | 'then' | 'pay' | 'rate'> {
+export interface ShownForm extends Omit<Form, 'fields' | 'translations' | 'to' | 'then' | 'pay' | 'rate' | 'formula'> {
   fields: ShownField[];
 }
 
@@ -304,6 +421,7 @@ export function formIn(form: Form, language: string): ShownForm {
     sent: own.sent || form.sent,
     failed: own.failed || form.failed,
     ...(form.base ? { base: form.base } : {}),
+    ...(form.percents ? { percents: form.percents.map((p, i) => ({ ...p, label: own.percents?.[i] || p.label })) } : {}),
     fields: form.fields.map((field) => ({
       ...field,
       label: own.labels?.[field.id] || field.label,
@@ -434,14 +552,24 @@ export function conditionHolds(when: FormCondition | undefined, given: (id: stri
  * step is not a field and has no answer.
  */
 export function checkAnswers(
-  form: Pick<Form, 'fields' | 'base'>,
+  form: Pick<Form, 'fields' | 'base'> & Partial<Pick<Form, 'percents' | 'formula'>>,
   values: (name: string) => string[],
   files: (name: string) => SentFile[] = () => [],
   /** Each price in the currency the total is counted in (ADR 0151 d6): the main one's as it is, by default. */
   price: (cents: number) => number = (cents) => cents,
-): { answers: Answer[]; total: number } | { wrong: string } {
+  /**
+   * The smallest unit of money (ADR 0153 d4), in cents: 1, or 100 for a
+   * currency without decimals; `main` for the main currency, in which a
+   * formula is counted, `counted` for the one the total is counted in.
+   */
+  smallest: { main: number; counted: number } = { main: 1, counted: 1 },
+): { answers: Answer[]; total: number; lines: FormLine[] } | { wrong: string } {
   const answers: Answer[] = [];
   let total = price(form.base ?? 0);
+  /** The sum in the main currency, which a formula reads as `sum`. */
+  let main = form.base ?? 0;
+  /** What a formula reads (ADR 0153 d4): each number and choice shown, by name. */
+  const read: Record<string, number> = {};
   /** What each field shown was given, for the conditions after it. */
   const shown = new Map<string, string[]>();
   for (const field of form.fields) {
@@ -487,24 +615,63 @@ export function checkAnswers(
     if (!ok) return { wrong: field.id };
     const picked = field.kind === 'checkboxes' ? [...new Set(given)] : [value];
     shown.set(field.id, picked);
-    // What it adds (ADR 0143 d1): each option chosen, or the number times its price for one.
-    if (field.prices) for (const one of picked) total += price(field.prices[field.options.indexOf(one)] ?? 0);
-    if (field.unit) total += price(field.unit) * Number(value);
+    // What it adds (ADR 0143 d1): each option chosen, or the number times its price for one, at the step it reaches (ADR 0153 d4).
+    for (const one of field.prices ? picked : []) {
+      const cents = field.prices?.[field.options.indexOf(one)] ?? 0;
+      total += price(cents);
+      main += cents;
+    }
+    if (field.unit) {
+      const unit = unitAt(field, Number(value));
+      total += price(unit) * Number(value);
+      main += unit * Number(value);
+    }
+    if (field.kind === 'number') read[formulaName(field.id)] = Number(value.replace(',', '.'));
+    if (CHOICE_KINDS.includes(field.kind)) {
+      const each = optionValues(field);
+      read[formulaName(field.id)] = picked.reduce((sum, one) => sum + (each[field.options.indexOf(one)] ?? 0), 0);
+    }
     answers.push({ id: field.id, label: field.label, value });
   }
-  if (total > FORM_TOTAL_MAX) return { wrong: 'total' };
-  return { answers, total };
+  // The owner's formula (ADR 0153 d4), counted in the main currency and rounded to its smallest unit, then converted.
+  const tree = form.formula ? formulaOf({ formula: form.formula, fields: form.fields }) : null;
+  if (tree) {
+    const result = evaluate(tree, { ...read, sum: main / 100 });
+    if (!Number.isFinite(result) || result < 0 || result * 100 > FORM_TOTAL_MAX) return { wrong: 'total' };
+    total = price(roundTo(result * 100, smallest.main));
+  }
+  // Percentages (ADR 0153 d4), each of the same total, each rounded to the smallest unit.
+  const lines: FormLine[] = (form.percents ?? []).map((p) => ({ label: p.label, percent: p.percent, amount: roundTo((total * p.percent) / 100, smallest.counted) }));
+  total += lines.reduce((sum, l) => sum + l.amount, 0);
+  if (total < 0 || total > FORM_TOTAL_MAX) return { wrong: 'total' };
+  return { answers, total, lines };
+}
+
+/** A percentage counted (ADR 0153 d4): its label, its percent, and what it adds (or, below 0, takes off), in cents. */
+export interface FormLine {
+  label: string;
+  percent: number;
+  amount: number;
+}
+
+/** An amount in cents rounded to a smallest unit (1, or 100 for a currency without decimals), halves away from nought. */
+export function roundTo(cents: number, smallest: number): number {
+  const r = Math.sign(cents) * Math.round(Math.abs(cents) / smallest) * smallest;
+  return r === 0 ? 0 : r;
 }
 
 /** Whether a form adds up a sum (ADR 0143 d1): it has a price somewhere. */
-export const hasPrices = (form: Pick<Form, 'fields' | 'base'>): boolean => !!form.base || form.fields.some((f) => !!f.prices || !!f.unit);
+export const hasPrices = (form: Pick<Form, 'fields' | 'base'> & Partial<Pick<Form, 'formula'>>): boolean => !!form.base || !!form.formula || form.fields.some((f) => !!f.prices || !!f.unit);
 
 /**
  * What a paid form's order says under its line (ADR 0143 d3): each answer
  * that added to the sum, as `label: value`, at most 200 characters.
  */
-export function pricedDetail(form: Pick<Form, 'fields'>, answers: Answer[]): string {
-  const priced = new Set(form.fields.filter((f) => f.prices || f.unit).map((f) => f.id));
+export function pricedDetail(form: Pick<Form, 'fields'> & Partial<Pick<Form, 'formula'>>, answers: Answer[]): string {
+  // A field the formula reads counts too (ADR 0153 d4).
+  const tree = form.formula ? formulaOf({ formula: form.formula, fields: form.fields }) : null;
+  const named = new Set(tree ? formulaNames(tree) : []);
+  const priced = new Set(form.fields.filter((f) => f.prices || f.unit || named.has(formulaName(f.id))).map((f) => f.id));
   const text = answers
     .filter((a) => a.value && priced.has(a.id))
     .map((a) => `${a.label}: ${a.value}`)

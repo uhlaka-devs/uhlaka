@@ -20,6 +20,7 @@ import {
   type Block,
   buyerCurrency,
   convert,
+  minorDigits,
   CURRENCY_COOKIE,
   normalizeShopSettings,
   type ShopCurrency,
@@ -224,7 +225,9 @@ export function startForms(
     const kept = name ? (await store.forms()).find((f) => f.name === name) : undefined;
     if (!kept || field('consent') !== 'yes') return answer(false);
     // Each field as the form says (ADR 0049 d4): one that fails is not kept. A hidden field's answer is dropped (ADR 0107 d5).
-    const checked = checkAnswers(kept, (n) => fields.getAll(n), (n): SentFile[] => (sent.get(n) ?? []).map((f) => ({ name: f.name, size: f.size })));
+    const mainCode = site.business?.currency || 'RON';
+    const smallestOf = (code: string): number => (minorDigits(code) === 0 ? 100 : 1);
+    const checked = checkAnswers(kept, (n) => fields.getAll(n), (n): SentFile[] => (sent.get(n) ?? []).map((f) => ({ name: f.name, size: f.size })), undefined, { main: smallestOf(mainCode), counted: smallestOf(mainCode) });
     if (!('answers' in checked)) return answer(false);
     // A file is what its name says, by its first bytes, or the message is not kept.
     const files: { field: string; name: string; type: string; bytes: Uint8Array }[] = [];
@@ -255,8 +258,13 @@ export function startForms(
       const cookie = (request.headers.get('cookie') ?? '').split(';').map((x) => x.trim().split('=')).find(([k]) => k === CURRENCY_COOKIE)?.[1] ?? '';
       const code = shop.on && shop.currencies.length ? buyerCurrency(main, shop.currencies, languageAt(site, back), cookie) : main;
       const other: ShopCurrency | null = code === main ? null : (shop.currencies.find((c) => c.code === code) ?? null);
-      const inOther = other ? checkAnswers(kept, (n) => fields.getAll(n), (n): SentFile[] => (sent.get(n) ?? []).map((f) => ({ name: f.name, size: f.size })), (cents) => convert(cents, { ...other, rounding: 'none' })) : null;
+      const inOther = other
+        ? checkAnswers(kept, (n) => fields.getAll(n), (n): SentFile[] => (sent.get(n) ?? []).map((f) => ({ name: f.name, size: f.size })), (cents) => convert(cents, { ...other, rounding: 'none' }), { main: smallestOf(main), counted: smallestOf(other.code) })
+        : null;
       const total = other && inOther && 'total' in inOther ? inOther.total : checked.total;
+      // Each percentage is a line of its own (ADR 0153 d4), kept beside the total under a name no field can take.
+      const lines = other && inOther && 'lines' in inOther ? inOther.lines : checked.lines;
+      lines.forEach((l, i) => answers.push({ id: `total:${i + 1}`, label: `${l.label} (${l.percent > 0 ? '+' : ''}${l.percent}%)`, value: `${l.amount > 0 ? '+' : ''}${moneyText(l.amount, other ? other.code : main, site.language)}` }));
       answers.push({ id: 'total', label: said.formTotal, value: other ? `${moneyText(total, other.code, site.language)} (${moneyText(checked.total, main, site.language)})` : moneyText(checked.total, main, site.language) });
       if (kept.pay && checked.total > 0 && email) {
         try {

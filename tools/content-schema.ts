@@ -9,7 +9,7 @@
  *
  *   bun tools/content-schema.ts      writes docs/content-schema.json
  */
-import { BLOCKS, type BlockDef, COUPON_CODE_MAX, COUPON_KINDS, ENTRY_PART, MAX_COMBINATIONS, MAX_PRODUCT_OPTIONS, MAX_SHIPPING, MAX_VALUES, ORDER_STATES, type Field, FORM_FIELD_KINDS, FILE_KINDS, FORM_FILES_MAX, MAX_FORM_TO, LIST_LOOKS, MARKS, POPUP_LOOK, POPUP_OFTEN, POPUP_WHEN, POPUP_WHERE, TABLE_MAX_COLUMNS, TABLE_MAX_ROWS, TRAIT_PART_PLACES, TRAIT_PART_SHOWS, TYPE_FIELD_KINDS, FIELD_FORMATS, GROUP_FIELD_KINDS, LIST_WHERE_OPS, MAX_GROUP_FIELDS, MAX_LIST_WHERE } from '../src/core/index.ts';
+import { BLOCKS, type BlockDef, COUPON_CODE_MAX, COUPON_KINDS, ENTRY_PART, MAX_COMBINATIONS, MAX_PRODUCT_OPTIONS, MAX_SHIPPING, MAX_VALUES, ORDER_STATES, type Field, FORM_FIELD_KINDS, FILE_KINDS, FORM_FILES_MAX, FORM_PERCENTS_MAX, FORMULA_MAX, PRICE_STEPS_MAX, MAX_FORM_TO, LIST_LOOKS, MARKS, POPUP_LOOK, POPUP_OFTEN, POPUP_WHEN, POPUP_WHERE, TABLE_MAX_COLUMNS, TABLE_MAX_ROWS, TRAIT_PART_PLACES, TRAIT_PART_SHOWS, TYPE_FIELD_KINDS, FIELD_FORMATS, GROUP_FIELD_KINDS, LIST_WHERE_OPS, MAX_GROUP_FIELDS, MAX_LIST_WHERE } from '../src/core/index.ts';
 
 /** A type's field's rules (ADR 0109 d1), checked when an entry is published, never when its draft is saved. */
 const FIELD_RULES = {
@@ -505,6 +505,12 @@ export function contentSchema(): Schema {
                 most: { type: 'integer', minimum: 1, maximum: FORM_FILES_MAX, description: 'A `file` field: how many files, at most 10 MB each.' },
                 prices: { type: 'array', items: { type: 'integer', minimum: 0 }, description: 'A choice: the price of each option, in cents of the main currency, in their order; 0 is no price (ADR 0143 d1).' },
                 unit: { type: 'integer', minimum: 1, description: 'A `number` field: its price for one, in cents of the main currency; the number is then a quantity, 0 to 999 (ADR 0143 d1).' },
+                steps: {
+                  type: 'array',
+                  maxItems: PRICE_STEPS_MAX,
+                  items: { type: 'object', required: ['from', 'unit'], properties: { from: { type: 'integer', minimum: 2, maximum: 999 }, unit: { type: 'integer', minimum: 0 } } },
+                  description: 'A `number` field with a `unit`: prices for more (ADR 0153 d4). From `from` on, each one costs `unit` (cents); the whole quantity is at the price of the last step it reaches. Each step from more, and cheaper, than the one before.',
+                },
               },
             },
           },
@@ -518,6 +524,18 @@ export function contentSchema(): Schema {
           base: { type: 'integer', minimum: 1, description: 'A price always counted, in cents of the main currency (ADR 0143 d1).' },
           pay: { type: 'boolean', description: 'Paid through the shop when its total is more than 0: the visitor is taken to an order of the total (ADR 0143 d3). Needs a required `email` field with no `when`, and the shop on.' },
           rate: { type: 'number', minimum: 0, maximum: 100, description: "A paid form's VAT rate, one of the shop's; left out, the shop's first (ADR 0143 d3)." },
+          percents: {
+            type: 'array',
+            maxItems: FORM_PERCENTS_MAX,
+            items: { type: 'object', required: ['label', 'percent'], properties: { label: { type: 'string', maxLength: 120 }, percent: { type: 'number', minimum: -100, maximum: 100, not: { const: 0 } } } },
+            description: 'Percentages of the total (ADR 0153 d4): a fee (10) or a discount (-5), each shown and kept as a line of its own; translated in `translations.<language>.percents`, in the same order.',
+          },
+          formula: {
+            type: 'string',
+            maxLength: FORMULA_MAX,
+            description:
+              "The total, as a formula (ADR 0153 d4), in the main currency (not cents): numbers, + - * /, brackets, < <= > >= == !=, min, max, round(x[, digits]) and if(condition, then, else). Names: each `number` or choice field's id with `_` for `-`, and `sum` (what the prices add up to). A choice reads its price, or its position (1, 2, …) without prices; boxes without prices read how many are ticked. A form whose formula names anything else is refused when saved, and left without it on import.",
+          },
         },
       },
       settings: {
