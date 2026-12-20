@@ -96,6 +96,7 @@ import { escape, framed, type Notice } from '../../site/framed.ts';
 import { cleanEmail, type Database, type OrderEvent, type Store, type User } from '../../site/store.ts';
 import { type Refund, type RefundWay, refundable, refundedPart, refundedWhole, refundOf, REFUND_REASON_MAX } from './refund.ts';
 import '../../site/languages.ts';
+import { parsePriceRules, priceOn } from '../../../sdk/prices.ts';
 
 type Row = Record<string, unknown>;
 /** A way to deliver an extension offers (ADR 0076 d4.1): `<extension>:<option>`, and `:<point>` for a place to pick it up. */
@@ -308,8 +309,8 @@ export interface LentOrder {
 
 /** What an extension asks an order to be made with (ADR 0114 d2). */
 export interface MakeOrder {
-  /** `<type>/<slug>` of a product with no options, that does not renew. */
-  product: unknown;
+  /** `<type>/<slug>` of a product with no options, that does not renew; not read when `lines` are given. */
+  product?: unknown;
   detail?: unknown;
   name: unknown;
   email: unknown;
@@ -321,7 +322,18 @@ export interface MakeOrder {
   quantity?: unknown;
   /** A coupon's code the buyer typed (ADR 0148 d2), checked and taken as checkout takes one. */
   coupon?: unknown;
+  /** The days the line is for (ADR 0153 d1), `2027-07-03`: priced by the product's rules for each, one of it a day. */
+  on?: unknown;
+  /**
+   * Several lines in one order (ADR 0153 d1), each `{ product, quantity?,
+   * detail?, on? }` under the same rules as one; given, `product`,
+   * `quantity`, `detail` and `on` of the order itself are not read.
+   */
+  lines?: unknown;
 }
+
+/** The most lines an order an extension makes may have (ADR 0153 d1). */
+export const MAKE_LINES_MAX = 24;
 
 /** The most an order an extension makes may count of its product (ADR 0148 d1): a year of nights. */
 export const MAKE_QUANTITY_MAX = 366;
@@ -363,8 +375,10 @@ export interface OrdersLent {
    * paid it (ADR 0148 d3), as the owner's Refund with "by the payment" does:
    * a visitor cancelling a paid booking. Refused when that way gives nothing
    * back by itself (a transfer, a way without refunds): the owner does it.
+   * With `part` (ADR 0153 d1), only so many of one line: one date of a
+   * series paid at once.
    */
-  refund: (id: string, by: string, reason: string) => Promise<LentOrder>;
+  refund: (id: string, by: string, reason: string, part?: { line: number; quantity: number }) => Promise<LentOrder>;
   tracking: (id: string, tracking: string) => Promise<LentOrder>;
   sent: (id: string, tracking: string) => Promise<LentOrder>;
   completed: (id: string) => Promise<LentOrder>;
@@ -2887,12 +2901,15 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       make,
       paid: (id) => changeFor(id, (o) => (o.state === 'waiting' ? { state: 'paid' } : null)),
       refunded: (id) => changeFor(id, (o) => (o.state === 'refunded' ? null : { state: 'refunded' })),
-      refund: async (id, by, reason) => {
+      refund: async (id, by, reason, part) => {
         const order = await orderBy('id', String(id));
         if (!order) throw new Error('there is no such order');
         // All that is left of it, through the way that paid (ADR 0148 d3); nothing kept when that way cannot.
         const left = refundable(order.data);
-        const done = await giveRefund(order, { lines: left.lines.map((quantity, index) => ({ index, quantity })).filter((l) => l.quantity > 0), shipping: left.shipping > 0, extra: 0, way: 'provider', reason }, by, null);
+        // Or so many of one line (ADR 0153 d1): one date of a series, never more than is left of it.
+        if (part && !(Number.isInteger(part.line) && Number.isInteger(part.quantity) && part.quantity >= 1 && part.quantity <= (left.lines[part.line] ?? 0))) throw new Error('that part of the order is not left to give back');
+        const lines = part ? [{ index: part.line, quantity: part.quantity }] : left.lines.map((quantity, index) => ({ index, quantity })).filter((l) => l.quantity > 0);
+        const done = await giveRefund(order, { lines, shipping: !part && left.shipping > 0, extra: 0, way: 'provider', reason }, by, null);
         if ('error' in done) throw new Error(done.error);
         return lentOrder(done.order);
       },
@@ -2952,40 +2969,71 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     ];
   }
 
-  /** An order an extension makes for one product (ADR 0114 d2), as {@link OrdersLent.make} says. */
+  /**
+   * The price of one of a line on the days it is for (ADR 0153 d1): the
+   * dearest of the product's rules by day or season that holds on each,
+   * else its price now. Days of different prices are refused: they are lines
+   * of their own.
+   */
+  async function priceForDays(site: Site, product: string, base: number, days: string[]): Promise<number> {
+    const [typeId, ...rest] = product.split('/');
+    const type = site.types.find((t) => t.id === typeId && t.sells);
+    const field = type?.fields.find((f) => f.prices && f.kind === 'longtext');
+    const entry = type && field ? await store.publishedEntry(type.id, rest.join('/')).catch(() => null) : null;
+    const rules = field && entry ? parsePriceRules(entry.fields?.[field.key]).rules : [];
+    const prices = new Set(days.map((day) => priceOn(rules, day, base)));
+    if (prices.size > 1) throw new Error('the days of one line have different prices: give each price a line of its own');
+    const [price] = [...prices];
+    if (typeof price !== 'number' || price <= 0) throw new Error(`"${product.slice(0, 80)}" has no price on those days`);
+    return price;
+  }
+
+  /** An order an extension makes (ADR 0114 d2), of one line or several (ADR 0153 d1), as {@link OrdersLent.make} says. */
   async function make(asked: MakeOrder): Promise<LentOrder & { link: string }> {
-    const product = String(asked.product ?? '').slice(0, 200);
     const email = cleanEmail(String(asked.email ?? '').slice(0, 300));
     const name = String(asked.name ?? '').replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 120);
     const phone = String(asked.phone ?? '').replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 40);
-    const detail = String(asked.detail ?? '').replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 120);
     if (!email) throw new Error('an order is made for an e-mail address');
     if (!name) throw new Error('an order is made for a name');
     const site = await store.site();
     const settings = await settingsOf();
-    // The nights of a stay (ADR 0148 d1): a whole number, 1 when not given.
-    const quantity = asked.quantity === undefined || asked.quantity === null ? 1 : Number(asked.quantity);
-    if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAKE_QUANTITY_MAX) throw new Error(`an order an extension makes counts 1 to ${MAKE_QUANTITY_MAX} of its product`);
-    const now = await resolve(site, settings, { product, variant: '', quantity });
-    if (now.price === null) throw new Error(`"${product.slice(0, 80)}" is not sold: it has no price, or it has options`);
-    if (now.renews) throw new Error(`${now.name} renews: it is bought through the cart`);
-    const rate = settings.vat ? now.rate : 0;
+    const several = asked.lines !== undefined && asked.lines !== null;
+    if (several && (!Array.isArray(asked.lines) || !asked.lines.length || asked.lines.length > MAKE_LINES_MAX)) throw new Error(`an order an extension makes has 1 to ${MAKE_LINES_MAX} lines`);
+    const askedLines = (several ? (asked.lines as unknown[]) : [asked]).map((l) => (isObject(l) ? l : {}) as Record<string, unknown>);
+    const lines: OrderData['lines'] = [];
+    for (const one of askedLines) {
+      const product = String(one.product ?? '').slice(0, 200);
+      const detail = String(one.detail ?? '').replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 120);
+      // The days it is for (ADR 0153 d1): each a real day, once, one of it a day.
+      const days = one.on === undefined || one.on === null ? null : Array.isArray(one.on) ? one.on.map(String) : [String(one.on)];
+      if (days && (!days.length || days.length > MAKE_QUANTITY_MAX || new Set(days).size !== days.length || days.some((d) => !/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(`${d}T00:00:00Z`))))) throw new Error('a line is for days such as 2027-07-03, each once');
+      // The nights of a stay (ADR 0148 d1): a whole number, 1 when not given; the number of its days when it names them.
+      const quantity = one.quantity === undefined || one.quantity === null ? (days?.length ?? 1) : Number(one.quantity);
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAKE_QUANTITY_MAX) throw new Error(`an order an extension makes counts 1 to ${MAKE_QUANTITY_MAX} of its product`);
+      if (days && days.length !== quantity) throw new Error('a line that names its days counts one of it a day');
+      const now = await resolve(site, settings, { product, variant: '', quantity });
+      if (now.price === null) throw new Error(`"${product.slice(0, 80)}" is not sold: it has no price, or it has options`);
+      if (now.renews) throw new Error(`${now.name} renews: it is bought through the cart`);
+      const price = days ? await priceForDays(site, product, now.price, days) : now.price;
+      lines.push({ product: now.product, variant: '', name: now.name, sku: now.sku, weight: now.weight, price, quantity, rate: settings.vat ? now.rate : 0, ...(detail ? { detail } : {}) });
+    }
     const language = languageOf(site, String(asked.language ?? ''));
-    // A coupon the buyer typed (ADR 0148 d2): checked as the cart checks one, and one use taken, as checkout takes it.
+    // A coupon the buyer typed (ADR 0148 d2): checked as the cart checks one, on the whole order, and one use taken, as checkout takes it.
+    const subtotal = lines.reduce((sum, l) => sum + l.price * l.quantity, 0);
     const typed = couponCode(String(asked.coupon ?? '').slice(0, 80));
     const coupon = typed ? await couponOf(typed) : null;
     if (typed) {
-      const problem = coupon ? couponProblem(coupon, now.price * quantity) : 'ended';
+      const problem = coupon ? couponProblem(coupon, subtotal) : 'ended';
       if (problem) throw new Error(`coupon: ${problem === 'used' ? 'it has been used up' : problem === 'minimum' ? 'the order is below its least sum' : 'there is no such coupon, or it has ended'}`);
       if (!(await takeCoupon(typed))) throw new Error('coupon: it has been used up');
     }
     const data: OrderData = {
       buyer: { name, email, phone, street: '', town: '', county: '', postcode: '', company: null },
-      lines: [{ product: now.product, variant: '', name: now.name, sku: now.sku, weight: now.weight, price: now.price, quantity, rate, ...(detail ? { detail } : {}) }],
+      lines,
       shipping: { id: '', name: '', price: 0, pickup: '' },
       payment: '',
       transfer: null,
-      totals: totalsOf([{ price: now.price, quantity, rate }], null, settings, coupon),
+      totals: totalsOf(lines.map((l) => ({ price: l.price, quantity: l.quantity, rate: l.rate })), null, settings, coupon),
       vat: settings.vat,
       currency: site.business?.currency || 'RON',
       note: '',

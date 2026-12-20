@@ -51,6 +51,35 @@ detail, under the same rules as one (ADR 0114 d2, ADR 0148 d1–d2): the
 prices are the program's, a coupon applies to the whole order, and a refund
 gives back the whole order.
 
+#### Amendment 2026-12-20: who counts the price, and what the build added
+
+Accepted 2026-12-20 (David chose "The program counts it" on the question
+"Decide who works out the weekend or season price of a booking"; he then
+answered "da" to merging the work).
+
+- **The program counts the price of each day.** A selling type may give one
+  long-text field the flag `prices`: the owner writes one rule a line
+  (`Sat-Sun 180`, `06-01 to 08-31 220`, `2027-12-24 300`). The program reads
+  the rules (`parsePriceRules` and `priceOn` in `@uhlaka/sdk`, shared with
+  extensions so they can show the same price before booking) and prices each
+  day itself; the dearest rule that holds wins, else the entry's price. No
+  extension ever sets a price.
+- **`on`.** A line of `host.orders.make` may name its days (`on`, each once);
+  its quantity is then one a day, and the program refuses a line whose days
+  have different prices, so the extension gives each price its own line.
+  An order an extension makes has 1 to 24 lines.
+- **A refund of part of an order.** `host.orders.refund` takes an optional
+  part (a line and a quantity), so one date of a series paid at once can be
+  given back. Shipping is only given back with the whole order. This changes
+  "a refund gives back the whole order" above.
+- **A trait's fields are counted apart.** A type keeps up to 12 fields of its
+  own, and the traits an extension adds to it (ADR 0114 d1) up to 16 more,
+  since Bookings now adds more than 12.
+- **Booked times overlap, not only start.** A 60-minute service at 10:00 now
+  also takes 10:30 from another booking with the same person or room, which
+  several services in a row need.
+- No schema step was needed; 21 stays free.
+
 ### d2. Text messages: an extension that sends them, for any part of the site
 
 A new extension, **`sms/`** in `uhlaka-extensions`, is a way to send text

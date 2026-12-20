@@ -75,6 +75,12 @@ export interface TypeField {
   renewsIn?: true;
   /** A trait's number field (ADR 0151 d4): the days an entry sold that renews is free first, 0 to 90. */
   trial?: true;
+  /**
+   * A trait's long text field of a type that sells (ADR 0153 d1): its prices
+   * by day of the week or by season, one rule a line, read by `parsePriceRules`
+   * (`sdk/prices.ts`) when an extension's order names the days it is for.
+   */
+  prices?: true;
 }
 /**
  * What a part of the entry a trait adds shows, from a closed set: the
@@ -292,6 +298,12 @@ export const RESERVED_SLUGS: readonly string[] = ['media', 'assets', 'admin', 'a
 
 export const MAX_TYPES = 12;
 export const MAX_TYPE_FIELDS = 12;
+/**
+ * The fields an extension's trait may add to a type, counted apart from the
+ * owner's own {@link MAX_TYPE_FIELDS} (ADR 0153 d1): a service with prices
+ * by day, a series and added services needs all sixteen.
+ */
+export const MAX_TRAIT_FIELDS = 16;
 
 /** The blog of an old site or of a WordPress import: dated, with categories and a feed. A type like any other, which the owner may rename or remove; never made for a new site (ADR 0093). */
 export const postsType = (name = 'Blog'): ContentType => ({
@@ -316,7 +328,10 @@ function cleanFields(input: unknown, inGroup = false): TypeField[] {
   /** What each kept field asked for as "shown only when", at the same place. */
   const whens: unknown[] = [];
   for (const raw of Array.isArray(input) ? input : []) {
-    if (!isObject(raw) || out.length >= (inGroup ? MAX_GROUP_FIELDS : MAX_TYPE_FIELDS)) continue;
+    if (!isObject(raw)) continue;
+    // A trait's fields are counted apart from the owner's (ADR 0153 d1).
+    const marked = !inGroup && typeof raw.trait === 'string' && TRAIT.test(raw.trait);
+    if (out.filter((f) => !!f.trait === marked).length >= (inGroup ? MAX_GROUP_FIELDS : marked ? MAX_TRAIT_FIELDS : MAX_TYPE_FIELDS)) continue;
     const label = str(raw.label, 60).replace(/\s+/g, ' ').trim();
     const key = keyOf(raw.key) || keyOf(label);
     if (!label || !key || seen.has(key)) continue;
@@ -328,6 +343,7 @@ function cleanFields(input: unknown, inGroup = false): TypeField[] {
     if (field.trait && kind === 'number' && raw.renews === true) field.renews = true;
     if (field.trait && kind === 'choice' && raw.renewsIn === true) field.renewsIn = true;
     if (field.trait && kind === 'number' && raw.trial === true) field.trial = true;
+    if (field.trait && kind === 'longtext' && raw.prices === true) field.prices = true;
     if (kind === 'choice') field.options = choicesOf(raw.options);
     if (kind === 'entries') {
       field.to = slugify(raw.to);

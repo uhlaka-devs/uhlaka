@@ -198,7 +198,7 @@ export function shopGate(store: Store): ShopGate {
       make: (asked) => lend((l) => l.make(asked)),
       paid: (id) => lend((l) => l.paid(id)),
       refunded: (id) => lend((l) => l.refunded(id)),
-      refund: (id, by, reason) => lend((l) => l.refund(id, by, reason)),
+      refund: (id, by, reason, part) => lend((l) => l.refund(id, by, reason, part)),
       tracking: (id, tracking) => lend((l) => l.tracking(id, tracking)),
       sent: (id, tracking) => lend((l) => l.sent(id, tracking)),
       completed: (id) => lend((l) => l.completed(id)),

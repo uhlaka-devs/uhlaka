@@ -620,17 +620,23 @@ export function extensionHost(
         return shopGate(store).lent.changePlan(String(args[0] ?? ''), String(args[1] ?? ''), String(args[2] ?? ''), { from: period.from, until: period.until }, chargeAgain);
       }
       case 'orders.make': {
-        // An order of one product the extension makes (ADR 0114 d2): a paid booking.
+        // An order the extension makes (ADR 0114 d2): a paid booking, of one line or several (ADR 0153 d1).
         if (!action.uses.includes('orders')) throw new Error(`the action "${action.name}" did not declare that it uses "orders"`);
         const { shopGate } = await import('../parts/shop/gate.ts');
         const asked = (isObject(args[0]) ? args[0] : {}) as Record<string, unknown>;
-        return shopGate(store).lent.make({ product: asked.product, detail: asked.detail, name: asked.name, email: asked.email, phone: asked.phone, visitor: asked.visitor, language: asked.language, quantity: asked.quantity, coupon: asked.coupon });
+        const lineOf = (l: unknown) => {
+          const one = (isObject(l) ? l : {}) as Record<string, unknown>;
+          return { product: one.product, detail: one.detail, quantity: one.quantity, on: one.on };
+        };
+        return shopGate(store).lent.make({ product: asked.product, detail: asked.detail, name: asked.name, email: asked.email, phone: asked.phone, visitor: asked.visitor, language: asked.language, quantity: asked.quantity, coupon: asked.coupon, on: asked.on, ...(Array.isArray(asked.lines) ? { lines: asked.lines.slice(0, 100).map(lineOf) } : asked.lines !== undefined ? { lines: asked.lines } : {}) });
       }
       case 'orders.refund': {
         // The whole order given back through the way that paid it (ADR 0148 d3): a visitor cancelling a paid booking.
         if (!action.uses.includes('orders')) throw new Error(`the action "${action.name}" did not declare that it uses "orders"`);
         const { shopGate } = await import('../parts/shop/gate.ts');
-        return shopGate(store).lent.refund(String(args[0] ?? ''), extension.manifest.displayName, String(args[1] ?? '').replace(/\s+/g, ' ').trim().slice(0, 300));
+        // Or so many of one line (ADR 0153 d1): one date of a series paid at once.
+        const part = isObject(args[2]) ? { line: Number((args[2] as Record<string, unknown>).line), quantity: Number((args[2] as Record<string, unknown>).quantity) } : undefined;
+        return shopGate(store).lent.refund(String(args[0] ?? ''), extension.manifest.displayName, String(args[1] ?? '').replace(/\s+/g, ' ').trim().slice(0, 300), part);
       }
       case 'mail.forget': {
         // An address a visitor gave it, forgotten with what the extension kept of them (ADR 0114 d3).
