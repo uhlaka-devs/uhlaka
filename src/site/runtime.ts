@@ -310,6 +310,8 @@ export function startRuntime(
   if (extensions.invoicing) shop.invoiceBy(extensions.invoicing);
   // Money given back by the extension whose way paid (ADR 0135 d1).
   if (extensions.refunding) shop.refundBy(extensions.refunding);
+  // Text messages sent by the text-message extension that is on (ADR 0153 d2).
+  if (extensions.texting) shop.textBy(extensions.texting);
   const visitors = visitorGate(
     store,
     {

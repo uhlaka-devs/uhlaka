@@ -121,6 +121,8 @@ export interface OrderData {
   waived?: string;
   /** The buyer asked not to be e-mailed for a review (ADR 0135 d6). */
   noReviewMail?: true;
+  /** The buyer ticked "Text me about my order" at checkout (ADR 0153 d2): the only way a text reaches their number. */
+  texts?: true;
   /** When the e-mail that asks for a review was sent (ADR 0135 d6): never twice. */
   reviewAsked?: string;
   /**
@@ -195,6 +197,17 @@ export interface Invoicer {
   who: () => Promise<{ name: string; title: string } | null>;
   /** Asks for the invoice of an order, or for the storno of `of`; throws what the app said. */
   make: (question: 'invoice.make' | 'invoice.storno', order: unknown, of?: { series: string; number: string }) => Promise<MadeInvoice>;
+}
+
+/**
+ * Text messages (ADR 0153 d2): the extension that is on and sends them, and
+ * one message sent through it. `to` is a number in international form, or
+ * `owner`; `what` names what it is about; `from` who asks (`shop`, or an
+ * extension's name). Throws when it was not sent, after writing why in the log.
+ */
+export interface Texting {
+  who: () => Promise<{ name: string; title: string } | null>;
+  send: (asked: { to: string; text: string; what: string; language: string; from: string }) => Promise<void>;
 }
 
 /**
@@ -487,6 +500,8 @@ export function checkoutForm(
     due?: number;
     /** The box to have the cart e-mailed if the buyer does not finish (ADR 0135 d3): shown while the owner reminds carts. */
     remind?: boolean;
+    /** The box for text messages about the order (ADR 0153 d2): shown while a text-message extension is on and the owner sends buyers one. */
+    texts?: boolean;
     /** The sentence that a review will be asked for, with a box to say no (ADR 0135 d6). */
     reviewMail?: boolean;
   },
@@ -522,6 +537,10 @@ export function checkoutForm(
       ? `<p class="form-field form-consent"><label><input type="checkbox" name="remind" value="yes"${typed.remind === 'yes' ? ' checked' : ''} data-cart-remind> ${escape(said.checkoutRemind)}</label></p>`
       : '') +
     field(said.checkoutPhone, 'phone', 'tel', 'maxlength="30" autocomplete="tel" required') +
+    // Not ticked, not needed (ADR 0153 d2): only a buyer who asks gets text messages.
+    (options.texts
+      ? `<p class="form-field form-consent" data-checkout-texts><label><input type="checkbox" name="texts" value="yes"${typed.texts === 'yes' ? ' checked' : ''}> ${escape(said.checkoutTexts)}</label></p>`
+      : '') +
     (delivered
       ? `<fieldset${bad.has('shipping') ? ' aria-invalid="true"' : ''}><legend>${escape(said.checkoutShipping)}</legend>${shipping}</fieldset>` +
         `<h2>${escape(said.checkoutAddress)}</h2>` +

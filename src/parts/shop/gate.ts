@@ -7,7 +7,7 @@
 import { type AccountSection, type ContentType, normalizeShopSettings, rateBetween, sellerMissing, type ShopSettings, type ShopShown, slugify, str } from '../../core/index.ts';
 import { wordsFor } from '../../blocks/words.ts';
 import type { FormOrder, OrdersLent, Shop, ShopDeps } from './shop.ts';
-import type { Invoicer, Refunder } from './pages.ts';
+import type { Invoicer, Refunder, Texting } from './pages.ts';
 import type { Store, User } from '../../site/store.ts';
 
 const json = (data: unknown, status = 200): Response =>
@@ -39,6 +39,8 @@ export interface ShopGate {
   invoiceBy: (invoicer: Invoicer) => void;
   /** Who gives money back on an order (ADR 0135 d1): the payment extensions, given by the process that runs them. */
   refundBy: (refunder: Refunder) => void;
+  /** Who sends text messages (ADR 0153 d2): the text-message extension, given by the process that runs them. */
+  textBy: (texting: Texting) => void;
 }
 
 /**
@@ -82,8 +84,9 @@ export function shopGate(store: Store): ShopGate {
   let loading: Promise<Shop> | null = null;
   let invoicer: Invoicer | null = null;
   let refunder: Refunder | null = null;
+  let texting: Texting | null = null;
   const open = (): Promise<Shop> => {
-    loading ??= import('./shop.ts').then((m) => m.openShop(store, () => invoicer, () => refunder)).catch((error: unknown) => {
+    loading ??= import('./shop.ts').then((m) => m.openShop(store, () => invoicer, () => refunder, () => texting)).catch((error: unknown) => {
       loading = null;
       throw error;
     });
@@ -211,6 +214,9 @@ export function shopGate(store: Store): ShopGate {
     },
     refundBy(given) {
       refunder = given;
+    },
+    textBy(given) {
+      texting = given;
     },
   };
   gates.set(store, gate);
