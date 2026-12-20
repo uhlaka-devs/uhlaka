@@ -130,9 +130,10 @@ export interface ExtensionAction {
 /**
  * The program's data an extension may read, declared (ADR 0062 d4): the
  * published pages, with visitor accounts (ADR 0064 d7) the members and
- * e-mail to them, and with the shop (ADR 0065 d9) its orders.
+ * e-mail to them, with the shop (ADR 0065 d9) its orders, and (ADR 0153 d2)
+ * text messages to a number a visitor gave it.
  */
-export const PROGRAM_DATA = ['published', 'members', 'mail', 'orders'] as const;
+export const PROGRAM_DATA = ['published', 'members', 'mail', 'orders', 'sms'] as const;
 export type ProgramData = (typeof PROGRAM_DATA)[number];
 
 /**
@@ -216,6 +217,22 @@ export type InvoiceQuestion = (typeof INVOICE_QUESTIONS)[number];
 export const ACCOUNT_QUESTIONS = ['account.section', 'access.check', 'account.data'] as const;
 export type AccountQuestion = (typeof ACCOUNT_QUESTIONS)[number];
 const isAccountQuestion = (question: string): question is AccountQuestion => (ACCOUNT_QUESTIONS as readonly string[]).includes(question);
+
+/**
+ * The question a text-message extension answers (ADR 0153 d2), in the fifth
+ * format, as a payment extension answers `checkout.payment`: `sms.send`, with
+ * `{ to, text, what, language }`, sends one message through the provider the
+ * owner signed up with, answered `{ sent: true }`, or `{ sent: false, error }`.
+ * `to` is a number in international form (`+40722123456`), or `owner`: the
+ * owner's own number, which only the extension keeps. The program asks only
+ * the first extension that is on and answers it.
+ */
+export const SMS_QUESTIONS = ['sms.send'] as const;
+export type SmsQuestion = (typeof SMS_QUESTIONS)[number];
+/** How long a text message is waited for: the provider is called while the visitor waits. */
+export const SMS_SECONDS = 15;
+/** A text message, at most: three parts of a long message, which a phone shows as one. */
+export const SMS_MAX = 459;
 /** How long a visitor's data waits for an extension's part of it, and how large that part may be. */
 export const ACCOUNT_DATA_SECONDS = 5;
 export const ACCOUNT_DATA_BYTES = 256 * 1024;
@@ -303,7 +320,7 @@ export interface PaymentMethod {
 }
 
 export interface ExtensionAnswer {
-  question: Question | ConversationQuestion | CheckoutQuestion | InvoiceQuestion | AccountQuestion;
+  question: Question | ConversationQuestion | CheckoutQuestion | InvoiceQuestion | AccountQuestion | SmsQuestion;
   action: string;
   /** For `checkout.payment`, the ways to pay it offers. */
   methods: PaymentMethod[];
@@ -313,7 +330,12 @@ export interface ExtensionAnswer {
 
 /** The kinds of field a public block asks for (ADR 0062 d6): those of the form builder, and a consent to tick. */
 /** `time` (ADR 0114 d5): a time of day, sent as `HH:MM`, 24 hours. */
-export const BLOCK_FIELD_KINDS = ['text', 'textarea', 'email', 'phone', 'number', 'date', 'time', 'select', 'consent'] as const;
+/**
+ * `texts` (ADR 0153 d2): a box the visitor may tick, never ticked by default
+ * and never required, to get text messages at the block's phone number. Only
+ * a number sent with it ticked may be texted by the extension.
+ */
+export const BLOCK_FIELD_KINDS = ['text', 'textarea', 'email', 'phone', 'number', 'date', 'time', 'select', 'consent', 'texts'] as const;
 export type BlockFieldKind = (typeof BLOCK_FIELD_KINDS)[number];
 /** The names the block's form itself sends, which no field may take. */
 export const BLOCK_RESERVED: readonly string[] = ['back', 'block', 'form', 'website'];
@@ -1086,7 +1108,7 @@ function blockField(raw: unknown, problems: string[], where: string): PublicBloc
     key,
     label: text(raw.label, 400) || key,
     kind,
-    required: kind === 'consent' || raw.required === true,
+    required: kind === 'consent' || (kind !== 'texts' && raw.required === true),
     options,
     ...(from && kind === 'select' && KEY.test(from) ? { from } : {}),
     ...(when ? { when } : {}),
@@ -1114,6 +1136,12 @@ function publicBlocks(m: Record<string, unknown>, routes: ExtensionRoute[], prob
       if (fields.some((x) => x.key === one.key)) problems.push(`${name}.${one.key}: a field's key is used once`);
       else fields.push(one);
     }
+    // The box for text messages (ADR 0153 d2): one, beside the number it is about, in a block whose actions may text.
+    const boxes = fields.filter((f) => f.kind === 'texts');
+    if (boxes.length > 1) problems.push(`${name}: a block has one box for text messages`);
+    if (boxes.length && !fields.some((f) => f.kind === 'phone')) problems.push(`${name}: a box for text messages goes with a phone field in the same block`);
+    if (boxes.length && format < 5) problems.push(`${name}: a box for text messages needs the fifth format`);
+    if (boxes.length && !list(m.uses).includes('sms')) problems.push(`${name}: a box for text messages is for an extension that declares "sms" in "uses"`);
     // Before the fifth format a block named no group: it is a form, and goes with the forms.
     const group = format >= 5 ? BLOCK_GROUP_IDS.find((g) => g === b.group) : 'forms';
     if (!group) problems.push(`the block "${name}" names its group of "Add a block": one of ${BLOCK_GROUP_IDS.join(', ')}`);
@@ -1139,7 +1167,7 @@ function thirdParts(m: Record<string, unknown>, actions: ExtensionAction[], prob
   for (const u of list(m.uses)) if (!PROGRAM_DATA.includes(u as ProgramData)) problems.push(`an extension reads ${PROGRAM_DATA.join(', ')} of the program's data ("${text(u, 40)}")`);
   for (const a of actions) for (const u of a.uses) if (!uses.includes(u)) problems.push(`${a.name}: it reads "${u}", which the extension does not declare in "uses"`);
   const answers: ExtensionAnswer[] = [];
-  const asked: string[] = [...Object.keys(QUESTIONS), ...CONVERSATION_QUESTIONS, ...(format >= 4 ? [...CHECKOUT_QUESTIONS, ...INVOICE_QUESTIONS] : []), ...(format >= 5 ? ACCOUNT_QUESTIONS : [])];
+  const asked: string[] = [...Object.keys(QUESTIONS), ...CONVERSATION_QUESTIONS, ...(format >= 4 ? [...CHECKOUT_QUESTIONS, ...INVOICE_QUESTIONS] : []), ...(format >= 5 ? [...ACCOUNT_QUESTIONS, ...SMS_QUESTIONS] : [])];
   for (const q of list(m.answers).slice(0, 12)) {
     if (!isObject(q)) continue;
     const question = asked.find((x) => x === q.question) as ExtensionAnswer['question'] | undefined;
@@ -1184,6 +1212,8 @@ function thirdParts(m: Record<string, unknown>, actions: ExtensionAction[], prob
     else mails.push({ name, subject, text: body });
   }
   if (mails.length && !uses.includes('mail')) problems.push('it declares messages to visitors, and does not declare "mail" in "uses"');
+  // The extension that sends text messages is not one that asks for them (ADR 0153 d2): it would ask itself.
+  if (answers.some((x) => x.question === 'sms.send') && uses.includes('sms')) problems.push('answering sms.send, it sends text messages itself: it does not declare "sms" in "uses"');
   return { answers, uses, mails };
 }
 
@@ -1323,6 +1353,8 @@ export function extensionAsks(manifest: ExtensionManifest): {
   delivery: boolean;
   /** Whether it makes the shop's invoices (ADR 0081 d3). */
   invoices: boolean;
+  /** Whether it sends text messages (ADR 0153 d2). */
+  texts: boolean;
   /** The content types it brings, by the names it proposes (ADR 0089 d1). */
   types: string[];
 } {
@@ -1351,6 +1383,7 @@ export function extensionAsks(manifest: ExtensionManifest): {
     payments: manifest.answers.flatMap((a) => a.methods.map((m) => m.label)),
     delivery: manifest.answers.some((a) => a.question === 'checkout.delivery'),
     invoices: manifest.answers.some((a) => a.question === 'invoice.make'),
+    texts: manifest.answers.some((a) => a.question === 'sms.send'),
     types: (manifest.types ?? []).map((t) => t.name),
   };
 }
@@ -1409,7 +1442,7 @@ export const shownRow = (of: ExtensionCollection, row: Record<string, unknown>):
   Object.fromEntries(Object.entries(row).map(([k, v]) => [k, of.fields.find((f) => f.key === k)?.kind === 'secret' ? (v ? '••••••' : '') : v]));
 
 /** How long each kind of a block's answer may be (ADR 0062 d6), as the form builder's (ADR 0049). */
-const BLOCK_ANSWER_MAX: Record<BlockFieldKind, number> = { text: 200, textarea: 5000, email: 254, phone: 40, number: 30, date: 10, time: 5, select: 120, consent: 3 };
+const BLOCK_ANSWER_MAX: Record<BlockFieldKind, number> = { text: 200, textarea: 5000, email: 254, phone: 40, number: 30, date: 10, time: 5, select: 120, consent: 3, texts: 3 };
 
 /**
  * What a visitor sent with an extension's block (ADR 0062 d6), checked field
@@ -1445,6 +1478,7 @@ export function cleanBlockPost(block: PublicBlock, sent: URLSearchParams): { fie
           else if (!f.options.includes(given)) problems.push(`${f.key}: not one of its options`);
           break;
         case 'consent':
+        case 'texts':
           value = given === 'yes';
           break;
         case 'text':
@@ -1452,7 +1486,7 @@ export function cleanBlockPost(block: PublicBlock, sent: URLSearchParams): { fie
           value = given.replace(/\s*\n\s*/g, ' ');
           break;
       }
-    if (f.kind === 'consent' && value !== true) value = false;
+    if ((f.kind === 'consent' || f.kind === 'texts') && value !== true) value = false;
     // A field drawn on some pages only (ADR 0148 d4) is never needed by the server: the page asks for it where it is drawn.
     if (f.required && !f.when && !f.from && (value === null || value === false)) problems.push(`${f.key}: needed`);
     fields[f.key] = value;

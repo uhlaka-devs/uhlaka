@@ -370,6 +370,20 @@ What Uhlaka is and what it does: [README.md](README.md),
   extension's `~addresses`, at most 10 an hour); a page a route answers may
   carry `posts`, buttons that post back to it; a block's field may be a
   `time`; a view may be placed in `shop`, a screen in the Shop group.
+- **Text messages** (ADR 0153 d2): an extension that sends them answers
+  `sms.send` (`texting` in `src/site/extensions.ts`, the first that is on),
+  with `{ to, text, what, language, from }`, `to` a number in international
+  form or `owner` (the owner's number, kept only by that extension). Another
+  extension sends one with `host.sms.send(number, text, what)` (`uses:
+  ["sms"]`), only to a number typed into one of its blocks with a field of
+  kind `texts` ticked (kept in its `~numbers`, `cleanNumber` and
+  `numberMayBeTexted` in `extension-addresses.ts`, at most 5 an hour), or to
+  `owner`. The box is never required, and `store.extensionBlocks()` leaves
+  it out while no text-message extension is on. The shop's texts
+  (`ShopSettings.texts`, `textAbout` in `shop.ts`) go only to a buyer whose
+  order has `data.texts` (the checkout's box) and to the owner, each off
+  until turned on; their words are the site's (`textOrder*`). Never send a
+  text that is not about something the visitor did, and never to a list.
 - **A newsletter** (ADR 0115): a message to an address a visitor gave may
   name `entry` (`<type>/<slug>` of one of the extension's own types,
   published): the program fills `{title}` and `{text}` with its words as

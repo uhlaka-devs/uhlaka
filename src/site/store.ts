@@ -4639,8 +4639,16 @@ export class Store {
 
   /** The blocks the extensions that are on add to the public site (ADR 0062 d6), by `<extension>/<block>`. */
   async extensionBlocks(): Promise<Record<string, ExtensionBlockDef>> {
+    const on = (await this.extensions()).filter((e) => e.enabled);
+    // The box for text messages (ADR 0153 d2) is drawn only while an extension that sends them is on.
+    const texting = on.some((e) => e.manifest.answers.some((a) => a.question === 'sms.send'));
     return Object.fromEntries(
-      (await this.extensions()).filter((e) => e.enabled).flatMap((e) => e.manifest.blocks.map((block) => [`${e.manifest.name}/${block.name}`, { extension: e.manifest.name, block, messages: e.manifest.messages }])),
+      on.flatMap((e) =>
+        e.manifest.blocks.map((block) => [
+          `${e.manifest.name}/${block.name}`,
+          { extension: e.manifest.name, block: texting ? block : { ...block, fields: block.fields.filter((f) => f.kind !== 'texts') }, messages: e.manifest.messages },
+        ]),
+      ),
     );
   }
 

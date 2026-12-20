@@ -102,6 +102,11 @@ Each piece gets its own record when it is built, as before, and its guide.
 
 ### d3. Left out of the program, with the reason
 
+*Weighed again 2026-12-20 (d4):* bookings that repeat or take several
+services, a price by day or season, text messages, a series of cart e-mails
+and sums other than adding are built before beta 1 (ADR 0153); the rest
+stays out.
+
 Added to ADR 0131 d3. An extension may bring any of them; each comes back as
 a record of its own if a site asks.
 

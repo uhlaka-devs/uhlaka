@@ -9,6 +9,9 @@
  *   the extension when it is removed.
  * - d4: the buttons that post on a page a route answers: each a form of the
  *   site, with no script, that sends its values back to the same route.
+ *
+ * And, with text messages (ADR 0153 d2), the phone numbers visitors typed
+ * with the box for text messages ticked ({@link NUMBERS}), kept the same way.
  */
 import { cleanEmail, type Store } from './store.ts';
 
@@ -42,6 +45,60 @@ export async function addressMayBeWritten(store: Store, extension: string, to: s
   if (sent.length >= MAILS_PER_HOUR) throw new Error(`an address is sent at most ${MAILS_PER_HOUR} messages an hour by an extension`);
   await store.saveExtensionRow(extension, ADDRESSES, { ...kept, sent: [...sent, now] }, kept.id, new Date(), ['address']);
   return { address, language: typeof kept.language === 'string' && kept.language ? kept.language : (await store.site()).language };
+}
+
+/** The collection the phone numbers are kept in (ADR 0153 d2), as the addresses are. */
+export const NUMBERS = '~numbers';
+/** At most so many text messages an hour to one number, from one extension: each costs the owner. */
+export const TEXTS_PER_HOUR = 5;
+
+/**
+ * A phone number as text messages are sent to it: `+` and its digits. One
+ * written with `00` is international; one with a single leading `0` is a
+ * number of the site's country (`0722 123 456` in Romania is
+ * `+40722123456`), and `country` is that country's calling code, without
+ * `+`. '' for what is not a number.
+ */
+export function cleanNumber(typed: string, country: string): string {
+  const raw = typed.slice(0, 40).replace(/[\s().\-/]/g, '');
+  let digits = '';
+  if (/^\+\d+$/.test(raw)) digits = raw.slice(1);
+  else if (/^00\d+$/.test(raw)) digits = raw.slice(2);
+  else if (/^0\d+$/.test(raw) && /^\d{1,3}$/.test(country)) digits = country + raw.slice(1);
+  else return '';
+  return /^[1-9]\d{7,14}$/.test(digits) ? `+${digits}` : '';
+}
+
+/** The calling codes of the countries a site may be in, for numbers written without one; Romania's when it is not known. */
+const CALLING: Record<string, string> = { RO: '40', MD: '373', DE: '49', AT: '43', FR: '33', IT: '39', ES: '34', GB: '44', IE: '353', NL: '31', BE: '32', PL: '48', HU: '36', BG: '359', CZ: '420', SK: '421', GR: '30', PT: '351', US: '1', CA: '1' };
+export const callingCode = (country: string | undefined): string => CALLING[(country ?? '').toUpperCase()] ?? '40';
+
+/**
+ * Keeps a number a visitor typed into one of the extension's blocks with the
+ * box for text messages ticked (ADR 0153 d2). Without the box, nothing is kept.
+ */
+export async function rememberNumber(store: Store, extension: string, typed: string, language: string, country: string): Promise<void> {
+  const number = cleanNumber(typed, country);
+  if (!number) return;
+  const kept = await store.extensionRowBy(extension, NUMBERS, 'number', number);
+  const said = languageOf(language) || (await store.site()).language;
+  if (kept) await store.saveExtensionRow(extension, NUMBERS, { ...kept, language: said }, kept.id, new Date(), ['number']);
+  else await store.saveExtensionRow(extension, NUMBERS, { number, language: said, sent: [] }, null, new Date(), ['number']);
+}
+
+/**
+ * Whether the extension may text this number now: one a visitor gave it with
+ * the box ticked, under the hour's limit. Counts the message; throws when it
+ * may not.
+ */
+export async function numberMayBeTexted(store: Store, extension: string, to: string, country: string, now: number): Promise<{ number: string; language: string }> {
+  const number = cleanNumber(to, country);
+  const kept = number ? await store.extensionRowBy(extension, NUMBERS, 'number', number) : null;
+  if (!kept) throw new Error('a number is texted only when a visitor gave it in one of its blocks, with the box for text messages ticked');
+  const sent = (Array.isArray(kept.sent) ? kept.sent : []).filter((t): t is number => typeof t === 'number' && t > now - HOUR);
+  if (sent.length >= TEXTS_PER_HOUR) throw new Error(`a number is sent at most ${TEXTS_PER_HOUR} text messages an hour by an extension`);
+  await store.saveExtensionRow(extension, NUMBERS, { ...kept, sent: [...sent, now] }, kept.id, new Date(), ['number']);
+  return { number, language: typeof kept.language === 'string' && kept.language ? kept.language : (await store.site()).language };
 }
 
 /** A button that posts on a page a route answers (ADR 0114 d4). */
