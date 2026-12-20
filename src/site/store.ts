@@ -174,6 +174,19 @@ import { API_KEY_DAYS, API_KEY_PREFIX, API_KEYS_MAX, API_ORIGINS, API_PREVIEW, t
 import { API_LIMITS, type ApiLimitNumbers, cleanLimits } from './api-limits.ts';
 import { createHash, hkdfSync, timingSafeEqual } from 'node:crypto';
 import { BACKUP_VERSION, backupMac, isSealed, matchBackupCode, openSecret, sealSecret } from './totp.ts';
+import { type AuthKeyPlace, placeFor } from './auth-key.ts';
+
+/** A key drawn from the site's key for one use (HKDF-SHA-256); the same for a key kept anywhere. */
+const drawnKey = (root: Buffer, use: 'totp' | 'backup' | 'earlier'): Buffer => Buffer.from(hkdfSync('sha256', root, Buffer.alloc(0), `uhlaka ${use} v1`, 32));
+
+/** A sealed value opened with a key, or null when that key or that person is not the one it was sealed with. */
+const tryOpen = (key: Buffer, id: string, kept: string): string | null => {
+  try {
+    return openSecret(key, id, kept);
+  } catch {
+    return null;
+  }
+};
 import './languages.ts';
 
 /** What is kept with translations: a page, or a section (ADR 0033). */
@@ -791,6 +804,13 @@ export interface OpenOptions {
    * site in memory.
    */
   media?: MediaFiles;
+  /**
+   * Where the site's key for signing in is kept, outside the database (ADR
+   * 0106, amended 2026-12-20). Left out: `UHLAKA_AUTH_KEY`, or else the
+   * site's key file (`placeFor`). Null, as on a Cloudflare Worker given no
+   * key: in the database, as before.
+   */
+  authKey?: AuthKeyPlace | null;
 }
 
 /** Where the owner's choice of where the library's files are kept is (ADR 0100 d2); it belongs to the server, not in a backup. */
@@ -804,12 +824,22 @@ const PROGRAM = 'program';
 /** The key that signs links to preview a draft (ADR 0098 d3): this server's, so a site put back elsewhere does not open its links. */
 const PREVIEW_SECRET = 'preview:secret';
 /**
- * The site's key for what signs people in (ADR 0106, amended 2026-12-18): 32
- * random bytes from which the key that seals the TOTP secrets and the key of
- * the backup codes' HMAC are drawn. This server's, as the two-factor tables
- * are: never in a backup.
+ * Where the site's key for what signs people in was kept until 2026-12-20
+ * (ADR 0106, amended 2026-12-18): 32 random bytes from which the key that
+ * seals the TOTP secrets and the key of the backup codes' HMAC are drawn.
+ * Since 2026-12-20 the key is kept outside the database (`auth-key.ts`), and
+ * one found here is moved out and deleted. It stays only on a Cloudflare
+ * Worker given no `UHLAKA_AUTH_KEY`, and is written back for `uhlaka
+ * rollback` to a program from before. Never in a backup.
  */
 const AUTH_KEY = 'auth:key';
+/**
+ * The keys that sealed before the one in use, sealed with it (ADR 0106,
+ * amended 2026-12-20): only to check a backup code made under one of them,
+ * which cannot be made again without the code. Opens nothing without the key
+ * outside the database. Never in a backup.
+ */
+const AUTH_EARLIER = 'auth:earlier';
 /** What the program noted before it changed the site's shape (ADR 0098 d6), for `uhlaka rollback`. */
 const UPDATE_NOTE = 'update:note';
 
@@ -852,6 +882,13 @@ export class Store {
 
   /** On D1 (ADR 0116 d2) a transaction's writes are sent as one batch when it ends, so a write's count is not known inside it. */
   readonly batched: boolean;
+
+  /** Where the site's key for signing in is kept (ADR 0106, amended 2026-12-20); null: in the database. */
+  private keyPlace: AuthKeyPlace | null = null;
+  /** The site's key once it is settled, the first time a process needs it, and the keys that sealed before it. */
+  private keyReady: Promise<{ key: Buffer; earlier: Buffer[] }> | null = null;
+  /** Where what the store does by itself is said (the log given when it was opened). */
+  private say: (line: string) => void = (line) => console.warn(line);
 
   private constructor(private readonly sql: SQL, kind: DatabaseKind, batched = false) {
     this.kind = kind;
@@ -899,7 +936,9 @@ export class Store {
         ? new SQL({ adapter: 'sqlite', filename: address.replace(/^sqlite:\/\//i, ''), create: true } as unknown as ConstructorParameters<typeof SQL>[0])
         : new SQL(address.replace(/^mariadb:/i, 'mysql:'));
     const store = new Store(sql, kind);
+    if (options.log) store.say = options.log;
     try {
+      store.keyPlace = options.authKey === undefined ? placeFor(address) : options.authKey;
       store.local = options.media && options.media.kind !== 's3' ? options.media : address === ':memory:' ? memoryFiles() : diskFiles(mediaFolder(address));
       store.files = options.media ?? store.local;
       // The S3 storage the owner chose, once the database says so; a site given its files' place keeps it.
@@ -921,6 +960,8 @@ export class Store {
    */
   static async openD1(db: D1Database, media: MediaFiles, options: OpenOptions = {}): Promise<Store> {
     const store = new Store(d1Sql(db) as unknown as SQL, 'sqlite', true);
+    if (options.log) store.say = options.log;
+    store.keyPlace = options.authKey ?? null;
     store.local = media;
     store.files = media;
     await store.prepare(options);
@@ -4235,19 +4276,115 @@ export class Store {
 
   // Two-factor sign-in (ADR 0105): the app's secret, sealed, the last step used, and what is kept of the backup codes.
 
-  /**
-   * A key drawn from the site's key for what signs people in (HKDF-SHA-256),
-   * one for each use. The site's key is made the first time it is asked for;
-   * of two processes that make it at once, the first one written is kept.
-   */
+  /** A key drawn from the site's key for what signs people in (HKDF-SHA-256), one for each use. */
   private async authKey(use: 'totp' | 'backup'): Promise<Buffer> {
+    return drawnKey((await this.siteKey()).key, use);
+  }
+
+  /** The site's key and the keys that sealed before it, settled once in each process (`settleSiteKey`). */
+  private siteKey(): Promise<{ key: Buffer; earlier: Buffer[] }> {
+    this.keyReady ??= this.settleSiteKey().catch((error: unknown) => {
+      this.keyReady = null;
+      throw error;
+    });
+    return this.keyReady;
+  }
+
+  /**
+   * The key kept in the database (until 2026-12-20, and still on a Worker
+   * given no key), or null; `make` makes it there when it is not. Of two
+   * processes that make it at once, the first one written is kept.
+   */
+  private async keyInDatabase(make: boolean): Promise<Buffer | null> {
     let kept = await this.getMeta(AUTH_KEY);
-    if (typeof kept !== 'string' || kept.length < 43) {
+    if ((typeof kept !== 'string' || kept.length < 43) && make) {
       const made = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
       await this.run(this.dialect.insertNew('meta', [this.dialect.key, 'value']), [AUTH_KEY, JSON.stringify(made)]);
       kept = await this.getMeta(AUTH_KEY);
     }
-    return Buffer.from(hkdfSync('sha256', Buffer.from(String(kept), 'base64url'), Buffer.alloc(0), `uhlaka ${use} v1`, 32));
+    return typeof kept === 'string' && kept.length >= 43 ? Buffer.from(kept, 'base64url') : null;
+  }
+
+  /**
+   * Settles the site's key (ADR 0106, amended 2026-12-20). The key is the one
+   * kept outside the database. Every secret sealed with a key from before
+   * (the one in the database, or the file's when `UHLAKA_AUTH_KEY` takes its
+   * place) is sealed again with it, and that key is kept among the earlier
+   * ones, sealed, only for the backup codes made under it; the one in the
+   * database is then deleted. A secret no key opens (the key was lost, or the
+   * database came from elsewhere) cannot be checked: that person's two-factor
+   * is turned off, as on a new installation (ADR 0105 d5), and it is said.
+   * Running it again, or in two processes at once, changes nothing more.
+   */
+  private async settleSiteKey(): Promise<{ key: Buffer; earlier: Buffer[] }> {
+    if (!this.keyPlace) return { key: (await this.keyInDatabase(true)) as Buffer, earlier: [] };
+    const key = await this.keyPlace.key();
+    const inDatabase = await this.keyInDatabase(false);
+    const before = [inDatabase, ...(await this.keyPlace.earlier())].filter((k): k is Buffer => !!k && !k.equals(key));
+    // The earlier keys, sealed with whichever key was in use when they were kept.
+    const sealedEarlier = await this.getMeta(AUTH_EARLIER);
+    let earlier: Buffer[] = [];
+    if (typeof sealedEarlier === 'string') {
+      for (const opener of [key, ...before]) {
+        const opened = tryOpen(drawnKey(opener, 'earlier'), AUTH_EARLIER, sealedEarlier);
+        if (opened === null) continue;
+        earlier = opened.split(' ').filter(Boolean).map((k) => Buffer.from(k, 'base64url'));
+        break;
+      }
+    }
+    const totp = drawnKey(key, 'totp');
+    const lost: string[] = [];
+    for (const row of await this.rows<Row>('SELECT id, secret FROM two_factor')) {
+      const id = String(row.id);
+      const kept = String(row.secret);
+      // One kept as it was before 2026-12-18: sealed now.
+      if (!isSealed(kept)) {
+        await this.run('UPDATE two_factor SET secret = ? WHERE id = ? AND secret = ?', [sealSecret(totp, id, kept), id, kept]);
+        continue;
+      }
+      if (tryOpen(totp, id, kept) !== null) continue;
+      let secret: string | null = null;
+      for (const old of [...before, ...earlier]) {
+        secret = tryOpen(drawnKey(old, 'totp'), id, kept);
+        if (secret !== null) break;
+      }
+      if (secret !== null) await this.run('UPDATE two_factor SET secret = ? WHERE id = ? AND secret = ?', [sealSecret(totp, id, secret), id, kept]);
+      else lost.push(id);
+    }
+    const all = [...earlier];
+    for (const old of before) if (!all.some((k) => k.equals(old))) all.push(old);
+    // Kept again, sealed with the key in use, whenever a key from before was found.
+    if (before.length) {
+      await this.setMeta(AUTH_EARLIER, sealSecret(drawnKey(key, 'earlier'), AUTH_EARLIER, all.map((k) => k.toString('base64url')).join(' ')));
+    }
+    if (inDatabase) {
+      await this.run(`DELETE FROM meta WHERE ${this.dialect.key} = ?`, [AUTH_KEY]);
+      this.say(`The site's key for signing in was moved out of the database, to ${this.keyPlace.where}.`);
+    }
+    for (const id of lost) await this.deleteTwoFactor(id);
+    if (lost.length) {
+      this.say(
+        `Two-factor sign-in was turned off for ${lost.length} ${lost.length === 1 ? 'person' : 'people'}: their codes were sealed with a key for signing in that is not ${this.keyPlace.where}. ` +
+          'They sign in with their password and turn it on again.',
+      );
+    }
+    return { key, earlier: all };
+  }
+
+  /** Makes the site's key settle now: the schema step that moves it out of the database (version 20). */
+  async settleKeyForSigningIn(): Promise<void> {
+    await this.siteKey();
+  }
+
+  /**
+   * Writes the site's key back into the database, where a program from before
+   * 2026-12-20 looks for it: what `uhlaka rollback` does before going back
+   * past schema version 20. The next start of a newer program moves it out again.
+   */
+  async keyForOlderProgram(): Promise<void> {
+    if (!this.keyPlace) return;
+    const { key } = await this.siteKey();
+    await this.setMeta(AUTH_KEY, key.toString('base64url'));
   }
 
   /** Turns it on with a secret the person's app has shown a right code for, and new backup codes. The secret is kept sealed. */
@@ -4259,10 +4396,11 @@ export class Store {
 
   /** Someone's secret, opened only to check a code, and the last step a code was taken for; null when it is off. */
   async twoFactor(userId: string): Promise<{ secret: string; lastStep: number } | null> {
+    // The key first: settling it may seal the row again, or turn it off.
+    const key = await this.authKey('totp');
     const row = await this.row<Row>('SELECT secret, last_step FROM two_factor WHERE id = ?', [userId]);
     if (!row) return null;
     const kept = String(row.secret);
-    const key = await this.authKey('totp');
     // One written by a program from before 2026-12-18 after the schema step: sealed now.
     if (!isSealed(kept)) await this.run('UPDATE two_factor SET secret = ? WHERE id = ? AND secret = ?', [sealSecret(key, userId, kept), userId, kept]);
     return { secret: isSealed(kept) ? openSecret(key, userId, kept) : kept, lastStep: Number(row.last_step) };
@@ -4294,7 +4432,10 @@ export class Store {
    */
   async useBackupCode(userId: string, typed: string): Promise<boolean> {
     const rows = await this.rows<Row>('SELECT hash, version FROM two_factor_codes WHERE user_id = ?', [userId]);
-    const found = matchBackupCode(rows.map((r) => ({ hash: String(r.hash), version: Number(r.version) })), typed, await this.authKey('backup'));
+    const { key, earlier } = await this.siteKey();
+    // A code made under a key from before is still taken, until used or replaced (ADR 0106, amended 2026-12-20).
+    const keys = [key, ...earlier].map((k) => drawnKey(k, 'backup'));
+    const found = matchBackupCode(rows.map((r) => ({ hash: String(r.hash), version: Number(r.version) })), typed, keys);
     return found !== '' && (await this.changed('DELETE FROM two_factor_codes WHERE hash = ? AND user_id = ?', [found, userId])) === 1;
   }
 
@@ -5272,7 +5413,7 @@ const UPLOAD_SETTINGS = 'upload';
 const UPLOAD_SENT = 'upload:sent';
 const UPLOAD_HISTORY = 'upload:history';
 /** Meta that belongs to the server the site runs on, not to the site. */
-const NOT_BACKED_UP_META = [BACKUP_SETTINGS, BACKUP_LAST, 'valkey', UPLOAD_SETTINGS, UPLOAD_SENT, UPLOAD_HISTORY, SCHEMA, PROGRAM, PREVIEW_SECRET, AUTH_KEY, UPDATE_NOTE, MEDIA_STORAGE];
+const NOT_BACKED_UP_META = [BACKUP_SETTINGS, BACKUP_LAST, 'valkey', UPLOAD_SETTINGS, UPLOAD_SENT, UPLOAD_HISTORY, SCHEMA, PROGRAM, PREVIEW_SECRET, AUTH_KEY, AUTH_EARLIER, UPDATE_NOTE, MEDIA_STORAGE];
 /** The statistics extension (ADR 0062 d8), whose rows the totals kept before it are moved into. */
 export const STATS = 'stats';
 /** Every table a backup holds, in the order it is written and read back. Sessions and one-time links are not in it. */

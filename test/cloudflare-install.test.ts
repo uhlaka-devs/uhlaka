@@ -63,7 +63,9 @@ describe('uhlaka cloudflare (ADR 0116 d9)', () => {
     const made = await cloudflare('shop', { run: wrangler.run, fetch: paid, files, root, say: (line) => lines.push(line) });
     expect(wrangler.asked).toEqual(['whoami --json', 'login', 'whoami --json', 'auth token --json', 'd1 create shop', 'd1 list --json', 'r2 bucket create shop-media', 'queues create shop-draw', `deploy --secrets-file ${join(root, 'shop', 'secrets.json')}`]);
     expect(made).toMatchObject({ name: 'shop', account: 'acc1', database: { name: 'shop', id: UUID }, bucket: 'shop-media', queue: 'shop-draw', url: 'https://shop.elena.workers.dev' });
-    expect(JSON.parse(wrangler.seen.secrets as string)).toEqual({ UHLAKA_SETUP: made.setup });
+    // The key for signing in goes with it, as a secret of the Worker outside D1 (ADR 0106, amended 2026-12-20): 32 bytes.
+    expect(JSON.parse(wrangler.seen.secrets as string)).toEqual({ UHLAKA_SETUP: made.setup, UHLAKA_AUTH_KEY: made.authKey });
+    expect(Buffer.from(made.authKey ?? '', 'base64url').length).toBe(32);
     expect(wrangler.seen.settings).toMatchObject({ name: 'shop', d1_databases: [{ binding: 'DB', database_name: 'shop', database_id: UUID }], worker_loaders: [{ binding: 'LOADER' }], triggers: { crons: ['* * * * *'] } });
     // The secret is not left on disk; the Worker's files are.
     expect(await Bun.file(join(root, 'shop', 'secrets.json')).exists()).toBe(false);
@@ -76,6 +78,7 @@ describe('uhlaka cloudflare (ADR 0116 d9)', () => {
     const sent = await cloudflare('shop', { run: again.run, fetch: paid, files, root, say: () => {} });
     expect(again.asked.filter((a) => /create|login/.test(a))).toEqual([]);
     expect(sent.setup).toBe(made.setup);
+    expect(JSON.parse(again.seen.secrets as string).UHLAKA_AUTH_KEY).toBe(made.authKey);
 
     // A domain of the owner's: served there, and the site knows its address.
     const domained = fakeWrangler({ signedIn: true });

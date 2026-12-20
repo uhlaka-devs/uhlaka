@@ -1,6 +1,6 @@
 # ADR 0106 — Account security: passkeys, one's sessions, the activity log, and a second factor the owner can require
 
-- **Status:** Accepted (2026-12-05: "da, da")
+- **Status:** Accepted (2026-12-05: "da, da"); the amendment of 2026-12-20 decided by David the same day ("ok. asa facem")
 - **Date:** 2026-12-04
 - **Asked by:** David, 2026-12-04 (the rest of wave 2, workstream E, of the recommendations in `uhlaka-private`, `decisions/architecture-recommendations-2026-12-02.md`: "2FA/passkeys/jurnal"; ADR 0105 left these as next steps)
 - **Builds on:** ADR 0022 (the served admin, its accounts and sessions), ADR 0044 d4 (what the site's processes share), ADR 0098 d5 (numbered schema steps), ADR 0101 (keys for the public API), ADR 0103 (MCP), ADR 0104 (the admin on the public API), ADR 0105 (two-factor sign-in)
@@ -190,13 +190,10 @@ backup codes are kept). The visitors' part is in ADR 0138's amendment.
   turns two-factor off). **Schema version 19** seals every secret already
   there, widens the column on Postgres and MySQL, and gives each backup code
   its version.
-  *Open for a later decision:* the site's key lives in the same database
-  as what it seals (in `meta`, never in a backup). It protects the secrets
-  from a leak of the two-factor table or of a backup, not from a copy of
-  the whole database. A key held outside the database (an environment
-  variable, a Cloudflare secret) would close that, at the cost of every
-  TOTP secret being lost with the key; merged as built on 2026-12-19
-  (David: "poti uni tot"), the choice left to David.
+  *Left open on 2026-12-19, decided on 2026-12-20:* the site's key lived
+  in the same database as what it seals, so a copy of the whole database
+  opened every secret. It is now kept outside the database; see "Amended
+  2026-12-20" below.
 - **a2. Backup codes carry 64 bits, drawn without bias, kept as an HMAC.**
   Thirteen letters of the 31 easy to read (`xxxxx-xxxx-xxxx`, 64.4 bits),
   each drawn by rejection sampling (a random byte of 248 or more is passed
@@ -234,3 +231,57 @@ backup codes are kept). The visitors' part is in ADR 0138's amendment.
   steps, whichever matches; a backup code is compared with each of the
   person's kept codes the same way, and only then is the one that matched
   deleted.
+
+## Amended 2026-12-20: the key for signing in kept outside the database
+
+Decided by David on 2026-12-20 ("ok. asa facem"), closing the question a1
+left open. The key of a1 sealed the TOTP secrets in the same database as
+the secrets, so anyone with a copy of the database (a backup of the
+database server, an SQL injection) opened them all at once. Nothing new is
+asked of whoever installs the program.
+
+- **a7. The key is a file the program makes itself.** The first time it is
+  needed, the server writes 32 random bytes (base64url) to a file outside
+  the database, readable only by the program's user (mode 600): beside a
+  site that is a file, named after it (`site.db` → `site-auth.key`, in the
+  same folder as the database and its `site-media` folder); for a database
+  on a server, under `auth/` in the folder the program runs in
+  (`auth/postgres-uhlaka.key`), as the library's folder is (ADR 0100 d1).
+  Two processes that make it at once keep one: the file is linked into
+  place whole, never seen half written. A file that holds no key stops
+  two-factor sign-in with an error and is never written over.
+- **a8. `UHLAKA_AUTH_KEY` may take its place**, for those who keep secrets
+  apart (a password manager, a secrets store): at least 32 random bytes in
+  base64 (`openssl rand -base64 32`). A value that is not one stops the
+  program at start. With the variable set, a key file already there is a
+  key from before (a9). Several servers that share one database must be
+  given the same variable: each would otherwise make a file of its own.
+- **a9. A site from before moves by itself.** Schema version 20 makes the
+  key outside the database (or takes the variable's), seals every TOTP
+  secret again with it, and deletes the key from `meta`; the same happens
+  whenever a key from before is found (the one in `meta`, or the file's
+  once the variable is set). Backup codes are an HMAC and cannot be made
+  again without the code, so the keys from before are kept in the meta
+  value `auth:earlier`, sealed with the key in use, only to check a code
+  made under one of them; it opens nothing without the key outside the
+  database. A program from before looks for the key in `meta`: it refuses
+  the database by its schema version, and `uhlaka rollback` writes the key
+  back there before going back past version 20.
+- **a10. A key lost turns two-factor off, as a new installation does.**
+  A secret that no key opens (the file was lost, or the database came from
+  another server without it) cannot be checked: that person's two-factor
+  and backup codes are deleted, the log says how many, and they sign in
+  with their password and turn it on again (ADR 0105 d5). The guide says
+  to copy the key file with the database whenever the database is copied
+  by hand.
+- **a11. Never in a backup.** The key stays out of Uhlaka's backups, as the
+  two-factor tables do (ADR 0105 d5): a backup put back on the same server
+  keeps both, and one put back elsewhere turns two-factor off, so carrying
+  the key would add nothing and would put it in every copy sent to an S3
+  storage or a folder. (Suggested on 2026-12-20 as "the backup includes the
+  key file"; left out for this reason, said to David with the change.)
+- **a12. On Cloudflare**, `uhlaka cloudflare` makes the key once, keeps it
+  in the site's folder on the owner's computer (`site.json`, mode 600) and
+  gives it to the Worker as the secret `UHLAKA_AUTH_KEY` with every update,
+  so a site already there moves its secrets out of D1 at its next update.
+  A Worker given no key keeps it in D1, as before.

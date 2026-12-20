@@ -141,16 +141,19 @@ export const backupMac = (key: Uint8Array, typed: string): string => crypto.crea
 /**
  * Which of a person's kept backup codes a typed one is, or '': each is
  * compared in constant time by its own version (1, SHA-256; 2, the HMAC
- * under `key`), and every one is compared, whichever matches.
+ * under one of `keys`: the site's key, then those that sealed before it,
+ * ADR 0106 amended 2026-12-20), and every one is compared, whichever matches.
  */
-export function matchBackupCode(kept: { hash: string; version: number }[], typed: string, key: Uint8Array): string {
-  const asKept = { 1: Buffer.from(backupHash(typed), 'hex'), 2: Buffer.from(backupMac(key, typed), 'hex') };
+export function matchBackupCode(kept: { hash: string; version: number }[], typed: string, keys: Uint8Array | Uint8Array[]): string {
+  const macs = (Array.isArray(keys) ? keys : [keys]).map((key) => Buffer.from(backupMac(key, typed), 'hex'));
+  const old = Buffer.from(backupHash(typed), 'hex');
   let found = '';
   for (const row of kept) {
     const have = Buffer.from(row.hash, 'hex');
-    const want = row.version === BACKUP_VERSION ? asKept[2] : asKept[1];
-    const same = have.length === want.length ? crypto.timingSafeEqual(have, want) : crypto.timingSafeEqual(want, want) && false;
-    if (same && !found) found = row.hash;
+    for (const want of row.version === BACKUP_VERSION ? macs : [old]) {
+      const same = have.length === want.length ? crypto.timingSafeEqual(have, want) : crypto.timingSafeEqual(want, want) && false;
+      if (same && !found) found = row.hash;
+    }
   }
   return found;
 }
