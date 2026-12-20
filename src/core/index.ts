@@ -27,6 +27,7 @@ export * from './multilingual.ts';
 export * from './extension.ts';
 export * from './icons.ts';
 export * from './form.ts';
+export * from './formula.ts';
 export * from './language.ts';
 export * from './layout.ts';
 export * from './localize.ts';

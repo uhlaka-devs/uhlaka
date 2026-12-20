@@ -88,11 +88,16 @@ async function shop(name: string) {
 describe('settings', () => {
   test('off until turned on, with their numbers kept within limits; a product may have its own low-stock number', () => {
     const s = normalizeShopSettings({});
-    expect(s.carts).toEqual({ on: false, hours: 1, coupon: '' });
+    expect(s.carts).toEqual({ on: false, mails: [{ hours: 1, coupon: '' }, { hours: 24, coupon: '' }, { hours: 72, coupon: '' }] });
     expect(s.stockMails).toEqual({ low: false, under: 3, back: false });
     expect(s.wishlist).toBe(true);
     expect(s.reviewMail).toEqual({ on: false, days: 7 });
-    expect(normalizeShopSettings({ carts: { on: true, hours: 500, coupon: 'back10' }, reviewMail: { on: true, days: 0 } })).toMatchObject({ carts: { on: true, hours: 1, coupon: 'BACK10' }, reviewMail: { on: true, days: 7 } });
+    expect(normalizeShopSettings({ carts: { on: true, hours: 500, coupon: 'back10' }, reviewMail: { on: true, days: 0 } })).toMatchObject({ carts: { on: true, mails: [{ hours: 1, coupon: 'BACK10' }] }, reviewMail: { on: true, days: 7 } });
+    // The series (ADR 0153 d3): at most three, each later than the one before, a week at most.
+    expect(normalizeShopSettings({ carts: { on: true, mails: [{ hours: 2 }, { hours: 2, coupon: 'x' }, { hours: 500 }, { hours: 48, coupon: 'last' }, { hours: 100 }, { hours: 120 }] } }).carts.mails).toEqual([{ hours: 2, coupon: '' }, { hours: 48, coupon: 'LAST' }, { hours: 100, coupon: '' }]);
+    expect(normalizeShopSettings({ carts: { on: true, mails: [] } }).carts.mails).toHaveLength(3);
+    expect(normalizeShopSettings({ carts: { on: true } }).carts.mails).toHaveLength(3);
+    expect(normalizeShopSettings({ carts: { on: true, mails: [null, { hours: 168 }] } }).carts.mails).toEqual([{ hours: 168, coupon: '' }]);
     expect(normalizeProduct({ price: '1', lowStock: '0' }).lowStock).toBe(0);
     expect(normalizeProduct({ price: '1', lowStock: 'x' })).not.toHaveProperty('lowStock');
     expect(needsSiteScript('<input type="checkbox" data-cart-remind>')).toBe(true);
@@ -116,7 +121,7 @@ describe('carts left behind', () => {
       expect(page).toContain('src="/assets/site.js"');
       // The page's script says the box was ticked, with the address typed.
       expect((await tab.go('POST', '/_/checkout/remind', { remind: 'yes', email: 'ana@example.com', name: 'Ana' })).status).toBe(204);
-      expect((await call('GET', '/api/shop/carts')).body).toEqual({ left: 1, reminded: 0, back: 0 });
+      expect((await call('GET', '/api/shop/carts')).body).toEqual({ left: 1, reminded: 0, back: 0, mails: [{ sent: 0, back: 0 }] });
 
       // Not yet two hours since the cart was changed: nothing.
       await runtime.chores(new Date(Date.now() + HOUR));
@@ -133,7 +138,7 @@ describe('carts left behind', () => {
       // Once: the clock does not send it again, and the address is forgotten.
       await runtime.chores(new Date(Date.now() + 5 * HOUR));
       expect(sent.filter((m) => m.to === 'ana@example.com')).toHaveLength(1);
-      expect((await call('GET', '/api/shop/carts')).body).toEqual({ left: 1, reminded: 1, back: 0 });
+      expect((await call('GET', '/api/shop/carts')).body).toEqual({ left: 1, reminded: 1, back: 0, mails: [{ sent: 1, back: 0 }] });
 
       // Its link, in another browser: the cart filled again, with the coupon.
       const link = /https:\/\/example\.com(\/_\/cart\/back\/[A-Za-z0-9_-]+)/.exec(mails[0]?.text ?? '')?.[1] as string;
@@ -147,7 +152,7 @@ describe('carts left behind', () => {
       expect(cart).toContain('BACK10');
       const checkout = await other.read('GET', '/_/checkout');
       expect((await other.go('POST', '/_/checkout', { ...BUYER, total: totalIn(checkout) })).status).toBe(303);
-      expect((await call('GET', '/api/shop/carts')).body).toEqual({ left: 1, reminded: 1, back: 1 });
+      expect((await call('GET', '/api/shop/carts')).body).toEqual({ left: 1, reminded: 1, back: 1, mails: [{ sent: 1, back: 1 }] });
       // Used: the cart is gone.
       expect((await other.go('GET', link)).status).toBe(404);
     } finally {
@@ -194,10 +199,102 @@ describe('carts left behind', () => {
       const stopLink = /https:\/\/example\.com(\/_\/cart\/stop\/[A-Za-z0-9_-]+)/.exec(sent.find((m) => m.to === 'e@example.com')?.text ?? '')?.[1] as string;
       expect(await e.read('GET', stopLink)).toContain('you will get no e-mail about that cart');
       expect((await e.go('GET', stopLink.replace('/stop/', '/back/'))).status).toBe(404);
-      expect((await call('GET', '/api/shop/carts')).body).toEqual({ left: 1, reminded: 1, back: 0 });
+      expect((await call('GET', '/api/shop/carts')).body).toEqual({ left: 1, reminded: 1, back: 0, mails: [{ sent: 1, back: 0 }] });
       // A month later, forgotten.
       await runtime.chores(new Date(Date.now() + 31 * 24 * HOUR));
       expect((await store.database().rows('SELECT id FROM shop_cart_mails')).length).toBe(0);
+    } finally {
+      await stop();
+    }
+  });
+
+  test('a series of three (ADR 0153 d3): each after its own hours, its own coupon, every link working; an order ends it, counted by the last e-mail', async () => {
+    const { store, sent, call, runtime, stop } = await shop('carts-series');
+    try {
+      await call('PUT', '/api/shop/coupons', { code: 'LAST15', kind: 'percent', value: '15' });
+      const saved = await call('PUT', '/api/shop', { carts: { on: true, mails: [{ hours: 1 }, { hours: 24 }, { hours: 72, coupon: 'last15' }] } });
+      expect((saved.body.settings as { carts: unknown }).carts).toEqual({ on: true, mails: [{ hours: 1, coupon: '' }, { hours: 24, coupon: '' }, { hours: 72, coupon: 'LAST15' }] });
+      const at = (hours: number) => new Date(Date.now() + hours * HOUR + 60_000);
+      const tick = async (hours: number) => {
+        await runtime.chores(at(hours));
+        await runtime.chores(at(hours));
+      };
+      const mailsTo = (to: string) => sent.filter((m) => m.to === to && m.subject.startsWith('You left'));
+
+      // Ana gets all three, then orders from the link of the second.
+      const a = browser((r) => runtime.fetch(r));
+      await a.go('POST', '/_/cart', { product: 'products/mug' });
+      await a.go('POST', '/_/checkout/remind', { remind: 'yes', email: 'ana@example.com', name: 'Ana' });
+      await tick(1);
+      expect(mailsTo('ana@example.com')).toHaveLength(1);
+      expect(mailsTo('ana@example.com')[0]?.text).toContain('We will remind you twice more at most.');
+      expect(mailsTo('ana@example.com')[0]?.text).not.toContain('LAST15');
+      await tick(2);
+      expect(mailsTo('ana@example.com')).toHaveLength(1);
+      // The address is kept between the e-mails, and only then.
+      expect(String((await store.database().rows('SELECT email FROM shop_cart_mails'))[0]?.email)).toBe('ana@example.com');
+      await tick(24);
+      expect(mailsTo('ana@example.com')).toHaveLength(2);
+      expect(mailsTo('ana@example.com')[1]?.text).toContain('We will remind you once more at most.');
+      await tick(72);
+      await tick(100);
+      const ana = mailsTo('ana@example.com');
+      expect(ana).toHaveLength(3);
+      expect(ana[2]?.text).toContain('This is the last e-mail we send about it.');
+      expect(ana[2]?.text).toContain('With the coupon LAST15 you get 15% off.');
+      expect(String((await store.database().rows('SELECT email FROM shop_cart_mails'))[0]?.email)).toBe('');
+      const links = ana.map((m) => /https:\/\/example\.com(\/_\/cart\/back\/[A-Za-z0-9_-]+)/.exec(m.text)?.[1] as string);
+      expect(new Set(links).size).toBe(3);
+      // The second e-mail's link still works; the coupon is the last e-mail's, the one the cart was sent last.
+      const other = browser((r) => runtime.fetch(r));
+      expect((await other.go('GET', links[1] as string)).status).toBe(303);
+      expect(await other.read('GET', '/_/cart?said=back')).toContain('LAST15');
+      const checkout = await other.read('GET', '/_/checkout');
+      expect((await other.go('POST', '/_/checkout', { ...BUYER, total: totalIn(checkout) })).status).toBe(303);
+
+      // Bogdan gets the first, then orders: the series ends, credited to the first.
+      const b = browser((r) => runtime.fetch(r));
+      await b.go('POST', '/_/cart', { product: 'products/mug' });
+      await b.go('POST', '/_/checkout/remind', { remind: 'yes', email: 'bogdan@example.com', name: 'Bogdan' });
+      await tick(1);
+      expect(mailsTo('bogdan@example.com')).toHaveLength(1);
+      const page = await b.read('GET', '/_/checkout');
+      expect((await b.go('POST', '/_/checkout', { ...BUYER, email: 'bogdan@example.com', total: totalIn(page) })).status).toBe(303);
+      // Carla gets the first, then stops it: no more.
+      const c = browser((r) => runtime.fetch(r));
+      await c.go('POST', '/_/cart', { product: 'products/mug' });
+      await c.go('POST', '/_/checkout/remind', { remind: 'yes', email: 'carla@example.com', name: 'Carla' });
+      await tick(1);
+      const stopLink = /https:\/\/example\.com(\/_\/cart\/stop\/[A-Za-z0-9_-]+)/.exec(mailsTo('carla@example.com')[0]?.text ?? '')?.[1] as string;
+      expect((await c.go('GET', stopLink)).status).toBe(200);
+      // Dan gets the first, then empties the cart: no more.
+      const d = browser((r) => runtime.fetch(r));
+      await d.go('POST', '/_/cart', { product: 'products/mug' });
+      await d.go('POST', '/_/checkout/remind', { remind: 'yes', email: 'dan@example.com', name: 'Dan' });
+      await tick(1);
+      await d.go('POST', '/_/cart', { q0: '0' });
+      // Eva gets the first, then takes the tick away: no more.
+      const e = browser((r) => runtime.fetch(r));
+      await e.go('POST', '/_/cart', { product: 'products/mug' });
+      await e.go('POST', '/_/checkout/remind', { remind: 'yes', email: 'eva@example.com', name: 'Eva' });
+      await tick(1);
+      await e.go('POST', '/_/checkout/remind', { remind: 'no', email: 'eva@example.com' });
+      await tick(30);
+      await tick(80);
+      for (const to of ['bogdan@example.com', 'carla@example.com', 'dan@example.com', 'eva@example.com']) expect(mailsTo(to)).toHaveLength(1);
+      expect((await store.database().rows("SELECT id FROM shop_cart_mails WHERE email <> ''")).length).toBe(0);
+      expect((await call('GET', '/api/shop/carts')).body).toEqual({ left: 5, reminded: 5, back: 2, mails: [{ sent: 5, back: 1 }, { sent: 1, back: 0 }, { sent: 1, back: 1 }] });
+
+      // Made shorter: a series begun under three ends after the new last.
+      await call('PUT', '/api/shop', { carts: { on: true, mails: [{ hours: 1 }, { hours: 24 }] } });
+      const f = browser((r) => runtime.fetch(r));
+      await f.go('POST', '/_/cart', { product: 'products/mug' });
+      await f.go('POST', '/_/checkout/remind', { remind: 'yes', email: 'filip@example.com', name: 'Filip' });
+      await tick(1);
+      await call('PUT', '/api/shop', { carts: { on: true, mails: [{ hours: 1 }] } });
+      await tick(30);
+      expect(mailsTo('filip@example.com')).toHaveLength(1);
+      expect((await store.database().rows("SELECT id FROM shop_cart_mails WHERE email <> ''")).length).toBe(0);
     } finally {
       await stop();
     }

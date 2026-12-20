@@ -91,6 +91,11 @@ emptied cart or the stop link ends the series, the address is forgotten 30
 days after it was given. The admin counts each e-mail and the carts each one
 brought back. This is in the program, where the first one is.
 
+*Built* (`uhlaka` #265, 2026-12-20) without a schema step: the row keeps
+the hash of each e-mail's link, and their number is how many were sent. The
+address is kept between e-mails and forgotten after the last, or when the
+series ends (the tick taken away too). Old settings read as one e-mail.
+
 ### d4. Forms that count more than a sum
 
 ADR 0143 adds prices. A form may now also have:
@@ -108,6 +113,11 @@ ADR 0143 adds prices. A form may now also have:
   counts the total, as for a sum; the page shows it as the visitor types
   with the same code. A negative or impossible result refuses the form with
   a message, and the total is rounded to the currency's smallest unit.
+
+*Built* (`uhlaka` #265, 2026-12-20): `src/core/formula.ts` reads the formula
+into a tree; the page is given the tree, never the words, and its script
+counts it with the same rules, checked by a test on the same cases. In
+another currency the formula is counted in the main one, then converted.
 
 ### d5. Still left out
 

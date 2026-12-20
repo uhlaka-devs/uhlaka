@@ -14,6 +14,7 @@
  */
 import { createHash } from 'node:crypto';
 import {
+  CART_MAILS_MAX,
   combinations,
   type Coupon,
   couponCode,
@@ -792,46 +793,69 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     else await db.run(db.upsert('shop_wishlists', ['id', 'items', 'updated_at'], ['id'], ['items', 'updated_at']), [visitor, JSON.stringify(items.slice(-WISHLIST_MAX)), new Date().toISOString()]);
   };
 
-  // Carts left behind (ADR 0135 d3).
+  // Carts left behind (ADR 0135 d3, ADR 0153 d3).
+  /**
+   * How many of the series' e-mails a cart was sent: each sent adds the hash
+   * of its link's secret to `token`, so the links of every e-mail work. A row
+   * from before ADR 0153 holds one.
+   */
+  const sentCount = (row: Row): number => String(row.token ?? '').split(' ').filter(Boolean).length;
+  /** The series ended without an order (the tick taken away, the cart emptied, the stop link): the address is forgotten now. */
+  const endSeries = async (where: string, value: string): Promise<void> => {
+    await db.run(`DELETE FROM shop_cart_mails WHERE ${where} = ? AND state = 'waiting'`, [value]);
+    await db.run(`UPDATE shop_cart_mails SET email = '', updated_at = ? WHERE ${where} = ? AND state = 'sent'`, [new Date().toISOString(), value]);
+  };
   /**
    * What the checkout says of a buyer's cart: they ticked the box (with their
    * address), or took the tick away. Kept only while the owner reminds carts,
-   * and once for a cart: one already reminded is not reminded again.
+   * and once for a cart: a series already begun is not begun again.
    */
   const keepRemind = async (cartKey: string, asked: { remind: boolean; email: string; name: string; language: string }): Promise<void> => {
     if (!cartKey || !(await settingsOf()).carts.on) return;
     const kept = await one('SELECT * FROM shop_cart_mails WHERE cart = ?', [cartKey]);
     const now = new Date().toISOString();
     if (!asked.remind || !asked.email) {
-      if (kept && kept.state === 'waiting') await db.run('DELETE FROM shop_cart_mails WHERE id = ?', [String(kept.id)]);
+      if (kept) await endSeries('id', String(kept.id));
       return;
     }
     if (kept && kept.state !== 'waiting') return;
     if (kept) await db.run('UPDATE shop_cart_mails SET email = ?, name = ?, language = ?, updated_at = ? WHERE id = ?', [asked.email, asked.name, asked.language, now, String(kept.id)]);
     else await db.run('INSERT INTO shop_cart_mails (id, cart, email, name, language, state, token, created_at, updated_at, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [crypto.randomUUID(), cartKey, asked.email, asked.name, asked.language, 'waiting', '', now, now, '']);
   };
-  /** An order was placed from a cart: one reminded is counted as brought back; one not yet reminded is forgotten. */
+  /** An order was placed from a cart: one reminded is counted as brought back, by the last e-mail it was sent; one not yet reminded is forgotten. */
   const cartOrdered = async (cartKey: string): Promise<void> => {
     await db.run("DELETE FROM shop_cart_mails WHERE cart = ? AND state = 'waiting'", [cartKey]);
-    await db.run("UPDATE shop_cart_mails SET state = 'back', updated_at = ? WHERE cart = ? AND state = 'sent'", [new Date().toISOString(), cartKey]);
+    await db.run("UPDATE shop_cart_mails SET state = 'back', email = '', updated_at = ? WHERE cart = ? AND state = 'sent'", [new Date().toISOString(), cartKey]);
   };
-  /** The clock (ADR 0135 d3): each cart left long enough is reminded once; what is a month old is forgotten. */
+  /**
+   * The clock (ADR 0135 d3, ADR 0153 d3): a cart left long enough is sent the
+   * series' next e-mail, each once; the address is forgotten after the last,
+   * and whatever is a month old is forgotten.
+   */
   const remindCarts = async (now: Date): Promise<void> => {
     await db.run('DELETE FROM shop_cart_mails WHERE created_at <= ?', [new Date(now.getTime() - CART_MAIL_DAYS * DAY).toISOString()]);
     const settings = await settingsOf();
     if (!settings.carts.on) return;
+    const series = settings.carts.mails;
     const site = await store.site();
-    for (const row of await db.rows<Row>("SELECT * FROM shop_cart_mails WHERE state = 'waiting' ORDER BY created_at LIMIT 50")) {
+    for (const row of await db.rows<Row>("SELECT * FROM shop_cart_mails WHERE state IN ('waiting', 'sent') AND email <> '' ORDER BY created_at LIMIT 50")) {
       const id = String(row.id);
+      const count = sentCount(row);
+      // The owner made the series shorter since: it is over.
+      const mail = series[count];
+      if (!mail) {
+        await endSeries('id', id);
+        continue;
+      }
       const kept = await one('SELECT items, updated_at FROM shop_carts WHERE id = ?', [String(row.cart)]);
       const items: unknown = kept ? JSON.parse(String(kept.items)) : null;
       const lines = keptLines(isObject(items) ? items.lines : items);
       // Emptied, or gone: nothing to remind.
       if (!kept || !lines.length) {
-        await db.run('DELETE FROM shop_cart_mails WHERE id = ?', [id]);
+        await endSeries('id', id);
         continue;
       }
-      if (String(kept.updated_at) > new Date(now.getTime() - settings.carts.hours * 3_600_000).toISOString()) continue;
+      if (String(kept.updated_at) > new Date(now.getTime() - mail.hours * 3_600_000).toISOString()) continue;
       const language = languageOf(site, String(row.language));
       const said = wordsFor(language);
       const named: string[] = [];
@@ -840,16 +864,25 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         if (line.price !== null) named.push(`${l.quantity} × ${line.name}${l.variant ? ` (${l.variant})` : ''}`);
       }
       if (!named.length) {
-        await db.run('DELETE FROM shop_cart_mails WHERE id = ?', [id]);
+        await endSeries('id', id);
         continue;
       }
-      // Claimed first: two processes never both send it.
+      // Claimed first: two processes never both send it. The last one forgets the address.
       const token = newSecret();
-      if ((await db.changed("UPDATE shop_cart_mails SET state = 'sent', token = ?, email = '', sent_at = ?, updated_at = ? WHERE id = ? AND state = 'waiting'", [hashed(token), now.toISOString(), now.toISOString(), id])) !== 1) continue;
-      const coupon = settings.carts.coupon ? await couponOf(settings.carts.coupon) : null;
+      const last = count + 1 >= series.length;
+      const claimed = await db.changed(`UPDATE shop_cart_mails SET state = 'sent', token = ?, ${last ? "email = ''," : ''} sent_at = ?, updated_at = ? WHERE id = ? AND token = ? AND state IN ('waiting', 'sent')`, [
+        [String(row.token ?? ''), hashed(token)].filter(Boolean).join(' '),
+        now.toISOString(),
+        now.toISOString(),
+        id,
+        String(row.token ?? ''),
+      ]);
+      if (claimed !== 1) continue;
+      const coupon = mail.coupon ? await couponOf(mail.coupon) : null;
       const base = baseOf(site, null) || site.url;
       const query = language === site.language ? '' : `?l=${encodeURIComponent(language)}`;
       const off = coupon ? (coupon.kind === 'percent' ? `${coupon.value}%` : moneyText(coupon.value, site.business?.currency || 'RON', language)) : '';
+      const left = series.length - count - 1;
       await mailTo(
         String(row.email),
         'cartLeft',
@@ -858,6 +891,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           name: String(row.name) || String(row.email),
           cart: named.join('\n'),
           coupon: coupon && !couponProblem(coupon, Number.MAX_SAFE_INTEGER) ? said.mailCartCoupon.replace('{code}', coupon.code).replace('{off}', off) : '',
+          more: series.length === 1 ? said.mailCartOnly : left === 0 ? said.mailCartLast : left === 1 ? said.mailCartOneMore : said.mailCartTwoMore,
           link: `${base}/_/cart/back/${token}${query}`,
           stop: `${base}/_/cart/stop/${token}${query}`,
         },
@@ -1319,10 +1353,11 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     // The links in a cart's reminder (ADR 0135 d3): the cart filled again in this browser, or the reminder forgotten.
     const reminded = /^\/_\/cart\/(back|stop)\/([A-Za-z0-9_-]{20,100})$/.exec(route);
     if (reminded) {
-      const row = await one("SELECT * FROM shop_cart_mails WHERE token = ? AND state IN ('sent', 'back', 'stopped')", [hashed(reminded[2] as string)]);
+      // Each e-mail of the series has its own link (ADR 0153 d3): its hash is one of the row's, which are 64 hex digits apart.
+      const row = await one("SELECT * FROM shop_cart_mails WHERE token LIKE ? AND state IN ('sent', 'back', 'stopped')", [`%${hashed(reminded[2] as string)}%`]);
       const home = `<p><a href="/">${escape(said.cartBack)}</a></p>`;
       if (reminded[1] === 'stop') {
-        if (row) await db.run("UPDATE shop_cart_mails SET state = 'stopped', updated_at = ? WHERE id = ? AND state = 'sent'", [new Date().toISOString(), String(row.id)]);
+        if (row) await db.run("UPDATE shop_cart_mails SET state = 'stopped', email = '', updated_at = ? WHERE id = ? AND state = 'sent'", [new Date().toISOString(), String(row.id)]);
         return draw(said.cart, `<p class="lead" data-cart-stopped>${escape(said.cartStopped)}</p>${home}`);
       }
       const kept = row && row.state !== 'stopped' ? await one('SELECT items, shipping FROM shop_carts WHERE id = ?', [String(row.cart)]) : null;
@@ -1330,8 +1365,9 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       const items: unknown = JSON.parse(String(kept.items));
       const was = isObject(items) ? items : { lines: items };
       const lines = keptLines(was.lines);
-      // The owner's coupon for carts brought back, when there is one; else the one the cart had.
-      const offer = settings.carts.coupon && (await couponOf(settings.carts.coupon)) ? settings.carts.coupon : couponCode(was.coupon);
+      // The coupon of the last e-mail the cart was sent, when it has one; else the one the cart had.
+      const offered = settings.carts.mails[Math.min(sentCount(row), settings.carts.mails.length) - 1]?.coupon ?? '';
+      const offer = offered && (await couponOf(offered)) ? offered : couponCode(was.coupon);
       const fresh = newSecret();
       await keepCart(fresh, lines, String(kept.shipping), offer, countryOf(was.country));
       await db.run('DELETE FROM shop_carts WHERE id = ?', [String(row.cart)]);
@@ -1448,8 +1484,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           if ((notice === 'notadded' || notice === 'couponbad' || notice === 'couponused' || notice === 'cardbad') && !cart) return to('/_/cart', notice);
           const kept = cart ? secret : newSecret();
           await keepCart(kept, lines, shipping, coupon, country, card);
-          // A cart emptied is not reminded (ADR 0135 d3).
-          if (!lines.length) await db.run("DELETE FROM shop_cart_mails WHERE cart = ? AND state = 'waiting'", [hashed(kept)]);
+          // A cart emptied is not reminded (ADR 0135 d3), nor reminded again (ADR 0153 d3).
+          if (!lines.length) await endSeries('cart', hashed(kept));
           const items = lines.reduce((sum, line) => sum + line.quantity, 0);
           return to('/_/cart', notice, { 'set-cookie': [...(cart ? [] : [cookie(kept, CART_DAYS * 86_400)]), counted(items)] });
         }
@@ -2571,10 +2607,22 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       return pictureOf(url.searchParams.get('id') ?? '', false);
     }
     if (url.pathname === '/api/shop/carts') {
-      // Carts left behind (ADR 0135 d3): how many in the last 30 days, how many reminded, how many brought back.
+      // Carts left behind (ADR 0135 d3): how many in the last 30 days, how many reminded, how many brought back;
+      // and for each e-mail of the series (ADR 0153 d3), how many carts were sent it and how many it brought back (the last one each was sent).
       if (request.method !== 'GET') return json({ error: 'not found' }, 404);
-      const count = async (states: string[]): Promise<number> => Number((await one(`SELECT COUNT(*) AS n FROM shop_cart_mails WHERE state IN (${states.map(() => '?').join(', ')})`, states))?.n ?? 0);
-      return json({ left: await count(['waiting', 'sent', 'back', 'stopped']), reminded: await count(['sent', 'back', 'stopped']), back: await count(['back']) });
+      const rows = await db.rows<Row>('SELECT state, token FROM shop_cart_mails');
+      const mails = Array.from({ length: CART_MAILS_MAX }, () => ({ sent: 0, back: 0 }));
+      for (const row of rows) {
+        const count = Math.min(sentCount(row), CART_MAILS_MAX);
+        for (let i = 0; i < count; i++) (mails[i] as { sent: number }).sent++;
+        if (row.state === 'back' && count) (mails[count - 1] as { back: number }).back++;
+      }
+      return json({
+        left: rows.length,
+        reminded: rows.filter((r) => r.state !== 'waiting').length,
+        back: rows.filter((r) => r.state === 'back').length,
+        mails: mails.slice(0, Math.max((await settingsOf()).carts.mails.length, ...mails.map((m, i) => (m.sent ? i + 1 : 0)))),
+      });
     }
     if (url.pathname === '/api/shop/reviews') {
       // Whoever handles the orders handles the reviews (ADR 0126 d1).

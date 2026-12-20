@@ -475,11 +475,12 @@ export interface ShopSettings {
   /** How many months a gift card lasts from when it is made (ADR 0135 d2); 0: it never ends. */
   giftMonths: number;
   /**
-   * Carts left behind (ADR 0135 d3): off until the owner turns it on; one
-   * e-mail, to a buyer who ticked the box, `hours` after the cart was last
-   * changed (1 to 72), offering `coupon` when one is named.
+   * Carts left behind (ADR 0135 d3, ADR 0153 d3): off until the owner turns it
+   * on; up to three e-mails to a buyer who ticked the box, each `hours` after
+   * the cart was last changed, later each than the one before, each offering
+   * its `coupon` when one is named.
    */
-  carts: { on: boolean; hours: number; coupon: string };
+  carts: { on: boolean; mails: CartMail[] };
   /**
    * Stock e-mails (ADR 0135 d4): to the owner once when what is left goes
    * down to `under` (or the product's own number), and to buyers who asked
@@ -499,9 +500,41 @@ export interface ShopSettings {
   texts: { paid: boolean; sent: boolean; ready: boolean; owner: boolean };
 }
 
-/** A cart left behind is reminded an hour after by default (ADR 0135 d3), three days after at most. */
-export const CART_HOURS_DEFAULT = 1;
-export const CART_HOURS_MAX = 72;
+/** One e-mail of a cart left behind (ADR 0153 d3): how many hours after the cart was last changed, and the coupon it offers ('' for none). */
+export interface CartMail {
+  hours: number;
+  coupon: string;
+}
+/** A cart left behind is reminded an hour, a day and three days after by default (ADR 0153 d3), a week after at most, three times at most. */
+export const CART_MAILS_DEFAULT: readonly CartMail[] = [
+  { hours: 1, coupon: '' },
+  { hours: 24, coupon: '' },
+  { hours: 72, coupon: '' },
+];
+export const CART_HOURS_MAX = 168;
+export const CART_MAILS_MAX = 3;
+
+/**
+ * The e-mails of carts left behind as kept: 1 to 3, each 1 to 168 hours, each
+ * later than the one before (one at the same hour or earlier is left out).
+ * Settings from before ADR 0153 had one e-mail, `hours` (1 to 72) and
+ * `coupon` beside `on`: they are read as that one e-mail.
+ */
+export function cartMailsOf(raw: unknown): CartMail[] {
+  if (!isObject(raw)) return CART_MAILS_DEFAULT.map((m) => ({ ...m }));
+  if (!Array.isArray(raw.mails)) {
+    if (raw.hours === undefined && raw.coupon === undefined) return CART_MAILS_DEFAULT.map((m) => ({ ...m }));
+    return [{ hours: whole(raw.hours, 1, 72, 1), coupon: couponCode(raw.coupon) }];
+  }
+  const out: CartMail[] = [];
+  for (const one of raw.mails.slice(0, 10)) {
+    if (!isObject(one) || out.length === CART_MAILS_MAX) continue;
+    const hours = whole(one.hours, 1, CART_HOURS_MAX, 0);
+    if (!hours || hours <= (out.at(-1)?.hours ?? 0)) continue;
+    out.push({ hours, coupon: couponCode(one.coupon) });
+  }
+  return out.length ? out : CART_MAILS_DEFAULT.map((m) => ({ ...m }));
+}
 /** The owner hears of low stock at 3 left by default (ADR 0135 d4). */
 export const LOW_STOCK_DEFAULT = 3;
 export const LOW_STOCK_MAX = 100_000;
@@ -603,7 +636,7 @@ export const SHOP_OFF: ShopSettings = {
   seller: SELLER_NONE,
   downloads: { ...DOWNLOADS_DEFAULT },
   giftMonths: GIFT_MONTHS_DEFAULT,
-  carts: { on: false, hours: CART_HOURS_DEFAULT, coupon: '' },
+  carts: { on: false, mails: CART_MAILS_DEFAULT.map((m) => ({ ...m })) },
   stockMails: { low: false, under: LOW_STOCK_DEFAULT, back: false },
   wishlist: true,
   reviewMail: { on: false, days: REVIEW_DAYS_DEFAULT },
@@ -715,8 +748,7 @@ export function normalizeShopSettings(input: unknown): ShopSettings {
     giftMonths: whole(raw.giftMonths, 0, GIFT_MONTHS_MAX, GIFT_MONTHS_DEFAULT),
     carts: {
       on: isObject(raw.carts) && raw.carts.on === true,
-      hours: whole(isObject(raw.carts) ? raw.carts.hours : undefined, 1, CART_HOURS_MAX, CART_HOURS_DEFAULT),
-      coupon: isObject(raw.carts) ? couponCode(raw.carts.coupon) : '',
+      mails: cartMailsOf(raw.carts),
     },
     stockMails: {
       low: isObject(raw.stockMails) && raw.stockMails.low === true,

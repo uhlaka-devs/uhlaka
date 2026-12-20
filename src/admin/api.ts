@@ -873,7 +873,7 @@ export const api = {
   shop: () => call<{ settings: ShopSettings; products: { name: string; singular: string } | null }>('GET', '/api/shop'),
   /** Today's rates from the main currency (ADR 0134 d2), by code: read by the site at most once a day. */
   /** Carts left behind (ADR 0135 d3), counted over the last 30 days. */
-  shopCarts: () => call<{ left: number; reminded: number; back: number }>('GET', '/api/shop/carts'),
+  shopCarts: () => call<{ left: number; reminded: number; back: number; mails: { sent: number; back: number }[] }>('GET', '/api/shop/carts'),
   shopRates: () => call<{ main: string; today: Record<string, { rate: number; source: 'ecb' | 'bnr'; day: string }> }>('GET', '/api/shop/rates'),
   /** Turned on, `products` names the type of products it makes, when it makes one. */
   setShop: (settings: Omit<Partial<ShopSettings>, 'seller'> & { seller?: Partial<ShopSettings['seller']>; products?: { name: string; singular: string } }) => call<{ settings: ShopSettings }>('PUT', '/api/shop', settings),

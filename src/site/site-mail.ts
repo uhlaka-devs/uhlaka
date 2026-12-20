@@ -142,15 +142,15 @@ export function normalizeTemplates(input: unknown): Templates {
 /**
  * What a message says of an order (ADR 0065 d7): its number, its total, the order itself as text, its tracking number,
  * the buyer's files with their links (ADR 0126 d4); and of a gift card (ADR 0135 d2) its code, value, who from, message and last day;
- * of a cart left behind (ADR 0135 d3) its lines, the coupon offered and the link that stops it; of stock (d4) the product, what is
+ * of a cart left behind (ADR 0135 d3) its lines, the coupon offered, how many more e-mails may follow (ADR 0153 d3) and the link that stops it; of stock (d4) the product, what is
  * left and the number it went down to; and the products to review, each with its link (d6).
  */
-export type OrderValues = Partial<Record<'number' | 'total' | 'order' | 'tracking' | 'files' | 'refund' | 'code' | 'amount' | 'from' | 'message' | 'ends' | 'cart' | 'coupon' | 'stop' | 'product' | 'left' | 'under' | 'products', string>>;
+export type OrderValues = Partial<Record<'number' | 'total' | 'order' | 'tracking' | 'files' | 'refund' | 'code' | 'amount' | 'from' | 'message' | 'ends' | 'cart' | 'coupon' | 'more' | 'stop' | 'product' | 'left' | 'under' | 'products', string>>;
 
 /** A message in a language: the owner's words where they gave them, with `{name}`, `{link}` and `{site}` filled in (and an order's words, for the shop's). */
 export function renderTemplate(templates: Templates, name: TemplateName, language: string, values: { name: string; link: string; site: string } & OrderValues): Template {
   const chosen = templates[language]?.[name] ?? defaultTemplate(name, language);
-  const fill = (words: string): string => words.replace(/\{(name|link|site|number|total|order|tracking|files|refund|code|amount|from|message|ends|cart|coupon|stop|product|left|under|products)\}/g, (_whole, key: keyof typeof values) => values[key] ?? '');
+  const fill = (words: string): string => words.replace(/\{(name|link|site|number|total|order|tracking|files|refund|code|amount|from|message|ends|cart|coupon|more|stop|product|left|under|products)\}/g, (_whole, key: keyof typeof values) => values[key] ?? '');
   return { subject: fill(chosen.subject).replace(/[\r\n]+/g, ' '), text: fill(chosen.text) };
 }
 

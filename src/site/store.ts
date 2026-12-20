@@ -46,6 +46,8 @@ import {
   type Form,
   formBlocks,
   normalizeForms,
+  formulaProblem,
+  FormulaError,
   type Block,
   type ExtensionPackage,
   fillTranslation,
@@ -2071,11 +2073,21 @@ export class Store {
   /** Keeps the forms. One a page shows is not taken away: the reason says where it is shown. */
   async setForms(input: unknown): Promise<Form[]> {
     const forms = normalizeForms(input, wordsFor((await this.site()).language));
+    // A formula that does not read is refused, saying why, rather than dropped (ADR 0153 d4).
+    for (const raw of Array.isArray(input) ? input : []) {
+      if (!isObject(raw) || typeof raw.formula !== 'string' || !raw.formula.trim()) continue;
+      const form = forms.find((f) => f.name === slugify(raw.name).slice(0, 60));
+      const problem = form ? formulaProblem(raw.formula.trim(), form.fields) : null;
+      if (form && problem) throw new FormulaError(`the formula of the form "${form.title}": ${problem}`, 0);
+    }
     const kept = new Set(forms.map((f) => f.name));
     for (const [name, where] of await this.formUses()) {
       if (!kept.has(name)) throw new Error(`the form "${name}" is shown on ${where.join(', ')}; take it off there first`);
     }
+    const before = JSON.stringify(await this.getMeta('forms'));
     await this.setMeta('forms', forms);
+    // The pages that show a form are drawn with it: a change reaches the site at once, as the admin says.
+    if (before !== JSON.stringify(forms)) await this.touch();
     return forms;
   }
 

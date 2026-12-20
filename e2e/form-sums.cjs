@@ -134,6 +134,45 @@ const plain = (text) => text.replace(/[\u00a0\u202f]/g, ' ');
     const message = plain(await page.locator('[data-message]').first().innerText());
     assert(message.includes('€270.50') && /Order[\s:]*#\d+/.test(message), 'the message keeps the total and the order');
 
+    // Counting more (ADR 0153 d4): a price for more, a percentage, and a formula checked as it is typed.
+    await page.locator('[data-nav="forms"]').click();
+    await page.locator('[data-form="workshop"] [data-form-edit]').click();
+    await page.locator('[data-form-editor="workshop"]').waitFor();
+    await guests.locator('[data-step-add]').click();
+    await guests.locator('[data-step-from]').fill('10');
+    await guests.locator('[data-step-unit]').fill('20');
+    await guests.locator('[data-step-unit]').blur();
+    await page.locator('[data-percent-add]').click();
+    await page.locator('[data-percent-label]').fill('Early booking');
+    await page.locator('[data-percent-value]').fill('-10');
+    await page.locator('[data-form-formula]').fill('sum + guest * 10');
+    assert((await page.locator('[data-form-formula-bad]').innerText()).includes('"guest" is not one of the form\'s fields'), 'a formula naming no field is said at once');
+    await page.locator('[data-form-formula]').fill('sum + guests * 10');
+    assert((await page.locator('[data-form-formula-bad]').count()) === 0, 'and one that reads says nothing');
+    assert((await page.locator('[data-form-formula-names]').innerText()).includes('guests (Guests)'), 'the names it may use are listed');
+    if (shots) await page.screenshot({ path: join(shots, 'form-formula-admin.png'), fullPage: true });
+    await page.locator('[data-form-save]').click();
+    await page.locator('[data-form-saved]').waitFor();
+    const counted = (await (await page.request.get(new URL('/api/forms', url).href, { headers: { 'x-uhlaka-token': token } })).json()).forms.find((f) => f.name === 'workshop');
+    assert(counted.formula === 'sum + guests * 10' && counted.percents[0].percent === -10 && counted.fields.find((f) => f.id === 'guests').steps[0].unit === 2000, 'the formula, the percentage and the price for more are kept');
+    // Saving a form redraws the pages that show it, in the background.
+    for (let tries = 0; tries < 40; tries++) {
+      await site.goto(new URL('/workshop/', url).href);
+      if (await shown.locator('[data-form-line]').count()) break;
+      await site.waitForTimeout(250);
+    }
+    await shown.getByRole('radio', { name: /Advanced/ }).check();
+    await shown.getByRole('checkbox', { name: /Apron/ }).check();
+    await shown.getByRole('spinbutton', { name: /Guests/ }).fill('12');
+    // 50 + 150.50 + 20 + 12 × 20 = 460.50; + 12 × 10 = 580.50; less 10% = 522.45.
+    assert(plain(await shown.locator('[data-form-line]').innerText()) === '-€58.05', 'the percentage is a line of its own');
+    assert(plain(await total.innerText()) === '€522.45', 'and the total is the formula, less the percentage, as the server counts it');
+    if (shots) await site.screenshot({ path: join(shots, 'form-formula-site.png') });
+    await shown.getByRole('spinbutton', { name: /Guests/ }).fill('');
+    await shown.getByRole('radio', { name: /Beginner/ }).check();
+    assert(plain(await total.innerText()) === '€153.00', 'and follows each change');
+    await page.locator('[data-forms-back]').click();
+
     // A form that no longer adds up a price keeps none.
     await page.locator('[data-nav="forms"]').click();
     await page.locator('[data-form="workshop"] [data-form-edit]').click();
@@ -142,7 +181,7 @@ const plain = (text) => text.replace(/[\u00a0\u202f]/g, ' ');
     await page.locator('[data-form-save]').click();
     await page.locator('[data-form-saved]').waitFor();
     const after = (await (await page.request.get(new URL('/api/forms', url).href, { headers: { 'x-uhlaka-token': token } })).json()).forms.find((f) => f.name === 'workshop');
-    assert(after.base === undefined && after.pay === undefined && after.fields.every((f) => !f.prices && !f.unit), 'turned off, the form keeps no price');
+    assert(after.base === undefined && after.pay === undefined && after.formula === undefined && after.percents === undefined && after.fields.every((f) => !f.prices && !f.unit && !f.steps), 'turned off, the form keeps no price');
     assert(errors.length === 0, `no errors in the browser ${errors.join(' | ')}`);
   } catch (error) {
     if (shots) await browser.contexts()[0]?.pages()[0]?.screenshot({ path: join(shots, 'failure.png') }).catch(() => {});
