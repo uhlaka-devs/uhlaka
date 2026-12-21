@@ -42,7 +42,8 @@ import { zipFiles } from './zip.ts';
 import { type MenuItem, menuOf, pageSetting, renderParts, renderPostParts } from './document.ts';
 import { ownExample, sitePageTitle } from './site-pages.ts';
 import { PREVIEW_PATH, previewToken, readPreviewToken } from './preview.ts';
-import { languages, packFor, patternExamples } from './languages.ts';
+import { extensionPackWords, languages, packFor, patternExamples, useDownloads } from './languages.ts';
+import { languageCatalog, type LanguagesFetch, packForVersion } from './language-catalog.ts';
 import { applyReadySite, hasNothingOwn, NeedsExtension, readyCards, readyExamples, readyPicture, readySites } from './ready-sites.ts';
 import { changes, sameOrigin } from './same-origin.ts';
 import { accounts, allowedBeforeSecondFactor, cleanPublicAddress, cookieOf, hasSecondFactor, ownerOnly, shown } from './accounts.ts';
@@ -61,7 +62,7 @@ import { extensionHost, type Isolation, type Spawn } from './extensions.ts';
 import { BUILT_ADMIN } from './built-admin.ts';
 import { downloadGoogle, FONT_FILE_MAX_BYTES, GOOGLE_FAMILIES, googleFamily, isWoff2 } from './google-fonts.ts';
 import { ADMIN_ICON, ADMIN_TOKENS, BASE_CSS, SHIPPED_FACES, SHIPPED_STATS, SHIPPED_STYLES, shippedFont } from './shipped.ts';
-import { STATS, type NotFound, type Store, type User, writesAll } from './store.ts';
+import { STATS, type NotFound, type Store, type User, useExtensionPackWords, writesAll } from './store.ts';
 import { reportsOf, rowWrites } from '../view/index.ts';
 import { newer, newestTag, outsideRange, RELEASES } from './update.ts';
 import { reportSignature, type SecurityReport, securityReport } from './security.ts';
@@ -297,6 +298,10 @@ export async function startEditor(
     cacheDir?: string;
     /** What the site's processes share, given whole; the tests give their own. */
     shared?: Shared;
+    /** Where languages downloaded from the community's list are kept (ADR 0137 d4); without it, none is offered. */
+    languageDownloads?: string;
+    /** How the list of languages and its packs are reached; the network unless a test gives its own. */
+    languagesFetch?: LanguagesFetch;
     /** The folder backups are kept in (ADR 0051), or the site's R2 bucket on Cloudflare (ADR 0116 d8); without it, the site makes none. */
     backups?: string | BackupShelf;
     /** Where a copy of each backup is sent; S3 unless a test gives its own. */
@@ -342,8 +347,30 @@ export async function startEditor(
   const keptAt = { dir: options.cacheDir, log: options.log };
   const shared = switchable(options.shared ?? openShared(fromEnvironment || (await store.valkeyAddress()), keptAt));
   const mailEnvironment = { mailer: options.mailer ?? null, from: options.from, platform: options.platformMailer ?? null };
+  // The languages the community translates (ADR 0137 d4): offered, and downloaded when one is chosen.
+  if (options.languageDownloads) useDownloads(options.languageDownloads);
+  useExtensionPackWords(extensionPackWords);
+  const spoken = options.languageDownloads ? languageCatalog({ folder: options.languageDownloads, fetch: options.languagesFetch, keys: options.extensionKeys, added: () => useDownloads(options.languageDownloads as string) }) : null;
+  const installedNames = async (): Promise<string[]> => (await store.extensions()).map((e) => e.manifest.name);
+  /** The languages of the list not downloaded yet, with how much is translated and reviewed. */
+  const offeredLanguages = async () => {
+    const have = new Set(languages().map((l) => l.language));
+    return ((await spoken?.entries()) ?? []).filter((l) => !have.has(l.language) && packForVersion(l)).map(({ language, name, translated, reviewed }) => ({ language, name, translated, reviewed }));
+  };
+  const downloadLanguage = async (language: string): Promise<void> => {
+    if (!spoken) throw new Error('this installation does not download languages');
+    await spoken.download(language, await installedNames());
+  };
+  // Once a day, in the background, the downloaded languages are brought up to the list (d4).
+  if (spoken) {
+    const refresh = () => void installedNames().then((names) => spoken.update(names)).catch(() => {});
+    setTimeout(refresh, 60_000).unref?.();
+    setInterval(refresh, 24 * 60 * 60_000).unref?.();
+  }
   const people = publicAddress
     ? accounts(store, publicAddress, shared, {
+        offeredLanguages: spoken ? offeredLanguages : undefined,
+        downloadLanguage: spoken ? downloadLanguage : undefined,
         // A sign-in from a new browser, told by email through the site's queue (ADR 0108 d1); nothing is queued without a mail server.
         newBrowser: async (user, caller, at) => {
           if (!user.email || !(await siteMailer(store, mailEnvironment))) return;
@@ -655,6 +682,8 @@ export async function startEditor(
     siteStyleChanged: await store.siteStyleChanged(),
     ...(await readyStyles()),
     languages: languages(),
+    // The community's languages not here yet (ADR 0137 d4): the owner may download one by choosing it.
+    ...(spoken && me.role === 'owner' ? { offeredLanguages: await Promise.race([offeredLanguages().catch(() => []), Bun.sleep(1500).then(() => [])]) } : {}),
     me: shown(me),
     // Who may be named an entry's author, and whose name a list shows (ADR 0055 d2).
     people: (await store.users()).map((u) => ({ id: u.id, name: u.name || (writesAll(me.role) ? u.email : ''), role: u.role })),
@@ -1894,6 +1923,16 @@ export async function startEditor(
         // Who sees the site (ADR 0139): the owner's alone, with the link that lets someone in, when one was made.
         const secret = await store.closedSecret();
         return json({ closed: await store.closed(), link: secret ? `/_/open/${secret}` : '' });
+      }
+      case 'POST /api/languages': {
+        // A language of the community's list, downloaded and checked (ADR 0137 d4): the owner's, as an extension is.
+        const language = String(body.language ?? '').slice(0, 20);
+        try {
+          await downloadLanguage(language);
+        } catch (error) {
+          return json({ error: error instanceof Error ? error.message : String(error) }, 400);
+        }
+        return json(await state(me));
       }
       case 'PUT /api/closed':
         await store.setClosed(body.closed ?? null);

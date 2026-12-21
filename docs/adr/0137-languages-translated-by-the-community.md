@@ -174,3 +174,51 @@ today. In order:
   content by AI (ADR 0034) are the site's own words, not these.
 - The site's ready-made parts (ADR 0123) already carry their words in six
   languages; whether they move onto the platform too is left for later.
+
+## How it is built (2026-12-21)
+
+Built in David's thread "Translate the interface for beta 1" (2026-12-21,
+"pai hai sa le facem. cred ca incepem cu traducerile"), within what the
+decisions above say:
+
+- **The platform's form** (d2): `bun tools/languages.ts source` writes the
+  English messages as Weblate's i18next v4 JSON (flat keys; a plural as
+  `<key>_one`, `<key>_other`… in the CLDR forms); `to-platform` turns a pack
+  into that form, and `pack` turns it back into a pack, checked as the
+  program checks one, with `$reviewed`, how much people reviewed (0 to 1).
+  Romanian goes there and comes back unchanged (a test holds it). Places stay
+  `{count}`; Weblate's project checks them with the flag
+  `placeholders:r"\{\w+\}"`.
+- **The list** (d4) is `languages.json` in the release `catalog` of
+  `uhlaka-devs/uhlaka-languages`: for each language its `name`,
+  `translated`, `reviewed`, `packs` (by Uhlaka version, each in the release
+  `uhlaka-v<version>`) and `extensions` (by name, in the release
+  `extensions`, as `<language>~<extension>.json`). Each file is given with
+  its `url`, `sha256`, and the Ed25519 signature over
+  `uhlaka.language.signature/1\n` and the file, by `key`, one of Uhlaka's
+  keys (`UHLAKA_KEYS`, the key that signs extensions);
+  `bun tools/languages.ts sign` makes it. A file elsewhere, or English and
+  Romanian, are never taken from the list (`cleanLanguageCatalog`).
+  `UHLAKA_LANGUAGES_CATALOG_URL` names a mirror.
+- **Which pack:** the one made for this version, else the newest made for an
+  older one (what it says that this version no longer has is left out; what
+  it lacks is in English).
+- **Where packs are kept:** the folder `languages` beside a site that is a
+  file, or in the folder the program runs in, or `UHLAKA_LANGUAGE_DOWNLOADS`.
+  Packs there are read after the shipped ones and before
+  `UHLAKA_LANGUAGES`, which still wins. `uhlaka run` reads the folder again
+  every hour. The list is asked at most once a day, and the downloaded
+  packs are brought up to it in the background then.
+- **In the admin:** Settings lists the community's languages not downloaded
+  yet under "To download, translated by the community", for the site's
+  language, its other languages and the admin's; choosing one downloads it
+  first (`POST /api/languages`, the owner's only). The first page of a new
+  site offers them too, and downloads the one chosen. A language whose
+  `$reviewed` is under 0.9 is named with "not yet reviewed by people".
+- **Extensions** (d5): a downloaded pack's words for an extension come
+  before what its package carries; the package is not changed, so its
+  signature still holds.
+- **Not yet:** a site on Cloudflare (ADR 0116) has no folder to keep packs
+  in, so it is offered only English, Romanian and what its Worker was built
+  with. The right-to-left check (d6 step 4) comes before such a pack is
+  offered.

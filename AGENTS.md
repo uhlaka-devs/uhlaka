@@ -772,6 +772,13 @@ What Uhlaka is and what it does: [README.md](README.md),
 - **Words** the admin or the site shows are in the language packs
   (`languages/`), English first, checked by the tests; Romanian ships
   complete.
+  Every other language is the community's (ADR 0137): translated on Weblate
+  in `uhlaka-devs/uhlaka-languages`, never added to `languages/` here. A new
+  English message is translated only into Romanian in the same change; the
+  platform's first pass by AI drafts the others. Packs are downloaded from
+  the signed list `languages.json` (`src/site/language-catalog.ts`) into the
+  installation's `languages` folder; `bun tools/languages.ts` turns the
+  words into Weblate's form and back.
 - **A page is kept apart from its frame** (ADR 0113): a served site keeps
   each page's own part and, per layout and language, the frame (header,
   menu, layout sections, footer, pop-ups) in `.frames/`; `SiteBuilder.file`

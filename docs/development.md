@@ -125,7 +125,7 @@ src/site/     the store (SQLite, Postgres or MySQL), the static export, the edit
 src/parts/    the parts (ADR 0076 d6): the shop and visitor accounts, each loaded by its gate only when on
 src/admin/    the editor: a Svelte 5 app and the script that runs inside the canvas
 styles/       the ready-made styles, as JSON
-languages/    language packs, as JSON (more from the folder in UHLAKA_LANGUAGES)
+languages/    the shipped language packs, as JSON (more from UHLAKA_LANGUAGES, and those downloaded, ADR 0137)
 docs/adr/     decisions, with their reasons
 ```
 

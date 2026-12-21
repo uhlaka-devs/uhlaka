@@ -89,7 +89,7 @@ describe('the packs that ship', () => {
     expect(dateText('2026-11-19', 'not a language!')).toBe('2026-11-19');
     expect(packFor('ro')?.name).toBe('Română');
     expect(packFor('en')).toBeNull();
-    expect(languages()[0]).toEqual({ language: 'en', name: 'English', coverage: 1 });
+    expect(languages()[0]).toEqual({ language: 'en', name: 'English', coverage: 1, reviewed: 1 });
   });
 
   test('a folder of packs is read; what does not fit is named, and a later folder wins', async () => {

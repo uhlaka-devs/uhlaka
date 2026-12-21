@@ -7,7 +7,7 @@
  */
 import { type Business, BUSINESS_KINDS, cleanBusiness, cleanOutsideFormsAddress, WEEKDAYS, cleanRobots, languageName, MAX_LANGUAGES, prefixOf, type ShopSettings, type Site, verificationCode } from '../core/index.ts';
 import { untrack } from 'svelte';
-import type { ExtensionInfo, LanguageInfo } from './api.ts';
+import type { ExtensionInfo, LanguageInfo, OfferedLanguage } from './api.ts';
 import PlacedViews from './PlacedViews.svelte';
 import ImageField from './ImageField.svelte';
 import { say, t } from './messages.ts';
@@ -15,6 +15,8 @@ import { say, t } from './messages.ts';
 let {
   site,
   languages = [],
+  offered = [],
+  ondownload,
   onchange,
   onadminlanguage,
   shop,
@@ -24,6 +26,9 @@ let {
 }: {
   site: Site;
   languages?: LanguageInfo[];
+  /** The community's languages not downloaded yet (ADR 0137 d4): choosing one downloads it first. */
+  offered?: OfferedLanguage[];
+  ondownload?: (language: string) => Promise<boolean>;
   onchange: (site: Site) => void;
   /** The admin's words are read when it starts, so choosing its language saves and opens it again. */
   onadminlanguage?: (language: string) => void;
@@ -34,7 +39,14 @@ let {
   extensions?: readonly ExtensionInfo[];
   onopen?: (name: string, view: string) => void;
 } = $props();
-const named = (l: LanguageInfo): string => (l.coverage < 1 ? `${l.name} (${say(t.site.partial, { count: Math.floor(l.coverage * 100) })})` : l.name);
+/** A language's name, with how much is translated and, until people reviewed 90% of it, that they have not (ADR 0137 d7). */
+const named = (l: { name: string; coverage?: number; translated?: number; reviewed: number }): string => {
+  const share = l.coverage ?? l.translated ?? 1;
+  const notes = [share < 1 ? say(t.site.partial, { count: Math.floor(share * 100) }) : '', l.reviewed < 0.9 ? t.site.notReviewed : ''].filter(Boolean);
+  return notes.length ? `${l.name} (${notes.join(', ')})` : l.name;
+};
+/** A language of the community's list is downloaded before the site or the admin is set to it; false when that failed. */
+const fetched = async (language: string): Promise<boolean> => (offered.some((o) => o.language === language) && ondownload ? ondownload(language) : true);
 
 const set = (patch: Partial<Site>): void => onchange({ ...site, ...patch });
 /** The business as a place people come to (ADR 0061 d2): each part cleaned as it is left, so the field shows what is kept. */
@@ -57,9 +69,9 @@ const setOutside = (value: string): void => {
   set({ forms: '', formsOutside: clean || undefined });
 };
 let adding = $state('');
-const addLanguage = (): void => {
+const addLanguage = async (): Promise<void> => {
   const language = adding.trim();
-  if (!language) return;
+  if (!language || !(await fetched(language))) return;
   set({ languages: [...site.languages, language] });
   adding = '';
 };
@@ -78,8 +90,11 @@ import NeedsServer from './NeedsServer.svelte';
 </label>
 <label class="field">
   <span>{t.site.language}</span>
-  <input type="text" maxlength="20" value={site.language} list="cms-languages" onchange={(e) => set({ language: e.currentTarget.value.trim() })} data-site-language />
-  <datalist id="cms-languages">{#each languages as l (l.language)}<option value={l.language}>{named(l)}</option>{/each}</datalist>
+  <input type="text" maxlength="20" value={site.language} list="cms-languages" onchange={async (e) => {
+    const language = e.currentTarget.value.trim();
+    if (await fetched(language)) set({ language });
+  }} data-site-language />
+  <datalist id="cms-languages">{#each languages as l (l.language)}<option value={l.language}>{named(l)}</option>{/each}{#each offered as l (l.language)}<option value={l.language}>{named(l)} · {t.site.toDownload}</option>{/each}</datalist>
   <small>{t.site.languageHint}</small>
 </label>
 <fieldset class="field" data-site-languages>
@@ -92,8 +107,8 @@ import NeedsServer from './NeedsServer.svelte';
   {/each}
   {#if site.languages.length < MAX_LANGUAGES}
     <div class="custom">
-      <input type="text" maxlength="20" list="cms-languages" placeholder="ro, de, fr" bind:value={adding} onkeydown={(e) => e.key === 'Enter' && addLanguage()} data-language-new />
-      <button type="button" onclick={addLanguage} data-language-add>{t.inspector.add}</button>
+      <input type="text" maxlength="20" list="cms-languages" placeholder="ro, de, fr" bind:value={adding} onkeydown={(e) => e.key === 'Enter' && void addLanguage()} data-language-new />
+      <button type="button" onclick={() => void addLanguage()} data-language-add>{t.inspector.add}</button>
     </div>
   {/if}
   <small>{t.site.otherLanguagesHint}</small>
@@ -110,13 +125,20 @@ import NeedsServer from './NeedsServer.svelte';
   <span>{t.site.adminLanguage}</span>
   <select
     value={site.adminLanguage}
-    onchange={(e) => onadminlanguage?.(e.currentTarget.value)}
+    onchange={async (e) => {
+      const language = e.currentTarget.value;
+      if (await fetched(language)) onadminlanguage?.(language);
+    }}
     data-admin-language
   >
     <option value="">{t.site.sameAsSite}</option>
     {#each languages as l (l.language)}<option value={l.language}>{named(l)}</option>{/each}
+    {#if offered.length}
+      <optgroup label={t.site.toDownload}>{#each offered as l (l.language)}<option value={l.language}>{named(l)}</option>{/each}</optgroup>
+    {/if}
   </select>
 </label>
+{#if offered.length || languages.some((l) => l.reviewed < 0.9)}<small data-languages-community>{t.site.communityHint}</small>{/if}
 <SchemeChoice />
 <label class="field">
   <span>{t.site.url}</span>
