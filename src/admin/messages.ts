@@ -2254,6 +2254,12 @@ export const en = {
     category: '{type}, category: {name}',
     inLanguage: '{label} ({language})',
   },
+  poster: {
+    make: 'Take the picture from the video',
+    hint: 'Play or move the video to the moment you want, then keep it: it is added to the library and shown before the video plays.',
+    keep: 'Keep this moment as the picture',
+    failed: 'The browser could not draw this moment.',
+  },
   dropped: {
     uploading: 'Uploading {n} file(s)…',
     done: '{n} file(s) added to the page and the library.',

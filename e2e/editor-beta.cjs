@@ -139,6 +139,44 @@ const assert = (condition, message) => {
     const listed = blocks.find((b) => b.type === 'files').content.items.map((i) => i.file.label).join(',');
     assert(listed === 'price-list,menu', `the PDF went into the list of files, after the first (${listed})`);
 
+    // ADR 0154 d7. A video the site keeps gives its own poster: a moment of it drawn and kept in the library.
+    await frame().evaluate(async () => {
+      const c = document.createElement('canvas');
+      c.width = 160;
+      c.height = 90;
+      const g = c.getContext('2d');
+      const recorder = new MediaRecorder(c.captureStream(10), { mimeType: 'video/webm' });
+      const parts = [];
+      recorder.ondataavailable = (e) => parts.push(e.data);
+      const done = new Promise((r) => (recorder.onstop = r));
+      recorder.start();
+      for (let i = 0; i < 12; i++) {
+        g.fillStyle = i < 6 ? 'navy' : 'orange';
+        g.fillRect(0, 0, 160, 90);
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      recorder.stop();
+      await done;
+      const data = new DataTransfer();
+      data.items.add(new File(parts, 'workshop.webm', { type: 'video/webm' }));
+      const last = [...document.querySelectorAll('#cms-root [data-b]')].filter((b) => !b.parentElement.closest('[data-b]')).pop();
+      last.scrollIntoView({ block: 'center' });
+      const box = last.getBoundingClientRect();
+      const at = { clientX: box.left + box.width / 2, clientY: box.bottom - 2, bubbles: true, cancelable: true, dataTransfer: data };
+      last.dispatchEvent(new DragEvent('dragover', at));
+      last.dispatchEvent(new DragEvent('drop', at));
+    });
+    for (let i = 0; i < 100 && !(await stored()).some((b) => b.type === 'video'); i++) await page.waitForTimeout(200);
+    await page.locator('[data-poster-from] summary').click();
+    await page.waitForFunction(() => (document.querySelector('[data-poster-video]')?.readyState ?? 0) >= 2, null, { timeout: 20000 });
+    await page.locator('[data-poster-keep]').click();
+    let poster = '';
+    for (let i = 0; i < 100 && !poster; i++) {
+      poster = (await stored()).find((b) => b.type === 'video')?.content.poster?.src ?? '';
+      if (!poster) await page.waitForTimeout(200);
+    }
+    assert(/^\/media\/[a-f0-9]{32}\.(jpg|jpeg|webp|avif)$/.test(poster), `a moment of the video became its poster, kept in the library (${poster})`);
+
     // d3. The formatting bar's link offers the site's pages and posts by name.
     const links = await frame().evaluate(() => [...document.querySelectorAll('#cms-links option')].map((o) => [o.value, o.label]));
     assert(links.some(([href, label]) => href === '/blog/a-table-for-twelve/' && /A table for twelve/.test(label)), `a post is offered by its title (${links.length} places)`);
