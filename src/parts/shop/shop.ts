@@ -1654,7 +1654,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         const cardTake = card && totals.card ? cardTaken(totals.card.amount, card.balance, card.currency, currency, cardRates) : 0;
         if (card && cardTake && !(await takeCard(card.id, cardTake))) {
           await giveCouponBack(totals.coupon);
-          await giveBack({ data: { lines: buying } } as unknown as Order);
+          // Only what `take` took: a product whose stock is not counted was never taken.
+          await giveBack({ data: { lines: buying.filter((l) => l.left !== null) } } as unknown as Order);
           return to('/_/cart', 'changed');
         }
         const chosen: ShippingMethod = method ?? { id: '', name: '', price: 0, free: null, pickup: '' };
@@ -2417,9 +2418,18 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       // What a gift card paid (ADR 0135 d2) was never the provider's to give back.
       const byProvider = dueOf(order.data.totals) - (order.data.refunds ?? []).filter((r) => r.way === 'provider').reduce((n, r) => n + r.total, 0);
       if (refund.total > byProvider) return { error: `the payment took only ${byProvider} of this order; a gift card paid the rest: give that back as a gift card`, status: 409 };
+      // Claimed before the money moves: of two people giving money back at once, only one asks the extension.
+      const read = order.updatedAt;
+      const claimed = new Date(Math.max(Date.now(), Date.parse(read) + 1)).toISOString();
+      if ((await db.changed('UPDATE shop_orders SET updated_at = ? WHERE id = ? AND updated_at = ?', [claimed, order.id, read])) !== 1) {
+        return { error: 'someone else changed this order: open it again', status: 409 };
+      }
+      order = { ...order, updatedAt: claimed };
       try {
         refund.said = await refunder.refund(order.data.payment, { order: askOf(order), refund: { id: refund.id, amount: refund.total, currency: order.data.currency, reason } });
       } catch (error) {
+        // Nothing was given back: the order is left as it was read.
+        await db.run('UPDATE shop_orders SET updated_at = ? WHERE id = ? AND updated_at = ?', [read, order.id, claimed]);
         return { error: error instanceof Error ? error.message : String(error), status: 502 };
       }
     }
