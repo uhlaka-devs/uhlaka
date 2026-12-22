@@ -74,7 +74,7 @@ describe('a code by e-mail', () => {
       expect((await call('PUT', '/api/visitors', { ways: { code: true } })).status).toBe(409);
       // Both off: the password stays.
       const shown = (await (await call('PUT', '/api/visitors', { ways: { password: false } })).json()) as { settings: { ways: unknown } };
-      expect(shown.settings.ways).toEqual({ password: true, code: false, passkey: false, google: false, apple: false, microsoft: false, facebook: false });
+      expect(shown.settings.ways).toEqual({ password: true, code: false, passkey: false, google: false, apple: false, microsoft: false, facebook: false, openid: false });
       // Off, the code's pages are not there.
       const runtime = startRuntime(store, { listen: false, log: () => {} });
       expect((await runtime.fetch(new Request('https://example.com/_/account/code', { method: 'POST', headers: { origin: 'https://example.com' } }))).status).toBe(404);
