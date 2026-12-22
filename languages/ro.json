@@ -1632,6 +1632,7 @@
   "admin.ctypes.cannotPublish": {"one": "Nu s-a publicat încă: un câmp trebuie îndreptat. E marcat în setările intrării.", "few": "Nu s-a publicat încă: {count} câmpuri trebuie îndreptate. Sunt marcate în setările intrării.", "other": "Nu s-a publicat încă: {count} de câmpuri trebuie îndreptate. Sunt marcate în setările intrării."},
   "admin.ctypes.listWhere": "Doar intrările la care",
   "admin.ctypes.listWhereAdd": "Adaugă o condiție",
+  "admin.ctypes.listToday": "Azi (ziua în care o vede vizitatorul)",
   "admin.ctypes.listWhereNone": "Acest tip nu are niciun câmp după care o listă să aleagă intrările: un text scurt, un număr, o dată, un da sau nu, o alegere sau o legătură spre intrări.",
   "admin.ctypes.ops.is": "este",
   "admin.ctypes.ops.not": "nu este",

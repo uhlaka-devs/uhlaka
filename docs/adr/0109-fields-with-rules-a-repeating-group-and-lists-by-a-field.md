@@ -95,8 +95,9 @@ gain **"Only entries where"**, up to three conditions that must all hold, and
   so "Concerts" finds the same entries whatever the choice is called there.
 - A condition or an order the type can no longer answer (its field removed or
   changed to another kind) is left out rather than emptying the list.
-- "Today" as a value is not offered yet: a list that changes by itself each
-  day needs the site to draw it again each day, which is a step of its own.
+- ~~"Today" as a value is not offered yet: a list that changes by itself each
+  day needs the site to draw it again each day, which is a step of its own.~~
+  *Built: amended 2026-12-22, below.*
 
 The site draws these lists from the entries it already holds when it builds
 (ADR 0099), with the core's `queryEntries`. A block kept or ordered by a field
@@ -130,6 +131,29 @@ tests.
 
 - No group inside a group, no formulas, no field computed from others.
 - No rule that compares two fields ("end after start"): later, if asked.
-- No "today" in a list's condition yet (d3).
+- ~~No "today" in a list's condition yet (d3).~~ *Built: amended
+  2026-12-22.*
 - The table of field values serves the API and uniqueness; the site's own
   build still reads the published entries it holds, as before.
+
+## Amended 2026-12-22: "today" in a list's condition
+
+The final check before beta 1 found "today" missing (`uhlaka-private`,
+`decisions/final-check-2026-12-21.md`); a list of the events still to come
+is what a WordPress site gets from its events plugin. Built at David's word,
+2026-12-22 ("continua", to the recommendation to build it before beta 1).
+
+- **a1.** A date condition takes the value `today` (the admin's **Today**
+  beside the day; the public API's `where=day:from:today`; MCP the same).
+  It is the site's day when the list is drawn, in the owner's time zone
+  (the statistics' zone, ADR 0053 d3; UTC until it is known). On a field
+  that is not a date it is only a word.
+- **a2.** A page that shows such a list carries the day in its inputs
+  (ADR 0099 d3), so only those pages are drawn again when it changes; a
+  type's list kept so changes when the entries it keeps change.
+- **a3.** The site's clock (ADR 0039 d2) notes the site's day; when it has
+  changed and anything published keeps a list by `today` (a page, a
+  section, a type's list or its templates), it says the site has changed,
+  once, and the build draws those pages again. A static export shows the
+  day it was exported, as it does for everything that changes by the clock
+  (ADR 0039, ADR 0086).

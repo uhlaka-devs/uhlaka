@@ -2314,7 +2314,14 @@ export class Store {
    */
   async entriesWhere(type: ContentType, where: ListWhere[], order?: ListOrder): Promise<{ slugs: Set<string> | null; values: Map<string, string | number> | null }> {
     let slugs = null as Set<string> | null;
-    for (const one of whereFor(type, where)) {
+    // "Today" is the site's day, in the owner's time zone (ADR 0109 d3, amended).
+    let today = new Date().toISOString().slice(0, 10);
+    try {
+      today = new Intl.DateTimeFormat('en-CA', { timeZone: await this.statsZone(), year: 'numeric', month: '2-digit', day: '2-digit' }).format(Date.now());
+    } catch {
+      // A zone that is not one: the day in UTC.
+    }
+    for (const one of whereFor(type, where, today)) {
       const column = typeof one.value === 'number' ? 'num' : 'text';
       const compare = one.op === 'from' ? '>=' : one.op === 'to' ? '<=' : '=';
       const holding = one.op === 'set' || one.op === 'empty'
@@ -5256,6 +5263,16 @@ export class Store {
 
   async setStatsZone(zone: string): Promise<void> {
     await this.setMeta('stats:zone', zone);
+  }
+
+  /** The site's day the clock last looked at, for the lists kept by "today" (ADR 0109 d3, amended); '' before the first. */
+  async listsDay(): Promise<string> {
+    const day = await this.getMeta('lists:day');
+    return typeof day === 'string' ? day : '';
+  }
+
+  async setListsDay(day: string): Promise<void> {
+    await this.setMeta('lists:day', day);
   }
 
   /** The tables of the parts turned on at least once, which a backup holds besides the site's own. */

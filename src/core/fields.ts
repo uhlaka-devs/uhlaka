@@ -198,8 +198,23 @@ export function cleanListOrder(input: unknown): ListOrder | undefined {
   return field ? { field, ...(input.desc === true ? { desc: true as const } : {}) } : undefined;
 }
 
+/** The value of a date condition that means the day the list is drawn (ADR 0109 d3, amended 2026-12-22). */
+export const TODAY = 'today';
+let drawnOn: string | null = null;
+/**
+ * The day "today" in a list's condition stands for: the site's day, set by
+ * whatever draws the site (in the owner's time zone), else the day in UTC.
+ */
+export const listToday = (): string => drawnOn ?? new Date().toISOString().slice(0, 10);
+/** Sets the day "today" stands for while the site is drawn; null goes back to the day in UTC. */
+export const setListToday = (day: string | null): void => {
+  drawnOn = day && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null;
+};
+/** Whether a list's conditions name "today", so that it changes by itself when the day does. */
+export const namesToday = (where: unknown): boolean => Array.isArray(where) && where.some((one) => isObject(one) && one.value === TODAY);
+
 /** A condition that can be asked of this type: its field is one it has, of a kind a list keeps by, with a comparison and a value the kind takes. */
-export function whereFor(type: ContentType, where: ListWhere[]): { field: TypeField; op: ListWhereOp; value: string | number }[] {
+export function whereFor(type: ContentType, where: ListWhere[], today: string = listToday()): { field: TypeField; op: ListWhereOp; value: string | number }[] {
   const out: { field: TypeField; op: ListWhereOp; value: string | number }[] = [];
   for (const one of where) {
     const field = type.fields.find((f) => f.key === one.field);
@@ -209,7 +224,9 @@ export function whereFor(type: ContentType, where: ListWhere[]): { field: TypeFi
       const n = Number(one.value.replace(',', '.'));
       if (one.value && Number.isFinite(n)) out.push({ field, op: one.op, value: n });
     } else if (field.kind === 'date') {
-      if (/^\d{4}-\d{2}-\d{2}$/.test(one.value)) out.push({ field, op: one.op, value: one.value });
+      // "Today": the day the list is drawn, so "from today" keeps what is still to come.
+      if (one.value === TODAY) out.push({ field, op: one.op, value: today });
+      else if (/^\d{4}-\d{2}-\d{2}$/.test(one.value)) out.push({ field, op: one.op, value: one.value });
     } else if (field.kind === 'yesno') {
       if (one.value === 'yes' || one.value === 'no') out.push({ field, op: one.op, value: one.value });
     } else if (one.value) out.push({ field, op: one.op, value: field.kind === 'entries' ? slugify(one.value) : foldValue(one.value) });
@@ -277,8 +294,8 @@ function holds(values: (string | number)[], op: ListWhereOp, value: string | num
  * or an order the type cannot answer (its field gone, or of another kind) is
  * left out, so a list is never emptied by a field renamed.
  */
-export function queryEntries(type: ContentType, entries: Post[], where: ListWhere[] = [], order?: ListOrder): Post[] {
-  const asked = whereFor(type, where);
+export function queryEntries(type: ContentType, entries: Post[], where: ListWhere[] = [], order?: ListOrder, today: string = listToday()): Post[] {
+  const asked = whereFor(type, where, today);
   const kept = asked.length ? entries.filter((post) => asked.every((one) => holds(comparable(type, post, one.field), one.op, one.value))) : entries;
   const by = orderFor(type, order);
   if (!by) return kept;
