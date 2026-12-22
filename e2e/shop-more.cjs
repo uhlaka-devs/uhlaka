@@ -266,11 +266,20 @@ const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
     await page.locator('[data-product-stock=""]').fill('0');
     await page.locator('[data-product-save-stock]').click();
     await page.getByText('✓', { exact: false }).waitFor();
+    // The page is drawn again in the background once the mug runs out; a slow runner takes longer.
     let shown = '';
-    for (let i = 0; i < 50 && !shown.includes('data-stock-back'); i++) {
-      if (i) await page.waitForTimeout(200);
+    const started = Date.now();
+    for (let i = 0; Date.now() - started < 60_000 && !shown.includes('data-stock-back'); i++) {
+      if (i) await page.waitForTimeout(250);
       shown = await (await page.request.get(site('/products/mug/'))).text();
     }
+    if (!shown.includes('data-stock-back')) {
+      const settings = await (await page.request.get(site('/api/shop'))).json().catch(() => ({}));
+      const stock = await (await page.request.get(site('/api/shop/stock?kind=products&slug=mug'))).text().catch(() => '');
+      const buy = (shown.match(/<form[^>]*class="[^"]*buy[\s\S]{0,600}/) ?? [''])[0];
+      console.log('stockMails:', JSON.stringify(settings?.settings?.stockMails), '| stock:', stock, '| buy form:', buy);
+    }
+    assert(shown.includes('data-stock-back'), `sold out, the product page offers "E-mail me when it's back" (after ${Date.now() - started} ms)`);
     await buyer.goto(site('/products/mug/'));
     await buyer.locator('[data-stock-back] input[type="email"]').fill('wait@example.com');
     await buyer.locator('[data-stock-back] button[type="submit"]').click();
