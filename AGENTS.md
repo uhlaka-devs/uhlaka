@@ -896,7 +896,8 @@ What Uhlaka is and what it does: [README.md](README.md),
   through `cloudflare: true`) turns it off, so a page kept in Cloudflare's
   cache never carries that `Vary`. A page drawn for one visitor is never
   compressed here. `site.css` carries `base.css` without its comments
-  (`BASE_CSS`).
+  (`BASE_CSS`). Code that reads a runtime answer to change it (the admin
+  bar) asks without `Accept-Encoding`, or it reads gzip as text.
 - **Speed is gated** (ADR 0099 d7, ADR 0111): CI runs `bun bench/publish.ts
   20000 --gate` on every pull request; a change past the limits in
   `bench/publish.ts` fails. A release measures `bun run bench` again and
