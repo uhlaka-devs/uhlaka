@@ -34,16 +34,22 @@ jobs:
           path: dist-bin
       - shell: cmd
         run: |
-          dist-bin\uhlaka-windows-x64.exe version
+          mkdir C:\try
+          copy dist-bin\uhlaka-windows-x64.exe C:\try\uhlaka-program.exe
+          cd /d C:\try
+          uhlaka-program.exe version
           echo version ended %errorlevel%
-          ping -n 12 127.0.0.1 | dist-bin\uhlaka-windows-x64.exe desktop C:\try\a
+          ping -n 12 127.0.0.1 | uhlaka-program.exe desktop C:\try\a
           echo piped ended %errorlevel%
           dir /s /b C:\try\a
           exit /b 0
       - shell: bash
         run: |
+          set +e
+          (cd desktop && go build -o /c/try/app.exe . )
+          cd /c/try
           cat > look.ts <<'X'
-          for (const [name, cmd] of [['compiled', ['dist-bin/uhlaka-windows-x64.exe']]] as const) {
+          for (const [name, cmd] of [['compiled', ['C:\\try\\uhlaka-program.exe']]] as const) {
             const p = Bun.spawn([...cmd, 'desktop', `C:\\try\\${name}`], { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' });
             const out = new Response(p.stdout).text(), err = new Response(p.stderr).text();
             const early = await Promise.race([p.exited.then((c) => `exited ${c}`), Bun.sleep(12000).then(() => 'still runs')]);
@@ -56,8 +62,7 @@ jobs:
           X
           bun look.ts
           go version
-          (cd desktop && go build -o ../dist-bin/app.exe . )
-          cp dist-bin/uhlaka-windows-x64.exe dist-bin/uhlaka-program.exe
           export UHLAKA_APP_DATA='C:\try\data' UHLAKA_APP_SITES='C:\try\sites' UHLAKA_APP_BROWSER='C:\try\browser.txt'
-          timeout 15 dist-bin/app.exe --no-tray; echo "app $?"
+          timeout 15 ./app.exe --no-tray; echo "app $?"
           cat /c/try/data/uhlaka.log /c/try/browser.txt; ls -la /c/try/data /c/try/data/program
+          taskkill //F //IM uhlaka.exe; taskkill //F //IM app.exe; exit 0
