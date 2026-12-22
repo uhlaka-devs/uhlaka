@@ -689,7 +689,7 @@ What Uhlaka is and what it does: [README.md](README.md),
   each (`content.ts`).
 - **Products to download and reviews** (ADR 0126): a product's `files`
   name files uploaded to `/api/shop/files` (`Store.addShopFile`), kept beside
-  the library's files and named as they are, but listed only in `shop_files`:
+  the library's files (never in a public bucket, ADR 0163) and named as they are, but listed only in `shop_files`:
   never add them to `media`, and never serve them but through
   `/_/order/<secret>/download/<id>`, which counts each download in one
   statement (`shop_downloads`). Links are given by `grant` when an order
@@ -777,6 +777,13 @@ What Uhlaka is and what it does: [README.md](README.md),
   program keeps beside a site is added to `siteFiles`.
 - **A product's files** are never located in what anyone reads: the open API
   gives their names and sizes, not their ids (`entryOut` in `api-v1.ts`).
+- **Files sold and review pictures are never in the public bucket** (ADR
+  0163): read and write them only through the store's `addShopFile`,
+  `shopFileBlob`, `keepShopBytes`, `shopBytes` and `dropShopBytes`, which use
+  the shop's place (`shopPlace`): beside the library's on disk, in memory or
+  in R2; with the library in S3, the folder on the server or the owner's
+  `privateBucket`. Never `store.files` for them. `keepShopFilesPrivate`
+  moves out those an older program left in the public bucket.
 - **Pictures fetched by an import** go through `imageFetcher` (public
   addresses only, each redirect checked), never a plain `fetch`.
 - **The core** (`src/core/`) is pure TypeScript: no database, no framework, no
