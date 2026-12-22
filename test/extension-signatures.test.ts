@@ -16,6 +16,7 @@ import { extensionHost } from '../src/site/extensions.ts';
 import { startEditor } from '../src/site/server.ts';
 import { cleanTrustedKeys, fingerprint, makeKey, readKeyFile, signatureHolds, signerOf, signPackage, UHLAKA_KEYS } from '../src/site/signature.ts';
 import { Store } from '../src/site/store.ts';
+import { SHIPPED_STATS } from '../src/site/shipped.ts';
 import { outsideRange } from '../src/site/update.ts';
 import { VERSION } from '../src/site/version.ts';
 import { keyCommand } from '../tools/extension-key.ts';
@@ -170,11 +171,22 @@ describe('a released program', () => {
 });
 
 describe('the versions of the program an extension works with', () => {
-  test('are written when packed, from the first: the next minor version in 0.x, the next major after', async () => {
-    expect([nextBreaking('0.1.0'), nextBreaking('0.3.2-alpha.1'), nextBreaking('1.4.0'), nextBreaking('2.0.0')]).toEqual(['0.2.0', '0.4.0', '2.0.0', '3.0.0']);
-    expect(raw(BY_AUTHOR).manifest.uhlakaMaxVersion).toBe('0.2.0');
-    expect(parseExtension(raw(BY_AUTHOR)).pkg?.manifest.uhlakaMaxVersion).toBe('0.2.0');
+  test('are written when packed, from the first: the next major version, and 2.0.0 from 0.x (ADR 0141 d1)', async () => {
+    expect([nextBreaking('0.1.0'), nextBreaking('0.3.2-alpha.1'), nextBreaking('1.4.0'), nextBreaking('2.0.0')]).toEqual(['2.0.0', '2.0.0', '2.0.0', '3.0.0']);
+    expect(raw(BY_AUTHOR).manifest.uhlakaMaxVersion).toBe('2.0.0');
+    expect(parseExtension(raw(BY_AUTHOR)).pkg?.manifest.uhlakaMaxVersion).toBe('2.0.0');
     expect(parseExtension({ ...raw(BY_AUTHOR), manifest: { ...raw(BY_AUTHOR).manifest, uhlakaMaxVersion: 'soon' } }).problems).toContain('uhlakaMaxVersion is like 0.2.0 ("soon")');
+  });
+
+  test('let the statistics the program carries work with this version and with every 1.x, beta 1 first (ADR 0141 d1)', () => {
+    const manifest = JSON.parse(SHIPPED_STATS).manifest;
+    for (const version of [VERSION, '1.0.0-beta.1', '1.0.0', '1.9.0']) expect(outsideRange(manifest, version)).toBeNull();
+    expect(outsideRange(manifest, '2.0.0-beta.1')).toContain('before 2.0.0');
+  });
+
+  test('take an extension packed in 0.x from the last alpha to beta 1 and on to 1.x', () => {
+    const packed = { uhlakaMinVersion: '0.1.0-alpha.18', uhlakaMaxVersion: nextBreaking('0.1.0-alpha.18') };
+    for (const version of ['0.1.0-alpha.17', '0.1.0-alpha.18', '1.0.0-beta.1', '1.0.0', '1.4.2']) expect(outsideRange(packed, version)).toBeNull();
   });
 
   test('are compared with the program’s version without its pre-release', () => {
