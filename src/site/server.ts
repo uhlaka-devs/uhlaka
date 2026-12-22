@@ -32,7 +32,7 @@ const ADMIN_PATHS = new Set(['/admin', '/preview']);
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compile } from 'svelte/compiler';
-import { exampleWordsIn, importRedirects, likelyPage, prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_PACKAGE_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, parseSiteStyle, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss, fontSlug, defaultSitePage, isSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage, withOwnPart, FieldRulesError, FormulaError, CLOSED_LAYOUT, closedSite, slugify, stockKey, entryTextKeys, textPlaces, localizeBlocks } from '../core/index.ts';
+import { exampleWordsIn, importRedirects, likelyPage, prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_PACKAGE_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, parseSiteStyle, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss, fontSlug, defaultSitePage, isSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage, withOwnPart, FieldRulesError, FormulaError, CLOSED_LAYOUT, closedSite, slugify, stockKey, cleanPerson, PEOPLE_AT_ONCE, type PersonBrought, entryTextKeys, textPlaces, localizeBlocks } from '../core/index.ts';
 import type { EntryLists } from '../blocks/editing.ts';
 import { type FetchImage, fetchImage as fetchOverNetwork, IMPORT_MAX_BYTES, type ImportReport, runImport } from '../import/run.ts';
 import { type ImportPlan, planImport } from '../import/wxr.ts';
@@ -56,6 +56,7 @@ import { moderate, moderation } from './conversations.ts';
 import { VERSION } from './version.ts';
 import { backTo, barHtml, barLinks, barWords, SIGN_OUT_PATH, withBar } from './admin-bar.ts';
 import { productsTypeFor, shopGate } from '../parts/shop/gate.ts';
+import { bringAddress } from './extension-addresses.ts';
 import { productsPlanner, shopImporter } from '../parts/shop/importer.ts';
 import { looksLikeCsv, planProducts, productsCsv } from '../import/products-csv.ts';
 import { wooAnswers } from '../import/woo.ts';
@@ -977,6 +978,20 @@ export async function startEditor(
         if (!isObject(answer?.page)) return json({ error: `${installed.manifest.displayName} did not give back a page` }, 400);
         const next = normalizePage({ ...answer.page }).page;
         return json({ page: body.fixed === true ? { ...next, slug: page.slug, blocks: takeWords(page.blocks, next.blocks) } : next });
+      }
+      if (action.ask.some((a) => a.kind === 'people')) {
+        // A list from another service (ADR 0159 d2): the program keeps the addresses, and the action is given those that may be asked.
+        if (body.agreed !== true) return json({ error: 'say that these people agreed to receive this by e-mail' }, 400);
+        const given = Array.isArray(body.people) ? body.people : [];
+        if (given.length > PEOPLE_AT_ONCE) return json({ error: `at most ${PEOPLE_AT_ONCE} people at once` }, 400);
+        const people: PersonBrought[] = [];
+        for (const one of given) {
+          const person = isObject(one) ? cleanPerson(one) : null;
+          if (person && (await bringAddress(store, name, person.email, person.language))) people.push(person);
+        }
+        const answer = people.length ? await extensions.run(name, action.name, { people, file: str(body.file, 120), at: new Date().toISOString() }) : null;
+        const added = isObject(answer) && Number.isInteger(answer.added) ? Math.max(0, Math.min(people.length, Number(answer.added))) : 0;
+        return json({ added, skipped: given.length - added });
       }
       return json({ answer: (await extensions.run(name, action.name, body.input ?? null)) ?? null });
     }

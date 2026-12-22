@@ -178,6 +178,7 @@ export function describeOffer(offer: ExtensionOffer): string {
   if (manifest.description) lines.push(manifest.description);
   lines.push(`SHA-256 ${offer.sha256}`, signedLine(offer.signer), 'It asks to:');
   if (asks.collections.length) lines.push(`  keep its own ${asks.collections.join(', ')}`);
+  if (asks.people) lines.push('  take a list of people from another service, and write to each once to ask if they agree');
   if (asks.secrets.length) lines.push(`  hold secrets: ${asks.secrets.join(', ')}`);
   lines.push(asks.egress.length ? `  call ${asks.egress.join(', ')}` : '  call nothing outside this program');
   for (const point of asks.points) lines.push(`  offer "${point.action}" on ${point.on === 'page' ? 'a page' : 'a block'} in the editor`);
