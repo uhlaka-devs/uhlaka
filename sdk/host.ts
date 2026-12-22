@@ -169,9 +169,12 @@ export interface ExtensionHost {
      * a renewal, or sent to the buyer, whose page `link` is; one that costs
      * nothing is paid at once. Its `changes` is the earlier order's id. With
      * `to` on {@link again}, a renewal is made into another plan instead: for
-     * a cheaper plan that starts when the one paid ends.
+     * a cheaper plan that starts when the one paid ends. With `currency`
+     * (one the shop sells in), the new order is in it, what is left being
+     * converted from the earlier order's currency (ADR 0154 d4); without, it
+     * is in the earlier order's, or the main one when that is no longer sold.
      */
-    changePlan(id: string, product: string, to: string, period: { from: string; until: string }): Promise<Record<string, unknown> & { link: string }>;
+    changePlan(id: string, product: string, to: string, period: { from: string; until: string; currency?: string }): Promise<Record<string, unknown> & { link: string }>;
     /**
      * An order for one product (`<type>/<slug>`, no options, not renewing) at
      * its price now (ADR 0114 d2): `quantity` of it (1 when not given, at most
@@ -189,8 +192,24 @@ export interface ExtensionHost {
      * are refused, each price is a line of its own. `lines` (at most 24,
      * each `{ product, quantity?, detail?, on? }`) makes one order of
      * several, under the same rules; the coupon is taken off the whole.
+     *
+     * Since ADR 0154 d10: `deposit`, a percent from 1 to 99, makes the order
+     * hold only that part of the whole: a line "Deposit (30%)" for each VAT
+     * rate, nothing sent. Its `deposit` says the percent and the whole; the
+     * rest is made with {@link rest} once it is paid.
      */
-    make(asked: { product?: string; detail?: string; name: string; email: string; phone?: string; visitor?: string; language?: string; quantity?: number; coupon?: string; on?: string[]; lines?: OrderLineAsked[] }): Promise<Record<string, unknown> & { link: string }>;
+    make(asked: { product?: string; detail?: string; name: string; email: string; phone?: string; visitor?: string; language?: string; quantity?: number; coupon?: string; on?: string[]; lines?: OrderLineAsked[]; deposit?: number }): Promise<Record<string, unknown> & { link: string }>;
+    /**
+     * The rest of a paid deposit (ADR 0154 d10): an order of the whole the
+     * deposit order `id` was part of, its coupon taken off as it was, less
+     * each line the deposit paid (a line of quantity -1 at its VAT rate), so
+     * its invoice is the final one and deducts the advance. It waits for the
+     * buyer on its page (`link`), who is sent it unless `tell` is false (the
+     * rest paid at the place: the owner marks it paid). Made once; asked
+     * again, the same order is given back. Its `restOf` is the deposit's id,
+     * and the deposit's `deposit.rest` its own.
+     */
+    rest(id: string, tell?: boolean): Promise<Record<string, unknown> & { link: string }>;
     paid(id: string): Promise<Record<string, unknown>>;
     refunded(id: string): Promise<Record<string, unknown>>;
     /**

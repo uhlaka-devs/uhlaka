@@ -69,7 +69,8 @@ import { type ExtensionOffer, extensionHost } from './extensions.ts';
 import type { Signer } from './signature.ts';
 import { startConfined } from './extension-runner.ts';
 import { isCompiled, newer, newestTag, outsideRange, RELEASES, update } from './update.ts';
-import { desktop } from './desktop.ts';
+import { desktop, inputEnded } from './desktop.ts';
+import { closeSiteFiles } from './site-files.ts';
 import { backUpFirst, rollback } from './rollback.ts';
 import { catalog } from './catalog.ts';
 import { apiRequest, mcpBridge, mcpServer, serveLines } from './mcp.ts';
@@ -223,7 +224,11 @@ const kept = (dbPath: string) => ({
  * Opens a site. One an older program made is backed up into its backups
  * folder before it is brought to this program's shape (ADR 0098 d6).
  */
-const openSite = (address: string): Promise<Store> => Store.open(address, { beforeMigrating: backUpFirst(backupsFolder(address)), log: (line) => console.log(line) });
+const openSite = (address: string): Promise<Store> => {
+  // Closed to every other user first, where extensions' code runs as users of their own (ADR 0076 d7).
+  closeSiteFiles(address);
+  return Store.open(address, { beforeMigrating: backUpFirst(backupsFolder(address)), log: (line) => console.log(line) });
+};
 
 /** Runs one command. A command that starts a server gives it back, so a test can stop it. */
 export async function main(args: string[]): Promise<{ stop: () => void } | undefined> {
@@ -401,6 +406,7 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
     const unknown = asked.filter((s) => !(SCOPES as readonly string[]).includes(s));
     if (unknown.length) throw new Error(`--allow takes ${SCOPES.join(', ')}; not ${unknown.join(', ')}`);
     const scopes = asked as Scope[];
+    closeSiteFiles(address);
     const store = await Store.open(address, { beforeMigrating: backUpFirst(backupsFolder(address)), log: (line) => console.error(line) });
     const editor = await startEditor(store, { ...kept(address), listen: false, log: (line) => console.error(line) });
     console.error(`MCP for ${shownAddress(address)}, as its owner${scopes.length < SCOPES.length ? `, allowed: ${scopes.join(', ') || 'reading what is published'}` : ''}. It stops when the agent closes it.`);
@@ -472,10 +478,7 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
         const tag = response.ok ? newestTag((await response.json()) as { tag_name?: string }[]) : '';
         return tag && newer(tag, VERSION) ? tag.replace(/^v/, '') : '';
       },
-      gone: (async () => {
-        // The launcher never writes: the input only ends, when it stops the site or is gone.
-        for await (const _ of Bun.stdin.stream()) continue;
-      })(),
+      gone: inputEnded(0),
     });
     await running.ended;
     process.exit(0);

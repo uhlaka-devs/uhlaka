@@ -66,3 +66,16 @@ process under a user of its own, with no network but its declared hosts.
 - ~~**Waiting on an extension's answer**~~ before the change is made: done in ADR 0062.
 - ~~**Workers.**~~ Done in ADR 0116.
 - ~~**More events**~~: done with ADR 0064 and ADR 0065.
+
+## Amended 2026-12-22: what a route answers with
+
+Hardening before beta 1, within this decision. A route's `{ status, headers,
+body }` never serves code a browser runs from the site's address, where the
+admin is too: a `content-type` of a script, of SVG, XML or XHTML, or one that
+is not a type, is sent as `text/plain` (`routeType`), and every answer but
+`text/html` carries `Content-Security-Policy: sandbox` (`ROUTE_SANDBOX`);
+`text/html` is given the site's own policy, as before. A post from one of an
+extension's blocks is counted by the visitor's address (`BLOCK_POSTS`, 20 in
+ten minutes; other posts are not), and a Test is marked only when the page
+at `back`, as published, shows that block. `host.fetch` reads an answer only
+up to its 5 MB (`readAtMost`).

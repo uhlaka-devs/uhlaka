@@ -41,6 +41,7 @@ try {
   running = start();
   await until('the app starts and opens the browser', () => opened().length === 1);
   const first = opened()[0] ?? '';
+  check(`it is a page of the app's own (${first.slice(0, 40)}…)`, first.startsWith('http://127.0.0.1:'));
   check('the address given to the browser does not carry the key', !first.includes('token'));
   const admin = await led(first);
   check('it leads to the admin, once', admin.includes('/admin/#token=') && (await led(first)) === '');

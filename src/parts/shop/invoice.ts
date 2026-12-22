@@ -134,11 +134,14 @@ export function invoiceDoc(
   const byRate: { rate: number; gross: number; net: number }[] = [];
   if (discountGross > 0) {
     const gross = new Map<number, number>();
-    for (const l of data.lines) gross.set(charged ? l.rate : 0, (gross.get(charged ? l.rate : 0) ?? 0) + l.price * l.quantity);
+    // A deposit deducted (ADR 0154 d10), a line of quantity -1, takes no share of the coupon.
+    const bought = data.lines.filter((l) => l.quantity > 0);
+    for (const l of bought) gross.set(charged ? l.rate : 0, (gross.get(charged ? l.rate : 0) ?? 0) + l.price * l.quantity);
+    const whole = bought.reduce((n, l) => n + l.price * l.quantity, 0);
     const rates = [...gross.keys()];
     let left = discountGross;
     rates.forEach((rate, i) => {
-      const share = i === rates.length - 1 ? left : Math.round((discountGross * (gross.get(rate) ?? 0)) / data.totals.subtotal);
+      const share = i === rates.length - 1 ? left : Math.round((discountGross * (gross.get(rate) ?? 0)) / whole);
       left -= share;
       if (share) byRate.push({ rate, gross: share, net: netOf(share, rate) });
     });

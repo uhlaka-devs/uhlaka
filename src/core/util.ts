@@ -35,6 +35,8 @@ export function slugify(value: unknown): string {
 export function safeHref(value: unknown): string {
   const v = str(value, 2000).trim();
   if (!v) return '';
+  // A browser drops tabs and line breaks anywhere in an address: `/\t/evil.example` would lead off the site.
+  if (/[\u0000-\u001F\u007F]/.test(v)) return '';
   if (/^(https?:\/\/|mailto:|tel:)/i.test(v)) return v;
   if (v.startsWith('#')) return v;
   if (v.startsWith('/') && !v.startsWith('//') && !v.includes('\\')) return v;

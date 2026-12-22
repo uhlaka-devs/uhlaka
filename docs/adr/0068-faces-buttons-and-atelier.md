@@ -81,7 +81,8 @@ of this ADR, and the ADRs written before the rename, keep the old name.
 ## Not yet
 
 - The editor's own screens keep their look; this is about sites.
-- Letter spacing and weights of headings are not theme values.
+- ~~Letter spacing and weights of headings are not theme values.~~ They are
+  style values since ADR 0085 d5 (found by ADR 0154).
 - Navigation beside the documentation (a list of the guides) is its own
   decision.
 

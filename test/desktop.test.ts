@@ -1,11 +1,11 @@
 /** The desktop app's side in the program (ADR 0087 d2): the site made in the folder of sites, what the launcher is told, and the end. */
 import { afterAll, describe, expect, test } from 'bun:test';
-import { existsSync } from 'node:fs';
+import { existsSync, openSync } from 'node:fs';
 import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DESKTOP_LINE, desktop, freePort, siteFolder, trayWords } from '../src/site/desktop.ts';
+import { DESKTOP_LINE, desktop, freePort, inputEnded, siteFolder, trayWords } from '../src/site/desktop.ts';
 import { startEditor } from '../src/site/server.ts';
 import { fill } from '../src/site/start.ts';
 import { Store } from '../src/site/store.ts';
@@ -78,4 +78,9 @@ describe('running for the launcher', () => {
     await expect(failing).rejects.toThrow('the disk is full');
     expect(read(said[0] ?? '')).toEqual({ failed: 'the disk is full' });
   });
+});
+
+test("the launcher's end closed is the end of the site", async () => {
+  await writeFile(join(dir, 'input'), 'x'.repeat(200));
+  await inputEnded(openSync(join(dir, 'input'), 'r'));
 });

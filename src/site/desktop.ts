@@ -9,7 +9,7 @@
  * program's own log. When the launcher goes away, in whatever way, its end of
  * the standard input closes, and the program stops with it.
  */
-import { existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, read, readdirSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { en } from '../admin/messages.ts';
@@ -64,6 +64,26 @@ export async function freePort(usual = 4321): Promise<number> {
 export function trayWords(language: string): Record<keyof typeof en.desktop, string> {
   const messages = packFor(language)?.messages ?? {};
   return Object.fromEntries(Object.entries(en.desktop).map(([key, english]) => [key, typeof messages[`admin.desktop.${key}`] === 'string' ? messages[`admin.desktop.${key}`] : english])) as Record<keyof typeof en.desktop, string>;
+}
+
+/**
+ * Resolves when an input ends. The launcher writes nothing to it: it closes it
+ * to stop the site, or by going away. Read as a file, in the background:
+ * on Windows, Bun's stream of the standard input ended at once on the pipe the
+ * launcher gives, and the site with it.
+ */
+export function inputEnded(fd: number): Promise<void> {
+  const buffer = Buffer.alloc(64);
+  return new Promise((resolve) => {
+    const next = (): void =>
+      read(fd, buffer, 0, buffer.length, null, (error, count) => {
+        if (!error && count > 0) return next();
+        // A pipe whose other end is closed is an end, said as an error on Windows (EOF, EPIPE).
+        console.error(`the app asked the site to stop${error ? ` (${error.message})` : ''}`);
+        resolve();
+      });
+    next();
+  });
 }
 
 const UPDATE_EVERY_MS = 24 * 60 * 60 * 1000;

@@ -70,5 +70,6 @@ The WordPress import still brings images only.
 ## Not done here
 
 - ~~The blocks that use them (video, sound, a list of files)~~: done in ADR 0047.
-- Smaller copies or a poster frame of a video, made in the browser.
+- Smaller copies of a video, made in the browser. (A poster frame made in
+  the browser: built, ADR 0154 d7.)
 - ~~Storing large files outside the database (a folder, an object store).~~ Done in ADR 0100.
