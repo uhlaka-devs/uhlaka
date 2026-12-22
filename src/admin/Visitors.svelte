@@ -52,12 +52,13 @@ function giveLevel(id: string, held: string[], level: string, on: boolean): void
   void load(() => api.setVisitorLevels(id, on ? [...held, level] : held.filter((l) => l !== level)));
 }
 
-/** Google, Apple, Microsoft and Facebook (ADR 0138 d5): the owner's app at each, as typed before it is saved. */
+/** Google, Apple, Microsoft and Facebook (ADR 0138 d5), and any other provider through OpenID Connect (ADR 0138 a5): the owner's app at each, as typed before it is saved. */
 const PROVIDERS: { id: VisitorProvider; name: string }[] = [
   { id: 'google', name: 'Google' },
   { id: 'apple', name: 'Apple' },
   { id: 'microsoft', name: 'Microsoft' },
   { id: 'facebook', name: 'Facebook' },
+  { id: 'openid', name: t.visitors.providerOther },
 ];
 let typed = $state<Record<string, ProviderAppGiven>>({});
 /** Read while drawing: never writes, as Svelte forbids changing state there. */
@@ -173,6 +174,17 @@ async function download(id: string, address: string): Promise<void> {
               <input type="password" autocomplete="off" placeholder={app.secretSet ? t.visitors.providerSecretKept : ''} value={typedOf(provider.id).secret ?? ''} oninput={(e) => type(provider.id, 'secret', e.currentTarget.value)} />
             </label>
           {/if}
+          {#if provider.id === 'openid'}
+            <label class="field">
+              <span>{t.visitors.providerIssuer}</span>
+              <input type="url" autocomplete="off" placeholder="https://" value={typedOf(provider.id).issuer ?? app.issuer} oninput={(e) => type(provider.id, 'issuer', e.currentTarget.value)} data-visitors-issuer />
+              <small>{t.visitors.providerIssuerHint}</small>
+            </label>
+            <label class="field">
+              <span>{t.visitors.providerLabel}</span>
+              <input type="text" autocomplete="off" maxlength="40" placeholder={app.issuer ? new URL(app.issuer).hostname : ''} value={typedOf(provider.id).label ?? app.label} oninput={(e) => type(provider.id, 'label', e.currentTarget.value)} data-visitors-label />
+            </label>
+          {/if}
           {#if provider.id === 'microsoft'}
             <label class="field">
               <span>{t.visitors.providerTenant}</span>
@@ -183,7 +195,7 @@ async function download(id: string, address: string): Promise<void> {
             <button type="button" onclick={() => saveApp(provider.id)} data-visitors-save-app={provider.id}>{t.visitors.providerSave}</button>
             {#if app.ready && shown.returnTo}<a href={`${shown.returnTo}${provider.id}/try`} target="_blank" rel="noopener" data-visitors-try={provider.id}>{t.visitors.providerTry} ↗</a>{/if}
           </p>
-          <small>{say(t.visitors.providerGuide, { provider: provider.name })}</small>
+          <small>{provider.id === 'openid' ? t.visitors.providerGuideOther : say(t.visitors.providerGuide, { provider: provider.name })}</small>
         </details>
       {/each}
     </fieldset>

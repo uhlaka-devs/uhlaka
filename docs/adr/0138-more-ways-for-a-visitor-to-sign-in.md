@@ -232,8 +232,10 @@ for one, proved by a code (d3) before anything is made or linked.
 
 ## What this does not do
 
-- **Other providers** (GitHub, LinkedIn, X, a company's own OpenID server):
-  the module can take them later; not now.
+- ~~**Other providers** (GitHub, LinkedIn, X, a company's own OpenID server):
+  the module can take them later; not now.~~ *Any provider that speaks
+  OpenID Connect: built, a5. GitHub and X do not (OAuth 2.0 only), and stay
+  out.*
 - **A second factor for visitors** (codes from an app): not asked.
 - **One sign-in across several Uhlaka sites**: not asked.
 - **A central Uhlaka app at the providers** (d5): left out on purpose.
@@ -292,3 +294,28 @@ with WebCrypto and node:crypto, and no new dependency.
     existing account by its address alone, even one the provider vouches
     for; a code is always asked first. (An owner's switch to link on a
     verified address was not added: d6's stricter rule holds.)
+
+## Amended 2026-12-22: any other provider through OpenID Connect
+
+ADR 0131 d2 promised "any other provider through OpenID Connect"; this
+record had left it for later, and the final check before beta 1 found it
+missing (`uhlaka-private`, `decisions/final-check-2026-12-21.md`). Built at
+David's word, 2026-12-22 ("continua", to the recommendation to build it
+before beta 1).
+
+- **a5. One more provider, `openid`, the owner's own.** In Settings →
+  Visitor accounts, **Another provider (OpenID Connect)** takes the
+  provider's issuer (an `https://` address), the name on its button, a
+  client ID and a client secret. Everything else is read from the issuer's
+  `/.well-known/openid-configuration` (`describeIssuer`, a4): the addresses,
+  the keys, the algorithms (any asymmetric one it offers, never `none` or
+  HS*), PKCE always. The token's issuer must be the issuer exactly; an
+  address counts as vouched for only with `email_verified`, and an address
+  that already has an account is linked only after a code (d6). One such
+  provider per site; a site that needs more asks for it.
+- **Who the person is** is kept as `iss:` and the SHA-256 of the issuer and
+  `sub`: a `sub` is only unique at its issuer, so changing the issuer never
+  signs someone in as a person of the old one, and the subject fits the 255
+  characters every database keeps.
+- **Not OpenID Connect, so not here:** GitHub and X (OAuth 2.0 without an
+  `id_token`), as before.

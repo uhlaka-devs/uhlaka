@@ -920,6 +920,9 @@ export interface ExtensionPackage {
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const text = (value: unknown, max: number): string => str(value, max).trim();
 
+/** The longest words of an extension, in English and translated: a message it sends a visitor (ADR 0064 d7). */
+export const EXTENSION_WORDS_MAX = 5000;
+
 /** The kinds a field declared unique may be (ADR 0076 d4.5). */
 const UNIQUE_KINDS: readonly string[] = ['text', 'number', 'url'];
 
@@ -1213,7 +1216,7 @@ function thirdParts(m: Record<string, unknown>, actions: ExtensionAction[], prob
     if (!isObject(raw)) continue;
     const name = text(raw.name, 40);
     const subject = text(raw.subject, 200).replace(/[\r\n]+/g, ' ');
-    const body = typeof raw.text === 'string' ? raw.text.slice(0, 5000) : '';
+    const body = typeof raw.text === 'string' ? raw.text.slice(0, EXTENSION_WORDS_MAX) : '';
     if (!NAME.test(name)) problems.push(`a message's name is lower case letters, digits and - ("${name}")`);
     else if (SITE_MAILS_LENT.includes(name) || mails.some((x) => x.name === name)) problems.push(`the message "${name}" is declared twice, or is one of the site's`);
     else if (!subject || !body.trim()) problems.push(`the message "${name}" has a subject and a text`);
@@ -1275,7 +1278,8 @@ export function parseExtension(given: unknown): { pkg: ExtensionPackage | null; 
       messages[language] = Object.fromEntries(
         Object.entries(words)
           .slice(0, 400)
-          .map(([k, v]) => [str(k, 200), text(v, 400)]),
+          // As long as a message to a visitor may be: a longer one is found by all its English words.
+          .map(([k, v]) => [str(k, EXTENSION_WORDS_MAX), text(v, EXTENSION_WORDS_MAX)]),
       );
     }
   }
