@@ -266,6 +266,22 @@ describe('where a link may lead (d3)', () => {
     expect(choices[3]?.label).toBe('Post: New');
     expect(choices[6]?.label).toBe('Blog, category: Oak');
   });
+
+  test('an entry in another language by its own title, at its own address there (ADR 0154 d6)', () => {
+    const both = normalizeSite({ ...site, language: 'en', languages: ['ro'], types: [{ id: 'posts', name: 'Blog', singular: 'Post', path: 'blog', dated: true, translations: { ro: { name: 'Jurnal', singular: 'Articol', path: 'jurnal', words: {} } } }] });
+    const choices = linkChoices(
+      both,
+      [],
+      { posts: [{ slug: 'oak', title: 'Oak', date: '2026-12-01', translations: [{ language: 'ro', slug: 'ro/stejar', title: 'Stejar' }, { language: 'de', slug: 'de/eiche', title: 'Eiche' }] }, { slug: 'doar', title: 'Doar aici', date: '2026-12-02', only: 'ro' }] },
+      [],
+      { page: 'Page: {name}', entry: '{type}: {name}', list: 'List: {type}', category: '{type}, category: {name}', popup: 'Pop-up: {name}', inLanguage: '{label} ({language})' },
+    );
+    expect(choices).toContainEqual({ href: '/ro/jurnal/stejar/', label: 'Articol: Stejar (ro)' });
+    expect(choices).toContainEqual({ href: '/ro/jurnal/doar/', label: 'Articol: Doar aici (ro)' });
+    // A language the site does not have is not offered; the main entry still is.
+    expect(choices.some((c) => c.href.startsWith('/de/'))).toBe(false);
+    expect(choices).toContainEqual({ href: '/blog/oak/', label: 'Post: Oak' });
+  });
 });
 
 describe('menu items dragged (d3)', () => {

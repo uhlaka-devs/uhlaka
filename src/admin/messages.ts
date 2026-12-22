@@ -2252,6 +2252,7 @@ export const en = {
     entry: '{type}: {name}',
     list: 'List: {type}',
     category: '{type}, category: {name}',
+    inLanguage: '{label} ({language})',
   },
   dropped: {
     uploading: 'Uploading {n} file(s)…',
