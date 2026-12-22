@@ -13,7 +13,7 @@ import { startRuntime } from '../src/site/runtime.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
 import { forgetKeys } from '../src/parts/visitors/oidc.ts';
-import { fakeProvider } from './fake-provider.ts';
+import { fakeProvider, OTHER_ISSUER } from './fake-provider.ts';
 import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-visitor-providers-'));
@@ -89,7 +89,7 @@ describe('signing in with a provider', () => {
       expect(saved.status).toBe(200);
       const shown = (await saved.json()) as { settings: { ways: Record<string, boolean>; providers: Record<string, Record<string, unknown>> }; returnTo: string };
       expect(shown.settings.ways.google).toBe(true);
-      expect(shown.settings.providers.google).toEqual({ id: 'google-app', team: '', key: '', tenant: '', secretSet: true, ready: true });
+      expect(shown.settings.providers.google).toEqual({ id: 'google-app', team: '', key: '', tenant: '', issuer: '', label: '', secretSet: true, ready: true });
       expect(JSON.stringify(shown)).not.toContain('google-secret');
       expect(shown.returnTo).toBe('https://example.com/_/account/with/');
       expect(shown).toMatchObject({ siteAddress: true });
@@ -325,6 +325,57 @@ describe('signing in with a provider', () => {
       expect(await back.text()).toContain('It works: Google answered for owner@example.com');
       expect(tab.signedIn()).toBe(false);
       expect(await store.database().rows('SELECT * FROM visitors')).toEqual([]);
+    } finally {
+      runtime.stop();
+      await store.close();
+    }
+  });
+  test('any other provider through OpenID Connect: its issuer, its name on the button, the rest read from its configuration', async () => {
+    forgetKeys();
+    const store = await site('other');
+    const fake = await fakeProvider();
+    const runtime = startRuntime(store, { listen: false, log: () => {}, signInFetch: fake.fetch });
+    const other = { id: 'other-app', secret: 'other-secret', issuer: `${OTHER_ISSUER}/`, label: 'Our <b>staff</b> login' };
+    await store.setVisitorSettings({ on: true, signup: 'open', ways: { password: true, openid: true }, providers: { openid: other } });
+    const tab = browser((r) => runtime.fetch(r));
+    try {
+      // The trailing slash dropped, the markup taken out of the name.
+      const page = await (await tab.go('GET', '/_/account')).text();
+      expect(page).toContain('Continue with Our bstaff/b login');
+      expect(page).toContain('data-provider="openid"');
+      const { at, back } = await signInWith(tab, fake, 'openid', { sub: 'o-1', email: 'Ion@Example.org', email_verified: true, name: 'Ion' });
+      expect(at.origin + at.pathname).toBe(`${OTHER_ISSUER}/authorize`);
+      expect(at.searchParams.get('code_challenge_method')).toBe('S256');
+      expect(at.searchParams.get('redirect_uri')).toBe('https://example.com/_/account/with/openid');
+      expect(fake.asked.at(-1)?.url).toBe(`${OTHER_ISSUER}/token`);
+      expect(back.status).toBe(200);
+      const t = /name="t" value="([^"]+)"/.exec(await back.text())?.[1] as string;
+      expect((await tab.go('POST', '/_/account/code/finish', { t, name: 'Ion', consent: 'yes' })).status).toBe(303);
+      expect(tab.signedIn()).toBe(true);
+      // Who they are is kept with the issuer, hashed: never the bare sub another issuer could give too.
+      const [row] = (await store.database().rows('SELECT provider, subject FROM visitor_identities')) as { provider: string; subject: string }[];
+      expect(row?.provider).toBe('openid');
+      expect(row?.subject).toMatch(/^iss:[A-Za-z0-9_-]{43}$/);
+    } finally {
+      runtime.stop();
+      await store.close();
+    }
+  });
+
+  test('another provider is offered only with an https issuer; one whose configuration cannot be read refuses the sign-in', async () => {
+    forgetKeys();
+    const store = await site('other-bad');
+    const fake = await fakeProvider();
+    const runtime = startRuntime(store, { listen: false, log: () => {}, signInFetch: fake.fetch });
+    try {
+      await store.setVisitorSettings({ on: true, signup: 'open', ways: { password: true, openid: true }, providers: { openid: { id: 'a', secret: 'b', issuer: 'http://id.example.org' } } });
+      const tab = browser((r) => runtime.fetch(r));
+      expect(await (await tab.go('GET', '/_/account')).text()).not.toContain('data-provider="openid"');
+      // An issuer whose configuration names another issuer.
+      await store.setVisitorSettings({ on: true, signup: 'open', ways: { password: true, openid: true }, providers: { openid: { id: 'a', secret: 'b', issuer: 'https://elsewhere.example.org' } } });
+      const started = await tab.go('POST', '/_/account/with/openid/start', {});
+      expect(started.status).toBe(400);
+      expect(tab.signedIn()).toBe(false);
     } finally {
       runtime.stop();
       await store.close();

@@ -28,9 +28,12 @@
  * token is fetched with GET.
  */
 
-import { type ProviderApp, type ProviderName, PROVIDER_NAMES } from './providers.ts';
+import { type ProviderApp, providerLabel, type ProviderName, PROVIDER_NAMES } from './providers.ts';
 
 export { type ProviderApp, type ProviderName, PROVIDER_NAMES };
+
+/** The four described here; `openid` is described from its issuer when it is used. */
+export type KnownProvider = Exclude<ProviderName, 'openid'>;
 
 /** What one provider answered, once its token is checked. */
 export interface Identity {
@@ -77,7 +80,7 @@ const yes = (value: unknown): boolean => value === true || value === 'true';
 const tenantOf = (app: ProviderApp): string => app.tenant || 'common';
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const DESCRIPTIONS: Record<ProviderName, Description> = {
+const DESCRIPTIONS: Record<KnownProvider, Description> = {
   google: {
     label: PROVIDER_NAMES.google,
     authorize: () => 'https://accounts.google.com/o/oauth2/v2/auth',
@@ -138,9 +141,21 @@ const DESCRIPTIONS: Record<ProviderName, Description> = {
 };
 
 /** A provider's description, for the tests and for what is built on these four. */
-export const describeProvider = (provider: ProviderName): Description => DESCRIPTIONS[provider];
+export const describeProvider = (provider: KnownProvider): Description => DESCRIPTIONS[provider];
 
-export const answersByForm = (provider: ProviderName): boolean => DESCRIPTIONS[provider].formPost === true;
+export const answersByForm = (provider: ProviderName): boolean => provider !== 'openid' && DESCRIPTIONS[provider].formPost === true;
+
+/**
+ * Any other provider (ADR 0131 d2, ADR 0138 a5): described from the owner's
+ * issuer by its discovery document, every asymmetric algorithm it offers
+ * allowed (never `none` or HS*), PKCE always, named as the owner named it.
+ */
+export const describeOther = (app: ProviderApp, fetcher: typeof fetch = fetch, now = Date.now()): Promise<Description> =>
+  describeIssuer(app.issuer, { label: providerLabel('openid', app), algorithms: ALGORITHMS, pkce: true }, fetcher, now);
+
+/** The description of the provider named: one of the four, or the owner's other one, read from its issuer. */
+export const descriptionOf = async (provider: ProviderName, app: ProviderApp, fetcher: typeof fetch = fetch, now = Date.now()): Promise<Description> =>
+  provider === 'openid' ? describeOther(app, fetcher, now) : DESCRIPTIONS[provider];
 
 const b64url = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64url');
 const random = (): string => b64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -155,7 +170,7 @@ export interface Started {
 }
 
 /** The address the visitor is sent to, and what is kept to check the answer. */
-export const start = (provider: ProviderName, app: ProviderApp, redirect: string): Promise<Started> => startWith(DESCRIPTIONS[provider], app, redirect);
+export const start = async (provider: ProviderName, app: ProviderApp, redirect: string, fetcher: typeof fetch = fetch): Promise<Started> => startWith(await descriptionOf(provider, app, fetcher), app, redirect);
 
 /** The same, for any provider described. */
 export async function startWith(d: Description, app: ProviderApp, redirect: string): Promise<Started> {
@@ -242,7 +257,7 @@ function verifier(alg: Algorithm, jwk: Jwk): { key: JsonWebKey; importAs: RsaHas
 }
 
 /** Checks an `id_token` from one of the four and returns its claims; any doubt is an error. */
-export const verifyIdToken = (provider: ProviderName, app: ProviderApp, token: string, nonce: string, fetcher: typeof fetch = fetch, now = Date.now()): Promise<Record<string, unknown>> =>
+export const verifyIdToken = (provider: KnownProvider, app: ProviderApp, token: string, nonce: string, fetcher: typeof fetch = fetch, now = Date.now()): Promise<Record<string, unknown>> =>
   verifyWith(DESCRIPTIONS[provider], app, token, nonce, fetcher, now);
 
 /**
@@ -294,7 +309,10 @@ export async function finish(
   fetcher: typeof fetch = fetch,
   now = Date.now(),
 ): Promise<Identity> {
-  return { provider, ...(await finishWith(DESCRIPTIONS[provider], app, redirect, code, kept, fetcher, now)) };
+  const who = await finishWith(await descriptionOf(provider, app, fetcher, now), app, redirect, code, kept, fetcher, now);
+  // Another provider's `sub` is only unique at its issuer: kept as a hash of both, so a person at a new issuer is never someone at
+  // the old one, and it fits the 255 characters every database keeps.
+  return { provider, ...who, subject: provider === 'openid' ? `iss:${await sha256(`${app.issuer}\n${who.subject}`)}` : who.subject };
 }
 
 /** The same, for any provider described. */

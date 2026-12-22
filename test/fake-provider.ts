@@ -23,18 +23,30 @@ const ISSUERS: Record<string, string> = {
   google: 'https://accounts.google.com',
   apple: 'https://appleid.apple.com',
   facebook: 'https://www.facebook.com',
+  other: 'https://id.example.org',
+};
+/** Any other provider (ADR 0138 a5): described by its discovery document only. */
+export const OTHER_ISSUER = 'https://id.example.org';
+const OTHER_DISCOVERY = {
+  issuer: OTHER_ISSUER,
+  authorization_endpoint: `${OTHER_ISSUER}/authorize`,
+  token_endpoint: `${OTHER_ISSUER}/token`,
+  jwks_uri: `${OTHER_ISSUER}/jwks`,
+  id_token_signing_alg_values_supported: ['RS256'],
 };
 const KEYS = new Set([
   'https://www.googleapis.com/oauth2/v3/certs',
   'https://appleid.apple.com/auth/keys',
   'https://login.microsoftonline.com/common/discovery/v2.0/keys',
   'https://www.facebook.com/.well-known/oauth/openid/jwks/',
+  `${OTHER_ISSUER}/jwks`,
 ]);
 const providerOf = (url: URL): string | null => {
   if (url.href === 'https://oauth2.googleapis.com/token') return 'google';
   if (url.href === 'https://appleid.apple.com/auth/token') return 'apple';
   if (url.origin === 'https://graph.facebook.com' && url.pathname === '/oauth/access_token') return 'facebook';
   if (url.origin === 'https://login.microsoftonline.com' && url.pathname.endsWith('/oauth2/v2.0/token')) return 'microsoft';
+  if (url.href === `${OTHER_ISSUER}/token`) return 'other';
   return null;
 };
 
@@ -57,6 +69,7 @@ export async function fakeProvider(options: { appleKey?: CryptoKey } = {}): Prom
   const answer = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
     if (KEYS.has(url.href)) return json({ keys: [jwk] });
+    if (url.href === `${OTHER_ISSUER}/.well-known/openid-configuration`) return json(OTHER_DISCOVERY);
     const provider = providerOf(url);
     if (!provider) return new Response('not found', { status: 404 });
     const method = init?.method ?? 'GET';

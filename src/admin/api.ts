@@ -177,16 +177,19 @@ export interface VisitorSettings {
   levels: Level[];
   welcome: string;
   /** The ways a visitor signs in (ADR 0138 d2): at least one is on. */
-  ways: { password: boolean; code: boolean; passkey: boolean; google: boolean; apple: boolean; microsoft: boolean; facebook: boolean };
+  ways: { password: boolean; code: boolean; passkey: boolean; google: boolean; apple: boolean; microsoft: boolean; facebook: boolean; openid: boolean };
   /** The owner's app at each provider (ADR 0138 d5): never its secret, only whether one is kept. */
   providers: Record<VisitorProvider, ProviderAppShown>;
 }
-export type VisitorProvider = 'google' | 'apple' | 'microsoft' | 'facebook';
+export type VisitorProvider = 'google' | 'apple' | 'microsoft' | 'facebook' | 'openid';
 export interface ProviderAppShown {
   id: string;
   team: string;
   key: string;
   tenant: string;
+  /** Another provider's (ADR 0138 a5): its issuer, and the name on its button. */
+  issuer: string;
+  label: string;
   secretSet: boolean;
   /** It has what its provider needs, so it may be tried and turned on. */
   ready: boolean;
@@ -198,6 +201,8 @@ export interface ProviderAppGiven {
   team?: string;
   key?: string;
   tenant?: string;
+  issuer?: string;
+  label?: string;
 }
 export interface VisitorInfo {
   id: string;
