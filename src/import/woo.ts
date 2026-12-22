@@ -28,6 +28,7 @@ import {
 } from '../core/index.ts';
 import { decodeHtml, parseHtml, plainText } from './html.ts';
 import { type PhpValue, phpGet, phpList, unserialize } from './php.ts';
+import type { ProductChange } from './products-csv.ts';
 import type { PlannedPost } from './wxr.ts';
 import { child, childrenOf, textOf, type XmlElement } from './xml.ts';
 
@@ -60,7 +61,7 @@ export interface PlannedProductData {
 
 export interface PlannedProduct extends PlannedPost {
   product: PlannedProductData;
-  /** WooCommerce's tax class: `standard`, `reduced-rate`, `zero-rate`, `none` (not taxable) or the owner's own. */
+  /** WooCommerce's tax class: `standard`, `reduced-rate`, `zero-rate`, `none` (not taxable) or the owner's own; a CSV's rate as `11%` (ADR 0158). */
   tax: string;
   /** What is left, by combination ('' for the product itself); null when not counted. */
   stock: Record<string, number> | null;
@@ -86,6 +87,8 @@ export interface PlannedShop {
   products: PlannedProduct[];
   coupons: Coupon[];
   reviews: PlannedReview[];
+  /** What a CSV says of products the shop has (ADR 0158 d3): taken only as the owner ticks. */
+  changes?: ProductChange[];
 }
 
 /** An item as `wxr.ts` reads it, with what the shop needs. */

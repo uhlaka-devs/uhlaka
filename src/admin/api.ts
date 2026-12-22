@@ -1040,6 +1040,15 @@ export const api = {
       `/api/import/run?types=${encodeURIComponent(choices.types.join(','))}&categories=${encodeURIComponent(choices.categories.join(','))}&images=${choices.images ? 1 : 0}&settings=${choices.settings ? 1 : 0}${choices.shop === undefined ? '' : shopQuery(choices.shop)}`,
       file,
     ),
+  /** A list of products (ADR 0158): what the owner said of its prices, and what it changes of the products here. */
+  importProducts: (file: Blob, answers: { currency: string; prices: 'with' | 'without'; weight: 'kg' | 'g' | 'lb' | 'oz' }, choices: { images: boolean; update: string[] }) =>
+    send<ImportProgress>(`/api/import/run?images=${choices.images ? 1 : 0}&update=${choices.update.join(',')}${shopQuery(answers)}`, file),
+  /** A selling type's products as a CSV file (ADR 0158 d4): fetched, because a link could not carry the key. */
+  async productsFile(kind: string): Promise<Blob> {
+    const response = await fetch(`/api/shop/products.csv?kind=${encodeURIComponent(kind)}`, { headers: who() });
+    if (!response.ok) await answer(response);
+    return response.blob();
+  },
   importProgress: () => call<ImportProgress>('GET', '/api/import'),
   importForget: () => call<ImportProgress>('DELETE', '/api/import'),
   /** The body is the file itself; the server reads what it is from its bytes. */

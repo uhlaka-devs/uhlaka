@@ -50,7 +50,8 @@ import { fetchImage, runImport } from '../import/run.ts';
 import { planImport } from '../import/wxr.ts';
 import { wooAnswers } from '../import/woo.ts';
 import { productsTypeFor } from '../parts/shop/gate.ts';
-import { shopImporter } from '../parts/shop/importer.ts';
+import { looksLikeCsv, planProducts } from '../import/products-csv.ts';
+import { productsPlanner, shopImporter } from '../parts/shop/importer.ts';
 import { exportedFiles, exportSite } from './export.ts';
 import { isContentFile, readContentFile, runContentImport } from '../import/uhlaka.ts';
 import { exportContent } from './transfer.ts';
@@ -95,6 +96,7 @@ Usage:
   ${NAME} run <site.db> [--port=4323] [--host=127.0.0.1]
   ${NAME} import <site.db> <export.xml> [--no-images] [--types=portfolio,team] [--categories=projects,work:portfolio]
       [--no-shop] [--currency=EUR] [--prices=without] [--weight=kg|g|lb|oz]   (a WooCommerce shop, ADR 0136)
+  ${NAME} import <site.db> <products.csv> [--update=prices,stock] [--no-images] [--currency=EUR] [--prices=without] [--weight=kg|g|lb|oz]   (ADR 0158)
   ${NAME} import <site.db> <content.uhlaka.json> [--replace=docs,posts]
   ${NAME} extension <site.db> list | available
   ${NAME} extension <site.db> install <file | name> [--yes]
@@ -453,7 +455,12 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
       const shop = content || flags.includes('--no-shop')
         ? null
         : { type: await productsTypeFor(store), answers: wooAnswers({ currency: given('--currency'), prices: given('--prices'), weight: given('--weight') }, (await store.site()).business?.currency || 'RON') };
-      const plan = content ? null : planImport(text, new Date().toISOString().slice(0, 10), { types: listed('--types'), categories: listed('--categories'), shop, siteTypes: (await store.site()).types });
+      const csv = !content && looksLikeCsv(text);
+      const plan = content
+        ? null
+        : csv
+          ? planProducts(text, await productsPlanner(store, { currency: given('--currency'), prices: given('--prices'), weight: given('--weight') }))
+          : planImport(text, new Date().toISOString().slice(0, 10), { types: listed('--types'), categories: listed('--categories'), shop, siteTypes: (await store.site()).types });
       const fresh = await store.isEmpty();
       if (content) {
         if (fresh) {
@@ -478,10 +485,16 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
         fetchImage: copy ? fetchImage : null,
         fresh,
         shop: shopImporter(store),
+        ...(csv ? { change: { prices: listed('--update').includes('prices'), stock: listed('--update').includes('stock') } } : {}),
         onImage: (done, total) => {
           if (done % 25 === 0 && done < total) console.log(`  ${done} of ${total}`);
         },
       });
+      if (csv) {
+        console.log(`Imported ${report.products ?? 0} products into ${shown}, with ${report.images} images. ${report.changed ?? 0} already there were changed.`);
+        if (report.notes.length) console.log(`\nWhat to know:\n${report.notes.map((n) => `  - ${n}`).join('\n')}`);
+        return;
+      }
       console.log(
         `Imported ${report.pages} pages, ${report.posts} posts${report.entries ? ` and ${report.entries} entries of other types` : ''} into ${shown} (${report.drafts} of them as drafts), with ${report.images} images.` +
           `${report.menu ? ' The menu came over too.' : ''}${report.redirects ? ` ${report.redirects} old addresses now lead to their new ones.` : ''}` +

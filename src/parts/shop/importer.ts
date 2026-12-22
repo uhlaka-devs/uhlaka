@@ -7,10 +7,25 @@
  */
 import { createHash } from 'node:crypto';
 import { type ContentType, MAX_COUPONS, normalizeShopSettings } from '../../core/index.ts';
+import type { ProductHere } from '../../import/products-csv.ts';
 import type { ShopImporter } from '../../import/run.ts';
+import { type WooAnswers, wooAnswers } from '../../import/woo.ts';
 import type { Store } from '../../site/store.ts';
-import { productsTypeFor } from './gate.ts';
+import { productsTypeFor, shopGate } from './gate.ts';
 import { shopSchema, stockId, keepLimits } from './schema.ts';
+
+/** What a CSV of products is read against (ADR 0158): the type that sells, what the owner said of the prices, and the products already here. */
+export async function productsPlanner(store: Store, given: { currency?: string | null; prices?: string | null; weight?: string | null }): Promise<{ type: ContentType; answers: WooAnswers; today: string; here: ProductHere[] }> {
+  const site = await store.site();
+  const type = await productsTypeFor(store);
+  const kept = site.types.some((t) => t.id === type.id) ? await store.entryDrafts(type.id) : [];
+  return {
+    type,
+    answers: wooAnswers(given, site.business?.currency || 'RON'),
+    today: new Date().toISOString().slice(0, 10),
+    here: kept.flatMap(({ post }) => (post.product ? [{ slug: post.slug, title: post.title, product: post.product }] : [])),
+  };
+}
 
 export function shopImporter(store: Store): ShopImporter {
   const db = store.database();
@@ -54,6 +69,8 @@ export function shopImporter(store: Store): ShopImporter {
         await db.run('INSERT INTO shop_stock (id, product, variant, quantity) VALUES (?, ?, ?, ?)', [stockId(product, variant), product, variant, quantity]);
       }
     },
+
+    restock: (typeId, slug, stock) => shopGate(store).restock(typeId, slug, stock),
 
     async coupons(list) {
       let added = 0;

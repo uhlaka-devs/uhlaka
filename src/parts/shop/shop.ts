@@ -70,6 +70,7 @@ import {
   type ShopSettings,
   type Site,
   type SitePage,
+  type Product,
   stockKey,
   vatIn,
   weightFor,
@@ -243,6 +244,8 @@ export interface ShopDeps {
 export interface Shop {
   /** What is left of everything counted, by {@link stockKey}. */
   stock: () => Promise<Record<string, number>>;
+  /** Changes what is left of some combinations of a product, as when typed on it (ADR 0158 d3). */
+  restock: (type: string, slug: string, stock: Record<string, number>) => Promise<void>;
   /** What each product's page shows of its reviews (ADR 0126 d1), by `type/slug`. */
   reviews: () => Promise<Record<string, ProductReviews>>;
   admin: (request: Request, url: URL, me: User, body: Record<string, unknown>) => Promise<Response>;
@@ -2811,6 +2814,26 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     return json({ error: 'not found' }, 404);
   }
 
+  /** What is left of a product, set whole: a combination not given is forgotten. */
+  async function keepStock(product: string, sold: Product, given: Record<string, unknown>): Promise<void> {
+    const before = await left(product);
+    const keys = sold.options.length ? combinations(sold.options) : [''];
+    let crossed = false;
+    await db.run('DELETE FROM shop_stock WHERE product = ?', [product]);
+    for (const key of keys) {
+      // On backorder (ADR 0151 d2) the stock may stand below nought by what is owed; it stays so when saved again.
+      const typed = given[key];
+      const owed = sold.backorders && typeof typed !== 'object' && /^\s*-\d{1,9}\s*$/.test(String(typed ?? '')) ? Number(String(typed).trim()) : null;
+      const quantity = owed ?? quantityOf(typed);
+      if (quantity !== null) await db.run('INSERT INTO shop_stock (id, product, variant, quantity) VALUES (?, ?, ?, ?)', [stockId(product, key), product, key, quantity]);
+      if ((quantity ?? 0) > 0 !== (before[key] ?? 0) > 0) crossed = true;
+      // Back above its number, or back at all (ADR 0135 d4): only while it is counted.
+      if (quantity !== null) await stockRose(product, key, before[key] ?? 0, quantity).catch(() => undefined);
+    }
+    // A product that ran out or came back: its page says so once built again.
+    if (crossed) await store.touch();
+  }
+
   /**
    * `/api/shop/stock?kind=<type>&slug=<entry>`: what is left of a product, by
    * combination ('' for the product itself). PUT sets it; a combination the
@@ -2827,23 +2850,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     if (!entry?.product) return json({ error: 'there is no such product' }, 404);
     const product = `${type.id}/${slug}`;
     if (request.method === 'PUT') {
-      const before = await left(product);
-      const given = isObject(body.stock) ? body.stock : {};
-      const keys = entry.product.options.length ? combinations(entry.product.options) : [''];
-      let crossed = false;
-      await db.run('DELETE FROM shop_stock WHERE product = ?', [product]);
-      for (const key of keys) {
-        // On backorder (ADR 0151 d2) the stock may stand below nought by what is owed; it stays so when saved again.
-        const typed = given[key];
-        const owed = entry.product.backorders && typeof typed !== 'object' && /^\s*-\d{1,9}\s*$/.test(String(typed ?? '')) ? Number(String(typed).trim()) : null;
-        const quantity = owed ?? quantityOf(typed);
-        if (quantity !== null) await db.run('INSERT INTO shop_stock (id, product, variant, quantity) VALUES (?, ?, ?, ?)', [stockId(product, key), product, key, quantity]);
-        if ((quantity ?? 0) > 0 !== (before[key] ?? 0) > 0) crossed = true;
-        // Back above its number, or back at all (ADR 0135 d4): only while it is counted.
-        if (quantity !== null) await stockRose(product, key, before[key] ?? 0, quantity).catch(() => undefined);
-      }
-      // A product that ran out or came back: its page says so once built again.
-      if (crossed) await store.touch();
+      await keepStock(product, entry.product, isObject(body.stock) ? body.stock : {});
     } else if (request.method !== 'GET') return json({ error: 'not found' }, 404);
     // How many wait to hear it is back (ADR 0135 d4), by combination.
     return json({ stock: await left(product), waiting: await waitingFor(product) });
@@ -2851,6 +2858,11 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
 
   return {
     reviews: reviewsShown,
+    async restock(type, slug, stock) {
+      const sold = (await store.entryDraft(type, slug))?.product;
+      const product = `${type}/${slug}`;
+      if (sold) await keepStock(product, sold, { ...(await left(product)), ...stock });
+    },
     async stock() {
       const out: Record<string, number> = {};
       for (const row of await db.rows<Row>('SELECT product, variant, quantity FROM shop_stock')) {
