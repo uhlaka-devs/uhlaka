@@ -508,6 +508,17 @@ const MYSQL: Dialect = {
 const DIALECTS: Record<DatabaseKind, Dialect> = { sqlite: SQLITE, postgres: POSTGRES, mysql: MYSQL };
 
 /** Which database an address names. A plain path is a SQLite file, as it always was; `postgres://` and `mysql://` are servers. */
+/** The words downloaded packs give an extension, by language (ADR 0137 d5): none until the server says where they are. */
+let packWords: (name: string) => Record<string, Record<string, string>> = () => ({});
+export function useExtensionPackWords(words: (name: string) => Record<string, Record<string, string>>): void {
+  packWords = words;
+}
+const mergeWords = (own: Record<string, Record<string, string>>, packed: Record<string, Record<string, string>>): Record<string, Record<string, string>> => {
+  const out: Record<string, Record<string, string>> = { ...own };
+  for (const [language, words] of Object.entries(packed)) out[language] = { ...(own[language] ?? {}), ...words };
+  return out;
+};
+
 export function databaseKind(address: string): DatabaseKind {
   if (/^postgres(ql)?:\/\//i.test(address)) return 'postgres';
   if (/^(mysql|mariadb):\/\//i.test(address)) return 'mysql';
@@ -4623,7 +4634,10 @@ export class Store {
       if (!pkg) return [];
       const switchedOn = Number(row.enabled) === 1;
       const outside = outsideRange(pkg.manifest);
-      return [{ ...pkg, sha256: row.sha256, enabled: switchedOn && !outside, switchedOn, outside, signature: signatureOf(raw), installedAt: row.installed_at }];
+      // A downloaded pack's words come before what the package carries (ADR 0137 d5); the signature was over the package as it is.
+      const packed = packWords(pkg.manifest.name);
+      const messages = Object.keys(packed).length ? mergeWords(pkg.manifest.messages, packed) : pkg.manifest.messages;
+      return [{ ...pkg, manifest: { ...pkg.manifest, messages }, sha256: row.sha256, enabled: switchedOn && !outside, switchedOn, outside, signature: signatureOf(raw), installedAt: row.installed_at }];
     });
   }
 

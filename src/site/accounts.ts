@@ -68,7 +68,7 @@ export const cookieOf = (request: Request, name = SESSION_COOKIE): string => {
  * own entries by the server's other check (ADR 0055).
  */
 export function ownerOnly(method: string, path: string): boolean {
-  if (path.startsWith('/api/import') || path.startsWith('/api/export/') || (path === '/api/messages' || path === '/api/messages/file') || path.startsWith('/api/users') || path.startsWith('/api/backups') || path.startsWith('/api/visitors') || path.startsWith('/api/mail') || path === '/api/upload' || path === '/api/upload/test' || path === '/api/upload/storage-test' || path === '/api/upload/sites' || path.startsWith('/api/media/storage') || path.startsWith('/api/webhooks') || path.startsWith('/api/security') || path.startsWith('/api/closed') || (path.startsWith('/api/ready-sites') && method !== 'GET')) return true;
+  if (path.startsWith('/api/import') || path.startsWith('/api/export/') || (path === '/api/messages' || path === '/api/messages/file') || path.startsWith('/api/users') || path.startsWith('/api/backups') || path.startsWith('/api/visitors') || path.startsWith('/api/mail') || path === '/api/upload' || path === '/api/upload/test' || path === '/api/upload/storage-test' || path === '/api/upload/sites' || path.startsWith('/api/media/storage') || path.startsWith('/api/webhooks') || path.startsWith('/api/security') || path.startsWith('/api/closed') || path === '/api/languages' || (path.startsWith('/api/ready-sites') && method !== 'GET')) return true;
   return (path === '/api/style' || path === '/api/style/publish' || path === '/api/theme' || path === '/api/theme/publish' || path === '/api/site' || path === '/api/redirects' || path === '/api/redirects/import' || path === '/api/not-found' || path === '/api/forms' || path === '/api/performance' || path === '/api/keys/origins' || path.startsWith('/api/fonts')) && method !== 'GET';
 }
 
@@ -107,10 +107,19 @@ export const callerOf = (request: Request, address = ''): Caller => ({ address: 
 /** What the server does for the accounts beyond them: telling someone of a sign-in from a new browser (ADR 0108 d1). */
 export interface AccountsOptions {
   newBrowser?: (user: User, caller: Caller, at: Date) => Promise<void>;
+  /** The languages the community translates that this installation could download (ADR 0137 d4), offered on the first page. */
+  offeredLanguages?: () => Promise<{ language: string; name: string; reviewed: number }[]>;
+  /** Downloads one of them, before the site is set to it. */
+  downloadLanguage?: (language: string) => Promise<void>;
 }
 
 export function accounts(store: Store, publicAddress: string, shared: Shared = localShared(), options: AccountsOptions = {}) {
   const secure = publicAddress.startsWith('https:');
+  /** The community's languages not here yet, or none while the list cannot be reached. */
+  const offered = async () => {
+    const have = new Set(languages().map((l) => l.language));
+    return ((await options.offeredLanguages?.().catch(() => [])) ?? []).filter((l) => !have.has(l.language)).map((l) => ({ ...l, download: true }));
+  };
   const json = (data: unknown, status = 200, headers: Record<string, string> = {}): Response =>
     new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
   const cookie = (secret: string, seconds: number): string =>
@@ -299,7 +308,7 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
           if (link.kind !== 'setup') return json({ kind: link.kind, email: link.user?.email ?? '', name: link.user?.name ?? '' });
           // The first page of a new site (ADR 0048 d4): its name and language are chosen here, with the owner's account.
           const site = await store.site();
-          return json({ kind: link.kind, email: '', name: '', site: { name: site.name, language: site.adminLanguage || site.language }, languages: languages().map((l) => ({ language: l.language, name: l.name })), ready: (await hasNothingOwn(store)) ? await readyCards(store, site.adminLanguage || site.language) : [] });
+          return json({ kind: link.kind, email: '', name: '', site: { name: site.name, language: site.adminLanguage || site.language }, languages: [...languages().map((l) => ({ language: l.language, name: l.name, reviewed: l.reviewed })), ...(await offered())], ready: (await hasNothingOwn(store)) ? await readyCards(store, site.adminLanguage || site.language) : [] });
         }
         default: {
           // POST /api/link/use, the last of OPEN_ROUTES.
@@ -313,6 +322,9 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
     async useLink(kind: LinkKind, user: User | null, secret: string, name: string, email: string, password: string, first: { siteName?: string; language?: string; ready?: string } = {}, caller: Caller = { address: '', agent: '' }): Promise<Response> {
       // What was typed is checked before the link is spent, so a short password can be tried again.
       const siteName = (first.siteName ?? '').trim().slice(0, 120);
+      // A language of the community's list is downloaded first (ADR 0137 d4); the first page is the owner's.
+      if (kind === 'setup' && first.language && !languages().some((l) => l.language === first.language) && (await offered()).some((l) => l.language === first.language))
+        await options.downloadLanguage?.(first.language).catch(() => undefined);
       const language = first.language && languages().some((l) => l.language === first.language) ? first.language : '';
       const problem =
         passwordProblem(password) ||

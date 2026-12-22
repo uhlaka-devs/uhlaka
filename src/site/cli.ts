@@ -37,6 +37,8 @@
  *   uhlaka rollback [<site.db>] [--yes]   the program before the last update, and the site as it was then if the update changed it
  *   uhlaka version
  */
+import { downloadsFolder } from './language-catalog.ts';
+import { useDownloads } from './languages.ts';
 import './old-env.ts';
 import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -197,6 +199,7 @@ const kept = (dbPath: string) => ({
   valkey: process.env.UHLAKA_VALKEY_URL ?? '',
   cacheDir: databaseKind(dbPath) === 'sqlite' ? join(dirname(dbPath.replace(/^sqlite:\/\//i, '')), '.uhlaka-cache') : undefined,
   backups: backupsFolder(dbPath),
+  languageDownloads: downloadsFolder(dbPath),
 });
 
 /**
@@ -513,7 +516,10 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
     const mailer = smtpMailer(process.env.UHLAKA_SMTP);
     const to = process.env.UHLAKA_MAIL_TO ?? '';
     const store = await openSite(dbPath);
-    const { valkey, cacheDir } = kept(dbPath);
+    const { valkey, cacheDir, languageDownloads } = kept(dbPath);
+    // The languages the editor downloaded (ADR 0137 d4), read again each hour: that process downloads them, this one serves them.
+    useDownloads(languageDownloads);
+    setInterval(() => useDownloads(languageDownloads), 60 * 60_000).unref?.();
     const shared = openShared(valkey || (await store.valkeyAddress()), { dir: cacheDir });
     const runtime = startRuntime(store, { port: option('port') ? Number(option('port')) : 4323, hostname: option('host') || '127.0.0.1', mailer, to, from: process.env.UHLAKA_MAIL_FROM, shared });
     const stop = runtime.stop;

@@ -1316,6 +1316,18 @@ async function sendSite(): Promise<void> {
 }
 
 /** The admin in another language: saved at once, then opened again, since its words are read when it starts. */
+/** Downloads a language of the community's list (ADR 0137 d4); the state that comes back lists it as the installation's. */
+async function downloadLanguage(language: string): Promise<boolean> {
+  try {
+    const next = await inTurn(() => api.downloadLanguage(language));
+    if (site) site = { ...site, languages: next.languages, offeredLanguages: next.offeredLanguages };
+    return true;
+  } catch (error) {
+    fail(error);
+    return false;
+  }
+}
+
 async function setAdminLanguage(adminLanguage: string): Promise<void> {
   if (!site) return;
   clearTimeout(siteTimer);
@@ -1663,7 +1675,7 @@ onMount(() => {
             <h1>{t.site.heading}</h1>
             <p class="hint" data-panel-intro="site">{t.site.intro}</p>
             <ClosedSite closed={site.closed} onchange={reload} ondesign={() => ((design = ''), edit('closed', `${SITE_PAGE_KIND}closed`))} />
-            <SitePanel site={site.site} languages={site.languages} onchange={editSite} onadminlanguage={setAdminLanguage} shop={site.shop} onshop={reload} extensions={site.extensions} onopen={openExtensionView} />
+            <SitePanel site={site.site} languages={site.languages} offered={site.offeredLanguages ?? []} ondownload={downloadLanguage} onchange={editSite} onadminlanguage={setAdminLanguage} shop={site.shop} onshop={reload} extensions={site.extensions} onopen={openExtensionView} />
           </section>
         {:else if view === 'layouts'}
           <Layouts site={site.site} sections={site.sections} onsave={saveLayouts} />

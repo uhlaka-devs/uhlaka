@@ -19,24 +19,41 @@ export interface LanguageInfo {
   name: string;
   /** How much of English the pack says, from 0 to 1. */
   coverage: number;
+  /**
+   * How much of it people reviewed, from 0 to 1 (ADR 0137 d7): a pack the
+   * community's platform made says so in `$reviewed`; English, Romanian and a
+   * pack without it are the team's, reviewed.
+   */
+  reviewed: number;
 }
+
+/** How much of a pack people reviewed, as its `$reviewed` says; 1 when it does not say. */
+const reviewedOf = (raw: unknown): number => {
+  const value = raw && typeof raw === 'object' ? (raw as Record<string, unknown>).$reviewed : undefined;
+  return typeof value === 'number' && Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 1;
+};
 
 /**
  * The packs that ship, then those in these folders, checked. A later pack of
  * a language replaces an earlier one's.
  */
-export function readLanguages(folders: string[], shipped: Record<string, unknown> = SHIPPED_LANGUAGES): { packs: LanguagePack[]; problems: string[] } {
+export function readLanguages(folders: string[], shipped: Record<string, unknown> = SHIPPED_LANGUAGES): { packs: LanguagePack[]; problems: string[]; reviewed: Map<string, number> } {
   const found = new Map<string, LanguagePack>();
+  const reviewed = new Map<string, number>();
   const problems: string[] = [];
   const take = (file: string, raw: unknown): void => {
     const { pack, issues } = parsePack(raw, ENGLISH);
     for (const issue of issues) problems.push(`${file}: ${issue.key ? `${issue.key}: ` : ''}${issue.message}`);
-    if (pack) found.set(pack.language, pack);
+    if (pack) {
+      found.set(pack.language, pack);
+      reviewed.set(pack.language, reviewedOf(raw));
+    }
   };
   for (const file of Object.keys(shipped).sort()) take(file, shipped[file]);
   for (const folder of folders) {
     if (!existsSync(folder)) continue;
-    for (const file of readdirSync(folder).filter((f) => f.endsWith('.json')).sort()) {
+    // `<language>~<extension>.json` is an extension's words (ADR 0137 d5), read by extensionPacks.
+    for (const file of readdirSync(folder).filter((f) => f.endsWith('.json') && !f.includes('~') && f !== 'downloaded.json').sort()) {
       let raw: unknown;
       try {
         raw = JSON.parse(readFileSync(join(folder, file), 'utf8'));
@@ -47,12 +64,64 @@ export function readLanguages(folders: string[], shipped: Record<string, unknown
       take(file, raw);
     }
   }
-  return { packs: [...found.values()], problems };
+  return { packs: [...found.values()], problems, reviewed };
 }
 
-const loaded = readLanguages([process.env.UHLAKA_LANGUAGES ?? ''].filter(Boolean));
-if (loaded.problems.length) console.error(`Language packs: ${loaded.problems.length} messages were left out.\n${loaded.problems.map((p) => `  ${p}`).join('\n')}`);
+/**
+ * The words of extensions in a folder of downloaded languages (ADR 0137 d5):
+ * `<language>~<extension>.json`, `{ "$language", "$extension", "<English>": "<words>" }`,
+ * by extension, then language. Cut as a package's own `messages` are.
+ */
+export function extensionPacks(folder: string): Map<string, Record<string, Record<string, string>>> {
+  const out = new Map<string, Record<string, Record<string, string>>>();
+  if (!folder || !existsSync(folder)) return out;
+  for (const file of readdirSync(folder).filter((f) => /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*~[a-z0-9][a-z0-9-]{0,39}\.json$/.test(f)).sort()) {
+    const [language = '', name = ''] = file.slice(0, -'.json'.length).split('~');
+    let raw: unknown;
+    try {
+      raw = JSON.parse(readFileSync(join(folder, file), 'utf8'));
+    } catch {
+      continue;
+    }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const words: Record<string, string> = {};
+    for (const [english, said] of Object.entries(raw as Record<string, unknown>).slice(0, 400))
+      if (!english.startsWith('$') && typeof said === 'string' && said.trim()) words[english.slice(0, 200)] = said.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').slice(0, 400);
+    out.set(name, { ...(out.get(name) ?? {}), [language]: words });
+  }
+  return out;
+}
+
+const own = [process.env.UHLAKA_LANGUAGES ?? ''].filter(Boolean);
+/** The folder of downloaded languages (ADR 0137 d4), once the server names it. */
+let downloads = '';
+let loaded = readLanguages(own);
+let extensionWords = new Map<string, Record<string, Record<string, string>>>();
+const sayProblems = (problems: string[]): void => {
+  if (problems.length) console.error(`Language packs: ${problems.length} messages were left out.\n${problems.map((p) => `  ${p}`).join('\n')}`);
+};
+sayProblems(loaded.problems);
 useSitePacks(loaded.packs);
+
+/**
+ * Reads the packs again, with those downloaded into this folder (ADR 0137
+ * d4): the shipped first, then the downloaded, then UHLAKA_LANGUAGES's, which
+ * still wins for a language it names. Called when the server starts and after
+ * each download.
+ */
+export function useDownloads(folder: string): void {
+  downloads = folder;
+  loaded = readLanguages([folder, ...own]);
+  extensionWords = extensionPacks(folder);
+  sayProblems(loaded.problems.filter((p) => !p.endsWith('English has no such message')));
+  useSitePacks(loaded.packs);
+}
+
+/** The folder downloaded languages are kept in, or '' when this installation downloads none. */
+export const downloadsIn = (): string => downloads;
+
+/** The words a downloaded pack gives an extension, by language: they come before what its package carries (ADR 0137 d5). */
+export const extensionPackWords = (name: string): Record<string, Record<string, string>> => extensionWords.get(name) ?? {};
 
 /** The pack for a language, by its code or the language it belongs to (`pt` for `pt-BR`), or null for English. */
 export function packFor(language: string): LanguagePack | null {
@@ -61,8 +130,10 @@ export function packFor(language: string): LanguagePack | null {
 
 /** The languages the admin and the site can be in: English, then every pack. */
 export const languages = (): LanguageInfo[] => [
-  { language: 'en', name: 'English', coverage: 1 },
-  ...loaded.packs.map((pack) => ({ language: pack.language, name: pack.name, coverage: packCoverage(pack, ENGLISH) })).sort((a, b) => a.name.localeCompare(b.name)),
+  { language: 'en', name: 'English', coverage: 1, reviewed: 1 },
+  ...loaded.packs
+    .map((pack) => ({ language: pack.language, name: pack.name, coverage: packCoverage(pack, ENGLISH), reviewed: loaded.reviewed.get(pack.language) ?? 1 }))
+    .sort((a, b) => a.name.localeCompare(b.name)),
 ];
 
 /** The example words of the ready-made parts in English and in every pack, for the check before publishing (ADR 0107 d1). */

@@ -463,6 +463,8 @@ export interface State {
   siteStylesFrom?: Record<string, string>;
   /** English, and every language pack the installation has (ADR 0021). */
   languages: LanguageInfo[];
+  /** The owner's only: the community's languages this installation could download (ADR 0137 d4). */
+  offeredLanguages?: OfferedLanguage[];
   me: Me;
   /** Who has an account, for an entry's author and the names in the lists (ADR 0055). */
   people: Person[];
@@ -560,6 +562,17 @@ export interface LanguageInfo {
   name: string;
   /** How much of English the pack says, from 0 to 1. */
   coverage: number;
+  /** How much of it people reviewed, from 0 to 1 (ADR 0137 d7). */
+  reviewed: number;
+}
+
+/** A language of the community's list, not downloaded yet (ADR 0137 d4). */
+export interface OfferedLanguage {
+  language: string;
+  name: string;
+  /** How much is translated, AI drafts counting, and how much people reviewed, from 0 to 1. */
+  translated: number;
+  reviewed: number;
 }
 
 export interface MediaItem {
@@ -854,6 +867,8 @@ export const api = {
   },
   render: (page: Doc, kind: Kind = 'page') => call<{ body: string; css: string }>('POST', '/api/render', { page, kind }),
   setSite: (site: Site) => call<State>('PUT', '/api/site', { site }),
+  /** Downloads a language of the community's list (ADR 0137 d4), the owner's only. */
+  downloadLanguage: (language: string) => call<State>('POST', '/api/languages', { language }),
   setSiteStyle: (siteStyle: SiteStyle) => call<State>('PUT', '/api/style', { style: siteStyle }),
   /** The site's own typefaces (ADR 0085 d6): what it has, the Google catalogue, one added or taken away. */
   fonts: () => call<{ fonts: SiteFont[] }>('GET', '/api/fonts'),
@@ -1059,7 +1074,7 @@ export const api = {
   /** Copies one: whole into a site with nothing of its own (`new`), only its style, or its pages beside the site's own. */
   applyReadySite: (id: string, how: 'new' | 'style' | 'pages', without = false) => call<{ report: ReadyReport }>('POST', `/api/ready-sites/${encodeURIComponent(id)}`, { how, without }),
   link: (secret: string) =>
-    call<{ kind: 'setup' | 'invite' | 'reset'; email: string; name: string; site?: { name: string; language: string }; languages?: { language: string; name: string }[]; ready?: ReadyCard[] }>('POST', '/api/link', { secret }),
+    call<{ kind: 'setup' | 'invite' | 'reset'; email: string; name: string; site?: { name: string; language: string }; languages?: { language: string; name: string; reviewed?: number; download?: boolean }[]; ready?: ReadyCard[] }>('POST', '/api/link', { secret }),
   useLink: (secret: string, fields: { name?: string; email?: string; password: string; siteName?: string; language?: string; ready?: string }) => call<{ me: Me } | CodeNeeded>('POST', '/api/link/use', { secret, ...fields }),
   /**
    * The first page's other way (ADR 0086 d10): the site of an existing

@@ -274,7 +274,7 @@ onMount(async () => {
           {#if (link.languages ?? []).length > 1}
             <label class="field"><span>{t.door.language}</span>
               <select bind:value={language} data-language>
-                {#each link.languages ?? [] as choice (choice.language)}<option value={choice.language}>{choice.name}</option>{/each}
+                {#each link.languages ?? [] as choice (choice.language)}<option value={choice.language}>{(choice.reviewed ?? 1) < 0.9 ? `${choice.name} (${t.site.notReviewed})` : choice.name}</option>{/each}
               </select>
             </label>
           {/if}
