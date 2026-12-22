@@ -5,6 +5,7 @@ import ListFilter from './ListFilter.svelte';
 import FileField from './FileField.svelte';
 import Self from './Fields.svelte';
 import ImageField from './ImageField.svelte';
+import PosterFromVideo from './PosterFromVideo.svelte';
 import TableField from './TableField.svelte';
 import { say, t } from './messages.ts';
 import { getPath } from './paths.ts';
@@ -162,6 +163,10 @@ const input = (e: Event): string => (e.currentTarget as HTMLInputElement | HTMLT
       <p class="hint">{t.inspector.onPage}</p>
     {:else if field.kind === 'image'}
       <ImageField label={t.fields[name] ?? name} value={(getPath(content, name) as ImageValue | null | undefined) ?? null} onchange={(value) => onchange(at(name), value)} />
+      <!-- A video's poster from the video itself (ADR 0154 d7), for one the site keeps. -->
+      {#if name === 'poster' && /^\/media\//.test(part('video', 'src'))}
+        <PosterFromVideo src={part('video', 'src')} title={text('title')} onchange={(value) => onchange(at(name), value)} />
+      {/if}
     {:else if field.kind === 'file'}
       <FileField label={t.fields[name] ?? name} accept={field.accept} value={(getPath(content, name) as FileValue | null | undefined) ?? null} onchange={(value) => onchange(at(name), value)} />
     {:else if field.kind === 'table'}

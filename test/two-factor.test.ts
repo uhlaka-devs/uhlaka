@@ -56,6 +56,20 @@ describe('the codes', () => {
   });
 });
 
+describe('how long a code is taken', () => {
+  test('its own 30 seconds, the step before and the step after; never two steps away, or a code of another length', () => {
+    const secret = newTotpSecret();
+    const now = Date.parse('2026-12-22T10:00:10Z');
+    const here = stepAt(now);
+    for (const step of [here - 1, here, here + 1]) expect(totpStep(secret, totpCode(secret, step), now)).toBe(step);
+    for (const step of [here - 3, here - 2, here + 2, here + 3]) expect(totpStep(secret, totpCode(secret, step), now)).toBeNull();
+    const code = totpCode(secret, here);
+    expect(totpStep(secret, code.slice(0, 5), now)).toBeNull();
+    expect(totpStep(secret, `${code}0`, now)).toBeNull();
+    expect(totpStep(secret, `${code.slice(0, 3)} ${code.slice(3)}`, now)).toBe(here);
+  });
+});
+
 describe('the QR code the admin draws', () => {
   test('the smallest version that holds the text, up to 10; the finder patterns in three corners', () => {
     expect(qrMatrix('a')?.length).toBe(21);

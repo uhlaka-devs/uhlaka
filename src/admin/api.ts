@@ -420,7 +420,7 @@ export interface PostInfo extends PageInfo {
   /** The titles of the entries that link to it (ADR 0052 d4). */
   usedBy?: string[];
   /** The languages it is in besides the main one, each at its address in the editor (ADR 0054). */
-  translations?: { language: string; slug: string; missing: number; split: boolean }[];
+  translations?: { language: string; slug: string; missing: number; split: boolean; /** Its own title there (ADR 0154 d6); absent while it has the main one's. */ title?: string }[];
   /** Its categories and tags, which each language may write its own way (ADR 0054 d3). */
   terms?: string[];
   /** Its categories alone, which a category's own page is chosen by (ADR 0152 d4) and the list of links offers (ADR 0149 d3). */

@@ -843,7 +843,8 @@ const patch = (id: string, fn: (b: Block) => Block, options?: { redraw?: boolean
  * onto the page where it fell, as one step to undo: one picture as a picture
  * block, several as a gallery, a video or a sound as its block, documents as
  * one list of files. Dropped onto a picture block, the first picture takes
- * its place there.
+ * its place there; onto a gallery, the pictures are added to it, and onto a
+ * list of files, the documents (ADR 0154 d5), as far as each holds.
  */
 async function dropFiles(files: File[], parent: string | null, index: number, onto: string | null): Promise<void> {
   if (!page || !files.length || layoutFixed()) return;
@@ -865,6 +866,14 @@ async function dropFiles(files: File[], parent: string | null, index: number, on
     const first = pictures.shift() as { item: MediaItem; file: File };
     patch(target.id, (b) => ({ ...b, content: { ...b.content, image: picture(first) } }));
   }
+  // Into a gallery or a list of files (ADR 0154 d5): what it holds goes in, after what is there; the rest is placed as before.
+  if (target?.type === 'gallery' && pictures.length) {
+    const had = Array.isArray(target.content.images) ? (target.content.images as unknown[]) : [];
+    const room = Math.max(0, 48 - had.length);
+    const taken = pictures.splice(0, room);
+    if (taken.length) patch(target.id, (b) => ({ ...b, content: { ...b.content, images: [...had, ...taken.map((one) => ({ image: picture(one), caption: '' }))] } }));
+  }
+  const intoFiles = target?.type === 'files';
   const fresh = (type: BlockType, content: Record<string, unknown>): Block => {
     const b = createBlock(type);
     return { ...b, content: { ...b.content, ...content } };
@@ -876,7 +885,13 @@ async function dropFiles(files: File[], parent: string | null, index: number, on
     if (one.item.kind === 'audio') blocks.push(fresh('audio', { audio: { src: one.item.path, label: '' }, title: one.item.label.replace(/\.[a-z0-9]{2,4}$/i, '') }));
   }
   const documents = made.filter((m) => m.item.kind === 'document');
-  if (documents.length) blocks.push(fresh('files', { title: '', items: documents.map((one) => ({ file: { src: one.item.path, label: one.item.label.replace(/\.[a-z0-9]{2,4}$/i, '') }, text: '' })) }));
+  const fileItem = (one: { item: MediaItem; file: File }) => ({ file: { src: one.item.path, label: one.item.label.replace(/\.[a-z0-9]{2,4}$/i, '') }, text: '' });
+  if (target && intoFiles && documents.length) {
+    const had = Array.isArray(target.content.items) ? (target.content.items as unknown[]) : [];
+    const taken = documents.splice(0, Math.max(0, 30 - had.length));
+    if (taken.length) patch(target.id, (b) => ({ ...b, content: { ...b.content, items: [...had, ...taken.map(fileItem)] } }));
+  }
+  if (documents.length) blocks.push(fresh('files', { title: '', items: documents.map(fileItem) }));
   if (page && blocks.length) {
     if (!blocks.every((b) => fits(page?.blocks ?? [], parent, b))) {
       parent = null;

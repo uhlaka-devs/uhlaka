@@ -39,17 +39,64 @@ function setIn(key: string, code: string, patch: Partial<CurrencyPrice>): void {
   else set({ prices });
 }
 
+/**
+ * A sale's start or end as typed (ADR 0151 d1, ADR 0154 d2): a day, and an
+ * hour if the owner gives one, in their own time zone; kept as the day, or
+ * as the minute in UTC with the zone it was chosen in.
+ */
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+const pad = (n: number): string => String(n).padStart(2, '0');
+function saleParts(kept: string | undefined): { day: string; hour: string } {
+  if (!kept) return { day: '', hour: '' };
+  if (kept.length === 10) return { day: kept, hour: '' };
+  const at = new Date(kept);
+  return { day: `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`, hour: `${pad(at.getHours())}:${pad(at.getMinutes())}` };
+}
+function setSale(which: 'saleFrom' | 'saleUntil', part: 'day' | 'hour', typed: string): void {
+  const now = { ...saleParts(p[which]), [part]: typed };
+  const value = !now.day ? undefined : now.hour ? `${new Date(`${now.day}T${now.hour}`).toISOString().slice(0, 16)}Z` : now.day;
+  const other = which === 'saleFrom' ? p.saleUntil : p.saleFrom;
+  const timed = (value?.length ?? 0) > 10 || (other?.length ?? 0) > 10;
+  set({ [which]: value, saleZone: timed ? zone : undefined });
+}
+const saleFrom = $derived(saleParts(p.saleFrom));
+const saleUntil = $derived(saleParts(p.saleUntil));
+
 /** What is left, by combination ('' for the product itself), as the server keeps it. */
 let stock = $state<Record<string, string>>({});
 let problem = $state('');
 let saved = $state(false);
+/**
+ * The boxes the owner typed in since the stock was last read or saved: an
+ * answer that comes after they typed does not put the old number back, or
+ * Save would send it (a product meant to sell out stayed in stock).
+ */
+let typed = new Set<string>();
+/** The server's numbers, with what the owner typed and has not saved kept over them. */
+const keptOver = (answer: Record<string, number>): Record<string, string> => ({
+  ...Object.fromEntries(Object.entries(answer).map(([k, v]) => [k, String(v)])),
+  ...Object.fromEntries([...typed].filter((k) => k in stock).map((k) => [k, stock[k] as string])),
+});
+/** Read when the product is counted or another is opened; not again at each change of the product. */
+const counted = $derived(p.counted);
+/** The product the stock was last read for: another one opened starts with nothing typed. */
+let readFor = '';
 $effect(() => {
-  if (!p.counted || !slug) return;
+  if (!counted || !slug) return;
+  if (readFor !== `${kind}/${slug}`) {
+    readFor = `${kind}/${slug}`;
+    typed = new Set();
+  }
   api
     .stock(kind, slug)
-    .then((answer) => ((stock = Object.fromEntries(Object.entries(answer.stock).map(([k, v]) => [k, String(v)]))), (waiting = answer.waiting ?? {})))
-    .catch(() => (stock = {}));
+    .then((answer) => ((stock = keptOver(answer.stock)), (waiting = answer.waiting ?? {})))
+    .catch(() => (stock = keptOver({})));
 });
+const typeStock = (key: string, value: string): void => {
+  typed.add(key);
+  stock = { ...stock, [key]: value };
+  saved = false;
+};
 /** How many buyers wait to hear each combination is back (ADR 0135 d4). */
 let waiting = $state<Record<string, number>>({});
 /** The files the product gives (ADR 0126 d2): each uploaded at once, kept with the entry when it is saved. */
@@ -77,8 +124,11 @@ const sizeText = (bytes: number): string => (bytes >= 1024 * 1024 ? `${(bytes / 
 async function saveStock(): Promise<void> {
   try {
     const given = Object.fromEntries((keys.length ? keys : ['']).map((k) => [k, stock[k]?.trim() ? Number(stock[k]) : null]));
+    const sent = { ...stock };
     const answer = await api.setStock(kind, slug, given);
-    stock = Object.fromEntries(Object.entries(answer.stock).map(([k, v]) => [k, String(v)]));
+    // What was typed while it was saved stays typed; the rest is as the server keeps it.
+    typed = new Set([...typed].filter((k) => stock[k] !== sent[k]));
+    stock = keptOver(answer.stock);
     problem = '';
     saved = true;
   } catch (error) {
@@ -96,8 +146,10 @@ async function saveStock(): Promise<void> {
   <small>{t.shop.saleHint}</small>
   <!-- A sale planned (ADR 0151 d1): its days, the last included. -->
   <div class="two">
-    <label class="field"><span>{t.shop.saleFrom}</span><input type="date" value={p.saleFrom ?? ''} onchange={(e) => set({ saleFrom: e.currentTarget.value || undefined })} data-product-sale-from /></label>
-    <label class="field"><span>{t.shop.saleUntil}</span><input type="date" min={p.saleFrom || undefined} value={p.saleUntil ?? ''} onchange={(e) => set({ saleUntil: e.currentTarget.value || undefined })} data-product-sale-until /></label>
+    <label class="field"><span>{t.shop.saleFrom}</span><input type="date" value={saleFrom.day} onchange={(e) => setSale('saleFrom', 'day', e.currentTarget.value)} data-product-sale-from /></label>
+    <label class="field"><span>{t.shop.saleFromHour}</span><input type="time" value={saleFrom.hour} disabled={!saleFrom.day} onchange={(e) => setSale('saleFrom', 'hour', e.currentTarget.value)} data-product-sale-from-hour /></label>
+    <label class="field"><span>{t.shop.saleUntil}</span><input type="date" min={saleFrom.day || undefined} value={saleUntil.day} onchange={(e) => setSale('saleUntil', 'day', e.currentTarget.value)} data-product-sale-until /></label>
+    <label class="field"><span>{t.shop.saleUntilHour}</span><input type="time" value={saleUntil.hour} disabled={!saleUntil.day} onchange={(e) => setSale('saleUntil', 'hour', e.currentTarget.value)} data-product-sale-until-hour /></label>
   </div>
   <small>{t.shop.saleDaysHint}</small>
   {#each shop.currencies as c (c.code)}
@@ -168,13 +220,13 @@ async function saveStock(): Promise<void> {
             <td><input type="text" inputmode="decimal" aria-label={`${key}: ${t.shop.sale}`} value={typedMoney(variant(key).sale)} onchange={(e) => setVariant(key, { sale: money(e.currentTarget.value) })} /></td>
             <td><input type="text" maxlength="60" aria-label={`${key}: ${t.shop.sku}`} placeholder={p.sku} value={variant(key).sku} onchange={(e) => setVariant(key, { sku: e.currentTarget.value })} /></td>
             <td><input type="text" inputmode="decimal" aria-label={`${key}: ${t.shop.weight}`} placeholder={typedWeight(p.weight)} value={typedWeight(variant(key).weight)} onchange={(e) => setVariant(key, { weight: kilos(e.currentTarget.value) })} /></td>
-            {#if p.counted}<td><input type="number" min={p.backorders ? undefined : 0} aria-label={`${key}: ${t.shop.stock}`} value={stock[key] ?? ''} oninput={(e) => ((stock = { ...stock, [key]: e.currentTarget.value }), (saved = false))} data-product-stock={key} />{#if waiting[key]}<small data-product-waiting={key}>{say(t.shop.waiting, { count: waiting[key] })}</small>{/if}</td>{/if}
+            {#if p.counted}<td><input type="number" min={p.backorders ? undefined : 0} aria-label={`${key}: ${t.shop.stock}`} value={stock[key] ?? ''} oninput={(e) => typeStock(key, e.currentTarget.value)} data-product-stock={key} />{#if waiting[key]}<small data-product-waiting={key}>{say(t.shop.waiting, { count: waiting[key] })}</small>{/if}</td>{/if}
           </tr>
         {/each}
       </tbody>
     </table>
   {:else if p.counted}
-    <label class="field"><span>{t.shop.stock}</span><input type="number" min={p.backorders ? undefined : 0} value={stock[''] ?? ''} oninput={(e) => ((stock = { ...stock, '': e.currentTarget.value }), (saved = false))} data-product-stock="" />{#if waiting['']}<small data-product-waiting="">{say(t.shop.waiting, { count: waiting[''] })}</small>{/if}</label>
+    <label class="field"><span>{t.shop.stock}</span><input type="number" min={p.backorders ? undefined : 0} value={stock[''] ?? ''} oninput={(e) => typeStock('', e.currentTarget.value)} data-product-stock="" />{#if waiting['']}<small data-product-waiting="">{say(t.shop.waiting, { count: waiting[''] })}</small>{/if}</label>
   {/if}
   {#if p.counted}
     <!-- Its own low-stock number (ADR 0135 d4). -->

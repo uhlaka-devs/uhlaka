@@ -49,6 +49,7 @@ export function hostWith(asked: (method: string, args: unknown[]) => Promise<unk
       again: (id, product, to) => ask('orders.again', id, product, ...(to ? [to] : [])),
       changePlan: (id, product, to, period) => ask('orders.changePlan', id, product, to, period),
       make: (asked) => ask('orders.make', asked),
+      rest: (id, tell) => ask('orders.rest', id, ...(tell === false ? [false] : [])),
       paid: (id) => ask('orders.paid', id),
       refunded: (id) => ask('orders.refunded', id),
       refund: (id, reason, part) => ask('orders.refund', id, reason ?? '', ...(part ? [part] : [])),

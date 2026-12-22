@@ -134,12 +134,15 @@ named in the report.
 
 ## Not done
 
-- A coupon that excludes products or sale items, a limit of uses for each
-  buyer, a cheapest-item or buy-one-get-one coupon: none was asked for.
-- A sale planned by the hour: days are enough for a shop.
-- Days free for a plan bought by a visitor who is not signed in, told
-  apart by more than their address.
-- A plan's change counted in another currency than the earlier order's.
+- ~~A coupon that excludes products or sale items, a limit of uses for each
+  buyer, a cheapest-item or buy-one-get-one coupon: none was asked for.~~
+  Built: ADR 0154 d1.
+- ~~A sale planned by the hour: days are enough for a shop.~~ Built: ADR
+  0154 d2.
+- ~~Days free for a plan bought by a visitor who is not signed in, told
+  apart by more than their address.~~ Built: ADR 0154 d3.
+- ~~A plan's change counted in another currency than the earlier order's.~~
+  Built: ADR 0154 d4.
 
 ## Questions for David, answered as proposed
 
