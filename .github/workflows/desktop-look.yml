@@ -1,0 +1,46 @@
+name: Look into the app on Windows (temporary)
+on:
+  pull_request:
+    paths: [.github/workflows/desktop-look.yml]
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - run: bun tools/build.ts dist-bin --targets=windows-x64
+      - shell: cmd
+        run: |
+          dist-bin\uhlaka-windows-x64.exe version
+          echo version ended %errorlevel%
+          ping -n 12 127.0.0.1 | dist-bin\uhlaka-windows-x64.exe desktop C:\try\a
+          echo piped ended %errorlevel%
+          dir /s /b C:\try\a
+          exit /b 0
+      - shell: bash
+        run: |
+          cat > look.ts <<'X'
+          for (const [name, cmd] of [['compiled', ['dist-bin/uhlaka-windows-x64.exe']], ['sources', ['bun', 'src/site/cli.ts']]] as const) {
+            const p = Bun.spawn([...cmd, 'desktop', `C:\\try\\${name}`], { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' });
+            const out = new Response(p.stdout).text(), err = new Response(p.stderr).text();
+            const early = await Promise.race([p.exited.then((c) => `exited ${c}`), Bun.sleep(12000).then(() => 'still runs')]);
+            console.log(name, early);
+            p.stdin.end();
+            console.log('after the end of input', await Promise.race([p.exited, Bun.sleep(8000).then(() => 'still runs')]));
+            p.kill();
+            console.log('out:', (await out).slice(0, 600), '\nerr:', (await err).slice(0, 1500));
+          }
+          X
+          bun look.ts
+          go version
+          (cd desktop && go build -o ../dist-bin/app.exe . )
+          cp dist-bin/uhlaka-windows-x64.exe dist-bin/uhlaka-program.exe
+          export UHLAKA_APP_DATA='C:\try\data' UHLAKA_APP_SITES='C:\try\sites' UHLAKA_APP_BROWSER='C:\try\browser.txt'
+          timeout 15 dist-bin/app.exe --no-tray; echo "app $?"
+          cat /c/try/data/uhlaka.log /c/try/browser.txt; ls -la /c/try/data /c/try/data/program
