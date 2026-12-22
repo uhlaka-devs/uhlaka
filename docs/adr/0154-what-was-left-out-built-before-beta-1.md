@@ -1,6 +1,6 @@
 # ADR 0154 — What was left out, built before beta 1: coupons that leave things alone and make pieces cheaper, sales by the hour, days free told apart, plans changed into another currency, files dropped into a block, links in every language, a video's own poster, a rule between two fields, a feed for each person
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-22: "unește și continuă", the deposit as recommended: the owner picks for each service how the rest is paid)
 - **Date:** 2026-12-22
 - **Asked by:** David, 2026-12-22, thread "Build the postponed features
   before beta 1": asked whether booking deposits, "buy one, get one"
