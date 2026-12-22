@@ -7,6 +7,11 @@
 import plain from '../../styles/plain.json';
 import studio from '../../styles/studio.json';
 import blueprint from '../../styles/blueprint.json';
+import gazette from '../../styles/gazette.json';
+import linen from '../../styles/linen.json';
+import meadow from '../../styles/meadow.json';
+import poster from '../../styles/poster.json';
+import signal from '../../styles/signal.json';
 import ro from '../../languages/ro.json';
 import siteRestaurant from '../../sites/restaurant.uhlaka.json';
 import siteClinic from '../../sites/clinic.uhlaka.json';
@@ -23,7 +28,16 @@ import adminIcon from '../../brand/uhlaka-icon-16.svg' with { type: 'text' };
 import statsPackage from '../../extensions/stats/stats.uhlaka-extension' with { type: 'text' };
 
 /** The styles in `styles/`, by file name. */
-export const SHIPPED_STYLES: Record<string, unknown> = { 'blueprint.json': blueprint, 'plain.json': plain, 'studio.json': studio };
+export const SHIPPED_STYLES: Record<string, unknown> = {
+  'blueprint.json': blueprint,
+  'gazette.json': gazette,
+  'linen.json': linen,
+  'meadow.json': meadow,
+  'plain.json': plain,
+  'poster.json': poster,
+  'signal.json': signal,
+  'studio.json': studio,
+};
 /** The ready-made sites in `sites/` (ADR 0123), by file name, in the order they are offered. */
 export const SHIPPED_SITES: Record<string, unknown> = {
   'restaurant.uhlaka.json': siteRestaurant,
