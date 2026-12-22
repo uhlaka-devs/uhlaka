@@ -89,6 +89,8 @@ func copyFile(from, to string) error {
 // programVersion asks a program which it is: "uhlaka 0.1.0-alpha.17". "" when it does not run.
 func programVersion(program string) string {
 	command := exec.Command(program, "version")
+	// Never the folder the app was started from: Bun reads settings (bunfig.toml) from where a program starts.
+	command.Dir = filepath.Dir(program)
 	hideWindow(command)
 	out, err := command.Output()
 	if err != nil {
