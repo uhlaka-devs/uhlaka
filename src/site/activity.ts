@@ -109,7 +109,11 @@ export function describe(method: string, url: URL, body: Record<string, unknown>
   if (path.startsWith('/api/v1/page') || (path === '/api/move')) area = 'page';
   else if (typed) area = 'entry', (target = target ? `${decodeURIComponent(typed[1] as string)}/${target}` : decodeURIComponent(typed[1] as string));
   else if (path.startsWith('/api/v1/media')) area = 'media', (target = text(query.get('label')));
-  else if (path === '/api/page' || path === '/api/publish') {
+  // Fixed from "Ready to publish" (ADR 0162 d4): said as what it changed.
+  else if (path === '/api/check/fix') {
+    area = body?.fix === 'redirect' ? 'redirects' : body?.fix === 'describe' ? 'media' : body?.fix === 'title' ? 'seo' : 'page';
+    if (!target) target = text(body?.from) || text(body?.src);
+  } else if (path === '/api/page' || path === '/api/publish') {
     area = kindArea(kind);
     if (area === 'entry' && typeof kind === 'string' && target) target = `${kind}/${target}`;
   } else area = AREA_OF.find(([prefix]) => path === prefix || path.startsWith(`${prefix}/`))?.[1] ?? path.replace(/^\/api\//, '').split('/')[0] ?? '';

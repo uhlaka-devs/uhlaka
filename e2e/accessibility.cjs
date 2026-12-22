@@ -484,6 +484,8 @@ function mailServer(mails) {
         if (!(await button.isVisible())) continue;
         await button.click();
         await page.waitForTimeout(400);
+        // "Ready to publish" reads the whole site first: what it lists is checked, not the empty screen.
+        if (nav === 'check') await page.locator('[data-check-summary]').waitFor();
         await adminCheck(nav);
         for (const item of ['[data-order-open]', '[data-media-open]', '[data-list] [data-open]']) {
           const first = page.locator(item).first();
@@ -516,15 +518,14 @@ function mailServer(mails) {
       }
       await page.close();
     }
-    assert(['pages', 'media', 'settings', 'products', 'orders', 'style', 'editor', 'editor, block 8 chosen'].every((s) => screens.has(s)), `the admin's screens are read, light and dark (${screens.size}: ${[...screens].join(', ')})`);
+    assert(['pages', 'check', 'media', 'settings', 'products', 'orders', 'style', 'editor', 'editor, block 8 chosen'].every((s) => screens.has(s)), `the admin's screens are read, light and dark (${screens.size}: ${[...screens].join(', ')})`);
     // The site check's Accessibility part (d4) and the statement it offers (d5), from the owner's side.
     {
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
       await page.goto(url);
-      await page.locator('[data-nav="pages"]').first().click();
-      await page.locator('[data-check-run]').click();
-      await page.locator('[data-check-access]').waitFor();
-      const problems = await page.locator('[data-check-access] [data-access-problem]').evaluateAll((items) => items.map((li) => `${li.dataset.accessProblem}: ${li.textContent}`));
+      await page.locator('[data-nav="check"]').first().click();
+      await page.locator('[data-check-group="access"]').waitFor();
+      const problems = await page.locator('[data-check-group="access"] [data-finding]').evaluateAll((items) => items.map((li) => `${li.dataset.finding}: ${li.innerHTML}`));
       assert(['skipped', 'vague', 'contrast'].every((p) => problems.some((line) => line.startsWith(`${p}:`) && line.includes('/owner-mistakes/'))), `the site check lists a level skipped, a link that says only "here" and a block's pale colours (${problems.join(' | ')})`);
       await page.locator('[data-check-statement-make]').click();
       await page.locator('iframe').waitFor();

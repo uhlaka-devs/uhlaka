@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { SQL } from 'bun';
 import { alternates, keepWords, localizeBlocks, missingWords, normalizePage, normalizeSite, normalizeTranslations, type Page, paragraphs, placePages, siteIn, type MenuNode, wordsFrom } from '../src/core/index.ts';
 import { describeCheck } from '../src/site/check.ts';
-import { exportSite, publishedSite } from '../src/site/export.ts';
+import { exportSite, fullCheck, publishedSite } from '../src/site/export.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
 import plain from '../styles/plain.json';
@@ -171,7 +171,8 @@ describe('the store and the editor', () => {
       const files = await publishedSite(store);
       expect(String(files.get('ro/despre/index.html'))).toContain('Făcut de mână');
       expect(String(files.get('about/index.html'))).toContain('href="https://atelier.example/ro/despre/"');
-      const check = (await call('GET', '/api/check')).data.check;
+      const check = await fullCheck(store, files);
+      expect((await call('GET', '/api/check')).data.check.findings.find((f: { id: string }) => f.id === 'untranslated')).toMatchObject({ language: 'ro', missing: 7, places: [{ kind: 'page', slug: 'ro/despre' }] });
       expect(check.untranslated).toEqual([{ slug: 'ro/despre', language: 'ro', missing: 7 }]);
       expect(describeCheck(check).warnings).toContain('/ro/despre/ shows 7 texts in the main language, not translated into ro');
       const said: string[] = [];

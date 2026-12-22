@@ -172,7 +172,7 @@ const linkTargets = $derived.by((): LinkTarget[] => {
 });
 const fixed = $derived(translation !== null && !translation.split);
 /** Which section of the admin is showing: a list, or the builder with one page or post open. */
-let view = $state<'settings' | 'pages' | 'sections' | 'forms' | 'layouts' | 'media' | 'messages' | 'orders' | 'coupons' | 'giftcards' | 'reviews' | 'backups' | 'security' | 'stats' | 'seo' | 'comments' | 'people' | 'me' | 'review' | 'types' | 'import' | 'export' | 'deploy' | 'extensions' | 'ready' | 'edit' | `list:${string}` | `ext:${string}`>('pages');
+let view = $state<'settings' | 'pages' | 'sections' | 'forms' | 'layouts' | 'media' | 'messages' | 'orders' | 'coupons' | 'giftcards' | 'reviews' | 'backups' | 'security' | 'check' | 'stats' | 'seo' | 'comments' | 'people' | 'me' | 'review' | 'types' | 'import' | 'export' | 'deploy' | 'extensions' | 'ready' | 'edit' | `list:${string}` | `ext:${string}`>('pages');
 /** Put off until this time, on this device (ADR 0106 d6): the reminder to set up a second factor. */
 const LATER_KEY = 'uhlaka:second-factor-later';
 const LATER_DAYS = 7;
@@ -942,6 +942,36 @@ async function edit(slug: string, next: Kind): Promise<void> {
   view = 'edit';
 }
 
+/** Opened from "Ready to publish" (ADR 0162), on the block the finding is about. */
+async function editAt(place: { kind: string; slug: string; block?: string }): Promise<void> {
+  design = '';
+  await edit(place.slug, place.kind);
+  if (place.block && page?.slug === place.slug && findById(page.blocks, place.block)) {
+    selectFromTree(place.block);
+    await draw();
+  }
+}
+
+/** The screen a finding is fixed on: one of the menu's, or a part of Design. */
+function openFromCheck(to: string): void {
+  if (to === 'design/style') void openDesign('style');
+  else if (to.startsWith('templates/')) void openTemplates(to.slice('templates/'.length));
+  else {
+    design = '';
+    view = to as typeof view;
+  }
+}
+
+function takeLists({ pages, sections, posts, entries, templates }: Pick<State, 'pages' | 'sections' | 'posts' | 'entries' | 'templates'>): void {
+  if (site) site = { ...site, pages, sections, posts, entries, templates };
+}
+
+/** After a fix made on the server: the lists, the settings and the page held open are read again, so an old copy is never saved over it. */
+async function rereadAll(): Promise<void> {
+  site = await api.state();
+  if (page && saving === 'saved' && !sitePage) await open(page.slug, kind);
+}
+
 /** A section that lives on the page itself: the builder, with that panel open. */
 /** Design, beside the page being edited, at one of its parts (ADR 0082 d2). */
 async function openDesign(part: DesignPart): Promise<void> {
@@ -971,7 +1001,7 @@ async function showTemplate(id: string): Promise<void> {
  * the one before, and a screen opens in a new tab. The key stays where it is.
  */
 const AT = 'at';
-const SCREENS = new Set(['pages', 'sections', 'forms', 'layouts', 'media', 'messages', 'orders', 'coupons', 'giftcards', 'reviews', 'backups', 'security', 'stats', 'comments', 'people', 'me', 'review', 'types', 'import', 'export', 'deploy', 'extensions', 'ready']);
+const SCREENS = new Set(['pages', 'sections', 'forms', 'layouts', 'media', 'messages', 'orders', 'coupons', 'giftcards', 'reviews', 'backups', 'security', 'check', 'stats', 'comments', 'people', 'me', 'review', 'types', 'import', 'export', 'deploy', 'extensions', 'ready']);
 /** A list asked to start a new page or entry at once (`#at=new/page`), until it has. */
 let adding = $state('');
 /** Set while an address is being followed, so following it does not write a new one. */
@@ -1619,6 +1649,7 @@ onMount(() => {
       {/if}
       {#if staff}
       <span class="group">{t.nav.groups.tools}</span>
+      {#if staff}<button type="button" aria-current={view === 'check' ? 'page' : undefined} onclick={() => (view = 'check')} data-nav="check"><Icon name="circle-check-big" />{t.check.heading}</button>{/if}
       <button type="button" aria-current={view === 'stats' ? 'page' : undefined} onclick={() => (view = 'stats')} data-nav="stats"><Icon name="chart-line" />{t.nav.stats}</button>
       <button type="button" aria-current={view === 'seo' ? 'page' : undefined} onclick={() => (view = 'seo')} data-nav="seo"><Icon name="search" />{t.nav.seo}</button>
       {/if}
@@ -1666,7 +1697,7 @@ onMount(() => {
         {#if view === 'pages'}
           <div class="stack">
             <ContentList kind="page" items={site.pages} site={site.site} adding={adding === 'page'} onadding={() => (adding = '')} onopen={(slug) => edit(slug, 'page')} layouts={site.site.layouts ?? READY_LAYOUTS} oncreate={(title, layout, start) => createPage(title, 'page', layout, start)} ontranslate={translatePage} onduplicate={staff ? (slug) => duplicatePage(slug, 'page') : undefined} />
-            <SiteCheck statement={!site.pages.some((p) => p.slug === slugify(t.patterns.words.accessibilityPage ?? ''))} onstatement={() => createPage(t.patterns.words.accessibilityPage ?? '', 'page', '', 'accessibility')} />
+            <p class="to-check"><button type="button" onclick={() => (view = 'check')} data-to-check><Icon name="circle-check-big" />{t.check.heading}</button></p>
           </div>
         {:else if view === 'sections'}
           <Sections sections={site.sections} site={site.site} onopen={(slug) => edit(slug, SECTION_KIND)} oncreate={(title) => createPage(title, SECTION_KIND)} ontranslate={(slug, language) => translatePage(slug, language, SECTION_KIND)} />
@@ -1709,6 +1740,8 @@ onMount(() => {
             {#if !upload?.host}<p class="hint" data-deploy-moving>{t.deploy.moving} <button type="button" class="move-link" onclick={() => (view = 'backups')} data-deploy-move>{t.deploy.moveLink}</button></p>{/if}
             <StaticHost site={site.site} last={upload?.last?.at ?? ''} alone={site.alone} onkeep={() => (view = 'backups')} onaddress={(url) => site && editSite({ ...site.site, url })} onchanged={followUpload} />
           </section>
+        {:else if view === 'check' && staff}
+          <SiteCheck {owner} pages={site.pages.length + Object.values(site.entries).reduce((n, list) => n + list.length, 0)} statement={!site.pages.some((p) => p.slug === slugify(t.patterns.words.accessibilityPage ?? ''))} onstatement={() => createPage(t.patterns.words.accessibilityPage ?? '', 'page', '', 'accessibility')} onedit={editAt} onopen={openFromCheck} onlists={takeLists} onfixed={rereadAll} />
         {:else if view === 'security'}
           <Security onopen={(to) => (view = to as typeof view)} />
         {:else if view === 'backups'}
@@ -2304,6 +2337,7 @@ onMount(() => {
   :global(.editor .rail button[aria-current='page']) { background: var(--secondary-container); color: var(--on-secondary-container); font-weight: 650; }
   :global(.editor .screen) { overflow-y: auto; padding: var(--sp-6) var(--sp-8); }
   .stack { min-width: 0; overflow-y: auto; }
+  .to-check { margin: 0 var(--sp-8) var(--sp-8); }
   /* Settings: one column at reading width, each group of settings a card of its own. */
   .settings { max-width: 46rem; }
   .settings :global(h3) { margin-top: var(--sp-6); padding-top: var(--sp-5); border-top: 1px solid var(--outline-variant); font: var(--title-m); }

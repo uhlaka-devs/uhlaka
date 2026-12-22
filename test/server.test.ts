@@ -161,15 +161,14 @@ describe('what was published before', () => {
 });
 
 describe('the check before publishing', () => {
-  test('reads the published site as an export would, and says when there is none', async () => {
-    const { check } = (await (await call('/api/check')).json()) as { check: { broken: unknown[]; unnamed: unknown[] } };
-    expect(check.broken).toEqual([]);
-    expect(Array.isArray(check.unnamed)).toBe(true);
+  test('reads the site, and says when its home page is not published', async () => {
+    type Check = { check: { findings: { id: string }[] } };
+    const { check } = (await (await call('/api/check')).json()) as Check;
+    expect(check.findings.filter((f) => f.id === 'broken' || f.id === 'home')).toEqual([]);
     const home = await store.draft('');
     await store.rawForTests('UPDATE pages SET published = NULL WHERE slug = ?', ['']);
-    const refused = await call('/api/check');
-    expect(refused.status).toBe(409);
-    expect(((await refused.json()) as { error: string }).error).toBe('the home page is not published');
+    const without = (await (await call('/api/check')).json()) as Check;
+    expect(without.check.findings.find((f) => f.id === 'home')).toMatchObject({ state: 'do', fix: 'publish' });
     await store.savePage(home);
     await store.publish('');
   });
