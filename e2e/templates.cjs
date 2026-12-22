@@ -59,6 +59,9 @@ const assert = (condition, message) => {
     await page.locator('[data-ready="magazine"]').click();
     await saved();
     assert((await inUse.getAttribute('data-ready-in-use')) === 'magazine', 'a click on Magazine puts it in use');
+    // The list being designed is on the canvas, not one of its entries (ADR 0007).
+    await canvas.locator('section.blog[data-look="magazine"]').waitFor();
+    assert((await canvas.locator('section.blog li').count()) > 0, "the canvas shows the type's list, in the look just chosen");
     assert(await page.locator('[data-list="magazine"]').isChecked(), 'and its look is chosen under "Or set it yourself"');
     assert(await page.locator('[data-list-short]').isChecked(), 'with the short excerpt');
     if (shots) await page.screenshot({ path: join(shots, 'ready-made-magazine.png') });
@@ -72,6 +75,8 @@ const assert = (condition, message) => {
     await page.locator('[data-ready="classic"]').click();
     await saved();
     await page.locator('[data-template-tab="entry"]').click();
+    await canvas.locator('section.blog').waitFor({ state: 'detached' });
+    assert(true, 'on the entry tab, the canvas shows an entry again');
     await page.locator('[data-ready="cover"]').click();
     await saved();
     assert((await page.locator('[data-entry-cover]').inputValue()) === 'behind' && (await page.locator('[data-type-extra="share"]').isChecked()), 'the entry tab has its own: Big cover puts the picture behind the title, with sharing');

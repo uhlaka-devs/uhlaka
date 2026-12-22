@@ -82,6 +82,31 @@ describe('the editing API', () => {
     }
   });
 
+  test('the admin\'s scripts are minified, kept by the browser by their ETag, and sent as gzip when it takes it', async () => {
+    const plain = await call('/admin/app.js', { headers: { 'accept-encoding': 'identity' } });
+    const etag = plain.headers.get('etag') as string;
+    expect(etag).toMatch(/^"[0-9a-z]+"$/);
+    expect(plain.headers.get('cache-control')).toBe('no-cache');
+    expect(plain.headers.get('content-encoding')).toBeNull();
+    const source = await plain.text();
+    // Minified: hardly a line for each thousand characters.
+    expect(source.split('\n').length).toBeLessThan(source.length / 1000);
+    const zipped = await call('/admin/app.js', { headers: { 'accept-encoding': 'gzip, br' } });
+    expect(zipped.headers.get('content-encoding')).toBe('gzip');
+    expect(zipped.headers.get('etag')).toBe(`${etag.slice(0, -1)}-gz"`);
+    expect(zipped.headers.get('vary')).toBe('accept-encoding');
+    const bytes = new Uint8Array(await zipped.arrayBuffer());
+    expect(bytes.length).toBeLessThan(source.length / 2);
+    expect(new TextDecoder().decode(Bun.gunzipSync(bytes))).toBe(source);
+    // A browser that has it is told so, with nothing, whichever form it kept.
+    for (const tag of [etag, zipped.headers.get('etag') as string, `W/${etag}`]) {
+      const again = await call('/admin/app.js', { headers: { 'if-none-match': tag } });
+      expect(again.status).toBe(304);
+      expect(await again.text()).toBe('');
+    }
+    expect((await call('/admin/admin.css', { headers: { 'if-none-match': '"other"' } })).status).toBe(200);
+  });
+
   test('the admin names its icon, the logo drawn for 16 px, served by the program (ADR 0080 d4)', async () => {
     expect(await (await call('/admin/')).text()).toContain('<link rel="icon" href="/admin/icon.svg" type="image/svg+xml">');
     const response = await call('/admin/icon.svg');

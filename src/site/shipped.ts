@@ -38,7 +38,8 @@ export const SHIPPED_LANGUAGES: Record<string, unknown> = { 'ro.json': ro };
 /** Uhlaka's tab icon, the logo's 16 px drawing (ADR 0080 d3, d4). */
 export const ADMIN_ICON: string = adminIcon;
 /** The structure every page's CSS starts with; the style's comes after it. */
-export const BASE_CSS: string = baseCss;
+/** The structure's stylesheet as every page's `site.css` carries it: its comments, a fifth of its bytes, are for who reads the source. */
+export const BASE_CSS: string = baseCss.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\n\s*\n/g, '\n').trimStart();
 /** The admin's design tokens (ADR 0084): every colour, size and duration of the admin, in one file. */
 export const ADMIN_TOKENS: string = adminTokens;
 /**

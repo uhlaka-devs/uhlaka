@@ -68,7 +68,8 @@ describe('the served site', () => {
       for (const accept of ['en-GB,en', 'de-DE', '']) {
         const home = await runtime.fetch(ask('/', accept ? { 'accept-language': accept } : {}));
         expect(home.status).toBe(200);
-        expect(home.headers.get('vary')).toBe('Accept-Language, Cookie');
+        // And by the compression the browser takes (a page goes as gzip to one that does).
+        expect(home.headers.get('vary')).toBe('Accept-Language, Cookie, Accept-Encoding');
       }
       // A language with no home page published: no one is sent to nowhere.
       expect((await runtime.fetch(ask('/', { 'accept-language': 'pt-BR' }))).status).toBe(200);
@@ -116,7 +117,8 @@ describe('the served site', () => {
     try {
       const home = await runtime.fetch(ask('/', { 'accept-language': 'ro' }));
       expect(home.status).toBe(200);
-      expect(home.headers.get('vary')).toBeNull();
+      // Kept apart only by the compression the browser takes, never by its language.
+      expect(home.headers.get('vary')).toBe('Accept-Encoding');
     } finally {
       runtime.stop();
       await store.close();

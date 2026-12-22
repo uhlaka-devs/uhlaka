@@ -66,7 +66,7 @@ export function fieldApplies(type: ContentType, field: TypeField, values: Record
 }
 
 /** The rule an entry's value breaks. */
-export type FieldRule = 'required' | 'min' | 'max' | 'format' | 'unique';
+export type FieldRule = 'required' | 'min' | 'max' | 'format' | 'unique' | 'notBefore';
 
 export interface FieldIssue {
   /** Where: `price`, or `dates.2.day` for a field of a group's third item. */
@@ -74,7 +74,7 @@ export interface FieldIssue {
   /** The field's name, as the owner wrote it (the group's, then the item's field's). */
   label: string;
   rule: FieldRule;
-  /** For `min` and `max`: the limit; for `format`: what it should look like. */
+  /** For `min` and `max`: the limit; for `format`: what it should look like; for `notBefore`: the other field's name. */
   limit?: number | string;
   /** What `min` and `max` count: characters, the value itself, or items. */
   counts?: 'characters' | 'value' | 'items';
@@ -90,6 +90,8 @@ function said(issue: Omit<FieldIssue, 'message'>): FieldIssue {
   const message =
     issue.rule === 'required'
       ? `${name} must be filled in`
+      : issue.rule === 'notBefore'
+        ? `${name} must not be before "${issue.limit}"`
       : issue.rule === 'unique'
         ? `${name} is already used by another entry`
         : issue.rule === 'format'
@@ -134,6 +136,14 @@ export function checkEntryFields(type: ContentType, values: Record<string, unkno
     const value = values[field.key];
     out.push(...valueIssues(field, value, field.key, field.label));
     if (field.unique && taken && !isEmptyValue(field, value) && taken(field, value)) out.push(said({ path: field.key, label: field.label, rule: 'unique' }));
+    // Not before another field (ADR 0154 d8): compared only when both hold a value of their kind.
+    const other = field.notBefore ? type.fields.find((f) => f.key === field.notBefore) : undefined;
+    if (other && fieldApplies(type, other, values) && !isEmptyValue(field, value) && !isEmptyValue(other, values[other.key])) {
+      const a = values[field.key];
+      const b = values[other.key];
+      const before = field.kind === 'number' ? typeof a === 'number' && typeof b === 'number' && a < b : typeof a === 'string' && typeof b === 'string' && a < b;
+      if (before) out.push(said({ path: field.key, label: field.label, rule: 'notBefore', limit: other.label }));
+    }
   }
   return out;
 }

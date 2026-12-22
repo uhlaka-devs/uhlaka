@@ -421,7 +421,7 @@ export interface PostInfo extends PageInfo {
   /** The titles of the entries that link to it (ADR 0052 d4). */
   usedBy?: string[];
   /** The languages it is in besides the main one, each at its address in the editor (ADR 0054). */
-  translations?: { language: string; slug: string; missing: number; split: boolean }[];
+  translations?: { language: string; slug: string; missing: number; split: boolean; /** Its own title there (ADR 0154 d6); absent while it has the main one's. */ title?: string }[];
   /** Its categories and tags, which each language may write its own way (ADR 0054 d3). */
   terms?: string[];
   /** Its categories alone, which a category's own page is chosen by (ADR 0152 d4) and the list of links offers (ADR 0149 d3). */
@@ -874,6 +874,8 @@ export const api = {
     return api.lists();
   },
   render: (page: Doc, kind: Kind = 'page') => call<{ body: string; css: string }>('POST', '/api/render', { page, kind }),
+  /** A type's list as its template draws it (ADR 0007): what the canvas shows while the template's list is open. */
+  renderList: (type: string) => call<{ body: string; css: string }>('POST', `/api/render-list?kind=${encodeURIComponent(`template:${type}`)}`, {}),
   setSite: (site: Site) => call<State>('PUT', '/api/site', { site }),
   /** Downloads a language of the community's list (ADR 0137 d4), the owner's only. */
   downloadLanguage: (language: string) => call<State>('POST', '/api/languages', { language }),

@@ -66,7 +66,8 @@ const refundsOf = (data: OrderData): Refund[] => data.refunds ?? [];
 export function discountShares(data: OrderData): number[] {
   const discount = data.totals.discount ?? 0;
   // A gift card takes no coupon (ADR 0135 d2): it carries no share.
-  const gross = data.lines.map((l) => (l.gift ? 0 : l.price * l.quantity));
+  // Nor does a deposit deducted (ADR 0154 d10), a line of quantity -1.
+  const gross = data.lines.map((l) => (l.gift || l.quantity < 0 ? 0 : l.price * l.quantity));
   const subtotal = gross.reduce((a, b) => a + b, 0);
   if (!discount || !subtotal) return gross.map(() => 0);
   let left = discount;

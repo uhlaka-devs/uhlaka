@@ -22,6 +22,7 @@ let {
   kinds = [],
   person = null,
   current = null,
+  editing = false,
 }: {
   site: Site;
   menu: MenuLink[];
@@ -43,6 +44,8 @@ let {
   person?: Byline | null;
   /** What the menu marks as where the visitor is; the type's list when not said. */
   current?: string | null;
+  /** Drawn on the editor's canvas, while its template's list is open (ADR 0007): nothing on it leads anywhere. */
+  editing?: boolean;
 } = $props();
 const kind = $derived(type ?? postsType());
 const typeOf = (i: number): ContentType => kinds[i] ?? kind;
@@ -62,7 +65,7 @@ const shownNumbers = $derived.by(() => {
 });
 </script>
 
-<Shell {site} {menu} current={current ?? listPath(kind)} layout={kind.layout}>
+<Shell {site} {menu} current={current ?? listPath(kind)} {editing} layout={kind.layout}>
   <Breadcrumbs {crumbs} language={site.language} />
   <section class="b blog" data-look={kind.list?.look} data-hide={kind.list?.hide?.join(' ') || undefined} data-excerpt={kind.list?.excerpt} data-more={kind.list?.more ? '' : undefined}>
     <div class="b-in">

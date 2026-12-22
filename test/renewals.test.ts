@@ -337,3 +337,59 @@ describe('weeks, days free, another plan and coupons on renewals (ADR 0151 d4, d
     }
   });
 });
+
+describe('days free told apart by more than the address, a plan changed into another currency (ADR 0154 d3, d4)', () => {
+  test('a second spelling of the same mailbox, or the same phone, has no days free again', async () => {
+    const { store, call, tab, buy, order, stop } = await shop('plans-apart');
+    try {
+      await store.saveEntry('products', { title: 'Weekly', product: { price: '10', vat: 21 }, fields: { months: 2, unit: 'Weeks', trial: 7 } });
+      await store.publishEntry('products', 'weekly');
+      await tab('POST', '/_/cart', { product: 'products/weekly', quantity: '1' });
+      const first = await buy('Card Kept', []);
+      expect((await order(first)).data.lines[0]).toMatchObject({ trial: 7 });
+      // The same mailbox with a +tag: shown again with the price.
+      for (const other of [{ email: 'Ana+again@example.com' }, { email: 'someone@else.org', phone: '+40 722 000 000' }]) {
+        await tab('POST', '/_/cart', { product: 'products/weekly', quantity: '1' });
+        const shown = await tab('POST', '/_/checkout', { ...buyer, ...other, name: 'Card Kept', total: '0' });
+        expect(shown.status).toBe(409);
+        const page = (await shown.text()).replace(/\u00a0/g, ' ');
+        expect(page).toContain('RON 10.00');
+        expect((await tab('POST', '/_/checkout', { ...buyer, ...other, name: 'Card Kept', total: /name="total" value="(\d+)"/.exec(page)?.[1] as string })).status).toBe(303);
+      }
+      // A buyer with another mailbox and phone still has them.
+      await tab('POST', '/_/cart', { product: 'products/weekly', quantity: '1' });
+      expect((await tab('POST', '/_/checkout', { ...buyer, email: 'ion@other.org', phone: '0733 111 222', name: 'Ion', total: '0' })).status).toBe(303);
+      const orders = (await call('GET', '/api/shop/orders')).body.orders as { number: number; total: number }[];
+      expect(orders.find((o) => o.number === Math.max(...orders.map((x) => x.number)))?.total).toBe(0);
+    } finally {
+      stop();
+    }
+  });
+
+  test('a plan bought in RON changed into EUR: what is left converted at the earlier rate back and today\'s rate on', async () => {
+    const { store, call, tab, buy, order, post, stop } = await shop('plans-currency');
+    try {
+      await call('PUT', '/api/shop', { currencies: [{ code: 'EUR', rate: 0.2, rounding: 'none' }] });
+      await store.saveEntry('products', { title: 'Yearly', product: { price: '300', vat: 21 }, fields: { months: 12 } });
+      await store.publishEntry('products', 'yearly');
+      await tab('POST', '/_/cart', { product: 'products/monthly', quantity: '1' });
+      const monthly = await buy('Card Kept', []);
+      expect((await order(monthly)).data.lines[0]!.price).toBe(3000);
+      const day = 86_400_000;
+      const period = { from: new Date(Date.now() - 15 * day).toISOString(), until: new Date(Date.now() + 15 * day).toISOString() };
+      // A currency the shop does not sell in is refused.
+      expect((await post('/_/x/payer/change', { order: monthly, product: 'products/monthly', to: 'products/yearly', period: { ...period, currency: 'USD' } })).status).toBe(409);
+      const answer = await post('/_/x/payer/change', { order: monthly, product: 'products/monthly', to: 'products/yearly', period: { ...period, currency: 'EUR' } });
+      expect(answer.status).toBe(200);
+      const changed = JSON.parse(await answer.text()) as { id: string };
+      const o = (await call('GET', `/api/shop/orders?id=${changed.id}`)).body.order as { data: { currency: string; exchange?: { rate: number }; lines: { price: number; detail?: string }[] } };
+      expect(o.data.currency).toBe('EUR');
+      expect(o.data.exchange?.rate).toBe(0.2);
+      // EUR 60.00 for the year, less half of RON 30.00 (RON 15.00, EUR 3.00).
+      expect(Math.abs(o.data.lines[0]!.price - (6000 - 300))).toBeLessThanOrEqual(2);
+      expect(o.data.lines[0]!.detail?.replace(/\u00a0/g, ' ')).toMatch(/^Less €3\.0\d left of Monthly$/);
+    } finally {
+      stop();
+    }
+  });
+});

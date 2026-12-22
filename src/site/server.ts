@@ -32,14 +32,14 @@ const ADMIN_PATHS = new Set(['/admin', '/preview']);
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compile } from 'svelte/compiler';
-import { exampleWordsIn, importRedirects, likelyPage, prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_PACKAGE_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, parseSiteStyle, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss, fontSlug, defaultSitePage, isSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage, withOwnPart, FieldRulesError, FormulaError, CLOSED_LAYOUT, closedSite, slugify, entryTextKeys, textPlaces, localizeBlocks } from '../core/index.ts';
+import { exampleWordsIn, importRedirects, likelyPage, prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_PACKAGE_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, parseSiteStyle, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss, fontSlug, defaultSitePage, isSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage, withOwnPart, FieldRulesError, FormulaError, CLOSED_LAYOUT, closedSite, slugify, entryTextKeys, textPlaces, localizeBlocks, queryEntries } from '../core/index.ts';
 import type { EntryLists } from '../blocks/editing.ts';
 import { type FetchImage, fetchImage as fetchOverNetwork, IMPORT_MAX_BYTES, type ImportReport, runImport } from '../import/run.ts';
 import { type ImportPlan, planImport } from '../import/wxr.ts';
 import { contentPreview, isContentFile, readContentFile, runContentImport } from '../import/uhlaka.ts';
 import { contentFileName, contentParts, exportContent } from './transfer.ts';
 import { zipFiles } from './zip.ts';
-import { type MenuItem, menuOf, pageSetting, renderParts, renderPostParts } from './document.ts';
+import { type MenuItem, menuOf, pageSetting, renderListParts, renderParts, renderPostParts } from './document.ts';
 import { ownExample, sitePageTitle } from './site-pages.ts';
 import { PREVIEW_PATH, previewToken, readPreviewToken } from './preview.ts';
 import { extensionPackWords, languages, packFor, patternExamples, useDownloads } from './languages.ts';
@@ -75,6 +75,7 @@ import { describeNext, describePictures, describer } from './describe-media.ts';
 import { mediaStorage } from './media-storage.ts';
 import { indexNow } from './indexnow.ts';
 import { seoRows, setSeo } from './seo-table.ts';
+import { keptText } from './compress.ts';
 
 
 /**
@@ -93,6 +94,8 @@ export async function buildAdmin(coverage = process.env.UHLAKA_COVERAGE): Promis
     target: 'browser',
     conditions: ['browser'],
     sourcemap: coverage ? 'external' : 'none',
+    // Minified for the browser, half the bytes; the coverage's maps are read against code as it was written.
+    minify: !coverage,
     plugins: [
       {
         name: 'svelte-client',
@@ -337,6 +340,9 @@ export async function startEditor(
     return work;
   };
   const assets = BUILT_ADMIN ? new Map(Object.entries(BUILT_ADMIN)) : await buildAdmin();
+  /** The admin's scripts and styles as the browser keeps them: by ETag, gzip when it takes it (not on Cloudflare, which compresses itself). */
+  const adminFile = keptText();
+  const kept = (request: Request, name: string, body: string, type: string): Response => adminFile(request, name, body, { 'content-type': `${type}; charset=utf-8`, ...SECURITY }, !options.cloudflare);
   const siteStyles = bundledSiteStyles();
   const baseCss = BASE_CSS;
   const token = crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '');
@@ -615,6 +621,8 @@ export async function startEditor(
     onBuildPaused: options.onBuildPaused,
     // A Worker does not keep an answer open between requests: no live replies there (ADR 0120 d8).
     live: !options.cloudflare,
+    // Cloudflare compresses what it sends itself.
+    compress: !options.cloudflare,
   });
   /**
    * The extensions as the admin shows them. The owner sees each one, with what
@@ -1686,6 +1694,14 @@ export async function startEditor(
           const { page } = normalizePage({ ...(body.page as object), title: 'template' });
           return json(renderPostParts(await framed(), await siteStyle(body.try), await sampleEntry(type), await menu(), true, type, await entryLists(), await filled(page.blocks), true));
         }
+        case 'POST /api/render-list': {
+          // The type's list on the canvas while its template's list is open (ADR 0007): the entries as last left, kept by its condition (ADR 0109 d3).
+          const drafts = await store.draftEntries(type.id);
+          const kept = type.list?.where?.length ? queryEntries(type, drafts, type.list.where) : drafts;
+          const bylines = await store.bylines();
+          const posts = kept.map((post) => ({ ...post, ...(bylines[`${type.id}/${post.slug}`] ? { author: bylines[`${type.id}/${post.slug}`] } : {}) }));
+          return json(renderListParts(await framed(), await siteStyle(body.try), type, posts, await menu()));
+        }
       }
     }
     // A page of the site the program draws (ADR 0089 d5) is edited through the same calls, as `site:<page>`.
@@ -1969,6 +1985,8 @@ export async function startEditor(
     // The page the browser kept is the one without the bar: it is not told the page is the same (ADR 0099 d5).
     const headers = new Headers(request.headers);
     headers.delete('if-none-match');
+    // Asked as plain text, since the bar is put into it; Bun's server sends it as it is.
+    headers.delete('accept-encoding');
     const asked = new Request(request, { headers });
     const answered = await site.fetch(asked, ip, seeing);
     if (!(answered.headers.get('content-type') ?? '').startsWith('text/html') || ![200, 403, 404].includes(answered.status)) return answered;
@@ -2313,13 +2331,13 @@ export async function startEditor(
       }
       case '/admin/app.js':
       case '/admin/frame.js':
-        return text(assets.get(url.pathname.slice(7)) ?? '', 'text/javascript');
+        return kept(request, url.pathname, assets.get(url.pathname.slice(7)) ?? '', 'text/javascript');
       case '/admin/admin.css':
         // The admin's design tokens and its face (ADR 0084), before the admin's own styles.
-        return text(`${fontFacesCss(SHIPPED_FACES.filter((f) => f.family === 'Figtree'))}${ADMIN_TOKENS}`, 'text/css');
+        return kept(request, url.pathname, `${fontFacesCss(SHIPPED_FACES.filter((f) => f.family === 'Figtree'))}${ADMIN_TOKENS}`, 'text/css');
       case '/admin/fonts.css':
         // Every face, for the admin's samples of a typeface (ADR 0085 d6).
-        return text(fontFacesCss([...SHIPPED_FACES, ...(await store.siteFaces())]), 'text/css');
+        return kept(request, url.pathname, fontFacesCss([...SHIPPED_FACES, ...(await store.siteFaces())]), 'text/css');
       case '/admin/icon.svg':
         return text(ADMIN_ICON, 'image/svg+xml');
       case '/preview':
