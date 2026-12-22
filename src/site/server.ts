@@ -618,6 +618,8 @@ export async function startEditor(
     onBuildPaused: options.onBuildPaused,
     // A Worker does not keep an answer open between requests: no live replies there (ADR 0120 d8).
     live: !options.cloudflare,
+    // Cloudflare compresses what it sends itself.
+    compress: !options.cloudflare,
   });
   /**
    * The extensions as the admin shows them. The owner sees each one, with what

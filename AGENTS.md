@@ -865,7 +865,14 @@ What Uhlaka is and what it does: [README.md](README.md),
   an ETag from their words, `no-cache`, 304 to a browser that has them, gzip
   to one that takes it, never on Cloudflare (`cloudflare: true`), which
   compresses itself. Never mark them `no-store` again: a 2.5 MB download at
-  every opening of the admin was the cost.
+  every opening of the admin was the cost. The runtime does the same for the
+  site's files the same for everyone (an ETag, text): gzip kept by ETag
+  (`gzipKept`), its own tag (`"…-gz"`, either tag answered 304) and
+  `Vary: Accept-Encoding`; `startRuntime`'s `compress: false` (the Worker,
+  through `cloudflare: true`) turns it off, so a page kept in Cloudflare's
+  cache never carries that `Vary`. A page drawn for one visitor is never
+  compressed here. `site.css` carries `base.css` without its comments
+  (`BASE_CSS`).
 - **Speed is gated** (ADR 0099 d7, ADR 0111): CI runs `bun bench/publish.ts
   20000 --gate` on every pull request; a change past the limits in
   `bench/publish.ts` fails. A release measures `bun run bench` again and

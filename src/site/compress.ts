@@ -11,6 +11,9 @@
 /** Below this, gzip saves less than its own headers cost. */
 export const COMPRESS_MIN_BYTES = 1024;
 
+/** What is worth compressing: text, never a picture, a font or a file already compressed. */
+export const COMPRESSIBLE = /^(text\/|application\/(json|xml|javascript)|image\/svg\+xml)/;
+
 /** Whether the browser takes gzip: named, or `*`, without `q=0`. */
 export function acceptsGzip(request: Request): boolean {
   const asked = request.headers.get('accept-encoding');
@@ -59,5 +62,32 @@ export function keptText(): (request: Request, name: string, body: string, heade
     if (!zipped) return new Response(body, { headers: sent });
     one.gzip ??= Bun.gzipSync(body) as Uint8Array<ArrayBuffer>;
     return new Response(one.gzip, { headers: { ...sent, 'content-encoding': 'gzip' } });
+  };
+}
+
+/**
+ * The gzip of files the same for everyone, by their ETag: made once, the
+ * newest kept, up to `most` bytes of gzip in all.
+ */
+export function gzipKept(most = 32 * 1024 * 1024): (etag: string, body: string | Uint8Array) => Uint8Array<ArrayBuffer> {
+  const kept = new Map<string, Uint8Array<ArrayBuffer>>();
+  let bytes = 0;
+  return (etag, body) => {
+    const found = kept.get(etag);
+    if (found) {
+      // Asked again: the last to go.
+      kept.delete(etag);
+      kept.set(etag, found);
+      return found;
+    }
+    const made = Bun.gzipSync(body as string | Uint8Array<ArrayBuffer>) as Uint8Array<ArrayBuffer>;
+    kept.set(etag, made);
+    bytes += made.length;
+    for (const [tag, one] of kept) {
+      if (bytes <= most) break;
+      kept.delete(tag);
+      bytes -= one.length;
+    }
+    return made;
   };
 }
