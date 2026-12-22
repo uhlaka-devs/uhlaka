@@ -499,7 +499,7 @@ function storageError(error: unknown, what: string): UploadError {
 
 /** Any S3 storage: Cloudflare R2, Amazon S3, Backblaze B2 and others. */
 /**
- * Checks the bucket for files sold (ADR 0162): Uhlaka writes in it with the
+ * Checks the bucket for files sold (ADR 0163): Uhlaka writes in it with the
  * key and reads the file back, and nobody reads it without the key, neither
  * at the public address nor at the storage's own.
  */

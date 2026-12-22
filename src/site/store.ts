@@ -893,13 +893,13 @@ export class Store {
   /** The folder on this computer they are kept in when no S3 storage is chosen (memory, for a site in memory). */
   private local: MediaFiles = this.files;
   /**
-   * Where the files sold and the pictures in reviews are kept (ADR 0162):
+   * Where the files sold and the pictures in reviews are kept (ADR 0163):
    * where the library's are, unless those are in an S3 storage, whose bucket
    * anyone reads at its public address; then the folder on the server, or the
    * private bucket the owner named.
    */
   private shop: MediaFiles = this.files;
-  /** The files sold that an older program left in the public bucket, moved out once the site is open (ADR 0162). */
+  /** The files sold that an older program left in the public bucket, moved out once the site is open (ADR 0163). */
   private sweep: Promise<number> = Promise.resolve(0);
 
   /** On D1 (ADR 0116 d2) a transaction's writes are sent as one batch when it ends, so a write's count is not known inside it. */
@@ -970,7 +970,7 @@ export class Store {
       }
       store.shop = store.shopPlace(store.files, (await store.hasTable('meta')) ? await store.mediaStorage() : null);
       await store.prepare(options);
-      // Files sold that an older program kept in the public bucket go to their own place, in the background (ADR 0162).
+      // Files sold that an older program kept in the public bucket go to their own place, in the background (ADR 0163).
       if (store.shop !== store.files) {
         store.sweep = store.keepShopFilesPrivate().then(
           (moved) => {
@@ -1000,7 +1000,7 @@ export class Store {
     store.keyPlace = options.authKey ?? null;
     store.local = media;
     store.files = media;
-    // R2 is read only through the Worker, never at a public address: the files sold stay beside the library's (ADR 0162).
+    // R2 is read only through the Worker, never at a public address: the files sold stay beside the library's (ADR 0163).
     store.shop = media;
     await store.prepare(options);
     return store;
@@ -3067,7 +3067,7 @@ export class Store {
     if (bytes.length > max) throw new Error(`${kind === 'image' ? 'a picture' : kind === 'document' ? 'a document' : kind === 'audio' ? 'a sound file' : 'a video'} is at most ${max / 1024 / 1024} MB`);
     const name = `${new Bun.CryptoHasher('sha256').update(bytes).digest('hex').slice(0, 32)}.${ext}`;
     const given = fileLabel(label) || name;
-    // The file first, then the row that names it; never in a public bucket (ADR 0162).
+    // The file first, then the row that names it; never in a public bucket (ADR 0163).
     await this.shop.write(name, bytes);
     await this.run(this.dialect.insertNew('shop_files', ['name', 'label', 'size', 'created_at']), [name, given, bytes.length, new Date().toISOString()]);
     return { id: name, label: given, size: bytes.length };
@@ -3081,7 +3081,7 @@ export class Store {
     return blob ? { type: MEDIA_TYPES[name.split('.').pop() as MediaExt] ?? 'application/octet-stream', blob } : null;
   }
 
-  /** The names of the files products give (ADR 0126 d2) and of the pictures in reviews: kept apart from a public bucket (ADR 0162), backed up with the library's. */
+  /** The names of the files products give (ADR 0126 d2) and of the pictures in reviews: kept apart from a public bucket (ADR 0163), backed up with the library's. */
   private async shopFileNames(): Promise<string[]> {
     if (!(await this.hasTable('shop_files'))) return [];
     const files = (await this.rows<{ name: string }>('SELECT name FROM shop_files ORDER BY name')).map((r) => r.name);
@@ -3090,7 +3090,7 @@ export class Store {
     return [...files, ...(await this.rows<{ name: string }>('SELECT name FROM shop_review_pictures ORDER BY name')).map((r) => r.name)];
   }
 
-  /** Keeps the bytes of a picture in a review (ADR 0135 d7) with the files sold (ADR 0162), named by them; never in the library. */
+  /** Keeps the bytes of a picture in a review (ADR 0135 d7) with the files sold (ADR 0163), named by them; never in the library. */
   async keepShopBytes(name: string, bytes: Uint8Array): Promise<void> {
     await this.shop.write(name, bytes);
   }
@@ -3108,7 +3108,7 @@ export class Store {
   }
 
   /**
-   * A file sold or a picture in a review, from where they are kept (ADR 0162);
+   * A file sold or a picture in a review, from where they are kept (ADR 0163);
    * one an older program left with the library's files is still read there
    * until the move out of the public bucket reaches it.
    */
@@ -3123,7 +3123,7 @@ export class Store {
 
   /**
    * Where the files sold are kept when the library's files are in `files`
-   * (ADR 0162): beside them, unless that is an S3 storage, which visitors read
+   * (ADR 0163): beside them, unless that is an S3 storage, which visitors read
    * at its public address; then the private bucket named, or the folder on
    * the server.
    */
@@ -3140,7 +3140,7 @@ export class Store {
 
   /**
    * Moves the files sold and the pictures in reviews from one place to
-   * another (ADR 0162): each is written there and read back whole, then the
+   * another (ADR 0163): each is written there and read back whole, then the
    * old copies go, except a file the library keeps too. Returns how many
    * were written.
    */
@@ -3163,7 +3163,7 @@ export class Store {
 
   /**
    * Moves out of the public bucket the files sold and the pictures in reviews
-   * that an older program kept there with the library's (ADR 0162), to where
+   * that an older program kept there with the library's (ADR 0163), to where
    * they are kept now. Run each time the site opens; with nothing left there
    * it only lists the bucket once. Returns how many were moved.
    */
@@ -3367,7 +3367,7 @@ export class Store {
     }
     if (storage.privateBucket && storage.privateBucket === storage.bucket) throw new Error('the bucket for files sold must be another bucket, one nobody can read without the key');
     if (this.files.kind === 's3') {
-      // Another private bucket, or none: the files sold go there first, each checked (ADR 0162).
+      // Another private bucket, or none: the files sold go there first, each checked (ADR 0163).
       const shop = this.shopPlace(this.files, storage);
       if (!Store.samePlace(shop, this.shop)) {
         await this.moveShopFiles(this.shop, shop);
@@ -3387,7 +3387,7 @@ export class Store {
    */
   async moveMedia(to: MediaFiles, storage: StorageSettings | null, onstep: (done: number, of: number) => void = () => {}): Promise<number> {
     const from = this.files;
-    // Files sold an older program left in the public bucket leave it first (ADR 0162).
+    // Files sold an older program left in the public bucket leave it first (ADR 0163).
     await this.keepShopFilesPrivate();
     // The files sold are not the library's: they go to their own place, below.
     const names = [
@@ -3406,7 +3406,7 @@ export class Store {
       if (!back || back.size !== bytes.length) throw new Error(`${name} did not arrive whole in ${to.where}; the site still keeps its files in ${from.where}`);
     }
     onstep(names.length, names.length);
-    // The files sold go where they belong beside the new place: the folder, or the private bucket (ADR 0162).
+    // The files sold go where they belong beside the new place: the folder, or the private bucket (ADR 0163).
     const shop = this.shopPlace(to, storage ?? (await this.mediaStorage()));
     if (!Store.samePlace(shop, this.shop)) await this.moveShopFiles(this.shop, shop);
     this.shop = shop;
@@ -5506,7 +5506,7 @@ export class Store {
         // A file of the library goes to where files are kept, and its row without it (ADR 0100 d6).
         if ((table === 'media' || table === 'media_variants' || table === 'shop_files') && row.bytes instanceof Uint8Array) {
           const { bytes, ...rest } = row;
-          // A file sold goes to where they are kept, never to a public bucket (ADR 0162).
+          // A file sold goes to where they are kept, never to a public bucket (ADR 0163).
           await (table === 'shop_files' ? this.shop : this.files).write(String(row.name), bytes as Uint8Array);
           row = rest;
         }

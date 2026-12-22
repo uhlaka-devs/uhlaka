@@ -1,4 +1,4 @@
-# ADR 0162 — Files sold and pictures in reviews kept out of the public bucket
+# ADR 0163 — Files sold and pictures in reviews kept out of the public bucket
 
 - **Status:** Accepted (David, 2026-12-22: "da", to moving the files sold to a private place before beta 1)
 - **Date:** 2026-12-22

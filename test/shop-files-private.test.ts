@@ -1,6 +1,6 @@
 /**
  * The files sold and the pictures in reviews never in the public bucket
- * (ADR 0162): with the library in an S3 storage they stay in the folder on
+ * (ADR 0163): with the library in an S3 storage they stay in the folder on
  * the server, or go to a private bucket the owner names; those an older
  * program left in the public bucket are moved out, and still sent meanwhile.
  */

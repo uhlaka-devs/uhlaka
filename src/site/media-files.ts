@@ -37,7 +37,7 @@ export interface StorageSettings {
   publicUrl: string;
   /**
    * A second bucket of the same storage, which nobody reads without the key,
-   * for the files sold and the pictures in reviews (ADR 0162); empty: they
+   * for the files sold and the pictures in reviews (ADR 0163); empty: they
    * stay in the folder on the server. Never the public bucket.
    */
   privateBucket?: string;
@@ -73,7 +73,7 @@ export function normalizeStorage(input: unknown): StorageSettings | null {
 }
 
 /**
- * The storage of the files sold and the pictures in reviews (ADR 0162), when
+ * The storage of the files sold and the pictures in reviews (ADR 0163), when
  * the owner named a private bucket: the same service, keys and folder, the
  * other bucket. Null when none is named.
  */
