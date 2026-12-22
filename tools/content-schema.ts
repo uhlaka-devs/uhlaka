@@ -455,6 +455,7 @@ export function contentSchema(): Schema {
                 trait: { type: 'string', description: 'Added by that extension\'s trait (ADR 0089 step 4): `<extension>/<trait>`.' },
                 ...FIELD_RULES,
                 unique: { const: true, description: 'A short text or a number: no two published entries of the type hold the same (ADR 0109 d1).' },
+                notBefore: { type: 'string', description: 'A number or a date: never below what the field of this key holds, of the same kind (ADR 0154 d8): an end not before its start.' },
                 when: { type: 'object', required: ['field', 'is'], description: 'Shown, drawn and checked only when another field of the type, a yes-or-no or a choice that is itself always shown, holds this value: `yes`, `no` or one of its choices (ADR 0109 d1).', properties: { field: { type: 'string' }, is: { type: 'string' } } },
                 fields: {
                   type: 'array',
