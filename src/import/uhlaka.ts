@@ -6,7 +6,7 @@
  * (ADR 0092): the entries of the content types in `replace` take the file's
  * version, for a site whose entries are written somewhere else.
  */
-import { type Audience, cleanFocus, FieldRulesError, type Coupon, type Focus, fromOldName, isObject, normalizeShopSettings, OLD_NAME, normalizeAudience, normalizeLevels, normalizePost, normalizeTypes, POSTS_TYPE, READY_LAYOUTS, reservedSlugs, type ContentType, type Layout, type Site, type SiteStyle, SITE_PAGES } from '../core/index.ts';
+import { type Audience, cleanFocus, cleanServices, FieldRulesError, type Coupon, type Focus, fromOldName, isObject, normalizeShopSettings, OLD_NAME, normalizeAudience, normalizeLevels, normalizePost, normalizeTypes, POSTS_TYPE, READY_LAYOUTS, reservedSlugs, type ContentType, type Layout, type Site, type SiteStyle, SITE_PAGES } from '../core/index.ts';
 import { CONTENT_FORMAT, type ContentDoc, type ContentFile } from '../site/transfer.ts';
 import { cleanEmail, type Store } from '../site/store.ts';
 import { normalizeVisitorSettings } from '../parts/visitors/gate.ts';
@@ -231,7 +231,9 @@ export async function runContentImport(store: Store, file: ContentFile, options:
     const layouts = [...(file.settings.layouts ?? READY_LAYOUTS)];
     for (const l of here.layouts ?? READY_LAYOUTS) if (!layouts.some((o) => o.id === l.id)) layouts.push(l);
     try {
-      await store.setSite({ ...file.settings, types, layouts });
+      // Whose statistics and adverts a site's visitors are counted in is never a file's to say (ADR 0156 d1): this site's stay.
+      await store.setSite({ ...file.settings, types, layouts, services: here.services });
+      if (cleanServices(file.settings.services)) notes.push('The ids of outside services (statistics, adverts, chat) were not taken: write your own in Settings → Site.');
       menu = file.settings.menu !== null;
     } catch (error) {
       notes.push(`The old site's settings were not taken: ${reason(error)}.`);

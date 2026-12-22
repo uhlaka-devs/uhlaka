@@ -55,6 +55,7 @@ import {
   isObject,
   MAX_COUPONS,
   moneyOf,
+  measures,
   moneyText,
   NAME,
   normalizeCoupon,
@@ -89,6 +90,7 @@ import { invoicePdf } from './invoice-pdf.ts';
 import { mediaNameOf } from '../../core/index.ts';
 import { type PdfImage, pdfImageOf } from './pdf.ts';
 import { pngPicture, reviewPicture } from '../../site/media-files.ts';
+import { type MeasureEvent, measureMark } from '../../site/measure-script.ts';
 import { needsSiteScript, SITE_SCRIPT_PATH } from '../../site/site-script.ts';
 import { zipFiles } from '../../site/zip.ts';
 import { callingCode, cleanNumber } from '../../site/extension-addresses.ts';
@@ -1189,9 +1191,19 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       if (needsSiteScript(inside) && !page.includes(`src="${SITE_SCRIPT_PATH}"`)) page = page.replace('</head>', `<script src="${SITE_SCRIPT_PATH}" defer></script>\n</head>`);
       return new Response(page, {
         status,
-        headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store', ...deps.headers, ...headers },
+        headers: {
+          'content-type': 'text/html; charset=utf-8',
+          'cache-control': 'private, no-store',
+          ...deps.headers,
+          // A page with something to tell the services frames the site's own `/_/measure`, and nothing else new (ADR 0156 d4).
+          ...(inside.includes(' data-measure-event="') && deps.headers['content-security-policy'] ? { 'content-security-policy': deps.headers['content-security-policy'].replace('frame-src ', "frame-src 'self' ") } : {}),
+          ...headers,
+        },
       });
     };
+    /** What a page tells the services a visitor agreed to (ADR 0156 d3): products and amounts, never whose; '' while none is on. */
+    const measured = (event: MeasureEvent['event'], lines: { product: string; name: string; price: number | null; quantity: number }[], total: number, code: string, id?: string): string =>
+      measures(site.services) ? measureMark({ event, ...(id ? { id } : {}), value: total / 100, currency: code, items: lines.map((l) => ({ id: l.product, name: l.name, price: (l.price ?? 0) / 100, quantity: l.quantity })) }) : '';
     /** Where a form leads: a page of the shop, with what was done said there. */
     const to = (path: string, saidKey = '', headers: Record<string, string | string[]> = {}): Response => {
       const params = new URLSearchParams();
@@ -1600,6 +1612,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           draw(
             said.checkout,
             linesPart(said, freeFirst(taxed.lines).map((l) => ({ ...l, href: l.href })), money) +
+              (post ? '' : measured('begin_checkout', taxed.lines, totals.total, currency)) +
               totalsPart(said, totals, money, method ? method.name : null, settings.vat, taxNote(rule, buyerCountry, vatNumber)) +
               checkoutForm(said, settings, { action: `/_/checkout${query}`, typed, bad, methods: methodsAll(), money, subtotal: totals.subtotal, total: totals.total, payments, countries: countriesFor(language, homeCountry), delivered: sending, digital, due, remind: settings.carts.on, reviewMail: settings.reviewMail.on, texts: texting }),
             notice,
@@ -1770,8 +1783,12 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         };
         const path = `/_/order/${order.secret}`;
         const given = await downloadsOf(order.id);
+        // Told as an order (ADR 0156 d3) once the buyer did their part: on the way back from paying, or when nothing is paid now. Never one opened days later from its e-mail.
+        const bought =
+          !isFinal(order.state) && order.data.payment !== '' && Date.now() - Date.parse(order.createdAt) < 2 * 86_400_000 && (order.state !== 'waiting' || !byExtension(order.data.payment) || url.searchParams.get('said') === 'paying');
         return draw(
           said.order.replace('{number}', String(order.number)),
+          (bought ? measured('purchase', order.data.lines, order.data.totals.total, order.data.currency, String(order.number)) : '') +
           orderPart(said, order, shown, {
             action: `${path}/pay${query}`,
             files: files.map((f) => ({ id: f.id, name: f.name })),

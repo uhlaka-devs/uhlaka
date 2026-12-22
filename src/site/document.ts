@@ -14,6 +14,7 @@ import PostLayout from '../blocks/PostLayout.svelte';
 import { SPLIT } from '../blocks/split.ts';
 import { ALTERNATES, wordsFor } from '../blocks/words.ts';
 import { SCHEME_SCRIPT_PATH } from './scheme.ts';
+import { measureLine } from './measure-script.ts';
 import { needsSiteScript, SITE_SCRIPT_PATH } from './site-script.ts';
 import {
   blocksText,
@@ -235,6 +236,8 @@ function documentHtml(site: Site, head: Head, body: string, css: string): string
     // The one script a page may carry, before the stylesheet so the visitor's choice is there at the first paint (ADR 0074 d4).
     site.schemeSwitch ? `<script src="${SCHEME_SCRIPT_PATH}"></script>` : '',
     `<link rel="stylesheet" href="${STYLESHEET}">`,
+    // What asks the visitor before any outside service is loaded (ADR 0156), only while the owner has one on.
+    measureLine(site),
   ].filter(Boolean);
   const own = css ? [`<style>${css}</style>`] : [];
   const data = [structured(site, head.data)].filter(Boolean);

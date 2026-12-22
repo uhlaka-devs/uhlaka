@@ -31,6 +31,7 @@ export * from './formula.ts';
 export * from './language.ts';
 export * from './layout.ts';
 export * from './localize.ts';
+export * from './measure.ts';
 export * from './media.ts';
 export * from './menu.ts';
 export * from './name.ts';
