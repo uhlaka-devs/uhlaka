@@ -12,7 +12,7 @@ import TypeNaming, { type Naming } from './TypeNaming.svelte';
 import { adminLanguage, say, t } from './messages.ts';
 
 let {
-  settings,
+  settings: given,
   onchange,
   extensions = [],
   onopen,
@@ -25,15 +25,36 @@ let {
   onopen?: (name: string, view: string) => void;
 } = $props();
 let problem = $state('');
+/**
+ * The settings as the owner last changed them. A change to part of a group
+ * (one e-mail of the series, one stock e-mail) is saved with the rest of the
+ * group, so it is made from these, changed here at once: made from the
+ * settings the panel was last given, a second change made before they came
+ * back from the server undid the first.
+ */
+// svelte-ignore state_referenced_locally
+let settings = $state.raw(given);
+/** Saves under way: settings given meanwhile are older than what is typed here. */
+let saving = 0;
+$effect.pre(() => {
+  const next = given;
+  if (saving === 0) settings = next;
+});
 
 async function save(patch: Omit<Partial<ShopSettings>, 'seller'> & { seller?: Partial<Seller>; products?: { name: string; singular: string } }): Promise<void> {
+  const { seller: sellerPatch, products: _named, ...rest } = patch;
+  settings = { ...settings, ...rest, ...(sellerPatch ? { seller: { ...settings.seller, ...sellerPatch } } : {}) };
+  saving++;
   try {
-    await api.setShop(patch);
+    const answer = await api.setShop(patch);
     problem = '';
-    onchange();
+    if (saving === 1) settings = answer.settings;
   } catch (error) {
     problem = error instanceof Error ? error.message : String(error);
+  } finally {
+    saving--;
   }
+  onchange();
 }
 /** The shop's products, named before it is turned on when it would make their type (ADR 0089 d1). */
 let naming = $state<Naming[] | null>(null);
