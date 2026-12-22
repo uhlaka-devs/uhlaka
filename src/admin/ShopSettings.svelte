@@ -43,7 +43,9 @@ $effect.pre(() => {
 
 async function save(patch: Omit<Partial<ShopSettings>, 'seller'> & { seller?: Partial<Seller>; products?: { name: string; singular: string } }): Promise<void> {
   const { seller: sellerPatch, products: _named, ...rest } = patch;
-  settings = { ...settings, ...rest, ...(sellerPatch ? { seller: { ...settings.seller, ...sellerPatch } } : {}) };
+  // Lists (zones, ways to deliver, currencies) wait for the server, which gives their new rows an id; the rest changes at once.
+  const now = Object.fromEntries(Object.entries(rest).filter(([, value]) => !Array.isArray(value)));
+  settings = { ...settings, ...now, ...(sellerPatch ? { seller: { ...settings.seller, ...sellerPatch } } : {}) };
   saving++;
   try {
     const answer = await api.setShop(patch);
