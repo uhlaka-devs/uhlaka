@@ -10,6 +10,7 @@ import type { Mailer } from './mail.ts';
 import { lockOf, membersOf } from './export.ts';
 import { contentsOf, SiteBuilder } from './built.ts';
 import { mediaResponse } from './serve-media.ts';
+import { acceptsGzip, COMPRESS_MIN_BYTES, COMPRESSIBLE, gzipKept, gzipTag, sameTag } from './compress.ts';
 import { faviconOf } from './favicon.ts';
 import { closedEnded, closedFile, closedOf, retryAfter, contentTypes, CURRENCY_COOKIE, currenciesShown, currencyCode, EMBED_ORIGINS, fillSections, hasWho, LANGUAGE_COOKIE, mediaKindOf, mediaNameOf, nextWhoChange, preferredLanguage, prefixOf, redirectMatcher, type RedirectAnswer, showWho, type SitePage, VISITOR_MARKS, whoAsksVisitor } from '../core/index.ts';
 import { fillVisitorParts, hasVisitorParts } from './visitor-parts.ts';
@@ -178,6 +179,8 @@ export function startRuntime(
     live?: boolean;
     /** How a visitor's sign-in with Google, Apple, Microsoft or Facebook reaches them (ADR 0138 d5); the tests give a fake provider. */
     signInFetch?: typeof fetch;
+    /** False where what is sent is compressed further on (a Cloudflare Worker): pages and files the same for everyone go as gzip to a browser that takes it. */
+    compress?: boolean;
   } = {},
 ): Runtime {
   const now = options.now ?? Date.now;
@@ -440,6 +443,9 @@ export function startRuntime(
 
   /** How long a cache between the site and its visitors (a CDN) may keep a page (ADR 0099 d5): none unless the operator says. */
   const shared_ = Math.max(0, Math.floor(options.cdnSeconds ?? Number(process.env.UHLAKA_CDN_SECONDS ?? 0)) || 0);
+
+  /** The gzip of the files the same for everyone, by their ETag (`src/site/compress.ts`). */
+  const zipped = options.compress === false ? null : gzipKept();
 
   const file = (path: string, body: string | Uint8Array, status = 200): Response =>
     new Response(body as BodyInit, {
@@ -715,9 +721,10 @@ export function startRuntime(
       }
       // The same file is the same bytes: a browser or a CDN that has it is told so, and given nothing again (ADR 0099 d5).
       const etag = found && members === null ? `"${found.hash}"` : null;
-      if (etag && request.headers.get('if-none-match')?.split(',').some((one) => one.trim().replace(/^W\//, '') === etag)) {
+      if (etag && (sameTag(request, etag) || sameTag(request, gzipTag(etag)))) {
         const same = new Response(null, { status: 304, headers: { etag, 'cache-control': file(own, '').headers.get('cache-control') as string } });
         if (greeting) same.headers.set('vary', 'Accept-Language, Cookie');
+        if (zipped && COMPRESSIBLE.test(TYPES[own.split('.').pop() ?? ''] ?? '')) same.headers.set('vary', greeting ? 'Accept-Language, Cookie, Accept-Encoding' : 'Accept-Encoding');
         return same;
       }
       const shown = file(own, body);
@@ -725,6 +732,17 @@ export function startRuntime(
       if (members !== null) shown.headers.set('cache-control', 'private, no-store');
       // The same address answers by the browser's language and the visitor's choice: a cache in between must keep them apart.
       if (greeting) shown.headers.set('vary', 'Accept-Language, Cookie');
+      // Text the same for everyone goes as gzip to a browser that takes it, under a tag of its own; never what is anyone's own.
+      if (zipped && etag && COMPRESSIBLE.test(shown.headers.get('content-type') ?? '')) {
+        const size = typeof body === 'string' ? body.length : body.byteLength;
+        shown.headers.set('vary', greeting ? 'Accept-Language, Cookie, Accept-Encoding' : 'Accept-Encoding');
+        if (size >= COMPRESS_MIN_BYTES && acceptsGzip(request)) {
+          const sent = new Response(zipped(etag, body), { status: shown.status, headers: shown.headers });
+          sent.headers.set('content-encoding', 'gzip');
+          sent.headers.set('etag', gzipTag(etag));
+          return sent;
+        }
+      }
       return shown;
     }
     // An address without its last slash leads to the page that has one.

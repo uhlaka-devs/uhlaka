@@ -618,6 +618,8 @@ export async function startEditor(
     onBuildPaused: options.onBuildPaused,
     // A Worker does not keep an answer open between requests: no live replies there (ADR 0120 d8).
     live: !options.cloudflare,
+    // Cloudflare compresses what it sends itself.
+    compress: !options.cloudflare,
   });
   /**
    * The extensions as the admin shows them. The owner sees each one, with what
@@ -1980,6 +1982,8 @@ export async function startEditor(
     // The page the browser kept is the one without the bar: it is not told the page is the same (ADR 0099 d5).
     const headers = new Headers(request.headers);
     headers.delete('if-none-match');
+    // Asked as plain text, since the bar is put into it; Bun's server sends it as it is.
+    headers.delete('accept-encoding');
     const asked = new Request(request, { headers });
     const answered = await site.fetch(asked, ip, seeing);
     if (!(answered.headers.get('content-type') ?? '').startsWith('text/html') || ![200, 403, 404].includes(answered.status)) return answered;
