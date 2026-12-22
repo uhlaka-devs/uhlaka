@@ -617,7 +617,7 @@ export function extensionHost(
         if (!action.uses.includes('orders')) throw new Error(`the action "${action.name}" did not declare that it uses "orders"`);
         const { shopGate } = await import('../parts/shop/gate.ts');
         const period = (isObject(args[3]) ? args[3] : {}) as Record<string, unknown>;
-        return shopGate(store).lent.changePlan(String(args[0] ?? ''), String(args[1] ?? ''), String(args[2] ?? ''), { from: period.from, until: period.until }, chargeAgain);
+        return shopGate(store).lent.changePlan(String(args[0] ?? ''), String(args[1] ?? ''), String(args[2] ?? ''), { from: period.from, until: period.until, ...(period.currency === undefined ? {} : { currency: period.currency }) }, chargeAgain);
       }
       case 'orders.make': {
         // An order the extension makes (ADR 0114 d2): a paid booking, of one line or several (ADR 0153 d1).

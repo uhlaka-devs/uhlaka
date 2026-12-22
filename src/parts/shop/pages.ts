@@ -36,6 +36,8 @@ export interface CartLine {
   trial?: number;
   /** Its categories (ADR 0151 d3), by their names in the main language: what a coupon limited to some reads. */
   categories?: string[];
+  /** Bought at its sale price now (ADR 0154 d1): what a coupon that leaves sales alone reads. */
+  onSale?: true;
   /** Taken off by the coupon applied (ADR 0151 d3): false for a line the coupon is not for. */
   off?: boolean;
   /** Counted, it may still be bought past its stock (ADR 0151 d2). */

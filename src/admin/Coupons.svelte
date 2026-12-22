@@ -17,7 +17,11 @@ let note = $state('');
 /** The coupon being written: a new one, or one opened to change. */
 let open = $state(false);
 let code = $state('');
-let kind = $state<'percent' | 'amount'>('percent');
+let kind = $state<'percent' | 'amount' | 'items'>('percent');
+// Pieces made cheaper (ADR 0154 d1): for every `buy`, `get` more; once an order, or each time.
+let buy = $state('1');
+let get = $state('1');
+let once = $state(false);
 let value = $state('');
 let ends = $state('');
 let uses = $state('');
@@ -29,12 +33,23 @@ let categories = $state('');
 let emails = $state('');
 let free = $state(false);
 let renewals = $state(false);
+// What it never takes off, and how often one buyer uses it (ADR 0154 d1).
+let notProducts = $state('');
+let notCategories = $state('');
+let notSale = $state(false);
+let perBuyer = $state('');
 const lines = (typed: string): string[] => typed.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean);
 
 const money = (n: number): string => moneyText(n, currency, adminLanguage());
 const today = new Date().toISOString().slice(0, 10);
 const off = (c: Coupon): string =>
-  [c.value ? (c.kind === 'percent' ? `${c.value}%` : money(c.value)) : '', c.free ? t.coupons.freeShort : '', c.products || c.categories || c.emails ? t.coupons.limited : ''].filter(Boolean).join(' · ');
+  [
+    c.kind === 'items' ? say(c.buy ? t.coupons.itemsShort : t.coupons.cheapestShort, { buy: c.buy ?? 0, get: c.get ?? 1, value: c.value }) : c.value ? (c.kind === 'percent' ? `${c.value}%` : money(c.value)) : '',
+    c.free ? t.coupons.freeShort : '',
+    c.products || c.categories || c.emails || c.notProducts || c.notCategories || c.notSale || c.perBuyer ? t.coupons.limited : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
 const attempt = async (work: () => Promise<void>): Promise<void> => {
   problem = '';
@@ -51,7 +66,14 @@ const write = (c: Coupon | null): void => {
   known = c !== null;
   code = c?.code ?? '';
   kind = c?.kind ?? 'percent';
-  value = c ? (c.kind === 'percent' ? String(c.value) : typedMoney(c.value)) : '';
+  value = c ? (c.kind === 'amount' ? typedMoney(c.value) : String(c.value)) : '';
+  buy = String(c?.buy ?? 1);
+  get = String(c?.get ?? 1);
+  once = c?.once === true;
+  notProducts = (c?.notProducts ?? []).join('\n');
+  notCategories = (c?.notCategories ?? []).join('\n');
+  notSale = c?.notSale === true;
+  perBuyer = c?.perBuyer ? String(c.perBuyer) : '';
   ends = c?.ends ?? '';
   uses = c?.uses === null || !c ? '' : String(c.uses);
   minimum = c?.minimum ? typedMoney(c.minimum) : '';
@@ -65,7 +87,7 @@ const write = (c: Coupon | null): void => {
 
 const save = (): Promise<void> =>
   attempt(async () => {
-    coupons = (await api.saveCoupon({ code, kind, value, ends, uses, minimum, products: lines(products), categories: lines(categories), emails: lines(emails), free, renewals })).coupons;
+    coupons = (await api.saveCoupon({ code, kind, value, ends, uses, minimum, products: lines(products), categories: lines(categories), emails: lines(emails), free, renewals, notProducts: lines(notProducts), notCategories: lines(notCategories), notSale, perBuyer, ...(kind === 'items' ? { buy, get, once } : {}) })).coupons;
     open = false;
     note = t.coupons.saved;
   });
@@ -89,8 +111,17 @@ onMount(() => void attempt(async () => void (coupons = (await api.coupons()).cou
         <legend>{t.coupons.off}</legend>
         <label><input type="radio" value="percent" bind:group={kind} data-coupon-kind="percent" /> {t.coupons.percent}</label>
         <label><input type="radio" value="amount" bind:group={kind} data-coupon-kind="amount" /> {t.coupons.amount}</label>
+        <label><input type="radio" value="items" bind:group={kind} data-coupon-kind="items" /> {t.coupons.items}</label>
       </fieldset>
-      <label class="field"><span>{t.coupons.value} ({kind === 'percent' ? '%' : currency})</span><input type="text" inputmode="decimal" required={!free} bind:value data-coupon-value /></label>
+      {#if kind === 'items'}
+        <div class="row">
+          <label class="field"><span>{t.coupons.buy}</span><input type="number" min="0" max="99" step="1" bind:value={buy} data-coupon-buy /></label>
+          <label class="field"><span>{t.coupons.get}</span><input type="number" min="1" max="99" step="1" bind:value={get} data-coupon-get /></label>
+        </div>
+        <small>{t.coupons.itemsHint}</small>
+        <label class="check"><input type="checkbox" bind:checked={once} data-coupon-once /> {t.coupons.once}</label>
+      {/if}
+      <label class="field"><span>{kind === 'items' ? t.coupons.itemsValue : t.coupons.value} ({kind === 'amount' ? currency : '%'})</span><input type="text" inputmode="decimal" required={!free && kind !== 'items'} bind:value data-coupon-value /></label>
       <label class="field"><span>{t.coupons.ends}</span><input type="date" bind:value={ends} data-coupon-ends /><small>{t.coupons.endsHint}</small></label>
       <label class="field"><span>{t.coupons.uses}</span><input type="number" min="0" step="1" bind:value={uses} data-coupon-uses /><small>{t.coupons.usesHint}</small></label>
       <label class="field"><span>{t.coupons.minimum} ({currency})</span><input type="text" inputmode="decimal" bind:value={minimum} data-coupon-minimum /><small>{t.coupons.minimumHint}</small></label>
@@ -101,6 +132,14 @@ onMount(() => void attempt(async () => void (coupons = (await api.coupons()).cou
         <label class="field"><span>{t.coupons.products}</span><textarea rows="2" bind:value={products} data-coupon-products></textarea><small>{t.coupons.productsHint}</small></label>
         <label class="field"><span>{t.coupons.categories}</span><textarea rows="2" bind:value={categories} data-coupon-categories></textarea><small>{t.coupons.categoriesHint}</small></label>
         <label class="field"><span>{t.coupons.emails}</span><textarea rows="2" bind:value={emails} data-coupon-emails></textarea><small>{t.coupons.emailsHint}</small></label>
+        <label class="field"><span>{t.coupons.perBuyer}</span><input type="number" min="0" step="1" bind:value={perBuyer} data-coupon-per-buyer /><small>{t.coupons.perBuyerHint}</small></label>
+      </fieldset>
+      <fieldset class="limits">
+        <legend>{t.coupons.neverTaken}</legend>
+        <label class="field"><span>{t.coupons.notProducts}</span><textarea rows="2" bind:value={notProducts} data-coupon-not-products></textarea></label>
+        <label class="field"><span>{t.coupons.notCategories}</span><textarea rows="2" bind:value={notCategories} data-coupon-not-categories></textarea></label>
+        <label class="check"><input type="checkbox" bind:checked={notSale} data-coupon-not-sale /> {t.coupons.notSale}</label>
+        <small>{t.coupons.neverHint}</small>
       </fieldset>
       <label class="check"><input type="checkbox" bind:checked={renewals} data-coupon-renewals /> {t.coupons.renewals}</label>
       <small>{t.coupons.renewalsHint}</small>

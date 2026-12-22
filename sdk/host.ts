@@ -169,9 +169,12 @@ export interface ExtensionHost {
      * a renewal, or sent to the buyer, whose page `link` is; one that costs
      * nothing is paid at once. Its `changes` is the earlier order's id. With
      * `to` on {@link again}, a renewal is made into another plan instead: for
-     * a cheaper plan that starts when the one paid ends.
+     * a cheaper plan that starts when the one paid ends. With `currency`
+     * (one the shop sells in), the new order is in it, what is left being
+     * converted from the earlier order's currency (ADR 0154 d4); without, it
+     * is in the earlier order's, or the main one when that is no longer sold.
      */
-    changePlan(id: string, product: string, to: string, period: { from: string; until: string }): Promise<Record<string, unknown> & { link: string }>;
+    changePlan(id: string, product: string, to: string, period: { from: string; until: string; currency?: string }): Promise<Record<string, unknown> & { link: string }>;
     /**
      * An order for one product (`<type>/<slug>`, no options, not renewing) at
      * its price now (ADR 0114 d2): `quantity` of it (1 when not given, at most

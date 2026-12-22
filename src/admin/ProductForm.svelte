@@ -39,6 +39,29 @@ function setIn(key: string, code: string, patch: Partial<CurrencyPrice>): void {
   else set({ prices });
 }
 
+/**
+ * A sale's start or end as typed (ADR 0151 d1, ADR 0154 d2): a day, and an
+ * hour if the owner gives one, in their own time zone; kept as the day, or
+ * as the minute in UTC with the zone it was chosen in.
+ */
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+const pad = (n: number): string => String(n).padStart(2, '0');
+function saleParts(kept: string | undefined): { day: string; hour: string } {
+  if (!kept) return { day: '', hour: '' };
+  if (kept.length === 10) return { day: kept, hour: '' };
+  const at = new Date(kept);
+  return { day: `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`, hour: `${pad(at.getHours())}:${pad(at.getMinutes())}` };
+}
+function setSale(which: 'saleFrom' | 'saleUntil', part: 'day' | 'hour', typed: string): void {
+  const now = { ...saleParts(p[which]), [part]: typed };
+  const value = !now.day ? undefined : now.hour ? `${new Date(`${now.day}T${now.hour}`).toISOString().slice(0, 16)}Z` : now.day;
+  const other = which === 'saleFrom' ? p.saleUntil : p.saleFrom;
+  const timed = (value?.length ?? 0) > 10 || (other?.length ?? 0) > 10;
+  set({ [which]: value, saleZone: timed ? zone : undefined });
+}
+const saleFrom = $derived(saleParts(p.saleFrom));
+const saleUntil = $derived(saleParts(p.saleUntil));
+
 /** What is left, by combination ('' for the product itself), as the server keeps it. */
 let stock = $state<Record<string, string>>({});
 let problem = $state('');
@@ -96,8 +119,10 @@ async function saveStock(): Promise<void> {
   <small>{t.shop.saleHint}</small>
   <!-- A sale planned (ADR 0151 d1): its days, the last included. -->
   <div class="two">
-    <label class="field"><span>{t.shop.saleFrom}</span><input type="date" value={p.saleFrom ?? ''} onchange={(e) => set({ saleFrom: e.currentTarget.value || undefined })} data-product-sale-from /></label>
-    <label class="field"><span>{t.shop.saleUntil}</span><input type="date" min={p.saleFrom || undefined} value={p.saleUntil ?? ''} onchange={(e) => set({ saleUntil: e.currentTarget.value || undefined })} data-product-sale-until /></label>
+    <label class="field"><span>{t.shop.saleFrom}</span><input type="date" value={saleFrom.day} onchange={(e) => setSale('saleFrom', 'day', e.currentTarget.value)} data-product-sale-from /></label>
+    <label class="field"><span>{t.shop.saleFromHour}</span><input type="time" value={saleFrom.hour} disabled={!saleFrom.day} onchange={(e) => setSale('saleFrom', 'hour', e.currentTarget.value)} data-product-sale-from-hour /></label>
+    <label class="field"><span>{t.shop.saleUntil}</span><input type="date" min={saleFrom.day || undefined} value={saleUntil.day} onchange={(e) => setSale('saleUntil', 'day', e.currentTarget.value)} data-product-sale-until /></label>
+    <label class="field"><span>{t.shop.saleUntilHour}</span><input type="time" value={saleUntil.hour} disabled={!saleUntil.day} onchange={(e) => setSale('saleUntil', 'hour', e.currentTarget.value)} data-product-sale-until-hour /></label>
   </div>
   <small>{t.shop.saleDaysHint}</small>
   {#each shop.currencies as c (c.code)}
