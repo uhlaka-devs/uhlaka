@@ -66,6 +66,13 @@ describe('a package', () => {
     expect(extensionWord(m, 'de', 'Louder')).toBe('Louder');
   });
 
+  test('says a message to a visitor longer than 200 letters in their language too', () => {
+    const message = `Hello {name},\n\n${'To confirm, open this page. '.repeat(10)}\n\n{link}`;
+    const said = `Bună, {name},\n\n${'Ca să confirmi, deschide pagina aceasta. '.repeat(12)}\n\n{link}`;
+    const { pkg } = parseExtension({ ...raw, manifest: { ...raw.manifest, messages: { ro: { [message]: said } } } });
+    expect(extensionWord(pkg!.manifest, 'ro', message)).toBe(said);
+  });
+
   test('that is not one, or asks for what it may not, is refused with every reason', () => {
     expect(parseExtension({ format: 'other' }).problems).toEqual([`this is not an extension (${EXTENSION_FORMAT})`]);
     const bad = parseExtension({

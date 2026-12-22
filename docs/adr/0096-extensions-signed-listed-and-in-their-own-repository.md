@@ -167,3 +167,24 @@ private half is put only in `uhlaka-extensions`' secrets.
 - **AGPL for our own extensions**: it would stop someone from taking one and
   closing it, which for payments and couriers costs us little; it would also
   tie every author who starts from them.
+
+## Amended 2026-12-22: the upper bound across beta 1
+
+*Proposed* (the final check before beta 1, 2026-12-21; to be accepted by
+David). d4's rule gave every package made in 0.x `uhlakaMaxVersion: "0.2.0"`
+(the built-in statistics and every extension in `uhlaka-extensions`). The
+program goes from `0.1.0-alpha.N` straight to `1.0.0-beta.1` (ADR 0141 d4),
+which compares as `1.0.0`, so the first beta would have turned every one of
+them off. ADR 0141 d1 already promises that what works with beta 1 works
+until 2.0.0.
+
+- **a1.** The packing tool writes the next major version of the minimum, and
+  **2.0.0 for a minimum in 0.x** (`0.1.0` gives `2.0.0`, `1.4.0` gives
+  `2.0.0`, `2.0.0` gives `3.0.0`). The program's comparison is unchanged.
+- **a2.** The statistics are packed again as 1.1.2, with `2.0.0`. A test
+  holds them to this version, to `1.0.0-beta.1` and to every 1.x.
+- **a3.** Every extension in `uhlaka-extensions` gets a patch release with
+  `"uhlakaMaxVersion": "2.0.0"` in its manifest, published before beta 1, so
+  that the catalog offers it when the program is updated. A site that
+  updates before its extensions sees each one off with the reason, and the
+  newer version offered, as d4 says; nothing it holds is lost.

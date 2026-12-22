@@ -494,7 +494,11 @@ What Uhlaka is and what it does: [README.md](README.md),
   only with `xms_edov`), is linked only after a code (`sendCode`, the
   attempt carries `pending`). Tests reach the providers through
   `startRuntime`'s `signInFetch`; `test/fake-provider.ts` is the fake.
-  `account.made` carries `how`.
+  `account.made` carries `how`. Any other provider is `openid` (ADR 0138
+  a5): the owner's `issuer` (https, normalized by `issuerOf`) and `label`;
+  `descriptionOf` reads it by discovery (`describeOther`) at each start and
+  finish, and its `subject` is kept as `iss:` + the SHA-256 of issuer and
+  `sub`, so a new issuer never matches an old person.
 - **A site closed to visitors** (ADR 0139): `store.closed()` /
   `setClosed()` (meta `closed`: `{ how: 'soon' | 'maintenance', until? }`,
   `normalizeClosed` in `src/core/closed.ts`); a change is a publication

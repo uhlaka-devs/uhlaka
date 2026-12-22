@@ -19,7 +19,7 @@ import { SITE_SCRIPT_PATH } from '../../site/site-script.ts';
 import { type AssertionAnswer, creationOptions, newChallenge, type RegistrationAnswer, requestOptions, verifyAssertion, verifyRegistration } from '../../site/webauthn.ts';
 import { type Notice, escape, framed, parts } from './pages.ts';
 import { type AccountsLent, anyProvider, normalizeVisitorSettings, shownVisitorSettings, type VisitorDeps, type Visitors, type VisitorSettings } from './gate.ts';
-import { appReady, PROVIDER_NAMES, type ProviderName, PROVIDERS } from './providers.ts';
+import { appReady, PROVIDER_NAMES, providerLabel, type ProviderName, PROVIDERS } from './providers.ts';
 /** The sign-in with a provider (ADR 0138 d5), loaded only when one is used (d10). */
 const oidc = (): Promise<typeof import('./oidc.ts')> => import('./oidc.ts');
 import { visitorSchema } from './schema.ts';
@@ -451,7 +451,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
       if (!on.length) return '';
       return (
         `<div class="account-providers" data-account-providers>` +
-        on.map((p) => form(`/with/${p}/start`, '', said[linking ? 'accountWithConnect' : 'accountWith'].replace('{provider}', PROVIDER_NAMES[p]), { ...(back ? { back } : {}), ...(linking ? { link: 'yes' } : {}) }).replace('class="button"', `class="button quiet" data-provider="${p}"`)).join('') +
+        on.map((p) => form(`/with/${p}/start`, '', said[linking ? 'accountWithConnect' : 'accountWith'].replace('{provider}', providerLabel(p, settings.providers[p])), { ...(back ? { back } : {}), ...(linking ? { link: 'yes' } : {}) }).replace('class="button"', `class="button quiet" data-provider="${p}"`)).join('') +
         `</div>`
       );
     };
@@ -511,7 +511,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         ? `<ul data-account-ways>${linked
             .map(
               (l) =>
-                `<li>${escape(PROVIDER_NAMES[l.provider])} <small>${escape(said.accountWithLinked.replace('{date}', l.addedAt.slice(0, 10)))}</small>` +
+                `<li>${escape(providerLabel(l.provider, settings.providers[l.provider]))} <small>${escape(said.accountWithLinked.replace('{date}', l.addedAt.slice(0, 10)))}</small>` +
                 form('/with/remove', '', said.accountWithRemove, { provider: l.provider, subject: l.subject }).replace('class="button"', 'class="button quiet"') +
                 '</li>',
             )
@@ -578,12 +578,18 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
       // "Try it" works once the app is filled in, before the way is offered (ADR 0138 d5); the rest only while it is.
       if (!appReady(provider, app) || (second === 'start' && !settings.ways[provider])) return plain('not found', 404);
       const redirect = `${base}/_/account/with/${provider}`;
-      const named = PROVIDER_NAMES[provider];
+      const named = providerLabel(provider, app);
       if (second === 'start' || trying) {
         if (!trying && !post) return to('/_/account');
         const linking = !trying && Boolean(me) && field('link') === 'yes';
         if (me && !linking && !trying) return to('/_/account');
-        const started = await (await oidc()).start(provider, app, redirect);
+        const started = await (await oidc()).start(provider, app, redirect, deps.signInFetch ?? globalThis.fetch).catch((problem: unknown) => problem as Error);
+        if (started instanceof Error) {
+          log(`visitor sign-in with ${named} failed: ${started.message}`);
+          return trying
+            ? draw(said.accountWithTry.replace('{provider}', named), `<p class="lead" data-account-tried="no">${escape(said.accountWithBroken.replace('{provider}', named).replace('{error}', started.message))}</p>`, undefined, 400)
+            : draw(said.accountSignIn, '', { text: said.accountWithFailed.replace('{provider}', named), failed: true }, 400);
+        }
         await shared.set(`visitor-with:${hashed(started.state)}`, JSON.stringify({ provider, nonce: started.nonce, verifier: started.verifier, back: backOf(field('back')), visitor: linking ? me?.id : '', trying, language }), PROVIDER_MS);
         return new Response(null, { status: 303, headers: { location: started.url, 'cache-control': 'no-store', 'set-cookie': withCookie(started.state, PROVIDER_MS / 1000) } });
       }
@@ -647,12 +653,12 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
     };
     /** Asks the address a provider did not give. */
     const addressPage = (t: string, provider: ProviderName, notice?: Notice, status = 200, headers: Record<string, string> = {}): Response =>
-      draw(said.accountSignIn, `<p class="lead">${escape(said.accountWithAddress.replace('{provider}', PROVIDER_NAMES[provider]))}</p>` + form('/with/address', email(), said.accountCodeSend, { t }), notice, status, headers);
+      draw(said.accountSignIn, `<p class="lead">${escape(said.accountWithAddress.replace('{provider}', providerLabel(provider, settings.providers[provider])))}</p>` + form('/with/address', email(), said.accountCodeSend, { t }), notice, status, headers);
     /** The page that asks for the code just sent. */
     const codePage = (address: string, back = '', notice?: Notice, status = 200, headers: Record<string, string> = {}, provider?: ProviderName): Response =>
       draw(
         said.accountSignIn,
-        `<p class="lead" data-account-code-sent>${escape(provider ? said.accountWithCode.replace('{provider}', PROVIDER_NAMES[provider]).replace('{email}', address) : said.accountCodeSent.replace('{email}', address))}</p>` +
+        `<p class="lead" data-account-code-sent>${escape(provider ? said.accountWithCode.replace('{provider}', providerLabel(provider, settings.providers[provider])).replace('{email}', address) : said.accountCodeSent.replace('{email}', address))}</p>` +
           form('/code/check', field_(said.accountCode, 'code', 'text', 'inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{8,9}" maxlength="9" required'), said.accountCodeCheck, { email: address, ...(back ? { back } : {}) }) +
           (provider || !settings.ways.code ? '' : form('/code', '', said.accountCodeAgain, { email: address, ...(back ? { back } : {}) })),
         notice,

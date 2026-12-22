@@ -1,10 +1,12 @@
 /**
  * The site's clock (ADR 0037 d2, ADR 0039): what has to happen at a time
  * without anyone asking. It publishes what was set for later, forgets
- * messages kept long enough, and runs the extensions' jobs that are due (ADR
- * 0041). The editor and the runtime each run one; a publication or a job is
+ * messages kept long enough, draws the site again when its day changes and a
+ * list keeps entries by "today" (ADR 0109 d3, amended), and runs the
+ * extensions' jobs that are due (ADR 0041). The editor and the runtime each run one; a publication or a job is
  * claimed before it is done, so it happens once.
  */
+import { listsNameToday, siteToday } from './export.ts';
 import type { Store } from './store.ts';
 
 /** How often the clock looks: a publication set for 10:00 is on the site within this. */
@@ -57,6 +59,7 @@ export function startClock(
       const said = done.map((d) => (d.kind === 'page' ? `/${d.slug}${d.slug ? '/' : ''}` : `${d.kind}/${d.slug}`));
       if (said.length) log(`Published as set: ${said.join(', ')}`);
       await store.forgetOldMessages();
+      await newDay(store, now, log);
       await options.jobs?.(now);
       ok = true;
       return said;
@@ -74,4 +77,21 @@ export function startClock(
     stop: () => timer && clearInterval(timer),
     state: () => ({ running: timer !== null, every: options.every ?? TICK_MS, lastAt, ok, startedAt }),
   };
+}
+
+/**
+ * When the site's day has changed since the clock last looked, and anything
+ * published keeps a list by "today" (ADR 0109 d3, amended), says the site has
+ * changed, so the pages with such a list are drawn again; the others keep
+ * their inputs and are not. Whether it changed is looked at once a day.
+ */
+export async function newDay(store: Store, now: Date, log: (line: string) => void = () => {}): Promise<boolean> {
+  const day = await siteToday(store, now.getTime());
+  const last = await store.listsDay();
+  if (last === day) return false;
+  await store.setListsDay(day);
+  if (!last || !(await listsNameToday(store))) return false;
+  await store.touch();
+  log(`A new day, ${day}: the lists kept by "today" are drawn again`);
+  return true;
 }
