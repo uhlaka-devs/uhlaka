@@ -43,13 +43,37 @@ function setIn(key: string, code: string, patch: Partial<CurrencyPrice>): void {
 let stock = $state<Record<string, string>>({});
 let problem = $state('');
 let saved = $state(false);
+/**
+ * The boxes the owner typed in since the stock was last read or saved: an
+ * answer that comes after they typed does not put the old number back, or
+ * Save would send it (a product meant to sell out stayed in stock).
+ */
+let typed = new Set<string>();
+/** The server's numbers, with what the owner typed and has not saved kept over them. */
+const keptOver = (answer: Record<string, number>): Record<string, string> => ({
+  ...Object.fromEntries(Object.entries(answer).map(([k, v]) => [k, String(v)])),
+  ...Object.fromEntries([...typed].filter((k) => k in stock).map((k) => [k, stock[k] as string])),
+});
+/** Read when the product is counted or another is opened; not again at each change of the product. */
+const counted = $derived(p.counted);
+/** The product the stock was last read for: another one opened starts with nothing typed. */
+let readFor = '';
 $effect(() => {
-  if (!p.counted || !slug) return;
+  if (!counted || !slug) return;
+  if (readFor !== `${kind}/${slug}`) {
+    readFor = `${kind}/${slug}`;
+    typed = new Set();
+  }
   api
     .stock(kind, slug)
-    .then((answer) => ((stock = Object.fromEntries(Object.entries(answer.stock).map(([k, v]) => [k, String(v)]))), (waiting = answer.waiting ?? {})))
-    .catch(() => (stock = {}));
+    .then((answer) => ((stock = keptOver(answer.stock)), (waiting = answer.waiting ?? {})))
+    .catch(() => (stock = keptOver({})));
 });
+const typeStock = (key: string, value: string): void => {
+  typed.add(key);
+  stock = { ...stock, [key]: value };
+  saved = false;
+};
 /** How many buyers wait to hear each combination is back (ADR 0135 d4). */
 let waiting = $state<Record<string, number>>({});
 /** The files the product gives (ADR 0126 d2): each uploaded at once, kept with the entry when it is saved. */
@@ -77,8 +101,11 @@ const sizeText = (bytes: number): string => (bytes >= 1024 * 1024 ? `${(bytes / 
 async function saveStock(): Promise<void> {
   try {
     const given = Object.fromEntries((keys.length ? keys : ['']).map((k) => [k, stock[k]?.trim() ? Number(stock[k]) : null]));
+    const sent = { ...stock };
     const answer = await api.setStock(kind, slug, given);
-    stock = Object.fromEntries(Object.entries(answer.stock).map(([k, v]) => [k, String(v)]));
+    // What was typed while it was saved stays typed; the rest is as the server keeps it.
+    typed = new Set([...typed].filter((k) => stock[k] !== sent[k]));
+    stock = keptOver(answer.stock);
     problem = '';
     saved = true;
   } catch (error) {
@@ -168,13 +195,13 @@ async function saveStock(): Promise<void> {
             <td><input type="text" inputmode="decimal" aria-label={`${key}: ${t.shop.sale}`} value={typedMoney(variant(key).sale)} onchange={(e) => setVariant(key, { sale: money(e.currentTarget.value) })} /></td>
             <td><input type="text" maxlength="60" aria-label={`${key}: ${t.shop.sku}`} placeholder={p.sku} value={variant(key).sku} onchange={(e) => setVariant(key, { sku: e.currentTarget.value })} /></td>
             <td><input type="text" inputmode="decimal" aria-label={`${key}: ${t.shop.weight}`} placeholder={typedWeight(p.weight)} value={typedWeight(variant(key).weight)} onchange={(e) => setVariant(key, { weight: kilos(e.currentTarget.value) })} /></td>
-            {#if p.counted}<td><input type="number" min={p.backorders ? undefined : 0} aria-label={`${key}: ${t.shop.stock}`} value={stock[key] ?? ''} oninput={(e) => ((stock = { ...stock, [key]: e.currentTarget.value }), (saved = false))} data-product-stock={key} />{#if waiting[key]}<small data-product-waiting={key}>{say(t.shop.waiting, { count: waiting[key] })}</small>{/if}</td>{/if}
+            {#if p.counted}<td><input type="number" min={p.backorders ? undefined : 0} aria-label={`${key}: ${t.shop.stock}`} value={stock[key] ?? ''} oninput={(e) => typeStock(key, e.currentTarget.value)} data-product-stock={key} />{#if waiting[key]}<small data-product-waiting={key}>{say(t.shop.waiting, { count: waiting[key] })}</small>{/if}</td>{/if}
           </tr>
         {/each}
       </tbody>
     </table>
   {:else if p.counted}
-    <label class="field"><span>{t.shop.stock}</span><input type="number" min={p.backorders ? undefined : 0} value={stock[''] ?? ''} oninput={(e) => ((stock = { ...stock, '': e.currentTarget.value }), (saved = false))} data-product-stock="" />{#if waiting['']}<small data-product-waiting="">{say(t.shop.waiting, { count: waiting[''] })}</small>{/if}</label>
+    <label class="field"><span>{t.shop.stock}</span><input type="number" min={p.backorders ? undefined : 0} value={stock[''] ?? ''} oninput={(e) => typeStock('', e.currentTarget.value)} data-product-stock="" />{#if waiting['']}<small data-product-waiting="">{say(t.shop.waiting, { count: waiting[''] })}</small>{/if}</label>
   {/if}
   {#if p.counted}
     <!-- Its own low-stock number (ADR 0135 d4). -->
