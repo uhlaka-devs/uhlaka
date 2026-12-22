@@ -100,6 +100,9 @@ export const TYPES: Record<string, string> = {
 
 /** Wrong passwords one page takes in ten minutes from every address together (one address alone is held to ten). */
 export const UNLOCK_PAGE_TRIES = 60;
+/** Posts from extensions' blocks one address may send in BLOCK_POSTS_MS: bookings, sign-ups and Tests take no account, so a script is bounded as a form's sender is. */
+export const BLOCK_POSTS = 20;
+export const BLOCK_POSTS_MS = 10 * 60_000;
 
 /** What robots ask every site for, to find another software's weak spots: not worth showing the owner. */
 const PROBE = /\.(php|asp|aspx|jsp|cgi|env|ini|sql|bak|ya?ml)$|^\/(wp-|\.|cgi-bin|xmlrpc|phpmyadmin|vendor\/)/i;
@@ -518,7 +521,18 @@ export function startRuntime(
     // An extension's own addresses: /_/x/<extension>/<path>.
     const routed = /^\/_\/x\/([a-z][a-z0-9-]{1,39})\/(.+)$/.exec(url.pathname);
     if (routed) {
-      const answered = await extensions.route(routed[1] as string, routed[2] as string, request, drawPage);
+      const answered = await extensions.route(routed[1] as string, routed[2] as string, request, drawPage, {
+        tooMany: async () => (await shared.hit(`block:${ip || 'unknown'}`, BLOCK_POSTS_MS)) > BLOCK_POSTS,
+        shown: async (back, form) => {
+          // The page as published: its own file, or the folder's index.
+          const at = back.slice(1);
+          for (const file of at === '' || at.endsWith('/') ? [`${at}index.html`] : [`${at}/index.html`, at]) {
+            const body = await fileOf(file);
+            if (typeof body === 'string') return body.includes(`name="form" value="${form}"`);
+          }
+          return false;
+        },
+      });
       // A page it answers with is a page of the site, with the site's rules (ADR 0062 d6).
       if (answered.headers.get('content-type')?.startsWith('text/html')) for (const [key, value] of Object.entries(HEADERS)) answered.headers.set(key, value);
       return answered;
