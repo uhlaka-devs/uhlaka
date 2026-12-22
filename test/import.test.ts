@@ -5,7 +5,10 @@ import { join } from 'node:path';
 import { type Block, normalizeRedirects, normalizeSite, parseSiteStyle, type RichNode, type SiteStyle } from '../src/core/index.ts';
 import { type ContentContext, htmlToBlocks } from '../src/import/content.ts';
 import { parseHtml, plainText } from '../src/import/html.ts';
-import { fetchImage as realFetch, runImport } from '../src/import/run.ts';
+import { fetchImage as publicImage, imageFetcher, runImport } from '../src/import/run.ts';
+
+/** The fetcher as the program has it, but allowed to reach this computer, where the test's server is. */
+const realFetch = imageFetcher((url, init) => fetch(url, init));
 import { planImport } from '../src/import/wxr.ts';
 import { parseXml, textOf } from '../src/import/xml.ts';
 import { buildSite, exportSite } from '../src/site/export.ts';
@@ -286,6 +289,7 @@ describe('carrying the plan out', () => {
       fetch: (request) => {
         const path = new URL(request.url).pathname;
         if (path === '/ok.png') return new Response(PNG);
+        if (path === '/moved.png') return new Response(null, { status: 302, headers: { location: '/ok.png' } });
         if (path === '/huge.png') return new Response(new Uint8Array(11 * 1024 * 1024));
         return new Response('no', { status: 404 });
       },
@@ -294,6 +298,10 @@ describe('carrying the plan out', () => {
       expect(await realFetch(`${server.url}ok.png`)).toEqual(PNG);
       await expect(realFetch(`${server.url}gone.png`)).rejects.toThrow('answered 404');
       await expect(realFetch(`${server.url}huge.png`)).rejects.toThrow('larger than 10 MB');
+      // A redirect is followed, and each step checked again.
+      expect(await realFetch(`${server.url}moved.png`)).toEqual(PNG);
+      // As the program fetches them, an address on this computer or its network is never asked.
+      await expect(publicImage(`${server.url}ok.png`)).rejects.toThrow('public addresses');
     } finally {
       await server.stop(true);
     }

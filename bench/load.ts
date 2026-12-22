@@ -28,7 +28,8 @@ const worker = async (): Promise<void> => {
   while (next < requests) {
     const i = next++;
     const start = performance.now();
-    const response = await fetch(`${base}${pathOf(i)}`);
+    // Asked as a browser asks, gzip taken, but not unpacked here: a visitor's own machine does that, not the server's.
+    const response = await fetch(`${base}${pathOf(i)}`, { headers: { 'accept-encoding': 'gzip' }, decompress: false });
     await response.arrayBuffer();
     times.push(performance.now() - start);
     if (!response.ok) failed++;

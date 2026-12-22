@@ -26,6 +26,8 @@ import {
   type Crumb,
   entryTrail,
   listTrail,
+  listPath,
+  paginate,
   alternates as alternatesOf,
   type Block,
   blocksCss,
@@ -135,6 +137,22 @@ export function renderPostParts(
     body: clean(render(PostLayout, { props: { site, post, menu, editing, type, lists, template, designing, crumbs: crumbsOf(site, entryTrail(wordsFor(site.language).home, type, post)) }, context: withAlternates(alternates) }).body),
     css: own([...(template ?? []), ...post.blocks], siteStyle),
   };
+}
+
+/**
+ * The first page of a type's list as the editor's canvas shows it while its
+ * template's list is open (ADR 0007, ADR 0088): the entries as they were last
+ * left, numbered as the site numbers them, nothing on it leading anywhere.
+ */
+export function renderListParts(site: Site, siteStyle: SiteStyle, type: ContentType, posts: Post[], menu: MenuItem[]): { body: string; css: string } {
+  site = withScheme(site, siteStyle);
+  const path = listPath(type);
+  // A list in sections reads as a table of contents: all on one page (ADR 0097 d2).
+  const cut = type.list?.look === 'sections' ? [posts] : paginate(posts);
+  const numbers = cut.map((_, i) => listPath(type, i + 1));
+  const crumbs = crumbsOf(site, listTrail(wordsFor(site.language).home, type, type.name, path));
+  const props = { site, menu, heading: type.name, posts: cut[0] ?? [], older: numbers[1] ?? '', numbers, at: 1, type, crumbs, editing: true };
+  return { body: clean(render(BlogLayout, { props, context: withAlternates([]) }).body), css: '' };
 }
 
 /** The breadcrumbs a page shows: none when the owner turned them off (ADR 0050 d4). */

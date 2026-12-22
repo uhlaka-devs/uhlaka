@@ -56,6 +56,7 @@ let {
   onpage,
   onsitepage,
   ontype,
+  tab = $bindable('list'),
 }: {
   site: Site;
   siteStyle: SiteStyle;
@@ -80,6 +81,8 @@ let {
   onsitepage: (id: SitePage) => void;
   /** Another type was chosen. */
   ontype?: (id: string) => void;
+  /** The open tab: on The list, the canvas shows the type's list (ADR 0007); on The entry, one of its entries. */
+  tab?: 'list' | 'entry';
 } = $props();
 
 const types = $derived(contentTypes(site));
@@ -90,7 +93,6 @@ let category = $state('');
 const categoryPages = $derived(kind ? Object.keys(custom).filter((id) => id.startsWith(`${kind.id}@`)).map((id) => id.slice(kind.id.length + 1)) : []);
 /** A category's name as its entries write it, from its address. */
 const categoryName = (slug: string): string => (kind ? (categories[kind.id] ?? []).find((c) => slugify(c) === slug) : undefined) ?? slug;
-let tab = $state<'list' | 'entry'>('list');
 let problem = $state('');
 
 /** The ready-made template the open type's choices were last set from, by tab, while the panel is open: "Yours, started from …" (ADR 0090 d2). */

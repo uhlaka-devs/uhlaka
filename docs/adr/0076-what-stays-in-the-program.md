@@ -305,6 +305,18 @@ content file), and the admin and extensions name a few of its types. The
 Extensions screen lists both under "Parts of Uhlaka", each turned on or off
 there, with its settings still in Site content.
 
+## Amended 2026-12-22: the site's files closed where code runs as users of its own
+
+Hardening before beta 1, within d7. Outside Docker and a server's units, a
+program that may start a process as another user (root, or `CAP_SETUID` and
+`CAP_SETGID`) now closes the site's files to every other user when it opens
+the site (`closeSiteFiles` in `src/site/site-files.ts`): the SQLite database
+and its journal files, the library's folder, the backups, the cache and the
+key's folder for a database on a server lose every right of other users, and
+the process's umask takes them away from what it writes after. The folder
+holding an SQLite site is the owner's and is left as it is. An extension's
+process has no group, so the program's group keeps what it had.
+
 ## Weighed and not proposed
 
 - **The shop's base as an extension now**: see d2. To revisit if a second

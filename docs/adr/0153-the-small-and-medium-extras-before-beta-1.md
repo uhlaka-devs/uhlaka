@@ -150,7 +150,8 @@ another currency the formula is counted in the main one, then converted.
 
 ### d5. Still left out
 
-- **A deposit for a booking** (part now, the rest later): not chosen;
+- **A deposit for a booking** (part now, the rest later): *David chose on
+  2026-12-22 to build it before beta 1 after all (ADR 0154 d10).* Not chosen;
   after beta 1. It needs an advance invoice and a final one that cancels it
   in `accounting-ro`, which is larger than the rest.
 - **A/B tests for the newsletter**: left out, as recommended; without

@@ -19,6 +19,7 @@ import {
   type Coupon,
   couponCode,
   couponOff,
+  couponPieces,
   couponProblem,
   buyerCurrency,
   convert,
@@ -50,6 +51,11 @@ import {
   renewalOf,
   todayOf,
   couponFor,
+  couponLimited,
+  sameMailbox,
+  samePhone,
+  saleNext,
+  saleState,
   couponTakes,
   isFinal,
   isObject,
@@ -82,7 +88,7 @@ import { viesCheck } from './vies.ts';
 import { keepRates } from './rates.ts';
 import { openMailQueue } from '../../site/mail-queue.ts';
 import { normalizeTemplates, type OrderValues, renderTemplate, type TemplateName } from '../../site/site-mail.ts';
-import { byExtension, dueOf, GIFT_PAID, giftToText, type CartLine, type ChargeAgain, type DownloadShown, type Invoicer, type Refunder, type Texting, backorderText, checkoutForm, dayOf, linesPart, type Order, type ReviewAsked, type OrderData, orderPart, orderText, type PayAsk, type PaymentChoice, renewsText, type ShopProviders, stateName, type Totals, totalsPart, type Typed } from './pages.ts';
+import { byExtension, dueOf, GIFT_PAID, giftToText, type CartLine, type ChargeAgain, type DownloadShown, type Invoicer, type Refunder, type Texting, backorderText, checkoutForm, dayOf, linesPart, type Order, type ReviewAsked, type OrderData, type DepositCoupon, orderPart, orderText, type PayAsk, type PaymentChoice, renewsText, type ShopProviders, stateName, type Totals, totalsPart, type Typed } from './pages.ts';
 import { keepLimits, readCoupons, sentId, shopSchema, stockId } from './schema.ts';
 import { cardIn, cardTaken, forBuyer, GIFT_CARDS_PER_ORDER, type GiftCard, giftCodeOf, giftEnds, giftId, type GiftTo, giftToOf, lastFour, newGiftCode, type Rates, sameTo, withoutGifts } from './giftcards.ts';
 import { type InvoiceDoc, type InvoiceDocKind, invoiceDoc, ublOf } from './invoice.ts';
@@ -305,6 +311,10 @@ export interface LentOrder {
   renews?: string;
   /** A change of plan (ADR 0151 d4): the id of the paid order whose plan it takes the place of. */
   changes?: string;
+  /** A deposit (ADR 0154 d10): its percent, the whole it is part of, and the order of the rest once made. */
+  deposit?: { percent: number; total: number; rest?: string };
+  /** The rest of a deposit (ADR 0154 d10): the deposit order's id. */
+  restOf?: string;
   /** Read by its id (ADR 0148 d3): paid, standing, and paid by a way that gives money back by itself. */
   refundable?: boolean;
 }
@@ -332,7 +342,16 @@ export interface MakeOrder {
    * `quantity`, `detail` and `on` of the order itself are not read.
    */
   lines?: unknown;
+  /**
+   * A deposit (ADR 0154 d10): the percent of the whole, 1 to 99, that this
+   * order holds; the rest is made later by {@link OrdersLent.rest}.
+   */
+  deposit?: unknown;
 }
+
+/** The least and the most percent a deposit may be (ADR 0154 d10). */
+export const DEPOSIT_MIN = 1;
+export const DEPOSIT_MAX = 99;
 
 /** The most lines an order an extension makes may have (ADR 0153 d1). */
 export const MAKE_LINES_MAX = 24;
@@ -362,7 +381,7 @@ export interface OrdersLent {
    * order paid for `product`, to the same buyer, paid the same way (or sent
    * to them to pay). Its `changes` is the earlier order's id; `link` its page.
    */
-  changePlan: (id: string, product: string, to: string, period: { from: unknown; until: unknown }, charge?: ChargeAgain) => Promise<LentOrder & { link: string }>;
+  changePlan: (id: string, product: string, to: string, period: { from: unknown; until: unknown; currency?: unknown }, charge?: ChargeAgain) => Promise<LentOrder & { link: string }>;
   /**
    * An order an extension makes for one product (ADR 0114 d2): its price
    * now, `quantity` of it (1, or the nights of a stay, ADR 0148 d1), with a
@@ -370,6 +389,14 @@ export interface OrdersLent {
    * way to pay chosen by the buyer on its page. With `link`, that page.
    */
   make: (asked: MakeOrder) => Promise<LentOrder & { link: string }>;
+  /**
+   * The rest of a deposit (ADR 0154 d10): an order of the whole that the paid
+   * deposit order `id` was part of, less what it paid, a line of quantity -1
+   * for each of its lines, waiting for the buyer to pay it on its page
+   * (`link`). Made once: asked again, the same order is given back. `tell`
+   * false sends the buyer nothing (paid at the place, the owner marks it).
+   */
+  rest: (id: string, tell?: boolean) => Promise<LentOrder & { link: string }>;
   paid: (id: string) => Promise<LentOrder>;
   refunded: (id: string) => Promise<LentOrder>;
   /**
@@ -420,6 +447,8 @@ const lentOrder = (o: Order): LentOrder => ({
   ...(o.data.renews ? { renews: o.data.renews } : {}),
   ...(o.data.changes ? { changes: o.data.changes } : {}),
   ...(o.data.refunds?.length ? { refunds: o.data.refunds } : {}),
+  ...(o.data.deposit ? { deposit: { percent: o.data.deposit.percent, total: o.data.deposit.totals.total, ...(o.data.deposit.rest ? { rest: o.data.deposit.rest } : {}) } } : {}),
+  ...(o.data.restOf ? { restOf: o.data.restOf.id } : {}),
 });
 
 const json = (data: unknown, status = 200): Response =>
@@ -479,38 +508,18 @@ const asOrder = (row: Row): Order => ({
  * is free above its sum by what is paid for the products after it.
  */
 export function totalsOf(
-  lines: { price: number; quantity: number; rate: number; gift?: boolean; giftCard?: boolean; off?: boolean }[],
+  lines: TotalsLine[],
   method: ShippingMethod | null,
   settings: ShopSettings,
-  coupon: Pick<Coupon, 'code' | 'kind' | 'value'> & Partial<Pick<Coupon, 'free'>> | null = null,
+  coupon: TotalsCoupon | null = null,
   shippingRate?: number,
 ): Totals {
   const subtotal = lines.reduce((sum, l) => sum + l.price * l.quantity, 0);
-  // A gift card (ADR 0135 d2) takes no coupon, bears no VAT and counts nothing toward free delivery.
-  const goods = lines.filter((l) => !l.gift && !l.giftCard);
-  const goodsTotal = goods.reduce((sum, l) => sum + l.price * l.quantity, 0);
-  // A coupon limited to some products (ADR 0151 d3) takes off only those (`off` not false).
-  const taken = goods.filter((l) => l.off !== false);
-  const takenTotal = taken.reduce((sum, l) => sum + l.price * l.quantity, 0);
-  const discount = coupon ? couponOff(coupon, takenTotal) : 0;
+  const { gross, discount, goodsTotal } = goodsByRate(lines, coupon);
   // A coupon that makes delivery free (ADR 0151 d3), whatever way delivers.
   const shipping = method && !coupon?.free ? shippingCost(method, goodsTotal - discount) : 0;
   const vat: [number, number][] = [];
   if (settings.vat) {
-    const gross = new Map<number, number>();
-    for (const l of goods) gross.set(l.rate, (gross.get(l.rate) ?? 0) + l.price * l.quantity);
-    if (discount) {
-      // Each rate gives up its share of the discount, by the lines taken off; the last gives what rounding left over.
-      const off = new Map<number, number>();
-      for (const l of taken) off.set(l.rate, (off.get(l.rate) ?? 0) + l.price * l.quantity);
-      const rates = [...off.keys()];
-      let left = discount;
-      rates.forEach((rate, i) => {
-        const share = i === rates.length - 1 ? left : Math.round((discount * (off.get(rate) ?? 0)) / takenTotal);
-        left -= share;
-        gross.set(rate, (gross.get(rate) ?? 0) - share);
-      });
-    }
     // Delivery is taxed at the site's first rate, or the buyer's country's standard one (ADR 0134 d5).
     const first = shippingRate ?? settings.rates[0] ?? 0;
     if (shipping) gross.set(first, (gross.get(first) ?? 0) + shipping);
@@ -521,6 +530,67 @@ export function totalsOf(
   }
   return { subtotal, ...(coupon && (discount || (coupon.free && method)) ? { coupon: coupon.code, discount, ...(coupon.free && method ? { freeShipping: true as const } : {}) } : {}), shipping, total: subtotal - discount + shipping, vat };
 }
+
+/** A line as {@link totalsOf} counts it. */
+export type TotalsLine = { price: number; quantity: number; rate: number; gift?: boolean; giftCard?: boolean; off?: boolean };
+/** A coupon as {@link totalsOf} takes it off. */
+export type TotalsCoupon = Pick<Coupon, 'code' | 'kind' | 'value'> & Partial<Pick<Coupon, 'free' | 'buy' | 'get' | 'once'>>;
+
+/**
+ * What the goods come to at each VAT rate once a coupon is taken off, without
+ * delivery: each rate gives up its own share, as {@link totalsOf} counts the
+ * VAT, and as a deposit is shared between the rates (ADR 0154 d10). A line of
+ * quantity below nought (a deposit deducted) takes no coupon.
+ */
+export function goodsByRate(lines: TotalsLine[], coupon: TotalsCoupon | null): { gross: Map<number, number>; discount: number; goodsTotal: number } {
+  // A gift card (ADR 0135 d2) takes no coupon, bears no VAT and counts nothing toward free delivery.
+  const goods = lines.filter((l) => !l.gift && !l.giftCard);
+  const goodsTotal = goods.reduce((sum, l) => sum + l.price * l.quantity, 0);
+  // A coupon limited to some products (ADR 0151 d3) takes off only those (`off` not false).
+  const taken = goods.filter((l) => l.off !== false && l.quantity > 0);
+  const takenTotal = taken.reduce((sum, l) => sum + l.price * l.quantity, 0);
+  // Pieces made cheaper (ADR 0154 d1): what each line gives, so each rate gives up exactly its own.
+  const pieces = coupon?.kind === 'items' ? couponPieces(coupon, taken) : null;
+  const discount = pieces ? pieces.reduce((a, b) => a + b, 0) : coupon ? couponOff(coupon, takenTotal) : 0;
+  const gross = new Map<number, number>();
+  for (const l of goods) gross.set(l.rate, (gross.get(l.rate) ?? 0) + l.price * l.quantity);
+  if (discount && pieces) {
+    taken.forEach((l, i) => gross.set(l.rate, (gross.get(l.rate) ?? 0) - (pieces[i] ?? 0)));
+  } else if (discount) {
+    // Each rate gives up its share of the discount, by the lines taken off; the last gives what rounding left over.
+    const off = new Map<number, number>();
+    for (const l of taken) off.set(l.rate, (off.get(l.rate) ?? 0) + l.price * l.quantity);
+    const rates = [...off.keys()];
+    let left = discount;
+    rates.forEach((rate, i) => {
+      const share = i === rates.length - 1 ? left : Math.round((discount * (off.get(rate) ?? 0)) / takenTotal);
+      left -= share;
+      gross.set(rate, (gross.get(rate) ?? 0) - share);
+    });
+  }
+  return { gross, discount, goodsTotal };
+}
+
+/**
+ * The lines of a deposit (ADR 0154 d10): one for each VAT rate of the whole,
+ * its percent of what that rate comes to once the coupon is taken off, named
+ * "Deposit (30%)" with what it is for under it. Nothing is sent for it.
+ */
+export function depositLines(lines: OrderData['lines'], counted: TotalsLine[], coupon: TotalsCoupon | null, percent: number, vat: boolean, words: Pick<Words, 'orderDeposit'>): OrderData['lines'] {
+  const { gross } = goodsByRate(counted, coupon);
+  const detail = [...new Set(lines.map((l) => (l.detail ? `${l.name}, ${l.detail}` : l.name)))].join('; ').slice(0, 120);
+  const name = words.orderDeposit.replace('{percent}', String(percent)).slice(0, 120);
+  const out: OrderData['lines'] = [];
+  for (const [rate, sum] of gross) {
+    const price = Math.round((sum * percent) / 100);
+    if (price > 0) out.push({ product: '', variant: '', name, sku: '', weight: 0, price, quantity: 1, rate: vat ? rate : 0, ...(detail ? { detail } : {}), delivered: false });
+  }
+  if (!out.length) throw new Error('a deposit of an order that costs nothing');
+  return out;
+}
+
+/** The coupon a deposit keeps for its rest (ADR 0154 d10). */
+const depositCoupon = (c: TotalsCoupon): DepositCoupon => ({ code: c.code, kind: c.kind, value: c.value, ...(c.free ? { free: true as const } : {}), ...(c.buy !== undefined ? { buy: c.buy } : {}), ...(c.get !== undefined ? { get: c.get } : {}), ...(c.once ? { once: true as const } : {}) });
 
 export async function openShop(store: Store, invoicerOf: () => Invoicer | null = () => null, refunderOf: () => Refunder | null = () => null, textingOf: () => Texting | null = () => null): Promise<Shop> {
   const db: Database = store.database();
@@ -549,7 +619,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     const limit = (n: number): number => (currency ? convert(n, { ...currency, rounding: 'none' }) : n);
     const typed = own && line.amount && line.amount >= limit(own.min) && line.amount <= limit(own.max) ? line.amount : null;
     // In the buyer's currency (ADR 0134 d1): the owner's own price there, or the main one converted at the frozen rate.
-    const price = own ? typed : sold ? paid(priceIn(product, line.variant, currency)) : null;
+    const shown = sold && !own ? priceIn(product, line.variant, currency) : null;
+    const price = own ? typed : shown ? paid(shown) : null;
     const main = own ? typed : sold ? paid(priceOf(product, line.variant)) : null;
     const counted = product.counted ? ((await one('SELECT quantity FROM shop_stock WHERE id = ?', [stockId(line.product, line.variant)]))?.quantity ?? 0) : null;
     const renewal = renewalOf(type, entry.fields);
@@ -559,6 +630,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       ...(renewal ? { quantity: 1, renews: renewal.every, ...(renewal.unit === 'weeks' ? { renewsIn: 'weeks' as const } : {}), ...(renewal.trial ? { trial: renewal.trial } : {}) } : {}),
       ...(entry.categories?.length ? { categories: entry.categories } : {}),
       ...(product.backorders && counted !== null ? { backorders: true as const } : {}),
+      // On sale now (ADR 0154 d1): what a coupon that leaves sales alone reads.
+      ...(shown?.sale != null ? { onSale: true as const } : {}),
       name: entry.title,
       href: entryPath(type, slug),
       sku: priceOf(product, line.variant).sku,
@@ -1068,36 +1141,68 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
    * order of theirs, by address or account, with such a line that was not
    * cancelled.
    */
-  const hadTrial = async (product: string, email: string, visitor: string): Promise<boolean> => {
-    if (!email && !visitor) return false;
-    const rows = await db.rows<Row>("SELECT data FROM shop_orders WHERE (email = ? OR (visitor_id <> '' AND visitor_id = ?)) AND state <> 'cancelled' ORDER BY number DESC LIMIT 500", [email, visitor]);
-    return rows.some((r) => (JSON.parse(String(r.data)) as OrderData).lines.some((l) => l.product === product && l.trial));
-  };
+  const hadTrial = async (product: string, email: string, visitor: string, phone = ''): Promise<boolean> =>
+    (await ordersOfBuyer(email, visitor, phone, '%"trial":%', (data) => data.lines.some((l) => l.product === product && !!l.trial))) > 0;
 
-  /** The last day the planned sales were looked at in this process (ADR 0151 d1); '' before the first. */
-  let saleDay = '';
+  /** Whether a buyer has used a coupon as often as it lets one buyer (ADR 0154 d1); never, for one with no such limit. */
+  const usedByBuyer = async (coupon: Pick<Coupon, 'code' | 'perBuyer'>, email: string, visitor: string, phone: string): Promise<boolean> =>
+    !!coupon.perBuyer && (await ordersOfBuyer(email, visitor, phone, `%"coupon":"${coupon.code}"%`, (data) => (data.totals.coupon === coupon.code && !data.restOf) || data.deposit?.coupon?.code === coupon.code)) >= coupon.perBuyer;
+
   /**
-   * Once a day (ADR 0151 d1): when a published product's sale starts today or
-   * ended yesterday, the site is said to have changed, and the build draws
-   * again the pages whose key carries that sale's state. The first look of a
-   * process says so for any planned sale, as a day may have passed unseen.
+   * How many orders of one buyer, not cancelled, `which` picks (ADR 0151 d4,
+   * ADR 0154 d3): told apart by their account, by their mailbox (an address
+   * with a `+tag` or Gmail's dots is the same one) and by their phone, so a
+   * visitor who is not signed in is not new again with a second spelling.
+   */
+  async function ordersOfBuyer(email: string, visitor: string, phone: string, like: string, which: (data: OrderData) => boolean): Promise<number> {
+    const box = email ? sameMailbox(email) : '';
+    const tel = phone ? samePhone(phone) : '';
+    if (!box && !visitor && !tel) return 0;
+    // Only orders that hold what is asked after (`like`) are read; the buyer is told apart here, as a phone is kept as typed.
+    const rows = await db.rows<Row>("SELECT email, visitor_id, data FROM shop_orders WHERE state <> 'cancelled' AND data LIKE ? ORDER BY number DESC LIMIT 5000", [like]);
+    let n = 0;
+    for (const r of rows) {
+      const data = JSON.parse(String(r.data)) as OrderData;
+      const same = (visitor !== '' && String(r.visitor_id) === visitor) || (box !== '' && sameMailbox(String(r.email)) === box) || (tel !== '' && samePhone(data.buyer?.phone ?? '') === tel);
+      if (same && which(data)) n++;
+    }
+    return n;
+  }
+
+  /** When the planned sales must be looked at again (ADR 0151 d1, ADR 0154 d2): 0 before the first look of this process. */
+  let saleLook = 0;
+  /** What each planned sale's state was at the last look, by product. */
+  const saleStates = new Map<string, string>();
+  /**
+   * At the next start or end of a planned sale, and every five minutes for
+   * those saved meanwhile (ADR 0151 d1, ADR 0154 d2): when a published
+   * product's sale started or ended since the last look, the site is said
+   * to have changed, and the build draws again the pages whose key carries
+   * that sale's state. The first look of a process says so for any planned
+   * sale, as its start or end may have passed unseen.
    */
   async function saleChores(now: Date): Promise<void> {
-    const day = todayOf(now);
-    if (day === saleDay) return;
-    const first = saleDay === '';
-    saleDay = day;
-    const yesterday = todayOf(new Date(now.getTime() - DAY));
+    if (saleLook && now.getTime() < saleLook) return;
+    const first = saleLook === 0;
+    let next = now.getTime() + 5 * 60_000;
+    let changed = false;
+    const seen = new Set<string>();
     for (const type of (await store.site()).types.filter((t) => t.sells)) {
       for (const post of await store.publishedEntries(type.id)) {
         const p = post.product;
         if (!p || (!p.saleFrom && !p.saleUntil)) continue;
-        if (first || p.saleFrom === day || p.saleUntil === yesterday) {
-          await store.touch();
-          return;
-        }
+        const key = `${type.id}/${post.slug}`;
+        seen.add(key);
+        const state = saleState(p, now);
+        if (first || (saleStates.has(key) && saleStates.get(key) !== state)) changed = true;
+        saleStates.set(key, state);
+        const ahead = saleNext(p, now);
+        if (ahead !== null) next = Math.min(next, ahead);
       }
     }
+    for (const key of [...saleStates.keys()]) if (!seen.has(key)) saleStates.delete(key);
+    saleLook = next;
+    if (changed) await store.touch();
   }
 
   /** The language a page is drawn in: the one asked for when the site has it, otherwise the site's. */
@@ -1203,7 +1308,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     };
     /** What a page tells the services a visitor agreed to (ADR 0156 d3): products and amounts, never whose; '' while none is on. */
     const measured = (event: MeasureEvent['event'], lines: { product: string; name: string; price: number | null; quantity: number }[], total: number, code: string, id?: string): string =>
-      measures(site.services) ? measureMark({ event, ...(id ? { id } : {}), value: total / 100, currency: code, items: lines.map((l) => ({ id: l.product, name: l.name, price: (l.price ?? 0) / 100, quantity: l.quantity })) }) : '';
+      measures(site.services) ? measureMark({ event, ...(id ? { id } : {}), value: total / 100, currency: code, items: lines.filter((l) => l.quantity > 0).map((l) => ({ id: l.product, name: l.name, price: (l.price ?? 0) / 100, quantity: l.quantity })) }) : '';
     /** Where a form leads: a page of the shop, with what was done said there. */
     const to = (path: string, saidKey = '', headers: Record<string, string | string[]> = {}): Response => {
       const params = new URLSearchParams();
@@ -1334,8 +1439,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           changed = true;
         } else coupon = kept;
         // Limited to some products (ADR 0151 d3): each line says whether it is taken off; none, and the cart says so.
-        if (coupon && (coupon.products?.length || coupon.categories?.length)) {
-          for (const l of lines) if (!l.giftCard) l.off = couponTakes(coupon, l.product, l.categories ?? []);
+        if (coupon && couponLimited(coupon)) {
+          for (const l of lines) if (!l.giftCard) l.off = couponTakes(coupon, l.product, l.categories ?? [], l.onSale === true);
           if (!coupon.free && !lines.some((l) => l.off)) notices.push(said.cartCouponNothing.replace('{code}', code));
         }
       }
@@ -1598,7 +1703,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         const method = sending ? methodOf(typed.shipping ?? '') : null;
         // Days free (ADR 0151 d4), once for a buyer: one who had them for a product pays it from the first day.
         const asking = cleanEmail(typed.email ?? '') || me?.email || '';
-        for (const l of buying) if (l.trial && (await hadTrial(l.product, asking, me?.id ?? ''))) delete l.trial;
+        // Told apart by mailbox and phone too (ADR 0154 d3), so a second spelling of an address is not a new buyer.
+        for (const l of buying) if (l.trial && (await hadTrial(l.product, asking, me?.id ?? '', typed.phone ?? ''))) delete l.trial;
         // VAT by the buyer's country (ADR 0134 d5); a business's number is checked with VIES only when the order is sent.
         const buyerCountry = post ? countryOf(typed.country) : shipTo;
         const vatNumber = post && typed.company === 'yes' && settings.vat && settings.reverse && inEu(homeCountry) && buyerCountry !== homeCountry ? euVatNumber(typed.taxCode ?? '', buyerCountry) : '';
@@ -1651,6 +1757,11 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           return page({ text: said.checkoutCouponEmail.replace('{code}', coupon.code), failed: true }, bad, 400);
         }
         if (bad.size) return page({ text: said.checkoutInvalid, failed: true }, bad, 400);
+        // A coupon one buyer may use only so often (ADR 0154 d1): told at checkout, where the buyer is known.
+        if (coupon && (await usedByBuyer(coupon, email, me?.id ?? '', typed.phone ?? ''))) {
+          bad.add('email');
+          return page({ text: said.checkoutCouponBuyer.replace('{code}', coupon.code), failed: true }, bad, 400);
+        }
         // The buyer agrees to what they saw: a price or a delivery that changed since is shown again first.
         if (field('total', 20) !== String(totals.total) || lines.some((l) => l.price === null)) {
           if (lines.some((l) => l.price === null)) return to('/_/cart', 'changed');
@@ -1667,7 +1778,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         const cardTake = card && totals.card ? cardTaken(totals.card.amount, card.balance, card.currency, currency, cardRates) : 0;
         if (card && cardTake && !(await takeCard(card.id, cardTake))) {
           await giveCouponBack(totals.coupon);
-          await giveBack({ data: { lines: buying } } as unknown as Order);
+          // Only what `take` took: a product whose stock is not counted was never taken.
+          await giveBack({ data: { lines: buying.filter((l) => l.left !== null) } } as unknown as Order);
           return to('/_/cart', 'changed');
         }
         const chosen: ShippingMethod = method ?? { id: '', name: '', price: 0, free: null, pickup: '' };
@@ -2367,7 +2479,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       if (state === 'cancelled') {
         await giveBack(order);
         // A renewal's coupon took no use (ADR 0151 d5): none is given back.
-        if (!order.data.renews) await giveCouponBack(order.data.totals.coupon);
+        // Nor did the rest of a deposit's (ADR 0154 d10); a deposit's is kept with the whole.
+        if (!order.data.renews && !order.data.restOf) await giveCouponBack(order.data.totals.coupon ?? order.data.deposit?.coupon?.code);
       }
       // Cancelled or given back whole (ADR 0135 d2): what a gift card paid goes back on it, and the cards it bought stop.
       if (state === 'cancelled' || (state === 'refunded' && !order.data.refunds?.length)) {
@@ -2434,9 +2547,18 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       // What a gift card paid (ADR 0135 d2) was never the provider's to give back.
       const byProvider = dueOf(order.data.totals) - (order.data.refunds ?? []).filter((r) => r.way === 'provider').reduce((n, r) => n + r.total, 0);
       if (refund.total > byProvider) return { error: `the payment took only ${byProvider} of this order; a gift card paid the rest: give that back as a gift card`, status: 409 };
+      // Claimed before the money moves: of two people giving money back at once, only one asks the extension.
+      const read = order.updatedAt;
+      const claimed = new Date(Math.max(Date.now(), Date.parse(read) + 1)).toISOString();
+      if ((await db.changed('UPDATE shop_orders SET updated_at = ? WHERE id = ? AND updated_at = ?', [claimed, order.id, read])) !== 1) {
+        return { error: 'someone else changed this order: open it again', status: 409 };
+      }
+      order = { ...order, updatedAt: claimed };
       try {
         refund.said = await refunder.refund(order.data.payment, { order: askOf(order), refund: { id: refund.id, amount: refund.total, currency: order.data.currency, reason } });
       } catch (error) {
+        // Nothing was given back: the order is left as it was read.
+        await db.run('UPDATE shop_orders SET updated_at = ? WHERE id = ? AND updated_at = ?', [read, order.id, claimed]);
         return { error: error instanceof Error ? error.message : String(error), status: 502 };
       }
     }
@@ -2916,6 +3038,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       again,
       changePlan,
       make,
+      rest,
       paid: (id) => changeFor(id, (o) => (o.state === 'waiting' ? { state: 'paid' } : null)),
       refunded: (id) => changeFor(id, (o) => (o.state === 'refunded' ? null : { state: 'refunded' })),
       refund: async (id, by, reason, part) => {
@@ -3012,12 +3135,16 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     const phone = String(asked.phone ?? '').replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 40);
     if (!email) throw new Error('an order is made for an e-mail address');
     if (!name) throw new Error('an order is made for a name');
+    const percent = asked.deposit === undefined || asked.deposit === null || asked.deposit === 0 ? 0 : Number(asked.deposit);
+    if (percent !== 0 && !(Number.isInteger(percent) && percent >= DEPOSIT_MIN && percent <= DEPOSIT_MAX)) throw new Error(`a deposit is ${DEPOSIT_MIN} to ${DEPOSIT_MAX} percent of the whole`);
     const site = await store.site();
     const settings = await settingsOf();
     const several = asked.lines !== undefined && asked.lines !== null;
     if (several && (!Array.isArray(asked.lines) || !asked.lines.length || asked.lines.length > MAKE_LINES_MAX)) throw new Error(`an order an extension makes has 1 to ${MAKE_LINES_MAX} lines`);
     const askedLines = (several ? (asked.lines as unknown[]) : [asked]).map((l) => (isObject(l) ? l : {}) as Record<string, unknown>);
     const lines: OrderData['lines'] = [];
+    /** What a coupon limited to some lines reads of each (ADR 0154 d1). */
+    const taking: { categories: string[]; onSale: boolean }[] = [];
     for (const one of askedLines) {
       const product = String(one.product ?? '').slice(0, 200);
       const detail = String(one.detail ?? '').replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 120);
@@ -3033,24 +3160,36 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       if (now.renews) throw new Error(`${now.name} renews: it is bought through the cart`);
       const price = days ? await priceForDays(site, product, now.price, days) : now.price;
       lines.push({ product: now.product, variant: '', name: now.name, sku: now.sku, weight: now.weight, price, quantity, rate: settings.vat ? now.rate : 0, ...(detail ? { detail } : {}) });
+      taking.push({ categories: now.categories ?? [], onSale: now.onSale === true });
     }
     const language = languageOf(site, String(asked.language ?? ''));
     // A coupon the buyer typed (ADR 0148 d2): checked as the cart checks one, on the whole order, and one use taken, as checkout takes it.
     const subtotal = lines.reduce((sum, l) => sum + l.price * l.quantity, 0);
     const typed = couponCode(String(asked.coupon ?? '').slice(0, 80));
     const coupon = typed ? await couponOf(typed) : null;
+    // Limited to some lines (ADR 0151 d3, ADR 0154 d1): only those are taken off.
+    const off = lines.map((l, i) => (coupon && couponLimited(coupon) ? couponTakes(coupon, l.product, taking[i]?.categories ?? [], taking[i]?.onSale === true) : true));
     if (typed) {
       const problem = coupon ? couponProblem(coupon, subtotal) : 'ended';
       if (problem) throw new Error(`coupon: ${problem === 'used' ? 'it has been used up' : problem === 'minimum' ? 'the order is below its least sum' : 'there is no such coupon, or it has ended'}`);
+      if (coupon && !couponFor(coupon, email)) throw new Error('coupon: it is not for this e-mail address');
+      if (coupon && !off.some(Boolean)) throw new Error('coupon: it takes nothing off what is booked');
+      if (coupon && (await usedByBuyer(coupon, email, '', phone))) throw new Error('coupon: this buyer has used it as often as it may be used');
       if (!(await takeCoupon(typed))) throw new Error('coupon: it has been used up');
     }
+    const counted = lines.map((l, i) => ({ price: l.price, quantity: l.quantity, rate: l.rate, off: off[i] }));
+    const totals = totalsOf(counted, null, settings, coupon);
+    // A deposit (ADR 0154 d10): the order holds its part of each rate, the whole kept for the rest.
+    const words = wordsFor(language);
+    const deposit = percent ? depositLines(lines, counted, coupon, percent, settings.vat, words) : null;
     const data: OrderData = {
       buyer: { name, email, phone, street: '', town: '', county: '', postcode: '', company: null },
-      lines,
+      lines: deposit ?? lines,
       shipping: { id: '', name: '', price: 0, pickup: '' },
       payment: '',
       transfer: null,
-      totals: totalsOf(lines.map((l) => ({ price: l.price, quantity: l.quantity, rate: l.rate })), null, settings, coupon),
+      totals: deposit ? totalsOf(deposit, null, settings) : totals,
+      ...(deposit ? { deposit: { percent, lines, off: off.map(Boolean), totals, ...(coupon && totals.coupon ? { coupon: depositCoupon(coupon) } : {}) } } : {}),
       vat: settings.vat,
       currency: site.business?.currency || 'RON',
       note: '',
@@ -3062,13 +3201,53 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     try {
       order = await place(data, email, visitor, language, 'waiting');
     } catch (error) {
-      await giveCouponBack(data.totals.coupon);
+      await giveCouponBack(totals.coupon);
       throw error;
     }
     told('order.made', order);
     const link = orderLink(site, null, order);
     await tell(email, 'orderReceived', order, link);
     await tell(await ownerAddress(settings), 'orderNew', order, link);
+    return { ...lentOrder(order), link };
+  }
+
+  /** The rest of a paid deposit (ADR 0154 d10), as {@link OrdersLent.rest} says. */
+  async function rest(id: string, tellBuyer = true): Promise<LentOrder & { link: string }> {
+    const site = await store.site();
+    const first = await orderBy('id', String(id));
+    if (!first || !first.data.deposit) throw new Error('there is no such deposit order');
+    const made = first.data.deposit.rest ? await orderBy('id', first.data.deposit.rest) : null;
+    if (made) return { ...lentOrder(made), link: orderLink(site, null, made) };
+    if (!PAID_STATES.includes(first.state) || first.state === 'refunded') throw new Error(`order ${first.number} was not paid, or was given back: there is no rest to make`);
+    const settings = await settingsOf();
+    const whole = first.data.deposit;
+    const words = wordsFor(first.language);
+    // Each line of the deposit taken off again, at its rate: the VAT already invoiced is not charged twice.
+    const less = first.data.lines.map((l) => ({ product: '', variant: '', name: words.orderLessDeposit.replace('{number}', String(first.number)).slice(0, 120), sku: '', weight: 0, price: l.price, quantity: -1, rate: l.rate, delivered: false as const }));
+    const lines = [...whole.lines, ...less];
+    const counted = [...whole.lines.map((l, i) => ({ price: l.price, quantity: l.quantity, rate: l.rate, off: whole.off[i] !== false })), ...less.map((l) => ({ price: l.price, quantity: l.quantity, rate: l.rate, off: false }))];
+    const data: OrderData = {
+      buyer: first.data.buyer,
+      lines,
+      shipping: { id: '', name: '', price: 0, pickup: '' },
+      payment: '',
+      transfer: null,
+      totals: totalsOf(counted, null, { ...settings, vat: first.data.vat }, whole.coupon ?? null),
+      vat: first.data.vat,
+      currency: first.data.currency,
+      ...(first.data.exchange ? { exchange: first.data.exchange } : {}),
+      restOf: { id: first.id, number: first.number },
+      note: '',
+      tracking: '',
+      history: [{ state: 'waiting', at: new Date().toISOString() }],
+    };
+    const order = await place(data, first.email, first.visitorId, first.language, 'waiting');
+    // Kept on the deposit, so it is made once; changed only as it was read.
+    const kept = { ...first.data, deposit: { ...whole, rest: order.id } };
+    await db.run('UPDATE shop_orders SET data = ?, updated_at = ? WHERE id = ?', [JSON.stringify(kept), new Date().toISOString(), first.id]);
+    told('order.made', order);
+    const link = orderLink(site, null, order);
+    if (tellBuyer) await tell(order.email, 'orderReceived', order, link);
     return { ...lentOrder(order), link };
   }
 
@@ -3173,14 +3352,14 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     // A coupon for renewals (ADR 0151 d5): its days, not its uses, and only off what it is for.
     const code = earlier.data.totals.coupon ?? '';
     const found = code ? await couponOf(code) : null;
-    const coupon = found?.renewals && (!found.ends || found.ends >= todayOf()) && couponTakes(found, now.product, now.categories ?? []) ? (kept && found.kind === 'amount' ? { ...found, value: convert(found.value, { ...kept, rounding: 'none' }) } : found) : null;
+    const coupon = found?.renewals && (!found.ends || found.ends >= todayOf()) && couponTakes(found, now.product, now.categories ?? [], now.onSale === true) ? (kept && found.kind === 'amount' ? { ...found, value: convert(found.value, { ...kept, rounding: 'none' }) } : found) : null;
     const lines = [{ product: now.product, variant: now.variant, name: now.name, sku: now.sku, weight: now.weight, price: now.price, quantity: 1, rate, renews: now.renews, ...(now.renewsIn ? { renewsIn: now.renewsIn } : {}) }];
     const data: OrderData = {
       buyer: earlier.data.buyer,
       lines,
       shipping: { id: '', name: '', price: 0, pickup: '' },
       ...wayAgain(earlier, settings),
-      totals: totalsOf(lines, null, settings, coupon ? { code: coupon.code, kind: coupon.kind, value: coupon.value } : null),
+      totals: totalsOf(lines, null, settings, coupon ? { code: coupon.code, kind: coupon.kind, value: coupon.value, buy: coupon.buy, get: coupon.get, once: coupon.once } : null),
       vat: settings.vat,
       currency: kept?.code ?? main,
       ...(kept ? { exchange: { main, rate: kept.rate } } : {}),
@@ -3198,17 +3377,27 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
    * earlier order paid for `product` (`from` to `until`), counted by the
    * minute, never below nought; paid the same way, or sent to the buyer.
    */
-  async function changePlan(id: string, product: string, to: string, period: { from: unknown; until: unknown }, charge?: ChargeAgain): Promise<LentOrder & { link: string }> {
-    const { earlier, line, site, settings, main, kept } = await earlierLine(id, product);
+  async function changePlan(id: string, product: string, to: string, period: { from: unknown; until: unknown; currency?: unknown }, charge?: ChargeAgain): Promise<LentOrder & { link: string }> {
+    const { earlier, line, site, settings, main, kept: earlierKept } = await earlierLine(id, product);
     const next = String(to ?? '').slice(0, 200);
     if (!next || next === line.product) throw new Error('a plan is changed for another one');
+    // In another currency (ADR 0154 d4): one the shop sells in, asked for, or the main one when the earlier order's is no longer sold.
+    const asked = typeof period?.currency === 'string' ? period.currency.trim().toUpperCase().slice(0, 3) : '';
+    if (asked && asked !== main && !settings.currencies.some((c) => c.code === asked)) throw new Error(`the shop does not sell in ${asked}`);
+    const kept = !asked ? earlierKept : asked === main ? null : (settings.currencies.find((c) => c.code === asked) ?? null);
     const now = await resolve(site, settings, { product: next, variant: '', quantity: 1 }, kept);
     if (now.price === null || !now.renews) throw new Error(`"${next.slice(0, 80)}" is not sold as a product that renews`);
     const from = Date.parse(String(period?.from ?? ''));
     const until = Date.parse(String(period?.until ?? ''));
     if (!Number.isFinite(from) || !Number.isFinite(until) || until <= from) throw new Error('the period paid is given by when it started and when it ends');
     const left = Math.max(0, Math.min(1, (until - Date.now()) / (until - from)));
-    const credit = Math.min(now.price, Math.round(line.price * left));
+    // What is left is counted in the earlier order's currency, then brought to the new one: back to the main currency at the
+    // earlier order's frozen rate, then at today's rate of the new one (ADR 0154 d4).
+    const leftThen = line.price * left;
+    const sameCurrency = (kept?.code ?? main) === earlier.data.currency;
+    const inMain = sameCurrency ? leftThen : earlier.data.exchange ? leftThen / earlier.data.exchange.rate : leftThen;
+    const leftNow = sameCurrency ? leftThen : kept ? convert(inMain, { ...kept, rounding: 'none' }) : inMain;
+    const credit = Math.min(now.price, Math.round(leftNow));
     const said = wordsFor(earlier.language);
     const rate = settings.vat ? now.rate : 0;
     const lines = [

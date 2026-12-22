@@ -63,7 +63,12 @@ const limits = $derived(
 const saleUntil = $derived.by(() => {
   if (!product?.saleUntil || !(own?.sale !== null || offered.some((c) => c.sale !== null))) return '';
   try {
-    return said.shopSaleUntil.replace('{day}', new Intl.DateTimeFormat(language || 'en', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${product.saleUntil}T12:00:00Z`)));
+    // Ending at an hour (ADR 0154 d2): the day and the hour, in the time zone the owner chose them in.
+    const timed = product.saleUntil.length > 10;
+    const shown = timed
+      ? new Intl.DateTimeFormat(language || 'en', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: product.saleZone || 'UTC', ...(product.saleZone ? {} : { timeZoneName: 'short' as const }) }).format(new Date(product.saleUntil))
+      : new Intl.DateTimeFormat(language || 'en', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${product.saleUntil}T12:00:00Z`));
+    return said.shopSaleUntil.replace('{day}', shown);
   } catch {
     return said.shopSaleUntil.replace('{day}', product.saleUntil);
   }
