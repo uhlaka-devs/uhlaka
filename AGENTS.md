@@ -226,8 +226,10 @@ Rules that keep the site editable and good-looking:
   holds none of them.
 - **A type's fields may have rules** (ADR 0109): `required`, `min` and `max`
   (characters, a number's value, a group's items), `format` (`email`,
-  `phone`, `url`, `code`), `unique`, and `when: { field, is }` (shown only
-  when a yes-or-no or a choice holds a value). An entry that breaks them is
+  `phone`, `url`, `code`), `unique`, `when: { field, is }` (shown only
+  when a yes-or-no or a choice holds a value), and `notBefore` (a number or
+  a date never below another field of its kind: an end not before its
+  start, ADR 0154 d8). An entry that breaks them is
   kept as a draft and not published: fill every required field. A field of
   kind `group` holds a list of items, each with the group's `fields` (one
   level, no links to entries). A type's `list` and an `entries` block may
@@ -358,14 +360,20 @@ What Uhlaka is and what it does: [README.md](README.md),
   costs 0 and keeps `trial`; a buyer (address or account) gets them once
   per product (`hadTrial`). A plan changes only through an extension:
   `host.orders.again(id, product, to)` renews into another plan,
-  `host.orders.changePlan(id, product, to, { from, until })` makes an
-  order at once less what is left of the period (the order's `changes`
-  names the earlier one). A coupon with `renewals` is taken off renewals
+  `host.orders.changePlan(id, product, to, { from, until, currency })` makes
+  an order at once less what is left of the period (the order's `changes`
+  names the earlier one); with `currency` it is in that one, what is left
+  converted from the earlier order's at its frozen rate (ADR 0154 d4). A coupon with `renewals` is taken off renewals
   again without taking a use (d5).
 - **A booking paid** (ADR 0114): an extension that uses `orders` makes an
   order of one product with `host.orders.make` (its price now, a `detail`
   under the line, no delivery); the buyer chooses how to pay on the order's
-  page. An extension writes to a visitor's address only when they typed it
+  page. With `deposit` (1–99, ADR 0154 d10) the order holds that percent, a
+  line for each VAT rate (`depositLines`), the whole in `data.deposit`;
+  `host.orders.rest(id, tell?)` makes the rest once it is paid: the whole
+  less each deposit line, a line of **quantity -1** at its rate (`restOf`).
+  Such a line takes no coupon share (`goodsByRate`, the invoice's discount,
+  `discountShares`): anything new that reads order lines must allow it. An extension writes to a visitor's address only when they typed it
   into one of its blocks (`host.mail.send(address, …)`, kept in the
   extension's `~addresses`, at most 10 an hour); a page a route answers may
   carry `posts`, buttons that post back to it; a block's field may be a
@@ -571,6 +579,9 @@ What Uhlaka is and what it does: [README.md](README.md),
   order of its own; an order given back in parts never gets the whole storno.
   `POST /api/shop/refund` gives one; a payment extension is asked
   `checkout.refund` only when the owner chooses it, and a refusal keeps nothing.
+  The order is claimed (its `updated_at`) before the extension is asked, so of
+  two people giving money back at once only one asks it; keep any new way
+  that moves money behind such a claim.
 - **Planned sales, backorders, coupon limits** (ADR 0151 d1–d3): a
   product's `saleFrom` / `saleUntil` (UTC days, the last included) decide
   whether its sale holds: always ask `priceOf(product, variant, now)` or
@@ -584,7 +595,18 @@ What Uhlaka is and what it does: [README.md](README.md),
   `readCoupons`, write their limits with `keepLimits`, never `asCoupon` on
   `shop_coupons` alone. `couponTakes` decides each line (`off`), and
   `totalsOf` shares the discount and its VAT among the lines taken only;
-  `couponFor` is asked at checkout, once the address is known.
+  `couponFor` is asked at checkout, once the address is known. Since ADR
+  0154 d1 a coupon may also leave alone `notProducts`, `notCategories` and
+  products on sale (`notSale`; a cart line's `onSale`), limit each buyer
+  (`perBuyer`, counted by `usedByBuyer` at checkout and in `orders.make`),
+  and be of kind `items` (`buy`, `get`, `once`: the cheapest pieces made
+  cheaper by `value` percent, `couponPieces`); every limit is one of
+  `COUPON_LIMITS` in `schema.ts`, and a new one goes there. A buyer is told
+  apart by account, mailbox (`sameMailbox`) or phone (`samePhone`) through
+  `ordersOfBuyer` (ADR 0154 d3). `saleFrom` / `saleUntil` may hold a minute
+  (`2026-12-24T18:00Z`, with `saleZone`, ADR 0154 d2): compare them only
+  through `saleOn` / `saleNext`, never as strings; `saleChores` looks at the
+  next start or end and every five minutes.
 - **Gift cards** (ADR 0135 d2): a product with `giftCard: true` (and
   `giftOwn: { min, max }` for the buyer's own value, kept on the cart's line
   as `amount`) is sold VAT-free, takes no coupon and is never delivered; its
@@ -707,12 +729,14 @@ What Uhlaka is and what it does: [README.md](README.md),
   `Store.addMedia` runs it on every picture before naming it; a new way into
   the library must go through `addMedia`.
 - **Files dropped on the canvas** (ADR 0149 d1): `frame.ts` posts `files`
-  (the `File`s, the place, or `onto` a picture block's id); the admin's
+  (the `File`s, the place, or `onto` a picture, gallery or list of files,
+  which take them in, ADR 0154 d5); the admin's
   `dropFiles` uploads each with `uploadFile` and inserts the blocks as one
   step. **An entry's title** typed on the page is an `h1[data-edit-title]`
   drawn only while that entry is edited, posted as `title`.
 - **Links offered by name** (ADR 0149 d3): `linkChoices`
-  (`src/core/choices.ts`) gives the admin's `#popup-links` datalist and the
+  (`src/core/choices.ts`, which also offers each entry in the site's other
+  languages by its own title, ADR 0154 d6) gives the admin's `#popup-links` datalist and the
   canvas's `#cms-links` (sent with each render as `links`). A menu item is
   moved by `moveMenuNode` (`src/core/menu.ts`), which refuses a place inside
   itself, past `MENU_DEPTH` or in a full level.
@@ -743,6 +767,22 @@ What Uhlaka is and what it does: [README.md](README.md),
   (`src/site/describe-media.ts`): in the background after each picture is
   uploaded, and from Media's "Describe every picture without a description";
   it keeps a description only for a picture that still has none.
+- **What an extension's route may answer** (ADR 0041, amended 2026-12-22):
+  never code a browser runs, from the site's address where the admin is too.
+  `routeType` sends a script, SVG, XML or XHTML type as plain text, and every
+  answer but `text/html` carries `ROUTE_SANDBOX`; a page gets the site's
+  policy. Posts from blocks are counted by address (`BLOCK_POSTS`), a Test is
+  marked only from the page that shows it (`RoutePosted.shown`), and
+  `host.fetch` reads an answer only up to its limit (`readAtMost`).
+- **The site's files on Linux** (ADR 0076, amended 2026-12-22): every
+  command that opens a site goes through `closeSiteFiles` first, which takes
+  other users' rights off the database, the library, the backups and the
+  cache wherever extensions run as users of their own. A new folder the
+  program keeps beside a site is added to `siteFiles`.
+- **A product's files** are never located in what anyone reads: the open API
+  gives their names and sizes, not their ids (`entryOut` in `api-v1.ts`).
+- **Pictures fetched by an import** go through `imageFetcher` (public
+  addresses only, each redirect checked), never a plain `fetch`.
 - **The core** (`src/core/`) is pure TypeScript: no database, no framework, no
   runtime. `test/gates.test.ts` holds it to that.
 - **A visitor's address** is `clientAddress` (`src/site/client-address.ts`):
@@ -850,6 +890,23 @@ What Uhlaka is and what it does: [README.md](README.md),
   --no-package-lock playwright axe-core` then `node e2e/accessibility.cjs`.
   Motion goes under `@media (prefers-reduced-motion:no-preference)`; a
   focus is never hidden without a ring in its place.
+- **The admin's files as a browser keeps them**: `buildAdmin` minifies
+  the admin's scripts (not under `UHLAKA_COVERAGE`, whose maps read the code
+  as written, so CI's browser tests run the unminified build: run a browser
+  test without it after touching the build). `app.js`, `frame.js`,
+  `admin.css` and `fonts.css` go through `keptText` (`src/site/compress.ts`):
+  an ETag from their words, `no-cache`, 304 to a browser that has them, gzip
+  to one that takes it, never on Cloudflare (`cloudflare: true`), which
+  compresses itself. Never mark them `no-store` again: a 2.5 MB download at
+  every opening of the admin was the cost. The runtime does the same for the
+  site's files the same for everyone (an ETag, text): gzip kept by ETag
+  (`gzipKept`), its own tag (`"…-gz"`, either tag answered 304) and
+  `Vary: Accept-Encoding`; `startRuntime`'s `compress: false` (the Worker,
+  through `cloudflare: true`) turns it off, so a page kept in Cloudflare's
+  cache never carries that `Vary`. A page drawn for one visitor is never
+  compressed here. `site.css` carries `base.css` without its comments
+  (`BASE_CSS`). Code that reads a runtime answer to change it (the admin
+  bar) asks without `Accept-Encoding`, or it reads gzip as text.
 - **Speed is gated** (ADR 0099 d7, ADR 0111): CI runs `bun bench/publish.ts
   20000 --gate` on every pull request; a change past the limits in
   `bench/publish.ts` fails. A release measures `bun run bench` again and

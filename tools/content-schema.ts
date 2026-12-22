@@ -9,7 +9,7 @@
  *
  *   bun tools/content-schema.ts      writes docs/content-schema.json
  */
-import { BLOCKS, type BlockDef, COUPON_CODE_MAX, COUPON_KINDS, ENTRY_PART, MAX_COMBINATIONS, MAX_PRODUCT_OPTIONS, MAX_SHIPPING, MAX_VALUES, ORDER_STATES, type Field, FORM_FIELD_KINDS, FILE_KINDS, FORM_FILES_MAX, FORM_PERCENTS_MAX, FORMULA_MAX, PRICE_STEPS_MAX, MAX_FORM_TO, LIST_LOOKS, MARKS, POPUP_LOOK, POPUP_OFTEN, POPUP_WHEN, POPUP_WHERE, TABLE_MAX_COLUMNS, TABLE_MAX_ROWS, TRAIT_PART_PLACES, TRAIT_PART_SHOWS, TYPE_FIELD_KINDS, FIELD_FORMATS, GROUP_FIELD_KINDS, LIST_WHERE_OPS, MAX_GROUP_FIELDS, MAX_LIST_WHERE } from '../src/core/index.ts';
+import { BLOCKS, type BlockDef, COUPON_CODE_MAX, COUPON_KINDS, COUPON_PIECES_MAX, ENTRY_PART, MAX_COMBINATIONS, MAX_PRODUCT_OPTIONS, MAX_SHIPPING, MAX_VALUES, ORDER_STATES, type Field, FORM_FIELD_KINDS, FILE_KINDS, FORM_FILES_MAX, FORM_PERCENTS_MAX, FORMULA_MAX, PRICE_STEPS_MAX, MAX_FORM_TO, LIST_LOOKS, MARKS, POPUP_LOOK, POPUP_OFTEN, POPUP_WHEN, POPUP_WHERE, TABLE_MAX_COLUMNS, TABLE_MAX_ROWS, TRAIT_PART_PLACES, TRAIT_PART_SHOWS, TYPE_FIELD_KINDS, FIELD_FORMATS, GROUP_FIELD_KINDS, LIST_WHERE_OPS, MAX_GROUP_FIELDS, MAX_LIST_WHERE } from '../src/core/index.ts';
 
 /** A type's field's rules (ADR 0109 d1), checked when an entry is published, never when its draft is saved. */
 const FIELD_RULES = {
@@ -290,8 +290,9 @@ export function contentSchema(): Schema {
           giftCard: { type: 'boolean', description: 'A gift card (ADR 0135 d2): sold without VAT or coupon, never sent; its code is e-mailed once the order is paid. Its values are its price or its options\' prices.' },
           giftOwn: { type: 'object', description: 'A gift card of the buyer\'s own value, between two sums of the main currency (`"10"`, `"500"`).', required: ['min', 'max'], properties: { min: ref('money'), max: ref('money') }, additionalProperties: false },
           lowStock: { type: 'integer', minimum: 0, maximum: 100000, description: 'The owner is told when what is left of it goes down to this (ADR 0135 d4), in place of the shop\'s number.' },
-          saleFrom: { type: 'string', format: 'date', description: 'The first day its sale prices hold (ADR 0151 d1), UTC; left out, from now.' },
-          saleUntil: { type: 'string', format: 'date', description: 'The last day its sale prices hold (ADR 0151 d1), included; left out, for good.' },
+          saleFrom: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}Z)?$', description: 'The first day its sale prices hold (ADR 0151 d1), UTC, or the minute they start (`2026-12-24T18:00Z`, ADR 0154 d2); left out, from now.' },
+          saleUntil: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}Z)?$', description: 'The last day its sale prices hold (ADR 0151 d1), included, or the minute they end (ADR 0154 d2); left out, for good.' },
+          saleZone: { type: 'string', maxLength: 60, description: 'The time zone the minutes were chosen in (`Europe/Bucharest`), so the page says the hour as meant (ADR 0154 d2); left out, UTC.' },
           backorders: { type: 'boolean', description: 'A counted product (not a gift card) that may be ordered once none is left (ADR 0151 d2); its stock may then be below 0.' },
           files: {
             type: 'array',
@@ -353,7 +354,7 @@ export function contentSchema(): Schema {
               description: 'A code a buyer types in the cart (ADR 0065 d8). One coupon an order; it takes off the products, and makes delivery free only with `free` (ADR 0151 d3).',
               properties: {
                 code: { type: 'string', pattern: '^[A-Za-z0-9_-]+$', maxLength: COUPON_CODE_MAX },
-                kind: { enum: [...COUPON_KINDS], description: '`percent`: `value` from 1 to 100; `amount`: `value` is a sum in the smallest unit.' },
+                kind: { enum: [...COUPON_KINDS], description: '`percent`: `value` from 1 to 100; `amount`: `value` is a sum in the smallest unit; `items`: `value` from 1 to 100, the percentage the pieces `buy` and `get` name are made cheaper by (ADR 0154 d1).' },
                 value: { type: 'integer', minimum: 0, description: 'Above 0, unless the coupon only makes delivery free (`free`).' },
                 ends: { type: 'string', format: 'date', description: 'The last day it is taken; left out, it does not end.' },
                 uses: { anyOf: [{ type: 'integer', minimum: 1 }, { type: 'null' }], description: 'How many orders may use it; null for no limit.' },
@@ -363,6 +364,13 @@ export function contentSchema(): Schema {
                 emails: { type: 'array', maxItems: 100, items: { type: 'string', maxLength: 254 }, description: 'Only these buyers: an address, or a domain written `@example.com` (ADR 0151 d3).' },
                 free: { type: 'boolean', description: 'The order\'s delivery costs nothing (ADR 0151 d3).' },
                 renewals: { type: 'boolean', description: 'Taken off again on every renewal of an order it was used on, until it ends (ADR 0151 d5).' },
+                notProducts: { type: 'array', maxItems: 100, items: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9/-]*$' }, description: 'These products (`<type>/<slug>`) are never taken off, whatever names them (ADR 0154 d1).' },
+                notCategories: { type: 'array', maxItems: 100, items: { type: 'string', maxLength: 80 }, description: 'Products in these categories are never taken off (ADR 0154 d1).' },
+                notSale: { type: 'boolean', description: 'A product on sale is not taken off (ADR 0154 d1).' },
+                perBuyer: { type: 'integer', minimum: 1, description: 'How many orders one buyer may use it on, told apart by account, mailbox and phone (ADR 0154 d1).' },
+                buy: { type: 'integer', minimum: 0, maximum: COUPON_PIECES_MAX, description: '`items`: for every so many pieces bought (0: the cheapest pieces of the order, once) (ADR 0154 d1).' },
+                get: { type: 'integer', minimum: 1, maximum: COUPON_PIECES_MAX, description: '`items`: this many more, the cheapest, are made cheaper by `value` percent (ADR 0154 d1).' },
+                once: { type: 'boolean', description: '`items`: the offer is given once an order (ADR 0154 d1).' },
               },
             },
           },
@@ -447,6 +455,7 @@ export function contentSchema(): Schema {
                 trait: { type: 'string', description: 'Added by that extension\'s trait (ADR 0089 step 4): `<extension>/<trait>`.' },
                 ...FIELD_RULES,
                 unique: { const: true, description: 'A short text or a number: no two published entries of the type hold the same (ADR 0109 d1).' },
+                notBefore: { type: 'string', description: 'A number or a date: never below what the field of this key holds, of the same kind (ADR 0154 d8): an end not before its start.' },
                 when: { type: 'object', required: ['field', 'is'], description: 'Shown, drawn and checked only when another field of the type, a yes-or-no or a choice that is itself always shown, holds this value: `yes`, `no` or one of its choices (ADR 0109 d1).', properties: { field: { type: 'string' }, is: { type: 'string' } } },
                 fields: {
                   type: 'array',

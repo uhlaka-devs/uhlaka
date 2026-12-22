@@ -172,8 +172,10 @@ alone, as by the editor.
 
 - No limit of CPU per extension: the four places (d1) and the time limit of
   each action bound it; systemd's `CPUQuota` can be added by an operator.
-- No seccomp ban of `ptrace` and the like yet, and no check of a package's
-  signature at every start: they stay in the hardening list before beta.
+- ~~No seccomp ban of `ptrace` and the like yet, and no check of a package's
+  signature at every start: they stay in the hardening list before beta.~~
+  Built: ADR 0117 d8 (`src/site/confine.ts`; the package's signature checked
+  at each start).
 - The numbers are this process's, kept in memory: they start again from zero
   when it starts. History is the monitor's to keep.
 - No benchmark published on uhlaka.org yet (point 9's third part): `bench/`

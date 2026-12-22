@@ -32,12 +32,15 @@ const keyOf = (f: TypeField): string => f.key || slugify(f.label).replace(/-/g, 
 /** The fields "shown only when" may name: a yes-or-no or a choice that is itself always shown. */
 const switches = $derived(inGroup ? [] : siblings.filter((f) => keyOf(f) && f !== field && (f.kind === 'yesno' || f.kind === 'choice') && !f.when));
 const on = $derived(switches.find((f) => keyOf(f) === field.when?.field));
+/** The fields "not before" may name (ADR 0154 d8): another of the same kind, a number or a date. */
+const earlier = $derived(inGroup || (field.kind !== 'number' && field.kind !== 'date') ? [] : siblings.filter((f) => keyOf(f) && f !== field && f.kind === field.kind && keyOf(f) !== keyOf(field)));
+const before = $derived(earlier.find((f) => keyOf(f) === field.notBefore));
 const valuesOf = (f: TypeField | undefined): { value: string; label: string }[] =>
   !f ? [] : f.kind === 'yesno' ? [{ value: 'yes', label: t.ctypes.yes }, { value: 'no', label: t.ctypes.no }] : (f.options ?? []).map((o) => ({ value: o, label: o }));
 /** Some rule is set: the rules are shown open, and named in the summary. */
-const set = $derived(field.required === true || field.min !== undefined || field.max !== undefined || !!field.format || field.unique === true || !!field.when);
+const set = $derived(field.required === true || field.min !== undefined || field.max !== undefined || !!field.format || field.unique === true || !!field.when || !!field.notBefore);
 const summary = $derived(
-  [field.required && t.ctypes.required, field.format && t.ctypes.formats[field.format], field.unique && t.ctypes.unique, field.when && on && `${say(t.ctypes.whenOn, { field: on.label })} ${field.when.is === 'yes' ? t.ctypes.yes : field.when.is === 'no' ? t.ctypes.no : field.when.is}`]
+  [field.required && t.ctypes.required, field.format && t.ctypes.formats[field.format], field.unique && t.ctypes.unique, before && say(t.ctypes.notBeforeShort, { field: before.label }), field.when && on && `${say(t.ctypes.whenOn, { field: on.label })} ${field.when.is === 'yes' ? t.ctypes.yes : field.when.is === 'no' ? t.ctypes.no : field.when.is}`]
     .filter(Boolean)
     .join(' · '),
 );
@@ -68,6 +71,14 @@ const number = (e: Event): number | undefined => {
   {/if}
   {#if !inGroup && (field.kind === 'text' || field.kind === 'number')}
     <label class="check"><input type="checkbox" checked={field.unique === true} {disabled} onchange={(e) => onchange({ unique: e.currentTarget.checked ? true : undefined })} data-rule-unique /><span>{t.ctypes.unique}</span></label>
+  {/if}
+  {#if earlier.length}
+    <label><span>{field.kind === 'date' ? t.ctypes.notBeforeDate : t.ctypes.notBeforeNumber}</span>
+      <select value={before ? keyOf(before) : ''} {disabled} onchange={(e) => onchange({ notBefore: e.currentTarget.value || undefined })} data-rule-not-before>
+        <option value="">{t.ctypes.notBeforeNone}</option>
+        {#each earlier as one (keyOf(one))}<option value={keyOf(one)}>{one.label}</option>{/each}
+      </select>
+    </label>
   {/if}
   {#if switches.length}
     <div class="pair">

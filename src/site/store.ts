@@ -2808,7 +2808,7 @@ export class Store {
     return listed(type, rows.map((row) => row.post)).map((post) => {
       const { published, changed } = state.get(post.slug) as { published: boolean; changed: boolean };
       // Each language it is in, at its address in the editor, with how much still shows the main language (ADR 0054).
-      const translations = Object.entries(post.translations ?? {}).map(([language, t]) => ({ language, slug: `${prefixOf(language)}/${t.slug || post.slug}`, missing: missingEntryWords(type, post, t).length, split: t.blocks !== null }));
+      const translations = Object.entries(post.translations ?? {}).map(([language, t]) => ({ language, slug: `${prefixOf(language)}/${t.slug || post.slug}`, ...(t.title ? { title: t.title } : {}), missing: missingEntryWords(type, post, t).length, split: t.blocks !== null }));
       const terms = [...post.categories, ...post.tags];
       return { slug: post.slug, title: post.title, date: post.date, published, changed, ...(translations.length ? { translations } : {}), ...(terms.length ? { terms } : {}), ...(post.categories.length ? { categories: post.categories } : {}), ...(post.only ? { only: post.only } : {}) };
     });
