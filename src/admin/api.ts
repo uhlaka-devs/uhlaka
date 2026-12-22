@@ -1078,6 +1078,9 @@ export const api = {
   readySites: (language = '') => call<{ sites: ReadyCard[]; blank: boolean }>('GET', `/api/ready-sites${language ? `?language=${encodeURIComponent(language)}` : ''}`),
   /** Copies one: whole into a site with nothing of its own (`new`), only its style, or its pages beside the site's own. */
   applyReadySite: (id: string, how: 'new' | 'style' | 'pages', without = false) => call<{ report: ReadyReport }>('POST', `/api/ready-sites/${encodeURIComponent(id)}`, { how, without }),
+  /** Whether a site without an owner is opened with its platform's setup code (ADR 0087 d3), and the code, for the first page's link. */
+  setup: () => call<{ code: boolean }>('GET', '/api/setup'),
+  openSetup: (code: string) => call<{ secret: string }>('POST', '/api/setup', { code }),
   link: (secret: string) =>
     call<{ kind: 'setup' | 'invite' | 'reset'; email: string; name: string; site?: { name: string; language: string }; languages?: { language: string; name: string; reviewed?: number; download?: boolean }[]; ready?: ReadyCard[] }>('POST', '/api/link', { secret }),
   useLink: (secret: string, fields: { name?: string; email?: string; password: string; siteName?: string; language?: string; ready?: string }) => call<{ me: Me } | CodeNeeded>('POST', '/api/link/use', { secret, ...fields }),

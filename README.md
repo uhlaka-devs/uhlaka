@@ -153,7 +153,17 @@ Part by part, with what is still missing: [docs/status.md](docs/status.md).
 
 ## Install
 
-The installer asks, one step at a time, where the site will live: only this
+Without a terminal ([ADR 0087](docs/adr/0087-the-kind-of-site-chosen-at-download.md)),
+from the first release after 0.1.0-alpha.17:
+
+- **On your computer**, for a static site: download the app from the
+  [releases](https://github.com/uhlaka-devs/uhlaka/releases) and open it.
+  `Uhlaka-Setup.exe` for Windows, `Uhlaka.dmg` for macOS, `Uhlaka-x64.AppImage`
+  for Linux. The site is kept in `Documents/Uhlaka`.
+- **On Render**, for a site with everything working:
+  [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/uhlaka-devs/uhlaka)
+
+Or with one command. The installer asks, one step at a time, where the site will live: only this
 computer, a server of yours, Docker, or a ready platform (Railway, Render,
 Fly.io) ([ADR 0048](docs/adr/0048-the-installer-in-steps.md)), and how a new
 site starts: with sample pages to put your own words in, or empty.

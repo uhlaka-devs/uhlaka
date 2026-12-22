@@ -1,0 +1,124 @@
+name: Desktop app
+
+# The app opened with a double click (ADR 0087 d2), made for Windows, macOS and
+# Linux and tried on each as a person would use it: installed, started, started
+# a second time, stopped, removed (tools/desktop-smoke.ts). A pull request that
+# touches it runs this; the release workflow calls it, and publishes the very
+# files tried here.
+on:
+  pull_request:
+    paths:
+      - desktop/**
+      - tools/desktop*
+      - tools/build.ts
+      - src/site/desktop.ts
+      - src/site/cli.ts
+      - src/site/update.ts
+      - .github/workflows/desktop.yml
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
+      - run: bun install --frozen-lockfile
+      - name: The launcher's own tests
+        working-directory: desktop
+        run: test -z "$(gofmt -l .)" && go vet . && GOOS=windows go vet . && go test .
+      - run: sudo apt-get update -q && sudo apt-get install -y -q nsis squashfs-tools
+      - run: bun tools/build.ts dist-bin --targets=linux-x64,linux-arm64,windows-x64
+      - run: bun tools/desktop.ts dist-bin --apps=windows,linux
+      - name: Try the AppImage
+        env:
+          # The runner has no FUSE; on a person's computer the file is opened in place.
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: dbus-run-session -- bun tools/desktop-smoke.ts "$PWD/dist-bin/Uhlaka-x64.AppImage"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app-linux-windows
+          path: |
+            dist-bin/Uhlaka-*.AppImage
+            dist-bin/Uhlaka-Setup.exe
+          if-no-files-found: error
+
+  windows:
+    needs: linux
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - uses: actions/download-artifact@v8
+        with:
+          name: app-linux-windows
+          path: app
+      - name: Install, try and remove it
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = "$env:LOCALAPPDATA\Programs\Uhlaka\Uhlaka.exe"
+          Start-Process -Wait app\Uhlaka-Setup.exe -ArgumentList '/S'
+          if (-not (Test-Path $app)) { throw 'it was not installed' }
+          if (-not (Test-Path "$([Environment]::GetFolderPath('Programs'))\Uhlaka.lnk")) { throw 'it is not in the Start menu' }
+          bun tools/desktop-smoke.ts $app
+          if ($LASTEXITCODE) { throw 'the app did not do what it should' }
+          # Installed again while it runs, as an update does; then in its own folders, as a person has it.
+          Start-Process $app
+          $site = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Uhlaka\my-site\site.db'
+          for ($i = 0; $i -lt 60 -and -not (Test-Path $site); $i++) { Start-Sleep 1 }
+          if (-not (Test-Path $site)) { throw 'no site in Documents' }
+          Start-Process -Wait app\Uhlaka-Setup.exe -ArgumentList '/S'
+          if (Get-Process Uhlaka, uhlaka -ErrorAction SilentlyContinue) { throw 'it was installed over a running one' }
+          Start-Process -Wait "$env:LOCALAPPDATA\Programs\Uhlaka\Uninstall.exe" -ArgumentList '/S', "_?=$env:LOCALAPPDATA\Programs\Uhlaka"
+          if (Test-Path $app) { throw 'it was not removed' }
+          if (-not (Test-Path $site)) { throw 'removing the app removed the site' }
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
+      - run: bun install --frozen-lockfile
+      - run: cd desktop && go vet . && go test .
+      - run: bun tools/build.ts dist-bin --targets=darwin-x64,darwin-arm64
+      - run: bun tools/desktop.ts dist-bin --apps=macos
+      - name: Install and try it
+        timeout-minutes: 10
+        run: |
+          volume=$(hdiutil attach -nobrowse dist-bin/Uhlaka.dmg | awk -F'\t' '/Volumes/ { print $NF }')
+          cp -R "$volume/Uhlaka.app" /Applications/
+          hdiutil detach "$volume"
+          codesign --verify --deep /Applications/Uhlaka.app
+          lipo -archs /Applications/Uhlaka.app/Contents/MacOS/Uhlaka
+          bun tools/desktop-smoke.ts /Applications/Uhlaka.app/Contents/MacOS/Uhlaka
+          # As a double click does it: the second one is an event to the app that runs.
+          work=$(mktemp -d)
+          try() { open -a /Applications/Uhlaka.app --env UHLAKA_APP_DATA="$work/data" --env UHLAKA_APP_SITES="$work/sites" --env UHLAKA_APP_BROWSER="$work/browser"; }
+          opened() { for i in $(seq 60); do [ "$(cat "$work/browser" 2>/dev/null | wc -l)" -ge "$1" ] && return; sleep 1; done; cat "$work/data/uhlaka.log"; exit 1; }
+          try; opened 1; try; opened 2
+          UHLAKA_APP_DATA="$work/data" UHLAKA_APP_SITES="$work/sites" /Applications/Uhlaka.app/Contents/MacOS/Uhlaka --stop
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app-macos
+          path: dist-bin/Uhlaka.dmg
+          if-no-files-found: error
