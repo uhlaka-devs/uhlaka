@@ -129,7 +129,8 @@ tests.
 ## What this does not do
 
 - No group inside a group, no formulas, no field computed from others.
-- No rule that compares two fields ("end after start"): later, if asked.
+- ~~No rule that compares two fields ("end after start"): later, if asked.~~
+  Built: ADR 0154 d8 ("not before").
 - No "today" in a list's condition yet (d3).
 - The table of field values serves the API and uniqueness; the site's own
   build still reads the published entries it holds, as before.
