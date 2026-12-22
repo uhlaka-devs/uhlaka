@@ -80,7 +80,7 @@
   },
   "layout": {
     "header": {
-      "arrangement": "logo-centre",
+      "arrangement": "centered",
       "sticky": false
     },
     "footer": {
