@@ -58,6 +58,12 @@ export interface TypeField {
   format?: FieldFormat;
   /** A short text or a number: no two published entries of the type hold the same. */
   unique?: true;
+  /**
+   * A number or a date: never below what another field of the type, of the
+   * same kind, holds (ADR 0154 d8): an end not before its start, a highest
+   * price not below the lowest. Checked when both hold a value.
+   */
+  notBefore?: string;
   /** Shown, drawn and checked only when another field of the type, a yes-or-no or a choice, holds this value: `yes`, `no` or one of its choices (ADR 0109 d1). */
   when?: { field: string; is: string };
   /** A repeating group's fields (ADR 0109 d2): each item of the list holds one of each. */
@@ -367,6 +373,13 @@ function cleanFields(input: unknown, inGroup = false): TypeField[] {
       const is = str(when.is, 60).trim();
       const holds = on?.kind === 'yesno' ? is === 'yes' || is === 'no' : on?.kind === 'choice' ? (on.options ?? []).includes(is) : false;
       if (on && holds) field.when = { field: on.key, is };
+    }
+    // "Not before" names another field of the same kind, a number or a date (ADR 0154 d8).
+    for (const [i, field] of out.entries()) {
+      const raw = (Array.isArray(input) ? input : []).filter(isObject).find((r) => (keyOf(r.key) || keyOf(str(r.label, 60))) === field.key);
+      const asked = raw && typeof raw.notBefore === 'string' ? keyOf(raw.notBefore) : '';
+      const other = asked ? out.find((f) => f.key === asked && f.key !== field.key) : undefined;
+      if (other && (field.kind === 'number' || field.kind === 'date') && other.kind === field.kind) out[i] = { ...field, notBefore: other.key };
     }
   }
   return out;
