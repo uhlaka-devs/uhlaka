@@ -562,6 +562,9 @@ What Uhlaka is and what it does: [README.md](README.md),
   order of its own; an order given back in parts never gets the whole storno.
   `POST /api/shop/refund` gives one; a payment extension is asked
   `checkout.refund` only when the owner chooses it, and a refusal keeps nothing.
+  The order is claimed (its `updated_at`) before the extension is asked, so of
+  two people giving money back at once only one asks it; keep any new way
+  that moves money behind such a claim.
 - **Planned sales, backorders, coupon limits** (ADR 0151 d1–d3): a
   product's `saleFrom` / `saleUntil` (UTC days, the last included) decide
   whether its sale holds: always ask `priceOf(product, variant, now)` or
