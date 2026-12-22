@@ -111,6 +111,34 @@ const assert = (condition, message) => {
     assert(images.length === 1 && /^\/media\/[a-f0-9]{32}\.png$/.test(images[0].content.image?.src ?? '') && blocks.length === before + 3, 'dropped onto a picture block, the picture fills it and no block is added');
     if (shots) await page.screenshot({ path: join(shots, 'dropped.png') });
 
+    // ADR 0154 d5. A picture dropped onto the gallery is added to it, a PDF onto the list of files to that list.
+    for (const [type, name, kind] of [['gallery', 'blue-wall.png', 'image/png'], ['files', 'menu.pdf', 'application/pdf']]) {
+      await frame().evaluate(async ([type, name, kind]) => {
+        let file;
+        if (kind === 'image/png') {
+          const c = document.createElement('canvas');
+          c.width = c.height = 80;
+          c.getContext('2d').fillRect(0, 0, 80, 80);
+          file = new File([await new Promise((done) => c.toBlob(done, 'image/png'))], name, { type: kind });
+        } else file = new File(['%PDF-1.4\n% a menu\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n'], name, { type: kind });
+        const data = new DataTransfer();
+        data.items.add(file);
+        const block = document.querySelector(`#cms-root [data-type="${type}"]`);
+        block.scrollIntoView({ block: 'center' });
+        const box = block.getBoundingClientRect();
+        const at = { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2, bubbles: true, cancelable: true, dataTransfer: data };
+        block.dispatchEvent(new DragEvent('dragover', at));
+        block.dispatchEvent(new DragEvent('drop', at));
+      }, [type, name, kind]);
+      const count = (b) => (type === 'gallery' ? b.content.images.length : b.content.items.length);
+      for (let i = 0; i < 100 && count((await stored()).find((b) => b.type === type)) < 2 + (type === 'gallery' ? 1 : 0); i++) await page.waitForTimeout(200);
+    }
+    blocks = await stored();
+    assert(blocks.length === before + 3, 'dropped onto a gallery or a list of files, no block is added');
+    assert(blocks.find((b) => b.type === 'gallery').content.images.length === 3, 'the picture went into the gallery, after its two');
+    const listed = blocks.find((b) => b.type === 'files').content.items.map((i) => i.file.label).join(',');
+    assert(listed === 'price-list,menu', `the PDF went into the list of files, after the first (${listed})`);
+
     // d3. The formatting bar's link offers the site's pages and posts by name.
     const links = await frame().evaluate(() => [...document.querySelectorAll('#cms-links option')].map((o) => [o.value, o.label]));
     assert(links.some(([href, label]) => href === '/blog/a-table-for-twelve/' && /A table for twelve/.test(label)), `a post is offered by its title (${links.length} places)`);
