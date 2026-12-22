@@ -297,7 +297,7 @@ describe('visitors', () => {
 });
 
 describe('7. OpenID Connect', () => {
-  const app = { id: 'the-app', secret: 's', team: '', key: '', tenant: '' };
+  const app = { id: 'the-app', secret: 's', team: '', key: '', tenant: '', issuer: '', label: '' };
   const b64 = (value: unknown): string => Buffer.from(typeof value === 'string' ? value : JSON.stringify(value)).toString('base64url');
   const now = Date.now();
   const claims = (more: Record<string, unknown> = {}) => ({ iss: 'https://accounts.google.com', aud: 'the-app', sub: 'p-1', nonce: 'n', iat: Math.floor(now / 1000), exp: Math.floor(now / 1000) + 600, ...more });
