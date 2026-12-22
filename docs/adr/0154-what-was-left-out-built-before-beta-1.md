@@ -11,7 +11,7 @@
   onto a gallery or a list of files, links in another language), ADR 0046
   and ADR 0047 (a video's poster from the video), ADR 0109 "What this does
   not do" (a rule comparing two fields), ADR 0148 d8 (a calendar feed for
-  each person), ADR 0153 d5 (a booking deposit: see d10), ADR 0146 d3
+  each person), ADR 0153 d5 (a booking deposit, d10), ADR 0146 d3
 - **Builds on:** ADR 0065 d8 and ADR 0151 d3 (coupons), ADR 0151 d1 (a sale
   planned for some days), ADR 0151 d4 (days free, plan changes), ADR 0134
   (currencies), ADR 0149 d1 and d3, ADR 0109 d1, ADR 0148 d4
@@ -137,13 +137,40 @@ Bookings 1.4.0.
 
 ### d10. A deposit for a booking
 
-Built with this record, as its own piece of work in the program, Bookings,
-Accounting (Romania) and e-Factura; the way the rest is paid was put to
-David on 2026-12-22, with the recommendation that the owner chooses it for
-each service (online through a link sent before the date, or at the place).
-The deposit has an advance invoice and the rest a final invoice that
-subtracts it, as Romanian VAT asks. Its own amendment here says how, once
-built.
+A service may ask for a **percent when booking**, the rest paid later, as
+WooCommerce Deposits and the hotel and salon plugins do. How the rest is paid
+was put to David on 2026-12-22, recommending that the owner choose it for
+each service; built so while the answer waits.
+
+- **The program.** `host.orders.make({ deposit })` (1 to 99) makes an order
+  that holds only that part of the whole: a line "Deposit (30%)" for each VAT
+  rate, its percent of what the rate comes to after the coupon, nothing sent.
+  The whole (its lines, its coupon, its totals) is kept on the order
+  (`data.deposit`), whose page says it. Its invoice is the **advance
+  invoice**.
+- **The rest.** `host.orders.rest(id, tell?)`, once the deposit is paid,
+  makes one order, once: the whole, its coupon as it was, then each line of
+  the deposit **taken off at its VAT rate**, a line of quantity -1 (its price
+  positive, as EN 16931 wants: BR-27). Its invoice is therefore the **final
+  invoice that deducts the advance**, as Romanian VAT asks, and its VAT each
+  rate's of the whole less the deposit's. A deduction takes no share of the
+  coupon, of a part refund, or of stock; `restOf` names the deposit, and the
+  deposit's `deposit.rest` the rest. The coupon took one use, with the
+  deposit; the rest's never counts again for a buyer's limit.
+- **Bookings 1.4.0.** A service's **Deposit paid when booking, in percent**,
+  **The rest is paid** (online, before the date, or at the place) and **Days
+  before the date the rest is asked for** (3). One date, with the services
+  added after it, or a stay; a series is paid whole. The clock asks for the
+  rest those days before: online, the visitor is e-mailed their booking's
+  page, which says what is left and offers to pay it; at the place, nobody is
+  told and the owner marks that order paid in Orders when the money is taken.
+  Cancelled with the money back, a rest already paid goes back too.
+- **The invoicing apps.** SmartBill and Oblio (Accounting, Romania 1.3.0) put
+  the coupon before the deduction, so it takes off only what is bought, and a
+  line of no product (a deposit, a form) is a service, out of the stock; FGO
+  already took lines of quantity -1. NETOPIA (1.2.0) is sent one product of
+  what is paid when a line is negative. e-Factura writes the program's own
+  invoice, quantity -1 included, and needs nothing.
 
 ## Also found built, and struck through
 
@@ -166,7 +193,12 @@ built.
 - `docs/content-schema.json` and `docs/openapi.json` say the new parts; the
   SDK's `orders.changePlan` takes `currency`.
 - The user's guides (`uhlaka-website`, `docs/en/`) say how to do each.
-- Bookings 1.4.0 (the feed for each person) works with the program as it is.
+- Bookings 1.4.0 (the feed for each person, the deposit) needs the program
+  with `orders.rest` (0.1.0-alpha.18). Accounting (Romania) 1.3.0 and
+  NETOPIA 1.2.0 take the deduction's lines.
+- An order may now hold a line of quantity -1 (only the rest of a deposit);
+  `OrderData` gains `deposit` and `restOf`, the SDK `orders.make({ deposit })`
+  and `orders.rest`.
 
 ## Verification
 
@@ -187,3 +219,14 @@ dropped onto a gallery and a PDF onto a list of files go into them; a video
 dropped on the page gives its own poster. In `uhlaka-extensions`,
 `bookings/test/bookings.test.ts`: each person's feed shows that calendar
 alone and a new owner's address makes new ones.
+
+For d10, `test/booking-deposit.test.ts`: a deposit of 30% of two rates with a
+coupon, a line each; its page saying the whole and the rest; the rest made
+once, after payment only, deducting each line at its rate, its VAT that of
+the whole less the deposit; the final invoice adding up to what is paid,
+the coupon shared by the goods alone, the UBL line of quantity -1 with a
+positive price; a percent out of bounds refused before the coupon is taken.
+In `uhlaka-extensions`: Bookings, the deposit order, the rest asked for the
+days before (online with the page sent, at the place untold), paid in full;
+Accounting (Romania), SmartBill's and Oblio's lines in order; NETOPIA, one
+product for an order with a deduction.

@@ -368,7 +368,12 @@ What Uhlaka is and what it does: [README.md](README.md),
 - **A booking paid** (ADR 0114): an extension that uses `orders` makes an
   order of one product with `host.orders.make` (its price now, a `detail`
   under the line, no delivery); the buyer chooses how to pay on the order's
-  page. An extension writes to a visitor's address only when they typed it
+  page. With `deposit` (1–99, ADR 0154 d10) the order holds that percent, a
+  line for each VAT rate (`depositLines`), the whole in `data.deposit`;
+  `host.orders.rest(id, tell?)` makes the rest once it is paid: the whole
+  less each deposit line, a line of **quantity -1** at its rate (`restOf`).
+  Such a line takes no coupon share (`goodsByRate`, the invoice's discount,
+  `discountShares`): anything new that reads order lines must allow it. An extension writes to a visitor's address only when they typed it
   into one of its blocks (`host.mail.send(address, …)`, kept in the
   extension's `~addresses`, at most 10 an hour); a page a route answers may
   carry `posts`, buttons that post back to it; a block's field may be a
