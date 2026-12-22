@@ -734,6 +734,22 @@ What Uhlaka is and what it does: [README.md](README.md),
   (`src/site/describe-media.ts`): in the background after each picture is
   uploaded, and from Media's "Describe every picture without a description";
   it keeps a description only for a picture that still has none.
+- **What an extension's route may answer** (ADR 0041, amended 2026-12-22):
+  never code a browser runs, from the site's address where the admin is too.
+  `routeType` sends a script, SVG, XML or XHTML type as plain text, and every
+  answer but `text/html` carries `ROUTE_SANDBOX`; a page gets the site's
+  policy. Posts from blocks are counted by address (`BLOCK_POSTS`), a Test is
+  marked only from the page that shows it (`RoutePosted.shown`), and
+  `host.fetch` reads an answer only up to its limit (`readAtMost`).
+- **The site's files on Linux** (ADR 0076, amended 2026-12-22): every
+  command that opens a site goes through `closeSiteFiles` first, which takes
+  other users' rights off the database, the library, the backups and the
+  cache wherever extensions run as users of their own. A new folder the
+  program keeps beside a site is added to `siteFiles`.
+- **A product's files** are never located in what anyone reads: the open API
+  gives their names and sizes, not their ids (`entryOut` in `api-v1.ts`).
+- **Pictures fetched by an import** go through `imageFetcher` (public
+  addresses only, each redirect checked), never a plain `fetch`.
 - **The core** (`src/core/`) is pure TypeScript: no database, no framework, no
   runtime. `test/gates.test.ts` holds it to that.
 - **A visitor's address** is `clientAddress` (`src/site/client-address.ts`):

@@ -104,6 +104,59 @@ export const ROUTE_MAX_BYTES = 64 * 1024;
 const UNSAID = new Set(['cookie', 'x-uhlaka-token']);
 /** Headers a route's answer may set. */
 const SAID = ['content-type', 'location', 'cache-control'];
+/**
+ * A type a browser would run as code, or draw as a document that runs code
+ * outside the site's own rules: never served from a route. The site's pages
+ * allow scripts from the site's own address (`script-src 'self'`), and the
+ * admin is on that address too, so a script an extension served there would
+ * act as whoever opened it. Such an answer is sent as plain text.
+ */
+const RUNS = /javascript|ecmascript|jscript|livescript|wasm|xml|xsl|html|svg|multipart|x-shockwave|java-archive|x-java|mpegurl|cache-manifest/i;
+/** What the browser is told of an answer that is not a page of the site: it is drawn with no script, as from nowhere (CSP sandbox). */
+export const ROUTE_SANDBOX = "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; frame-ancestors 'none'";
+
+/**
+ * The type an extension's route may answer with: its own, unless it is one a
+ * browser runs (`RUNS`) or not a type at all, then plain text. `text/html`
+ * is kept: the runtime gives it the site's rules.
+ */
+/** An answer's bytes, read until `max`: null as soon as it holds more, the rest never read. */
+export async function readAtMost(response: Response, max: number): Promise<Uint8Array | null> {
+  if (Number(response.headers.get('content-length') ?? 0) > max) {
+    await response.body?.cancel().catch(() => {});
+    return null;
+  }
+  if (!response.body) return new Uint8Array(0);
+  const reader = response.body.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    parts.push(value);
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.byteLength;
+  }
+  return out;
+}
+
+export function routeType(given: string | undefined, fallback: string): string {
+  if (given === undefined) return fallback;
+  const essence = given.split(';')[0]?.trim().toLowerCase() ?? '';
+  // Written one way, so the runtime that gives a page the site's rules always knows it for one.
+  if (essence === 'text/html') return 'text/html; charset=utf-8';
+  if (!/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/.test(essence) || RUNS.test(essence)) return 'text/plain; charset=utf-8';
+  return given;
+}
 
 /**
  * Draws what a route answers as a page (ADR 0062 d6), in the site's layout and
@@ -113,6 +166,16 @@ export type DrawPage = (page: { title: unknown; blocks: unknown }, language: str
 
 /** Where a block's form sends the visitor back to: an address on this site, never elsewhere. */
 const BACK = /^\/(?!\/)[^\s\\#?]*$/;
+
+/**
+ * What the runtime adds to a post from one of an extension's blocks: whether
+ * the address it came from is still sending too many, and whether the page at
+ * `back` shows the block `form` (a published page of the site, as built).
+ */
+export interface RoutePosted {
+  tooMany?: () => Promise<boolean>;
+  shown?: (back: string, form: string) => Promise<boolean>;
+}
 
 /** What the owner is shown about a package before installing it. */
 export interface ExtensionOffer {
@@ -563,10 +626,10 @@ export function extensionHost(
         // A redirect could lead anywhere: it is answered as it came, not followed.
         const response = await outbound(url.href, { method: init.method ?? 'GET', headers: init.headers ?? {}, body: init.body, redirect: 'manual', signal: AbortSignal.timeout(action.timeoutSeconds * 1000) });
         // A label's PDF is bytes, not text (ADR 0079 d6): read as such, it is given whole, in base64.
-        const bytes = init.as === 'base64' ? new Uint8Array(await response.arrayBuffer()) : null;
-        if (bytes && bytes.length > FETCH_MAX_BYTES) throw new Error('the answer is larger than 5 MB');
-        const body = bytes ? Buffer.from(bytes).toString('base64') : await response.text();
-        if (!bytes && body.length > FETCH_MAX_BYTES) throw new Error('the answer is larger than 5 MB');
+        // Read only up to the limit: an answer is never held whole before it is measured.
+        const read = await readAtMost(response, FETCH_MAX_BYTES);
+        if (read === null) throw new Error('the answer is larger than 5 MB');
+        const body = init.as === 'base64' ? Buffer.from(read).toString('base64') : new TextDecoder().decode(read);
         return { status: response.status, headers: Object.fromEntries(response.headers), body };
       }
       case 'published': {
@@ -926,7 +989,7 @@ export function extensionHost(
    * `{ page: { title, blocks } }` is drawn in the site's layout; no answer
    * sends the visitor back to the block, to `#…-sent`.
    */
-  async function route(name: string, path: string, request: Request, draw?: DrawPage): Promise<Response> {
+  async function route(name: string, path: string, request: Request, draw?: DrawPage, posted: RoutePosted = {}): Promise<Response> {
     const extension = (await store.extension(name)) ?? null;
     const found = extension?.enabled ? extension.manifest.routes.find((r) => r.path === path.replace(/\/+$/, '')) : undefined;
     if (!extension || !found) return say('not found\n', 404);
@@ -946,6 +1009,8 @@ export function extensionHost(
       const to = BACK.test(form.get('back') ?? '') ? (form.get('back') as string) : '/';
       back = `${to}${anchor ? `${anchor}-sent` : ''}`;
       if (form.get('website')) return new Response(null, { status: 303, headers: { location: back } });
+      // A few from one address at a time, as a form's: a block that books or signs up needs no account (anonymous posts were unbounded).
+      if (posted.tooMany && (await posted.tooMany())) return new Response(null, { status: 303, headers: { location: `${to}${anchor ? `${anchor}-failed` : ''}` } });
       const { fields, problems } = cleanBlockPost(block, form);
       if (problems.length) return new Response(null, { status: 303, headers: { location: `${to}${anchor ? `${anchor}-failed` : ''}` } });
       // The page it was sent from, its address on this site: the lesson a "Mark as done" is on (ADR 0089 step 6).
@@ -959,7 +1024,10 @@ export function extensionHost(
       }
       // A Test is marked here, from the block as published, so the right answers never leave the site.
       if (block.asks === 'questions') {
-        const placed = await publishedBlock(store, form.get('form') ?? '');
+        // The Test is the one shown on the page it says it came from: the page is what the extension records as passed.
+        const id = form.get('form') ?? '';
+        if (posted.shown && !(await posted.shown(to, id))) return new Response(null, { status: 303, headers: { location: `${to}${anchor ? `${anchor}-failed` : ''}` } });
+        const placed = await publishedBlock(store, id);
         if (!placed || placed.type !== 'extension' || placed.content.block !== `${name}/${block.name}`) return new Response(null, { status: 303, headers: { location: `${to}${anchor ? `${anchor}-failed` : ''}` } });
         sent.test = markTest(testQuestions(placed.content), testPass(placed.content), (key) => form.getAll(key));
       }
@@ -1007,7 +1075,9 @@ export function extensionHost(
     const headers: Record<string, string> = { 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' };
     for (const [key, value] of Object.entries(asked)) if (SAID.includes(key.toLowerCase()) && typeof value === 'string' && !/[\r\n]/.test(value)) headers[key.toLowerCase()] = value;
     const text = typeof given.body === 'string' ? given.body : given.body === undefined || given.body === null ? '' : JSON.stringify(given.body);
-    headers['content-type'] ??= typeof given.body === 'string' || text === '' ? 'text/plain; charset=utf-8' : 'application/json; charset=utf-8';
+    headers['content-type'] = routeType(headers['content-type'], typeof given.body === 'string' || text === '' ? 'text/plain; charset=utf-8' : 'application/json; charset=utf-8');
+    // Anything but a page of the site, which the runtime gives the site's rules, is drawn with no script and no origin (CSP sandbox).
+    if (!headers['content-type'].toLowerCase().startsWith('text/html')) headers['content-security-policy'] = ROUTE_SANDBOX;
     return new Response(status === 204 || status === 304 ? null : text, { status, headers });
   }
 
