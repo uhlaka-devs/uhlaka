@@ -11,17 +11,23 @@
  *
  * With `--key`, a file made by `tools/extension-key.ts`, the package is signed
  * (ADR 0096 d2): a released program installs only signed ones. A manifest that
- * does not say `uhlakaMaxVersion` gets the next minor version of its minimum
- * while it is 0.x, and the next major one after (ADR 0096 d4).
+ * does not say `uhlakaMaxVersion` gets the next major version of its minimum,
+ * and 2.0.0 for a minimum in 0.x: beta 1 is 1.0.0, and what works with it works
+ * until 2.0.0 (ADR 0096 d4, amended by ADR 0141 d1).
  */
 import { join } from 'node:path';
 import { EXTENSION_FORMAT, EXTENSION_FORMAT_3, EXTENSION_FORMAT_4, parseExtension } from '../src/core/index.ts';
 import { readKeyFile, signPackage } from '../src/site/signature.ts';
 
-/** The first version of the program an extension is not said to work with, from the first it works with (ADR 0096 d4). */
+/**
+ * The first version of the program an extension is not said to work with, from
+ * the first it works with (ADR 0096 d4): the next major one. A minimum in 0.x
+ * gives 2.0.0, since the program goes from its last alpha (0.1.0-alpha.N) to
+ * 1.0.0-beta.1 and keeps the extension contract until 2.0.0 (ADR 0141 d1).
+ */
 export function nextBreaking(min: string): string {
-  const [major = 0, minor = 0] = min.split('-')[0]!.split('.').map((n) => Number(n) || 0);
-  return major === 0 ? `0.${minor + 1}.0` : `${major + 1}.0.0`;
+  const major = Number(min.split('-')[0]!.split('.')[0]) || 0;
+  return `${Math.max(major, 1) + 1}.0.0`;
 }
 
 export async function packExtension(folder: string, out = folder, keyFile?: string): Promise<{ file: string; sha256: string }> {
