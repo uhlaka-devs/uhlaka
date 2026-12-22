@@ -146,6 +146,9 @@ it apart is how, and the difference is in the details.
 - Bring a WordPress site from its export file: pages, posts, images, menu and
   categories, with links rewritten and old addresses still working. You see
   what would come over before anything is written.
+- Bring a site from Wix, Squarespace, Shopify or anywhere else by its address
+  alone: its public pages become pages you edit, with pictures, menu and old
+  addresses.
 - Take the content of a Uhlaka site to another in one file, from Export to
   Import: pages, entries, sections, forms, pictures, the style and settings.
 

@@ -1040,6 +1040,9 @@ export const api = {
       `/api/import/run?types=${encodeURIComponent(choices.types.join(','))}&categories=${encodeURIComponent(choices.categories.join(','))}&images=${choices.images ? 1 : 0}&settings=${choices.settings ? 1 : 0}${choices.shop === undefined ? '' : shopQuery(choices.shop)}`,
       file,
     ),
+  /** Starts reading a site by its address (ADR 0161); `importProgress` says how far it is, then what would come. */
+  importSite: (address: string, mine: boolean) => call<ImportProgress>('POST', '/api/import/site', { address, mine }),
+  importSiteRun: (choices: { images: boolean; settings: boolean }) => call<ImportProgress>('POST', '/api/import/site/run', choices),
   importProgress: () => call<ImportProgress>('GET', '/api/import'),
   importForget: () => call<ImportProgress>('DELETE', '/api/import'),
   /** The body is the file itself; the server reads what it is from its bytes. */

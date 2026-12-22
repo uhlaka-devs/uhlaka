@@ -83,6 +83,7 @@ jobs:
           node e2e/editor.cjs
           node e2e/editor-beta.cjs
           node e2e/import.cjs
+          node e2e/import-address.cjs
           node e2e/templates.cjs
           node e2e/forms.cjs
           node e2e/admin.cjs

@@ -35,6 +35,7 @@ and in the README; stage 3, part by part, in [ADR 0060](adr/0060-stage-3-core-an
 | A block that lists entries of a type on any page (latest posts, a few projects) | done |
 | Each content type's page designed in the builder, with the entry's parts placed in it | done |
 | WordPress import: pages, posts, images, menu, links rewritten, old addresses kept alive, a report of what did not come over; galleries as gallery blocks (ADR 0150) | done |
+| A site moved by its address from Wix, Squarespace, Shopify or any public site: pages, posts, pictures, menu, translations and redirects, the plan shown first (ADR 0161) | built, waiting for the decision |
 | A category or a kind of entry brought as a new type or into one the site has, with its fields from Advanced Custom Fields (text, choices, pictures, files, dates, links, galleries, repeaters, links to entries) (ADR 0016, ADR 0150) | done |
 | A WooCommerce shop imported from the same export file (ADR 0136): products with their variants, prices, codes, weights, VAT classes, stock, categories, tags and pictures, the reviews with the shop's answers, the coupons, the old shop's addresses; the shop turned on; the currency, VAT and weight unit asked on the import screen; products in other languages from WPML or Polylang as their translations (ADR 0150); orders and customers left out | done |
 | Import from the admin: choose the file, see what would come over and what would not, then run it | done |

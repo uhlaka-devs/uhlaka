@@ -1,7 +1,8 @@
 <script lang="ts">
 /**
  * Bringing in a WordPress site from the admin (ADR 0012), or a content file
- * another Uhlaka site made (ADR 0057 d2). The file is read first and nothing
+ * another Uhlaka site made (ADR 0057 d2), or a site read by its address
+ * (ADR 0161). What is brought is read first and nothing
  * is written: the owner sees what would come over and what would not,
  * chooses, and only then starts it.
  */
@@ -43,6 +44,11 @@ const shopChoice = (): { currency: string; prices: 'with' | 'without'; weight: '
 let progress = $state.raw<ImportProgress>({ status: 'idle' });
 let busy = $state(false);
 let problem = $state('');
+/** A site read by its address (ADR 0161). */
+let address = $state('');
+let mine = $state(false);
+/** The plan already offered with its settings ticked, so that a choice made since is kept. */
+let offered = false;
 let fileInput: HTMLInputElement | undefined = $state();
 
 const attempt = async (work: () => Promise<void>): Promise<void> => {
@@ -90,17 +96,34 @@ function section(nicename: string, on: boolean): void {
 }
 
 async function watch(): Promise<void> {
-  while (progress.status === 'running') {
+  while (progress.status === 'running' || progress.status === 'reading') {
     await new Promise((resolve) => setTimeout(resolve, 700));
     progress = await api.importProgress();
+  }
+  if (progress.status === 'read') {
+    preview = progress.preview;
+    // A site with nothing of its own takes the old one's name and menu unless told otherwise.
+    if (preview.blank && !offered) settings = true;
+    offered = true;
   }
   if (progress.status === 'done') await ondone();
 }
 
+const readAddress = (event: Event): Promise<void> => {
+  event.preventDefault();
+  return attempt(async () => {
+    file = null;
+    preview = null;
+    progress = await api.importSite(address, mine);
+    await watch();
+  });
+};
+
 const run = (): Promise<void> =>
   attempt(async () => {
-    if (!file) return;
-    progress = await api.importRun(file, { types: withOnto(chosen, 'type'), categories: withOnto(sections, 'category'), images, settings, shop: shopChoice() });
+    if (preview?.kind === 'address') progress = await api.importSiteRun({ images, settings });
+    else if (!file) return;
+    else progress = await api.importRun(file, { types: withOnto(chosen, 'type'), categories: withOnto(sections, 'category'), images, settings, shop: shopChoice() });
     await watch();
   });
 
@@ -138,7 +161,12 @@ onMount(() =>
   {#if problem}<p class="bad" role="alert">{problem}</p>{/if}
   <input type="file" accept=".xml,text/xml,application/xml,.json,application/json" bind:this={fileInput} onchange={choose} hidden data-import-file />
 
-  {#if progress.status === 'running'}
+  {#if progress.status === 'reading'}
+    <p role="status" data-import-reading>{say(t.imp.addressReading, { done: progress.done, total: progress.total })}</p>
+    <progress value={progress.done} max={progress.total} aria-label={t.imp.addressRead}></progress>
+    <p class="hint">{t.imp.addressReadingHint}</p>
+    <button type="button" onclick={again}>{t.imp.addressStop}</button>
+  {:else if progress.status === 'running'}
     <p data-import-running>{progress.total ? say(t.imp.copying, { done: progress.done, total: progress.total }) : t.imp.writing}</p>
     {#if progress.total}<progress value={progress.done} max={progress.total}></progress>{/if}
     <p class="hint">{t.imp.stay}</p>
@@ -157,10 +185,24 @@ onMount(() =>
     </div>
   {:else}
     {#if progress.status === 'failed'}<p class="bad" role="alert">{say(t.imp.failed, { reason: progress.error })}</p>{/if}
+    {#if preview?.kind === 'address'}
+      <p><button type="button" onclick={again} disabled={busy} data-import-other-site>{t.imp.addressOther}</button></p>
+    {:else}
+    <h2>{t.imp.fileHeading}</h2>
     <p class="intro">{t.imp.intro}</p>
     <p class="intro">{t.imp.introContent}</p>
     <p><button type="button" class={preview ? '' : 'primary'} onclick={() => fileInput?.click()} disabled={busy} data-import-choose>{file ? t.imp.other : t.imp.choose}</button> {#if file}<span class="quiet">{file.name}</span>{/if}</p>
     {#if file && !preview && busy}<p class="hint">{t.imp.reading}</p>{/if}
+    {#if !file}
+      <h2 class="second">{t.imp.addressHeading}</h2>
+      <p class="intro">{t.imp.addressIntro}</p>
+      <form class="address" onsubmit={readAddress}>
+        <label>{t.imp.address} <input type="text" inputmode="url" autocomplete="off" placeholder="https://www.example.com" bind:value={address} required disabled={busy} data-import-address /></label>
+        <label class="check"><input type="checkbox" bind:checked={mine} required disabled={busy} data-import-mine /> {t.imp.addressMine}</label>
+        <button type="submit" class="primary" disabled={busy || !mine || !address.trim()} data-import-read>{t.imp.addressRead}</button>
+      </form>
+    {/if}
+    {/if}
     {#if preview}
       <div class="card" data-import-preview>
         <h2>{say(t.imp.found, { name: preview.site.name })}</h2>
@@ -254,6 +296,9 @@ onMount(() =>
   h2 { margin: 0 0 var(--sp-1); font-size: var(--size-l); }
   h3 { margin: var(--sp-5) 0 var(--sp-1); font-size: var(--size-l); }
   .intro { max-width: 46rem; }
+  h2.second { margin-top: var(--sp-6); }
+  .address { display: grid; gap: var(--sp-2); justify-items: start; max-width: 46rem; }
+  .address input[type='text'] { display: block; width: min(30rem, 100%); margin-top: var(--sp-1); }
   .card { max-width: 46rem; padding: var(--sp-5) var(--sp-6); background: var(--surface-lowest); border: 1px solid var(--outline-variant); border-radius: var(--shape-sm); }
   .counts { list-style: none; margin: var(--sp-3) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-6); }
   .counts strong { font-size: var(--size-xl); }
