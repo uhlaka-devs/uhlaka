@@ -291,6 +291,8 @@ interface Dialect {
   insertNew: (table: string, columns: string[]) => string;
   /** The meta table's key column: a reserved word in MySQL. */
   key: string;
+  /** A test that a text column holds a piece of text (one `?`), as bytes: no pattern, no case folded. */
+  contains: (column: string) => string;
 }
 
 const marks = (columns: string[]): string => columns.map(() => '?').join(', ');
@@ -360,7 +362,7 @@ const SQLITE: Dialect = {
   upsert: (table, columns, key, update) =>
     `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${marks(columns)}) ON CONFLICT (${key.join(', ')}) DO UPDATE SET ${update.map((c) => `${c} = excluded.${c}`).join(', ')}`,
   insertNew: (table, columns) => `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${marks(columns)}) ON CONFLICT DO NOTHING`,
-  key: 'key',
+  key: 'key',  contains: (column) => `instr(${column}, ?) > 0`,
 };
 
 // An address or a name is at most 255 characters here; the core cuts them far shorter.
@@ -428,7 +430,7 @@ const POSTGRES: Dialect = {
   params: (query) => {
     let n = 0;
     return query.replace(/\?/g, () => `$${++n}`);
-  },
+  },  contains: (column) => `strpos(${column}, ?) > 0`,
 };
 
 // Binary collation: an address compares as its bytes, as it does in the other two.
@@ -503,6 +505,8 @@ const MYSQL: Dialect = {
     `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${marks(columns)}) ON DUPLICATE KEY UPDATE ${update.map((c) => `${c} = VALUES(${c})`).join(', ')}`,
   insertNew: (table, columns) => `INSERT IGNORE INTO ${table} (${columns.join(', ')}) VALUES (${marks(columns)})`,
   key: '`key`',
+  // The tables are utf8mb4_bin: INSTR compares bytes, as the others do.
+  contains: (column) => `INSTR(${column}, ?) > 0`,
 };
 
 const DIALECTS: Record<DatabaseKind, Dialect> = { sqlite: SQLITE, postgres: POSTGRES, mysql: MYSQL };
@@ -4744,9 +4748,14 @@ export class Store {
     return (await this.changed('UPDATE extension_jobs SET last_at = ? WHERE extension = ? AND action = ? AND last_at = ?', [at, extension, action, last.last_at])) === 1;
   }
 
-  /** The rows of one of an extension's collections, oldest first. */
-  async extensionRows(extension: string, collection: string): Promise<ExtensionRow[]> {
-    const rows = await this.rows<{ id: string; data: string; updated_at: string }>('SELECT id, data, updated_at FROM extension_rows WHERE extension = ? AND collection = ? ORDER BY id', [extension, collection]);
+  /**
+   * The rows of one of an extension's collections, oldest first. With
+   * `holding`, only rows whose kept text holds each of those pieces: a search
+   * narrows what is read before it reads it (`findPieces`).
+   */
+  async extensionRows(extension: string, collection: string, holding: readonly string[] = []): Promise<ExtensionRow[]> {
+    const narrowed = holding.map(() => ` AND ${this.dialect.contains('data')}`).join('');
+    const rows = await this.rows<{ id: string; data: string; updated_at: string }>(`SELECT id, data, updated_at FROM extension_rows WHERE extension = ? AND collection = ?${narrowed} ORDER BY id`, [extension, collection, ...holding]);
     return rows.map((row) => ({ ...(JSON.parse(row.data) as Record<string, unknown>), id: row.id }));
   }
 

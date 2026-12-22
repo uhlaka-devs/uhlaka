@@ -321,7 +321,12 @@ What Uhlaka is and what it does: [README.md](README.md),
   own folder, the SDK ([`sdk/`](sdk/), MIT, `@uhlaka/sdk`) and packages
   (ADR 0095); `test/gates.test.ts` holds the statistics to that. A change to
   the extension format or the host here is followed by moving the submodule
-  in `uhlaka-extensions`. Each action of an extension is one transaction: its
+  in `uhlaka-extensions`. An extension's `find` by a unique field reads one
+  row (`extension_unique`); any other is narrowed by the database first to
+  the rows whose kept text holds each exact value it asks for (`findPieces`,
+  `"field":value` in the compact JSON every row is kept as; `contains` of the
+  dialect), then `findRows` decides. Keep every write of `extension_rows.data`
+  `JSON.stringify` with no spaces, or a narrowed search misses rows. Each action of an extension is one transaction: its
   own writes are held and kept together when it answers, or dropped
   (`src/site/extension-work.ts`); at most four calls of one extension at once,
   256 MB, off after five crashes in ten minutes (ADR 0110). The seccomp filter
