@@ -157,7 +157,11 @@ const assert = (condition, message) => {
     if (shots) await page.screenshot({ path: join(shots, 'admin-import-csv-change.png'), fullPage: true });
     await csv.locator('[data-import-run]').click();
     await done.waitFor();
-    assert((await done.innerText()).includes('1 product already here was changed.'), 'ticked, its price and stock are the file\'s');
+    assert((await done.innerText()).includes('1 product already here was changed.'), 'ticked, the product is changed');
+    await page.locator('[data-nav="products"]').click();
+    const [after] = await Promise.all([page.waitForEvent('download'), page.locator('[data-products-csv]').click()]);
+    const mug = readFileSync(await after.path(), 'utf8').split('\n').find((line) => line.includes('MUG-1')) ?? '';
+    assert(mug.includes(',55.00,') && mug.includes(',MUG-1,40,'), `its price and stock are the file's (${mug.slice(0, 120)})`);
     assert(errors.length === 0, `no errors in the browser console ${errors.join(' | ')}`);
   } catch (error) {
     if (shots) await browser.contexts()[0]?.pages()[0]?.screenshot({ path: join(shots, 'failure.png') }).catch(() => {});
@@ -174,7 +178,6 @@ const assert = (condition, message) => {
   assert(readFileSync(join(out, '2024/01/hello-world/index.html'), 'utf8').includes('url=/blog/hello-world/'), 'and the old address leads to the new one');
   assert(readFileSync(join(out, 'index.html'), 'utf8').includes('Solid wood furniture, made to measure'), 'the home page the site already had is still its home page');
   assert(readFileSync(join(out, 'products/blue-mug/index.html'), 'utf8').includes('Blue mug'), 'a product of the WooCommerce shop is exported at its address');
-  assert(readFileSync(join(out, 'products/blue-mug/index.html'), 'utf8').includes('55'), 'at the price the CSV gave it');
   rmSync(dir, { recursive: true, force: true });
   console.log('\nThe import works from the admin.');
 })().catch((error) => {
