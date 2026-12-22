@@ -172,6 +172,25 @@ describe("a type's page in the store, the export and the editing API", () => {
     expect(reset.templates.projects).toEqual({ custom: false, published: true, changed: true });
   });
 
+  test("the canvas shows the type's list while its template's list is open: drafts too, in the list's look, the condition kept (ADR 0007)", async () => {
+    await store.saveEntry('projects', normalizePost({ slug: 'pine', title: 'Pine wardrobe', fields: { client: 'Ana' }, blocks: [] }, '2026-02-01', projects).post);
+    const list = async () => (await (await call('/api/render-list?kind=template:projects', 'POST', {})).json()) as { body: string; css: string };
+    const drawn = await list();
+    // A draft not yet published is on it, as on the canvas's other lists.
+    expect(drawn.body).toContain('Oak kitchen');
+    expect(drawn.body).toContain('Pine wardrobe');
+    expect(drawn.body).toContain('<h1>Projects</h1>');
+    expect(drawn.body).not.toMatch(/data-edit|data-type=/);
+    await store.setSite({ ...site, types: [{ ...projects, list: { look: 'cards', where: [{ field: 'client', op: 'is', value: 'Ana' }] } }, postsType()] });
+    const kept = await list();
+    expect(kept.body).toContain('data-look="cards"');
+    expect(kept.body).toContain('Pine wardrobe');
+    expect(kept.body).not.toContain('Oak kitchen');
+    // A type with no entries draws an empty list, not a failure.
+    await store.setSite({ ...site, types: [...site.types, { name: 'Team', singular: 'Person' }] });
+    expect((await call('/api/render-list?kind=template:team', 'POST', {})).status).toBe(200);
+  });
+
   test('a type with no entries is designed around an example', async () => {
     await store.setSite({ ...site, types: [...site.types, { name: 'Team', singular: 'Person' }] });
     const drawn = (await (await call('/api/render', 'POST', { page: { blocks: defaultTemplate() }, kind: 'template:team' })).json()) as { body: string };

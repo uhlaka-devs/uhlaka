@@ -143,8 +143,8 @@ its notes in `AGENTS.md` / `docs/`:
 - Points and loyalty, subscriptions boxes, gift cards sold by others
   (marketplaces): extensions.
 - A wishlist shared with others or made public; a registry (weddings).
-- More than one e-mail per cart left behind (a series): an extension's, or
-  later if asked.
+- ~~More than one e-mail per cart left behind (a series): an extension's, or
+  later if asked.~~ Built: ADR 0153 d3 (up to three).
 
 ## As built
 

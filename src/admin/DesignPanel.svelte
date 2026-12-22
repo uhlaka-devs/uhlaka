@@ -31,6 +31,7 @@ let {
   accounts = false,
   handPicked = 0,
   templateType = $bindable(''),
+  templateTab = $bindable('list'),
   custom = {},
   categories = {},
   brought = [],
@@ -64,6 +65,8 @@ let {
   handPicked?: number;
   /** The content type whose template is open (ADR 0088). */
   templateType?: string;
+  /** Its open tab (ADR 0088 d2): what the canvas shows. */
+  templateTab?: 'list' | 'entry';
   /** Which types have a page of their own (ADR 0015). */
   custom?: Record<string, { custom: boolean }>;
   /** The categories each type's entries are in (ADR 0152 d4). */
@@ -110,7 +113,7 @@ let {
   {:else if part === 'header'}
     <HeaderPanel {site} {siteStyle} {pages} {lists} {sections} {shop} {onsite} {onsitestyle} />
   {:else if part === 'templates'}
-    <TemplatesPanel {site} {siteStyle} {sections} {shop} {accounts} {custom} {categories} {brought} {onsite} {onsitestyle} {onpage} {onsitepage} {ontype} bind:type={templateType} />
+    <TemplatesPanel {site} {siteStyle} {sections} {shop} {accounts} {custom} {categories} {brought} {onsite} {onsitestyle} {onpage} {onsitepage} {ontype} bind:type={templateType} bind:tab={templateTab} />
   {:else}
     <FooterPanel {site} {siteStyle} {sections} {onsite} {onsitestyle} />
   {/if}

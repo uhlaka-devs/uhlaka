@@ -144,10 +144,10 @@ any other.
 
 ## Not done
 
-- A file dropped onto a block other than a picture (a gallery, a list of
-  files) is added beside it, not into it.
-- The list of links names an entry in another language by its main
-  language's title only.
+- ~~A file dropped onto a block other than a picture (a gallery, a list of
+  files) is added beside it, not into it.~~ Built: ADR 0154 d5.
+- ~~The list of links names an entry in another language by its main
+  language's title only.~~ Built: ADR 0154 d6.
 
 ## Verification
 

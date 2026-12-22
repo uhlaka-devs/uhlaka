@@ -69,6 +69,9 @@ describe('what a refund gives back', () => {
     const shares = discountShares(order.data);
     expect(shares.reduce((a, b) => a + b, 0)).toBe(1000);
     expect(shares).toEqual([833, 167]);
+    // Shared to the nearest cent, as the invoice shares it (a half or more goes up), the last line taking what is left.
+    const odd = { ...order.data, lines: [{ ...order.data.lines[0]!, price: 500, quantity: 3 }, { ...order.data.lines[1]!, price: 500, quantity: 1 }], totals: { ...order.data.totals, discount: 101 } };
+    expect(discountShares(odd)).toEqual([76, 25]);
   });
 
   test('one mug, then the rest piece by piece: the refunds add up to the total to the cent', () => {
@@ -215,6 +218,62 @@ describe('giving money back from the Orders screen', () => {
     expect(answer.body.refund).toMatchObject({ total: 2000, way: 'provider', said: 're_123' });
     expect(asked.at(-1)).toEqual({ id: '1', amount: 2000, currency: 'RON', reason: '' });
     await settled(store);
+  });
+
+  test('two people giving money back at once: the extension is asked once, and the other is told to open the order again', async () => {
+    let asks = 0;
+    let release: () => void = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    const refunder: Refunder = {
+      can: async () => true,
+      refund: async () => {
+        asks++;
+        await held;
+        return 're_once';
+      },
+    };
+    const { store, id, shop, call } = await site('provider-twice', anOrder('stripe:card'), refunder);
+    await shop.lent.paid(id);
+    const first = call('POST', '/api/shop/refund', { id, shipping: true, way: 'provider' });
+    const second = call('POST', '/api/shop/refund', { id, shipping: true, way: 'provider' });
+    await Bun.sleep(50);
+    release();
+    const answers = await Promise.all([first, second]);
+    expect(asks).toBe(1);
+    expect(answers.map((a) => a.status).sort()).toEqual([200, 409]);
+    expect(answers.find((a) => a.status === 409)?.body).toEqual({ error: 'someone else changed this order: open it again' });
+    const refunds = ((await call('GET', `/api/shop/orders?id=${id}`)).body.order as Order).data.refunds ?? [];
+    expect(refunds.map((r) => [r.total, r.said])).toEqual([[2000, 're_once']]);
+    await settled(store);
+  });
+
+  test('an extension that refuses leaves the order as it was: the next refund is not told someone else changed it', async () => {
+    let yes = false;
+    const refunder: Refunder = { can: async () => true, refund: async () => (yes ? 're_2' : Promise.reject(new Error('Stripe: not now'))) };
+    const { store, id, shop, call } = await site('provider-after-no', anOrder('stripe:card'), refunder);
+    await shop.lent.paid(id);
+    expect((await call('POST', '/api/shop/refund', { id, shipping: true, way: 'provider' })).status).toBe(502);
+    yes = true;
+    expect((await call('POST', '/api/shop/refund', { id, shipping: true, way: 'provider' })).status).toBe(200);
+    await settled(store);
+  });
+
+  test('an order someone else changed in the same moment is not changed, refunded or told twice', async () => {
+    const { store, id, shop, call } = await site('changed-meanwhile', anOrder());
+    await shop.lent.paid(id);
+    await settled(store);
+    const mails = async () => (await store.database().rows('SELECT id FROM mail_queue')).length;
+    const before = await mails();
+    // The other person's change lands first: the guarded statement then finds the order no longer as it was read.
+    await store.database().run('CREATE TRIGGER changed_meanwhile BEFORE UPDATE ON shop_orders BEGIN SELECT RAISE(IGNORE); END');
+    expect(await call('PUT', '/api/shop/orders', { id, state: 'sent' })).toEqual({ status: 409, body: { error: 'someone else changed this order: open it again' } });
+    expect(await call('POST', '/api/shop/refund', { id, shipping: true, way: 'owner' })).toEqual({ status: 409, body: { error: 'someone else changed this order: open it again' } });
+    await store.database().run('DROP TRIGGER changed_meanwhile');
+    const order = (await call('GET', `/api/shop/orders?id=${id}`)).body.order as Order;
+    expect(order.state).toBe('paid');
+    expect(order.data.refunds).toBeUndefined();
+    expect(await mails()).toBe(before);
+    expect((await store.database().rows("SELECT id FROM shop_invoices WHERE kind = 'refund'")).length).toBe(0);
   });
 
   test('an order not yet paid gives nothing back', async () => {

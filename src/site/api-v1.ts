@@ -226,6 +226,8 @@ export function apiV1(options: V1Options) {
 
   const entryOut = (post: Post): Omit<Post, 'author' | 'comments'> => {
     const { author: _a, comments: _c, ...kept } = post;
+    // A product's files reach only those who paid (ADR 0126 d4): anyone is told their names and sizes, never where they are kept.
+    if (kept.product?.files?.length) return { ...kept, product: { ...kept.product, files: kept.product.files.map(({ id: _id, ...file }) => file) as typeof kept.product.files } };
     return kept;
   };
 
