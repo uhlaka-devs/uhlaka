@@ -11,7 +11,7 @@
 import { type Block, type BlockStyle, styleFor } from '../core/index.ts';
 import { t } from './messages.ts';
 
-let { block, onpaste, onstyle, onkeep }: { block: Block; onpaste: (block: Block) => void; onstyle: (style: BlockStyle) => void; onkeep: (name: string) => Promise<void> } = $props();
+let { block, onnote, onpaste, onstyle, onkeep }: { block: Block; onnote?: () => void; onpaste: (block: Block) => void; onstyle: (style: BlockStyle) => void; onkeep: (name: string) => Promise<void> } = $props();
 
 const BLOCK_KEY = 'uhlaka:copied-block';
 const STYLE_KEY = 'uhlaka:copied-style';
@@ -60,6 +60,7 @@ async function keep(): Promise<void> {
   <button type="button" class="quiet" onclick={copyStyle} data-copy-style>{t.blockTools.copyStyle}</button>
   <button type="button" class="quiet" disabled={!copied.style} onclick={pasteStyle} data-paste-style>{t.blockTools.pasteStyle}</button>
   <button type="button" class="quiet" onclick={() => (keeping = !keeping)} aria-expanded={keeping} data-keep-block>{t.blockTools.keep}</button>
+  {#if onnote}<button type="button" class="quiet" onclick={onnote} data-note-block-tool>{t.notes.onBlock}</button>{/if}
 </div>
 {#if keeping}
   <form class="keep" onsubmit={(e) => (e.preventDefault(), void keep())}>

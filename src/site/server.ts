@@ -21,7 +21,7 @@ import { HEALTH_PATH, METRICS_PATH } from './operator.ts';
 import { cleanMoveFrom, type Fetch as MoveFetch, type MoveFrom } from './move.ts';
 import { type BackupShelf, backups, keptElsewhere, type LastBackup, type Remote, type S3Settings } from './backup.ts';
 import { isEmail, type Mailer, smtpMailer } from './mail.ts';
-import { backupFailedMail, defaultTemplate as defaultMail, extensionMailKey, mailAddress, newBrowserMail, normalizeMailSettings, normalizeTemplates, ORDER_TEMPLATES, siteMailer, type Template, TEMPLATES } from './site-mail.ts';
+import { backupFailedMail, colleagueNoteMail, defaultTemplate as defaultMail, extensionMailKey, mailAddress, newBrowserMail, normalizeMailSettings, normalizeTemplates, ORDER_TEMPLATES, siteMailer, type Template, TEMPLATES } from './site-mail.ts';
 import { openMailQueue } from './mail-queue.ts';
 import { startRuntime } from './runtime.ts';
 import { zoneFor } from './stats.ts';
@@ -53,6 +53,7 @@ import { type ApiKey, ENDED, fillPreviewUrl, keyEnded, SCOPES, type Scope } from
 import { apiRequest, MCP_PATH, mcpServer } from './mcp.ts';
 import { WEBHOOK_EVENTS, webhooks } from './webhooks.ts';
 import { moderate, moderation } from './conversations.ts';
+import { colleagueNotes } from './notes.ts';
 import { VERSION } from './version.ts';
 import { backTo, barHtml, barLinks, barWords, SIGN_OUT_PATH, withBar } from './admin-bar.ts';
 import { productsTypeFor, shopGate } from '../parts/shop/gate.ts';
@@ -701,6 +702,8 @@ export async function startEditor(
     visitorAccounts: ((await store.visitorSettings()) as { on?: unknown } | null)?.on === true,
     // Whether the site is closed to visitors (ADR 0139 d8): said at the top of the admin to everyone in it.
     closed: await store.closed(),
+    // How many conversations between colleagues wait for this person (ADR 0160 d3).
+    notesWaiting: await noted.waiting(me),
     ...(await lists()),
   });
 
@@ -1107,7 +1110,8 @@ export async function startEditor(
     if (path.startsWith('/api/extensions')) return path.split('/')[4] === 'each' ? no() : null;
     if (path === '/api/locks') return reading ? null : no();
     // Saying who has a page open is everyone's (ADR 0098 d2); a preview link is for what they may change (d3), and only those who write everything stop them all.
-    if (path === '/api/editing') return null;
+    // A note changes nothing on the page: whoever may read it may leave one (ADR 0160 d2).
+    if (path === '/api/editing' || path === '/api/notes') return null;
     if (path === '/api/preview' && method === 'DELETE') return no('only the owner and the editors stop the preview links');
     const body = reading || method === 'DELETE' ? {} : ((await request.clone().json().catch(() => ({}))) as Record<string, unknown>);
     const kind = String(url.searchParams.get('kind') ?? body.kind ?? 'page');
@@ -1299,15 +1303,19 @@ export async function startEditor(
   /**
    * The row a page, a section or an entry the builder names is kept in
    * (ADR 0098 d1): its kind (`page`, `_section` or a type) and the address
-   * of what it is a translation of. Null for what is not kept that way: a
+   * of what it is a translation of, with the translation's language ('' for
+   * the main one). Null for what is not kept that way: a
    * type's page, a page of the site.
    */
-  async function rowOf(asked: string, slug: string): Promise<{ kind: string; slug: string } | null> {
-    if (asked === 'page') return { kind: 'page', slug: (await store.locate(slug))?.of ?? slug };
-    if (asked === SECTION_KIND) return { kind: SECTION_KIND, slug: (await store.locateSection(slug))?.of ?? slug };
+  async function rowOf(asked: string, slug: string): Promise<{ kind: string; slug: string; language: string } | null> {
+    if (asked === 'page' || asked === SECTION_KIND) {
+      const placed = asked === 'page' ? await store.locate(slug) : await store.locateSection(slug);
+      return { kind: asked, slug: placed?.of ?? slug, language: placed?.translated ? placed.language : '' };
+    }
     if (asked.startsWith('template:') || asked.startsWith(SITE_PAGE_KIND)) return null;
     const type = await store.type(asked === 'post' ? POSTS_TYPE : asked);
-    return { kind: type.id, slug: (await store.locateEntry(type.id, slug))?.of ?? slug };
+    const placed = await store.locateEntry(type.id, slug);
+    return { kind: type.id, slug: placed?.of ?? slug, language: placed?.language ?? '' };
   }
 
   /** What the builder is told of someone: their name, or their address when they gave none. */
@@ -1315,6 +1323,18 @@ export async function startEditor(
     const user = await store.user(id);
     return user ? user.name || user.email : '';
   };
+
+  /** Notes between colleagues (ADR 0160), with the email that tells of one, through the site's queue. */
+  const noted = colleagueNotes(store, {
+    rowOf,
+    tell: async (to, note) => {
+      if (!publicAddress || !(await siteMailer(store, mailEnvironment))) return;
+      const site = await store.site();
+      const queue = await openMailQueue(store, mailEnvironment, options.log ?? console.log);
+      const link = `${publicAddress}/admin/#at=${encodeURIComponent(`notes/${note.kind}/${note.address}`).replaceAll('%2F', '/')}`;
+      for (const person of to) await queue.queue(person.email, 'note', colleagueNoteMail(site.adminLanguage || site.language, { name: person.name || person.email, who: note.who, site: site.name || new URL(publicAddress).host, title: note.title, note: note.text, link }));
+    },
+  });
 
   /**
    * Two people on one page (ADR 0098): `POST /api/editing` says the builder
@@ -1330,9 +1350,9 @@ export async function startEditor(
         return json({ ok: true });
       }
       const at = await rowOf(String(body.kind ?? 'page'), String(body.slug ?? ''));
-      if (!at) return json({ editors: [], revision: null });
+      if (!at) return json({ editors: [], revision: null, notes: '' });
       const others = await store.seeEditing(at.kind, at.slug, me.id);
-      return json({ editors: (await Promise.all(others.map(nameOf))).filter(Boolean).map((name) => ({ name })), revision: await store.revision(at.kind, at.slug) });
+      return json({ editors: (await Promise.all(others.map(nameOf))).filter(Boolean).map((name) => ({ name })), revision: await store.revision(at.kind, at.slug), notes: await store.colleagueNotesMark(at.kind, at.slug) });
     }
     if (request.method === 'DELETE') {
       await store.resetPreviewSecret();
@@ -1354,12 +1374,13 @@ export async function startEditor(
    * when, and the builder offers to take theirs or keep its own. Keeping its
    * own sends `keepTheirs`, and their draft is kept among the versions first.
    */
-  async function api(request: Request, url: URL, me: User): Promise<Response> {
+  async function api(request: Request, url: URL, me: User, via = ''): Promise<Response> {
     const route = `${request.method} ${url.pathname}`;
-    if (url.pathname !== '/api/editing' && url.pathname !== '/api/preview' && route !== 'PUT /api/page' && route !== 'GET /api/page') return apiCalls(request, url, me);
+    if (url.pathname !== '/api/editing' && url.pathname !== '/api/preview' && url.pathname !== '/api/notes' && route !== 'PUT /api/page' && route !== 'GET /api/page') return apiCalls(request, url, me);
     const refused = await refusedTo(request, url, me);
     if (refused) return refused;
     if (url.pathname === '/api/editing' || url.pathname === '/api/preview') return together(request, url, me);
+    if (url.pathname === '/api/notes') return noted.api(request, url, me, via);
     const body = route === 'PUT /api/page' ? ((await request.clone().json().catch(() => ({}))) as Record<string, unknown>) : {};
     const asked = String(url.searchParams.get('kind') ?? body.kind ?? 'page');
     const page = isObject(body.page) ? body.page : {};
@@ -1985,9 +2006,10 @@ export async function startEditor(
     const shopNow = await site.shop.settings();
     const orders = shopNow.on && (user.role === 'owner' || (user.role === 'editor' && shopNow.editors === true));
     const waiting = writesAll(user.role) ? await store.waiting(orders).catch(() => ({ comments: 0, review: 0, orders: 0 })) : { comments: 0, review: 0, orders: 0 };
+    const notes = await noted.waiting(user).catch(() => 0);
     const person = { name: user.name || user.email, role: user.role };
     const closed = (await store.closed())?.how;
-    const bar = barHtml(person, barLinks(person, facts, words, language), waiting, words, language, `${url.pathname}${url.search}`, closed);
+    const bar = barHtml(person, barLinks(person, facts, words, language), { ...waiting, notes }, words, language, `${url.pathname}${url.search}`, closed);
     const sent = new Headers(answered.headers);
     sent.delete('content-length');
     sent.delete('etag');
@@ -2119,7 +2141,7 @@ export async function startEditor(
       if (ownerOnly(request.method, url.pathname) && me.role !== 'owner') return json({ error: 'only the owner may do this' }, 403);
       // Written in the activity log (ADR 0106 d2), with the key's name when a program or an agent made it.
       const via = key && key.id !== 'session' ? key.name : '';
-      return people ? people.record(request, url, me, () => api(request, url, me), { via }) : api(request, url, me);
+      return people ? people.record(request, url, me, () => api(request, url, me, via), { via }) : api(request, url, me, via);
     },
   });
   /**

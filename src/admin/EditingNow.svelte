@@ -4,13 +4,14 @@
  * is open here, without anything pushed: the server is told this page is open,
  * and answers who else said so lately and when the page was last saved. A
  * save newer than the one opened here is passed on, so the builder can show
- * it when nothing here is waiting to be saved.
+ * it when nothing here is waiting to be saved; so is a mark that changes with
+ * the notes on it (ADR 0160 d4).
  */
 import { onDestroy } from 'svelte';
 import { api, type Kind } from './api.ts';
 import { say, t } from './messages.ts';
 
-let { slug, kind, onnewer }: { slug: string; kind: Kind; onnewer: (revision: string) => void } = $props();
+let { slug, kind, onnewer, onnotes }: { slug: string; kind: Kind; onnewer: (revision: string) => void; onnotes: (mark: string) => void } = $props();
 
 const EVERY = 20_000;
 let editors = $state.raw<string[]>([]);
@@ -22,6 +23,7 @@ async function look(): Promise<void> {
     const seen = await api.editing(slug, kind);
     editors = seen.editors.map((e) => e.name);
     if (seen.revision) onnewer(seen.revision);
+    onnotes(seen.notes);
   } catch {
     // Not knowing who else is here never stops anyone from writing.
   }

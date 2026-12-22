@@ -173,6 +173,12 @@ export const MIGRATIONS: readonly Migration[] = [
       await store.settleKeyForSigningIn();
     },
   },
+  {
+    to: 21,
+    what: 'notes between colleagues on pages, sections and entries (ADR 0160)',
+    // A new table, `notes`, which the schema makes; nothing that was there changes.
+    up: async () => {},
+  },
 ];
 
 /** The schema version from which the site's key for signing in is kept outside the database. */

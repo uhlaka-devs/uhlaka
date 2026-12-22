@@ -42,7 +42,7 @@ interface Route {
   path: string;
   summary: string;
   description?: string;
-  tag: 'Site' | 'Pages' | 'Entries' | 'Media' | 'Keys' | 'Activity';
+  tag: 'Site' | 'Pages' | 'Entries' | 'Media' | 'Notes' | 'Keys' | 'Activity';
   /** What the key must be allowed; `open` for what anyone reads, `key` for any key at all. */
   needs: 'open' | 'key' | Scope;
   params?: Param[];
@@ -59,6 +59,11 @@ const SLUG = (what: string): Param => ({ name: 'slug', in: 'query', required: tr
 
 const PAGE_EXAMPLE = { slug: 'about', title: 'About us', description: 'Who we are.', inMenu: true, blocks: [{ type: 'hero', content: { title: 'About us' } }] };
 const ENTRY_EXAMPLE = { slug: 'first-post', title: 'First post', date: '2026-12-02', description: '', excerpt: '', cover: null, categories: [], tags: [], fields: {}, blocks: [] };
+
+const NOTE_EXAMPLE = {
+  id: '5f0c…', kind: 'page', slug: 'about', block: 'b7Kq2', language: '', by: { id: 'u1', name: 'Ana' }, for: { id: 'u2', name: 'Mihai' }, text: 'Is this price still right?', at: '2026-12-22T10:00:00.000Z',
+  edited: false, mine: false, removable: false, done: null, settles: true, waits: true, answers: [],
+};
 
 /** Every call, in the order the description lists them. The handler below answers these and no other. */
 export const ROUTES: readonly Route[] = [
@@ -93,6 +98,40 @@ export const ROUTES: readonly Route[] = [
     answer: { description: 'The draft as kept, what was cleaned away, its new revision, and whether it waits for review.', example: { entry: ENTRY_EXAMPLE, issues: [], revision: '2026-12-02T10:01:00.000Z', review: false } },
   },
   { method: 'POST', path: '/types/{type}/entry/publish', tag: 'Entries', needs: 'publish', summary: 'Publish an entry\'s draft', params: [TYPE], body: { description: 'The entry\'s address.', example: { slug: 'first-post' } }, answer: { description: 'Done.', example: { published: true } } },
+  {
+    method: 'GET',
+    path: '/notes',
+    tag: 'Notes',
+    needs: 'read',
+    summary: 'The notes colleagues left on pages and entries',
+    description:
+      'What the people of the admin say to each other about a draft (ADR 0160); visitors never see it. With `kind` and `slug`, every conversation on that page or entry, done ones too; without them, every open one. `block` is the id of the block a note is about, as the draft gives it. `waits` says it waits for the key\'s person.',
+    params: [
+      { name: 'kind', in: 'query', description: '`page`, or a content type\'s id.' },
+      { name: 'slug', in: 'query', description: 'The page\'s or entry\'s address without its slashes; the home page is the empty one.' },
+    ],
+    answer: { description: 'The conversations, oldest first, each with its answers, and how many wait for the key\'s person.', example: { notes: [NOTE_EXAMPLE], waiting: 1 } },
+  },
+  {
+    method: 'POST',
+    path: '/notes',
+    tag: 'Notes',
+    needs: 'write',
+    summary: 'Leave a note, or answer one',
+    description: 'A note is on a page or an entry (`kind`, `slug`), on one of its blocks with `block`, and for one person with `for` (their id). With `parent`, the `id` of a note, it answers that one, and opens it again when it was done. It is shown with the key\'s name beside the person\'s.',
+    body: { description: 'The note.', example: { kind: 'page', slug: 'about', block: 'b7Kq2', text: 'Is this price still right?' } },
+    answer: { description: 'The conversations on that page as they are now, and the new note\'s `id`.', example: { id: '5f0c…', notes: [NOTE_EXAMPLE], waiting: 0 } },
+  },
+  {
+    method: 'PUT',
+    path: '/notes',
+    tag: 'Notes',
+    needs: 'write',
+    summary: 'Mark a note done, open it again, or change its words',
+    description: '`done` for the note that starts a conversation; `text` only for a note the key\'s person wrote.',
+    body: { description: 'The note\'s `id`, and `done` or `text`.', example: { id: '5f0c…', done: true } },
+    answer: { description: 'The conversations on that page as they are now.', example: { notes: [], waiting: 0 } },
+  },
   {
     method: 'GET',
     path: '/activity',
@@ -430,6 +469,17 @@ export function apiV1(options: V1Options) {
         const done = await admin(found as { user: User; key: ApiKey }, 'POST', '/api/publish', { kind: t.id, slug: String(body.slug ?? '') });
         return done.status === 200 ? answer({ published: true }) : answer(done.data, done.status);
       }
+      case 'GET /notes': {
+        const kind = url.searchParams.get('kind');
+        const read = await admin(found as { user: User; key: ApiKey }, 'GET', `/api/notes${kind === null ? '' : `?kind=${encodeURIComponent(kind)}&slug=${encodeURIComponent(slug)}`}`);
+        return answer(read.data, read.status);
+      }
+      case 'POST /notes':
+      case 'PUT /notes': {
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const done = await admin(found as { user: User; key: ApiKey }, method, '/api/notes', typeof body.slug === 'string' ? { ...body, slug: body.slug.replace(/^\/+|\/+$/g, '') } : body);
+        return answer(done.data, done.status);
+      }
       case 'GET /media': {
         const read = await admin(found as { user: User; key: ApiKey }, 'GET', '/api/media');
         return answer({ media: read.data.media ?? [] }, read.status);
@@ -484,7 +534,7 @@ export function openApi(version: string, server = ''): Record<string, unknown> {
         : {}),
       responses: {
         [route.method === 'GET' ? '200' : route.path.endsWith('/publish') ? '200' : route.method === 'PUT' ? '200' : '201']: { description: route.answer.description, content: { 'application/json': { schema: { type: 'object' }, example: route.answer.example } } },
-        ...(route.method === 'PUT' ? { '201': { description: 'A new page or entry was made.' }, '409': { description: 'Someone saved it after the revision you sent; nothing was saved.' } } : {}),
+        ...(route.method === 'PUT' && route.path !== '/notes' ? { '201': { description: 'A new page or entry was made.' }, '409': { description: 'Someone saved it after the revision you sent; nothing was saved.' } } : {}),
         ...(route.needs !== 'open' ? { '401': { description: 'No key, or not one of the site\'s.' }, '403': { description: 'The key, or its person, may not do this.' } } : {}),
         '404': { description: 'Nothing at that address.' },
         '429': { description: `Too many calls (ADR 0140): by default ${ADDRESS_LIMIT} a minute from one address without a key, ${KEY_LIMIT} with one key, of which ${WRITE_LIMIT} writes; the site's owner may change these. Wait the seconds in \`Retry-After\`; every counted answer says what is left in \`RateLimit-Policy\` and \`RateLimit\`.` },
@@ -509,6 +559,7 @@ export function openApi(version: string, server = ''): Record<string, unknown> {
       { name: 'Pages', description: 'Pages, as published or as drafts.' },
       { name: 'Entries', description: 'Entries of the content types.' },
       { name: 'Media', description: 'The media library.' },
+      { name: 'Notes', description: 'What the people of the admin say to each other about a draft.' },
       { name: 'Keys', description: 'The key that calls.' },
       { name: 'Activity', description: 'The activity log, for the owner\'s keys.' },
     ],

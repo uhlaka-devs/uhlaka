@@ -758,6 +758,12 @@ What Uhlaka is and what it does: [README.md](README.md),
 - **What anyone reads through the API** is what the site shows everyone: a
   published page or entry goes out through `forEveryone` in `api-v1.ts`
   (no block with a `who`, no quiz answers), as the export's data does.
+- **Notes between colleagues** (ADR 0160): the table `notes`, the rules in
+  `src/site/notes.ts` (who may do what, what waits for whom, who is emailed),
+  one address for the admin (`/api/notes`), `/api/v1/notes` and the MCP tools
+  `list_notes`, `add_note`, `update_note`. A note never reaches the site:
+  nothing that draws, exports or publishes may read that table. Whatever
+  moves or deletes a page, a section or an entry moves or deletes its notes.
 - **The security screen** (ADR 0133) reads its checks in
   `src/site/security.ts` from what the site keeps: values and tags, never
   sentences (the admin's `Security.svelte` says them). A new kind of risk
