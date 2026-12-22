@@ -12,7 +12,7 @@ import { postsType } from '../src/core/index.ts';
 import { backups, keptByHand, listBackups, writeBackup } from '../src/site/backup.ts';
 import { MIGRATIONS, NewerDatabase, SCHEMA_VERSION, stepsFrom } from '../src/site/migrations.ts';
 import { PREVIEW_DAYS, previewToken, readPreviewToken } from '../src/site/preview.ts';
-import { backUpFirst, rollback } from '../src/site/rollback.ts';
+import { backUpFirst, rollback, rollbackBackupName } from '../src/site/rollback.ts';
 import { startRuntime } from '../src/site/runtime.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
@@ -320,5 +320,28 @@ describe('uhlaka rollback', () => {
     expect(await after.schemaVersion()).toBe(SCHEMA_VERSION);
     expect(await after.draft('after')).toBeNull();
     await after.close();
+  });
+
+  test('when the previous program cannot put the backup back, it says so, where the site as it was is kept, and how to go forward', async () => {
+    const address = fresh();
+    const folder = join(dir, 'backups-rollback-failed');
+    const store = await Store.open(address);
+    await store.savePage({ slug: 'before', title: 'Before', blocks: [] });
+    await store.rawForTests("UPDATE meta SET value = '1' WHERE key = 'schema'");
+    await store.close();
+    const updated = await Store.open(address, { beforeMigrating: backUpFirst(folder, () => {}) });
+    const note = await updated.updateNote();
+    const executable = await program('uhlaka-c', 'new');
+    // The previous program, asked as the command line asks it: its version, then to restore, which fails.
+    await program('uhlaka-c.previous', '#!/bin/sh\ncase "$1" in\n  version) echo "uhlaka 0.1.0-alpha.11" ;;\n  restore) echo "the backup is damaged" >&2; exit 3 ;;\nesac\n');
+    const now = new Date('2026-12-22T10:00:00Z');
+    const said: string[] = [];
+    const going = rollback({ store: updated, site: address, dir: folder, yes: true, executable, compiled: true, now: () => now, say: (line: string) => void said.push(line) });
+    const kept = join(folder, rollbackBackupName(now));
+    await expect(going).rejects.toThrow(`0.1.0-alpha.11 could not put ${note?.backup} back: the backup is damaged`);
+    await expect(going).rejects.toThrow(`The site as it was before this command is in ${kept}. To go forward again: "uhlaka rollback" (the program), then "uhlaka restore <site> ${kept}".`);
+    expect(await readdir(folder)).toContain(rollbackBackupName(now));
+    // The programs swapped already, so the same command goes forward again.
+    expect(await Bun.file(`${executable}.previous`).text()).toBe('new');
   });
 });

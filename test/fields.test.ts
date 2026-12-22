@@ -129,6 +129,40 @@ describe('an entry is checked when it is published', () => {
   });
 });
 
+describe('a rule that compares two fields (ADR 0154 d8)', () => {
+  const [tour] = normalizeTypes([
+    {
+      id: 'tours',
+      name: 'Tours',
+      fields: [
+        { key: 'starts', label: 'Starts', kind: 'date' },
+        { key: 'ends', label: 'Ends', kind: 'date', notBefore: 'starts' },
+        { key: 'low', label: 'From', kind: 'number' },
+        { key: 'high', label: 'Up to', kind: 'number', notBefore: 'low' },
+        { key: 'wrong', label: 'Wrong', kind: 'number', notBefore: 'starts' },
+        { key: 'self', label: 'Self', kind: 'date', notBefore: 'self' },
+        { key: 'name', label: 'Name', kind: 'text', notBefore: 'low' },
+      ],
+    },
+  ]) as ContentType[];
+  test('kept only for a number or a date naming another field of its kind', () => {
+    expect(tour!.fields.filter((f) => f.notBefore).map((f) => [f.key, f.notBefore])).toEqual([
+      ['ends', 'starts'],
+      ['high', 'low'],
+    ]);
+  });
+  test('an end before its start, a highest below the lowest; nothing while either is empty', () => {
+    expect(checkEntryFields(tour!, { starts: '2027-05-10', ends: '2027-05-10', low: 10, high: 10 })).toEqual([]);
+    const issues = checkEntryFields(tour!, { starts: '2027-05-10', ends: '2027-05-09', low: 10, high: 9 });
+    expect(issues.map((i) => [i.path, i.rule, i.limit])).toEqual([
+      ['ends', 'notBefore', 'Starts'],
+      ['high', 'notBefore', 'From'],
+    ]);
+    expect(issues[0]?.message).toBe('"Ends" must not be before "Starts"');
+    expect(checkEntryFields(tour!, { ends: '2027-05-09', high: 1 })).toEqual([]);
+  });
+});
+
 describe('a list kept and ordered by a field', () => {
   const talk = entry({ title: 'Talk', slug: 'talk', fields: { kind: 'Talk', code: 'T', price: 10, day: '2026-03-01', free: false } });
   const gig = entry({ title: 'Gig', slug: 'gig', fields: { kind: 'Concert', code: 'G', price: 40, day: '2026-02-01', band: 'Él' } });

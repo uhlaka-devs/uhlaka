@@ -110,10 +110,12 @@ export const sentId = (invoice: string, extension: string): string => createHash
 
 /** What a coupon is limited to (ADR 0151 d3, d5), as its row in `shop_coupon_limits` keeps it; '' for none. */
 export const limitsOf = (coupon: Coupon): string => {
-  const { products, categories, emails, free, renewals } = coupon;
-  const kept = { ...(products ? { products } : {}), ...(categories ? { categories } : {}), ...(emails ? { emails } : {}), ...(free ? { free } : {}), ...(renewals ? { renewals } : {}) };
+  const kept = Object.fromEntries(COUPON_LIMITS.filter((k) => coupon[k] !== undefined).map((k) => [k, coupon[k]]));
   return Object.keys(kept).length ? JSON.stringify(kept) : '';
 };
+
+/** What a coupon keeps beside its row (ADR 0151 d3, d5; ADR 0154 d1): every part its table has no column for. */
+export const COUPON_LIMITS = ['products', 'categories', 'emails', 'free', 'renewals', 'notProducts', 'notCategories', 'notSale', 'perBuyer', 'buy', 'get', 'once'] as const satisfies readonly (keyof Coupon)[];
 
 const parsed = (data: unknown): Record<string, unknown> => {
   try {
@@ -131,8 +133,9 @@ const parsed = (data: unknown): Record<string, unknown> => {
  */
 export const asCoupon = (row: Record<string, unknown>, limits?: unknown): Coupon | null => {
   const n = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
-  const { products, categories, emails, free, renewals } = limits === undefined ? row : parsed(limits);
-  return normalizeCoupon({ code: row.code, kind: row.kind, value: n(row.value), ends: row.ends, uses: n(row.uses), used: n(row.used), minimum: n(row.minimum), products, categories, emails, free, renewals });
+  const from = limits === undefined ? row : parsed(limits);
+  const kept = Object.fromEntries(COUPON_LIMITS.map((k) => [k, from[k]]));
+  return normalizeCoupon({ ...kept, code: row.code, kind: row.kind, value: n(row.value), ends: row.ends, uses: n(row.uses), used: n(row.used), minimum: n(row.minimum) });
 };
 
 /** Every coupon kept, or the one of `code`, with its limits. */

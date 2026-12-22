@@ -462,12 +462,26 @@ export function planShop(input: ShopInput): { shop: PlannedShop; notes: string[]
     const products = listOf('product_ids').map((id) => slugById.get(id)).filter((x): x is string => !!x).map((slug) => `${type.id}/${slug}`);
     const categories = listOf('product_categories').map((id) => input.productCategories?.get(id)).filter((x): x is string => !!x);
     const emails = listOf('customer_email');
-    const limitedTo = { ...(products.length ? { products } : {}), ...(categories.length ? { categories } : {}), ...(emails.length ? { emails } : {}), ...(yes(m.get('free_shipping')) ? { free: true as const } : {}) };
+    // What it leaves out, and its limit for each buyer (ADR 0154 d1).
+    const notProducts = listOf('exclude_product_ids').map((id) => slugById.get(id)).filter((x): x is string => !!x).map((slug) => `${type.id}/${slug}`);
+    const notCategories = listOf('exclude_product_categories').map((id) => input.productCategories?.get(id)).filter((x): x is string => !!x);
+    const perBuyer = Number(m.get('usage_limit_per_user') || 0);
+    const limitedTo = {
+      ...(products.length ? { products } : {}),
+      ...(categories.length ? { categories } : {}),
+      ...(emails.length ? { emails } : {}),
+      ...(yes(m.get('free_shipping')) ? { free: true as const } : {}),
+      ...(notProducts.length ? { notProducts } : {}),
+      ...(notCategories.length ? { notCategories } : {}),
+      ...(yes(m.get('exclude_sale_items')) ? { notSale: true as const } : {}),
+      ...(Number.isInteger(perBuyer) && perBuyer > 0 ? { perBuyer } : {}),
+    };
     const whole = normalizeCoupon({ ...coupon, ...limitedTo }) ?? coupon;
     coupons.push(whole);
     // What a coupon here still cannot hold, or a product or category the import could not find.
     const lost = listOf('product_ids').length !== products.length || listOf('product_categories').length !== categories.length;
-    if (lost || ['exclude_product_ids', 'exclude_product_categories'].some((k) => listOf(k).length) || yes(m.get('exclude_sale_items')) || wooMoney(m.get('maximum_amount')) || Number(m.get('limit_usage_to_x_items') || 0) > 0 || Number(m.get('usage_limit_per_user') || 0) > 0) limited.push(coupon.code);
+    const lostOut = listOf('exclude_product_ids').length !== notProducts.length || listOf('exclude_product_categories').length !== notCategories.length;
+    if (lost || lostOut || wooMoney(m.get('maximum_amount')) || Number(m.get('limit_usage_to_x_items') || 0) > 0) limited.push(coupon.code);
   }
 
   const says: [string[], (list: string) => string][] = [
@@ -479,7 +493,7 @@ export function planShop(input: ShopInput): { shop: PlannedShop; notes: string[]
     [grouped, (l) => `Grouped products are not a product here: each came as a page that links its products, with no price: ${l}.`],
     [external, (l) => `Products sold on another site came with a button to it and no price: ${l}.`],
     [perProduct, (l) => `Coupons that took a sum off each product take it once off the order here: ${l}.`],
-    [limited, (l) => `Coupons that left out some products or categories, or sale items, with a largest order, a limit for each buyer, or a product or category not brought, came without those limits; a coupon here has none of them. Check them in Shop, Coupons: ${l}.`],
+    [limited, (l) => `Coupons with a largest order, a limit of items, or a product or category not brought, came without those limits; a coupon here has none of them. Check them in Shop, Coupons: ${l}.`],
     [unread, (l) => `Coupons whose code or value a coupon here cannot take (a code of letters, digits, - and _; 1 to 100 percent) were left out: ${l}.`],
   ];
   for (const [list, say] of says) if (list.length) notes.push(say(named(list)));

@@ -197,6 +197,46 @@ describe('the runtime (ADR 0099)', () => {
     }
   });
 
+  test('a page and the stylesheet go as gzip to a browser that takes it, under a tag of their own; not where compressing is left to Cloudflare', async () => {
+    const store = await site(join(dir, 'gzip.db'));
+    const runtime = startRuntime(store, { listen: false, log: () => {} });
+    const edge = startRuntime(store, { listen: false, log: () => {}, compress: false });
+    try {
+      const gzip = { 'accept-encoding': 'gzip, deflate, br' };
+      for (const path of ['/blog/post-3/', '/assets/site.css']) {
+        const plainOne = await runtime.fetch(new Request(`http://site.local${path}`));
+        const words = await plainOne.text();
+        expect(plainOne.headers.get('content-encoding')).toBeNull();
+        expect(plainOne.headers.get('vary')).toBe('Accept-Encoding');
+        const zipped = await runtime.fetch(new Request(`http://site.local${path}`, { headers: gzip }));
+        expect(zipped.headers.get('content-encoding')).toBe('gzip');
+        const bytes = new Uint8Array(await zipped.arrayBuffer());
+        expect(new TextDecoder().decode(Bun.gunzipSync(bytes))).toBe(words);
+        expect(bytes.length).toBeLessThan(words.length / 2);
+        const tag = zipped.headers.get('etag') as string;
+        expect(tag).toBe(`${(plainOne.headers.get('etag') as string).slice(0, -1)}-gz"`);
+        // Either tag tells the server the browser has it.
+        for (const kept of [tag, plainOne.headers.get('etag') as string]) {
+          const again = await runtime.fetch(new Request(`http://site.local${path}`, { headers: { ...gzip, 'if-none-match': kept } }));
+          expect(again.status).toBe(304);
+          expect(again.headers.get('vary')).toBe('Accept-Encoding');
+        }
+        const there = await edge.fetch(new Request(`http://site.local${path}`, { headers: gzip }));
+        expect(there.headers.get('content-encoding')).toBeNull();
+        expect(there.headers.get('vary')).toBeNull();
+      }
+      // The stylesheet carries no comment of the source.
+      expect(await (await runtime.fetch(new Request('http://site.local/assets/site.css'))).text()).not.toContain('/*');
+      // A file too short to gain from it goes as it is.
+      const robots = await runtime.fetch(new Request('http://site.local/robots.txt', { headers: gzip }));
+      expect(robots.headers.get('content-encoding')).toBeNull();
+    } finally {
+      runtime.stop();
+      edge.stop();
+      await store.close();
+    }
+  });
+
   test('while another process builds, visitors get the site as it was (d2)', async () => {
     const store = await site(join(dir, 'old.db'));
     const runtime = startRuntime(store, { listen: false, log: () => {} });

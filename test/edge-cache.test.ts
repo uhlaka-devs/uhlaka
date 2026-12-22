@@ -31,7 +31,8 @@ describe('pages in Cloudflare\'s cache (ADR 0117 d9)', () => {
     await store.savePage({ slug: 'about', title: 'About', blocks: [{ id: 't1', type: 'text', content: { body: paragraphs('First words.') } }] });
     await store.publish('');
     await store.publish('about');
-    const server = await startEditor(store, { listen: false, public: 'https://example.com', log: () => {} });
+    // As on Cloudflare: nothing compressed by the site, which Cloudflare does itself.
+    const server = await startEditor(store, { listen: false, public: 'https://example.com', log: () => {}, cloudflare: true });
     const cache = memoryCache();
     const ask = (path: string, headers: Record<string, string> = {}) => throughEdge(new Request(`https://example.com${path}`, { headers }), server, '1.2.3.4', cache);
     try {
