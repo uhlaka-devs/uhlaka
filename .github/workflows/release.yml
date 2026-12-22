@@ -69,8 +69,11 @@ jobs:
         run: |
           # A version with a dash (0.1.0-alpha.1, 0.2.0-beta.3) is a pre-release (ADR 0045).
           case "$TAG" in *-*) pre=--prerelease ;; *) pre= ;; esac
+          # The release's own notes, docs/releases/<version>.md, when there are any; GitHub's list of pull requests otherwise.
+          notes="docs/releases/${TAG#v}.md"
+          if [ -f "$notes" ]; then how=(--notes-file "$notes"); else how=(--generate-notes); fi
           # Run by hand, the tag is made here, on this commit; a version already released is refused.
-          gh release create "$TAG" dist-bin/* --title "$TAG" --generate-notes --target "$GITHUB_SHA" $pre
+          gh release create "$TAG" dist-bin/* --title "$TAG" "${how[@]}" --target "$GITHUB_SHA" $pre
 
   # The image Railway, Render and Fly.io run (ADR 0048), made from the files just published.
   image:

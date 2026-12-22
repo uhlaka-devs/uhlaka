@@ -13,9 +13,15 @@ Website and documentation: **[uhlaka.org](https://uhlaka.org)**.
 speak: the structure your site stands on, which you and an AI can both read
 and neither can break. ([Why the name](#why-the-name))
 
-> Uhlaka is in **alpha**. It stays in alpha until everything planned for it is
-> built, then goes to beta for testing, and only then to a stable release
-> ([ADR 0045](docs/adr/0045-versions.md)). Try it, and expect changes.
+> Uhlaka is in **beta**: everything planned for the first stable release is
+> built, and beta is for testing and fixes, then comes `1.0.0`
+> ([ADR 0045](docs/adr/0045-versions.md), [ADR 0131](docs/adr/0131-everything-built-before-beta.md)).
+> A real site may run on it, with backups on (they are by default). From
+> `1.0.0-beta.1` on, a site's data, the public API, the MCP tools, the
+> extension contract and the site's addresses are kept through every beta
+> and every `1.x` release; the admin's look and words may still change
+> ([what beta promises, ADR 0141](docs/adr/0141-what-beta-promises.md)).
+> Report a fault as a [GitHub issue](https://github.com/uhlaka-devs/uhlaka/issues).
 
 ## Why Uhlaka
 
@@ -161,13 +167,13 @@ site starts: with sample pages to put your own words in, or empty.
 On Linux or macOS:
 
 ```sh
-curl -fsSL https://github.com/uhlaka-devs/uhlaka/releases/download/v0.1.0-alpha.17/install.sh | sh
+curl -fsSL https://github.com/uhlaka-devs/uhlaka/releases/download/v1.0.0-beta.1/install.sh | sh
 ```
 
 On Windows, in PowerShell, for this computer:
 
 ```powershell
-irm https://github.com/uhlaka-devs/uhlaka/releases/download/v0.1.0-alpha.17/install.ps1 | iex
+irm https://github.com/uhlaka-devs/uhlaka/releases/download/v1.0.0-beta.1/install.ps1 | iex
 ```
 
 - **This computer:** in a folder for your site, run `uhlaka`. It asks how the
@@ -186,7 +192,7 @@ language and make your account. Every question also has an option, for
 scripts:
 
 ```sh
-curl -fsSL https://github.com/uhlaka-devs/uhlaka/releases/download/v0.1.0-alpha.17/install.sh \
+curl -fsSL https://github.com/uhlaka-devs/uhlaka/releases/download/v1.0.0-beta.1/install.sh \
   | sh -s -- --host=server --database=postgres --public=https://cms.example.com
 ```
 
@@ -195,7 +201,9 @@ leaves the site as it is.
 
 ## What comes next
 
-Four stages, each ending with something you can use
+Beta: tests and fixes only, through `1.0.0-beta.N` and release candidates, to
+the first stable release, `1.0.0` ([ADR 0145](docs/adr/0145-what-a-version-number-says.md)).
+The road here was four stages, each ending with something you can use
 ([ADR 0037](docs/adr/0037-direction.md#d4-the-order)):
 
 1. **The foundation:** the site served, scheduled publishing, comments, search,
@@ -207,7 +215,7 @@ Four stages, each ending with something you can use
    cart, orders and VAT (*done*), payments (*done*),
    couriers (*done*), e-invoicing (*done*), member levels (*done*), subscriptions
    (*done*), bookings (*done*), newsletters (*done*), and the whole site on
-   Cloudflare Workers (*built, not yet released*).
+   Cloudflare Workers (*done*).
 4. **Further:** courses, a forum, and several sites from one installation.
 
 ## For developers
