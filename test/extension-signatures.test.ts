@@ -228,7 +228,7 @@ const entry = (over: Partial<CatalogEntry> = {}): Record<string, unknown> => ({
   publisher: 'uhlaka tests',
   version: '1.0.0',
   uhlakaMinVersion: '0.1.0',
-  uhlakaMaxVersion: '0.2.0',
+  uhlakaMaxVersion: '2.0.0',
   url: 'https://github.com/uhlaka-devs/uhlaka-extensions/releases/download/shout-v1.0.0/shout-1.0.0.uhlaka-extension',
   sha256: new Bun.CryptoHasher('sha256').update(BY_UHLAKA).digest('hex'),
   changes: [
