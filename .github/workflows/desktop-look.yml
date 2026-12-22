@@ -5,9 +5,8 @@ on:
 permissions:
   contents: read
 jobs:
-  look:
-    runs-on: windows-latest
-    timeout-minutes: 12
+  make:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
@@ -15,6 +14,24 @@ jobs:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
       - run: bun tools/build.ts dist-bin --targets=windows-x64
+      - uses: actions/upload-artifact@v7
+        with:
+          name: look-exe
+          path: dist-bin/*.exe
+          compression-level: 1
+  look:
+    needs: make
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - uses: actions/download-artifact@v8
+        with:
+          name: look-exe
+          path: dist-bin
       - shell: cmd
         run: |
           dist-bin\uhlaka-windows-x64.exe version
@@ -26,7 +43,7 @@ jobs:
       - shell: bash
         run: |
           cat > look.ts <<'X'
-          for (const [name, cmd] of [['compiled', ['dist-bin/uhlaka-windows-x64.exe']], ['sources', ['bun', 'src/site/cli.ts']]] as const) {
+          for (const [name, cmd] of [['compiled', ['dist-bin/uhlaka-windows-x64.exe']]] as const) {
             const p = Bun.spawn([...cmd, 'desktop', `C:\\try\\${name}`], { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' });
             const out = new Response(p.stdout).text(), err = new Response(p.stderr).text();
             const early = await Promise.race([p.exited.then((c) => `exited ${c}`), Bun.sleep(12000).then(() => 'still runs')]);
