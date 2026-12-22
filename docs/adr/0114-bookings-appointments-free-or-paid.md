@@ -172,9 +172,10 @@ Bookings reads it to know whether a service is free.
 - ~~People and rooms of their own (one calendar for each hairdresser): a
   service is one calendar; a salon with two makes a service for each.~~
   Built: ADR 0148 d6.
-- Several services in one booking, bookings that repeat, a deposit, ~~a
-  coupon on a booking~~, SMS, ~~a calendar feed (iCal) for the owner~~ (the
-  coupon and the feed built: ADR 0148 d6).
+- ~~Several services in one booking, bookings that repeat~~, a deposit, ~~a
+  coupon on a booking~~, ~~SMS~~, ~~a calendar feed (iCal) for the owner~~ (the
+  coupon and the feed built: ADR 0148 d6; several services, a series and
+  text messages: ADR 0153 d1, d2).
 - ~~A visitor cancelling a paid booking by themselves, with its refund: the
   owner does it, from the order.~~ Built: ADR 0148 d3, d6.
 

@@ -228,11 +228,25 @@ export function testHost(options: TestHostOptions = {}) {
           email: asked.email,
           lines,
           ...(asked.coupon ? { totals: { coupon: asked.coupon } } : {}),
+          ...(asked.deposit ? { deposit: { percent: asked.deposit } } : {}),
           link: `/_/order/made-${orders.length + 1}`,
         };
         orders.push(made);
         const said = lines.map((l) => `${l.product}${l.quantity !== 1 ? ` ×${l.quantity}` : ''}${l.detail ? ` ${l.detail}` : ''}${l.on ? ` on ${l.on.join(',')}` : ''}`).join(' + ');
-        moved.push(`make ${said}${asked.coupon ? ` coupon ${asked.coupon}` : ''}`);
+        moved.push(`make ${said}${asked.coupon ? ` coupon ${asked.coupon}` : ''}${asked.deposit ? ` deposit ${asked.deposit}%` : ''}`);
+        return made;
+      },
+      // The rest of a paid deposit (ADR 0154 d10): made once, waiting, with its link.
+      rest: async (id, tell) => {
+        const first = order(id);
+        if (!first || !first.deposit) throw new Error('there is no such deposit order');
+        const deposit = first.deposit as Row;
+        if (typeof deposit.rest === 'string') return { ...order(deposit.rest)!, link: `/_/order/${deposit.rest}` } as Row & { link: string };
+        if (first.state !== 'paid') throw new Error(`order ${String(first.number)} was not paid`);
+        const made: Row & { link: string } = { id: `${id}-rest`, number: orders.length + 1, state: 'waiting', restOf: id, email: first.email, lines: first.lines, link: `/_/order/${id}-rest` };
+        orders.push(made);
+        first.deposit = { ...deposit, rest: made.id };
+        moved.push(`rest ${id}${tell === false ? ' untold' : ''}`);
         return made;
       },
       paid: async (id) => move(id, `paid ${id}`, { state: 'paid' }),

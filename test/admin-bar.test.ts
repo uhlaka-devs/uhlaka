@@ -245,6 +245,13 @@ describe('the bar on a served site', () => {
     expect(again.status).toBe(200);
     expect(again.headers.get('etag')).toBeNull();
     expect(await again.text()).toContain('uhlaka-bar');
+    // A browser that takes gzip gets the page with the bar as text: the bar is put into the page, never into its gzip.
+    const zipped = await editor.fetch(new Request(`${PUBLIC}/about/`, { headers: { host: 'cms.example.com', cookie: `${cookies.ana}; uhlaka-lang=en`, 'accept-encoding': 'gzip' } }));
+    expect(zipped.headers.get('content-encoding')).toBeNull();
+    expect(await zipped.text()).toContain('uhlaka-bar');
+    // A visitor's browser gets the same page as gzip.
+    const visitorZipped = await editor.fetch(new Request(`${PUBLIC}/about/`, { headers: { host: 'cms.example.com', 'accept-encoding': 'gzip' } }));
+    expect(visitorZipped.headers.get('content-encoding')).toBe('gzip');
     // A profile saved without saying leaves it as it was.
     await store.setProfile(((await store.users()).find((u) => u.email === 'ana@example.com') as { id: string }).id, 'Ana', '');
     expect((await store.users()).find((u) => u.email === 'ana@example.com')?.bar).toBe(true);

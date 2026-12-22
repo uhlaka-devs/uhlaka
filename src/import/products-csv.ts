@@ -27,6 +27,7 @@ import {
   type Product,
   type ProductVariant,
   shopDay,
+  shopMinute,
   slugify,
   typedMoney,
   typedWeight,
@@ -150,6 +151,8 @@ export function csvMoney(value: string): number | undefined {
 
 const no = (value: string): boolean => /^(false|no|0|deny|draft|archived)$/i.test(value);
 const yes = (value: string): boolean => /^(true|yes|1|continue)$/i.test(value);
+/** A sale's day, or its minute as the shop keeps it (`2026-12-24T18:00Z`, ADR 0154 d2). */
+const saleDay = (value: string): string => shopDay(value) || shopMinute(value);
 const listOf = (value: string): string[] => [...new Set(value.split(/[,;\n|]/).map((v) => v.trim()).filter(Boolean))];
 const named = (titles: readonly string[]): string => `${titles.slice(0, 10).join(', ')}${titles.length > 10 ? ` and ${titles.length - 10} more` : ''}`;
 
@@ -301,7 +304,7 @@ export function planProducts(source: string, input: { type: ContentType; answers
     if (!first || !out.length) return;
     const known = changes.find((c) => c.slug === of.slug);
     if (known) known.lines.push(...out);
-    else changes.push({ slug: of.slug, title: of.title, lines: out, ...(has('saleFrom') ? { saleFrom: shopDay(first.get('saleFrom')) } : {}), ...(has('saleUntil') ? { saleUntil: shopDay(first.get('saleUntil')) } : {}) });
+    else changes.push({ slug: of.slug, title: of.title, lines: out, ...(has('saleFrom') ? { saleFrom: saleDay(first.get('saleFrom')) } : {}), ...(has('saleUntil') ? { saleUntil: saleDay(first.get('saleUntil')) } : {}) });
   };
 
   for (const group of groups) {
@@ -413,8 +416,8 @@ export function planProducts(source: string, input: { type: ContentType; answers
       }
     }
     if (product.counted && sold.some((l) => yes(l.get('policy')))) product.backorders = true;
-    const from = shopDay(first.get('saleFrom'));
-    const until = shopDay(first.get('saleUntil'));
+    const from = saleDay(first.get('saleFrom'));
+    const until = saleDay(first.get('saleUntil'));
     if (from) product.saleFrom = from;
     if (until) product.saleUntil = until;
 

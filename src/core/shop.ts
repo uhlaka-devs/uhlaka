@@ -74,6 +74,13 @@ export interface Product {
   saleFrom?: string;
   /** The last day its sale prices hold (ADR 0151 d1), that day included. Absent: until the owner takes them off. */
   saleUntil?: string;
+  /**
+   * Either day may hold an hour (ADR 0154 d2): `2026-12-24T18:00Z`, the
+   * minute in UTC the sale starts, or the one it ends (not included). The
+   * time zone the owner chose them in, so the product's page says the hour
+   * as they meant it. Absent: UTC.
+   */
+  saleZone?: string;
   /** Counted, it may still be bought when none is left (ADR 0151 d2): what is ordered past its stock is sent when it comes. */
   backorders?: true;
 }
@@ -236,7 +243,7 @@ export function normalizeProduct(input: unknown): Product {
     files: giftCard ? [] : cleanFiles(raw.files, keys),
     ...(giftCard ? { giftCard: true as const, ...(giftOwn ? { giftOwn } : {}) } : {}),
     ...(raw.lowStock !== undefined && raw.lowStock !== null && raw.lowStock !== '' && Number.isInteger(Number(raw.lowStock)) && Number(raw.lowStock) >= 0 && Number(raw.lowStock) <= LOW_STOCK_MAX ? { lowStock: Number(raw.lowStock) } : {}),
-    ...saleDays(raw.saleFrom, raw.saleUntil),
+    ...saleDays(raw.saleFrom, raw.saleUntil, raw.saleZone),
     ...(raw.backorders === true && raw.counted === true && !giftCard ? { backorders: true as const } : {}),
   };
 }
@@ -244,12 +251,36 @@ export function normalizeProduct(input: unknown): Product {
 /** A day as the shop keeps it (`2026-12-24`), or '' for what is not one. */
 export const shopDay = (value: unknown): string => (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) ? value : '');
 
-/** A sale's days as kept (ADR 0151 d1): each only when it is a day, and the last never before the first. */
-function saleDays(from: unknown, until: unknown): { saleFrom?: string; saleUntil?: string } {
-  const first = shopDay(from);
-  const last = shopDay(until);
-  if (first && last && last < first) return { saleFrom: first };
-  return { ...(first ? { saleFrom: first } : {}), ...(last ? { saleUntil: last } : {}) };
+/** A minute as the shop keeps it (ADR 0154 d2): `2026-12-24T18:00Z`, in UTC, from any time the clock reads; '' for what is not one. */
+export const shopMinute = (value: unknown): string => {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value) || value.length > 40) return '';
+  const time = Date.parse(/(Z|[+-]\d{2}:?\d{2})$/.test(value) ? value : `${value}Z`);
+  return Number.isFinite(time) ? `${new Date(time).toISOString().slice(0, 16)}Z` : '';
+};
+
+/** When a sale's first day or minute starts, and when its last ends (ADR 0151 d1, ADR 0154 d2), in milliseconds. */
+const saleStart = (from: string): number => Date.parse(from.length === 10 ? `${from}T00:00:00Z` : from);
+const saleEnd = (until: string): number => (until.length === 10 ? Date.parse(`${until}T00:00:00Z`) + 86_400_000 : Date.parse(until));
+
+/**
+ * A sale's days as kept (ADR 0151 d1): each only when it is a day, or a
+ * minute (ADR 0154 d2), and the end never before the start; with a minute,
+ * the time zone it was chosen in.
+ */
+function saleDays(from: unknown, until: unknown, zone?: unknown): { saleFrom?: string; saleUntil?: string; saleZone?: string } {
+  const first = shopDay(from) || shopMinute(from);
+  let last = shopDay(until) || shopMinute(until);
+  if (first && last && saleEnd(last) <= saleStart(first)) last = '';
+  const timed = first.length > 10 || last.length > 10;
+  const named = timed && typeof zone === 'string' && zone !== 'UTC' && zone.length <= 60 && (() => {
+    try {
+      new Intl.DateTimeFormat('en', { timeZone: zone });
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+  return { ...(first ? { saleFrom: first } : {}), ...(last ? { saleUntil: last } : {}), ...(named ? { saleZone: zone as string } : {}) };
 }
 
 /** Today by the site's clock, as the shop writes days: UTC. */
@@ -260,8 +291,15 @@ export const todayOf = (now: Date = new Date()): string => now.toISOString().sli
  * days; from its first day and through its last, with them.
  */
 export function saleOn(product: Pick<Product, 'saleFrom' | 'saleUntil'>, now: Date = new Date()): boolean {
-  const today = todayOf(now);
-  return (!product.saleFrom || product.saleFrom <= today) && (!product.saleUntil || today <= product.saleUntil);
+  // By the minute when either holds one (ADR 0154 d2); a day runs from its first minute to the next day's.
+  const at = now.getTime();
+  return (!product.saleFrom || saleStart(product.saleFrom) <= at) && (!product.saleUntil || at < saleEnd(product.saleUntil));
+}
+
+/** The next moment after `now` a product's planned sale starts or ends (ADR 0154 d2), in milliseconds; null for none ahead. */
+export function saleNext(product: Pick<Product, 'saleFrom' | 'saleUntil'>, now: Date = new Date()): number | null {
+  const ahead = [product.saleFrom ? saleStart(product.saleFrom) : Number.NaN, product.saleUntil ? saleEnd(product.saleUntil) : Number.NaN].filter((t) => Number.isFinite(t) && t > now.getTime());
+  return ahead.length ? Math.min(...ahead) : null;
 }
 
 /**
@@ -269,8 +307,9 @@ export function saleOn(product: Pick<Product, 'saleFrom' | 'saleUntil'>, now: Da
  * with no days, otherwise whether its sale holds today. A page's key carries
  * it, so the day a sale starts or ends draws that page again.
  */
-export const saleState = (product: Pick<Product, 'saleFrom' | 'saleUntil'> | null | undefined, now: Date = new Date()): string =>
-  product && (product.saleFrom || product.saleUntil) ? (saleOn(product, now) ? 'on' : 'off') : '';
+export const saleState = (product: Pick<Product, 'saleFrom' | 'saleUntil'> | null | undefined, now?: Date): string =>
+  // The clock is read only for a sale that has days: asked for every entry of every build, most have none.
+  product && (product.saleFrom || product.saleUntil) ? (saleOn(product, now ?? new Date()) ? 'on' : 'off') : '';
 
 /** A product's files as kept: each named by where the shop keeps it, once, with a name to download it under. */
 function cleanFiles(raw: unknown, keys: Set<string>): ProductFile[] {
@@ -894,8 +933,13 @@ export function onBackorder(shop: ShopShown, product: Product, key: string): boo
   return product.counted && product.backorders === true && (shop.stock[key] ?? 0) <= 0;
 }
 
-/** How a coupon takes off (ADR 0065 d8): a percentage of the products, or a sum. */
-export const COUPON_KINDS = ['percent', 'amount'] as const;
+/**
+ * How a coupon takes off (ADR 0065 d8): a percentage of the products, or a
+ * sum; or (ADR 0154 d1) `items`, the cheapest pieces bought made cheaper by
+ * a percentage: "buy one, get one free", "three for two", "the cheapest half
+ * price".
+ */
+export const COUPON_KINDS = ['percent', 'amount', 'items'] as const;
 export type CouponKind = (typeof COUPON_KINDS)[number];
 /** The longest code a coupon has. */
 export const COUPON_CODE_MAX = 40;
@@ -934,6 +978,23 @@ export interface Coupon {
   free?: true;
   /** A renewal of what it was bought with is taken off too (ADR 0151 d5), while the coupon has not ended. */
   renewals?: true;
+  /** These products are never taken off (ADR 0154 d1), by `type/slug`, whatever else names them. */
+  notProducts?: string[];
+  /** Products in these categories are never taken off (ADR 0154 d1). */
+  notCategories?: string[];
+  /** A product on sale now is not taken off (ADR 0154 d1). */
+  notSale?: true;
+  /** How many orders one buyer may use it on (ADR 0154 d1), by address or account; absent: as many as {@link Coupon.uses} allows. */
+  perBuyer?: number;
+  /**
+   * For `items` (ADR 0154 d1): for every `buy` pieces bought, `get` more are
+   * made cheaper by `value` percent, the cheapest pieces of those it takes
+   * off. `buy` 0 makes the cheapest `get` pieces cheaper once.
+   */
+  buy?: number;
+  get?: number;
+  /** For `items`: the offer is given once an order, not for every `buy` + `get` pieces. */
+  once?: true;
 }
 
 /** The most products, categories or addresses a coupon names (ADR 0151 d3). */
@@ -949,9 +1010,10 @@ export function couponCode(value: unknown): string {
 export function normalizeCoupon(input: unknown): Coupon | null {
   const raw = isObject(input) ? input : {};
   const code = couponCode(raw.code);
-  const kind: CouponKind = raw.kind === 'amount' ? 'amount' : 'percent';
+  const kind: CouponKind = raw.kind === 'amount' ? 'amount' : raw.kind === 'items' ? 'items' : 'percent';
   const percent = typeof raw.value === 'number' ? raw.value : typeof raw.value === 'string' ? Number(raw.value.trim()) : Number.NaN;
-  const value = kind === 'percent' ? (Number.isInteger(percent) && percent >= 1 && percent <= 100 ? percent : null) : moneyOf(raw.value);
+  // Pieces made cheaper (ADR 0154 d1) are free when no percentage is given.
+  const value = kind === 'amount' ? moneyOf(raw.value) : Number.isInteger(percent) && percent >= 1 && percent <= 100 ? percent : kind === 'items' && (raw.value === undefined || raw.value === null || raw.value === '') ? 100 : null;
   const free = raw.free === true;
   // A coupon that only makes delivery free takes nothing else off (ADR 0151 d3).
   if (!code || (!value && !free)) return null;
@@ -969,6 +1031,15 @@ export function normalizeCoupon(input: unknown): Coupon | null {
     const typed = x.trim().toLowerCase();
     return /^[^\s@]*@[^\s@]+\.[^\s@]+$/.test(typed) && typed.length <= 254 ? typed : '';
   });
+  const notProducts = listOf(raw.notProducts, (x) => (/^[a-z0-9][a-z0-9-]{0,59}\/[a-z0-9][a-z0-9/-]{0,199}$/.test(x.trim()) ? x.trim() : ''));
+  const notCategories = listOf(raw.notCategories, (x) => x.trim().slice(0, 80));
+  const perBuyer = count(raw.perBuyer);
+  const pieces = (v: unknown, least: number): number => {
+    const n = count(v);
+    return n === null ? least : Math.max(least, Math.min(n, COUPON_PIECES_MAX));
+  };
+  const buy = kind === 'items' ? pieces(raw.buy, 0) : 0;
+  const get = kind === 'items' ? pieces(raw.get, 1) : 0;
   return {
     code,
     kind,
@@ -982,18 +1053,57 @@ export function normalizeCoupon(input: unknown): Coupon | null {
     ...(emails.length ? { emails } : {}),
     ...(free ? { free: true as const } : {}),
     ...(raw.renewals === true ? { renewals: true as const } : {}),
+    ...(notProducts.length ? { notProducts } : {}),
+    ...(notCategories.length ? { notCategories } : {}),
+    ...(raw.notSale === true ? { notSale: true as const } : {}),
+    ...(perBuyer ? { perBuyer } : {}),
+    ...(kind === 'items' ? { buy, get, ...(raw.once === true || buy === 0 ? { once: true as const } : {}) } : {}),
   };
 }
+
+/** The most pieces a coupon of `items` counts to buy or to make cheaper (ADR 0154 d1). */
+export const COUPON_PIECES_MAX = 99;
 
 /**
  * Whether a coupon takes off one product (ADR 0151 d3): every product when it
  * names none; otherwise one it names, or one in a category it names.
  */
-export function couponTakes(coupon: Pick<Coupon, 'products' | 'categories'>, product: string, categories: readonly string[]): boolean {
+export function couponTakes(coupon: Pick<Coupon, 'products' | 'categories'> & Partial<Pick<Coupon, 'notProducts' | 'notCategories' | 'notSale'>>, product: string, categories: readonly string[], onSale = false): boolean {
+  const lower = (list: readonly string[] | undefined): Set<string> => new Set((list ?? []).map((c) => c.toLowerCase()));
+  // What it never takes off (ADR 0154 d1) wins over what it names.
+  if (coupon.notSale && onSale) return false;
+  if (coupon.notProducts?.includes(product)) return false;
+  const kept = lower(coupon.notCategories);
+  if (categories.some((c) => kept.has(c.toLowerCase()))) return false;
   if (!coupon.products?.length && !coupon.categories?.length) return true;
   if (coupon.products?.includes(product)) return true;
-  const wanted = new Set((coupon.categories ?? []).map((c) => c.toLowerCase()));
+  const wanted = lower(coupon.categories);
   return categories.some((c) => wanted.has(c.toLowerCase()));
+}
+
+/** Whether a coupon takes off only some lines (ADR 0151 d3, ADR 0154 d1): it names products or categories, or some it never takes. */
+export const couponLimited = (coupon: Partial<Pick<Coupon, 'products' | 'categories' | 'notProducts' | 'notCategories' | 'notSale'>>): boolean =>
+  !!(coupon.products?.length || coupon.categories?.length || coupon.notProducts?.length || coupon.notCategories?.length || coupon.notSale);
+
+/**
+ * What a coupon of `items` takes off each line (ADR 0154 d1): the pieces of
+ * the lines it takes, cheapest first; for every `buy` + `get` of them (once,
+ * when `once`) the `get` cheapest are made cheaper by `value` percent.
+ * Returns a sum for each line, in the order given.
+ */
+export function couponPieces(coupon: Pick<Coupon, 'value'> & Partial<Pick<Coupon, 'buy' | 'get' | 'once'>>, lines: readonly { price: number; quantity: number }[]): number[] {
+  const buy = coupon.buy ?? 0;
+  const get = Math.max(1, coupon.get ?? 1);
+  const pieces: { line: number; price: number }[] = [];
+  lines.forEach((l, line) => {
+    for (let i = 0; i < Math.min(l.quantity, 1000); i++) pieces.push({ line, price: l.price });
+  });
+  const groups = buy === 0 ? (pieces.length ? 1 : 0) : Math.floor(pieces.length / (buy + get));
+  const cheaper = Math.min(pieces.length, (coupon.once ? Math.min(groups, 1) : groups) * get);
+  pieces.sort((a, b) => a.price - b.price);
+  const off = lines.map(() => 0);
+  for (const p of pieces.slice(0, cheaper)) off[p.line] = (off[p.line] ?? 0) + Math.round((p.price * coupon.value) / 100);
+  return off;
 }
 
 /** Whether a coupon is for this buyer (ADR 0151 d3): anyone when it names no address; otherwise their address, or its domain. */
@@ -1013,9 +1123,31 @@ export function couponProblem(coupon: Coupon, subtotal: number, now = new Date()
   return null;
 }
 
-/** What a coupon takes off products of this much: never more than they cost. */
+/** What a coupon takes off products of this much: never more than they cost. A coupon of `items` counts pieces, not sums ({@link couponPieces}). */
 export const couponOff = (coupon: Pick<Coupon, 'kind' | 'value'>, subtotal: number): number =>
-  Math.max(0, Math.min(subtotal, coupon.kind === 'percent' ? Math.round((subtotal * coupon.value) / 100) : coupon.value));
+  coupon.kind === 'items' ? 0 : Math.max(0, Math.min(subtotal, coupon.kind === 'percent' ? Math.round((subtotal * coupon.value) / 100) : coupon.value));
+
+/**
+ * A buyer's address as told apart from another's (ADR 0154 d3): in small
+ * letters, without what follows a `+` before the `@`, and, at Gmail, without
+ * dots, which Gmail ignores. Two addresses that reach one mailbox give one.
+ */
+export function sameMailbox(email: string): string {
+  const typed = email.trim().toLowerCase();
+  const at = typed.lastIndexOf('@');
+  if (at < 1) return typed;
+  let local = typed.slice(0, at).replace(/\+.*$/, '');
+  let domain = typed.slice(at + 1);
+  if (domain === 'googlemail.com') domain = 'gmail.com';
+  if (domain === 'gmail.com') local = local.replace(/\./g, '');
+  return `${local}@${domain}`;
+}
+
+/** A phone number as told apart from another's (ADR 0154 d3): its digits, the last nine, so `+40 722 …` and `0722 …` are one; '' for fewer than six. */
+export function samePhone(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  return digits.length < 6 ? '' : digits.slice(-9);
+}
 
 /**
  * What a product's card and the bar that keeps "Add to cart" in view say of
