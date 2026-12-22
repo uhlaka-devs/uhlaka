@@ -50,6 +50,6 @@ async function keep(): Promise<void> {
 
 <style>
   .poster-from { margin-block: var(--sp-1); }
-  .poster-from video { display: block; width: 100%; max-height: 14rem; margin-block: var(--sp-1); background: #000; border-radius: var(--radius-s, 4px); }
+  .poster-from video { display: block; width: 100%; max-height: 14rem; margin-block: var(--sp-1); background: var(--surface-highest, var(--outline-variant)); border-radius: var(--radius-s, 4px); }
   .bad { color: var(--error); }
 </style>

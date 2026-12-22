@@ -4222,13 +4222,18 @@
         },
         "saleFrom": {
           "type": "string",
-          "format": "date",
-          "description": "The first day its sale prices hold (ADR 0151 d1), UTC; left out, from now."
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}Z)?$",
+          "description": "The first day its sale prices hold (ADR 0151 d1), UTC, or the minute they start (`2026-12-24T18:00Z`, ADR 0154 d2); left out, from now."
         },
         "saleUntil": {
           "type": "string",
-          "format": "date",
-          "description": "The last day its sale prices hold (ADR 0151 d1), included; left out, for good."
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}Z)?$",
+          "description": "The last day its sale prices hold (ADR 0151 d1), included, or the minute they end (ADR 0154 d2); left out, for good."
+        },
+        "saleZone": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "The time zone the minutes were chosen in (`Europe/Bucharest`), so the page says the hour as meant (ADR 0154 d2); left out, UTC."
         },
         "backorders": {
           "type": "boolean",
@@ -4497,9 +4502,10 @@
               "kind": {
                 "enum": [
                   "percent",
-                  "amount"
+                  "amount",
+                  "items"
                 ],
-                "description": "`percent`: `value` from 1 to 100; `amount`: `value` is a sum in the smallest unit."
+                "description": "`percent`: `value` from 1 to 100; `amount`: `value` is a sum in the smallest unit; `items`: `value` from 1 to 100, the percentage the pieces `buy` and `get` name are made cheaper by (ADR 0154 d1)."
               },
               "value": {
                 "type": "integer",
@@ -4569,6 +4575,49 @@
               "renewals": {
                 "type": "boolean",
                 "description": "Taken off again on every renewal of an order it was used on, until it ends (ADR 0151 d5)."
+              },
+              "notProducts": {
+                "type": "array",
+                "maxItems": 100,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9/-]*$"
+                },
+                "description": "These products (`<type>/<slug>`) are never taken off, whatever names them (ADR 0154 d1)."
+              },
+              "notCategories": {
+                "type": "array",
+                "maxItems": 100,
+                "items": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "description": "Products in these categories are never taken off (ADR 0154 d1)."
+              },
+              "notSale": {
+                "type": "boolean",
+                "description": "A product on sale is not taken off (ADR 0154 d1)."
+              },
+              "perBuyer": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "How many orders one buyer may use it on, told apart by account, mailbox and phone (ADR 0154 d1)."
+              },
+              "buy": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 99,
+                "description": "`items`: for every so many pieces bought (0: the cheapest pieces of the order, once) (ADR 0154 d1)."
+              },
+              "get": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 99,
+                "description": "`items`: this many more, the cheapest, are made cheaper by `value` percent (ADR 0154 d1)."
+              },
+              "once": {
+                "type": "boolean",
+                "description": "`items`: the offer is given once an order (ADR 0154 d1)."
               }
             }
           }
@@ -4926,6 +4975,10 @@
               "unique": {
                 "const": true,
                 "description": "A short text or a number: no two published entries of the type hold the same (ADR 0109 d1)."
+              },
+              "notBefore": {
+                "type": "string",
+                "description": "A number or a date: never below what the field of this key holds, of the same kind (ADR 0154 d8): an end not before its start."
               },
               "when": {
                 "type": "object",
