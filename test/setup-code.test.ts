@@ -8,7 +8,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { publicFrom } from '../src/site/cli.ts';
+import { main, publicFrom } from '../src/site/cli.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
 import plain from '../styles/plain.json';
@@ -81,6 +81,27 @@ describe('the setup code', () => {
       }
     }
   });
+});
+
+test('the command says how to open the first page with the code, and why a short one is not used', async () => {
+  const site = join(dir, 'command.db');
+  const lines: string[] = [];
+  const log = console.log;
+  console.log = (line: unknown) => void lines.push(String(line));
+  try {
+    await main(['init', site, '--start=empty']);
+    for (const code of [CODE, '1234']) {
+      process.env.UHLAKA_SETUP_CODE = code;
+      (await main(['serve', site, `--public=${PUBLIC}`, '--port=0']))?.stop();
+    }
+  } finally {
+    console.log = log;
+    delete process.env.UHLAKA_SETUP_CODE;
+  }
+  const said = lines.join('\n');
+  expect(said.split('type the setup code')).toHaveLength(2);
+  expect(said).toContain('it must be at least 16 characters');
+  expect(said).not.toContain(CODE);
 });
 
 test("the address is the owner's, else the platform's, else the image's own", () => {

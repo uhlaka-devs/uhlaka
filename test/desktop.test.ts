@@ -6,6 +6,8 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DESKTOP_LINE, desktop, freePort, inputEnded, siteFolder, trayWords } from '../src/site/desktop.ts';
+import { main } from '../src/site/cli.ts';
+import { newerRelease } from '../src/site/update.ts';
 import { startEditor } from '../src/site/server.ts';
 import { fill } from '../src/site/start.ts';
 import { Store } from '../src/site/store.ts';
@@ -83,4 +85,24 @@ describe('running for the launcher', () => {
 test("the launcher's end closed is the end of the site", async () => {
   await writeFile(join(dir, 'input'), 'x'.repeat(200));
   await inputEnded(openSync(join(dir, 'input'), 'r'));
+});
+
+test('the command makes a static site in the folder and gives it back to be stopped', async () => {
+  const lines: string[] = [];
+  const log = console.log;
+  console.log = (line: unknown) => void lines.push(String(line));
+  try {
+    const running = await main(['desktop', join(dir, 'command')]);
+    await running?.stop();
+  } finally {
+    console.log = log;
+  }
+  expect(read(lines.find((line) => line.startsWith(DESKTOP_LINE)) ?? '').ready?.folder).toBe(join(dir, 'command', 'my-site'));
+});
+
+test('a newer release is found, and nothing is said when there is none or GitHub does not answer', async () => {
+  const list = async () => Response.json([{ tag_name: 'v1.0.0' }, { tag_name: 'v1.2.0' }, { tag_name: 'ai-v9.0.0' }]);
+  expect(await newerRelease(list, '1.1.0')).toBe('1.2.0');
+  expect(await newerRelease(list, '1.2.0')).toBe('');
+  expect(await newerRelease(async () => new Response('', { status: 503 }), '1.0.0')).toBe('');
 });

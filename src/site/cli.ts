@@ -68,7 +68,7 @@ import { databaseKind, shownAddress, Store } from './store.ts';
 import { type ExtensionOffer, extensionHost } from './extensions.ts';
 import type { Signer } from './signature.ts';
 import { startConfined } from './extension-runner.ts';
-import { isCompiled, newer, newestTag, outsideRange, RELEASES, update } from './update.ts';
+import { isCompiled, newer, newerRelease, outsideRange, update } from './update.ts';
 import { desktop, inputEnded } from './desktop.ts';
 import { closeSiteFiles } from './site-files.ts';
 import { backUpFirst, rollback } from './rollback.ts';
@@ -463,7 +463,7 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
     return editor;
   }
   if (command === 'desktop' && dbPath) {
-    const running = await desktop({
+    return desktop({
       sites: dbPath,
       open: async (file) => {
         const store = await openSite(file);
@@ -472,16 +472,10 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
         return store;
       },
       start: (store, file, port) => startEditor(store, { ...mail(), ...kept(file), siteFile: resolve(file), port }),
-      newerRelease: async () => {
-        if (!isCompiled()) return '';
-        const response = await fetch(RELEASES, { headers: { 'user-agent': NAME, accept: 'application/vnd.github+json' } });
-        const tag = response.ok ? newestTag((await response.json()) as { tag_name?: string }[]) : '';
-        return tag && newer(tag, VERSION) ? tag.replace(/^v/, '') : '';
-      },
+      // From the sources there is nothing to replace, and nothing to offer.
+      newerRelease: async () => (isCompiled() ? newerRelease() : ''),
       gone: inputEnded(0),
     });
-    await running.ended;
-    process.exit(0);
   }
   if (command === 'import' && dbPath && extra) {
     if (!existsSync(extra)) throw new Error(`${extra} does not exist`);
@@ -669,7 +663,10 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
 const isMain = import.meta.main || isCompiled();
 if (isMain && Bun.argv[2] === '__extension-runner') startConfined();
 else if (isMain) {
-  main(Bun.argv.slice(2)).catch((error: unknown) => {
+  const ran = main(Bun.argv.slice(2));
+  // The desktop app's site ends with the app (ADR 0087 d2), whatever else still waits.
+  void ran.then((server) => server && 'ended' in server && (server.ended as Promise<void>).then(() => process.exit(0))).catch(() => {});
+  ran.catch((error: unknown) => {
     console.error(`${NAME}: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;
   });

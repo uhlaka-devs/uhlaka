@@ -21,10 +21,17 @@ const desktop = join(root, 'desktop');
 
 /** The small program an AppImage starts with, which opens the rest: a release of the AppImage project, by its checksum. */
 const RUNTIME = 'https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-';
-const RUNTIMES = {
+type Runtimes = Record<'x64' | 'arm64', { name: string; sha256: string }>;
+const RUNTIMES: Runtimes = {
   x64: { name: 'x86_64', sha256: '2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d' },
   arm64: { name: 'aarch64', sha256: '00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444' },
-} as const;
+};
+
+/** What a test gives in place of the network. */
+export interface AppTools {
+  fetch?: (url: string) => Promise<Response>;
+  runtimes?: Runtimes;
+}
 
 function run(command: string[], options: { cwd?: string; env?: Record<string, string> } = {}): void {
   const done = Bun.spawnSync(command, { cwd: options.cwd ?? root, env: { ...process.env, ...options.env }, stdout: 'pipe', stderr: 'pipe' });
@@ -68,7 +75,7 @@ Name=Stop Uhlaka
 Exec=uhlaka-app --stop
 `;
 
-async function appImage(folder: string, work: string, arch: 'x64' | 'arm64'): Promise<string> {
+async function appImage(folder: string, work: string, arch: 'x64' | 'arm64', tools: AppTools): Promise<string> {
   const out = join(folder, `Uhlaka-${arch}.AppImage`);
   const app = join(work, 'AppDir');
   const bin = join(app, 'usr', 'bin');
@@ -81,8 +88,8 @@ async function appImage(folder: string, work: string, arch: 'x64' | 'arm64'): Pr
   await copyFile(join(desktop, 'icons', 'uhlaka.png'), join(app, 'uhlaka.png'));
   await symlink('uhlaka.png', join(app, '.DirIcon'));
 
-  const { name, sha256 } = RUNTIMES[arch];
-  const response = await fetch(`${RUNTIME}${name}`);
+  const { name, sha256 } = (tools.runtimes ?? RUNTIMES)[arch];
+  const response = await (tools.fetch ?? fetch)(`${RUNTIME}${name}`);
   if (!response.ok) throw new Error(`the AppImage runtime answered ${response.status}`);
   const runtime = new Uint8Array(await response.arrayBuffer());
   if (new Bun.CryptoHasher('sha256').update(runtime).digest('hex') !== sha256) throw new Error(`the AppImage runtime for ${arch} is not the one expected`);
@@ -136,26 +143,30 @@ async function macos(folder: string, work: string): Promise<string> {
   return out;
 }
 
+export async function makeApps(folder: string, apps: string[], tools: AppTools = {}): Promise<string[]> {
+  const makers: Record<string, ((work: string) => Promise<string>)[]> = {
+    windows: [(work) => windows(folder, work)],
+    linux: [(work) => appImage(folder, work, 'x64', tools), (work) => appImage(folder, work, 'arm64', tools)],
+    'linux-x64': [(work) => appImage(folder, work, 'x64', tools)],
+    macos: [(work) => macos(folder, work)],
+  };
+  const unknown = apps.filter((app) => !makers[app]);
+  if (unknown.length) throw new Error(`no such app: ${unknown.join(', ')}; there are ${Object.keys(makers).join(', ')}`);
+  const made: string[] = [];
+  for (const make of apps.flatMap((app) => makers[app] ?? [])) {
+    const work = await mkdtemp(join(tmpdir(), 'uhlaka-app-'));
+    try {
+      made.push(await make(work));
+    } finally {
+      await rm(work, { recursive: true, force: true });
+    }
+  }
+  return made;
+}
+
 if (import.meta.main) {
   const args = process.argv.slice(2);
   const folder = resolve(args.find((a) => !a.startsWith('--')) ?? 'dist-bin');
   const apps = args.find((a) => a.startsWith('--apps='))?.slice(7).split(',') ?? ['windows', 'linux'];
-  const makers: Record<string, ((work: string) => Promise<string>)[]> = {
-    windows: [(work) => windows(folder, work)],
-    linux: [(work) => appImage(folder, work, 'x64'), (work) => appImage(folder, work, 'arm64')],
-    'linux-x64': [(work) => appImage(folder, work, 'x64')],
-    macos: [(work) => macos(folder, work)],
-  };
-  for (const app of apps) {
-    for (const make of makers[app] ?? []) {
-      const work = await mkdtemp(join(tmpdir(), 'uhlaka-app-'));
-      try {
-        const file = await make(work);
-        console.log(`${file}  ${(Bun.file(file).size / 1_048_576).toFixed(1)} MB`);
-      } finally {
-        await rm(work, { recursive: true, force: true });
-      }
-    }
-    if (!makers[app]) throw new Error(`no such app: ${app}; there are ${Object.keys(makers).join(', ')}`);
-  }
+  for (const file of await makeApps(folder, apps)) console.log(`${file}  ${(Bun.file(file).size / 1_048_576).toFixed(1)} MB`);
 }

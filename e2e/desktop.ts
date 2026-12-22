@@ -2,7 +2,7 @@
  * The desktop app tried as a person would use it (ADR 0087 d2), on the system
  * it runs on; CI does it on Windows, macOS and Linux with the app installed:
  *
- *   bun tools/desktop-smoke.ts <how to start the app> [arguments]
+ *   bun e2e/desktop.ts <how to start the app> [arguments]
  *
  * It starts, makes a static site in the folder of sites and opens its admin;
  * a second start opens the admin again and does not start another; `--stop`
