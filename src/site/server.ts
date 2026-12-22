@@ -74,6 +74,7 @@ import { describeNext, describePictures, describer } from './describe-media.ts';
 import { mediaStorage } from './media-storage.ts';
 import { indexNow } from './indexnow.ts';
 import { seoRows, setSeo } from './seo-table.ts';
+import { keptText } from './compress.ts';
 
 
 /**
@@ -92,6 +93,8 @@ export async function buildAdmin(coverage = process.env.UHLAKA_COVERAGE): Promis
     target: 'browser',
     conditions: ['browser'],
     sourcemap: coverage ? 'external' : 'none',
+    // Minified for the browser, half the bytes; the coverage's maps are read against code as it was written.
+    minify: !coverage,
     plugins: [
       {
         name: 'svelte-client',
@@ -336,6 +339,9 @@ export async function startEditor(
     return work;
   };
   const assets = BUILT_ADMIN ? new Map(Object.entries(BUILT_ADMIN)) : await buildAdmin();
+  /** The admin's scripts and styles as the browser keeps them: by ETag, gzip when it takes it (not on Cloudflare, which compresses itself). */
+  const adminFile = keptText();
+  const kept = (request: Request, name: string, body: string, type: string): Response => adminFile(request, name, body, { 'content-type': `${type}; charset=utf-8`, ...SECURITY }, !options.cloudflare);
   const siteStyles = bundledSiteStyles();
   const baseCss = BASE_CSS;
   const token = crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '');
@@ -2318,13 +2324,13 @@ export async function startEditor(
       }
       case '/admin/app.js':
       case '/admin/frame.js':
-        return text(assets.get(url.pathname.slice(7)) ?? '', 'text/javascript');
+        return kept(request, url.pathname, assets.get(url.pathname.slice(7)) ?? '', 'text/javascript');
       case '/admin/admin.css':
         // The admin's design tokens and its face (ADR 0084), before the admin's own styles.
-        return text(`${fontFacesCss(SHIPPED_FACES.filter((f) => f.family === 'Figtree'))}${ADMIN_TOKENS}`, 'text/css');
+        return kept(request, url.pathname, `${fontFacesCss(SHIPPED_FACES.filter((f) => f.family === 'Figtree'))}${ADMIN_TOKENS}`, 'text/css');
       case '/admin/fonts.css':
         // Every face, for the admin's samples of a typeface (ADR 0085 d6).
-        return text(fontFacesCss([...SHIPPED_FACES, ...(await store.siteFaces())]), 'text/css');
+        return kept(request, url.pathname, fontFacesCss([...SHIPPED_FACES, ...(await store.siteFaces())]), 'text/css');
       case '/admin/icon.svg':
         return text(ADMIN_ICON, 'image/svg+xml');
       case '/preview':
