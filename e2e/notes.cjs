@@ -59,8 +59,8 @@ const PASSWORD = 'a long enough password';
   try {
     const errors = [];
     const enter = async (email) => {
-      const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: shots ? 2 : 1 });
-      const page = await context.newPage();
+      // A page of its own context, opened through the browser so what it runs is counted (coverage.cjs).
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: shots ? 2 : 1 });
       page.on('pageerror', (e) => errors.push(String(e)));
       await page.goto(`${PUBLIC}/admin/`);
       await page.locator('input[type="email"]').fill(email);
