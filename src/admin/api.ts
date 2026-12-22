@@ -289,6 +289,20 @@ export interface ReadyReport {
   left: string[];
 }
 
+/** A site written from a description (ADR 0157): who writes it, what is kept of it, and whether the site may take it whole. */
+export interface SiteDraftState {
+  by: string | null;
+  blank: boolean;
+  draft: {
+    status: 'running' | 'done' | 'failed';
+    at: string;
+    description: string;
+    changes: string[];
+    error: string;
+    site: { style: string; palette: string; pages: { slug: string; title: string; parts: string[] }[]; fill: { page: string; part: string }[]; check: { page: string; text: string }[] } | null;
+  } | null;
+}
+
 /** The address of a ready-made site's picture. */
 export const readyPicture = (id: string): string => `/api/ready-sites/${encodeURIComponent(id)}/picture`;
 
@@ -1078,6 +1092,12 @@ export const api = {
   readySites: (language = '') => call<{ sites: ReadyCard[]; blank: boolean }>('GET', `/api/ready-sites${language ? `?language=${encodeURIComponent(language)}` : ''}`),
   /** Copies one: whole into a site with nothing of its own (`new`), only its style, or its pages beside the site's own. */
   applyReadySite: (id: string, how: 'new' | 'style' | 'pages', without = false) => call<{ report: ReadyReport }>('POST', `/api/ready-sites/${encodeURIComponent(id)}`, { how, without }),
+  /** The site written from a description (ADR 0157): what is kept, asked for or changed, one page drawn, taken, thrown away. */
+  siteDraft: () => call<SiteDraftState>('GET', '/api/site-draft'),
+  askSiteDraft: (asked: { description?: string; change?: string }) => call<SiteDraftState>('POST', '/api/site-draft', asked),
+  siteDraftPage: (slug: string) => call<{ html: string }>('GET', `/api/site-draft/page?slug=${encodeURIComponent(slug)}`),
+  takeSiteDraft: (how: 'new' | 'style' | 'pages') => call<SiteDraftState & { report: ReadyReport }>('POST', '/api/site-draft/take', { how }),
+  dropSiteDraft: () => call<SiteDraftState>('DELETE', '/api/site-draft'),
   link: (secret: string) =>
     call<{ kind: 'setup' | 'invite' | 'reset'; email: string; name: string; site?: { name: string; language: string }; languages?: { language: string; name: string; reviewed?: number; download?: boolean }[]; ready?: ReadyCard[] }>('POST', '/api/link', { secret }),
   useLink: (secret: string, fields: { name?: string; email?: string; password: string; siteName?: string; language?: string; ready?: string }) => call<{ me: Me } | CodeNeeded>('POST', '/api/link/use', { secret, ...fields }),

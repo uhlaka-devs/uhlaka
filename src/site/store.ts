@@ -1253,6 +1253,15 @@ export class Store {
     return site;
   }
 
+  /** The site being drafted from a description, or drafted and not yet taken (ADR 0157 d3), as `site-draft.ts` keeps it. */
+  async siteDraft(): Promise<unknown> {
+    return this.getMeta('site-draft');
+  }
+
+  async setSiteDraft(draft: unknown): Promise<void> {
+    await this.setMeta('site-draft', draft);
+  }
+
   /** Old addresses that lead to new ones (ADR 0009). The export writes a small page for each. */
   /** The blocks the owner kept as ready-made (ADR 0107 d8), for every page. */
   async keptParts(): Promise<KeptPart[]> {

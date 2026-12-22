@@ -1176,6 +1176,21 @@ export function extensionHost(
     return null;
   }
 
+  /** The first extension that is on and drafts a site from a description (ADR 0157 d2). */
+  const drafting = async () => (await store.extensions()).find((e) => e.enabled && e.manifest.answers.some((a) => a.question === 'site.draft'));
+  const drafter = {
+    async who(): Promise<string | null> {
+      return (await drafting())?.manifest.displayName ?? null;
+    },
+    /** What it proposes, as it said it: the caller cleans it. Its own error is the owner's to read (no key yet, the model refused). */
+    async draft(input: Record<string, unknown>): Promise<unknown> {
+      const extension = await drafting();
+      const answering = extension?.manifest.answers.find((a) => a.question === 'site.draft');
+      if (!extension || !answering) throw new Error('no extension that writes a site from a description is turned on');
+      return run(extension.manifest.name, answering.action, { question: 'site.draft', ...input });
+    },
+  };
+
   /** Whether an extension that is on answers a question about conversations (ADR 0120 d7): asked before gathering what it is given. */
   async function answers(question: ConversationQuestion): Promise<boolean> {
     return (await store.extensions()).some((e) => e.enabled && e.manifest.answers.some((a) => a.question === question));
@@ -1528,6 +1543,7 @@ export function extensionHost(
     ask,
     similar,
     summarize,
+    drafter,
     answers,
     accountSections,
     accountData,

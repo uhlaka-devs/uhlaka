@@ -1,0 +1,14 @@
+{
+  "name": "drafter",
+  "displayName": "Drafter",
+  "description": "Writes a site from its description without a model. For the tests (ADR 0157).",
+  "version": "1.0.0",
+  "publisher": "uhlaka tests",
+  "uhlakaMinVersion": "0.1.0",
+  "actions": [
+    { "name": "site", "label": "Write a site" }
+  ],
+  "answers": [
+    { "question": "site.draft", "action": "site" }
+  ]
+}

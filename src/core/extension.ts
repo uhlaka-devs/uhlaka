@@ -17,6 +17,7 @@ import { cleanReadyEntry, cleanReadyList } from './ready.ts';
 import { cleanReadyHead, READY_SITE_LIMITS } from './readysite.ts';
 import { parseSiteStyle, type SiteStyle } from './sitestyle.ts';
 import { type ContentType, type EntryExtras, type ListTemplate, type TraitPart, TRAIT_PART_PLACES, type TraitPartPlace, TRAIT_PART_SHOWS, type TypeField, type TypeFieldKind, MAX_TRAIT_FIELDS } from './types.ts';
+import { DRAFT_QUESTIONS, type DraftQuestion } from './sitedraft.ts';
 import { isObject, slugify, str } from './util.ts';
 
 /**
@@ -320,7 +321,7 @@ export interface PaymentMethod {
 }
 
 export interface ExtensionAnswer {
-  question: Question | ConversationQuestion | CheckoutQuestion | InvoiceQuestion | AccountQuestion | SmsQuestion;
+  question: Question | ConversationQuestion | DraftQuestion | CheckoutQuestion | InvoiceQuestion | AccountQuestion | SmsQuestion;
   action: string;
   /** For `checkout.payment`, the ways to pay it offers. */
   methods: PaymentMethod[];
@@ -1178,7 +1179,7 @@ function thirdParts(m: Record<string, unknown>, actions: ExtensionAction[], prob
   for (const u of list(m.uses)) if (!PROGRAM_DATA.includes(u as ProgramData)) problems.push(`an extension reads ${PROGRAM_DATA.join(', ')} of the program's data ("${text(u, 40)}")`);
   for (const a of actions) for (const u of a.uses) if (!uses.includes(u)) problems.push(`${a.name}: it reads "${u}", which the extension does not declare in "uses"`);
   const answers: ExtensionAnswer[] = [];
-  const asked: string[] = [...Object.keys(QUESTIONS), ...CONVERSATION_QUESTIONS, ...(format >= 4 ? [...CHECKOUT_QUESTIONS, ...INVOICE_QUESTIONS] : []), ...(format >= 5 ? [...ACCOUNT_QUESTIONS, ...SMS_QUESTIONS] : [])];
+  const asked: string[] = [...Object.keys(QUESTIONS), ...CONVERSATION_QUESTIONS, ...DRAFT_QUESTIONS, ...(format >= 4 ? [...CHECKOUT_QUESTIONS, ...INVOICE_QUESTIONS] : []), ...(format >= 5 ? [...ACCOUNT_QUESTIONS, ...SMS_QUESTIONS] : [])];
   for (const q of list(m.answers).slice(0, 12)) {
     if (!isObject(q)) continue;
     const question = asked.find((x) => x === q.question) as ExtensionAnswer['question'] | undefined;

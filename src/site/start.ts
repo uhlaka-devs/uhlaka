@@ -98,14 +98,15 @@ export async function fill(store: Store, mode: 'served' | 'files' = 'served', st
 /**
  * What the first page chose the site is for (ADR 0123 q2), on a site that
  * has nothing of its own yet: `sample` (as it is), `empty` (an empty home
- * page), or a ready-made site, taken whole without what needs an extension
+ * page), `describe` (the same, until the draft written from the owner's
+ * description takes its place, ADR 0157 d1), or a ready-made site, taken whole without what needs an extension
  * that is not on (the admin offers it afterwards).
  */
 export async function startAs(store: Store, choice: string): Promise<void> {
   if (!choice || choice === 'sample') return;
   const { applyReadySite, hasNothingOwn } = await import('./ready-sites.ts');
   if (!(await hasNothingOwn(store))) return;
-  if (choice === 'empty') {
+  if (choice === 'empty' || choice === 'describe') {
     for (const page of await store.pages()) if (page.slug !== '') await store.deletePage(page.slug);
     const home = await store.draft('');
     await store.savePage({ ...(home ?? {}), ...emptyHome(sampleWords((await store.site()).language)) });

@@ -46,6 +46,9 @@ let oldAddress = $state('');
 let oldEmail = $state('');
 let oldPassword = $state('');
 
+/** Where the admin opens, when the first page's choice goes on there: the site to be described (ADR 0157 d1). */
+let onwards = '';
+
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 async function attempt(work: () => Promise<unknown>): Promise<void> {
@@ -54,7 +57,7 @@ async function attempt(work: () => Promise<unknown>): Promise<void> {
   try {
     const done = await work();
     // The link is spent: it should not stay in the address, the history or a bookmark, even when a code comes next.
-    if (linkSecret) history.replaceState(null, '', location.pathname);
+    if (linkSecret) history.replaceState(null, '', `${location.pathname}${onwards}`);
     if (done && typeof done === 'object' && (done as CodeNeeded).twoFactor) {
       const needed = done as CodeNeeded;
       ticket = needed.ticket;
@@ -127,6 +130,10 @@ const useLink = (event: SubmitEvent): void => {
   const before = link.site?.language ?? '';
   void attempt(async () => {
     const done = await api.useLink(linkSecret, { name, email, password, siteName, language, ready });
+    if (ready === 'describe') {
+      onwards = '#at=ready';
+      history.replaceState(null, '', `${location.pathname}${onwards}`);
+    }
     // The admin speaks the language just chosen: it starts again in it.
     if (language && language !== before) location.reload();
     return done;
@@ -294,6 +301,7 @@ onMount(async () => {
                   <small>{card.line}{#if card.needs.some((n) => !n.on)} {say(t.door.readyNeeds, { names: card.needs.map((n) => n.displayName).join(', ') })}{/if}</small>
                 </label>
               {/each}
+              <label class="kind plain"><input type="radio" name="ready" value="describe" bind:group={ready} data-ready="describe" /><strong>{t.door.startDescribe}</strong><small>{t.door.startDescribeLine}</small></label>
               <label class="kind plain"><input type="radio" name="ready" value="sample" bind:group={ready} data-ready="sample" /><strong>{t.door.startSample}</strong><small>{t.door.startSampleLine}</small></label>
               <label class="kind plain"><input type="radio" name="ready" value="empty" bind:group={ready} data-ready="empty" /><strong>{t.door.startEmpty}</strong><small>{t.door.startEmptyLine}</small></label>
             </div>
