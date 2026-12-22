@@ -6,7 +6,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type Catalog, type LanguagePack, packCoverage, placeholderWords, parsePack } from '../core/index.ts';
+import { type Catalog, EXTENSION_WORDS_MAX, type LanguagePack, packCoverage, placeholderWords, parsePack } from '../core/index.ts';
 import { en as admin } from '../admin/messages.ts';
 import { en as site, useSitePacks } from '../blocks/words.ts';
 import { SHIPPED_LANGUAGES } from './shipped.ts';
@@ -86,7 +86,7 @@ export function extensionPacks(folder: string): Map<string, Record<string, Recor
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
     const words: Record<string, string> = {};
     for (const [english, said] of Object.entries(raw as Record<string, unknown>).slice(0, 400))
-      if (!english.startsWith('$') && typeof said === 'string' && said.trim()) words[english.slice(0, 200)] = said.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').slice(0, 400);
+      if (!english.startsWith('$') && typeof said === 'string' && said.trim()) words[english.slice(0, EXTENSION_WORDS_MAX)] = said.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').slice(0, EXTENSION_WORDS_MAX);
     out.set(name, { ...(out.get(name) ?? {}), [language]: words });
   }
   return out;
