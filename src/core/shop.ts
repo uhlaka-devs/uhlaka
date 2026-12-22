@@ -305,8 +305,9 @@ export function saleNext(product: Pick<Product, 'saleFrom' | 'saleUntil'>, now: 
  * with no days, otherwise whether its sale holds today. A page's key carries
  * it, so the day a sale starts or ends draws that page again.
  */
-export const saleState = (product: Pick<Product, 'saleFrom' | 'saleUntil'> | null | undefined, now: Date = new Date()): string =>
-  product && (product.saleFrom || product.saleUntil) ? (saleOn(product, now) ? 'on' : 'off') : '';
+export const saleState = (product: Pick<Product, 'saleFrom' | 'saleUntil'> | null | undefined, now?: Date): string =>
+  // The clock is read only for a sale that has days: asked for every entry of every build, most have none.
+  product && (product.saleFrom || product.saleUntil) ? (saleOn(product, now ?? new Date()) ? 'on' : 'off') : '';
 
 /** A product's files as kept: each named by where the shop keeps it, once, with a name to download it under. */
 function cleanFiles(raw: unknown, keys: Set<string>): ProductFile[] {

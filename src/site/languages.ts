@@ -93,8 +93,6 @@ export function extensionPacks(folder: string): Map<string, Record<string, Recor
 }
 
 const own = [process.env.UHLAKA_LANGUAGES ?? ''].filter(Boolean);
-/** The folder of downloaded languages (ADR 0137 d4), once the server names it. */
-let downloads = '';
 let loaded = readLanguages(own);
 let extensionWords = new Map<string, Record<string, Record<string, string>>>();
 const sayProblems = (problems: string[]): void => {
@@ -110,15 +108,11 @@ useSitePacks(loaded.packs);
  * each download.
  */
 export function useDownloads(folder: string): void {
-  downloads = folder;
   loaded = readLanguages([folder, ...own]);
   extensionWords = extensionPacks(folder);
   sayProblems(loaded.problems.filter((p) => !p.endsWith('English has no such message')));
   useSitePacks(loaded.packs);
 }
-
-/** The folder downloaded languages are kept in, or '' when this installation downloads none. */
-export const downloadsIn = (): string => downloads;
 
 /** The words a downloaded pack gives an extension, by language: they come before what its package carries (ADR 0137 d5). */
 export const extensionPackWords = (name: string): Record<string, Record<string, string>> => extensionWords.get(name) ?? {};
