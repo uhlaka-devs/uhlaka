@@ -214,3 +214,37 @@ describe('a sale planned by the hour (ADR 0154 d2)', () => {
     }
   });
 });
+
+describe('the clock looks at a sale by the hour (ADR 0154 d2)', () => {
+  test('the first look draws the site again; then nothing until the minute it starts, then again', async () => {
+    const { openShop } = await import('../src/parts/shop/shop.ts');
+    const { productsTypeFor } = await import('../src/parts/shop/gate.ts');
+    const store = await site('sale-clock');
+    await store.setShopSettings({ ...((await store.shopSettings()) as object | null), on: true });
+    const type = await productsTypeFor(store);
+    const now = await store.site();
+    await store.setSite({ ...now, types: [...now.types.filter((t) => t.id !== type.id), type] });
+    await store.saveEntry(type.id, { title: 'Scarf', product: { price: '50', sale: '40', saleFrom: '2026-12-24T16:00Z', saleUntil: '2026-12-26', saleZone: 'Europe/Bucharest' } });
+    await store.publishEntry(type.id, 'scarf');
+    await store.saveEntry(type.id, { title: 'Hat', product: { price: '30' } });
+    await store.publishEntry(type.id, 'hat');
+    let touched = 0;
+    const touch = store.touch.bind(store);
+    store.touch = async () => {
+      touched++;
+      return touch();
+    };
+    const shop = await openShop(store);
+    await shop.chores(new Date('2026-12-24T15:00:00Z'));
+    expect(touched).toBe(1);
+    // Before the start: not looked at again, and nothing changed.
+    await shop.chores(new Date('2026-12-24T15:30:00Z'));
+    await shop.chores(new Date('2026-12-24T15:59:00Z'));
+    expect(touched).toBe(1);
+    // At the minute it starts: drawn again.
+    await shop.chores(new Date('2026-12-24T16:00:00Z'));
+    expect(touched).toBe(2);
+    await shop.chores(new Date('2026-12-24T16:05:00Z'));
+    expect(touched).toBe(2);
+  });
+});

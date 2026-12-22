@@ -281,6 +281,10 @@ describe('where a link may lead (d3)', () => {
     // A language the site does not have is not offered; the main entry still is.
     expect(choices.some((c) => c.href.startsWith('/de/'))).toBe(false);
     expect(choices).toContainEqual({ href: '/blog/oak/', label: 'Post: Oak' });
+    // A type whose entries are all in another language: those alone, and no list in the main one.
+    const only = linkChoices(both, [], { posts: [{ slug: 'doar', title: 'Doar aici', date: '2026-12-02', only: 'ro' }] }, [], { page: 'Page: {name}', entry: '{type}: {name}', list: 'List: {type}', category: '{type}, category: {name}', popup: 'Pop-up: {name}' });
+    expect(only).toContainEqual({ href: '/ro/jurnal/doar/', label: 'Articol: Doar aici (ro)' });
+    expect(only.some((c) => c.label.startsWith('List:'))).toBe(false);
   });
 });
 

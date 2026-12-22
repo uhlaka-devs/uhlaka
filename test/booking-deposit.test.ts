@@ -118,3 +118,51 @@ describe('a deposit and its rest', () => {
     await expect(shop.lent.rest(plain.id)).rejects.toThrow('no such deposit order');
   });
 });
+
+describe('through an extension (ADR 0154 d10)', () => {
+  const CODE = `export const actions = {
+  make: async (input, host) => JSON.stringify(await host.orders.make({ product: 'products/spa', name: 'Ana', email: 'ana@example.com', deposit: 40 })),
+  paid: async (input, host) => (await host.orders.paid(JSON.parse(input.body).order), 'ok'),
+  rest: async (input, host) => {
+    const asked = JSON.parse(input.body);
+    try {
+      return JSON.stringify(await host.orders.rest(asked.order, asked.tell));
+    } catch (error) {
+      return { status: 409, body: error.message };
+    }
+  },
+};`;
+  const manifest = {
+    name: 'deposits',
+    displayName: 'Deposits',
+    version: '1.0.0',
+    uses: ['orders'],
+    actions: ['make', 'paid', 'rest'].map((name) => ({ name, label: name, uses: ['orders'] })),
+    routes: ['make', 'paid', 'rest'].map((path) => ({ path, action: path, methods: ['POST'] })),
+  };
+
+  test('host.orders.make with a deposit, and host.orders.rest, told or not', async () => {
+    const { EXTENSION_FORMAT } = await import('../src/core/index.ts');
+    const { extensionHost } = await import('../src/site/extensions.ts');
+    const { startRuntime } = await import('../src/site/runtime.ts');
+    const { store } = await shopWith('host');
+    const PACKAGE = JSON.stringify({ format: EXTENSION_FORMAT, manifest, code: CODE });
+    const host = extensionHost(store);
+    await host.install(PACKAGE, (await host.offer(PACKAGE)).sha256);
+    host.close();
+    const sent: string[] = [];
+    const runtime = startRuntime(store, { listen: false, log: () => {}, mailer: async (mail) => void sent.push(mail.subject), from: 'site@example.com' });
+    const post = async (path: string, body: unknown = {}) => {
+      const response = await runtime.fetch(new Request(`https://example.com/_/x/deposits/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }));
+      return { status: response.status, text: await response.text() };
+    };
+    const made = JSON.parse((await post('make')).text);
+    expect(made.lines).toMatchObject([{ name: 'Deposit (40%)', price: 4000, rate: 21 }]);
+    expect(made.deposit).toEqual({ percent: 40, total: 10000 });
+    expect(await post('rest', { order: made.id })).toMatchObject({ status: 409 });
+    await post('paid', { order: made.id });
+    const rest = JSON.parse((await post('rest', { order: made.id, tell: false })).text);
+    expect(rest).toMatchObject({ restOf: made.id, totals: { total: 6000 } });
+    expect(rest.link).toContain('/_/order/');
+  });
+});
