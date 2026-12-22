@@ -74,6 +74,11 @@ jobs:
           Start-Process -Wait app\Uhlaka-Setup.exe -ArgumentList '/S'
           if (-not (Test-Path $app)) { throw 'it was not installed' }
           if (-not (Test-Path "$([Environment]::GetFolderPath('Programs'))\Uhlaka.lnk")) { throw 'it is not in the Start menu' }
+          # The program itself, as install.ps1 puts it too: it says which it is.
+          Push-Location $env:TEMP
+          $said = & "$env:LOCALAPPDATA\Programs\Uhlaka\uhlaka-program.exe" version
+          Pop-Location
+          if ("$said" -notmatch '^uhlaka \d') { throw "the program said: $said" }
           bun tools/desktop-smoke.ts $app
           if ($LASTEXITCODE) { throw 'the app did not do what it should' }
           # Installed again while it runs, as an update does; then in its own folders, as a person has it.

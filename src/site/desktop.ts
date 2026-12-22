@@ -68,9 +68,8 @@ export function trayWords(language: string): Record<keyof typeof en.desktop, str
 
 /**
  * Resolves when an input ends. The launcher writes nothing to it: it closes it
- * to stop the site, or by going away. Read as a file, in the background:
- * on Windows, Bun's stream of the standard input ended at once on the pipe the
- * launcher gives, and the site with it.
+ * to stop the site, or by going away. Read as a file, in the background, the
+ * same on every system.
  */
 export function inputEnded(fd: number): Promise<void> {
   const buffer = Buffer.alloc(64);

@@ -664,8 +664,11 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
   return undefined;
 }
 
-if (import.meta.main && Bun.argv[2] === '__extension-runner') startConfined();
-else if (import.meta.main) {
+// In the single executable this file is always the one that runs. Asked too, because on Windows Bun 1.4 says
+// `import.meta.main` is false there, and the program ended without a word (every release up to 0.1.0-alpha.17).
+const isMain = import.meta.main || isCompiled();
+if (isMain && Bun.argv[2] === '__extension-runner') startConfined();
+else if (isMain) {
   main(Bun.argv.slice(2)).catch((error: unknown) => {
     console.error(`${NAME}: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;
