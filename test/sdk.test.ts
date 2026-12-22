@@ -75,6 +75,37 @@ describe('the test host', () => {
     expect(orders[0]).toMatchObject({ state: 'refunded', refundable: false });
   });
 
+  test('renews, changes a plan, and sends text messages, each said (ADR 0112, ADR 0151 d4, ADR 0153 d2)', async () => {
+    const { host, moved, orders, texts } = testHost({ renewPaid: true, orders: [{ id: 'o1', state: 'paid', email: 'a@example.com', lines: [{ product: 'plans/monthly', renews: 1 }] }] });
+    expect(await host.orders.again('o1', 'plans/monthly')).toMatchObject({ state: 'paid', renews: 'o1', lines: [{ product: 'plans/monthly' }] });
+    expect(await host.orders.again('o1', 'plans/monthly', 'plans/yearly')).toMatchObject({ lines: [{ product: 'plans/yearly' }] });
+    await expect(host.orders.again('o9', 'plans/monthly')).rejects.toThrow('no such order');
+    const changed = await host.orders.changePlan('o1', 'plans/monthly', 'plans/yearly', { from: '2026-12-01T00:00:00Z', until: '2027-01-01T00:00:00Z' });
+    expect(changed).toMatchObject({ state: 'paid', changes: 'o1', lines: [{ product: 'plans/yearly' }] });
+    await expect(host.orders.changePlan('o9', 'plans/monthly', 'plans/yearly', { from: '', until: '' })).rejects.toThrow('no such order');
+    await expect(host.orders.changePlan('o1', 'plans/weekly', 'plans/yearly', { from: '', until: '' })).rejects.toThrow('has no line of plans/weekly');
+    expect(orders).toHaveLength(4);
+    expect(moved).toEqual(['again o1 plans/monthly', 'again o1 plans/monthly plans/yearly', 'change o1 plans/monthly plans/yearly 2026-12-01T00:00:00Z 2027-01-01T00:00:00Z']);
+    await host.sms.send('+40722000000', 'Booked', 'booking.booked');
+    await host.sms.forget('+40722000000');
+    expect(texts).toEqual([{ to: '+40722000000', text: 'Booked', what: 'booking.booked' }]);
+    expect(moved.at(-1)).toBe('forget +40722000000');
+    await expect(testHost({ smsFails: true }).host.sms.send('owner', 'x')).rejects.toThrow('sends text messages');
+  });
+
+  test('a deposit, and its rest made once after it is paid (ADR 0154 d10)', async () => {
+    const { host, moved, orders } = testHost({ orders: [{ id: 'o1', state: 'paid' }] });
+    const made = await host.orders.make({ product: 'room', name: 'Ana', email: 'a@example.com', deposit: 30 });
+    expect(made).toMatchObject({ deposit: { percent: 30 } });
+    await expect(host.orders.rest(String(made.id))).rejects.toThrow('was not paid');
+    await expect(host.orders.rest('o1')).rejects.toThrow('no such deposit order');
+    orders.find((o) => o.id === made.id)!.state = 'paid';
+    const rest = await host.orders.rest(String(made.id), false);
+    expect(rest).toMatchObject({ id: `${made.id}-rest`, state: 'waiting', restOf: made.id, link: `/_/order/${made.id}-rest` });
+    expect((await host.orders.rest(String(made.id))).id).toBe(rest.id);
+    expect(moved).toEqual(['make room deposit 30%', `rest ${made.id} untold`]);
+  });
+
   test('moves orders, and says each move', async () => {
     const { host, moved, orders } = testHost({ orders: [{ id: 'o1', state: 'waiting' }] });
     expect(await host.orders.get('o1')).toEqual({ id: 'o1', state: 'waiting' });

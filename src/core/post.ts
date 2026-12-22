@@ -262,7 +262,22 @@ export const tagPath = (name: string, page = 1): string => `/${BLOG_SLUG}/tag/${
 export const FEED_PATH = `/${BLOG_SLUG}/feed.xml`;
 
 /** What a list shows under a post's title: its own excerpt, or its first words; none for one behind a password (ADR 0152 d2), whose words are for those given it. */
-export const postExcerpt = (post: Post): string => (post.locked ? '' : post.excerpt || blocksText(post.blocks, 200));
+export const postExcerpt = (post: Post): string => (post.locked ? '' : post.excerpt || firstWords(post.blocks));
+/**
+ * An entry's first words, once for its blocks: a build names an entry in each
+ * of its lists (its type's, each category's and tag's, each period's), each
+ * of which shows them. Blocks are never changed in place, as the build's own
+ * keys already hold (ADR 0099 d8).
+ */
+const FIRST_WORDS = new WeakMap<Block[], string>();
+const firstWords = (blocks: Block[]): string => {
+  let found = FIRST_WORDS.get(blocks);
+  if (found === undefined) {
+    found = blocksText(blocks, 200);
+    FIRST_WORDS.set(blocks, found);
+  }
+  return found;
+};
 /** What search engines are told: the description, else the excerpt the owner wrote, else the entry's first words, cut where a description ends (ADR 0058 d1). */
 export const postDescription = (post: Post): string => post.description || post.excerpt || describeBlocks(post.blocks);
 

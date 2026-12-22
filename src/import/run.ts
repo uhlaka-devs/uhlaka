@@ -8,6 +8,7 @@
  */
 import { authorPath, authorSlugs, type ContentType, type Coupon, MEDIA_MAX_BYTES, type MenuNode, normalizeProduct, POSTS_TYPE, postsType, reservedSlugs, slugify } from '../core/index.ts';
 import { cleanEmail, type Store } from '../site/store.ts';
+import { publicFetch } from '../site/public-address.ts';
 import { type PlannedReview, withVat } from './woo.ts';
 import type { ImportPlan } from './wxr.ts';
 
@@ -37,16 +38,32 @@ const TIMEOUT_MS = 30_000;
 /** An export file larger than this is refused by the editor. WordPress splits its exports long before. */
 export const IMPORT_MAX_BYTES = 64 * 1024 * 1024;
 
-/** Fetches over the network, refusing what could not be an image before reading it all. */
-export const fetchImage: FetchImage = async (url) => {
-  const response = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS), redirect: 'follow' });
-  if (!response.ok) throw new Error(`the old site answered ${response.status}`);
-  // Said up front, it is refused before the download; a server that does not say is caught after.
-  if (Number(response.headers.get('content-length') ?? 0) > MEDIA_MAX_BYTES) throw new Error('larger than 10 MB');
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.length > MEDIA_MAX_BYTES) throw new Error('larger than 10 MB');
-  return bytes;
-};
+/**
+ * Fetches pictures over the network, refusing what could not be an image
+ * before reading it all. Only public addresses, each redirect checked again:
+ * an export file names any address, the server's own network included.
+ */
+export function imageFetcher(send: (url: string, init: RequestInit) => Promise<Response> = publicFetch()): FetchImage {
+  return async (url) => {
+    let at = url;
+    let response = await send(at, { signal: AbortSignal.timeout(TIMEOUT_MS), redirect: 'manual' });
+    for (let hops = 0; response.status >= 300 && response.status < 400 && response.headers.get('location'); hops++) {
+      if (hops >= 5) throw new Error('the old site sent the picture on too many times');
+      at = new URL(response.headers.get('location') as string, at).href;
+      if (!/^https?:/.test(at)) throw new Error('the old site sent the picture somewhere that is not the web');
+      response = await send(at, { signal: AbortSignal.timeout(TIMEOUT_MS), redirect: 'manual' });
+    }
+    if (!response.ok) throw new Error(`the old site answered ${response.status}`);
+    // Said up front, it is refused before the download; a server that does not say is caught after.
+    if (Number(response.headers.get('content-length') ?? 0) > MEDIA_MAX_BYTES) throw new Error('larger than 10 MB');
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.length > MEDIA_MAX_BYTES) throw new Error('larger than 10 MB');
+    return bytes;
+  };
+}
+
+/** Fetches pictures from the public web, and nowhere else. */
+export const fetchImage: FetchImage = imageFetcher();
 
 async function inTurns<T>(items: T[], workers: number, work: (item: T) => Promise<void>): Promise<void> {
   let next = 0;

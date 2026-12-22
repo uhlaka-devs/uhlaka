@@ -81,7 +81,8 @@ total: that service does not know Uhlaka's shop.
   in the main currency only.~~ Done in ADR 0151 d7.
 - **Places that run out** (a form for an event with 30 seats): that is a
   booking (ADR 0114) or a product with stock.
-- **Sums other than adding**: a percentage, a discount for more, a formula.
+- ~~**Sums other than adding**: a percentage, a discount for more, a formula.~~
+  Built: ADR 0153 d4.
 
 ## Questions for David, answered as proposed
 
