@@ -317,4 +317,40 @@ describe('buying, sending and spending a gift card', () => {
       await stop();
     }
   });
+
+  test('a card spent elsewhere while the buyer checks out: the coupon’s use and the stock go back, and no order is made', async () => {
+    const { store, call, runtime, stop } = await shop('card-spent-meanwhile');
+    try {
+      // A mug whose stock is counted, and a cup whose stock was typed once and is no longer counted.
+      await store.saveEntry('products', { title: 'Mug', product: { price: '80', counted: true } });
+      await store.saveEntry('products', { title: 'Cup', product: { price: '40' } });
+      for (const slug of ['mug', 'cup']) {
+        await store.publishEntry('products', slug);
+        await call('PUT', '/api/shop/stock', { kind: 'products', slug, stock: { '': 5 } });
+      }
+      await call('PUT', '/api/shop/coupons', { code: 'TEN', value: 10 });
+      const code = (await call('POST', '/api/shop/giftcards', { value: '30' })).body.code as string;
+      const tab = browser((r) => runtime.fetch(r));
+      await tab.go('POST', '/_/cart', { product: 'products/mug' });
+      await tab.go('POST', '/_/cart', { product: 'products/cup' });
+      await tab.go('POST', '/_/cart', { coupon: 'TEN' });
+      await tab.go('POST', '/_/cart', { card: code });
+      const page = await tab.read('GET', '/_/checkout');
+      // The card's balance taken by another order in the same moment: the shop's own statement then changes nothing.
+      await store.database().run("CREATE TRIGGER spent_meanwhile BEFORE UPDATE OF balance ON shop_gift_cards BEGIN SELECT RAISE(IGNORE); END");
+      const placed = await tab.go('POST', '/_/checkout', { ...BUYER, payment: 'transfer', street: 'Str. Mare 2', town: 'Cluj', county: 'Cluj', shipping: 'm1', total: totalIn(page) });
+      expect(placed.status).toBe(303);
+      expect(placed.headers.get('location')).toBe('/_/cart?said=changed');
+      expect((await store.database().rows('SELECT id FROM shop_orders')).length).toBe(0);
+      expect(((await call('GET', '/api/shop/coupons')).body.coupons as { code: string; used: number }[]).find((c) => c.code === 'TEN')?.used).toBe(0);
+      // Only what checkout took goes back: the cup, not counted, was never taken.
+      expect(await store.database().rows('SELECT product, quantity FROM shop_stock ORDER BY product')).toEqual([
+        { product: 'products/cup', quantity: 5 },
+        { product: 'products/mug', quantity: 5 },
+      ]);
+      await store.database().run('DROP TRIGGER spent_meanwhile');
+    } finally {
+      await stop();
+    }
+  });
 });

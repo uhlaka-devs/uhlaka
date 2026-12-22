@@ -58,6 +58,24 @@ const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
       await page.evaluate(() => history.replaceState(null, '', location.href.replace(/[#&]at=[^&#]*/, '')));
       await page.reload();
     };
+    // While `slow`, the admin's state (the shop's settings in it) comes back late, as on a slow line.
+    let slow = false;
+    await page.route((u) => u.pathname === '/api/state', async (route) => {
+      if (!slow) return route.continue();
+      const answer = await route.fetch();
+      await new Promise((done) => setTimeout(done, 1500));
+      await route.fulfill({ response: answer });
+    });
+    // The stock, once held: read by the server, then answered only after the owner typed a new number.
+    let typing = null;
+    await page.route((u) => u.pathname === '/api/shop/stock', async (route) => {
+      if (route.request().method() !== 'GET' || !typing) return route.continue();
+      const held = typing;
+      const answer = await route.fetch();
+      await held.typed;
+      await route.fulfill({ response: answer });
+      held.answered();
+    });
     const shopPut = (has = () => true) => page.waitForResponse((r) => r.url().endsWith('/api/shop') && r.request().method() === 'PUT' && has(r.request().postData() ?? ''));
     await page.goto(url);
 
@@ -79,6 +97,8 @@ const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
 
     // Settings → Shop: carts left behind, stock e-mails, the wishlist, the review e-mail.
     await page.locator('[data-nav="settings"]').click();
+    // Each change is made before the settings it changed come back: none undoes the one before.
+    slow = true;
     let put = shopPut((d) => d.includes('"carts"'));
     await page.locator('[data-shop-carts]').check();
     assert((await (await put).json()).settings.carts.on, 'carts left behind are reminded');
@@ -130,6 +150,7 @@ const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
     await page.locator('[data-shop-gift-months]').fill('6');
     await page.locator('[data-shop-gift-months]').blur();
     await put;
+    slow = false;
     if (shots) await page.screenshot({ path: join(shots, 'shop-reminders.png'), fullPage: true });
 
     // A mug, counted, told low under two; and a gift card of the buyer's own value.
@@ -148,7 +169,7 @@ const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
     await saved();
     await page.locator('[data-product-stock=""]').fill('5');
     await page.locator('[data-product-save-stock]').click();
-    await page.getByText('✓', { exact: false }).waitFor();
+    await page.locator('[data-product-save-stock] + small', { hasText: '✓' }).waitFor();
     await page.getByRole('button', { name: 'Publish' }).click();
     await page.getByText('Published', { exact: true }).waitFor();
     assert(true, 'a product has its own low stock');
@@ -262,11 +283,20 @@ const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
     // Out of stock, a visitor asks to be told when it is back; the owner sees them waiting.
     await fresh();
     await page.locator('[data-nav="products"]').click();
+    // The stock read as the mug opens answers after 0 is typed (as it sometimes did in CI): what was typed is what is saved.
+    let typed = () => {};
+    let answered = () => {};
+    const held = new Promise((done) => (answered = done));
+    typing = { typed: new Promise((done) => (typed = done)), answered };
     await page.locator('[data-open="mug"]').click();
     await page.locator('[data-product-stock=""]').fill('0');
+    typed();
+    await Promise.race([held, new Promise((_, fail) => setTimeout(() => fail(new Error('FAILED: the mug opened without reading its stock')), 10_000))]);
+    typing = null;
+    assert((await page.locator('[data-product-stock=""]').inputValue()) === '0', 'a stock answer that comes after the owner typed does not put the old number back');
     await page.locator('[data-product-save-stock]').click();
-    await page.getByText('✓', { exact: false }).waitFor();
-    // The page is drawn again in the background once the mug runs out; a slow runner takes longer.
+    await page.locator('[data-product-save-stock] + small', { hasText: '✓' }).waitFor();
+    // The page is drawn again in the background once the mug runs out.
     let shown = '';
     const started = Date.now();
     for (let i = 0; Date.now() - started < 60_000 && !shown.includes('data-stock-back'); i++) {
@@ -274,8 +304,8 @@ const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
       shown = await (await page.request.get(site('/products/mug/'))).text();
     }
     if (!shown.includes('data-stock-back')) {
-      const settings = await (await page.request.get(site('/api/shop'))).json().catch(() => ({}));
-      const stock = await (await page.request.get(site('/api/shop/stock?kind=products&slug=mug'))).text().catch(() => '');
+      const settings = await (await page.request.get(site('/api/shop'), { headers })).json().catch(() => ({}));
+      const stock = await (await page.request.get(site('/api/shop/stock?kind=products&slug=mug'), { headers })).text().catch(() => '');
       const buy = (shown.match(/<form[^>]*class="[^"]*buy[\s\S]{0,600}/) ?? [''])[0];
       console.log('stockMails:', JSON.stringify(settings?.settings?.stockMails), '| stock:', stock, '| buy form:', buy);
     }

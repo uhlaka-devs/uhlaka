@@ -130,9 +130,11 @@ d3). The mail queue keeps the HTML beside the text (schema step 18).
 
 ### d8. Left out, for now
 
-- Bookings: several services in one booking, bookings that repeat, a
+- Bookings: ~~several services in one booking, bookings that repeat, a
   deposit, SMS, a price that changes by day or season, a calendar feed for
-  each person (ADR 0146 d3 keeps them out of beta 1).
+  each person~~ (ADR 0146 d3 keeps them out of beta 1). *Several services, a
+  series, text messages and prices by day or season: built, ADR 0153 d1, d2;
+  a feed for each person and a deposit: built, ADR 0154 d9, d10.*
 - Newsletter: segments other than lists the visitor chooses, A/B tests,
   importing subscribers (ADR 0115 d6), a mail service with its own API.
   Opening and click tracking: never.

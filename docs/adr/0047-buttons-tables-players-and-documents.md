@@ -85,5 +85,5 @@ and of document links.
 - ~~A gallery of videos, or a playlist of sounds.~~ A playlist of videos or
   sounds: done in ADR 0152 d6.
 - Merged cells, or formatting inside a cell.
-- A video's poster made from the video itself.
+- ~~A video's poster made from the video itself.~~ Built: ADR 0154 d7.
 - ~~Asking the visitor before a service's player loads~~: done in ADR 0125.

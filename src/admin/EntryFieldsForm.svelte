@@ -41,6 +41,7 @@ const issueText = (issue: FieldIssue): string => {
   const w = t.ctypes.issue;
   if (issue.rule === 'required') return w.required;
   if (issue.rule === 'unique') return w.unique;
+  if (issue.rule === 'notBefore') return say(w.notBefore, { field: String(issue.limit) });
   if (issue.rule === 'format') return w.formats[String(issue.limit)] ?? issue.message;
   const n = String(issue.limit);
   if (issue.counts === 'items') return say(issue.rule === 'min' ? w.minItems : w.maxItems, { n });

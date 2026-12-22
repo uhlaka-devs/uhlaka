@@ -24,7 +24,7 @@ type Up =
   | { type: 'forms-service' }
   /** An entry's title, typed on the page (ADR 0149 d5). */
   | { type: 'title'; value: string }
-  /** Files dropped from the computer (ADR 0149 d1): at a place among the blocks, or onto a picture block (`onto`). */
+  /** Files dropped from the computer (ADR 0149 d1): at a place among the blocks, or onto a picture, a gallery or a list of files (`onto`, ADR 0154 d5). */
   | { type: 'files'; files: File[]; parent: string | null; index: number; onto: string | null };
 
 interface Render {
@@ -695,10 +695,14 @@ function endDrag(): void {
 /** Files from the computer (ADR 0149 d1), dragged over the page. */
 const hasFiles = (event: DragEvent): boolean => dragging === null && (event.dataTransfer?.types.includes('Files') ?? false);
 const isOurs = (event: DragEvent): boolean => dragging !== null || (event.dataTransfer?.types.includes(TYPE_MIME) ?? false) || hasFiles(event);
-/** A picture block under the pointer, when files are dragged: dropped there, the first picture takes its place. */
+/**
+ * A block under the pointer that takes files, when files are dragged: a
+ * picture (the first picture takes its place), a gallery or a list of files
+ * (they are added to it, ADR 0154 d5).
+ */
 function pictureUnder(x: number, y: number): HTMLElement | null {
   const block = blockOf(document.elementFromPoint(x, y));
-  return block?.dataset.type === 'image' ? block : null;
+  return block && ['image', 'gallery', 'files'].includes(block.dataset.type ?? '') ? block : null;
 }
 
 document.addEventListener('dragstart', (event) => {
