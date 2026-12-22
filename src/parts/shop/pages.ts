@@ -97,6 +97,15 @@ export interface OrderData {
   /** A change of plan (ADR 0151 d4): the paid order whose plan this one takes the place of, what was left of it counted. */
   changes?: string;
   /**
+   * A deposit (ADR 0154 d10): this order holds only part of what was asked,
+   * a line for each VAT rate. `lines`, `off` (the lines a coupon took off)
+   * and `totals` are the whole order as it would have been, its coupon taken
+   * (`coupon`); `rest` the id of the order made for the rest, once it is.
+   */
+  deposit?: { percent: number; lines: OrderData['lines']; off: boolean[]; totals: Totals; coupon?: DepositCoupon; rest?: string };
+  /** The rest of a deposit (ADR 0154 d10): the paid deposit order; its lines are deducted, each a line of quantity -1. */
+  restOf?: { id: string; number: number };
+  /**
    * `transfer`, `cod`, or a way to pay an extension offers (ADR 0076 d4.1):
    * `<extension>:<method>`, whose words as the buyer read them are `paymentName`.
    * '' while the buyer has not chosen yet: an order an extension made
@@ -137,6 +146,17 @@ export interface OrderData {
   refunds?: Refund[];
   /** The gift card that paid part of it (ADR 0135 d2): its key, and what it gave up in its own currency, given back if the order is cancelled. */
   giftCard?: { id: string; taken: number; currency: string };
+}
+
+/** What the rest of a deposit takes off again (ADR 0154 d10): the coupon as it was when the deposit was paid. */
+export interface DepositCoupon {
+  code: string;
+  kind: 'percent' | 'amount' | 'items';
+  value: number;
+  free?: true;
+  buy?: number;
+  get?: number;
+  once?: true;
 }
 
 /** A way to pay at checkout: the shop's own, or one an extension offers (ADR 0076 d4.1). */
@@ -398,6 +418,8 @@ export function orderPart(
   return (
     `<p class="lead" data-order-state="${order.state}">${escape(said.orderState)}: <strong>${escape(stateName(said, order.state))}</strong></p>` +
     `<p>${escape(said.orderDate)} ${escape(dayOf(order.createdAt, order.language))}</p>` +
+    // A deposit (ADR 0154 d10): of how much, and what is left to pay later.
+    (data.deposit ? `<p data-order-deposit>${escape(said.orderDepositOf.replace('{percent}', String(data.deposit.percent)).replace('{whole}', money(data.deposit.totals.total)).replace('{rest}', money(data.deposit.totals.total - data.totals.total)))}</p>` : '') +
     (data.tracking && (order.state === 'sent' || order.state === 'completed') ? `<p data-order-tracking>${escape(said.orderTracking.replace('{tracking}', data.tracking))}</p>` : '') +
     (waiting || (data.payment === 'cod' && !['completed', 'cancelled', 'refunded'].includes(order.state))
       ? `<h2>${escape(said.orderPay)}</h2><p data-order-pay>${escape(payText(said, order, money))}</p>${payAgain}${choose}`

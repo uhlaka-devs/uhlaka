@@ -628,7 +628,13 @@ export function extensionHost(
           const one = (isObject(l) ? l : {}) as Record<string, unknown>;
           return { product: one.product, detail: one.detail, quantity: one.quantity, on: one.on };
         };
-        return shopGate(store).lent.make({ product: asked.product, detail: asked.detail, name: asked.name, email: asked.email, phone: asked.phone, visitor: asked.visitor, language: asked.language, quantity: asked.quantity, coupon: asked.coupon, on: asked.on, ...(Array.isArray(asked.lines) ? { lines: asked.lines.slice(0, 100).map(lineOf) } : asked.lines !== undefined ? { lines: asked.lines } : {}) });
+        return shopGate(store).lent.make({ product: asked.product, detail: asked.detail, name: asked.name, email: asked.email, phone: asked.phone, visitor: asked.visitor, language: asked.language, quantity: asked.quantity, coupon: asked.coupon, on: asked.on, ...(asked.deposit === undefined ? {} : { deposit: asked.deposit }), ...(Array.isArray(asked.lines) ? { lines: asked.lines.slice(0, 100).map(lineOf) } : asked.lines !== undefined ? { lines: asked.lines } : {}) });
+      }
+      case 'orders.rest': {
+        // The rest of a paid deposit (ADR 0154 d10): made once, sent to the buyer unless told not to.
+        if (!action.uses.includes('orders')) throw new Error(`the action "${action.name}" did not declare that it uses "orders"`);
+        const { shopGate } = await import('../parts/shop/gate.ts');
+        return shopGate(store).lent.rest(String(args[0] ?? ''), args[1] !== false);
       }
       case 'orders.refund': {
         // The whole order given back through the way that paid it (ADR 0148 d3): a visitor cancelling a paid booking.

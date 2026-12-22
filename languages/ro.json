@@ -3870,5 +3870,8 @@
   "admin.poster.failed": "Browserul nu a putut desena acest moment.",
   "admin.shop.saleFromHour": "La ora (opțional)",
   "admin.shop.saleUntilHour": "Se termină la ora (opțional)",
+  "site.orderDeposit": "Avans ({percent}%)",
+  "site.orderDepositOf": "Acesta este un avans de {percent}% din {whole}. Restul, {rest}, se plătește mai târziu.",
+  "site.orderLessDeposit": "Scădere avans plătit cu comanda {number}",
   "site.checkoutCouponBuyer": "Ai folosit deja cuponul {code} de câte ori îl poate folosi un cumpărător: scoate-l din coș ca să continui."
 }
