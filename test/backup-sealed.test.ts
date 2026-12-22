@@ -9,7 +9,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { backups, HIDDEN, type LastBackup, listBackups, normalizeBackupSettings, shownSettings } from '../src/site/backup.ts';
+import { backupName, backups, HIDDEN, type LastBackup, listBackups, normalizeBackupSettings, shownSettings } from '../src/site/backup.ts';
 import { FRAME, fileBytes, isSealed, seal, SealedBackup, unseal, writeAll } from '../src/site/backup-crypt.ts';
 import { main } from '../src/site/cli.ts';
 import type { Mail } from '../src/site/mail.ts';
@@ -90,6 +90,27 @@ describe('a site\'s copies elsewhere, sealed', () => {
     const name = await kept.keep(new Uint8Array(copy), new Date('2026-12-07T04:00:00Z'), PASS);
     await kept.restore(name);
     expect((await store.site()).name).toBe('Atelier');
+    await store.close();
+  });
+});
+
+describe('a copy that cannot be sealed', () => {
+  test('is never sent plain: the copy elsewhere is said to have failed, and the backup here is kept', async () => {
+    const store = await Store.open(join(dir, 'unsealable.db'));
+    await store.setSite({ name: 'Atelier', language: 'en' });
+    const here = join(dir, 'unsealable-here');
+    const there = join(dir, 'unsealable-there');
+    mkdirSync(there, { recursive: true });
+    const now = new Date('2026-12-07T05:00:00Z');
+    // Something already stands where the sealed file is written, so sealing fails.
+    mkdirSync(join(here, `${backupName('site', now)}.sealed`), { recursive: true });
+    const kept = backups(store, { dir: here, log: () => {} });
+    await store.setBackupSettings({ folder: there, passphrase: PASS });
+    const done = await kept.make('site', now);
+    expect(done).toMatchObject({ ok: true, name: backupName('site', now), copied: 'failed', sent: 'none' });
+    expect(done.copyError).toStartWith('it could not be encrypted: ');
+    expect(readdirSync(there)).toEqual([]);
+    expect(existsSync(join(here, done.name))).toBe(true);
     await store.close();
   });
 });

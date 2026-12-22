@@ -871,6 +871,8 @@ export const api = {
     return api.lists();
   },
   render: (page: Doc, kind: Kind = 'page') => call<{ body: string; css: string }>('POST', '/api/render', { page, kind }),
+  /** A type's list as its template draws it (ADR 0007): what the canvas shows while the template's list is open. */
+  renderList: (type: string) => call<{ body: string; css: string }>('POST', `/api/render-list?kind=${encodeURIComponent(`template:${type}`)}`, {}),
   setSite: (site: Site) => call<State>('PUT', '/api/site', { site }),
   /** Downloads a language of the community's list (ADR 0137 d4), the owner's only. */
   downloadLanguage: (language: string) => call<State>('POST', '/api/languages', { language }),

@@ -570,6 +570,9 @@ What Uhlaka is and what it does: [README.md](README.md),
   order of its own; an order given back in parts never gets the whole storno.
   `POST /api/shop/refund` gives one; a payment extension is asked
   `checkout.refund` only when the owner chooses it, and a refusal keeps nothing.
+  The order is claimed (its `updated_at`) before the extension is asked, so of
+  two people giving money back at once only one asks it; keep any new way
+  that moves money behind such a claim.
 - **Planned sales, backorders, coupon limits** (ADR 0151 d1–d3): a
   product's `saleFrom` / `saleUntil` (UTC days, the last included) decide
   whether its sale holds: always ask `priceOf(product, variant, now)` or
@@ -755,6 +758,22 @@ What Uhlaka is and what it does: [README.md](README.md),
   (`src/site/describe-media.ts`): in the background after each picture is
   uploaded, and from Media's "Describe every picture without a description";
   it keeps a description only for a picture that still has none.
+- **What an extension's route may answer** (ADR 0041, amended 2026-12-22):
+  never code a browser runs, from the site's address where the admin is too.
+  `routeType` sends a script, SVG, XML or XHTML type as plain text, and every
+  answer but `text/html` carries `ROUTE_SANDBOX`; a page gets the site's
+  policy. Posts from blocks are counted by address (`BLOCK_POSTS`), a Test is
+  marked only from the page that shows it (`RoutePosted.shown`), and
+  `host.fetch` reads an answer only up to its limit (`readAtMost`).
+- **The site's files on Linux** (ADR 0076, amended 2026-12-22): every
+  command that opens a site goes through `closeSiteFiles` first, which takes
+  other users' rights off the database, the library, the backups and the
+  cache wherever extensions run as users of their own. A new folder the
+  program keeps beside a site is added to `siteFiles`.
+- **A product's files** are never located in what anyone reads: the open API
+  gives their names and sizes, not their ids (`entryOut` in `api-v1.ts`).
+- **Pictures fetched by an import** go through `imageFetcher` (public
+  addresses only, each redirect checked), never a plain `fetch`.
 - **The core** (`src/core/`) is pure TypeScript: no database, no framework, no
   runtime. `test/gates.test.ts` holds it to that.
 - **A visitor's address** is `clientAddress` (`src/site/client-address.ts`):
@@ -862,6 +881,15 @@ What Uhlaka is and what it does: [README.md](README.md),
   --no-package-lock playwright axe-core` then `node e2e/accessibility.cjs`.
   Motion goes under `@media (prefers-reduced-motion:no-preference)`; a
   focus is never hidden without a ring in its place.
+- **The admin's files as a browser keeps them**: `buildAdmin` minifies
+  the admin's scripts (not under `UHLAKA_COVERAGE`, whose maps read the code
+  as written, so CI's browser tests run the unminified build: run a browser
+  test without it after touching the build). `app.js`, `frame.js`,
+  `admin.css` and `fonts.css` go through `keptText` (`src/site/compress.ts`):
+  an ETag from their words, `no-cache`, 304 to a browser that has them, gzip
+  to one that takes it, never on Cloudflare (`cloudflare: true`), which
+  compresses itself. Never mark them `no-store` again: a 2.5 MB download at
+  every opening of the admin was the cost.
 - **Speed is gated** (ADR 0099 d7, ADR 0111): CI runs `bun bench/publish.ts
   20000 --gate` on every pull request; a change past the limits in
   `bench/publish.ts` fails. A release measures `bun run bench` again and

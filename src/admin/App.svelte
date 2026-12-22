@@ -4,7 +4,7 @@
  * core's tree operations, and asks the server to draw it. The canvas in the
  * middle is the real page; `frame.ts` runs inside it.
  */
-import { onMount } from 'svelte';
+import { onMount, untrack } from 'svelte';
 import {
   type Block,
   type ContentType,
@@ -211,6 +211,8 @@ const siteStyleMode = $derived(design !== '');
 /** The site's own words are being edited (Settings, or Design's header or footer): the admin keeps what is typed. */
 /** The content type whose template is open in Design (ADR 0088). */
 let templateType = $state('');
+/** Its open tab (ADR 0088 d2). */
+let templateTab = $state<'list' | 'entry'>('list');
 const siteMode = $derived(view === 'settings' || design === 'header' || design === 'templates' || design === 'footer');
 let past = $state.raw<Block[][]>([]);
 let future = $state.raw<Block[][]>([]);
@@ -490,11 +492,21 @@ function openFormService(): void {
   });
 }
 
+/** The type whose list the canvas shows: its template's list is open in Design (ADR 0007, ADR 0088); '' otherwise. */
+const listShown = $derived(design === 'templates' && templateTab === 'list' ? templateType || types[0]?.id || '' : '');
+// The canvas is drawn again when it starts or stops showing a list, or shows another type's.
+$effect(() => {
+  void listShown;
+  untrack(() => void draw());
+});
+
 async function draw(): Promise<void> {
   if (!page || !frameReady || !frame?.contentWindow) return;
   const asked = ++drawing;
   try {
-    const { body, css } = await api.render(page, kind);
+    // While a template's list is open, the canvas shows that list, not the page (ADR 0007).
+    const list = listShown;
+    const { body, css } = list ? await api.renderList(list) : await api.render(page, kind);
     // A later drawing is on its way, of a newer page: this one would undo it on the canvas.
     if (asked !== drawing || !frame?.contentWindow) return;
     frame.contentWindow.postMessage(
@@ -502,12 +514,12 @@ async function draw(): Promise<void> {
         type: 'render',
         body,
         css,
-        selected,
+        selected: list ? null : selected,
         siteStyleVersion,
         scheme: previewScheme,
         siteStyleMode,
         labels: { types: t.types, fields: t.fields, empty: t.empty, actions: t.actions, format: t.format },
-        needs: serverMarks(page.blocks),
+        needs: list ? [] : serverMarks(page.blocks),
         needsLabels: { ...t.staticMarks },
         links: $state.snapshot(choices),
         trying: tryingStyle,
@@ -1894,6 +1906,7 @@ onMount(() => {
           accounts={site.visitorAccounts}
           handPicked={page ? countFreeColors(page.blocks) : 0}
           bind:templateType
+          bind:templateTab
           ontype={showTemplate}
           custom={site.templates}
           categories={Object.fromEntries(types.map((ty) => [ty.id, [...new Set((site?.entries[ty.id] ?? []).flatMap((e) => e.categories ?? []))]]))}
