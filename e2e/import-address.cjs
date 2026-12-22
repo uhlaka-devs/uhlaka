@@ -55,12 +55,23 @@ const assert = (condition, message) => {
     await screen.locator('[data-import-read]').click();
     await screen.locator('[data-import-reading]').waitFor();
     assert(true, 'the screen says how far the reading is');
+    await screen.locator('[data-import-reading] ~ button').click();
+    await screen.locator('[data-import-address]').waitFor();
+    await screen.locator('[data-import-read]:enabled').waitFor();
+    assert((await screen.locator('[data-import-preview]').count()) === 0, 'stopped, nothing is offered');
+    await screen.locator('[data-import-read]').click();
     const preview = screen.locator('[data-import-preview]');
     await preview.waitFor();
     const counts = (await preview.locator('.counts').innerText()).replace(/\s+/g, ' ');
     assert(counts.includes('5 pages') && counts.includes('1 posts'), `what would come is shown first (${counts})`);
     assert((await preview.locator('.notes').innerText()).includes('2 product pages left out'), 'with what would not');
     if (shots) await page.screenshot({ path: join(shots, 'import-address-plan.png'), fullPage: true });
+
+    await screen.locator('[data-import-other-site]').click();
+    await screen.locator('[data-import-address]').waitFor();
+    await screen.locator('[data-import-read]').click();
+    await preview.waitFor();
+    assert(true, 'another site may be chosen instead');
 
     // Left and come back to: the plan is still there.
     await page.locator('[data-nav="pages"]').click();

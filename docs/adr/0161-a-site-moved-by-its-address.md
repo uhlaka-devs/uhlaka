@@ -62,7 +62,10 @@ its look here. The page's main heading, with the words, picture and buttons
 right after it, is a hero; the rest is text, pictures, galleries, tables,
 buttons, questions (from `<details>`) and players (ADR 0125). A contact form
 becomes the site's own contact form, since the old one's fields and where it
-sent them are not public. Columns are kept one under another. Header, menu and
+sent them are not public. What most pages of a kind repeat inside their content
+(a sidebar, a call at the end) stays only on the first page that has it, and
+the owner is told to make it a section. A home page that is the blog's list
+lists the posts here by itself. Columns are kept one under another. Header, menu and
 footer are the site's here, so they are left out of the pages.
 
 An article (by its structured data, or its address on these three services)
@@ -98,6 +101,10 @@ plan says how many product pages it saw and left out.
 - `ContentContext`'s converter takes a tree as well as WordPress's markup.
 - The plan is kept in the server's memory between reading and importing. No
   schema step.
+- Tried on 2026-12-22 on one real site of each service, about fourteen pages
+  each: www.wix.com, www.gentlemanstationer.com (Squarespace) and
+  www.allbirds.com (Shopify). Their pages, posts and pictures' addresses were
+  read; the pictures themselves were not fetched there.
 - These services change their markup without notice. The reader leans on what
   is standard (headings, landmarks, sitemaps, structured data) and uses each
   service's own marks only to do better.

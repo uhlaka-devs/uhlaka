@@ -122,6 +122,47 @@ describe('any other site', () => {
     expect(notes).toContain('drawings in SVG');
   });
 
+  test('what every post repeats is kept once, a home page that lists the posts lists them here, and long titles are told apart', async () => {
+    const side = '<aside><p>Write to us for anything you want to know about pens.</p><img src="/ad.png"></aside>';
+    const post = (n: number): string => page(`<h1>Post ${n}</h1><time datetime="2026-01-0${n}">January ${n}</time><p>Words of post ${n}.</p>${side}`, '<meta property="og:type" content="article">');
+    const plan = await planOf(O, {
+      [`${O}/`]: page([1, 2, 3, 4, 5].map((n) => `<a href="/blog/2026/01/0${n}/post-${n}">Post ${n}</a>`).join('') + '<a href="/a/site">A</a><a href="/b/site">B</a><a href="/blog">Blog</a>', '<meta property="og:site_name" content="Pens">'),
+      [`${O}/blog`]: page('<p>The list</p>', `<link rel="canonical" href="${O}/">`),
+      ...Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`${O}/blog/2026/01/0${n}/post-${n}`, post(n)])),
+      [`${O}/a/site`]: page('<ul><li><h3>One</h3><p>1</p><a class="btn" href="/b/site">Go</a></li></ul>').replace('<title>T', '<title>Pens for you | Cheap pens online | Pens'),
+      [`${O}/b/site`]: page(['a', 'b', 'c', 'c'].map((n) => `<figure><img src="/${n}.png"><figcaption>${n}</figcaption></figure><p></p>`).join('')),
+    });
+    expect(plan.posts.map((p) => p.date)).toEqual(['2026-01-01', '2026-01-02', '2026-01-03', '2026-01-04', '2026-01-05']);
+    expect(plan.posts.filter((p) => JSON.stringify(p.blocks).includes('Write to us'))).toHaveLength(1);
+    expect(JSON.stringify(plan.posts)).not.toContain('January');
+    expect(plan.pages.map((p) => p.slug)).toEqual(['', 'site', 'b-site']);
+    expect(plan.pages[0]?.blocks.map((b) => b.type)).toEqual(['hero', 'entries']);
+    expect(plan.pages[1]).toMatchObject({ title: 'Pens for you', seoTitle: 'Pens for you | Cheap pens online' });
+    expect(plan.pages[1]?.blocks.map((b) => b.type)).toEqual(['hero', 'text', 'buttons']);
+    expect(plan.pages[2]?.blocks[1]?.content.images as unknown[]).toHaveLength(3);
+    expect(plan.notes.join('\n')).toContain('Parts repeated on most pages');
+  });
+
+  test('pages too large, in old letters, or that lead outside the web are told apart', async () => {
+    const endless = (): Response => new Response(new ReadableStream({ pull: (c) => c.enqueue(new Uint8Array(1024 * 1024)) }), { headers: { 'content-type': 'text/html' } });
+    const pages: Record<string, () => Response> = {
+      [`${O}/`]: () => new Response(page(['/said', '/endless', '/latin', '/odd', '/ftp', '/away', 'http://[bad'].map((h) => `<a href="${h}">x</a>`).join('')), { headers: { 'content-type': 'text/html' } }),
+      [`${O}/said`]: () => new Response('x', { headers: { 'content-type': 'text/html', 'content-length': '99999999' } }),
+      [`${O}/endless`]: endless,
+      [`${O}/latin`]: () => new Response(Uint8Array.from([...'<meta charset="iso-8859-1"><h1>Caf', 0xe9, ...'</h1>'].map((c) => (typeof c === 'number' ? c : c.charCodeAt(0)))), { headers: { 'content-type': 'text/html' } }),
+      [`${O}/odd`]: () => new Response('<h1>Odd</h1>', { headers: { 'content-type': 'text/html; charset=nonsense' } }),
+      [`${O}/ftp`]: () => new Response(null, { status: 302, headers: { location: 'ftp://old.example/x' } }),
+      [`${O}/away`]: () => new Response(null, { status: 302, headers: { location: 'https://other.example/' } }),
+      'https://other.example/': () => new Response('<h1>Other</h1>', { headers: { 'content-type': 'text/html' } }),
+    };
+    const fetch = async (url: string): Promise<Response> => pages[url]?.() ?? new Response('', { status: 404 });
+    const site = await readOldSite(O, { fetch, sleep });
+    expect(site.pages.map((p) => p.heading).sort()).toEqual(['', 'Café', 'Odd']);
+    expect(site.failed.map((f) => `${new URL(f.url).pathname} ${f.reason}`).sort()).toEqual(['/endless larger than 5 MB', '/ftp it leads to an address that is not a web page', '/said larger than 5 MB']);
+    expect(siteImages(fetch)(`${O}/none.png`)).rejects.toThrow('answered 404');
+    expect(siteImages(fetch)(`${O}/endless`)).rejects.toThrow('larger than 10 MB');
+  });
+
   test('a site drawn by scripts says so, and more pages than the limit are said to be left', async () => {
     const site = await readOldSite(O, { sleep, most: 3, fetch: fakeSite({ [`${O}/`]: page('<div id="root"></div>' + [1, 2, 3, 4].map((n) => `<a href="/p${n}"></a>`).join('')), ...Object.fromEntries([1, 2, 3, 4].map((n) => [`${O}/p${n}`, page('<div></div>')])) }).fetch });
     expect(site.pages).toHaveLength(3);

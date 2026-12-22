@@ -9,6 +9,7 @@ import {
   blogPath,
   embedOf,
   isDate,
+  MAX_SEO_TITLE,
   type LinkValue,
   type MenuNode,
   type MenuTarget,
@@ -77,6 +78,8 @@ const isImage = (el: HtmlElement): boolean => el.tag === 'img';
 const isBlock = (el: HtmlElement): boolean => !INLINE_TAGS.has(el.tag);
 const holdsBlock = (el: HtmlElement): boolean => findAll(el.children, isBlock).length > 0;
 const isButton = (el: HtmlElement): boolean => el.tag === 'a' && !!el.attrs.href && (/btn|button/i.test(el.attrs.class ?? '') || el.attrs.role === 'button') && !holdsImage(el);
+/** A list used to lay out cards: its items hold headings, pictures or buttons, not words. */
+const isLayout = (el: HtmlElement): boolean => (el.tag === 'ul' || el.tag === 'ol') && findAll(el.children, (e) => isImage(e) || /^h[1-6]$/.test(e.tag) || isButton(e)).length > 0;
 const holdsImage = (el: HtmlElement): boolean => findAll(el.children, isImage).length > 0;
 
 /** The picture an element shows, whichever way the old service loads it late, with words for it that are not a file's name. */
@@ -187,7 +190,7 @@ function blocksOf(main: HtmlNode[], ctx: ContentContext): Block[] {
         const answer = findAll(rest, (e) => ['p', 'li'].includes(e.tag)).map((e) => plainText(e.children)).filter(Boolean).join('\n\n') || plainText(rest);
         if (question && answer) item('faq', 40, { question, answer: answer.slice(0, 3000) });
         else walk(rest);
-      } else if (TEXT_TAGS.has(node.tag)) {
+      } else if (TEXT_TAGS.has(node.tag) && !isLayout(node)) {
         const only = node.tag === 'p' ? node.children.filter((c) => isElement(c) || c.trim()) : [];
         if (only.length === 1 && isElement(only[0] as HtmlNode) && isButton(only[0] as HtmlElement)) button(only[0] as HtmlElement);
         else run.push(node);
@@ -199,7 +202,94 @@ function blocksOf(main: HtmlNode[], ctx: ContentContext): Block[] {
   };
   walk(main);
   flush();
+  return gathered(out);
+}
+/** Pictures one after another as a gallery, and a picture written twice (one for phones, one for wide screens) once. */
+function gathered(blocks: Block[]): Block[] {
+  const out: Block[] = [];
+  let row: Block[] = [];
+  const end = (): void => {
+    if (row.length < 3) out.push(...row);
+    else {
+      for (let i = 0; i < row.length; i += 48) {
+        out.push({ id: newId(), type: 'gallery', content: { title: '', intro: '', images: row.slice(i, i + 48).map((b) => ({ image: b.content.image, caption: b.content.caption })) } });
+      }
+    }
+    row = [];
+  };
+  for (const block of blocks) {
+    if (block.type !== 'image') {
+      end();
+      out.push(block);
+    } else if (!row.some((b) => (b.content.image as { src: string }).src === (block.content.image as { src: string }).src)) row.push(block);
+  }
+  end();
   return out;
+}
+/** A short name for what an element says and shows, the same for the same words, pictures and players. */
+function markOf(nodes: HtmlNode[], seen: (el: HtmlElement, mark: string) => void): string {
+  let hash = 0x811c9dc5;
+  const add = (text: string): void => {
+    for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0;
+  };
+  let size = 0;
+  for (const node of nodes) {
+    if (!isElement(node)) {
+      const text = node.replace(/\s+/g, ' ').trim();
+      add(text);
+      size += text.length;
+      continue;
+    }
+    const shown = isImage(node) || node.tag === 'iframe' ? node.attrs.src || node.attrs['data-src'] || node.attrs.srcset || '' : '';
+    const inside = markOf(node.children, seen);
+    const long = Number(inside.split(':')[1]) + (shown ? REPEATED_MIN : 0);
+    add(`${node.tag}${shown}${inside}`);
+    size += long;
+    seen(node, `${node.tag}${shown}${inside}`);
+  }
+  return `${hash.toString(36)}:${size}`;
+}
+/** Fewer characters than these are not worth calling a part: "Read more". */
+const REPEATED_MIN = 40;
+
+/**
+ * Leaves out of all but one page what most pages of a kind repeat inside their
+ * content (a sidebar, a call at the end): the first page that shows it keeps
+ * it. Returns whether anything was left out.
+ */
+function withoutRepeated(pages: OldPage[]): boolean {
+  if (pages.length < 4) return false;
+  const marks = new Map<HtmlElement, string>();
+  const pagesOf = new Map<string, number>();
+  for (const page of pages) {
+    const here = new Set<string>();
+    markOf(page.main, (el, mark) => {
+      if (Number(mark.split(':').pop()) + (isImage(el) || el.tag === 'iframe' ? REPEATED_MIN : 0) < REPEATED_MIN) return;
+      marks.set(el, mark);
+      here.add(mark);
+    });
+    for (const mark of here) pagesOf.set(mark, (pagesOf.get(mark) ?? 0) + 1);
+  }
+  const kept = new Set<string>();
+  let any = false;
+  const clean = (nodes: HtmlNode[], first: Set<string>): HtmlNode[] =>
+    nodes.flatMap((node): HtmlNode[] => {
+      if (!isElement(node)) return [node];
+      const mark = marks.get(node);
+      if (mark && (pagesOf.get(mark) as number) > pages.length / 2) {
+        if (kept.has(mark)) return (any = true), [];
+        // Kept whole here, with everything in it.
+        markOf([node], (_, inside) => void first.add(inside));
+        return [node];
+      }
+      return [{ ...node, children: clean(node.children, first) }];
+    });
+  for (const page of pages) {
+    const first = new Set<string>();
+    page.main = clean(page.main, first);
+    for (const mark of first) kept.add(mark);
+  }
+  return any;
 }
 const CONTACT = 'contact forms: the site\'s own contact form stands in their place, so check what it asks and who receives it';
 
@@ -237,6 +327,9 @@ function withHero(title: string, blocks: Block[]): Block[] {
   }
   return [{ id: newId(), type: 'hero', content }, ...rest];
 }
+
+/** A post's words without the line that says its date, which is drawn from the post itself here. */
+const undatedWords = (nodes: HtmlNode[]): HtmlNode[] => nodes.flatMap((n): HtmlNode[] => (!isElement(n) ? [n] : n.tag === 'time' ? [] : [{ ...n, children: undatedWords(n.children) }]));
 
 /** The site's name: as it says it, else what its home page's title and address say. */
 function nameOf(home: OldPage): string {
@@ -289,7 +382,7 @@ export function planOldSite(site: OldSite, today: string): ImportPlan {
   // A translation of a page that is itself another's is left where the chain ends.
   for (const [page, { of }] of translationOf) if (translationOf.has(of) || same.has(of)) translationOf.delete(page);
 
-  const title = (page: OldPage): string => {
+  const whole = (page: OldPage): string => {
     const cut = page.title.replace(/\s+/g, ' ').trim();
     for (const mark of [' | ', ' – ', ' — ', ' - ', ' · ']) {
       const at = cut.lastIndexOf(mark);
@@ -298,6 +391,10 @@ export function planOldSite(site: OldSite, today: string): ImportPlan {
     const last = readable(keyOf(page).split('/').pop() ?? '').replace(/\.\w+$/, '').replace(/[-_]+/g, ' ');
     return (cut && cut.toLowerCase() !== name.toLowerCase() ? cut : page.heading || last.replace(/^./, (c) => c.toUpperCase()) || cut || 'Untitled').slice(0, 200);
   };
+  /** Its name: what comes before a `|`, where old titles go on with words for search engines. */
+  const title = (page: OldPage): string => whole(page).split(' | ')[0]?.trim() || whole(page);
+  /** Those words, kept for the search engines they were written for. */
+  const seo = (page: OldPage): { seoTitle?: string } => (whole(page) !== title(page) ? { seoTitle: whole(page).slice(0, MAX_SEO_TITLE) } : {});
   const isPost = (page: OldPage): boolean =>
     page !== home && ((site.platform === 'wix' && /\/post\/[^/]+$/.test(keyOf(page))) || (site.platform === 'shopify' && /\/blogs\/[^/]+\/[^/]+$/.test(keyOf(page))) || !!(page.article && page.date));
 
@@ -316,9 +413,12 @@ export function planOldSite(site: OldSite, today: string): ImportPlan {
   const originals = site.pages.filter((p) => !same.has(p) && !translationOf.has(p));
   const posts = originals.filter(isPost);
   // The page that lists the posts: the blog has an address of its own here.
-  const lists = new Set(posts.map((p) => keyOf(p).replace(/\/[^/]+$/, '')));
+  // Squarespace puts the day between the two (`/blog/2026/12/20/a-post`), so any address above a post may be it.
+  const lists = new Set(posts.flatMap((p) => keyOf(p).split('/').map((_, i, parts) => parts.slice(0, i).join('/'))).filter(Boolean));
   if (posts.length && site.platform === 'wix') lists.add('/blog');
   const isList = (page: OldPage): boolean => page !== home && !isPost(page) && lists.has(keyOf(page));
+  // A blog whose home page is its list of posts: the list is drawn here, not copied.
+  const homeLists = [...same].some(([page, real]) => real === home && lists.has(keyOf(page))) || (!!home.canonical && lists.has(keyOf({ ...home, url: parse(home.canonical, home.url)?.href ?? home.url })));
   for (const page of originals) {
     if (page === home) {
       slugs.set(page, '');
@@ -329,7 +429,9 @@ export function planOldSite(site: OldSite, today: string): ImportPlan {
       paths.set(page, postPath(slugs.get(page) as string));
     } else if (isList(page)) paths.set(page, blogPath());
     else {
-      const slug = slugFrom(page);
+      // Two pages called the same in two places (`/ecommerce/website`, `/restaurant/website`): the second takes its place's name too.
+      const short = slugFrom(page);
+      const slug = taken.has(short) && slugs.size > 1 && ![...RESERVED_SLUGS, BLOG_SLUG].includes(short) ? slugify(readable(keyOf(page).split('/').slice(-2).join(' ')).replace(/\.\w+$/, '')) || short : short;
       slugs.set(page, unique(taken.has(slug) && [...RESERVED_SLUGS, BLOG_SLUG].includes(slug) ? `${slug}-page` : slug, taken));
       paths.set(page, pagePath(slugs.get(page) as string));
     }
@@ -355,6 +457,10 @@ export function planOldSite(site: OldSite, today: string): ImportPlan {
     const page = byKey.get(localOf(url)) ?? alias.get(localOf(url));
     return page && paths.get(page);
   };
+
+  // What most pages repeat beside their own words.
+  const ordinary = originals.filter((p) => !isPost(p) && !isList(p));
+  const repeated = [withoutRepeated(ordinary), withoutRepeated(posts)].some(Boolean);
 
   // What the pages hold, with their links and pictures pointed at this site.
   const images = new Set<string>();
@@ -393,12 +499,19 @@ export function planOldSite(site: OldSite, today: string): ImportPlan {
     return blocks;
   };
   const described = (page: OldPage): string => page.description.replace(/\s+/g, ' ').trim().slice(0, 300);
-  const asPage = (page: OldPage): Block[] => withHero(page.heading || (page === home ? name : title(page)), read(page));
+  const asPage = (page: OldPage): Block[] =>
+    page === home && homeLists
+      ? [
+          { id: newId(), type: 'hero', content: { title: name, ...(described(home) ? { subtitle: described(home) } : {}) } },
+          { id: newId(), type: 'entries', content: { title: '', source: POSTS_TYPE, count: 12, more: '' } },
+        ]
+      : withHero(page.heading || (page === home ? name : title(page)), read(page));
   const undated = new Set<string>();
   const blogs = new Set(posts.map((p) => /\/blogs\/([^/]+)\//.exec(keyOf(p))?.[1]).filter(Boolean));
   const asPost = (page: OldPage): Omit<PlannedPost, 'slug'> => {
     const ctx = contextFor(page);
     // The picture every page is shared with is the site's, not this post's.
+    page.main = undatedWords(page.main);
     const cover = page.picture && page.picture !== home.picture ? ctx.image(page.picture) : '';
     const blocks = read(page);
     if (cover && blocks[0]?.type === 'image' && (blocks[0].content.image as { src: string }).src === cover) blocks.shift();
@@ -459,12 +572,13 @@ export function planOldSite(site: OldSite, today: string): ImportPlan {
     if (!slugs.has(page)) continue;
     const slug = slugs.get(page) as string;
     const translations = beside.has(page) ? { translations: beside.get(page) as Record<string, PlannedTranslation> } : {};
-    if (isPost(page)) plannedPosts.push({ slug, ...asPost(page), ...(page.noindex ? { noindex: true as const } : {}), ...translations });
+    if (isPost(page)) plannedPosts.push({ slug, ...asPost(page), ...seo(page), ...(page.noindex ? { noindex: true as const } : {}), ...translations });
     else {
       pages.push({
         slug,
         title: page === home ? name : title(page),
         description: described(page),
+        ...(page === home ? {} : seo(page)),
         ...(page.noindex ? { noindex: true as const } : {}),
         inMenu: menu.length > 0 || keyOf(page).split('/').length === 2,
         blocks: asPage(page),
@@ -489,6 +603,8 @@ export function planOldSite(site: OldSite, today: string): ImportPlan {
   notes.push('The pages come with their words, pictures and links, not with their look: colours, fonts and layout are this site\'s style. Columns come one under another. Look through each page in the editor.');
   if (site.cut) notes.push(`The old site has more pages than are read at once, so some were not reached. ${count(site.pages.length, 'page')} came; add the others by hand.`);
   if (counted.size) notes.push(`Translations came over beside what they translate: ${[...counted].map(([language, n]) => `${n} in ${language}`).join(', ')}. Each keeps its own blocks.`);
+  if (repeated) notes.push('Parts repeated on most pages (a sidebar, a call at the end) were kept only on the first page that has them. To show one everywhere, make it a section and add it to a layout.');
+  if (homeLists) notes.push('The old home page lists the posts, so the home page here lists them too, by itself.');
   if (bare.length) notes.push(`No words could be read on these pages, probably because scripts draw them. Only their title came: ${list(bare)}.`);
   if (site.products) notes.push(`${count(site.products, 'product page')} left out: a price or a stock read off a page could be wrong. ${site.platform ? `Export the products from ${NAMES[site.platform]} as a file to move them.` : 'Export the products from the old shop as a file to move them.'}`);
   if (menuLeft) notes.push(`${count(menuLeft, 'item')} of the old menu left out, because what ${menuLeft === 1 ? 'it leads to' : 'they lead to'} did not come (a shop's list, a page not read).`);
