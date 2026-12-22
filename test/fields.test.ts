@@ -20,10 +20,12 @@ import {
   parseSiteStyle,
   type Post,
   queryEntries,
+  setListToday,
   type SiteStyle,
   typeById,
 } from '../src/core/index.ts';
-import { buildSite } from '../src/site/export.ts';
+import { newDay } from '../src/site/clock.ts';
+import { buildSite, listsNameToday } from '../src/site/export.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
 import plain from '../styles/plain.json';
@@ -179,6 +181,34 @@ describe('a list kept and ordered by a field', () => {
     expect(files.has('events/gig/index.html')).toBe(true);
   });
 
+  test('"today" in a date condition is the day the list is drawn: what is still to come, or what is past', () => {
+    const slugs = (posts: Post[]) => posts.map((p) => p.slug);
+    const soon = [{ field: 'day', op: 'from' as const, value: 'today' }];
+    expect(slugs(queryEntries(events, all, soon, { field: 'day' }, '2026-02-01'))).toEqual(['gig', 'talk']);
+    expect(slugs(queryEntries(events, all, soon, { field: 'day' }, '2026-02-02'))).toEqual(['talk']);
+    expect(slugs(queryEntries(events, all, [{ field: 'day', op: 'to', value: 'today' }], undefined, '2026-02-02'))).toEqual(['gig', 'open']);
+    // On a field that is not a date, "today" is only a word, compared as any other.
+    expect(slugs(queryEntries(events, all, [{ field: 'kind', op: 'is', value: 'today' }], undefined, '2026-02-02'))).toEqual([]);
+  });
+
+  test('the site draws a list kept by "today" for the day set, and the page\'s inputs change with the day', async () => {
+    const blocks = normalizeBlocks([{ type: 'entries', content: { title: 'Coming', source: 'events', count: 5, more: '', where: [{ field: 'day', op: 'from', value: 'today' }], order: 'day' } }]).blocks;
+    const draw = async (day: string) => {
+      setListToday(day);
+      try {
+        return (await buildSite(site, siteStyle, [{ slug: '', title: 'Home', description: '', inMenu: true, blocks }], () => null, { events: all })).get('index.html') as string;
+      } finally {
+        setListToday(null);
+      }
+    };
+    const before = await draw('2026-01-20');
+    expect(before).toContain('/events/gig/');
+    expect(before).not.toContain('/events/open/');
+    const after = await draw('2026-02-15');
+    expect(after).not.toContain('/events/gig/');
+    expect(after).toContain('/events/talk/');
+  });
+
   test('an entry draws its group\'s items and leaves out a field not in play', async () => {
     const shown = entry({ title: 'Talk', slug: 'talk', fields: { kind: 'Talk', code: 'T', band: 'Hidden band', sessions: [{ room: 'Hall A', seats: 40 }, { room: '' }] } });
     const files = await buildSite(site, siteStyle, [{ slug: '', title: 'Home', description: '', inMenu: true, blocks: [] }], () => null, { events: [shown] });
@@ -222,6 +252,30 @@ describe('the site keeps the rules and the table of field values', () => {
     expect(copy.data.fields).toEqual([expect.objectContaining({ path: 'code', rule: 'unique' })]);
     // Publishing the same entry again is not a clash with itself.
     await expect(store.publishEntry('events', 'gig')).resolves.toBeUndefined();
+  });
+
+  test('the clock draws the site again on a new day only while something keeps a list by "today"', async () => {
+    const day = (iso: string) => new Date(iso);
+    // The first look only notes the day.
+    expect(await newDay(store, day('2026-03-01T10:00:00Z'))).toBe(false);
+    expect(await store.listsDay()).toBe('2026-03-01');
+    const version = await store.siteVersion();
+    // A new day, but nothing names "today": nothing is drawn again.
+    expect(await listsNameToday(store)).toBe(false);
+    expect(await newDay(store, day('2026-03-02T10:00:00Z'))).toBe(false);
+    expect(await store.siteVersion()).toBe(version);
+    // A type's list kept by "today": the next day draws it again, once.
+    const now = await store.site();
+    await store.setSite({ ...now, types: now.types.map((t) => (t.id === 'events' ? { ...t, list: { where: [{ field: 'day', op: 'from', value: 'today' }] } } : t)) });
+    expect(await listsNameToday(store)).toBe(true);
+    const kept = await store.siteVersion();
+    expect(await newDay(store, day('2026-03-02T23:00:00Z'))).toBe(false);
+    expect(await newDay(store, day('2026-03-03T00:30:00Z'))).toBe(true);
+    expect(await store.siteVersion()).not.toBe(kept);
+    // The day is the owner's: past midnight in Bucharest, not yet in UTC.
+    await store.setStatsZone('Europe/Bucharest');
+    expect(await newDay(store, day('2026-03-03T22:30:00Z'))).toBe(true);
+    expect(await store.listsDay()).toBe('2026-03-04');
   });
 
   test('a scheduled entry that breaks its rules stays a draft', async () => {

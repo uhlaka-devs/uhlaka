@@ -2000,6 +2000,7 @@ export const en = {
     cannotPublish: { one: 'Not published yet: one field needs your attention. It is marked in the entry\'s settings.', other: 'Not published yet: {count} fields need your attention. They are marked in the entry\'s settings.' } as Plural,
     listWhere: 'Only entries where',
     listWhereAdd: 'Add a condition',
+    listToday: 'Today (the day a visitor sees it)',
     listWhereNone: 'This type has no field a list can keep entries by: a short text, a number, a date, a yes or no, a choice or a link to entries.',
     ops: { is: 'is', not: 'is not', from: 'is at least', to: 'is at most', set: 'is filled in', empty: 'is empty' } as Record<string, string>,
     listOrder: 'Ordered by',

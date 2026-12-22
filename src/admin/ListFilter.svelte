@@ -5,7 +5,7 @@
  * keep or order by, the comparisons each kind offers, and a value as that
  * kind is written (a choice from its list, yes or no, a day, a number).
  */
-import { FILTER_KINDS, type ListWhere, type ListWhereOp, MAX_LIST_WHERE, ORDER_KINDS, type TypeField, whereOpsFor } from '../core/index.ts';
+import { FILTER_KINDS, type ListWhere, type ListWhereOp, MAX_LIST_WHERE, ORDER_KINDS, TODAY, type TypeField, whereOpsFor } from '../core/index.ts';
 import { t } from './messages.ts';
 
 let {
@@ -61,7 +61,9 @@ const pick = (i: number, key: string): void => {
               {#each field.options ?? [] as option (option)}<option value={option}>{option}</option>{/each}
             </select>
           {:else}
-            <input type={field?.kind === 'date' ? 'date' : field?.kind === 'number' ? 'number' : 'text'} step="any" value={one.value} aria-label={field?.label ?? one.field} onchange={(e) => patch(i, { value: e.currentTarget.value })} data-list-where-value />
+            {#if one.value !== TODAY}<input type={field?.kind === 'date' ? 'date' : field?.kind === 'number' ? 'number' : 'text'} step="any" value={one.value} aria-label={field?.label ?? one.field} onchange={(e) => patch(i, { value: e.currentTarget.value })} data-list-where-value />{/if}
+            <!-- "Today" (ADR 0109 d3, amended): the day the list is drawn, so "from today" keeps only what is to come. -->
+            {#if field?.kind === 'date'}<label class="check"><input type="checkbox" checked={one.value === TODAY} onchange={(e) => patch(i, { value: e.currentTarget.checked ? TODAY : '' })} data-list-where-today /> <span>{t.ctypes.listToday}</span></label>{/if}
           {/if}
         {/if}
         <button type="button" class="quiet" onclick={() => send({ where: where.filter((_, j) => j !== i) })} aria-label={t.inspector.remove} title={t.inspector.remove}>✕</button>

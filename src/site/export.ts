@@ -92,7 +92,11 @@ import {
   linkFields,
   stockKey,
   saleState,
+  listToday,
+  namesToday,
   queryEntries,
+  setListToday,
+  TODAY,
   blocksForEveryone,
   dropWho,
   hasWho,
@@ -283,7 +287,8 @@ const READS = new WeakMap<Block[], Reads>();
 /** An entry with its sections and its byline and comments, kept while they are the same. */
 const DRESSED = new WeakMap<Post, { key: string; post: Post }>();
 
-type Reads = { top: Map<string, number>; whole: Set<string>; dates: Set<string> };
+/** `today`: a list keeps entries by "today" (ADR 0109 d3, amended), so the page changes with the day. */
+type Reads = { top: Map<string, number>; whole: Set<string>; dates: Set<string>; today?: boolean };
 const NO_READS: Reads = { top: new Map(), whole: new Set(), dates: new Set() };
 
 /** The frame a page is drawn in (ADR 0113 d1): its language, its layout, and whether its sections may list entries. */
@@ -321,6 +326,7 @@ function listReads(blocks: Block[], into: Reads): void {
       const source = String(block.content.source ?? '');
       // A list kept or ordered by a field reads every entry of its type: any of them may come first (ADR 0109 d3).
       if (block.content.related === true || (Array.isArray(block.content.where) && block.content.where.length) || block.content.order) into.whole.add(source);
+      if (namesToday(block.content.where)) into.today = true;
       else into.top.set(source, Math.max(into.top.get(source) ?? 0, Number(block.content.count) || 0));
     } else if (block.type === 'archive') into.dates.add(String(block.content.source ?? ''));
     // The Community block lists every conversation (ADR 0120 d2): each type that takes comments, whole.
@@ -548,9 +554,10 @@ export async function buildSite(
       around = readsIn(Object.values(areasIn(language)).flat());
       areaReads.set(language, around);
     }
-    const reads: Reads = { top: new Map(around.top), whole: new Set(around.whole), dates: new Set(around.dates) };
+    const reads: Reads = { top: new Map(around.top), whole: new Set(around.whole), dates: new Set(around.dates), today: around.today };
     for (const blocks of lists) {
       const own = readsIn(blocks);
+      if (own.today) reads.today = true;
       for (const [id, count] of own.top) reads.top.set(id, Math.max(reads.top.get(id) ?? 0, count));
       for (const id of own.whole) reads.whole.add(id);
       for (const id of own.dates) reads.dates.add(id);
@@ -582,6 +589,8 @@ export async function buildSite(
       said.push(['top', id, top]);
     }
     for (const id of reads.dates) if (!reads.whole.has(id)) said.push(['dates', id, listKey(language, id).dates]);
+    // Kept by "today": the same entries are another list tomorrow.
+    if (reads.today) said.push(['today', listToday()]);
     return said;
   };
 
@@ -1337,7 +1346,37 @@ async function timesOf(store: Store, out?: BuildOut): Promise<PublishedTimes> {
   return out?.times ? { ...times, entries: out.times } : times;
 }
 
+/**
+ * The site's day, as YYYY-MM-DD, in the owner's time zone (the one the
+ * statistics' days begin in, ADR 0053 d3; UTC until it is known): what
+ * "today" in a list's condition stands for (ADR 0109 d3, amended).
+ */
+export async function siteToday(store: Store, at = Date.now()): Promise<string> {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: await store.statsZone(), year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
+  } catch {
+    return new Date(at).toISOString().slice(0, 10);
+  }
+}
+
+/**
+ * Whether anything published keeps a list by "today": a page, a section, a
+ * type's list or its pages' templates. The site's clock draws such a site
+ * again when its day changes (ADR 0109 d3, amended).
+ */
+export async function listsNameToday(store: Store): Promise<boolean> {
+  const named = (blocks: unknown): boolean => JSON.stringify(blocks ?? null).includes(`"value":"${TODAY}"`);
+  const site = await store.site();
+  for (const type of contentTypes(site)) {
+    if (namesToday(type.list?.where) || named(await store.publishedTemplate(type.id)) || named(await store.categoryTemplates(type.id, true))) return true;
+  }
+  if (named((await store.publishedSections()).map((one) => one.blocks))) return true;
+  return named((await store.published()).map((one) => one.blocks));
+}
+
 export async function publishedSite(store: Store, served = false, targets?: Map<string, EditTarget>, out?: BuildOut, stamp = ''): Promise<Map<string, string | Uint8Array>> {
+  // "Today" in a list is the site's day while it is drawn.
+  setListToday(await siteToday(store));
   const siteStyle = await store.publishedSiteStyle();
   if (!siteStyle) throw new Error('the style is not published yet');
   const pages = await store.published();
