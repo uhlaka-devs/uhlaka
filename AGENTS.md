@@ -62,6 +62,15 @@ Rules that keep the site editable and good-looking:
   reach visitors as a card that loads the player when they press Load, so the
   service sets nothing before they agree (ADR 0125). Leave `embedsAtOnce` out
   of the settings unless the owner asks for players to load at once.
+- **Outside services** (ADR 0156): `settings.services` holds ids only
+  (`analytics`, `ads`, `adsLabel`, `meta`, and one of `crisp` or `tawk`), set
+  by the owner in Settings → Site and never taken from a content file. The
+  list and each service's addresses are in `src/core/measure.ts`; the page's
+  script, which asks the visitor first, is `src/site/measure-script.ts`. In
+  `runtime.ts`, `file()` answers a page with no service allowed unless it is
+  given `open`: only a page anyone may see, to someone not signed in to the
+  admin. Keep any new page closed. What a page under `/_/` has to tell goes in
+  a `measureMark`, never with a name, an address or an order's secret.
 - **Every page** gets a `description` (one or two sentences, for search
   engines) and `inMenu` when it belongs in the menu; `settings.menu: null` lets
   the site make the menu from those pages. `published` the same as `draft`

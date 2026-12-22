@@ -72,10 +72,13 @@ const CRISP = '01234567-89ab-cdef-0123-456789abcdef';
     await write('meta', '123456789012345');
     await admin.locator('[data-service-chat="crisp"]').check();
     await write('crisp', CRISP);
-    await admin.locator('.status[data-state="saved"]').waitFor();
-    await admin.waitForTimeout(1500);
-    const kept = (await api('GET', '/api/site')).site ?? (await api('GET', '/api/site'));
-    assert(JSON.stringify(kept.services) === JSON.stringify({ analytics: 'G-ABC1234567', ads: 'AW-123456789', adsLabel: 'AbC-D_efGhIj', meta: '123456789012345', crisp: CRISP }), 'the ids are kept, and nothing else');
+    const read = async () => { const r = await api('GET', '/api/state'); return (r.site ?? r).services; };
+    let kept = await read();
+    for (let i = 0; i < 40 && !kept?.crisp; i++) {
+      await admin.waitForTimeout(250);
+      kept = await read();
+    }
+    assert(JSON.stringify(kept) === JSON.stringify({ analytics: 'G-ABC1234567', ads: 'AW-123456789', adsLabel: 'AbC-D_efGhIj', meta: '123456789012345', crisp: CRISP }), 'the ids are kept, and nothing else');
     if (shots) {
       await box.scrollIntoViewIfNeeded();
       await admin.screenshot({ path: join(shots, 'measure-settings.png') });

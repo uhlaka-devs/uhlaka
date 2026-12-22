@@ -1,15 +1,17 @@
 # ADR 0156 — Measuring adverts and live chat, once the visitor agrees
 
-- **Status:** Proposed. Nothing here is built.
+- **Status:** Proposed, waiting for David. Elena chose this option on
+  2026-12-22 ("Reclame și chat, cu acord"), and it is built in the same pull
+  request, which is not merged before David agrees
 - **Date:** 2026-12-22
 - **Asked by:** Elena, 2026-12-22, who asked for everything that leaves Uhlaka
   behind its competition to be built. The comparison (`uhlaka-private`,
   `decisions/competition-2026-12-22.md`, point 4) lists this one as a question
   of direction for David
-- **Would change:** ADR 0125 d5 (no site-wide consent banner), for a site that
+- **Changes:** ADR 0125 d5 (no site-wide consent banner), for a site that
   turns measuring on; ADR 0076 d6 (every new feature is an installable
   extension), for the reason in d1
-- **Would keep:** ADR 0001 d3 (nothing asked of anyone else out of the box),
+- **Keeps:** ADR 0001 d3 (nothing asked of anyone else out of the box),
   ADR 0053 (the site's own statistics, without a cookie)
 - **Builds on:** ADR 0026 ("Not decided here": scripts on the public site
   declared and accepted), ADR 0125 (a player loads when the visitor asks)
@@ -19,7 +21,7 @@ brought a sale. Today it cannot: the site's content policy lets a page run
 only the site's own scripts, and no extension can add another. The same rule
 keeps out live chat. A site that turns none of this on stays exactly as it is.
 
-## Decisions proposed
+## Decisions
 
 ### d1. A short list of named services, never free code
 
@@ -74,15 +76,21 @@ site's own address, so this matters more than it looks:
 
 - the content policy is widened only on a site that turned a service on, only
   for that service's documented hosts, and never on the admin;
-- the code is never put in a page drawn for someone signed in to the admin,
-  nor on a visitor's account, cart, checkout, order or password pages;
+- a page answered to someone signed in to the admin allows no service, and nor
+  do the cart, checkout, an order, a visitor's account, or a page behind a
+  password or for members. The server decides it, by the page's content
+  policy; the script only follows;
 - an order's page has a secret in its address. The order is therefore told
-  from a small page of its own, which has no secret in its address, in a
-  hidden frame. This has to be proved with both services before it is merged.
+  from an empty page of its own, `/_/measure`, in a hidden frame, and so is
+  checkout begun. It is told once, with the way back from paying counted as
+  paid;
+- a page reached from one of those is not told as where the visitor was;
+- a content file or a ready-made site cannot bring ids of its own.
 
 What is left: if a service's script were taken over while an owner has a
 public page open and then signs in to the admin in the same browser, it could
-act as them. WordPress has the same risk. The setting says so in one line.
+act as them. A script taken over could also look out of the hidden frame at the
+order around it. WordPress has the same risk. The setting says so in one line.
 
 ### d5. Chat without a script on the page
 
@@ -91,8 +99,9 @@ The site draws its own **Chat** button. Pressing it shows the card of ADR 0125
 service's own chat page in a sandboxed frame. The page gains one address in
 `frame-src` and no foreign script, and no bar is needed: the visitor asks for
 the chat. The cost: the service cannot open a conversation by itself or see
-which page the visitor is on. Crisp documents such a frame; tawk.to has a
-direct link, and whether it may be framed must be tried first.
+which page the visitor is on. Crisp documents such a frame; tawk.to
+documents a direct link that opens in a tab of its own, so its button does
+that.
 
 ## Other ways considered
 
@@ -107,6 +116,16 @@ direct link, and whether it may be framed must be tried first.
   adverts go elsewhere.
 
 ## To know
+
+- It is tested with stand-ins for the services (`e2e/measure.cjs`): what the
+  page asks for, when, and what it would tell them. The machine it was written
+  on may not reach Google, Meta or Crisp, so **each must be tried once with a
+  real account before beta**: Google's Tag Assistant, Meta's Pixel Helper, and
+  a message in Crisp.
+- A form that sends the visitor to another page is told as sent from that
+  page. An extension's own form is not told.
+- In a static export the services work the same, without the content policy,
+  which is the host's to send.
 
 - The EU's Digital Omnibus may change the consent rules. In October 2026 it
   was still a proposal, expected in force no earlier than 2027. It keeps

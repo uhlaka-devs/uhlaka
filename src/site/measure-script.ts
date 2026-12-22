@@ -175,6 +175,7 @@ const tellOnce=()=>{
  d.body.append(el("iframe",{src:"/_/measure",hidden:"",title:"","aria-hidden":"true",tabindex:"-1"}));
 };
 const chat=()=>{
+ d.head.append(el("style",{},".site-footer{padding-bottom:5rem}"));
  const up=d.querySelector(".site-footer .to-top"),place=up&&getComputedStyle(up).position==="fixed"?" uh-up":"";
  if(c.tawk){d.body.append(el("a",{class:"button uh-chat-open"+place,href:"https://tawk.to/chat/"+c.tawk,target:"_blank",rel:"noopener noreferrer","data-chat-open":""},w.chat));return}
  const src="https://go.crisp.chat/chat/embed/?website_id="+c.crisp;let panel=null;
