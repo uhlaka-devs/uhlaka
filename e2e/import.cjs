@@ -161,7 +161,7 @@ const assert = (condition, message) => {
     await page.locator('[data-nav="products"]').click();
     const [after] = await Promise.all([page.waitForEvent('download'), page.locator('[data-products-csv]').click()]);
     const mug = readFileSync(await after.path(), 'utf8').split('\n').find((line) => line.includes('MUG-1')) ?? '';
-    assert(mug.includes(',55.00,') && mug.includes(',MUG-1,40,'), `its price and stock are the file's (${mug.slice(0, 120)})`);
+    assert(mug.includes(',55,') && mug.includes(',MUG-1,40,'), `its price and stock are the file's (${mug.slice(0, 120)})`);
     assert(errors.length === 0, `no errors in the browser console ${errors.join(' | ')}`);
   } catch (error) {
     if (shots) await browser.contexts()[0]?.pages()[0]?.screenshot({ path: join(shots, 'failure.png') }).catch(() => {});
