@@ -841,6 +841,15 @@ What Uhlaka is and what it does: [README.md](README.md),
   --no-package-lock playwright axe-core` then `node e2e/accessibility.cjs`.
   Motion goes under `@media (prefers-reduced-motion:no-preference)`; a
   focus is never hidden without a ring in its place.
+- **The admin's files as a browser keeps them**: `buildAdmin` minifies
+  the admin's scripts (not under `UHLAKA_COVERAGE`, whose maps read the code
+  as written, so CI's browser tests run the unminified build: run a browser
+  test without it after touching the build). `app.js`, `frame.js`,
+  `admin.css` and `fonts.css` go through `keptText` (`src/site/compress.ts`):
+  an ETag from their words, `no-cache`, 304 to a browser that has them, gzip
+  to one that takes it, never on Cloudflare (`cloudflare: true`), which
+  compresses itself. Never mark them `no-store` again: a 2.5 MB download at
+  every opening of the admin was the cost.
 - **Speed is gated** (ADR 0099 d7, ADR 0111): CI runs `bun bench/publish.ts
   20000 --gate` on every pull request; a change past the limits in
   `bench/publish.ts` fails. A release measures `bun run bench` again and
