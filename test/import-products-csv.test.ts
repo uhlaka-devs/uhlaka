@@ -91,6 +91,53 @@ describe("Shopify's export", () => {
   });
 });
 
+describe("Wix's and Squarespace's files", () => {
+  test('Wix, as it was: what a variant adds, a discount for all, a colour by its words, pictures by their names', () => {
+    const { shop, redirects, notes } = plan(`handleId,fieldType,name,description,productImageUrl,collection,sku,ribbon,price,surcharge,visible,discountMode,discountValue,inventory,weight,productOptionName1,productOptionType1,productOptionDescription1
+product_1,Product,Linen shirt,<p>Soft.</p>,ab12_cd~mv2.jpg;https://cdn.example.com/b.jpg,Shirts;Summer,,New,100,,true,PERCENT,10,InStock,0.2,Colour,COLOR,#ffffff:White;#000000:Black
+product_1,Variant,,,,,SH-W,,,0,,,,3,,,,#ffffff:White
+product_1,Variant,,,,,SH-B,,,20,,,,OutOfStock,,,,#000000:Black
+product_2,Product,Mug,,,,MUG,,49.9,,false,,,7,,,,`);
+    const [shirt, mug] = shop!.products;
+    expect(shirt!.product.options).toEqual([{ name: 'Colour', values: ['White', 'Black'] }]);
+    expect(shirt!.product.price).toBe(10000);
+    expect(shirt!.product.variants).toMatchObject({ White: { sale: 9000, sku: 'SH-W' }, Black: { price: 12000, sale: 10800, sku: 'SH-B' } });
+    expect(shirt!.stock).toEqual({ White: 3, Black: 0 });
+    expect(shirt!.cover!.src).toBe('https://static.wixstatic.com/media/ab12_cd~mv2.jpg');
+    expect(shirt!.categories).toEqual(['Shirts', 'Summer']);
+    expect(mug).toMatchObject({ publish: false, stock: { '': 7 }, product: { price: 4990, sku: 'MUG' } });
+    expect(redirects).toContainEqual({ from: '/product-page/linen-shirt/', to: '/products/linen-shirt/' });
+    expect(notes.join('\n')).toContain('"ribbon"');
+  });
+
+  test('Wix, as it is now: rows for pictures, the price before a sale; options without rows of their own', () => {
+    const { shop } = plan(`handle,fieldType,name,visible,plainDescription,categorySlugs,media,price,strikethroughPrice,inventory,sku,productOptionName[1],productOptionType[1],productOptionChoices[1]
+h1,PRODUCT,Ring,TRUE,Silver,rings,,80,100,IN_STOCK,,Size,TEXT_CHOICES,S;M
+h1,MEDIA,,,,,https://cdn.example.com/ring.jpg,,,,,,,
+h1,MEDIA,,,,,https://cdn.example.com/ring2.jpg,,,,,,,
+h2,PRODUCT,Vase,TRUE,,,,30,,5,V1,,,`);
+    const [ring, vase] = shop!.products;
+    expect(ring!.product).toMatchObject({ price: 10000, counted: false, options: [{ name: 'Size', values: ['S', 'M'] }], variants: { S: { sale: 8000 }, M: { sale: 8000 } } });
+    expect(ring!.cover!.src).toBe('https://cdn.example.com/ring.jpg');
+    expect(ring!.blocks[0]!.type).toBe('gallery');
+    expect(vase).toMatchObject({ publish: true, stock: { '': 5 }, product: { price: 3000, sale: null, sku: 'V1' } });
+  });
+
+  test("Squarespace: a product's words on its first row, a sale only when it is on, stock without end, its address kept alive", () => {
+    const { shop, redirects } = plan(`Product ID [Non Editable],Variant ID [Non Editable],Product Type [Non Editable],Product Page,Product URL,Title,Description,SKU,Option Name 1,Option Value 1,Price,Sale Price,On Sale,Stock,Categories,Tags,Weight,Visible,Hosted Image URLs
+1,a,PHYSICAL,store,wool-hat,Wool hat,<p>Warm.</p>,H-S,Size,S,40.00,30.00,Yes,4,"/clothing/winter-hats, /gifts",wool,0.3,Yes,https://images.example.com/a.jpg https://images.example.com/b.jpg
+1,b,PHYSICAL,,,,,H-M,Size,M,45.00,30.00,No,Unlimited,,,0.3,,
+2,c,SERVICE,store,repair,Repair,,R,,,15.00,0.00,No,Unlimited,,,0.0,No,
+3,d,GIFT_CARD,store,gift,Gift card,,G,,,25.00,,No,Unlimited,,,,Yes,`);
+    const [hat, repair] = shop!.products;
+    expect(shop!.products).toHaveLength(2);
+    expect(hat).toMatchObject({ slug: 'wool-hat', categories: ['Winter hats', 'Gifts'], tags: ['wool'], stock: { S: 4, M: 999 }, product: { price: 4000, variants: { S: { sale: 3000 }, M: { price: 4500, sale: null } } } });
+    expect(hat!.blocks[0]!.type).toBe('gallery');
+    expect(repair).toMatchObject({ publish: false, product: { delivered: false, sale: null, counted: false } });
+    expect(redirects).toContainEqual({ from: '/store/p/wool-hat/', to: '/products/wool-hat/' });
+  });
+});
+
 describe('a list made in a spreadsheet', () => {
   test('only a name and a price; two of one name are two products; what cannot be read is named by its line', () => {
     const read = plan('Name;Price;Stock;Weight;Colour of box\nMug;49,90;3;0,35;red\nBowl;1.299;x;heavy;\nMug;10;;;\n');

@@ -1701,7 +1701,7 @@ export const en = {
     shopWithout: 'without VAT (each is raised by its rate here)',
     shopWeight: 'The unit of the old weights',
     summaryShop: 'From the shop: {products} products, {coupons} coupons and {reviews} reviews.',
-    introCsv: 'Products come from a CSV file too: Shopify\'s export, or a list made in a spreadsheet. To see its columns, open Products and choose "Download the products (CSV)".',
+    introCsv: 'Products come from a CSV file too: the export of Shopify, Wix or Squarespace, or a list made in a spreadsheet. To see its columns, open Products and choose "Download the products (CSV)".',
     csvFound: 'Found: a list of products',
     csvNew: 'new products',
     csvHere: 'products already in the shop',

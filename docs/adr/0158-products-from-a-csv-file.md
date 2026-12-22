@@ -23,7 +23,7 @@ one product at a time.
 read first, nothing is written, and the owner sees how many products are new,
 how many the shop has already, and what could not be read, line by line.
 
-Two shapes are read, told by their columns' names:
+Three kinds are read, told by their columns' names:
 
 - **Uhlaka's own**: what "Download the products (CSV)" writes (d4), and what
   a spreadsheet made by hand can look like. Only a **name** column is needed
@@ -34,6 +34,13 @@ Two shapes are read, told by their columns' names:
   row for each variant, the "compare-at" price as the price and the price as
   the sale one, tags, type, pictures, stock, weight, drafts, SEO title and
   description. Its old addresses (`/products/…`) lead to the new ones.
+- **Wix's and Squarespace's exports**, by the columns their help pages name:
+  Wix's of today and the one before (a variant's price as what it adds, one
+  discount for the product), Squarespace's (a sale only when it is on).
+  Wix's file does not hold a product's address, so it is made from the name,
+  as Wix makes it. Their old addresses (`/product-page/…`, `/<store
+  page>/p/…`) lead to the new ones. ADR 0161 (Proposed) moves the rest of
+  such a site by its address and leaves the products to this file.
 
 Separators may be commas, semicolons or tabs. Columns not read are named.
 WooCommerce's CSV stays unread (ADR 0136 d1): the screen says to use the

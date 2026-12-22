@@ -130,6 +130,7 @@ now sent whenever it is made: it is made by the first message queued.
 - Importing subscribers from another service: an address is written to only
   when its owner gave it in one of the extension's blocks (ADR 0114 d3), and
   a list brought from elsewhere carries no consent the site can show.
+  (ADR 0159, Proposed: a list comes, and each person is asked once.)
 - Sending through a mail service with its own API: the site's own SMTP is
   used, as for every message (ADR 0019).
 

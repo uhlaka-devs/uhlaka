@@ -155,3 +155,5 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0151 — Planned sales, backorders, coupon limits, subscriptions by the week with days free and plan changes, and a form's sum in other currencies](0151-planned-sales-backorders-coupon-limits-and-subscriptions-grown.md)
 - [ADR 0152 — Content and the site before beta 1: entries moved and locked, comments approved, category pages, words per language, captions and playlists, the header's social links](0152-content-and-the-site-before-beta-1.md)
 - [ADR 0153 — The small and medium extras before beta 1: bookings that repeat or take several services, prices by day and season, text messages, more cart reminders, and forms that count more than sums](0153-the-small-and-medium-extras-before-beta-1.md)
+- [ADR 0158 — Products from a CSV file, and prices and stock changed for many at once](0158-products-from-a-csv-file.md) *(Proposed)*
+- [ADR 0159 — Subscribers brought from another service, each asked once and written to only after they confirm](0159-subscribers-brought-from-another-service.md) *(Proposed)*

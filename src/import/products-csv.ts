@@ -1,5 +1,6 @@
 /**
- * Products read from a CSV file (ADR 0158): Shopify's export, or a list with
+ * Products read from a CSV file (ADR 0158): Shopify's export, those of Wix and
+ * Squarespace (through `shop-csv.ts`), or a list with
  * the columns Uhlaka writes. Like the other plans, it touches no database
  * and no network: it is given the products the shop has, and says which of
  * the file's are new and what it would change of the others.
@@ -33,6 +34,7 @@ import {
 } from '../core/index.ts';
 import { htmlToBlocks } from './content.ts';
 import { decodeHtml, parseHtml, plainText } from './html.ts';
+import { shopFile } from './shop-csv.ts';
 import { type PlannedProduct, type PlannedProductData, withVat, type WooAnswers, wooWeight } from './woo.ts';
 import type { ImportPlan } from './wxr.ts';
 
@@ -170,8 +172,12 @@ interface Line {
 /** Reads the file into a plan: new products, and what it says of those the shop has. Throws when it is not a list of products. */
 export function planProducts(source: string, input: { type: ContentType; answers: WooAnswers; today: string; here: readonly ProductHere[] }): ImportPlan {
   const { type, answers, today, here } = input;
-  const [head, ...rows] = parseCsv(source);
-  const names = (head?.cells ?? []).map(columnName);
+  const [first, ...own] = parseCsv(source);
+  const cells = first?.cells ?? [];
+  const other = shopFile(cells, cells.map(columnName), own);
+  const head = other?.head ?? cells;
+  const rows = other?.rows ?? own;
+  const names = head.map(columnName);
   const at = new Map<Field, number[]>();
   const read = new Set<number>();
   for (const [field, known] of Object.entries(COLUMNS) as [Field, readonly string[]][]) {
@@ -447,6 +453,8 @@ export function planProducts(source: string, input: { type: ContentType; answers
     for (let n = 2; slugs.has(slug); n++) slug = `${base}-${n}`;
     slugs.add(slug);
     if (shopify && handle && entryPath(type, slug) !== `/products/${handle}/`) redirects.push({ from: `/products/${handle}/`, to: entryPath(type, slug) });
+    const before = other?.old.get(handle);
+    if (before && before !== entryPath(type, slug).replace(/\/$/, '')) redirects.push({ from: `${before}/`, to: entryPath(type, slug) });
     const taxed = first.get('vat').replace(/[%\s]/g, '').replace(',', '.');
     const draft = no(first.get('status')) || no(first.get('published'));
     products.push({
@@ -467,7 +475,7 @@ export function planProducts(source: string, input: { type: ContentType; answers
     });
   }
 
-  const unread = names.flatMap((name, i) => (name && !read.has(i) && rows.some((r) => r.cells[i]) ? [`"${head?.cells[i]}"`] : []));
+  const unread = names.flatMap((name, i) => (name && !read.has(i) && rows.some((r) => r.cells[i]) ? [`"${head[i]}"`] : [])).concat((other?.unread ?? []).map((name) => `"${name}"`));
   const notes: string[] = [];
   const says: [readonly string[], (list: string) => string][] = [
     [badPrices, (l) => `Prices that could not be read, or could be read two ways (write 1299 or 1299.00): ${l}. A new product without a price stays a draft; one already here keeps its own.`],

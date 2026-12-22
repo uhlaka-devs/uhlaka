@@ -1382,7 +1382,7 @@
   "admin.imp.shopWithout": "fără TVA (fiecare crește cu cota lui aici)",
   "admin.imp.shopWeight": "Unitatea greutăților vechi",
   "admin.imp.summaryShop": "Din magazin: {products} produse, {coupons} cupoane și {reviews} recenzii.",
-  "admin.imp.introCsv": "Și produsele vin dintr-un fișier CSV: exportul din Shopify sau o listă făcută într-un tabel. Ca să-i vezi coloanele, deschide Produse și alege „Descarcă produsele (CSV)”.",
+  "admin.imp.introCsv": "Și produsele vin dintr-un fișier CSV: exportul din Shopify, Wix sau Squarespace, ori o listă făcută într-un tabel. Ca să-i vezi coloanele, deschide Produse și alege „Descarcă produsele (CSV)”.",
   "admin.imp.csvFound": "Găsit: o listă de produse",
   "admin.imp.csvNew": "produse noi",
   "admin.imp.csvHere": "produse care sunt deja în magazin",

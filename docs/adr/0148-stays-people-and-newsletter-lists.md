@@ -134,7 +134,7 @@ d3). The mail queue keeps the HTML beside the text (schema step 18).
   deposit, SMS, a price that changes by day or season, a calendar feed for
   each person (ADR 0146 d3 keeps them out of beta 1).
 - Newsletter: segments other than lists the visitor chooses, A/B tests,
-  importing subscribers (ADR 0115 d6), a mail service with its own API.
+  importing subscribers (ADR 0115 d6; ADR 0159, Proposed), a mail service with its own API.
   Opening and click tracking: never.
 
 ## Versions

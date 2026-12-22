@@ -392,6 +392,13 @@ What Uhlaka is and what it does: [README.md](README.md),
   (RFC 8058); that route must leave on a plain POST with no other values. A
   view may be placed in `people`, a screen in the People group. No tracker
   in a message, ever.
+- **People brought from another service** (ADR 0159, Proposed): an action
+  whose one `ask` is of kind `people` (with `uses: ["mail"]`, run only from a
+  form view) takes `{ people, file, at }`, at most 500 at a time, and answers
+  `{ added }`. The program keeps each address as `brought`: one message
+  ever, no `entry`, with a link to the extension's own page, until a POST
+  there carries the secret (`given`) the program put in the link. Forgotten
+  before that, only its hash stays. Never add a way around the one message.
 - **Stays, people and lists** (ADR 0148): `host.orders.make` takes
   `quantity` (1–366, the nights of a stay) and `coupon` (the shop's own rules
   decide; an error starting `coupon:` makes no order). `host.orders.refund`
@@ -651,6 +658,14 @@ What Uhlaka is and what it does: [README.md](README.md),
   never imported. A product's WPML or Polylang translations come as its
   translations (words, gallery, table of attributes; the price and stock are
   the main one's), one only in another language with `only` (ADR 0150 d4).
+- **Products from a CSV** (ADR 0158, Proposed): `planProducts`
+  (`src/import/products-csv.ts`) reads Uhlaka's own columns
+  (`PRODUCT_COLUMNS`, what `GET /api/shop/products.csv` writes) or
+  Shopify's (Wix's and Squarespace's rewritten to them by `shop-csv.ts`)
+  into the same `plan.shop`, and `runImport` writes it. A sum that
+  can be read two ways is never guessed. Products already here change only
+  in price or stock, only with `update=prices,stock`; never their words.
+  Read and write any CSV with `src/core/csv.ts`.
 - **The WordPress import's types and fields** (ADR 0150): a category or a
   kind goes into a new type or into one of the site's (`categories=news:work`,
   `types=portfolio:work`; `planImport`'s `siteTypes`, the plan's `into`).
