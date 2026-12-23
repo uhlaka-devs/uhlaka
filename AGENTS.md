@@ -909,7 +909,12 @@ What Uhlaka is and what it does: [README.md](README.md),
   cache never carries that `Vary`. A page drawn for one visitor is never
   compressed here. `site.css` carries `base.css` without its comments
   (`BASE_CSS`). Code that reads a runtime answer to change it (the admin
-  bar) asks without `Accept-Encoding`, or it reads gzip as text.
+  bar) asks without `Accept-Encoding`, or it reads gzip as text. A page's
+  gzip is made on its first ask, while the visitor waits, at `GZIP_LEVEL`
+  (4); it is not written at publishing, because a page is joined with its
+  frame only when asked (ADR 0113), and reading a stored copy would cost
+  about what making it does (~25 µs). That cost is why `bench` shows fewer
+  pages a second over HTTP than alpha.17, which sent pages 3.3 times bigger.
 - **Speed is gated** (ADR 0099 d7, ADR 0111): CI runs `bun bench/publish.ts
   20000 --gate` on every pull request; a change past the limits in
   `bench/publish.ts` fails. A release measures `bun run bench` again and
