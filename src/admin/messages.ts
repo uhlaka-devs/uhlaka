@@ -12,7 +12,7 @@ export const en = {
   // The desktop app's icon in the tray (ADR 0087 d2), said by the program to the app that starts it.
   desktop: { running: 'Uhlaka is running', open: 'Open the admin', folder: 'Show the site\'s folder', update: 'Update to {version}', updating: 'Updating…', stopped: 'Uhlaka has stopped', quit: 'Stop Uhlaka' },
   app: { pages: 'Pages', blocks: 'Add a block', blocksHint: 'Click to add, or drag onto the page.', blockSearch: 'Search for a block', noBlock: 'No block is called that.', tooDeep: 'Groups nest at most four deep; it cannot go there.', newPage: 'New page', pageTitle: 'Page title', create: 'Create', cancel: 'Cancel', home: 'Home page', duplicate: 'Duplicate', duplicateHint: 'Make a copy of it, as a draft', copyTitle: '{title} (copy)' },
-  nav: { pages: 'Pages', posts: 'Posts', media: 'Media', messages: 'Messages', comments: 'Conversations', settings: 'Settings', groups: { types: 'Content types', content: 'Content', design: 'Design', people: 'People and messages', shop: 'Shop', tools: 'Tools' }, label: 'Sections', back: 'All', forms: 'Forms', import: 'Import', export: 'Export', people: 'People', sections: 'Sections', layouts: 'Layouts', backups: 'Backups', stats: 'Statistics', seo: 'Search engines', me: 'Me', review: 'To review', orders: 'Orders', coupons: 'Coupons', giftCards: 'Gift cards', reviews: 'Reviews', viewSite: 'View site', newType: 'New type', typeFields: 'The fields of {type}', ready: 'Ready-made sites', security: 'Security', securityDot: 'Something to look at' },
+  nav: { pages: 'Pages', posts: 'Posts', media: 'Media', trash: 'Trash', messages: 'Messages', comments: 'Conversations', settings: 'Settings', groups: { types: 'Content types', content: 'Content', design: 'Design', people: 'People and messages', shop: 'Shop', tools: 'Tools' }, label: 'Sections', back: 'All', forms: 'Forms', import: 'Import', export: 'Export', people: 'People', sections: 'Sections', layouts: 'Layouts', backups: 'Backups', stats: 'Statistics', seo: 'Search engines', me: 'Me', review: 'To review', orders: 'Orders', coupons: 'Coupons', giftCards: 'Gift cards', reviews: 'Reviews', viewSite: 'View site', newType: 'New type', typeFields: 'The fields of {type}', ready: 'Ready-made sites', security: 'Security', securityDot: 'Something to look at' },
   door: {
     siteFor: 'What is your site for?',
     siteForHint: 'Start from a site made for your kind of business, with real words and pictures to replace with yours. Its pages are drafts until you publish them.',
@@ -1349,7 +1349,7 @@ export const en = {
       key_resumed: 'API key resumed',
     },
     areas: {
-      page: 'Page', entry: 'Entry', section: 'Section', template: 'Template', media: 'Media', settings: 'Settings', style: 'Style', theme: 'Style', fonts: 'Typefaces', forms: 'Forms', redirects: 'Redirects', seo: 'Search engines', search_console: 'Search Console', messages: 'Messages', comments: 'Comments', schedule: 'Schedule', translation: 'Translation', review: 'Review', shop: 'Shop', visitors: 'Visitor accounts', audiences: 'Who sees it', mail: 'Email', performance: 'Performance', upload: 'Upload', backups: 'Backups', import: 'Import', export: 'Export', extensions: 'Extensions', keys: 'API keys', webhooks: 'Webhooks', people: 'People', profile: 'Profile',
+      page: 'Page', entry: 'Entry', section: 'Section', template: 'Template', media: 'Media', settings: 'Settings', style: 'Style', theme: 'Style', fonts: 'Typefaces', forms: 'Forms', redirects: 'Redirects', seo: 'Search engines', search_console: 'Search Console', messages: 'Messages', comments: 'Comments', schedule: 'Schedule', translation: 'Translation', review: 'Review', trash: 'Trash', shop: 'Shop', visitors: 'Visitor accounts', audiences: 'Who sees it', mail: 'Email', performance: 'Performance', upload: 'Upload', backups: 'Backups', import: 'Import', export: 'Export', extensions: 'Extensions', keys: 'API keys', webhooks: 'Webhooks', people: 'People', profile: 'Profile',
     },
     verbs: { saved: 'saved', published: 'published', removed: 'removed', done: 'changed' },
   },
@@ -1577,6 +1577,29 @@ export const en = {
     device: 'Like the device',
     light: 'Light',
     dark: 'Dark',
+  },
+  // The trash (ADR 0155).
+  trash: {
+    heading: 'Trash',
+    intro: 'What you delete stays here for {days} days, then goes for good. Put back, it is as it was: at its address, with its versions and comments.',
+    none: 'Nothing is in the trash.',
+    page: 'Page',
+    section: 'Section',
+    wasPublished: 'was published',
+    wasDraft: 'was a draft',
+    deleted: 'Deleted on {date}',
+    deletedBy: 'Deleted on {date} by {name}',
+    restore: 'Put back',
+    restoreNamed: 'Put back {title}',
+    forGood: 'Delete for good',
+    forGoodNamed: 'Delete {title} for good',
+    forGoodConfirm: 'Delete "{title}" for good? It cannot be brought back.',
+    back: '"{title}" is back, as a draft.',
+    backPublished: '"{title}" is back, and visitors see it again.',
+    confirm: 'Delete "{title}"? It stays in the trash for 30 days.',
+    confirmPublished: 'Delete "{title}"? Visitors stop seeing it now. It stays in the trash for 30 days.',
+    translationConfirm: 'Remove "{title}" from {language}? This translation is not kept in the trash; the other languages stay.',
+    left: { one: '1 day left', other: '{count} days left' } as Plural,
   },
   review: {
     heading: 'To review',
