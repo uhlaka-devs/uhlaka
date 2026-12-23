@@ -1,8 +1,7 @@
 # ADR 0156 — Measuring adverts and live chat, once the visitor agrees
 
-- **Status:** Proposed, waiting for David. Elena chose this option on
-  2026-12-22 ("Reclame și chat, cu acord"), and it is built in the same pull
-  request, which is not merged before David agrees
+- **Status:** Accepted (David, 2026-12-23, through Elena: "ai acordul lui
+  David pentru toate"); Elena chose adverts and chat together on 2026-12-22
 - **Date:** 2026-12-22
 - **Asked by:** Elena, 2026-12-22, who asked for everything that leaves Uhlaka
   behind its competition to be built. The comparison (`uhlaka-private`,
