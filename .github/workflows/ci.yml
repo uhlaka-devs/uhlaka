@@ -93,6 +93,7 @@ jobs:
           node e2e/sections.cjs
           node e2e/redirects.cjs
           node e2e/media-blocks.cjs
+          node e2e/measure.cjs
           node e2e/seo.cjs
           node e2e/seo-more.cjs
           node e2e/structured-data.cjs

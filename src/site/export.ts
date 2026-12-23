@@ -108,6 +108,7 @@ import { type MenuItem, menuOf, pageSetting, renderBlogList, renderFrame, render
 import { ADDRESS_MARK, NAME_MARK, SPLIT } from '../blocks/split.ts';
 import { allMarks, encodePart, type Frame, frameFrom, framePath, joined as joinedPage, marksIn, type PagePart, partFrom } from './frame.ts';
 import { SCHEME_SCRIPT, SCHEME_SCRIPT_PATH } from './scheme.ts';
+import { MEASURE_SCRIPT, MEASURE_SCRIPT_PATH } from './measure-script.ts';
 import { SITE_SCRIPT, SITE_SCRIPT_PATH } from './site-script.ts';
 import { type AccessProblem, checkAccess, checkRedirects, checkSeo, checkSite, describeCheck, type SiteCheck, serverOnly } from './check.ts';
 import { BASE_CSS, SHIPPED_FACES, shippedFont } from './shipped.ts';
@@ -244,7 +245,7 @@ const hashed = (...parts: unknown[]): string => Bun.hash(JSON.stringify(parts)).
  * (ADR 0113 d4): a change to one of them draws the frames, not the pages. The
  * site's name and address are marks in each page, filled from the frame.
  */
-const FRAME_ONLY = ['name', 'url', 'logo', 'logoDark', 'background', 'action', 'header', 'footer', 'footerSection', 'backToTop', 'footerLinks', 'menu', 'translations', 'popups', 'icon', 'notFound', 'searchSection', 'breadcrumbs', 'areas'] as const;
+const FRAME_ONLY = ['name', 'url', 'logo', 'logoDark', 'background', 'action', 'header', 'footer', 'footerSection', 'backToTop', 'footerLinks', 'menu', 'translations', 'popups', 'icon', 'notFound', 'searchSection', 'breadcrumbs', 'areas', 'services'] as const;
 
 /** What a page's own part reads of the site's settings: everything the frame alone does not draw. */
 function bodySite(site: Site): Record<string, unknown> {
@@ -774,6 +775,8 @@ export async function buildSite(
   if (site.schemeSwitch) await emit(SCHEME_SCRIPT_PATH.slice(1), () => hashed(SCHEME_SCRIPT), () => SCHEME_SCRIPT);
   // The site's small script, for the pages that link it (ADR 0107 d2).
   await emit(SITE_SCRIPT_PATH.slice(1), () => hashed(SITE_SCRIPT), () => SITE_SCRIPT);
+  // Statistics, adverts and a chat, only while the owner has one on (ADR 0156).
+  if (site.services) await emit(MEASURE_SCRIPT_PATH.slice(1), () => hashed(MEASURE_SCRIPT), () => MEASURE_SCRIPT);
   // What each page and entry is as data, written beside it (ADR 0057 d3), and the site's list of them.
   const pageData: { path: string; language: string; title: string; data: string }[] = [];
   const listData: { type: string; name: string; path: string; language: string; data: string }[] = [];
