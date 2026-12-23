@@ -32,7 +32,7 @@ const PORT = 4397;
   const people = join(dir, 'letters');
   mkdirSync(people);
   writeFileSync(join(people, 'manifest.json'), JSON.stringify({
-    name: 'letters', displayName: 'Letters', description: 'Asks people brought from another service.', publisher: 'uhlaka tests', version: '1.0.0', uhlakaMinVersion: '0.1.0', uhlakaMaxVersion: '0.2.0', uses: ['mail'],
+    name: 'letters', displayName: 'Letters', description: 'Asks people brought from another service.', publisher: 'uhlaka tests', version: '1.0.0', uhlakaMinVersion: '0.1.0', uhlakaMaxVersion: '2.0.0', uses: ['mail'],
     collections: [{ name: 'kept', label: 'Kept', fields: [{ key: 'email', label: 'E-mail', kind: 'text' }] }],
     actions: [{ name: 'bring', label: 'Bring a list', uses: ['mail'], writes: ['kept'], ask: [{ key: 'people', label: 'The list', kind: 'people' }] }],
     mails: [{ name: 'ask', subject: 'Still?', text: 'Open {link}' }],
