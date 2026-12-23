@@ -55,10 +55,15 @@ export interface KeptDraft {
 const LOST_MS = 6 * 60_000;
 
 /** What the styles the program carries look like, for one who cannot see them. */
-const STYLE_SAYS: Record<string, string> = {
+export const STYLE_SAYS: Record<string, string> = {
   Blueprint: 'friendly and modern: rounded corners, coloured cards, a bold headline; for services, shops, clinics',
   Studio: 'elegant: old-style headings, thin lines, much space, dark on a dark device; for restaurants, photographers, crafts',
   Plain: 'quiet and simple: plain letters, few ornaments; for offices, consultants, associations',
+  Linen: 'soft and warm: slender old-style letters, wide space, linen colours; for weddings, hotels, spas, interiors',
+  Gazette: 'like a printed newspaper: book letters, square corners, thin rules; for magazines, writers, publishers, history',
+  Meadow: 'fresh and gentle: very round shapes, soft pastel cards; for children, schools, farms, wellbeing, charities',
+  Signal: 'dark and technical: a typewriter-like headline, a bright accent; for software, workshops, games, music',
+  Poster: 'loud and playful: huge headlines, thick black lines, square corners; for events, studios, street food, sport',
 };
 
 /** The pictures the program's ready-made sites carry (free of rights, ADR 0123 d4), by a name a model can choose. */

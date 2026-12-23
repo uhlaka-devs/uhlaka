@@ -9,8 +9,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cleanSiteDraft, DRAFT_LIMITS, DRAFT_PALETTES, type DraftChoices, draftBlocks, draftNotes, EXTENSION_FORMAT, PALETTES, parseExtension, type SiteDraft } from '../src/core/index.ts';
 import { ownerOnly } from '../src/site/accounts.ts';
+import { SHIPPED_STYLES } from '../src/site/shipped.ts';
 import { bundledSiteStyles, startEditor } from '../src/site/server.ts';
-import { askDraft, type Drafter, keptDraft, takeDraft } from '../src/site/site-draft.ts';
+import { askDraft, type Drafter, keptDraft, STYLE_SAYS, takeDraft } from '../src/site/site-draft.ts';
 import { fill, startAs } from '../src/site/start.ts';
 import { Store } from '../src/site/store.ts';
 import { packExtension } from '../tools/pack-extension.ts';
@@ -236,4 +237,9 @@ describe('in the editor', () => {
       editor.stop();
     }
   });
+});
+
+test('every style the program carries is told apart in words', () => {
+  const names = Object.values(SHIPPED_STYLES).map((s) => (s as { name: string }).name);
+  expect(Object.keys(STYLE_SAYS).sort()).toEqual(names.sort());
 });

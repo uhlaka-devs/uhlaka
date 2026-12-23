@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { applyPalette, contrastIssues, PALETTE_COLORS, paletteFrom, paletteInUse, paletteIssues, PALETTES, parseSiteStyle, shownBy, type SiteStyle } from '../src/core/index.ts';
 import { en } from '../src/admin/messages.ts';
 import ro from '../languages/ro.json';
+import { SHIPPED_STYLES } from '../src/site/shipped.ts';
 import blueprint from '../styles/blueprint.json';
 import plain from '../styles/plain.json';
 import studio from '../styles/studio.json';
@@ -12,6 +13,7 @@ const parsed = (raw: unknown): SiteStyle => {
   return siteStyle;
 };
 const ready = [blueprint, plain, studio].map(parsed);
+const shipped = Object.values(SHIPPED_STYLES).map(parsed);
 
 describe('colour palettes (ADR 0083)', () => {
   test('every palette reads at 4.5 : 1 or more, in the light and in the dark', () => {
@@ -27,8 +29,16 @@ describe('colour palettes (ADR 0083)', () => {
     expect(new Set(PALETTES.map((p) => p.id)).size).toBe(PALETTES.length);
   });
 
+  test('every ready-made style reads at 4.5 : 1 or more in the light and in the dark, and follows the visitor', () => {
+    for (const siteStyle of shipped) {
+      expect({ style: siteStyle.name, issues: contrastIssues(siteStyle) }).toEqual({ style: siteStyle.name, issues: [] });
+      expect(siteStyle.shows).toBe('visitor');
+    }
+    expect(new Set(shipped.map((s) => s.name)).size).toBe(shipped.length);
+  });
+
   test('on every ready-made style, a palette leaves a valid style that reads everywhere and knows itself', () => {
-    for (const siteStyle of ready) {
+    for (const siteStyle of shipped) {
       for (const palette of PALETTES) {
         const next = applyPalette(siteStyle, palette);
         expect(parseSiteStyle(next).issues).toEqual([]);

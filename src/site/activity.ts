@@ -53,6 +53,7 @@ const AREA_OF: [string, string][] = [
   ['/api/seo', 'seo'],
   ['/api/messages', 'messages'],
   ['/api/comments', 'comments'],
+  ['/api/trash', 'trash'],
   ['/api/conversations', 'comments'],
   ['/api/schedule', 'schedule'],
   ['/api/translate', 'translation'],

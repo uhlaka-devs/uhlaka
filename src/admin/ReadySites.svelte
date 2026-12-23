@@ -121,6 +121,7 @@ function downloadStyle(): void {
       </li>
     {/each}
   </ul>
+  <p class="hint more">{t.ready.more} <button type="button" onclick={onextensions} data-ready-more>{t.ready.moreOpen}</button></p>
 </section>
 
 <style>
@@ -128,6 +129,8 @@ function downloadStyle(): void {
   h1 { font-size: var(--size-xl); margin: 0 0 var(--sp-2); }
   h2 { font-size: var(--size-l); margin: 0 0 var(--sp-2); }
   .hint { color: var(--on-surface-variant); font-size: var(--size-m); }
+  .more { margin: var(--sp-5) 0 0; }
+  .more button { margin-left: var(--sp-2); }
   .bad { color: var(--error); }
   .good { color: var(--success); margin: var(--sp-3) 0; }
   .ask { margin: var(--sp-4) 0; padding: var(--sp-4); border: 1px solid var(--outline-variant); border-radius: var(--shape-md); background: var(--surface-lowest); }
