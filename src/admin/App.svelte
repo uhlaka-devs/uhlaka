@@ -125,6 +125,7 @@ import Stats from './Stats.svelte';
 import Forms from './Forms.svelte';
 import Comments from './Comments.svelte';
 import PageLock from './PageLock.svelte';
+import Trash from './Trash.svelte';
 import TemplateWords from './TemplateWords.svelte';
 import Audience from './Audience.svelte';
 import Fields from './Fields.svelte';
@@ -174,7 +175,7 @@ const linkTargets = $derived.by((): LinkTarget[] => {
 });
 const fixed = $derived(translation !== null && !translation.split);
 /** Which section of the admin is showing: a list, or the builder with one page or post open. */
-let view = $state<'settings' | 'pages' | 'sections' | 'forms' | 'layouts' | 'media' | 'messages' | 'orders' | 'coupons' | 'giftcards' | 'reviews' | 'backups' | 'security' | 'stats' | 'seo' | 'comments' | 'people' | 'me' | 'review' | 'notes' | 'types' | 'import' | 'export' | 'deploy' | 'extensions' | 'ready' | 'edit' | `list:${string}` | `ext:${string}`>('pages');
+let view = $state<'settings' | 'pages' | 'sections' | 'forms' | 'layouts' | 'media' | 'trash' | 'messages' | 'orders' | 'coupons' | 'giftcards' | 'reviews' | 'backups' | 'security' | 'stats' | 'seo' | 'comments' | 'people' | 'me' | 'review' | 'notes' | 'types' | 'import' | 'export' | 'deploy' | 'extensions' | 'ready' | 'edit' | `list:${string}` | `ext:${string}`>('pages');
 /** Put off until this time, on this device (ADR 0106 d6): the reminder to set up a second factor. */
 const LATER_KEY = 'uhlaka:second-factor-later';
 const LATER_DAYS = 7;
@@ -1195,6 +1196,11 @@ function layoutFixed(): boolean {
 
 async function removePage(): Promise<void> {
   if (!site || !page || (kind === 'page' && page.slug === '')) return;
+  // Asked first (ADR 0155 d6), and said whether it can be brought back. What only goes back to its default is not a deletion.
+  if (!designing) {
+    const words = { title: page.title };
+    if (!confirm(translation ? say(t.trash.translationConfirm, { ...words, language: languageName(translation.language) }) : say(info?.published ? t.trash.confirmPublished : t.trash.confirm, words))) return;
+  }
   try {
     clearTimeout(saveTimer);
     saving = 'saved';
@@ -1664,6 +1670,9 @@ onMount(() => {
       <button type="button" aria-current={view === 'media' ? 'page' : undefined} onclick={() => (view = 'media')} data-nav="media"><Icon name="image" />{t.nav.media}</button>
       {#if owner}
         <button type="button" aria-current={view === 'forms' ? 'page' : undefined} onclick={() => ((formAsked = ''), (view = 'forms'))} data-nav="forms"><Icon name="clipboard-list" />{t.nav.forms}</button>
+      {/if}
+      <button type="button" aria-current={view === 'trash' ? 'page' : undefined} onclick={() => (view = 'trash')} data-nav="trash"><Icon name="trash" />{t.nav.trash}</button>
+      {#if owner}
         <span class="group">{t.nav.groups.design}</span>
         <button type="button" aria-current={view === 'ready' ? 'page' : undefined} onclick={() => (view = 'ready')} data-nav="ready"><Icon name="layout-grid" />{t.nav.ready}</button>
         <button type="button" onclick={() => openDesign('style')} data-nav="style"><Icon name="palette" />{t.look.parts.style}</button>
@@ -1782,6 +1791,8 @@ onMount(() => {
           {/if}
         {:else if view === 'media'}
           <MediaLibrary {owner} />
+        {:else if view === 'trash'}
+          <Trash {types} people={site.people} onback={({ pages, sections, posts, entries, templates }) => site && (site = { ...site, pages, sections, posts, entries, templates })} />
         {:else if view === 'forms'}
           {#key formAsked}<Forms site={site.site} open={formAsked} pages={site.pages.filter((p) => !p.translated && languageOf(site!.site, p.slug) === site!.site.language)} onchange={(forms) => site && (site = { ...site, forms: forms.map((f) => ({ name: f.name, title: f.title })) })} />{/key}
         {:else if view === 'messages'}

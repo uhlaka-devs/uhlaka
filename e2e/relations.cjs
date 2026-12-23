@@ -174,6 +174,7 @@ const PORT = 4393;
     await page.locator('[data-back]').click();
     await page.locator('[data-open="acme"]').click();
     await canvas.locator('article.post h1').waitFor();
+    page.once('dialog', (d) => void d.accept());
     await page.getByRole('button', { name: 'Delete this entry' }).click();
     await page.locator('[data-list="clients"]').waitFor();
     await page.locator('[data-nav="projects"]').click();

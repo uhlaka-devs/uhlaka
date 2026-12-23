@@ -63,7 +63,7 @@ import { extensionHost, type Isolation, type Spawn } from './extensions.ts';
 import { BUILT_ADMIN } from './built-admin.ts';
 import { downloadGoogle, FONT_FILE_MAX_BYTES, GOOGLE_FAMILIES, googleFamily, isWoff2 } from './google-fonts.ts';
 import { ADMIN_ICON, ADMIN_TOKENS, BASE_CSS, SHIPPED_FACES, SHIPPED_STATS, SHIPPED_STYLES, shippedFont } from './shipped.ts';
-import { STATS, type NotFound, type Store, type User, useExtensionPackWords, writesAll } from './store.ts';
+import { STATS, TRASH_DAYS, type NotFound, type Store, type TrashItem, trashKey, type User, useExtensionPackWords, writesAll } from './store.ts';
 import { reportsOf, rowWrites } from '../view/index.ts';
 import { newer, newestTag, outsideRange, RELEASES } from './update.ts';
 import { reportSignature, type SecurityReport, securityReport } from './security.ts';
@@ -1117,6 +1117,8 @@ export async function startEditor(
     if (path === '/api/media') return method === 'DELETE' ? no('only the owner and the editors delete from the library') : method === 'PUT' ? no('only the owner and the editors rename files and describe pictures') : null;
     if (path.startsWith('/api/extensions')) return path.split('/')[4] === 'each' ? no() : null;
     if (path === '/api/locks') return reading ? null : no();
+    // The trash shows an author what they deleted, and only that (ADR 0155 d5): the call itself says so.
+    if (path === '/api/trash') return null;
     // Saying who has a page open is everyone's (ADR 0098 d2); a preview link is for what they may change (d3), and only those who write everything stop them all.
     // A note changes nothing on the page: whoever may read it may leave one (ADR 0160 d2).
     if (path === '/api/editing' || path === '/api/notes') return null;
@@ -1552,6 +1554,31 @@ export async function startEditor(
       else return json({ error: 'not found' }, 404);
       return json(await lists());
     }
+    if (url.pathname === '/api/trash') {
+      // The trash (ADR 0155): all of it for the owner and the editors, what they deleted themselves for the others.
+      // An entry of theirs, not only deleted by them: someone an editor before may have deleted others'.
+      const seen = async (): Promise<TrashItem[]> => {
+        if (writesAll(me.role)) return store.trash();
+        const mine: TrashItem[] = [];
+        for (const item of await store.trash(me.id)) if ((await store.entryAuthor(item.kind, trashKey(item.id))) === me.id) mine.push(item);
+        return mine;
+      };
+      if (request.method === 'GET') return json({ trash: await seen(), days: TRASH_DAYS });
+      const id = String((request.method === 'DELETE' ? url.searchParams.get('id') : body.id) ?? '');
+      const item = (await seen()).find((one) => one.id === id);
+      if (!item) return json({ error: 'this is no longer in the trash' }, 404);
+      if (request.method === 'POST') {
+        // A contributor changes nothing visitors see: what was published is an editor's to put back.
+        if (me.role === 'contributor' && item.published) return json({ error: 'this entry was published; an editor puts it back' }, 403);
+        const back = await store.putBack(id);
+        return json({ back, trash: await seen(), days: TRASH_DAYS, ...(await lists()) });
+      }
+      if (request.method === 'DELETE') {
+        await store.deleteForGood(id);
+        return json({ trash: await seen(), days: TRASH_DAYS });
+      }
+      return json({ error: 'not found' }, 404);
+    }
     if (url.pathname === '/api/security' && request.method === 'GET') {
       // The owner's security screen (ADR 0133): reading it is looking, so the dot goes until something changes.
       if (!people) return json({ local: true, checks: [], needs: 0, looks: 0, at: new Date().toISOString() });
@@ -1645,7 +1672,9 @@ export async function startEditor(
           return json({ page: await store.saveSection(body.page), issues, ...(await lists()) });
         }
         case 'DELETE /api/page':
-          await store.deleteSection(slug);
+          // A translation goes alone; the section itself goes to the trash (ADR 0155).
+          if ((await store.locateSection(slug))?.translated) await store.deleteSection(slug);
+          else await store.putInTrash('section', slug, me.id);
           return json(await lists());
         case 'POST /api/publish':
           await store.publishSection(String(body.slug ?? ''));
@@ -1799,7 +1828,7 @@ export async function startEditor(
           // A translation goes alone; the entry stays (ADR 0054).
           const found = await store.locateEntry(type.id, slug);
           if (found) await store.deleteEntryTranslation(type.id, found.of, found.language);
-          else await store.deleteEntry(type.id, slug);
+          else await store.putInTrash(type.id, slug, me.id);
           return json(await lists());
         }
         case 'POST /api/publish':
@@ -1879,7 +1908,8 @@ export async function startEditor(
         return json({ page: await store.savePage(page), issues, ...(await lists()) });
       }
       case 'DELETE /api/page':
-        await store.deletePage(slug);
+        if ((await store.locate(slug))?.translated) await store.deletePage(slug);
+        else await store.putInTrash('page', slug, me.id);
         return json(await lists());
       case 'POST /api/move': {
         // A page at a new address (ADR 0036): what visitors knew leads there. An entry too, named by its type (ADR 0152 d1).

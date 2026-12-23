@@ -175,6 +175,12 @@ export const MIGRATIONS: readonly Migration[] = [
   },
   {
     to: 21,
+    what: 'the trash: pages, sections and entries deleted, kept for 30 days (ADR 0155)',
+    // A new table, `trash`, which the schema makes; nothing that was there changes.
+    up: async () => {},
+  },
+  {
+    to: 22,
     what: 'notes between colleagues on pages, sections and entries (ADR 0160)',
     // A new table, `notes`, which the schema makes; nothing that was there changes.
     up: async () => {},

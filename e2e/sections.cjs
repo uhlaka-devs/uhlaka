@@ -83,6 +83,7 @@ const PORT = 4399;
     assert((await page.locator('[data-section="get-in-touch"] [data-used-on]').innerText()) === '/', 'the list says where it is shown');
     await page.locator('[data-open-section="get-in-touch"]').click();
     await page.locator('[data-section-used]').waitFor();
+    page.once('dialog', (d) => void d.accept());
     await page.getByRole('button', { name: 'Delete this section' }).click();
     await page.getByText('take it off there first').first().waitFor();
     if (shots) await page.screenshot({ path: join(shots, 'section-kept.png') });
