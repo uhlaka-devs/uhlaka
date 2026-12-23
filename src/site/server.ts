@@ -296,6 +296,8 @@ export async function startEditor(
     cloudflare?: boolean;
     /** The secret of the first owner's link, chosen by the Cloudflare installer (ADR 0116 d9); a new one is made when not given. */
     setupSecret?: string;
+    /** The code a one-click platform made (ADR 0087 d3): while the site has no owner, its address asks for it and opens the first page. */
+    setupCode?: string;
     /** How it is kept apart, when the program says it itself: in a Dynamic Worker on Cloudflare (ADR 0116 d7). */
     extensionIsolation?: Isolation;
     /** How the list of extensions and their files are fetched (ADR 0096 d3); the network unless a test gives its own. */
@@ -390,6 +392,7 @@ export async function startEditor(
   }
   const people = publicAddress
     ? accounts(store, publicAddress, shared, {
+        setupCode: options.setupCode,
         offeredLanguages: spoken ? offeredLanguages : undefined,
         downloadLanguage: spoken ? downloadLanguage : undefined,
         // A sign-in from a new browser, told by email through the site's queue (ADR 0108 d1); nothing is queued without a mail server.
@@ -2439,6 +2442,8 @@ export async function startEditor(
       const bytes = (await shippedFont(name)) ?? (await store.fontFile(name));
       return bytes ? new Response(bytes as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'font/woff2', 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff' } }) : json({ error: 'not found' }, 404);
     }
+    // A site just installed on a platform (ADR 0087 d3): its address leads to the first page, which asks for the setup code.
+    if (url.pathname === '/' && request.method === 'GET' && people && (await people.asksCode())) return new Response(null, { status: 302, headers: { location: '/admin/', 'cache-control': 'no-store' } });
     if (!ADMIN_PATHS.has(url.pathname) && !url.pathname.startsWith('/admin/') && !url.pathname.startsWith(MEDIA_PREFIX)) return barred(request, url, ip);
     if (url.pathname === SIGN_OUT_PATH && request.method === 'POST' && people) {
       // The admin bar's form (ADR 0075): the session ends, and the person is left on the page, as a visitor.

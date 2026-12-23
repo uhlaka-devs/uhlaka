@@ -9,6 +9,8 @@ import { PATTERN_WORDS } from '../core/patterns.ts';
 import { applyPack, type Catalog, format, isPlural, type LanguagePack, type Message, type Plural } from '../core/language.ts';
 
 export const en = {
+  // The desktop app's icon in the tray (ADR 0087 d2), said by the program to the app that starts it.
+  desktop: { running: 'Uhlaka is running', open: 'Open the admin', folder: 'Show the site\'s folder', update: 'Update to {version}', updating: 'Updating…', stopped: 'Uhlaka has stopped', quit: 'Stop Uhlaka' },
   app: { pages: 'Pages', blocks: 'Add a block', blocksHint: 'Click to add, or drag onto the page.', blockSearch: 'Search for a block', noBlock: 'No block is called that.', tooDeep: 'Groups nest at most four deep; it cannot go there.', newPage: 'New page', pageTitle: 'Page title', create: 'Create', cancel: 'Cancel', home: 'Home page', duplicate: 'Duplicate', duplicateHint: 'Make a copy of it, as a draft', copyTitle: '{title} (copy)' },
   nav: { pages: 'Pages', posts: 'Posts', media: 'Media', trash: 'Trash', messages: 'Messages', comments: 'Conversations', settings: 'Settings', groups: { types: 'Content types', content: 'Content', design: 'Design', people: 'People and messages', shop: 'Shop', tools: 'Tools' }, label: 'Sections', back: 'All', forms: 'Forms', import: 'Import', export: 'Export', people: 'People', sections: 'Sections', layouts: 'Layouts', backups: 'Backups', stats: 'Statistics', seo: 'Search engines', me: 'Me', review: 'To review', orders: 'Orders', coupons: 'Coupons', giftCards: 'Gift cards', reviews: 'Reviews', viewSite: 'View site', newType: 'New type', typeFields: 'The fields of {type}', ready: 'Ready-made sites', security: 'Security', securityDot: 'Something to look at' },
   door: {
@@ -41,6 +43,9 @@ export const en = {
     secondFactorStill: 'Set up a code from an app or a passkey first.',
     setup: 'Your new site',
     setupIntro: 'Name the site, choose its language, and make the account that owns it: it may do everything, and invite others. All of it can be changed later.',
+    setupCode: 'Setup code',
+    setupCodeIntro: 'The site is installed. Type its setup code to name it and make your account.',
+    setupCodeWhere: 'The code is in the settings of this service, on the platform that runs it: under Environment or Variables, the value of UHLAKA_SETUP_CODE. It is asked only once, so that nobody else can claim your site.',
     siteName: 'The site\'s name',
     language: 'Language',
     invite: 'Welcome',
@@ -2223,6 +2228,27 @@ export const en = {
     splitHint: 'Its blocks become its own in this language, and no longer follow the main page.',
     splitNote: 'This page is split for {language}: its blocks are its own.',
     deleteTranslation: 'Remove the page from {language}',
+  },
+  services: {
+    title: "Statistics, adverts and chat",
+    intro: "For whoever pays for adverts, or wants to talk with visitors on the site. All are off until you fill in an id. Visitors are asked first, and nothing is loaded from these services before they agree. Uhlaka's own statistics need none of this.",
+    analytics: "Google Analytics",
+    analyticsHint: "The measurement ID, in Google Analytics → Admin → Data streams.",
+    ads: "Google Ads",
+    adsHint: "The conversion ID, in Google Ads → Goals → Conversions → your purchase action → Tag setup.",
+    adsLabel: "Google Ads: conversion label",
+    adsLabelHint: "Beside the conversion ID. With it, each order is told to Google Ads as a conversion.",
+    meta: "Meta pixel (Facebook, Instagram)",
+    metaHint: "The pixel's number, in Meta Events Manager → Data sources.",
+    own: "In the account of Google Ads or Meta, turn off enhanced conversions and automatic advanced matching: they read names and e-mail addresses from the page, and the account decides that, not this site.",
+    chat: "Chat",
+    noChat: "No chat",
+    crisp: "Crisp",
+    crispHint: "The Website ID, in Crisp → Settings → Workspace settings → Setup. The chat opens in the page, once the visitor presses Load it.",
+    tawk: "tawk.to",
+    tawkHint: "The direct chat link, in tawk.to → Administration → Channels → Chat widget. The chat opens in a tab of its own.",
+    wrong: "This does not look like an id of this service. Nothing is turned on.",
+    risk: "These services' scripts run on your public pages, at the same address as the admin. They are never loaded for someone signed in, on the cart, checkout, orders and accounts, or on pages behind a password or for members. After signing in, close the pages of the site left open from before.",
   },
   site: {
     heading: 'Settings',
