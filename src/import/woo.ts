@@ -10,7 +10,7 @@
  * are raised by VAT when the plan is carried out, once the site's rates are
  * known.
  */
-import {
+import { gtinOf,
   type Block,
   combinations,
   type ContentType,
@@ -28,6 +28,7 @@ import {
 } from '../core/index.ts';
 import { decodeHtml, parseHtml, plainText } from './html.ts';
 import { type PhpValue, phpGet, phpList, unserialize } from './php.ts';
+import type { ProductChange } from './products-csv.ts';
 import type { PlannedPost } from './wxr.ts';
 import { child, childrenOf, textOf, type XmlElement } from './xml.ts';
 
@@ -49,7 +50,10 @@ export interface PlannedProductData {
   weight: number | null;
   counted: boolean;
   options: { name: string; values: string[] }[];
-  variants: Record<string, { price: number | null; sale: number | null; sku: string; weight: number | null }>;
+  variants: Record<string, { price: number | null; sale: number | null; sku: string; weight: number | null; gtin?: string }>;
+  /** Its barcode and who makes it (ADR 0165 d3). */
+  gtin?: string;
+  brand?: string;
   delivered: boolean;
   /** A sale's days (ADR 0151 d1), as WooCommerce planned them. */
   saleFrom?: string;
@@ -60,7 +64,7 @@ export interface PlannedProductData {
 
 export interface PlannedProduct extends PlannedPost {
   product: PlannedProductData;
-  /** WooCommerce's tax class: `standard`, `reduced-rate`, `zero-rate`, `none` (not taxable) or the owner's own. */
+  /** WooCommerce's tax class: `standard`, `reduced-rate`, `zero-rate`, `none` (not taxable) or the owner's own; a CSV's rate as `11%` (ADR 0158). */
   tax: string;
   /** What is left, by combination ('' for the product itself); null when not counted. */
   stock: Record<string, number> | null;
@@ -86,6 +90,8 @@ export interface PlannedShop {
   products: PlannedProduct[];
   coupons: Coupon[];
   reviews: PlannedReview[];
+  /** What a CSV says of products the shop has (ADR 0158 d3): taken only as the owner ticks. */
+  changes?: ProductChange[];
 }
 
 /** An item as `wxr.ts` reads it, with what the shop needs. */
@@ -248,6 +254,8 @@ export function planShop(input: ShopInput): { shop: PlannedShop; notes: string[]
       return value;
     };
     let backorders = false;
+    // WooCommerce's "GTIN, UPC, EAN, or ISBN".
+    const barcode = (meta: Map<string, string>): string => gtinOf(meta.get('_global_unique_id'));
     const allows = (meta: Map<string, string>): boolean => ['yes', 'notify'].includes(meta.get('_backorders') ?? '') || meta.get('_stock_status') === 'onbackorder';
 
     // The gallery and the table of attributes, at the top of the text; a translation draws its own (ADR 0150).
@@ -263,6 +271,7 @@ export function planShop(input: ShopInput): { shop: PlannedShop; notes: string[]
       options: [],
       variants: {},
       delivered: !yes(m.get('_virtual')),
+      ...(barcode(m) ? { gtin: barcode(m) } : {}),
     };
     let stock: Record<string, number> | null = null;
     let publish = base.publish;
@@ -329,9 +338,9 @@ export function planShop(input: ShopInput): { shop: PlannedShop; notes: string[]
           continue;
         }
         const price = wooMoney(v.meta.get('_regular_price') ?? v.meta.get('_price'));
-        const own = { price: price === product.price ? null : price, sale: sale(v.meta), sku: (v.meta.get('_sku') ?? '').trim().slice(0, 60), weight: wooWeight(v.meta.get('_weight'), answers.weight) };
+        const own = { price: price === product.price ? null : price, sale: sale(v.meta), sku: (v.meta.get('_sku') ?? '').trim().slice(0, 60), weight: wooWeight(v.meta.get('_weight'), answers.weight), ...(barcode(v.meta) ? { gtin: barcode(v.meta) } : {}) };
         if (own.sale !== null && own.sale >= (price ?? 0)) own.sale = null;
-        if (own.price !== null || own.sale !== null || own.sku || own.weight !== null) product.variants[key] = own;
+        if (own.price !== null || own.sale !== null || own.sku || own.weight !== null || own.gtin) product.variants[key] = own;
         if (yes(v.meta.get('_manage_stock'))) counts[key] = left(v.meta);
         else if (parentCounts) {
           counts[key] = left(m);

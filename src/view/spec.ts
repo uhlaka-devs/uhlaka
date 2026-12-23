@@ -164,7 +164,7 @@ export type ViewDocument = View & { spec: typeof VIEW_SPEC; id: string; title: s
 export interface ViewScope {
   collections: { name: string; fields: { key: string; kind?: string }[] }[];
   /** `on` set: the action runs in the editor, on a block or a page, and no screen runs it. */
-  actions: { name: string; ask: { key: string }[]; on?: string | null }[];
+  actions: { name: string; ask: { key: string; kind?: string }[]; on?: string | null }[];
   /** Every screen names its place (ADR 0089 d8); absent, a place may still be given. */
   placed?: boolean;
 }
@@ -283,6 +283,7 @@ class Checker {
       } else {
         this.keys(here, b, [...common, 'action', 'input', 'prompt'], ['label', 'action']);
         const action = this.action(here, b.action);
+        if (action?.ask.some((a) => a.kind === 'people')) this.say(here, `"${action.name}" takes a list of people, which only a form asks for`);
         const input = b.input === undefined ? {} : b.input;
         if (!isObject(input)) this.say(here, '"input" gives a value for each key');
         else for (const [key, value] of Object.entries(input)) this.value(`${here}.input.${key}`, value, row);

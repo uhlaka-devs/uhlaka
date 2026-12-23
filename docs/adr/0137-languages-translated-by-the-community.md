@@ -10,6 +10,8 @@
   checked against English), ADR 0020 (language packs are MIT), ADR 0096
   (signed extensions, the catalog on GitHub releases), ADR 0131 (everything
   built before beta)
+- **Changed by:** ADR 0164 (2026-12-23): volunteers translate on
+  uhlaka.org, not on Weblate (d2)
 - **Revisits:** ADR 0021 d3 (packs only from files) and d5 (every shipped
   pack is complete); ADR 0131 d2 (the order of the list: interface
   translations move to its end)

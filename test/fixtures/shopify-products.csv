@@ -1,0 +1,9 @@
+Handle,Title,Body (HTML),Vendor,Product Category,Type,Tags,Published,Option1 Name,Option1 Value,Option2 Name,Option2 Value,Variant SKU,Variant Grams,Variant Inventory Tracker,Variant Inventory Qty,Variant Inventory Policy,Variant Price,Variant Compare At Price,Variant Requires Shipping,Variant Taxable,Image Src,Image Position,Image Alt Text,Gift Card,SEO Title,SEO Description,Status
+clay-mug,Clay mug,"<p>Thrown by hand, <strong>glazed</strong> inside.</p>
+<p>Holds 300 ml.</p>",Studio,,Mugs,"kitchen, gift",true,Title,Default Title,,,MUG-1,350,shopify,12,deny,39.90,49.90,true,true,https://cdn.example.com/mug.jpg,1,A clay mug,false,Clay mug by hand,A mug made by hand.,active
+clay-mug,,,,,,,,,,,,,,,,,,,,,https://cdn.example.com/mug-back.jpg,2,,,,,
+linen-shirt,Linen shirt,<p>Soft linen.</p>,Studio,,Shirts,summer,true,Size,S,Colour,White,SH-S-W,200,shopify,3,deny,120.00,,true,true,https://cdn.example.com/shirt.jpg,1,A shirt,false,,,active
+linen-shirt,,,,,,,,,M,,White,SH-M-W,220,shopify,0,deny,130.00,150.00,true,true,,,,,,,
+linen-shirt,,,,,,,,,M,,Blue,SH-M-B,220,shopify,5,deny,120.00,,true,true,,,,,,,
+old-vase,Old vase,,Studio,,Vases,,false,Title,Default Title,,,VASE,900,,,deny,80.00,,true,false,,,,false,,,draft
+gift,Gift card,,Studio,,Gift,,true,Value,25,,,,0,,,deny,25.00,,false,false,,,,true,,,active

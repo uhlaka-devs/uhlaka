@@ -38,7 +38,7 @@ const EMBEDS = new Set(['iframe', 'video', 'audio', 'embed', 'object', 'canvas',
 const FORMS = new Set(['form', 'input', 'select', 'button', 'textarea', 'fieldset']);
 const SILENT = new Set(['style', 'noscript', 'template', 'hr', 'link', 'meta', 'figcaption']);
 
-const LOST = {
+export const LOST = {
   embed: 'embedded media (video, maps, audio): a link was kept where the address was known',
   form: 'forms',
   script: 'scripts',
@@ -410,3 +410,6 @@ export function htmlToBlocks(html: string, ctx: ContentContext): Block[] {
   }
   return new Converter(ctx, classic).blocks(parseHtml(shortcodes(html, ctx)));
 }
+
+/** A tree read from a page as visitors see it (ADR 0161), as blocks: no shortcodes, and a line break in the source is only a space. */
+export const treeToBlocks = (nodes: HtmlNode[], ctx: ContentContext): Block[] => new Converter(ctx, false).blocks(nodes);

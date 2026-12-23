@@ -73,13 +73,15 @@ const saleUntil = $derived.by(() => {
     return said.shopSaleUntil.replace('{day}', product.saleUntil);
   }
 });
+/** What it costs in cents in each currency, the one shown first: what a service the visitor agreed to is told (ADR 0156 d3). */
+const worth = $derived(JSON.stringify(Object.fromEntries([...each].sort((a, b) => Number(b.code === showing) - Number(a.code === showing)).flatMap((one) => { const at = product?.options.length ? one.p?.lowest : one.p ? paid(one.p.own) : null; return typeof at === 'number' ? [[one.code, at]] : []; }))));
 const uid = $derived(`buy-${typeId}-${slug}`.replace(/[^A-Za-z0-9_-]/g, '-'));
 /** What is sold out of a product whose stock is counted (ADR 0135 d4): its combinations, or '' for the product itself. */
 const soldOut = $derived(product?.counted ? (product.options.length ? offered.filter((c) => !c.left).map((c) => c.key) : own && !own.left && own.price !== null ? [''] : []) : []);
 </script>
 
 {#if product && own && (product.options.length ? offered.length > 0 : own.price !== null || giftOwn)}
-  <form class="buy" id="buy" method="post" action="/_/cart" data-product={`${typeId}/${slug}`}>
+  <form class="buy" id="buy" method="post" action="/_/cart" data-product={`${typeId}/${slug}`} data-worth={worth}>
     <input type="hidden" name="product" value={`${typeId}/${slug}`} />
     {#if language}<input type="hidden" name="language" value={language} />{/if}
     <p class="buy-price">
