@@ -126,6 +126,14 @@ export function newestTag(list: Listed[]): string {
   return best;
 }
 
+/** The version of a release newer than this program, or '': asked without a word, for the desktop app's tray (ADR 0087 d2). */
+export async function newerRelease(get: (url: string) => Promise<Response> = (url) => fetch(url, { headers: { 'user-agent': NAME, accept: 'application/vnd.github+json' } }), current: string = VERSION): Promise<string> {
+  const response = await get(RELEASES);
+  const list: unknown = response.ok ? await response.json() : [];
+  const tag = newestTag(Array.isArray(list) ? (list as Listed[]) : []);
+  return tag && newer(tag, current) ? tag.replace(/^v/, '') : '';
+}
+
 export interface UpdateOptions {
   /** Where the releases are: GitHub's, unless a test gives its own. */
   api?: string;
