@@ -1284,7 +1284,7 @@ export class Store {
       if (await this.draft(type.path)) throw new Error(`a page already lives at "/${type.path}/"; give the content type "${type.name}" another address`);
     }
     // In each other language, two types never answer at one address, and no page lives where a type does (ADR 0054 d3).
-    const placed = new Set(placePages(site, await this.drafts()).map((p) => p.slug));
+    const placed = new Set(placePages(site, await this.draftPages()).map((p) => p.slug));
     for (const language of site.languages) {
       const seen = new Set<string>();
       for (const type of site.types) {
@@ -1298,7 +1298,7 @@ export class Store {
     for (const language of site.languages) {
       if (slugs.includes(prefixOf(language)) && !(await this.site()).languages.includes(language)) throw new Error(`a page already lives at "/${prefixOf(language)}/"; give it another address before adding ${languageName(language)}`);
     }
-    const translated = (await this.drafts()).flatMap((page) => Object.keys(page.translations ?? {}).filter((language) => !site.languages.includes(language)).map((language) => ({ page, language })))[0];
+    const translated = (await this.draftPages()).flatMap((page) => Object.keys(page.translations ?? {}).filter((language) => !site.languages.includes(language)).map((language) => ({ page, language })))[0];
     if (translated) throw new Error(`"${translated.page.title}" is still in ${languageName(translated.language)}; remove its translation before removing the language`);
     // So is an entry (ADR 0054).
     for (const row of await this.rows<{ draft: string }>('SELECT draft FROM entries')) {
@@ -1320,7 +1320,7 @@ export class Store {
     const layouts = new Set((site.layouts ?? READY_LAYOUTS).map((l) => l.id));
     const before = (await this.site()).layouts ?? READY_LAYOUTS;
     const gone = (id: string | undefined): string => (id && !layouts.has(id) ? (before.find((l) => l.id === id)?.name ?? id) : '');
-    const page = (await this.drafts()).find((p) => gone(p.layout));
+    const page = (await this.draftPages()).find((p) => gone(p.layout));
     if (page) throw new Error(`"${page.title}" is drawn in the layout "${gone(page.layout)}"; give it another layout before removing this one`);
     const type = site.types.find((t) => gone(t.layout));
     if (type) throw new Error(`"${type.name}" is drawn in the layout "${gone(type.layout)}"; give it another layout before removing this one`);
@@ -1702,7 +1702,7 @@ export class Store {
     const problem = slugProblem(site, to, reservedSlugs(site));
     if (problem) throw new Error(problem);
     const moved = { ...page, slug: to };
-    const others = (await this.drafts()).filter((p) => p.slug !== from);
+    const others = (await this.draftPages()).filter((p) => p.slug !== from);
     const taken = placePages(site, others).find((p) => placePages(site, [moved]).some((m) => m.slug === p.slug));
     if (taken) throw new Error(`"/${taken.slug}/" is already the address of "${taken.title}"`);
     const before = await this.liveAddresses(from);
@@ -1735,13 +1735,13 @@ export class Store {
   }
 
   /** Every page's draft, as kept, in menu order. */
-  private async drafts(): Promise<Page[]> {
+  async draftPages(): Promise<Page[]> {
     return (await this.rows<{ draft: string }>('SELECT draft FROM pages ORDER BY position, slug')).map((row) => normalizePage(JSON.parse(row.draft)).page);
   }
 
   /** The page at an address, as it is being written: a page kept there, or a translation of one (ADR 0032). */
   async locate(slug: string): Promise<PlacedPage | null> {
-    return placePages(await this.site(), await this.drafts()).find((p) => p.slug === slug) ?? null;
+    return placePages(await this.site(), await this.draftPages()).find((p) => p.slug === slug) ?? null;
   }
 
   /**
@@ -1787,7 +1787,7 @@ export class Store {
     const changed = { ...page, translations };
     if (next && kind === 'page') {
       const at = translatedPage(site, changed, language) as PlacedPage;
-      const taken = placePages(site, await this.drafts()).find((p) => p.slug === at.slug && !(p.of === of && p.language === language));
+      const taken = placePages(site, await this.draftPages()).find((p) => p.slug === at.slug && !(p.of === of && p.language === language));
       if (taken) throw new Error(`"/${at.slug}/" is already the address of "${taken.title}"`);
       const problem = slugProblem(site, at.slug, reservedSlugs(site));
       if (problem) throw new Error(problem);
@@ -1971,7 +1971,7 @@ export class Store {
         const problem = slugProblem(site, slug, reservedSlugs(site));
         if (problem) throw new Error(problem);
         const mine = placePages(site, [normalizePage(doc.draft).page]);
-        const taken = placePages(site, await this.drafts()).find((p) => mine.some((m) => m.slug === p.slug));
+        const taken = placePages(site, await this.draftPages()).find((p) => mine.some((m) => m.slug === p.slug));
         if (taken) throw new Error(`"/${taken.slug}/" is the address of "${taken.title}" now; give that one another address first`);
       }
       await this.run(`INSERT INTO ${table} (slug, position, draft, published, published_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`, [slug, doc.position ?? 0, ...values]);
@@ -3521,43 +3521,67 @@ export class Store {
     const places = await this.mediaUsedBy(from);
     const alt = async (name: string): Promise<string> => String((await this.row<{ alt: string }>('SELECT alt FROM media_texts WHERE name = ?', [name]))?.alt ?? '');
     const alts = { from: await alt(from), to: await alt(to) };
+    await this.changeKept((value) => replaceMediaIn(value, from, to, alts));
+    return places;
+  }
+
+  /**
+   * One small change made in everything the site keeps that `change` finds it
+   * in: pages, sections, entries, and, with `settings`, the settings, the kept
+   * parts, the types' pages and the site's own pages. Made in the draft and in
+   * what visitors see alike, so a draft's other changes stay a draft (ADR 0144
+   * d1, ADR 0162 d4). `page` keeps it to one page. Returns how many places changed.
+   */
+  async changeKept(change: (value: unknown) => { value: unknown; count: number }, only: { settings?: boolean; page?: string } = {}): Promise<number> {
+    let changed = 0;
+    let seen = false;
     const swap = (json: string | null): string | null => {
       if (json === null) return null;
-      const { value, count } = replaceMediaIn(JSON.parse(json), from, to, alts);
+      const { value, count } = change(JSON.parse(json));
       return count ? JSON.stringify(value) : json;
     };
-    let seen = false;
-    for (const table of ['pages', 'sections'] as const) {
-      for (const row of await this.rows<{ slug: string; draft: string; published: string | null }>(`SELECT slug, draft, published FROM ${table}`)) {
+    const one = only.page;
+    for (const table of one === undefined ? (['pages', 'sections'] as const) : (['pages'] as const)) {
+      for (const row of await this.rows<{ slug: string; draft: string; published: string | null }>(`SELECT slug, draft, published FROM ${table}${one === undefined ? '' : ' WHERE slug = ?'}`, one === undefined ? [] : [one])) {
         const draft = swap(row.draft) as string;
         const published = swap(row.published);
         if (draft === row.draft && published === row.published) continue;
+        changed++;
         seen ||= published !== row.published;
         await this.run(`UPDATE ${table} SET draft = ?, published = ? WHERE slug = ?`, [draft, published, row.slug]);
       }
     }
-    for (const row of await this.rows<{ type: string; slug: string; draft: string; published: string | null }>('SELECT type, slug, draft, published FROM entries')) {
-      const draft = swap(row.draft) as string;
-      const published = swap(row.published);
-      if (draft === row.draft && published === row.published) continue;
-      seen ||= published !== row.published;
-      await this.run('UPDATE entries SET draft = ?, published = ? WHERE type = ? AND slug = ?', [draft, published, row.type, row.slug]);
+    if (one === undefined) {
+      for (const row of await this.rows<{ type: string; slug: string; draft: string; published: string | null }>('SELECT type, slug, draft, published FROM entries')) {
+        const draft = swap(row.draft) as string;
+        const published = swap(row.published);
+        if (draft === row.draft && published === row.published) continue;
+        changed++;
+        seen ||= published !== row.published;
+        await this.run('UPDATE entries SET draft = ?, published = ? WHERE type = ? AND slug = ?', [draft, published, row.type, row.slug]);
+      }
     }
-    for (const row of await this.rows<{ id: string; doc: string }>('SELECT id, doc FROM trash')) {
-      const doc = swap(row.doc) as string;
-      if (doc !== row.doc) await this.run('UPDATE trash SET doc = ? WHERE id = ?', [doc, row.id]);
+    if (one === undefined) {
+      // What is in the trash follows too, but no one sees it, so it is not counted (ADR 0155 d4).
+      for (const row of await this.rows<{ id: string; doc: string }>('SELECT id, doc FROM trash')) {
+        const doc = swap(row.doc) as string;
+        if (doc !== row.doc) await this.run('UPDATE trash SET doc = ? WHERE id = ?', [doc, row.id]);
+      }
     }
-    // The settings, the kept parts, the types' pages and the site's own pages live in `meta`; only what visitors see is a publication.
-    const key = this.dialect.key;
-    const kept = await this.rows<{ k: string; value: string }>(`SELECT ${key} AS k, value FROM meta WHERE ${key} = 'site' OR ${key} = 'kept_parts' OR ${key} LIKE 'template:%' OR ${key} LIKE 'sitepage:%'`);
-    for (const row of kept) {
-      const value = swap(row.value) as string;
-      if (value === row.value) continue;
-      seen ||= row.k === 'site' || row.k.endsWith(':published');
-      await this.setMeta(row.k, JSON.parse(value));
+    if (one === undefined && only.settings !== false) {
+      // The settings, the kept parts, the types' pages and the site's own pages live in `meta`; only what visitors see is a publication.
+      const key = this.dialect.key;
+      const kept = await this.rows<{ k: string; value: string }>(`SELECT ${key} AS k, value FROM meta WHERE ${key} = 'site' OR ${key} = 'kept_parts' OR ${key} LIKE 'template:%' OR ${key} LIKE 'sitepage:%'`);
+      for (const row of kept) {
+        const value = swap(row.value) as string;
+        if (value === row.value) continue;
+        changed++;
+        seen ||= row.k === 'site' || row.k.endsWith(':published');
+        await this.setMeta(row.k, JSON.parse(value));
+      }
     }
     if (seen) await this.touch();
-    return places;
+    return changed;
   }
 
   /**

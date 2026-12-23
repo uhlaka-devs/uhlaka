@@ -188,3 +188,40 @@ export function blockContrast(style: BlockStyle | undefined, siteStyle: SiteStyl
   }
   return lowest === null ? null : Math.floor(lowest * 10) / 10;
 }
+
+/**
+ * A page with each block whose own colours read under 4.5 : 1 given back the
+ * style's (ADR 0162 d4): only the pair that reads poorly goes, the block's
+ * other choices stay. `count` says how many blocks changed.
+ */
+export function readableIn(value: unknown, siteStyle: SiteStyle): { value: unknown; count: number } {
+  let count = 0;
+  const walk = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(walk);
+    if (!v || typeof v !== 'object') return v;
+    const out: Record<string, unknown> = {};
+    for (const [key, inner] of Object.entries(v)) {
+      if (key !== 'style' || !inner || typeof inner !== 'object' || Array.isArray(inner)) {
+        out[key] = walk(inner);
+        continue;
+      }
+      const style = { ...(inner as BlockStyle) };
+      const { color, background, buttonColor, buttonBackground } = style;
+      const text = blockContrast({ ...(color ? { color } : {}), ...(background ? { background } : {}) }, siteStyle) !== null;
+      const button = blockContrast({ ...(buttonColor ? { buttonColor } : {}), ...(buttonBackground ? { buttonBackground } : {}) }, siteStyle) !== null;
+      if (text) {
+        delete style.color;
+        delete style.background;
+      }
+      if (button) {
+        delete style.buttonColor;
+        delete style.buttonBackground;
+      }
+      if (text || button) count++;
+      out[key] = style;
+    }
+    return out;
+  };
+  const next = walk(value);
+  return { value: count ? next : value, count };
+}

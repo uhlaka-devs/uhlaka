@@ -120,9 +120,9 @@ describe('the store, the editor and the export', () => {
       const written = await call('PUT', '/api/redirects', { redirects: [...(await store.redirects()), { from: '/old-shop', to: '/nowhere/' }, { from: '/ce-facem/', to: '/' }, { from: 'bad', to: '/' }] });
       expect(written.data.redirects).toHaveLength(5);
       const check = (await call('GET', '/api/check')).data.check;
-      expect(check.redirects).toEqual([
-        { from: '/old-shop/', to: '/nowhere/', problem: 'missing' },
-        { from: '/ce-facem/', to: '/', problem: 'shadowed' },
+      expect((check.findings as { id: string; text: string; to: string; redirect: string }[]).filter((f) => f.id === 'redirect').map((f) => [f.text, f.to, f.redirect])).toEqual([
+        ['/old-shop/', '/nowhere/', 'missing'],
+        ['/ce-facem/', '/', 'shadowed'],
       ]);
 
       // The export: a list for Cloudflare and Netlify, one for Apache, and a small page for any other host.

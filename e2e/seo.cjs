@@ -102,9 +102,9 @@ const LONG = 'Handmade oak tables, benches and shelves from a small family works
     await page.getByRole('button', { name: 'Publish' }).click();
     await page.getByText('Published', { exact: true }).waitFor();
     await page.locator('[data-back]').click();
-    await page.locator('[data-check-run]').click();
-    await page.locator('[data-check-seo] [data-seo-problem="long"]').waitFor();
-    assert((await page.locator('[data-check-seo]').innerText()).includes('/about/'), 'the check says which title search engines would cut');
+    await page.locator('[data-nav="check"]').click();
+    await page.locator('[data-finding="long"]').waitFor();
+    assert((await page.locator('[data-finding="long"] [data-finding-open="/about/"]').count()) === 1, 'the check says which title search engines would cut');
     if (shots) await page.screenshot({ path: join(shots, 'seo-check.png') });
     assert(errors.length === 0, `no errors in the browser ${errors.join(' | ')}`);
   } catch (error) {

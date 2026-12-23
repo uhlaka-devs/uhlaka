@@ -137,10 +137,9 @@ const PORT = 4395;
     assert(true, 'without an address, each process keeps its own again');
 
     // The check before publishing says which lead nowhere; one is removed.
-    await page.locator('[data-nav="pages"]').click();
-    await page.locator('[data-check-run]').click();
-    await page.locator('[data-check-redirects]', { hasText: '/old-shop/' }).waitFor();
-    assert((await page.locator('[data-check-redirects] li').count()) === 1, 'the check names the redirect that leads nowhere, and only it');
+    await page.locator('[data-nav="check"]').click();
+    await page.locator('[data-finding="redirect"]', { hasText: '/old-shop/' }).waitFor();
+    assert((await page.locator('[data-finding="redirect"]').count()) === 1, 'the check names the redirect that leads nowhere, and only it');
     await page.locator('[data-nav="settings"]').click();
     await page.locator('[data-redirect-remove="/old-shop/"]').click();
     await page.locator('[data-redirect="/old-shop/"]').waitFor({ state: 'detached' });
