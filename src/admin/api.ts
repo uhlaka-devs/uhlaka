@@ -1065,6 +1065,9 @@ export const api = {
       `/api/import/run?types=${encodeURIComponent(choices.types.join(','))}&categories=${encodeURIComponent(choices.categories.join(','))}&images=${choices.images ? 1 : 0}&settings=${choices.settings ? 1 : 0}${choices.shop === undefined ? '' : shopQuery(choices.shop)}`,
       file,
     ),
+  /** Starts reading a site by its address (ADR 0161); `importProgress` says how far it is, then what would come. */
+  importSite: (address: string, mine: boolean) => call<ImportProgress>('POST', '/api/import/site', { address, mine }),
+  importSiteRun: (choices: { images: boolean; settings: boolean }) => call<ImportProgress>('POST', '/api/import/site/run', choices),
   /** A list of products (ADR 0158): what the owner said of its prices, and what it changes of the products here. */
   importProducts: (file: Blob, answers: { currency: string; prices: 'with' | 'without'; weight: 'kg' | 'g' | 'lb' | 'oz' }, choices: { images: boolean; update: string[] }) =>
     send<ImportProgress>(`/api/import/run?images=${choices.images ? 1 : 0}&update=${choices.update.join(',')}${shopQuery(answers)}`, file),

@@ -160,5 +160,6 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0156 — Measuring adverts and live chat, once the visitor agrees](0156-measuring-adverts-and-live-chat-once-the-visitor-agrees.md)
 - [ADR 0158 — Products from a CSV file, and prices and stock changed for many at once](0158-products-from-a-csv-file.md)
 - [ADR 0159 — Subscribers brought from another service, each asked once and written to only after they confirm](0159-subscribers-brought-from-another-service.md)
+- [ADR 0161 — A site moved from Wix, Squarespace or Shopify by its address](0161-a-site-moved-by-its-address.md)
 - [ADR 0163 — Files sold and pictures in reviews kept out of the public bucket](0163-files-sold-kept-out-of-the-public-bucket.md)
 - [ADR 0164 — Volunteers translate on uhlaka.org](0164-volunteers-translate-on-uhlaka-org.md)

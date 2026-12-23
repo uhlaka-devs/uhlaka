@@ -722,6 +722,14 @@ What Uhlaka is and what it does: [README.md](README.md),
   fields (never with a rule), the entry's value in its `fields`. Galleries
   (block editor, `[gallery]`, Jetpack) become gallery blocks, 48 pictures
   each (`content.ts`).
+- **A site moved by its address** (ADR 0161): `readOldSite`
+  (`src/import/crawl.ts`) reads a public site through `publicFetch` only, no
+  redirect followed unchecked; `readPage` (`oldpage.ts`) reads one page and
+  `planOldSite` (`oldsite.ts`) makes the `ImportPlan` that `runImport` carries
+  out. `POST /api/import/site` reads, `GET /api/import` says `reading` then
+  `read`, `POST /api/import/site/run` writes. Products are never read from a
+  page. Tests give `fetchSite` with `test/fixtures/old-sites.ts`; when a
+  service changes its markup, add what it writes now there first.
 - **Products to download and reviews** (ADR 0126): a product's `files`
   name files uploaded to `/api/shop/files` (`Store.addShopFile`), kept beside
   the library's files (never in a public bucket, ADR 0163) and named as they are, but listed only in `shop_files`:

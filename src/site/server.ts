@@ -34,6 +34,8 @@ import { join } from 'node:path';
 import { compile } from 'svelte/compiler';
 import { exampleWordsIn, importRedirects, likelyPage, prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_PACKAGE_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, parseSiteStyle, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss, fontSlug, defaultSitePage, isSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage, withOwnPart, FieldRulesError, FormulaError, CLOSED_LAYOUT, closedSite, slugify, stockKey, cleanPerson, PEOPLE_AT_ONCE, type PersonBrought, entryTextKeys, textPlaces, localizeBlocks, queryEntries } from '../core/index.ts';
 import type { EntryLists } from '../blocks/editing.ts';
+import { readOldSite, type SiteFetch, siteImages, siteRoot } from '../import/crawl.ts';
+import { planOldSite } from '../import/oldsite.ts';
 import { type FetchImage, fetchImage as fetchOverNetwork, IMPORT_MAX_BYTES, type ImportReport, runImport } from '../import/run.ts';
 import { type ImportPlan, planImport } from '../import/wxr.ts';
 import { contentPreview, isContentFile, readContentFile, runContentImport } from '../import/uhlaka.ts';
@@ -214,8 +216,10 @@ export interface EditorServer {
 
 /** What an export file would bring, counted, for the owner to look at before anything is written. */
 export interface ImportPreview {
-  /** Where it came from: a WordPress export, or a Uhlaka content export (ADR 0057). */
-  kind?: 'uhlaka';
+  /** Where it came from: a WordPress export when left out, a Uhlaka content export (ADR 0057), or a site read by its address (ADR 0161). */
+  kind?: 'uhlaka' | 'address';
+  /** This site has nothing of its own yet, so the old one's settings are offered ticked (ADR 0161). */
+  blank?: true;
   site: { name: string; url: string };
   pages: number;
   posts: number;
@@ -244,6 +248,10 @@ export interface ImportPreview {
 export type ImportProgress =
   | { status: 'idle' }
   | { status: 'running'; done: number; total: number }
+  /** A site is being read by its address (ADR 0161): nothing is written. */
+  | { status: 'reading'; done: number; total: number }
+  /** It was read, and waits for the owner to look at what would come. */
+  | { status: 'read'; preview: ImportPreview }
   | { status: 'done'; report: ImportReport }
   | { status: 'failed'; error: string };
 
@@ -274,6 +282,8 @@ export async function startEditor(
     listen?: boolean;
     /** How an import fetches images; the tests give their own. */
     fetchImage?: FetchImage;
+    /** How a site is read by its address (ADR 0161), its pictures too; the tests give their own. */
+    fetchSite?: SiteFetch;
     /** The admin's public address, `https://cms.example.com`: with it, people sign in with accounts (ADR 0022). */
     public?: string;
     /** Where to listen; this machine unless said otherwise. */
@@ -722,15 +732,77 @@ export async function startEditor(
 
   /** One import at a time; it outlives the request that started it, because copying images takes minutes. */
   let importing: ImportProgress = { status: 'idle' };
+  /** A site read by its address (ADR 0161), kept until it is imported or forgotten. */
+  let oldSite: ImportPlan | null = null;
+  let stopReading: AbortController | null = null;
+
+  /** Reads a site by its address, then imports what was read: two calls, the plan shown between them. */
+  async function addressApi(request: Request, url: URL): Promise<Response> {
+    if (importing.status === 'running' || (importing.status === 'reading' && url.pathname === '/api/import/site')) return json({ error: 'an import is already running' }, 409);
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    if (url.pathname === '/api/import/site') {
+      if (body.mine !== true) return json({ error: 'say that the site is yours, or that its owner asked you to move it' }, 400);
+      siteRoot(String(body.address ?? ''));
+      const stop = new AbortController();
+      stopReading = stop;
+      oldSite = null;
+      importing = { status: 'reading', done: 0, total: 1 };
+      void inBackground(
+        readOldSite(String(body.address), {
+          fetch: options.fetchSite,
+          signal: stop.signal,
+          onPage: (done, total) => {
+            if (!stop.signal.aborted) importing = { status: 'reading', done, total };
+          },
+        }).then(async (site) => {
+          const blank = await hasNothingOwn(store);
+          if (stop.signal.aborted) return;
+          oldSite = planOldSite(site, new Date().toISOString().slice(0, 10));
+          importing = { status: 'read', preview: { ...preview(oldSite), kind: 'address', ...(blank ? { blank } : {}) } };
+        }),
+      ).catch((error: unknown) => {
+        if (!stop.signal.aborted) importing = { status: 'failed', error: error instanceof Error ? error.message : String(error) };
+      });
+      return json(importing, 202);
+    }
+    if (!oldSite || importing.status !== 'read') return json({ error: 'the old site was not read yet, or the server was started again since: read it once more' }, 409);
+    const plan = oldSite;
+    oldSite = null;
+    importing = { status: 'running', done: 0, total: plan.images.length };
+    const starter = await hasNothingOwn(store);
+    void inBackground(
+      runImport(store, plan, {
+        fetchImage: body.images === false ? null : siteImages(options.fetchSite),
+        fresh: body.settings === true,
+        starter,
+        onImage: (done, total) => {
+          importing = { status: 'running', done, total };
+        },
+      }),
+    ).then(
+      (report) => {
+        importing = { status: 'done', report };
+      },
+      (error: unknown) => {
+        importing = { status: 'failed', error: error instanceof Error ? error.message : String(error) };
+      },
+    );
+    return json(importing, 202);
+  }
 
   async function importApi(request: Request, url: URL): Promise<Response> {
     if (request.method === 'GET' && url.pathname === '/api/import') return json(importing);
     if (request.method === 'DELETE' && url.pathname === '/api/import') {
       // The report was read: forget it, so the screen starts clean. A running import is not stopped.
-      if (importing.status !== 'running') importing = { status: 'idle' };
+      if (importing.status !== 'running') {
+        stopReading?.abort();
+        oldSite = null;
+        importing = { status: 'idle' };
+      }
       return json(importing);
     }
     if (request.method !== 'POST') return json({ error: 'not found' }, 404);
+    if (url.pathname === '/api/import/site' || url.pathname === '/api/import/site/run') return addressApi(request, url);
     if (Number(request.headers.get('content-length') ?? 0) > IMPORT_MAX_BYTES) return json({ error: 'the export file is too large' }, 413);
     // The body is the export file itself. It is read and understood before anything is written.
     const listed = (name: string): string[] => (url.searchParams.get(name) ?? '').split(',').map((value) => value.trim()).filter(Boolean);
@@ -740,7 +812,7 @@ export async function startEditor(
       const file = readContentFile(text);
       if (url.pathname === '/api/import/plan') return json(contentPreview(file));
       if (url.pathname !== '/api/import/run') return json({ error: 'not found' }, 404);
-      if (importing.status === 'running') return json({ error: 'an import is already running' }, 409);
+      if (importing.status === 'running' || importing.status === 'reading') return json({ error: 'an import is already running' }, 409);
       importing = { status: 'running', done: 0, total: file.media.length };
       void runContentImport(store, file, {
         fresh: url.searchParams.get('settings') === '1',
@@ -777,7 +849,7 @@ export async function startEditor(
       return json(preview(plan, here, into));
     }
     if (url.pathname !== '/api/import/run') return json({ error: 'not found' }, 404);
-    if (importing.status === 'running') return json({ error: 'an import is already running' }, 409);
+    if (importing.status === 'running' || importing.status === 'reading') return json({ error: 'an import is already running' }, 409);
     importing = { status: 'running', done: 0, total: plan.images.length };
     void runImport(store, plan, {
       fetchImage: url.searchParams.get('images') === '0' ? null : (options.fetchImage ?? fetchOverNetwork),

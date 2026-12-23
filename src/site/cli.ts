@@ -13,6 +13,7 @@
  *   uhlaka style <site.db> <style.json>   set and publish the site's style
  *   uhlaka export <site.db> <folder>      write the published site as static files
  *   uhlaka upload <site.db>               send what changed to the static host set in Deploy as static site (ADR 0086)
+ *   uhlaka import <site.db> https://old.example --mine  bring in a public site by its address (Wix, Squarespace, Shopify and others)
  *   uhlaka import <site.db> <export.xml>  bring in a WordPress site, and a WooCommerce shop's products (add --no-images to skip copying images)
  *   uhlaka forms <site.db> [port]         receive what visitors send through the site's forms (ADR 0019)
  *   uhlaka run <site.db> [--port=4323] [--host=127.0.0.1]
@@ -48,6 +49,8 @@ import { backupHeader, backupName, backups, backupsFolder, isBackupName, normali
 import { fileBytes, sealedFile, unseal, writeAll } from './backup-crypt.ts';
 import { fill, type Start, startOf } from './start.ts';
 import { fetchImage, runImport } from '../import/run.ts';
+import { readOldSite, siteImages } from '../import/crawl.ts';
+import { planOldSite } from '../import/oldsite.ts';
 import { planImport } from '../import/wxr.ts';
 import { wooAnswers } from '../import/woo.ts';
 import { productsTypeFor } from '../parts/shop/gate.ts';
@@ -64,6 +67,7 @@ import { openShared } from './shared.ts';
 import { smtpMailer } from './mail.ts';
 import { cleanPublicAddress, SETUP_CODE_MIN } from './accounts.ts';
 import { startEditor } from './server.ts';
+import { hasNothingOwn } from './ready-sites.ts';
 import { DEFAULT_STYLE } from './shipped.ts';
 import { databaseKind, shownAddress, Store } from './store.ts';
 import { type ExtensionOffer, extensionHost } from './extensions.ts';
@@ -99,6 +103,7 @@ Usage:
   ${NAME} run <site.db> [--port=4323] [--host=127.0.0.1]
   ${NAME} import <site.db> <export.xml> [--no-images] [--types=portfolio,team] [--categories=projects,work:portfolio]
       [--no-shop] [--currency=EUR] [--prices=without] [--weight=kg|g|lb|oz]   (a WooCommerce shop, ADR 0136)
+  ${NAME} import <site.db> https://old.example --mine [--no-images]
   ${NAME} import <site.db> <products.csv> [--update=prices,stock] [--no-images] [--currency=EUR] [--prices=without] [--weight=kg|g|lb|oz]   (ADR 0158)
   ${NAME} import <site.db> <content.uhlaka.json> [--replace=docs,posts]
   ${NAME} extension <site.db> list | available
@@ -481,10 +486,24 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
     });
   }
   if (command === 'import' && dbPath && extra) {
-    if (!existsSync(extra)) throw new Error(`${extra} does not exist`);
+    // A site read by its address (ADR 0161), read whole before the database is opened.
+    const moved = /^https?:\/\//i.test(extra);
+    if (moved && !flags.includes('--mine')) throw new Error('add --mine to say that the site is yours, or that its owner asked you to move it');
+    if (!moved && !existsSync(extra)) throw new Error(`${extra} does not exist`);
+    if (moved) console.log(`Reading ${extra}...`);
+    const old = moved
+      ? planOldSite(
+          await readOldSite(extra, {
+            onPage: (done, total) => {
+              if (done % 25 === 0) console.log(`  ${done} of ${total} pages found so far`);
+            },
+          }),
+          new Date().toISOString().slice(0, 10),
+        )
+      : null;
     // Read and understood before anything is written: a file that is not an export creates nothing.
     const listed = (flag: string): string[] => flags.find((f) => f.startsWith(`${flag}=`))?.slice(flag.length + 1).split(',').map((name) => name.trim()).filter(Boolean) ?? [];
-    const text = await Bun.file(extra).text();
+    const text = old ? '' : await Bun.file(extra).text();
     // A Uhlaka content export goes into a new site or one that has content (ADR 0057 d2).
     const content = isContentFile(text) ? readContentFile(text) : null;
     const store = await openSite(dbPath);
@@ -494,12 +513,12 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
       const shop = content || flags.includes('--no-shop')
         ? null
         : { type: await productsTypeFor(store), answers: wooAnswers({ currency: given('--currency'), prices: given('--prices'), weight: given('--weight') }, (await store.site()).business?.currency || 'RON') };
-      const csv = !content && looksLikeCsv(text);
+      const csv = !content && !old && looksLikeCsv(text);
       const plan = content
         ? null
-        : csv
+        : old ?? (csv
           ? planProducts(text, await productsPlanner(store, { currency: given('--currency'), prices: given('--prices'), weight: given('--weight') }))
-          : planImport(text, new Date().toISOString().slice(0, 10), { types: listed('--types'), categories: listed('--categories'), shop, siteTypes: (await store.site()).types });
+          : planImport(text, new Date().toISOString().slice(0, 10), { types: listed('--types'), categories: listed('--categories'), shop, siteTypes: (await store.site()).types }));
       const fresh = await store.isEmpty();
       if (content) {
         if (fresh) {
@@ -521,7 +540,8 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
       const copy = !flags.includes('--no-images');
       if (copy && plan.images.length) console.log(`Copying ${plan.images.length} images from the old site...`);
       const report = await runImport(store, plan, {
-        fetchImage: copy ? fetchImage : null,
+        ...(old ? { starter: await hasNothingOwn(store) } : {}),
+        fetchImage: copy ? (old ? siteImages() : fetchImage) : null,
         fresh,
         shop: shopImporter(store),
         ...(csv ? { change: { prices: listed('--update').includes('prices'), stock: listed('--update').includes('stock') } } : {}),
