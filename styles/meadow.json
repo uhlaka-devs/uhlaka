@@ -1,0 +1,151 @@
+{
+  "spec": "uhlaka.style/1",
+  "name": "Meadow",
+  "tokens": {
+    "color": {
+      "background": "#fbfaf3",
+      "surface": "#ffffff",
+      "text": "#1c2a21",
+      "muted": "#516056",
+      "border": "#dfe5d6",
+      "primary": "#2f6b45",
+      "on-primary": "#ffffff",
+      "link": "#2f6b45",
+      "leaf": "#e4efd9",
+      "tint-1": "#e4efd9",
+      "tint-2": "#fde9c4",
+      "tint-3": "#fbdcd2",
+      "tint-4": "#dcebf3"
+    },
+    "space": {
+      "xs": "0.5rem",
+      "sm": "1rem",
+      "md": "2rem",
+      "lg": "4.5rem",
+      "xl": "6rem"
+    },
+    "radius": {
+      "none": "0",
+      "sm": "12px",
+      "md": "24px",
+      "lg": "36px",
+      "button": "999px"
+    },
+    "font": {
+      "body": "figtree",
+      "heading": "figtree"
+    },
+    "size": {
+      "sm": "0.9375rem",
+      "base": "1.125rem",
+      "lg": "1.3125rem",
+      "xl": "1.625rem",
+      "2xl": "2.5rem",
+      "3xl": "4rem"
+    },
+    "width": {
+      "narrow": "42rem",
+      "content": "64rem",
+      "wide": "76rem"
+    }
+  },
+  "blocks": {
+    "hero": {
+      "style": {
+        "background": {
+          "token": "leaf"
+        }
+      },
+      "variants": {
+        "bold": {
+          "background": {
+            "token": "primary"
+          },
+          "color": {
+            "token": "on-primary"
+          },
+          "buttonBackground": {
+            "token": "on-primary"
+          },
+          "buttonColor": {
+            "token": "primary"
+          }
+        },
+        "centered": {
+          "textAlign": {
+            "value": "center"
+          },
+          "maxWidth": {
+            "token": "narrow"
+          }
+        }
+      }
+    },
+    "contact": {
+      "style": {
+        "radius": {
+          "token": "md"
+        }
+      }
+    }
+  },
+  "layout": {
+    "header": {
+      "arrangement": "inline",
+      "sticky": true
+    },
+    "footer": {
+      "arrangement": "centered",
+      "style": {
+        "background": {
+          "token": "leaf"
+        }
+      }
+    },
+    "menu": {
+      "current": "pill",
+      "phone": "side"
+    },
+    "text": {
+      "heading": {
+        "weight": "bold",
+        "spacing": "tight",
+        "line": "tight"
+      },
+      "button": {
+        "weight": "semibold"
+      },
+      "phone": "smaller"
+    },
+    "button": {},
+    "field": {
+      "look": "filled"
+    },
+    "motion": {
+      "appear": "rise",
+      "hover": "lift"
+    },
+    "shop": {
+      "badge": true,
+      "bar": true
+    }
+  },
+  "dark": {
+    "color": {
+      "background": "#101712",
+      "surface": "#19221b",
+      "text": "#eaf1e7",
+      "muted": "#a5b6a8",
+      "border": "#2c3a2f",
+      "primary": "#7fc796",
+      "on-primary": "#0c1a10",
+      "link": "#93d3a7",
+      "leaf": "#1d2b20",
+      "tint-1": "#1f3024",
+      "tint-2": "#38301c",
+      "tint-3": "#3a2722",
+      "tint-4": "#1f2f38"
+    }
+  },
+  "shows": "visitor"
+}
