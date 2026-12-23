@@ -30,7 +30,7 @@ export const ACCOUNT_ACTIONS = [
 ] as const;
 
 /** Calls that change nothing worth a line: a heartbeat, a preview, a test, a plan. */
-const QUIET = new Set(['/api/editing', '/api/render', '/api/check', '/api/import/plan', '/api/upload/test', '/api/upload/storage-test', '/api/preview', '/api/mail/test', '/api/locks', '/api/columns', '/api/lists', '/api/state']);
+const QUIET = new Set(['/api/editing', '/api/render', '/api/check', '/api/import/plan', '/api/upload/test', '/api/upload/storage-test', '/api/preview', '/api/mail/test', '/api/locks', '/api/columns', '/api/lists', '/api/state', '/api/proposals/link']);
 /** Calls written by `accounts.ts` itself, with more to say than the call does. */
 const WRITTEN_ELSEWHERE = ['/api/me/two-factor', '/api/me/passkeys', '/api/me/sessions', '/api/users/two-factor', '/api/users/sign-out', '/api/users/second-factor', '/api/keys/pause'];
 
@@ -38,7 +38,7 @@ const WRITTEN_ELSEWHERE = ['/api/me/two-factor', '/api/me/passkeys', '/api/me/se
  * The areas the admin has words for; anything else is shown by its address.
  * `search-console` names only lines written before it became an extension (ADR 0129).
  */
-export const AREAS = ['page', 'entry', 'section', 'template', 'media', 'settings', 'style', 'theme', 'fonts', 'forms', 'redirects', 'seo', 'search-console', 'messages', 'comments', 'schedule', 'translation', 'review', 'shop', 'visitors', 'audiences', 'mail', 'performance', 'upload', 'backups', 'import', 'export', 'extensions', 'keys', 'webhooks', 'people', 'profile'] as const;
+export const AREAS = ['page', 'entry', 'section', 'template', 'media', 'settings', 'style', 'theme', 'fonts', 'forms', 'redirects', 'seo', 'search-console', 'messages', 'comments', 'schedule', 'translation', 'review', 'shop', 'visitors', 'audiences', 'mail', 'performance', 'upload', 'backups', 'import', 'export', 'extensions', 'keys', 'webhooks', 'people', 'profile', 'proposal'] as const;
 export const VERBS = ['saved', 'published', 'removed', 'done'] as const;
 
 const AREA_OF: [string, string][] = [
@@ -51,6 +51,7 @@ const AREA_OF: [string, string][] = [
   ['/api/redirects', 'redirects'],
   ['/api/not-found', 'redirects'],
   ['/api/seo', 'seo'],
+  ['/api/proposals', 'proposal'],
   ['/api/messages', 'messages'],
   ['/api/comments', 'comments'],
   ['/api/trash', 'trash'],
@@ -107,6 +108,9 @@ export function describe(method: string, url: URL, body: Record<string, unknown>
   };
   let target = text(body?.slug) || inner('page') || inner('entry') || text(query.get('slug'));
   const typed = /^\/api\/v1\/types\/([^/]+)\/entry/.exec(path);
+  // A proposal accepted is on the site at once (ADR 0166); the rest of what is done with one changes nothing there.
+  if (path === '/api/proposals/accept') return { action: 'proposal.published', target: text(body?.id) };
+  if (path.startsWith('/api/v1/proposals')) return { action: 'proposal.done', target: text(body?.title) || text(path.split('/')[4]) };
   if (path.startsWith('/api/v1/page') || (path === '/api/move')) area = 'page';
   else if (typed) area = 'entry', (target = target ? `${decodeURIComponent(typed[1] as string)}/${target}` : decodeURIComponent(typed[1] as string));
   else if (path.startsWith('/api/v1/media')) area = 'media', (target = text(query.get('label')));

@@ -18,6 +18,10 @@
       "description": "Pages, as published or as drafts."
     },
     {
+      "name": "Proposals",
+      "description": "Changes to pages, the menu and the style, for the owner to accept all at once."
+    },
+    {
       "name": "Entries",
       "description": "Entries of the content types."
     },
@@ -161,6 +165,15 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "proposal",
+            "in": "query",
+            "required": false,
+            "description": "A proposal's id (ADR 0166): the pages as that proposal has them, and a write is kept in it instead of in the draft. Needs a key.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -229,6 +242,15 @@
             }
           },
           {
+            "name": "proposal",
+            "in": "query",
+            "required": false,
+            "description": "A proposal's id (ADR 0166): the pages as that proposal has them, and a write is kept in it instead of in the draft. Needs a key.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "preview",
             "in": "query",
             "required": false,
@@ -285,9 +307,20 @@
             "key": []
           }
         ],
+        "parameters": [
+          {
+            "name": "proposal",
+            "in": "query",
+            "required": false,
+            "description": "A proposal's id (ADR 0166): the pages as that proposal has them, and a write is kept in it instead of in the draft. Needs a key.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
-          "description": "The page, the revision it was read at, and the choices above.",
+          "description": "The page, the revision it was read at, and the choices above. In a proposal, `remove: true` beside a page's `slug` proposes to take the page away.",
           "content": {
             "application/json": {
               "schema": {
@@ -400,6 +433,425 @@
                 },
                 "example": {
                   "published": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or not one of the site's."
+          },
+          "403": {
+            "description": "The key, or its person, may not do this."
+          },
+          "404": {
+            "description": "Nothing at that address."
+          },
+          "429": {
+            "description": "Too many calls (ADR 0140): by default 120 a minute from one address without a key, 600 with one key, of which 60 writes; the site's owner may change these. Wait the seconds in `Retry-After`; every counted answer says what is left in `RateLimit-Policy` and `RateLimit`."
+          }
+        }
+      }
+    },
+    "/api/v1/proposals": {
+      "get": {
+        "operationId": "getProposals",
+        "tags": [
+          "Proposals"
+        ],
+        "summary": "The proposals, newest first, each with what it changes",
+        "description": "A proposal (ADR 0166) holds changes to several pages, the menu, the header, the footer and the style, kept apart from the site until the owner accepts them all at once. Only a key of the owner or of an editor may use them; a key that sends for review sees the ones it made.\n\nNeeds a key that may `read`.",
+        "security": [
+          {
+            "key": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The proposals.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "proposals": [
+                    {
+                      "id": "5f0c…",
+                      "title": "A clearer menu",
+                      "state": "sent",
+                      "changes": [
+                        {
+                          "what": "page:services",
+                          "kind": "page",
+                          "name": "services",
+                          "title": "Services",
+                          "how": "new"
+                        },
+                        {
+                          "what": "site:menu",
+                          "kind": "setting",
+                          "name": "menu",
+                          "title": "",
+                          "how": "changed"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or not one of the site's."
+          },
+          "403": {
+            "description": "The key, or its person, may not do this."
+          },
+          "404": {
+            "description": "Nothing at that address."
+          },
+          "429": {
+            "description": "Too many calls (ADR 0140): by default 120 a minute from one address without a key, 600 with one key, of which 60 writes; the site's owner may change these. Wait the seconds in `Retry-After`; every counted answer says what is left in `RateLimit-Policy` and `RateLimit`."
+          }
+        }
+      },
+      "post": {
+        "operationId": "postProposals",
+        "tags": [
+          "Proposals"
+        ],
+        "summary": "Start a proposal",
+        "description": "Nothing on the site changes, not even a draft, until the owner accepts it in the admin. A key that sends for review may start one too.\n\nNeeds a key that may `write`.",
+        "security": [
+          {
+            "key": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "Its name, and what it is for.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              },
+              "example": {
+                "title": "A clearer menu",
+                "note": "Services in one page, a shorter menu."
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The proposal, with the address that previews it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "proposal": {
+                    "id": "5f0c…",
+                    "title": "A clearer menu",
+                    "note": "Services in one page, a shorter menu.",
+                    "state": "open",
+                    "answer": "",
+                    "updatedAt": "2026-12-23T10:00:00.000Z",
+                    "changes": [
+                      {
+                        "what": "page:services",
+                        "kind": "page",
+                        "name": "services",
+                        "title": "Services",
+                        "how": "new"
+                      },
+                      {
+                        "what": "site:menu",
+                        "kind": "setting",
+                        "name": "menu",
+                        "title": "",
+                        "how": "changed"
+                      }
+                    ],
+                    "preview": "https://example.com/_/preview/…/",
+                    "previewUntil": "2026-12-30T10:00:00.000Z"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or not one of the site's."
+          },
+          "403": {
+            "description": "The key, or its person, may not do this."
+          },
+          "404": {
+            "description": "Nothing at that address."
+          },
+          "429": {
+            "description": "Too many calls (ADR 0140): by default 120 a minute from one address without a key, 600 with one key, of which 60 writes; the site's owner may change these. Wait the seconds in `Retry-After`; every counted answer says what is left in `RateLimit-Policy` and `RateLimit`."
+          }
+        }
+      }
+    },
+    "/api/v1/proposals/{id}": {
+      "get": {
+        "operationId": "getProposalsById",
+        "tags": [
+          "Proposals"
+        ],
+        "summary": "One proposal: what it changes, and the menu, the header, the footer and the style as it has them",
+        "description": "Needs a key that may `read`.",
+        "security": [
+          {
+            "key": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The proposal's id, as `GET /proposals` lists it.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The proposal; `preview` opens the whole site as it would be, for 7 days, without an account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "proposal": {
+                    "id": "5f0c…",
+                    "title": "A clearer menu",
+                    "note": "Services in one page, a shorter menu.",
+                    "state": "open",
+                    "answer": "",
+                    "updatedAt": "2026-12-23T10:00:00.000Z",
+                    "changes": [
+                      {
+                        "what": "page:services",
+                        "kind": "page",
+                        "name": "services",
+                        "title": "Services",
+                        "how": "new"
+                      },
+                      {
+                        "what": "site:menu",
+                        "kind": "setting",
+                        "name": "menu",
+                        "title": "",
+                        "how": "changed"
+                      }
+                    ],
+                    "preview": "https://example.com/_/preview/…/",
+                    "previewUntil": "2026-12-30T10:00:00.000Z"
+                  },
+                  "settings": {
+                    "menu": null,
+                    "footer": "© Example"
+                  },
+                  "style": {
+                    "name": "Clear"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or not one of the site's."
+          },
+          "403": {
+            "description": "The key, or its person, may not do this."
+          },
+          "404": {
+            "description": "Nothing at that address."
+          },
+          "429": {
+            "description": "Too many calls (ADR 0140): by default 120 a minute from one address without a key, 600 with one key, of which 60 writes; the site's owner may change these. Wait the seconds in `Retry-After`; every counted answer says what is left in `RateLimit-Policy` and `RateLimit`."
+          }
+        }
+      },
+      "put": {
+        "operationId": "putProposalsById",
+        "tags": [
+          "Proposals"
+        ],
+        "summary": "Propose the menu, the header, the footer or the style; or name the proposal",
+        "description": "`settings` takes only what is given, among `menu`, `logo`, `logoDark`, `logoSize`, `background`, `action`, `header`, `footer`, `footerSection`, `footerLinks`, `backToTop`, `translations`; `style` is a whole style document. Pages are written with `PUT /page?proposal=`.\n\nNeeds a key that may `write`.",
+        "security": [
+          {
+            "key": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The proposal's id, as `GET /proposals` lists it.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "What to change of `title`, `note`, `settings` and `style`.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              },
+              "example": {
+                "settings": {
+                  "footer": "© Example"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The proposal as `GET` gives it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "proposal": {
+                    "id": "5f0c…",
+                    "title": "A clearer menu",
+                    "note": "Services in one page, a shorter menu.",
+                    "state": "open",
+                    "answer": "",
+                    "updatedAt": "2026-12-23T10:00:00.000Z",
+                    "changes": [
+                      {
+                        "what": "page:services",
+                        "kind": "page",
+                        "name": "services",
+                        "title": "Services",
+                        "how": "new"
+                      },
+                      {
+                        "what": "site:menu",
+                        "kind": "setting",
+                        "name": "menu",
+                        "title": "",
+                        "how": "changed"
+                      }
+                    ],
+                    "preview": "https://example.com/_/preview/…/",
+                    "previewUntil": "2026-12-30T10:00:00.000Z"
+                  }
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "A new page or entry was made."
+          },
+          "401": {
+            "description": "No key, or not one of the site's."
+          },
+          "403": {
+            "description": "The key, or its person, may not do this."
+          },
+          "404": {
+            "description": "Nothing at that address."
+          },
+          "409": {
+            "description": "Someone saved it after the revision you sent; nothing was saved."
+          },
+          "429": {
+            "description": "Too many calls (ADR 0140): by default 120 a minute from one address without a key, 600 with one key, of which 60 writes; the site's owner may change these. Wait the seconds in `Retry-After`; every counted answer says what is left in `RateLimit-Policy` and `RateLimit`."
+          }
+        }
+      }
+    },
+    "/api/v1/proposals/{id}/send": {
+      "post": {
+        "operationId": "postProposalsByIdSend",
+        "tags": [
+          "Proposals"
+        ],
+        "summary": "Send a proposal to the owner",
+        "description": "The owner sees it in the admin and accepts or refuses it there; no call of this API does. A refused one says why in `answer`; change it and send it again.\n\nNeeds a key that may `write`.",
+        "security": [
+          {
+            "key": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The proposal's id, as `GET /proposals` lists it.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "What the owner is told, when it is not what the proposal already says.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              },
+              "example": {
+                "note": "Services in one page, a shorter menu."
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The proposal, sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "proposal": {
+                    "id": "5f0c…",
+                    "title": "A clearer menu",
+                    "note": "Services in one page, a shorter menu.",
+                    "state": "sent",
+                    "answer": "",
+                    "updatedAt": "2026-12-23T10:00:00.000Z",
+                    "changes": [
+                      {
+                        "what": "page:services",
+                        "kind": "page",
+                        "name": "services",
+                        "title": "Services",
+                        "how": "new"
+                      },
+                      {
+                        "what": "site:menu",
+                        "kind": "setting",
+                        "name": "menu",
+                        "title": "",
+                        "how": "changed"
+                      }
+                    ],
+                    "preview": "https://example.com/_/preview/…/",
+                    "previewUntil": "2026-12-30T10:00:00.000Z"
+                  }
                 }
               }
             }

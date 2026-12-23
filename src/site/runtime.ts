@@ -22,6 +22,7 @@ import { type Health, operator } from './operator.ts';
 import { type Batches, batches, type DrawPage, type ExtensionHostApi, extensionHost, type Spawn } from './extensions.ts';
 import { routePage, sitePageFrame } from './route-page.ts';
 import { PREVIEW_PATH, previewPage, readPreviewToken } from './preview.ts';
+import { PROPOSAL_KIND, proposalPage } from './proposal-preview.ts';
 import { startForms } from './forms.ts';
 import { conversationNotices, conversationSummaries, isTalkPath, NO_PICTURE, type NoticeDeps, NOTICES_COOKIE, noticesCookie, noticesSection, sendDigests, talkPage } from './conversations.ts';
 import { localShared, type Shared } from './shared.ts';
@@ -546,7 +547,9 @@ export function startRuntime(
     if (url.pathname.startsWith(PREVIEW_PATH) && (request.method === 'GET' || request.method === 'HEAD')) {
       // A draft, through a link someone made for it (ADR 0098 d3): for 7 days, kept by no cache, listed by no search engine.
       const secret = await store.keptPreviewSecret();
-      const opened = secret ? readPreviewToken(secret, url.pathname.slice(PREVIEW_PATH.length)) : null;
+      // What follows the token is the page asked for inside a proposal (ADR 0166 d4); one draft's link has nothing there.
+      const [token = '', ...within] = url.pathname.slice(PREVIEW_PATH.length).split('/');
+      const opened = secret ? readPreviewToken(secret, token) : null;
       const siteStyle = (await store.publishedSiteStyle()) ?? (await store.siteStyle());
       // The frames are read from the built site first: the preview draws in them, and asks for them as it goes (ADR 0099 d1).
       const current = await store.site();
@@ -556,8 +559,11 @@ export function startRuntime(
         frames.set(prefix, typeof frame === 'string' ? frame : null);
       }
       const frameFor = (prefix: string): string | null => frames.get(prefix) ?? null;
-      const html = opened && siteStyle ? await previewPage(store, opened, frameFor, siteStyle) : null;
-      const shown = html ? file('preview.html', html) : file('404.html', frameFor('') ?? 'not found\n', 404);
+      const asked = within.join('/');
+      const proposal = opened?.kind === PROPOSAL_KIND && /^[\w\-/]*$/.test(asked) ? await proposalPage(store, opened.slug, token, asked) : null;
+      if (proposal && 'to' in proposal) return new Response(null, { status: 302, headers: { location: proposal.to, 'cache-control': 'private, no-store', 'referrer-policy': 'no-referrer' } });
+      const html = opened && opened.kind !== PROPOSAL_KIND && !within.length && siteStyle ? await previewPage(store, opened, frameFor, siteStyle) : null;
+      const shown = proposal ? file('preview.html', proposal.html, proposal.status) : html ? file('preview.html', html) : file('404.html', frameFor('') ?? 'not found\n', 404);
       shown.headers.set('cache-control', 'private, no-store');
       shown.headers.set('x-robots-tag', 'noindex, nofollow');
       shown.headers.set('referrer-policy', 'no-referrer');

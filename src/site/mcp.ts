@@ -62,8 +62,11 @@ const DRAFT = { type: 'boolean', description: 'The draft as it is being written,
 const SLUG = (what: string) => ({ type: 'string', description: `The ${what}'s address without slashes: "about", "ro/despre"; the home page is "".` });
 const TYPE = { type: 'string', description: 'A content type\'s id, as the `site` tool lists them: "posts", or one the site defines.' };
 const REVISION = { type: 'string', description: 'The `revision` you read the draft at. Send it: if someone saved after you, nothing is written and you are told (409); read it again and redo your change.' };
+const PROPOSAL = { type: 'string', description: 'A proposal\'s id: the pages as that proposal has them.' };
+const PROPOSAL_ID = { type: 'string', description: 'The proposal\'s id, as `list_proposals` or `start_proposal` gives it.' };
+const proposalAt = (args: Args, rest = ''): string => `/proposals/${encodeURIComponent(s(args.proposal))}${rest}`;
 const typed = (args: Args, rest: string): string => `/types/${encodeURIComponent(s(args.type))}${rest}`;
-const draft = (args: Args): Record<string, string> => (args.draft === true ? { draft: 'true' } : {});
+const draft = (args: Args): Record<string, string> => ({ ...(args.draft === true ? { draft: 'true' } : {}), ...(args.proposal ? { proposal: s(args.proposal) } : {}) });
 
 /** Every tool, in the order an agent is shown them. */
 export const TOOLS: readonly Tool[] = [
@@ -103,7 +106,7 @@ export const TOOLS: readonly Tool[] = [
     description: 'Every published page in menu order, without their blocks. With `draft`, every page, published or not.',
     needs: 'open',
     route: 'GET /pages',
-    properties: { draft: DRAFT },
+    properties: { draft: DRAFT, proposal: PROPOSAL },
     readOnly: true,
     call: (args) => ({ method: 'GET', path: '/pages', query: draft(args) }),
   },
@@ -113,7 +116,7 @@ export const TOOLS: readonly Tool[] = [
     description: 'One page with its blocks, as published; with `draft`, as it is being written, with its `revision`.',
     needs: 'open',
     route: 'GET /page',
-    properties: { slug: SLUG('page'), draft: DRAFT },
+    properties: { slug: SLUG('page'), draft: DRAFT, proposal: PROPOSAL },
     required: ['slug'],
     readOnly: true,
     call: (args) => ({ method: 'GET', path: '/page', query: { slug: s(args.slug), ...draft(args) } }),
@@ -131,6 +134,75 @@ export const TOOLS: readonly Tool[] = [
     idempotent: true,
     notForReview: true,
     call: (args) => ({ method: 'PUT', path: '/page', json: { page: args.page, ...(typeof args.revision === 'string' ? { revision: args.revision } : {}) } }),
+  },
+  {
+    name: 'list_proposals',
+    title: 'List proposals',
+    description: 'The proposals, newest first, each with its state (`open`, `sent`, `accepted`, `refused` with the owner\'s `answer`, `back` when taken back) and what it changes.',
+    needs: 'read',
+    route: 'GET /proposals',
+    properties: {},
+    readOnly: true,
+    call: () => ({ method: 'GET', path: '/proposals' }),
+  },
+  {
+    name: 'start_proposal',
+    title: 'Start a proposal',
+    description:
+      'Starts a proposal: changes to several pages, the menu, the header, the footer and the style that the owner sees together at one link and accepts or refuses at once. Use it for any change to more than one page or to how the whole site looks. Nothing on the site or in anyone\'s draft changes. Then `propose_page` and `propose_look`, and `send_proposal` when it is ready.',
+    needs: 'write',
+    route: 'POST /proposals',
+    properties: { title: { type: 'string', description: 'What it is, in a few words the owner knows it by.' }, note: { type: 'string', description: 'What it changes and why, for the owner.' } },
+    required: ['title'],
+    readOnly: false,
+    call: (args) => ({ method: 'POST', path: '/proposals', json: { title: s(args.title), note: s(args.note) } }),
+  },
+  {
+    name: 'read_proposal',
+    title: 'Read a proposal',
+    description: 'What a proposal changes, the link that previews the whole site with it (`preview`, give it to the person you work for), and the menu, the header, the footer (`settings`) and the style as it has them. Read it before `propose_look`. A page of it: `read_page` with `proposal`.',
+    needs: 'read',
+    route: 'GET /proposals/{id}',
+    properties: { proposal: PROPOSAL_ID },
+    required: ['proposal'],
+    readOnly: true,
+    call: (args) => ({ method: 'GET', path: proposalAt(args) }),
+  },
+  {
+    name: 'propose_page',
+    title: 'Propose a page',
+    description:
+      'Writes a page in a proposal: changed, new at an address that is not a page yet, or taken away with `remove` (then `page` needs only its `slug`). Read the page with `proposal` first and send its `revision`. The page is cleaned as every save is: what was taken away is in `issues`.',
+    needs: 'write',
+    route: 'PUT /proposals/{id}/page',
+    properties: { proposal: PROPOSAL_ID, page: { type: 'object', description: 'The page: `slug`, `title`, `description`, `blocks` (see `content_schema` part "page").' }, revision: REVISION, remove: { type: 'boolean', description: 'Propose to take the page away.' } },
+    required: ['proposal', 'page'],
+    readOnly: false,
+    idempotent: true,
+    call: (args) => ({ method: 'PUT', path: proposalAt(args, '/page'), json: { page: args.page, ...(args.remove === true ? { remove: true } : {}), ...(typeof args.revision === 'string' ? { revision: args.revision } : {}) } }),
+  },
+  {
+    name: 'propose_look',
+    title: 'Propose the menu, the header, the footer or the style',
+    description: 'Changes them in a proposal. `settings` takes only the ones that change, in the shape `read_proposal` gives them (`menu`, `logo`, `header`, `action`, `footer`, `footerLinks` and the rest); `style` is the whole style document it gives, with your changes.',
+    needs: 'write',
+    route: 'PUT /proposals/{id}',
+    properties: { proposal: PROPOSAL_ID, settings: { type: 'object', description: 'The settings that change.' }, style: { type: 'object', description: 'The whole style.' } },
+    required: ['proposal'],
+    readOnly: false,
+    idempotent: true,
+    call: (args) => ({ method: 'PUT', path: proposalAt(args), json: { ...(args.settings ? { settings: args.settings } : {}), ...(args.style ? { style: args.style } : {}) } }),
+  },
+  {
+    name: 'send_proposal',
+    title: 'Send a proposal to the owner',
+    description: 'Tells the owner it is ready. Only the owner accepts or refuses it, in the admin; you cannot. If it is refused, `answer` says why: change it and send it again.',
+    needs: 'write',
+    route: 'POST /proposals/{id}/send',
+    properties: { proposal: PROPOSAL_ID, note: { type: 'string', description: 'What it changes and why, when that is not what the proposal already says.' } },
+    required: ['proposal'],
+    readOnly: false,
+    call: (args) => ({ method: 'POST', path: proposalAt(args, '/send'), json: typeof args.note === 'string' ? { note: args.note } : {} }),
   },
   {
     name: 'publish_page',
@@ -285,6 +357,7 @@ const INSTRUCTIONS = [
   'This is a website made with Uhlaka. Call `site` first: it lists the content types.',
   'Pages and entries are JSON documents made of blocks; `content_schema` describes them. Writing saves a draft; publishing is a call of its own.',
   'Before changing something, read it with `draft: true` and send back its `revision`. A 409 means someone saved after you: read it again and redo the change.',
+  'To change several pages, the menu or the style together, start a proposal: the owner sees the whole site with it at one link and accepts it at once.',
   'You act as a person of the site, with no more than their role and no more than the key allows.',
   'Everything you write is in the owner\'s activity log under this key\'s name.',
 ].join(' ');
@@ -339,6 +412,7 @@ function toolResult(data: unknown, error = false): Schema {
 /** What to say of a refusal, so an agent can do better next time. */
 function refusal(status: number, data: Record<string, unknown>): Record<string, unknown> {
   const said = { status, ...data };
+  if (status === 409 && !('conflict' in data)) return said;
   if (status === 409) return { ...said, hint: 'Someone saved this after the revision you sent. Read it again with draft: true, redo your change on it, and send the new revision.' };
   if (status === 403 && /paused/.test(String(data.error ?? ''))) return { ...said, hint: 'Stop, and tell the person you work for: they paused this key, and resume it under Me → AI agents.' };
   if (status === 403) return { ...said, hint: 'The key, or the person it acts as, may not do this. A person of the site can change what the key may do under Me → API keys.' };

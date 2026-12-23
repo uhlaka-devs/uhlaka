@@ -9,6 +9,7 @@
  */
 import { createHash } from 'node:crypto';
 import { agentName, describe } from './activity.ts';
+import { proposalNow } from './proposals.ts';
 import { NAME } from '../core/index.ts';
 import { languages } from './languages.ts';
 import { retellStart, startAs } from './start.ts';
@@ -68,7 +69,7 @@ export const cookieOf = (request: Request, name = SESSION_COOKIE): string => {
  * own entries by the server's other check (ADR 0055).
  */
 export function ownerOnly(method: string, path: string): boolean {
-  if (path.startsWith('/api/import') || path.startsWith('/api/export/') || (path === '/api/messages' || path === '/api/messages/file') || path.startsWith('/api/users') || path.startsWith('/api/backups') || path.startsWith('/api/visitors') || path.startsWith('/api/mail') || path === '/api/upload' || path === '/api/upload/test' || path === '/api/upload/storage-test' || path === '/api/upload/sites' || path.startsWith('/api/media/storage') || path.startsWith('/api/webhooks') || path.startsWith('/api/security') || path.startsWith('/api/closed') || path === '/api/languages' || (path.startsWith('/api/ready-sites') && method !== 'GET')) return true;
+  if (path.startsWith('/api/import') || path.startsWith('/api/export/') || (path === '/api/messages' || path === '/api/messages/file') || path.startsWith('/api/users') || path.startsWith('/api/backups') || path.startsWith('/api/visitors') || path.startsWith('/api/mail') || path === '/api/upload' || path === '/api/upload/test' || path === '/api/upload/storage-test' || path === '/api/upload/sites' || path.startsWith('/api/media/storage') || path.startsWith('/api/webhooks') || path.startsWith('/api/security') || path.startsWith('/api/closed') || path === '/api/proposals/accept' || path === '/api/proposals/refuse' || path === '/api/proposals/back' || path === '/api/languages' || (path.startsWith('/api/ready-sites') && method !== 'GET')) return true;
   return (path === '/api/style' || path === '/api/style/publish' || path === '/api/theme' || path === '/api/theme/publish' || path === '/api/site' || path === '/api/redirects' || path === '/api/redirects/import' || path === '/api/not-found' || path === '/api/forms' || path === '/api/performance' || path === '/api/keys/origins' || path.startsWith('/api/fonts')) && method !== 'GET';
 }
 
@@ -582,9 +583,13 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
         const read = await request.clone().json().catch(() => null);
         body = read && typeof read === 'object' && !Array.isArray(read) ? (read as Record<string, unknown>) : null;
       }
+      const did = describe(request.method, url, body);
+      // Work inside a proposal is said of the proposal: nothing of the site changed (ADR 0166). Named before it runs, for it may be deleting it.
+      const within = proposalNow();
+      const named = within ? within.title : did?.action.startsWith('proposal.') && did.target ? ((await store.proposal(did.target))?.title ?? did.target) : did?.target;
       const response = await run();
       if (response.status < 400) {
-        const what = describe(request.method, url, body);
+        const what = did && (within ? { action: 'proposal.saved', target: named ?? '' } : { ...did, target: named ?? '' });
         if (what) await log(me, what.action, what.target, callerOf(request, options.address), options.via ?? '');
       }
       return response;

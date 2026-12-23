@@ -60,6 +60,7 @@ export function startClock(
       if (said.length) log(`Published as set: ${said.join(', ')}`);
       await store.forgetOldMessages();
       await store.forgetOldTrash(now);
+      await store.forgetOldProposals(now);
       await newDay(store, now, log);
       await options.jobs?.(now);
       ok = true;

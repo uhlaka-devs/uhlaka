@@ -179,6 +179,12 @@ export const MIGRATIONS: readonly Migration[] = [
     // A new table, `trash`, which the schema makes; nothing that was there changes.
     up: async () => {},
   },
+  {
+    to: 22,
+    what: 'proposals: changes to pages, the menu and the style, taken or refused at once (ADR 0166)',
+    // Two new tables, `proposals` and `proposal_changes`, which the schema makes; nothing that was there changes.
+    up: async () => {},
+  },
 ];
 
 /** The schema version from which the site's key for signing in is kept outside the database. */

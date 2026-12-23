@@ -44,6 +44,8 @@ import { ownExample, sitePageTitle } from './site-pages.ts';
 import { PREVIEW_PATH, previewToken, readPreviewToken } from './preview.ts';
 import { extensionPackWords, languages, packFor, patternExamples, useDownloads } from './languages.ts';
 import { languageCatalog, type LanguagesFetch, packForVersion } from './language-catalog.ts';
+import { inProposal, outsideProposal, partOfProposal, type Proposal, ProposalProblem, proposalNow, proposals, type Proposer, proposedStore, proposing } from './proposals.ts';
+import { PROPOSAL_KIND } from './proposal-preview.ts';
 import { applyReadySite, hasNothingOwn, NeedsExtension, readyCards, readyExamples, readyPicture, readySites } from './ready-sites.ts';
 import { changes, sameOrigin } from './same-origin.ts';
 import { accounts, allowedBeforeSecondFactor, cleanPublicAddress, cookieOf, hasSecondFactor, ownerOnly, shown } from './accounts.ts';
@@ -263,7 +265,8 @@ const CRON_MS = 60_000;
 const CRON_LAST = 'clock:last-cron';
 
 export async function startEditor(
-  store: Store,
+  /** The site's store; the calls of the admin use {@link proposing}'s, which is a proposal's while a request works in one (ADR 0166). */
+  siteStore: Store,
   options: {
     port?: number;
     listen?: boolean;
@@ -328,6 +331,7 @@ export async function startEditor(
     onBuildPaused?: () => void;
   } = {},
 ): Promise<EditorServer> {
+  const store = proposing(siteStore);
   /** What runs in the background, without anyone waiting for it: a Worker waits for it all the same, before its invocation ends. */
   const behind = new Set<Promise<unknown>>();
   const inBackground = <T>(work: Promise<T>): Promise<T> => {
@@ -358,6 +362,7 @@ export async function startEditor(
   useExtensionPackWords(extensionPackWords);
   const spoken = options.languageDownloads ? languageCatalog({ folder: options.languageDownloads, fetch: options.languagesFetch, keys: options.extensionKeys, added: () => useDownloads(options.languageDownloads as string) }) : null;
   const installedNames = async (): Promise<string[]> => (await store.extensions()).map((e) => e.manifest.name);
+  const proposed = proposals(siteStore, shared);
   /** The languages of the list not downloaded yet, with how much is translated and reviewed. */
   const offeredLanguages = async () => {
     const have = new Set(languages().map((l) => l.language));
@@ -374,7 +379,7 @@ export async function startEditor(
     setInterval(refresh, 24 * 60 * 60_000).unref?.();
   }
   const people = publicAddress
-    ? accounts(store, publicAddress, shared, {
+    ? accounts(siteStore, publicAddress, shared, {
         offeredLanguages: spoken ? offeredLanguages : undefined,
         downloadLanguage: spoken ? downloadLanguage : undefined,
         // A sign-in from a new browser, told by email through the site's queue (ADR 0108 d1); nothing is queued without a mail server.
@@ -411,6 +416,12 @@ export async function startEditor(
     const current = await store.siteStyle();
     if (!current) throw new Error('this site has no style yet');
     return current;
+  };
+  /** The canvas's stylesheet: a stylesheet's address carries no header, so a proposal is named in it (ADR 0166), by an id nobody can guess. */
+  const canvasStyle = async (query: URLSearchParams): Promise<SiteStyle> => {
+    const within = query.get('proposal') ?? '';
+    const own = within && !query.get('try') && (await siteStore.proposal(within)) ? await proposedStore(siteStore, within).siteStyle() : null;
+    return own ?? siteStyle(query.get('try'));
   };
   type Listed = Awaited<ReturnType<Store['entries']>>;
   /** Each content type's entries, by the type's name. */
@@ -533,11 +544,11 @@ export async function startEditor(
       new Date().toISOString().slice(0, 10),
       type,
     ).post;
-  const extensions = extensionHost(store, { spawn: options.spawnExtension, isolation: options.extensionIsolation, log: options.log, keys: options.extensionKeys, unsigned: options.unsignedExtensions });
+  const extensions = extensionHost(siteStore, { spawn: options.spawnExtension, isolation: options.extensionIsolation, log: options.log, keys: options.extensionKeys, unsigned: options.unsignedExtensions });
   const listed = catalog({ fetch: options.catalogFetch });
   // Deploy as static site (ADR 0086): the site sent to its host, by the button or after each publish.
-  const uploaded = uploads(store, { fetch: options.uploadFetch, delayMs: options.uploadDelayMs, claim: (key, ms) => shared.claim(key, ms), log: options.log });
-  const stored = mediaStorage(store, { fetch: options.uploadFetch, log: options.log });
+  const uploaded = uploads(siteStore, { fetch: options.uploadFetch, delayMs: options.uploadDelayMs, claim: (key, ms) => shared.claim(key, ms), log: options.log });
+  const stored = mediaStorage(siteStore, { fetch: options.uploadFetch, log: options.log });
   // The pictures stored before the server made their smaller copies get them now, one after another (ADR 0100 d3).
   void store.fillVariants().catch(() => {});
   /** A scheduled backup that failed, told by e-mail to each owner (ADR 0117 d3); nothing is queued without a mail server. */
@@ -597,12 +608,12 @@ export async function startEditor(
     if (owner) await security(owner);
   };
 
-  const backed = options.backups ? backups(store, { dir: options.backups, remote: options.backupRemote, moveFetch: options.moveFetch, claim: (key, ms) => shared.claim(key, ms), log: options.log, failed: backupFailed }) : null;
+  const backed = options.backups ? backups(siteStore, { dir: options.backups, remote: options.backupRemote, moveFetch: options.moveFetch, claim: (key, ms) => shared.claim(key, ms), log: options.log, failed: backupFailed }) : null;
   // The site itself, at the same address as its admin, as WordPress serves both (ADR 0044).
-  const shop = shopGate(store);
+  const shop = shopGate(siteStore);
   // The editor's clock, made once the server listens; /_/health reads it (ADR 0110 d5).
   let clockState: (() => ClockState | Promise<ClockState>) | null = null;
-  const site = startRuntime(store, {
+  const site = startRuntime(siteStore, {
     listen: false,
     extensions,
     shared,
@@ -709,6 +720,9 @@ export async function startEditor(
     visitorAccounts: ((await store.visitorSettings()) as { on?: unknown } | null)?.on === true,
     // Whether the site is closed to visitors (ADR 0139 d8): said at the top of the admin to everyone in it.
     closed: await store.closed(),
+    // The proposal this page of the admin works in, and how many wait for the owner's answer (ADR 0166).
+    proposal: proposalNow(),
+    proposalsWaiting: writesAll(me.role) ? await siteStore.proposalsWaiting() : 0,
     ...(await lists()),
   });
 
@@ -1069,6 +1083,68 @@ export async function startEditor(
     return json({ error: 'not found' }, 404);
   }
 
+  /** The link that shows a whole proposal to whoever has it, for 7 days (ADR 0166 d4). */
+  const proposalLink = async (id: string): Promise<{ path: string; url: string; until: string }> => {
+    const { token, until } = previewToken(await siteStore.previewSecret(), PROPOSAL_KIND, id);
+    const path = `${PREVIEW_PATH}${token}/`;
+    return { path, url: `${publicAddress || `http://127.0.0.1:${port}`}${path}`, until: until.toISOString() };
+  };
+
+  /**
+   * Proposals (ADR 0166): the owner and the editors make them, work in them
+   * and send them; the owner alone accepts one, refuses it or takes it back
+   * (`ownerOnly`), and only here, never through the public API.
+   */
+  async function proposalsApi(request: Request, url: URL, me: User): Promise<Response> {
+    const body = request.method === 'POST' || request.method === 'PUT' ? ((await request.json().catch(() => ({}))) as Record<string, unknown>) : {};
+    const id = url.searchParams.get('id') ?? str(body.id, 60);
+    const listed = async (more: Record<string, unknown> = {}) => json({ ...more, proposals: await Promise.all((await proposed.list({ userId: me.id })).map(async (one) => ({ ...one, by: await nameOf(one.userId) }))), waiting: await siteStore.proposalsWaiting() });
+    try {
+      switch (`${request.method} ${url.pathname}`) {
+        case 'GET /api/proposals':
+          return await listed();
+        case 'POST /api/proposals':
+          return await listed({ proposal: await proposed.start(body, { userId: me.id }) });
+        case 'PUT /api/proposals':
+          return await listed({ proposal: await proposed.describe(id, body, { userId: me.id }) });
+        case 'DELETE /api/proposals':
+          await proposed.drop(id, { userId: me.id, owner: me.role === 'owner' });
+          return await listed();
+        case 'POST /api/proposals/send':
+          return await listed({ proposal: await proposed.send(id, body, { userId: me.id }) });
+        case 'POST /api/proposals/link':
+          await proposed.read(id, { userId: me.id });
+          return json(await proposalLink(id));
+        case 'POST /api/proposals/accept':
+          return await listed({ proposal: await proposed.accept(id, body, me.id), ...(await lists()) });
+        case 'POST /api/proposals/refuse':
+          return await listed({ proposal: await proposed.refuse(id, body, me.id) });
+        case 'POST /api/proposals/back':
+          return await listed({ proposal: await proposed.takeBack(id, body, me.id), ...(await lists()) });
+      }
+    } catch (error) {
+      if (error instanceof ProposalProblem) return json({ error: error.message, ...error.more }, error.status);
+      throw error;
+    }
+    return json({ error: 'not found' }, 404);
+  }
+
+  /** Runs what a request asks inside a proposal: found, still worked on, and the asker's to reach. */
+  async function insideProposal(id: string, me: User, who: Omit<Proposer, 'userId'>, run: () => Promise<Response>): Promise<Response> {
+    if (!writesAll(me.role)) return json({ error: 'only the owner and the editors work in a proposal' }, 403);
+    let proposal: Proposal;
+    try {
+      proposal = await proposed.working(id, { userId: me.id, ...who });
+    } catch (error) {
+      if (error instanceof ProposalProblem) return json({ error: error.message, proposal: null }, error.status);
+      throw error;
+    }
+    return inProposal(siteStore, proposal, run);
+  }
+  /** Calls only the owner makes; inside a proposal an editor may write the settings and the style it holds, which change nothing yet. */
+  const notTheirs = (method: string, path: string, me: User): boolean =>
+    ownerOnly(method, path) && me.role !== 'owner' && !(proposalNow() && writesAll(me.role) && ['/api/site', '/api/style', '/api/theme'].includes(path));
+
   /**
    * The Statistics screen (ADR 0062 d8): the statistics are an extension the
    * program carries. Read by the owner and the editors, it says whether it is
@@ -1366,6 +1442,11 @@ export async function startEditor(
    */
   async function api(request: Request, url: URL, me: User): Promise<Response> {
     const route = `${request.method} ${url.pathname}`;
+    // Inside a proposal, only what a proposal holds may be saved (ADR 0166 d3).
+    if (proposalNow() && request.method !== 'GET') {
+      const asked = request.headers.get('content-type')?.includes('json') ? ((await request.clone().json().catch(() => ({}))) as Record<string, unknown>) : {};
+      if (!partOfProposal(request.method, url.pathname, String(url.searchParams.get('kind') ?? asked.kind ?? 'page'))) return json({ error: 'this is not part of a proposal: leave the proposal to change it' }, 409);
+    }
     if (url.pathname !== '/api/editing' && url.pathname !== '/api/preview' && route !== 'PUT /api/page' && route !== 'GET /api/page') return apiCalls(request, url, me);
     const refused = await refusedTo(request, url, me);
     if (refused) return refused;
@@ -1402,6 +1483,7 @@ export async function startEditor(
   async function apiCalls(request: Request, url: URL, me: User): Promise<Response> {
     const refused = await refusedTo(request, url, me);
     if (refused) return refused;
+    if (url.pathname === '/api/proposals' || url.pathname.startsWith('/api/proposals/')) return proposalsApi(request, url, me);
     if (url.pathname === '/api/extensions' || url.pathname.startsWith('/api/extensions/')) return extensionsApi(request, url, me);
     if (url.pathname.startsWith('/api/import')) return importApi(request, url);
     if (url.pathname === '/api/ready-sites' || url.pathname.startsWith('/api/ready-sites/')) return readyApi(request, url, me);
@@ -1485,7 +1567,7 @@ export async function startEditor(
         if (Number(request.headers.get('content-length') ?? 0) > UPLOAD_MAX_BYTES) return json({ error: `the file is too large: at most ${UPLOAD_MAX_BYTES / 1024 / 1024} MB` }, 413);
         const item = await store.addMedia(new Uint8Array(await request.arrayBuffer()), url.searchParams.get('label'));
         // A picture is described by the AI extension in the background, when one is on (ADR 0119 d1): the upload does not wait.
-        if (item.kind === 'image') void inBackground(describePictures(store, extensions, [item.name])).catch((error: unknown) => (options.log ?? console.log)(`The picture was not described: ${error instanceof Error ? error.message : String(error)}`));
+        if (item.kind === 'image') void inBackground(outsideProposal(() => describePictures(store, extensions, [item.name]))).catch((error: unknown) => (options.log ?? console.log)(`The picture was not described: ${error instanceof Error ? error.message : String(error)}`));
         return json({ item, media: await store.media() });
       }
     }
@@ -2110,7 +2192,7 @@ export async function startEditor(
   }
 
   /** The owner's webhooks (ADR 0102): sent what happens here, signed, sent again until taken. */
-  const hooks = webhooks(store, { fetch: options.webhookFetch, site: async () => (await store.site()).url || publicAddress || '', log: options.log });
+  const hooks = webhooks(siteStore, { fetch: options.webhookFetch, site: async () => (await store.site()).url || publicAddress || '', log: options.log });
   async function webhooksApi(request: Request, url: URL): Promise<Response> {
     const body = request.method === 'GET' || request.method === 'DELETE' ? {} : ((await request.json().catch(() => ({}))) as Record<string, unknown>);
     const id = url.searchParams.get('id') ?? String(body.id ?? '');
@@ -2163,8 +2245,14 @@ export async function startEditor(
     // How often it may be called (ADR 0140), counted where the processes share their counts.
     limit: apiLimits(shared, { numbers: limitNumbers }).count,
     limited: (by) => METRICS.apiLimited(by),
+    proposals: {
+      of: proposed,
+      link: proposalLink,
+      inside: insideProposal,
+      record: (request, url, me, key, run) => (people ? people.record(request, url, me, run, { via: key.id === 'session' ? '' : key.name }) : run()),
+    },
     admin: async (request, url, me, key) => {
-      if (ownerOnly(request.method, url.pathname) && me.role !== 'owner') return json({ error: 'only the owner may do this' }, 403);
+      if (notTheirs(request.method, url.pathname, me)) return json({ error: 'only the owner may do this' }, 403);
       // Written in the activity log (ADR 0106 d2), with the key's name when a program or an agent made it.
       const via = key && key.id !== 'session' ? key.name : '';
       return people ? people.record(request, url, me, () => api(request, url, me), { via }) : api(request, url, me);
@@ -2210,7 +2298,10 @@ export async function startEditor(
     try {
       const session = await adminSession(request, origin, own);
       if (session instanceof Response) return session;
-      response = await v1.handle(request, url, session ?? undefined, ip);
+      // The admin's own page, working in a proposal, says which in a header (ADR 0166 d3).
+      const within = session ? request.headers.get('x-uhlaka-proposal') : null;
+      const handled = () => v1.handle(request, url, session ?? undefined, ip);
+      response = session && within ? await insideProposal(within, session.user, {}, handled) : await handled();
     } catch (error) {
       response = json({ error: error instanceof Error ? error.message : String(error) }, 400);
     }
@@ -2306,23 +2397,30 @@ export async function startEditor(
             return json({ error: 'this site requires two-factor sign-in or a passkey: set one up to go on', secondFactor: true, me: shown(user) }, 403);
           me = user;
         } else if (!sameToken(request.headers.get('x-uhlaka-token'), token)) return json({ error: 'no token' }, 401);
-        if (ownerOnly(request.method, url.pathname) && me.role !== 'owner') return json({ error: 'only the owner may do this' }, 403);
-        const served = people;
-        if (!served) {
-          if (url.pathname.startsWith('/api/users') || url.pathname.startsWith('/api/me/two-factor') || url.pathname === '/api/me/passkeys' || url.pathname.startsWith('/api/me/sessions')) return json({ error: 'accounts are for a served admin' }, 404);
-        } else {
-          if (url.pathname === '/api/me/two-factor' || url.pathname.startsWith('/api/me/two-factor/')) return await served.twoFactor(request, url, me, ip);
-          if (url.pathname === '/api/me/passkeys') return await served.passkeys(request, url, me, ip);
-          if (url.pathname === '/api/me/sessions' || url.pathname.startsWith('/api/me/sessions/')) return await served.sessions(request, url, me, ip);
-        }
-        // Every other change is written in the activity log once it succeeded (ADR 0106 d2).
-        const run = (): Promise<Response> => {
-          if (url.pathname.startsWith('/api/users')) return (served as NonNullable<typeof served>).people(request, url, me, ip);
-          if (url.pathname === '/api/keys' || url.pathname.startsWith('/api/keys/')) return keysApi(request, url, me, ip);
-          if (url.pathname === '/api/webhooks' || url.pathname.startsWith('/api/webhooks/')) return webhooksApi(request, url);
-          return api(request, url, me);
+        const answered = async (): Promise<Response> => {
+          if (notTheirs(request.method, url.pathname, me)) return json({ error: 'only the owner may do this' }, 403);
+          const served = people;
+          if (!served) {
+            if (url.pathname.startsWith('/api/users') || url.pathname.startsWith('/api/me/two-factor') || url.pathname === '/api/me/passkeys' || url.pathname.startsWith('/api/me/sessions')) return json({ error: 'accounts are for a served admin' }, 404);
+          } else {
+            if (url.pathname === '/api/me/two-factor' || url.pathname.startsWith('/api/me/two-factor/')) return await served.twoFactor(request, url, me, ip);
+            if (url.pathname === '/api/me/passkeys') return await served.passkeys(request, url, me, ip);
+            if (url.pathname === '/api/me/sessions' || url.pathname.startsWith('/api/me/sessions/')) return await served.sessions(request, url, me, ip);
+          }
+          // Every other change is written in the activity log once it succeeded (ADR 0106 d2).
+          const run = async (): Promise<Response> => {
+            // The calls answered apart from the rest hold nothing a proposal does.
+            if (proposalNow() && request.method !== 'GET' && /^\/api\/(users|keys|webhooks)(\/|$)/.test(url.pathname)) return json({ error: 'this is not part of a proposal: leave the proposal to change it' }, 409);
+            if (url.pathname.startsWith('/api/users')) return (served as NonNullable<typeof served>).people(request, url, me, ip);
+            if (url.pathname === '/api/keys' || url.pathname.startsWith('/api/keys/')) return keysApi(request, url, me, ip);
+            if (url.pathname === '/api/webhooks' || url.pathname.startsWith('/api/webhooks/')) return webhooksApi(request, url);
+            return api(request, url, me);
+          };
+          return await (served ? served.record(request, url, me, run, { address: ip }) : run());
         };
-        return await (served ? served.record(request, url, me, run, { address: ip }) : run());
+        // A page of the admin working in a proposal says which (ADR 0166 d3); what is done with proposals themselves is never inside one.
+        const within = request.headers.get('x-uhlaka-proposal');
+        return await (within && !url.pathname.startsWith('/api/proposals') ? insideProposal(within, me, {}, answered) : answered());
       } catch (error) {
         return json({ error: error instanceof Error ? error.message : String(error) }, 400);
       }
@@ -2372,7 +2470,7 @@ export async function startEditor(
       case '/admin/site.css':
         // The canvas's: the style as it is being built. The structure first, the style after it: where both set the same thing, the style wins.
         // Every face is declared, for a block may name any of them; a browser asks for a file only when a page has its letters.
-        return text(`${fontFacesCss([...SHIPPED_FACES, ...(await store.siteFaces())])}${baseCss}${siteStyleCss(await siteStyle(url.searchParams.get('try')), { preview: true })}`, 'text/css');
+        return text(`${fontFacesCss([...SHIPPED_FACES, ...(await store.siteFaces())])}${baseCss}${siteStyleCss(await canvasStyle(url.searchParams), { preview: true })}`, 'text/css');
       default:
         return json({ error: 'not found' }, 404);
     }
@@ -2402,7 +2500,7 @@ export async function startEditor(
     // What visitor accounts and the shop wait for: mail to send, accounts never confirmed, carts forgotten (ADR 0064, ADR 0065).
     await site.chores(now);
   };
-  const clock = startClock(store, { run: server !== null, jobs, claim: (key, ms) => shared.claim(key, ms) });
+  const clock = startClock(siteStore, { run: server !== null, jobs, claim: (key, ms) => shared.claim(key, ms) });
   // On Cloudflare the cron trigger reaches one isolate or another: /_/health reads when it last looked from what they share (ADR 0116 d5).
   const startedAt = Date.now();
   clockState = options.cloudflare
@@ -2433,7 +2531,7 @@ export async function startEditor(
       return likely ? { ...item, likely } : item;
     });
   };
-  const told = indexNow(store, { files: async () => new Map([['sitemap.xml', await sitemap()]]), claim: (key, ms) => shared.claim(key, ms), fetch: options.indexNowFetch, log: options.log });
+  const told = indexNow(siteStore, { files: async () => new Map([['sitemap.xml', await sitemap()]]), claim: (key, ms) => shared.claim(key, ms), fetch: options.indexNowFetch, log: options.log });
   const unlisten = extensions.listen();
   // What happens here, sent to the owner's webhooks (ADR 0102).
   const unhook = store.onEvent((event) => void hooks.queue(event).catch((error: unknown) => (options.log ?? console.log)(`A webhook could not be queued: ${error instanceof Error ? error.message : String(error)}`)));

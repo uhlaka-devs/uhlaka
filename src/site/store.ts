@@ -358,6 +358,8 @@ const SQLITE: Dialect = {
     'CREATE TABLE IF NOT EXISTS api_key_paused (id TEXT PRIMARY KEY, paused_at TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS api_key_ends (id TEXT PRIMARY KEY, ends_at TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS trash (id TEXT PRIMARY KEY, kind TEXT NOT NULL, slug TEXT NOT NULL, title TEXT NOT NULL, doc TEXT NOT NULL, user_id TEXT NOT NULL, at TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS proposals (id TEXT PRIMARY KEY, title TEXT NOT NULL, note TEXT NOT NULL, state TEXT NOT NULL, user_id TEXT NOT NULL, via TEXT NOT NULL, answer TEXT NOT NULL, put_back TEXT NOT NULL, made_at TEXT NOT NULL, updated_at TEXT NOT NULL, decided_by TEXT NOT NULL, decided_at TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS proposal_changes (proposal TEXT NOT NULL, what TEXT NOT NULL, doc TEXT NOT NULL, base TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (proposal, what))',
   ],
   params: (query) => query,
   upsert: (table, columns, key, update) =>
@@ -428,6 +430,8 @@ const POSTGRES: Dialect = {
     'CREATE TABLE IF NOT EXISTS api_key_paused (id VARCHAR(40) PRIMARY KEY, paused_at VARCHAR(40) NOT NULL)',
     'CREATE TABLE IF NOT EXISTS api_key_ends (id VARCHAR(40) PRIMARY KEY, ends_at VARCHAR(40) NOT NULL)',
     'CREATE TABLE IF NOT EXISTS trash (id VARCHAR(40) PRIMARY KEY, kind VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, title TEXT NOT NULL, doc TEXT NOT NULL, user_id VARCHAR(40) NOT NULL, at VARCHAR(40) NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS proposals (id VARCHAR(40) PRIMARY KEY, title TEXT NOT NULL, note TEXT NOT NULL, state VARCHAR(20) NOT NULL, user_id VARCHAR(40) NOT NULL, via VARCHAR(255) NOT NULL, answer TEXT NOT NULL, put_back TEXT NOT NULL, made_at VARCHAR(40) NOT NULL, updated_at VARCHAR(40) NOT NULL, decided_by VARCHAR(40) NOT NULL, decided_at VARCHAR(40) NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS proposal_changes (proposal VARCHAR(40) NOT NULL, what VARCHAR(300) NOT NULL, doc TEXT NOT NULL, base VARCHAR(64) NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (proposal, what))',
   ],
   params: (query) => {
     let n = 0;
@@ -502,6 +506,8 @@ const MYSQL: Dialect = {
     `CREATE TABLE IF NOT EXISTS api_key_paused (id VARCHAR(40) PRIMARY KEY, paused_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS api_key_ends (id VARCHAR(40) PRIMARY KEY, ends_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS trash (id VARCHAR(40) PRIMARY KEY, kind VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, title TEXT NOT NULL, doc LONGTEXT NOT NULL, user_id VARCHAR(40) NOT NULL, at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS proposals (id VARCHAR(40) PRIMARY KEY, title TEXT NOT NULL, note TEXT NOT NULL, state VARCHAR(20) NOT NULL, user_id VARCHAR(40) NOT NULL, via VARCHAR(255) NOT NULL, answer TEXT NOT NULL, put_back LONGTEXT NOT NULL, made_at VARCHAR(40) NOT NULL, updated_at VARCHAR(40) NOT NULL, decided_by VARCHAR(40) NOT NULL, decided_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS proposal_changes (proposal VARCHAR(40) NOT NULL, what VARCHAR(300) NOT NULL, doc LONGTEXT NOT NULL, base VARCHAR(64) NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (proposal, what)) ${MYSQL_TABLE}`,
   ],
   params: (query) => query,
   upsert: (table, columns, _key, update) =>
@@ -777,10 +783,12 @@ export type LinkKind = 'setup' | 'invite' | 'reset';
  * Where the style is kept in `meta`: the names it had when it was called a
  * theme. Only the program reads them, so they stay as they are (ADR 0121 d3).
  */
-const STYLE_KEY = 'theme';
-const PUBLISHED_STYLE_KEY = 'theme:published';
+export const STYLE_KEY = 'theme';
+export const PUBLISHED_STYLE_KEY = 'theme:published';
 
 export const VERSIONS_KEPT = 20;
+/** How long a decided proposal is kept, and an accepted one can be taken back (ADR 0166 d5). */
+export const PROPOSAL_DAYS = 30;
 /** For how many seconds someone who said they have a page open is still shown as editing it (ADR 0098 d2). */
 export const EDITING_SEEN = 45;
 
@@ -1533,8 +1541,8 @@ export class Store {
     return secret;
   }
 
-  /** Saves a page's draft. The published copy, if any, is left as it is. */
-  async savePage(input: unknown): Promise<Page> {
+  /** A page as it may be kept: cleaned, with a title, at an address a page may have. Asked by a save, and by a proposal's (ADR 0166). */
+  async pageToKeep(input: unknown): Promise<Page> {
     const { page } = normalizePage(input);
     if (!page.title) throw new Error('a page has a title');
     // Words kept for a block the page no longer has are words of nothing.
@@ -1542,6 +1550,12 @@ export class Store {
     const site = await this.site();
     const problem = slugProblem(site, page.slug, reservedSlugs(site));
     if (problem) throw new Error(problem);
+    return page;
+  }
+
+  /** Saves a page's draft. The published copy, if any, is left as it is. */
+  async savePage(input: unknown): Promise<Page> {
+    const page = await this.pageToKeep(input);
     const next = await this.row<{ n: number | string }>('SELECT COALESCE(MAX(position), 0) + 1 AS n FROM pages');
     await this.run(this.dialect.upsert('pages', ['slug', 'position', 'draft', 'updated_at'], ['slug'], ['draft', 'updated_at']), [
       page.slug,
@@ -1685,13 +1699,18 @@ export class Store {
   }
 
   /** Every page's draft, as kept, in menu order. */
-  private async drafts(): Promise<Page[]> {
+  async drafts(): Promise<Page[]> {
     return (await this.rows<{ draft: string }>('SELECT draft FROM pages ORDER BY position, slug')).map((row) => normalizePage(JSON.parse(row.draft)).page);
   }
 
   /** The page at an address, as it is being written: a page kept there, or a translation of one (ADR 0032). */
   async locate(slug: string): Promise<PlacedPage | null> {
     return placePages(await this.site(), await this.drafts()).find((p) => p.slug === slug) ?? null;
+  }
+
+  /** Every page as it is kept, its draft and what is published, in menu order. */
+  async pageRows(): Promise<PageRow[]> {
+    return this.rows<PageRow>('SELECT slug, position, draft, published, published_at, updated_at FROM pages ORDER BY position, slug');
   }
 
   /**
@@ -1701,7 +1720,7 @@ export class Store {
    */
   async pages(): Promise<{ slug: string; title: string; inMenu: boolean; published: boolean; changed: boolean; of: string; language: string; translated: boolean; split: boolean; missing: number }[]> {
     const site = await this.site();
-    const rows = await this.rows<{ slug: string; draft: string; published: string | null }>('SELECT slug, draft, published FROM pages ORDER BY position, slug');
+    const rows = await this.pageRows();
     const drafts = rows.map((row) => normalizePage(JSON.parse(row.draft)).page);
     const live = new Set(placePages(site, rows.flatMap((row) => (row.published === null ? [] : [normalizePage(JSON.parse(row.published)).page]))).map((p) => p.slug));
     const changed = new Map(rows.map((row) => [String(row.slug), row.published !== row.draft]));
@@ -1958,6 +1977,90 @@ export class Store {
   async forgetOldTrash(now = new Date()): Promise<void> {
     const old = await this.rows<Row>('SELECT id FROM trash WHERE at < ?', [new Date(now.getTime() - TRASH_DAYS * 86_400_000).toISOString()]);
     for (const r of old) await this.deleteForGood(String(r.id));
+  }
+
+  /**
+   * Many pages, settings and the style changed for visitors at once (ADR
+   * 0166 d4, d5): all in one transaction, so nobody is shown half of it, with
+   * the row of the proposal that says so. Each page is written whole, or taken
+   * away when `row` is null. A page newly published is kept among its versions
+   * and told to whoever listens; `also` is anything else that goes with it.
+   */
+  async changeAtOnce(change: { pages: { slug: string; row: Omit<PageRow, 'slug'> | null; version?: boolean }[]; meta: Record<string, unknown>; also?: [string, unknown[]][] }): Promise<void> {
+    const before = new Map<string, Map<string, string>>();
+    for (const { slug } of change.pages) before.set(slug, await this.liveAddresses(slug));
+    await this.sql.begin(async (tx) => {
+      const run = (query: string, params: unknown[]) => tx.unsafe(this.dialect.params(query), params);
+      for (const { slug, row, version } of change.pages) {
+        if (!row) {
+          await run('DELETE FROM pages WHERE slug = ?', [slug]);
+          continue;
+        }
+        await run(this.dialect.upsert('pages', ['slug', 'position', 'draft', 'published', 'published_at', 'updated_at'], ['slug'], ['position', 'draft', 'published', 'published_at', 'updated_at']), [slug, Number(row.position), row.draft, row.published, row.published_at, row.updated_at]);
+      }
+      for (const [key, value] of Object.entries(change.meta)) await run(this.dialect.upsert('meta', [this.dialect.key, 'value'], [this.dialect.key], ['value']), [key, JSON.stringify(value)]);
+      for (const [query, params] of change.also ?? []) await run(query, params);
+    });
+    for (const { slug, row, version } of change.pages) if (version && row?.published && row.published_at) await this.keepVersion('page', slug, row.published, row.published_at);
+    // A translation published at a new address leaves a way from the old one (ADR 0036).
+    for (const [slug, live] of before) await this.followMoves(live, await this.liveAddresses(slug));
+    await this.touch();
+    for (const { slug, row, version } of change.pages) if (version && row?.published) this.emit('page.published', { slug, title: String((JSON.parse(row.published) as { title?: unknown }).title ?? '') });
+  }
+
+  // Proposals (ADR 0166): changes kept apart from the site until they are accepted. What they do is in proposals.ts.
+
+  /** Every proposal, the newest first. */
+  async proposals(): Promise<ProposalRow[]> {
+    return this.rows<ProposalRow>('SELECT id, title, note, state, user_id, via, answer, made_at, updated_at, decided_by, decided_at FROM proposals ORDER BY made_at DESC, id');
+  }
+
+  /** How many wait for the owner's answer. */
+  async proposalsWaiting(): Promise<number> {
+    return Number((await this.row<{ n: number | string }>("SELECT COUNT(*) AS n FROM proposals WHERE state = 'sent'"))?.n ?? 0);
+  }
+
+  /** One proposal, with what taking it back would write. */
+  async proposal(id: string): Promise<(ProposalRow & { put_back: string }) | null> {
+    return this.row('SELECT id, title, note, state, user_id, via, answer, put_back, made_at, updated_at, decided_by, decided_at FROM proposals WHERE id = ?', [id]);
+  }
+
+  async makeProposal(row: ProposalRow): Promise<void> {
+    await this.run('INSERT INTO proposals (id, title, note, state, user_id, via, answer, put_back, made_at, updated_at, decided_by, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [row.id, row.title, row.note, row.state, row.user_id, row.via, row.answer, '', row.made_at, row.updated_at, row.decided_by, row.decided_at]);
+  }
+
+  /** Changes a proposal while it is in one of `states`; false when it no longer is. */
+  async setProposal(id: string, set: Partial<Omit<ProposalRow, 'id'>>, states: string[]): Promise<boolean> {
+    const fields = Object.entries(set);
+    // Asked before, not counted after: MySQL counts a row that already held these values as unchanged.
+    const held = await this.row<{ state: string }>('SELECT state FROM proposals WHERE id = ?', [id]);
+    if (!held || !states.includes(held.state)) return false;
+    await this.run(`UPDATE proposals SET ${fields.map(([name]) => `${name} = ?`).join(', ')} WHERE id = ? AND state IN (${states.map(() => '?').join(', ')})`, [...fields.map(([, value]) => value), id, ...states]);
+    return true;
+  }
+
+  async deleteProposal(id: string): Promise<void> {
+    await this.run('DELETE FROM proposal_changes WHERE proposal = ?', [id]);
+    await this.run('DELETE FROM proposals WHERE id = ?', [id]);
+  }
+
+  /** What each proposal changes, in the order it was first changed. */
+  async proposalChanges(id: string): Promise<ProposalChangeRow[]> {
+    return this.rows<ProposalChangeRow>('SELECT what, doc, base, at FROM proposal_changes WHERE proposal = ? ORDER BY what', [id]);
+  }
+
+  /** One change of a proposal, kept or, with null, taken out of it. One row each, so two people working in it do not lose each other's pages. */
+  async setProposalChange(id: string, what: string, change: { doc: string; base: string } | null, now = new Date()): Promise<void> {
+    if (change) await this.run(this.dialect.upsert('proposal_changes', ['proposal', 'what', 'doc', 'base', 'at'], ['proposal', 'what'], ['doc', 'base', 'at']), [id, what, change.doc, change.base, now.toISOString()]);
+    else await this.run('DELETE FROM proposal_changes WHERE proposal = ? AND what = ?', [id, what]);
+    // A refused one that is worked on again is being written again.
+    await this.run("UPDATE proposals SET updated_at = ?, state = CASE WHEN state = 'refused' THEN 'open' ELSE state END WHERE id = ?", [now.toISOString(), id]);
+  }
+
+  /** Deletes for good the proposals decided longer than PROPOSAL_DAYS ago: what they would take back goes with them. */
+  async forgetOldProposals(now = new Date()): Promise<void> {
+    const before = new Date(now.getTime() - PROPOSAL_DAYS * 86_400_000).toISOString();
+    for (const row of await this.rows<{ id: string }>("SELECT id FROM proposals WHERE state IN ('accepted', 'refused', 'back') AND decided_at < ?", [before])) await this.deleteProposal(String(row.id));
   }
 
   // Pages behind a password (ADR 0043).
@@ -3371,6 +3474,8 @@ export class Store {
     }
     // What is in the trash still shows it, once put back (ADR 0155 d4).
     for (const row of await this.rows<{ title: string; doc: string }>('SELECT title, doc FROM trash ORDER BY at DESC, id')) if (row.doc.includes(name)) titles.push(`"${row.title}", in the trash`);
+    // So does a proposal, once it is accepted or taken back (ADR 0166).
+    for (const row of await this.rows<{ title: string }>(`SELECT title FROM proposals WHERE ${this.dialect.contains('put_back')} OR id IN (SELECT proposal FROM proposal_changes WHERE ${this.dialect.contains('doc')}) ORDER BY made_at, id`, [name, name])) titles.push(`the proposal "${row.title}"`);
     return titles;
   }
 
@@ -3428,6 +3533,10 @@ export class Store {
     for (const row of await this.rows<{ id: string; doc: string }>('SELECT id, doc FROM trash')) {
       const doc = swap(row.doc) as string;
       if (doc !== row.doc) await this.run('UPDATE trash SET doc = ? WHERE id = ?', [doc, row.id]);
+    }
+    for (const row of await this.rows<{ proposal: string; what: string; doc: string }>('SELECT proposal, what, doc FROM proposal_changes')) {
+      const doc = swap(row.doc) as string;
+      if (doc !== row.doc) await this.run('UPDATE proposal_changes SET doc = ? WHERE proposal = ? AND what = ?', [doc, row.proposal, row.what]);
     }
     // The settings, the kept parts, the types' pages and the site's own pages live in `meta`; only what visitors see is a publication.
     const key = this.dialect.key;
@@ -4373,6 +4482,8 @@ export class Store {
     if (heir === id || (heir && !users.some((u) => u.id === heir))) throw new Error('give what they wrote to someone who stays');
     if (heir) await this.run('UPDATE entry_authors SET user_id = ? WHERE user_id = ?', [heir, id]);
     else await this.run('DELETE FROM entry_authors WHERE user_id = ?', [id]);
+    // What they proposed stays, with nobody's name (ADR 0166).
+    await this.run("UPDATE proposals SET user_id = '' WHERE user_id = ?", [id]);
     await this.run('DELETE FROM user_bios WHERE id = ?', [id]);
     await this.run('DELETE FROM user_pictures WHERE id = ?', [id]);
     await this.run('DELETE FROM user_bar WHERE id = ?', [id]);
@@ -5718,6 +5829,44 @@ export interface TrashItem {
   at: string;
 }
 
+/** A proposal as its table keeps it (ADR 0166). */
+export interface ProposalRow {
+  id: string;
+  title: string;
+  note: string;
+  /** `open`, `sent`, `accepted`, `refused` or `back`. */
+  state: string;
+  user_id: string;
+  /** The key's name, when a program or an agent made it. */
+  via: string;
+  /** Why it was refused. */
+  answer: string;
+  made_at: string;
+  updated_at: string;
+  decided_by: string;
+  decided_at: string;
+}
+
+export interface ProposalChangeRow {
+  /** `page:<slug>`, `site:<setting>` or `style`. */
+  what: string;
+  /** The page, the setting or the style as proposed, as JSON; `null` for a page taken away or a setting cleared. */
+  doc: string;
+  /** What visitors saw when it was first changed, as a hash. */
+  base: string;
+  at: string;
+}
+
+/** A page as its table keeps it. */
+export interface PageRow {
+  slug: string;
+  position: number | string;
+  draft: string;
+  published: string | null;
+  published_at: string | null;
+  updated_at: string;
+}
+
 /** What a row of the trash keeps, to put it back as it was. */
 interface TrashDoc {
   draft: Record<string, unknown>;
@@ -5796,6 +5945,8 @@ export const BACKUP_TABLES = [
   'users',
   'page_locks',
   'trash',
+  'proposals',
+  'proposal_changes',
   'extensions',
   'extension_rows',
   'extension_jobs',
