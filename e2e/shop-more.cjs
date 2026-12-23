@@ -60,7 +60,18 @@ const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
     };
     // While `slow`, the admin's state (the shop's settings in it) comes back late, as on a slow line.
     let slow = false;
+    // One read of the state, once held: answered by the server, then given only when released.
+    let late = null;
     await page.route((u) => u.pathname === '/api/state', async (route) => {
+      if (late && !late.taken) {
+        const held = late;
+        held.taken = true;
+        const answer = await route.fetch();
+        held.read();
+        await held.released;
+        await route.fulfill({ response: answer });
+        return held.given();
+      }
       if (!slow) return route.continue();
       const answer = await route.fetch();
       await new Promise((done) => setTimeout(done, 1500));
@@ -138,6 +149,28 @@ const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
     put = shopPut((d) => d.includes('"wishlist":true'));
     await page.locator('[data-shop-wishlist]').check();
     await put;
+    // A read asked before a change and answered after it was saved does not undo it.
+    slow = false;
+    await page.waitForTimeout(2000);
+    const before = { taken: false };
+    const isRead = new Promise((done) => (before.read = done));
+    const isGiven = new Promise((done) => (before.given = done));
+    before.released = new Promise((done) => (before.release = done));
+    late = before;
+    put = shopPut((d) => d.includes('"wishlist":false'));
+    await page.locator('[data-shop-wishlist]').uncheck();
+    await put;
+    await isRead;
+    const newer = page.waitForResponse((r) => r.url().endsWith('/api/state'));
+    put = shopPut((d) => d.includes('"wishlist":true'));
+    await page.locator('[data-shop-wishlist]').check();
+    await put;
+    await newer;
+    before.release();
+    await isGiven;
+    await page.waitForTimeout(300);
+    assert(await page.locator('[data-shop-wishlist]').isChecked(), 'a late answer does not undo a change saved after it was asked');
+    slow = true;
     put = shopPut((d) => d.includes('"reviewMail"'));
     await page.locator('[data-shop-review-mail]').check();
     await put;

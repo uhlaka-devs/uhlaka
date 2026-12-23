@@ -1471,9 +1471,18 @@ function openForm(name: string): void {
   view = 'forms';
 }
 
+/**
+ * The site read again, once something was saved. Of several reads under way
+ * only the last counts: one asked before a later change was saved, and
+ * answered after it, would put the old value back on the screen.
+ */
+let reads = 0;
 async function reload(): Promise<void> {
+  const read = ++reads;
   try {
-    site = await api.state();
+    const answer = await api.state();
+    if (read !== reads) return;
+    site = answer;
     await draw();
   } catch (error) {
     fail(error);

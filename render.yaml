@@ -1,0 +1,25 @@
+# Uhlaka on Render with one click (ADR 0087 d3): the "Deploy to Render" button
+# reads this file. It runs the image each release publishes, with the site on a
+# disk of its own, which Render offers only on a paid instance.
+#
+# Once it is live, open the service's address: it asks for the setup code, which
+# Render made and shows under Environment, as UHLAKA_SETUP_CODE.
+# https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: uhlaka
+    runtime: image
+    image:
+      url: ghcr.io/uhlaka-devs/uhlaka:latest
+    plan: 0.5c-512mb
+    healthCheckPath: /_/health
+    disk:
+      name: site
+      mountPath: /site
+      sizeGB: 1
+    envVars:
+      - key: PORT
+        value: '4321'
+      - key: UHLAKA_SETUP_CODE
+        generateValue: true
+      # The address is Render's (RENDER_EXTERNAL_URL) until a domain of yours is set here as UHLAKA_PUBLIC.

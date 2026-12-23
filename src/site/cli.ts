@@ -9,6 +9,7 @@
  *                                         home page (ADR 0107); dynamic unless --mode=files (ADR 0087);
  *                                         with --from, the site of an existing installation instead (ADR 0086 d10)
  *   uhlaka edit <site.db> [port]          open the visual editor in a browser
+ *   uhlaka desktop <folder>              what the desktop app runs: the site in that folder of sites, made if new (ADR 0087 d2)
  *   uhlaka style <site.db> <style.json>   set and publish the site's style
  *   uhlaka export <site.db> <folder>      write the published site as static files
  *   uhlaka upload <site.db>               send what changed to the static host set in Deploy as static site (ADR 0086)
@@ -60,14 +61,15 @@ import { startForms } from './forms.ts';
 import { startRuntime } from './runtime.ts';
 import { openShared } from './shared.ts';
 import { smtpMailer } from './mail.ts';
-import { cleanPublicAddress } from './accounts.ts';
+import { cleanPublicAddress, SETUP_CODE_MIN } from './accounts.ts';
 import { startEditor } from './server.ts';
 import { DEFAULT_STYLE } from './shipped.ts';
 import { databaseKind, shownAddress, Store } from './store.ts';
 import { type ExtensionOffer, extensionHost } from './extensions.ts';
 import type { Signer } from './signature.ts';
 import { startConfined } from './extension-runner.ts';
-import { newer, outsideRange, update } from './update.ts';
+import { isCompiled, newer, newerRelease, outsideRange, update } from './update.ts';
+import { desktop, inputEnded } from './desktop.ts';
 import { closeSiteFiles } from './site-files.ts';
 import { backUpFirst, rollback } from './rollback.ts';
 import { catalog } from './catalog.ts';
@@ -113,6 +115,7 @@ Usage:
 
 UHLAKA_SITE and UHLAKA_PUBLIC stand for the site and the public address when they are not given,
 and UHLAKA_START for how a new site starts: sample (its sample pages, as drafts, the default) or empty.
+UHLAKA_SETUP_CODE (16 characters or more) opens the first page at the site's own address, while the site has no owner.
 Backups are kept in UHLAKA_BACKUPS, or in "backups" beside the site's file.
 An encrypted copy is put back with its passphrase in UHLAKA_BACKUP_PASSPHRASE.
 The media library's files are kept in UHLAKA_MEDIA, or in "<site>-media" beside the site's file
@@ -152,6 +155,20 @@ async function bring(store: Store, mode: 'served' | 'files', file: string): Prom
   await store.setUploadSettings({ ...DEFAULT_UPLOAD_SETTINGS, reach: mode });
   await store.restoreRows(readBackup(file), (await backupHeader(file)).schema);
   return true;
+}
+
+/** The address the image is given when nobody says another (docker/Dockerfile). */
+const IMAGE_PUBLIC = 'http://localhost:4321';
+
+/**
+ * The address people open, from the environment: UHLAKA_PUBLIC, or, while that
+ * is not set (or is only the image's own default), the one a ready platform
+ * gives the service it runs (ADR 0087 d3): Render's and Railway's.
+ */
+export function publicFrom(env: Record<string, string | undefined>): string {
+  const given = env.UHLAKA_PUBLIC ?? '';
+  if (given && given !== IMAGE_PUBLIC) return given;
+  return env.RENDER_EXTERNAL_URL || (env.RAILWAY_PUBLIC_DOMAIN ? `https://${env.RAILWAY_PUBLIC_DOMAIN}` : '') || given;
 }
 
 /** What an extension asks for, said before it is installed. */
@@ -225,7 +242,7 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
   // Without a command: the site here, made if new, edited on this computer or served for others.
   if (!words.length) {
     const site = process.env.UHLAKA_SITE || 'site.db';
-    const served = option('public') || process.env.UHLAKA_PUBLIC;
+    const served = option('public') || publicFrom(process.env);
     const store = await openSite(site);
     // Asked only of a site that is not there yet.
     const start = (await store.isEmpty()) ? await askStart(option('start') || process.env.UHLAKA_START || '') : 'sample';
@@ -445,6 +462,21 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
     );
     return editor;
   }
+  if (command === 'desktop' && dbPath) {
+    return desktop({
+      sites: dbPath,
+      open: async (file) => {
+        const store = await openSite(file);
+        // On one's own computer, a new site is static (ADR 0087 d5).
+        await fill(store, 'files', startOf(process.env.UHLAKA_START || ''));
+        return store;
+      },
+      start: (store, file, port) => startEditor(store, { ...mail(), ...kept(file), siteFile: resolve(file), port }),
+      // From the sources there is nothing to replace, and nothing to offer.
+      newerRelease: async () => (isCompiled() ? newerRelease() : ''),
+      gone: inputEnded(0),
+    });
+  }
   if (command === 'import' && dbPath && extra) {
     if (!existsSync(extra)) throw new Error(`${extra} does not exist`);
     // Read and understood before anything is written: a file that is not an export creates nothing.
@@ -544,11 +576,14 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
     if (missing()) throw new Error(`${shown} does not exist`);
     if (!option('public')) throw new Error('give the address people will open, like --public=https://cms.example.com');
     const store = await openSite(dbPath);
-    const editor = await startEditor(store, { ...mail(), ...kept(dbPath), public: option('public'), port: option('port') ? Number(option('port')) : 4321, hostname: option('host') || '127.0.0.1' });
+    // The code a one-click platform made (ADR 0087 d3): the site's address asks for it while nobody owns the site.
+    const setupCode = (process.env.UHLAKA_SETUP_CODE ?? '').trim();
+    if (setupCode && setupCode.length < SETUP_CODE_MIN) console.log(`UHLAKA_SETUP_CODE is not used: it must be at least ${SETUP_CODE_MIN} characters, so that nobody guesses it.`);
+    const editor = await startEditor(store, { ...mail(), ...kept(dbPath), setupCode, public: option('public'), port: option('port') ? Number(option('port')) : 4321, hostname: option('host') || '127.0.0.1' });
     console.log(
       `Serving ${shown} on port ${editor.port}: the site at ${option('public').replace(/\/+$/, '')}/, its editor at ${editor.url}\n\n` +
         (editor.setupUrl
-          ? `Nobody has an account yet. Open this link within the hour to make the owner's account; it works once. Started again, the editor prints a new one.\n\n  ${editor.setupUrl}\n`
+          ? `Nobody has an account yet. Open this link within the hour to make the owner's account; it works once. Started again, the editor prints a new one.\n\n  ${editor.setupUrl}\n${setupCode.length >= SETUP_CODE_MIN ? `\nOr open the site's address and type the setup code (UHLAKA_SETUP_CODE, in the platform's settings of this service).\n` : ''}`
           : 'Sign in there with your account.\n'),
     );
     return editor;
@@ -623,9 +658,15 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
   return undefined;
 }
 
-if (import.meta.main && Bun.argv[2] === '__extension-runner') startConfined();
-else if (import.meta.main) {
-  main(Bun.argv.slice(2)).catch((error: unknown) => {
+// In the single executable this file is always the one that runs. Asked too, because on Windows Bun 1.4 says
+// `import.meta.main` is false there, and the program ended without a word (every release up to 0.1.0-alpha.17).
+const isMain = import.meta.main || isCompiled();
+if (isMain && Bun.argv[2] === '__extension-runner') startConfined();
+else if (isMain) {
+  const ran = main(Bun.argv.slice(2));
+  // The desktop app's site ends with the app (ADR 0087 d2), whatever else still waits.
+  void ran.then((server) => server && 'ended' in server && (server.ended as Promise<void>).then(() => process.exit(0))).catch(() => {});
+  ran.catch((error: unknown) => {
     console.error(`${NAME}: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;
   });
