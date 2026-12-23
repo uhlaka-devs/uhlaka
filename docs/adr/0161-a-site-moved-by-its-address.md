@@ -1,10 +1,10 @@
 # ADR 0161 — A site moved from Wix, Squarespace or Shopify by its address
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-23, through Elena: "ai acordul lui David pentru toate")
 - **Date:** 2026-12-22
 - **Asked by:** Elena, 2026-12-22: build what the competition has and we do
-  not, and what goes past it. This piece is a proposal of the comparison
-  (`uhlaka-private` #105), waiting for David's yes.
+  not, and what goes past it. It was a proposal of the comparison
+  (`uhlaka-private` #105).
 - **Builds on:** ADR 0009 and ADR 0012 (the WordPress import and its screen),
   ADR 0027 (only public addresses are reached), ADR 0117 d7 (translations
   brought), ADR 0125 (players), ADR 0142 (redirects)

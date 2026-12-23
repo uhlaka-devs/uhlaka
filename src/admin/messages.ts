@@ -2437,6 +2437,10 @@ export const en = {
     moving: 'Moving the files: {done} of {of}. The site keeps showing them meanwhile.',
     moved: 'All the files are moved.',
     stopped: 'The move stopped, and the site still uses the files where they were: {error}',
+    privateBucket: 'Bucket for files sold (private, optional)',
+    privateBucketHint: 'Files you sell and pictures in reviews never go to the public bucket. Leave this empty to keep them on this server. Name another bucket of the same storage, one nobody can read without the key, when the site runs on more than one server or its server keeps no disk of its own.',
+    shopOnServer: 'Files you sell and pictures in reviews stay on this server, in {where}, where only buyers get them.',
+    shopPrivate: 'Files you sell and pictures in reviews are kept in the private bucket {where}, where only buyers get them.',
   },
   files: {
     upload: { document: 'Upload a document', audio: 'Upload a sound file', video: 'Upload a video', captions: 'Upload captions (.vtt)' } as Record<string, string>,
