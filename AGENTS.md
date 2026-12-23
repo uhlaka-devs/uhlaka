@@ -62,6 +62,15 @@ Rules that keep the site editable and good-looking:
   reach visitors as a card that loads the player when they press Load, so the
   service sets nothing before they agree (ADR 0125). Leave `embedsAtOnce` out
   of the settings unless the owner asks for players to load at once.
+- **Outside services** (ADR 0156): `settings.services` holds ids only
+  (`analytics`, `ads`, `adsLabel`, `meta`, and one of `crisp` or `tawk`), set
+  by the owner in Settings → Site and never taken from a content file. The
+  list and each service's addresses are in `src/core/measure.ts`; the page's
+  script, which asks the visitor first, is `src/site/measure-script.ts`. In
+  `runtime.ts`, `file()` answers a page with no service allowed unless it is
+  given `open`: only a page anyone may see, to someone not signed in to the
+  admin. Keep any new page closed. What a page under `/_/` has to tell goes in
+  a `measureMark`, never with a name, an address or an order's secret.
 - **Every page** gets a `description` (one or two sentences, for search
   engines) and `inMenu` when it belongs in the menu; `settings.menu: null` lets
   the site make the menu from those pages. `published` the same as `draft`
@@ -185,6 +194,13 @@ Rules that keep the site editable and good-looking:
   `shop.files` (base64) and reach buyers only after payment. A type that
   sells may set `reviews: true`; reviews themselves are written by buyers on
   the site, never in a content file.
+- **Google Shopping** (ADR 0165): `shop.settings.google: true` serves
+  `/google-products.xml` (and `/<language>/google-products.xml`) for Google
+  Merchant Center. A product's `gtin` (its barcode; each combination's own in
+  `variants`), `brand` and `condition` (`used`, `refurbished`) are written only
+  when known: never invent a barcode. `notOnGoogle: true` keeps one out. In
+  code, the file is `googleFeed` in `src/parts/shop/google.ts`; an item's `id`
+  is the product's address and must not change shape, or Google forgets it.
 - **Shipping zones** (ADR 0134 d4): `ShopSettings.zones` lists countries
   (or `rest: true`, every country no other zone lists); a way that sends
   may carry `zones` (zone id → price). `methodsTo(settings, country)` is the
@@ -407,6 +423,13 @@ What Uhlaka is and what it does: [README.md](README.md),
   (RFC 8058); that route must leave on a plain POST with no other values. A
   view may be placed in `people`, a screen in the People group. No tracker
   in a message, ever.
+- **People brought from another service** (ADR 0159): an action
+  whose one `ask` is of kind `people` (with `uses: ["mail"]`, run only from a
+  form view) takes `{ people, file, at }`, at most 500 at a time, and answers
+  `{ added }`. The program keeps each address as `brought`: one message
+  ever, no `entry`, with a link to the extension's own page, until a POST
+  there carries the secret (`given`) the program put in the link. Forgotten
+  before that, only its hash stays. Never add a way around the one message.
 - **Stays, people and lists** (ADR 0148): `host.orders.make` takes
   `quantity` (1–366, the nights of a stay) and `coupon` (the shop's own rules
   decide; an error starting `coupon:` makes no order). `host.orders.refund`
@@ -525,6 +548,15 @@ What Uhlaka is and what it does: [README.md](README.md),
   `chores`). A static export of a closed site is `closedExport`: the closed
   page as `index.html` and `404.html`, and only the files it shows. Admin:
   `GET`/`PUT /api/closed`, `POST /api/closed/link`, the owner's only.
+- **The trash** (ADR 0155): the admin deletes through `store.putInTrash(kind,
+  slug, userId)`; `putBack(id)`, `deleteForGood(id)`, and `forgetOldTrash()`
+  from the clock after `TRASH_DAYS`. The row keeps the draft and what is
+  published; versions, authors, notes, comments, conversations and reactions stay in
+  their tables under the address `~<id>`, so erasing a person's data reaches
+  them. A new table that names an entry must be moved in `moveBeside`, and a
+  query over all of them must leave out addresses that start with `~`.
+  `deletePage`, `deleteSection` and `deleteEntry` still delete for good (a
+  moderator's topic, a ready-made site laid over another).
 - **An entry moved or locked** (ADR 0152 d1, d2): `store.moveEntry(type,
   from, to)` (`POST /api/move` with `kind`) moves everything that names the
   entry and adds a redirect for each language; a type that sells refuses it.
@@ -680,6 +712,14 @@ What Uhlaka is and what it does: [README.md](README.md),
   never imported. A product's WPML or Polylang translations come as its
   translations (words, gallery, table of attributes; the price and stock are
   the main one's), one only in another language with `only` (ADR 0150 d4).
+- **Products from a CSV** (ADR 0158): `planProducts`
+  (`src/import/products-csv.ts`) reads Uhlaka's own columns
+  (`PRODUCT_COLUMNS`, what `GET /api/shop/products.csv` writes) or
+  Shopify's (Wix's and Squarespace's rewritten to them by `shop-csv.ts`)
+  into the same `plan.shop`, and `runImport` writes it. A sum that
+  can be read two ways is never guessed. Products already here change only
+  in price or stock, only with `update=prices,stock`; never their words.
+  Read and write any CSV with `src/core/csv.ts`.
 - **The WordPress import's types and fields** (ADR 0150): a category or a
   kind goes into a new type or into one of the site's (`categories=news:work`,
   `types=portfolio:work`; `planImport`'s `siteTypes`, the plan's `into`).
@@ -689,6 +729,14 @@ What Uhlaka is and what it does: [README.md](README.md),
   fields (never with a rule), the entry's value in its `fields`. Galleries
   (block editor, `[gallery]`, Jetpack) become gallery blocks, 48 pictures
   each (`content.ts`).
+- **A site moved by its address** (ADR 0161): `readOldSite`
+  (`src/import/crawl.ts`) reads a public site through `publicFetch` only, no
+  redirect followed unchecked; `readPage` (`oldpage.ts`) reads one page and
+  `planOldSite` (`oldsite.ts`) makes the `ImportPlan` that `runImport` carries
+  out. `POST /api/import/site` reads, `GET /api/import` says `reading` then
+  `read`, `POST /api/import/site/run` writes. Products are never read from a
+  page. Tests give `fetchSite` with `test/fixtures/old-sites.ts`; when a
+  service changes its markup, add what it writes now there first.
 - **Products to download and reviews** (ADR 0126): a product's `files`
   name files uploaded to `/api/shop/files` (`Store.addShopFile`), kept beside
   the library's files (never in a public bucket, ADR 0163) and named as they are, but listed only in `shop_files`:
@@ -812,6 +860,12 @@ What Uhlaka is and what it does: [README.md](README.md),
 - **What anyone reads through the API** is what the site shows everyone: a
   published page or entry goes out through `forEveryone` in `api-v1.ts`
   (no block with a `who`, no quiz answers), as the export's data does.
+- **Notes between colleagues** (ADR 0160): the table `notes`, the rules in
+  `src/site/notes.ts` (who may do what, what waits for whom, who is emailed),
+  one address for the admin (`/api/notes`), `/api/v1/notes` and the MCP tools
+  `list_notes`, `add_note`, `update_note`. A note never reaches the site:
+  nothing that draws, exports or publishes may read that table. Whatever
+  moves or deletes a page, a section or an entry moves or deletes its notes.
 - **The security screen** (ADR 0133) reads its checks in
   `src/site/security.ts` from what the site keeps: values and tags, never
   sentences (the admin's `Security.svelte` says them). A new kind of risk
@@ -838,13 +892,13 @@ What Uhlaka is and what it does: [README.md](README.md),
 - **Words** the admin or the site shows are in the language packs
   (`languages/`), English first, checked by the tests; Romanian ships
   complete.
-  Every other language is the community's (ADR 0137): translated on Weblate
-  in `uhlaka-devs/uhlaka-languages`, never added to `languages/` here. A new
+  Every other language is the community's (ADR 0137): translated on
+  uhlaka.org (ADR 0164), kept in `uhlaka-devs/uhlaka-languages`, never added to `languages/` here. A new
   English message is translated only into Romanian in the same change; the
   platform's first pass by AI drafts the others. Packs are downloaded from
   the signed list `languages.json` (`src/site/language-catalog.ts`) into the
   installation's `languages` folder; `bun tools/languages.ts` turns the
-  words into Weblate's form and back.
+  words into that repository's form (i18next v4) and back.
 - **A page is kept apart from its frame** (ADR 0113): a served site keeps
   each page's own part and, per layout and language, the frame (header,
   menu, layout sections, footer, pop-ups) in `.frames/`; `SiteBuilder.file`

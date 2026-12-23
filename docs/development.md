@@ -112,6 +112,8 @@ bun run coverage           # the table, coverage/all.lcov, and the gate
 bun tools/build.ts dist-bin --targets=linux-x64   # the program as one file (all platforms without --targets)
 ```
 
+The desktop app (ADR 0087 d2) is a small launcher in Go (`desktop/`) around that program: `uhlaka desktop <folder>` (`src/site/desktop.ts`) makes and serves the site, and the launcher starts it, opens the browser and draws the icon in the tray. The two speak by lines on the program's output that start with `@uhlaka-desktop `. After `tools/build.ts`, `bun tools/desktop.ts dist-bin --apps=windows,linux` packs `Uhlaka-Setup.exe` and the AppImages (needs Go, `makensis` and `mksquashfs`); `--apps=macos` packs `Uhlaka.dmg`, on a Mac only. `bun e2e/desktop.ts <the app>` tries one; the workflow "Desktop app" does it on the three systems, and the release publishes the files it tried. `cd desktop && go test .` runs the launcher's own tests. The icons are drawn from `brand/` by `node tools/desktop-icons.cjs`.
+
 The site as a Cloudflare Worker (ADR 0116): `bun tools/worker.ts dist-worker` builds it, with `wrangler.json` beside it; `cd dist-worker && bunx wrangler dev` runs it on this machine with a local D1 and R2 (the first owner's link is in its log); `UHLAKA_TEST_WORKER=1 bun test test/worker-runtime.test.ts` builds, starts and uses it, as CI does: a picture's sizes by the Images binding, mail through `cloudflare:sockets`, the cron trigger, a backup in R2 and an extension in a Dynamic Worker. `bun tools/worker.ts --pack <file>` writes the Worker as one JSON, the release's `uhlaka-worker.json`, which `uhlaka cloudflare` sends to the owner's account (from the sources it builds it on the spot).
 
 A release: set the version in `package.json` (alpha, beta and release candidate versions carry a dash, ADR 0045; which number goes up is ADR 0145: MAJOR when it breaks an extension, a style, the API or the MCP tools, or takes a database step that cannot be undone; MINOR when it adds; PATCH when it only fixes), then push the tag `v<version>`, or run the Release workflow by hand.
@@ -125,6 +127,7 @@ src/site/     the store (SQLite, Postgres or MySQL), the static export, the edit
 src/parts/    the parts (ADR 0076 d6): the shop and visitor accounts, each loaded by its gate only when on
 src/admin/    the editor: a Svelte 5 app and the script that runs inside the canvas
 styles/       the ready-made styles, as JSON
+desktop/      the desktop app's launcher, in Go (ADR 0087 d2)
 languages/    the shipped language packs, as JSON (more from UHLAKA_LANGUAGES, and those downloaded, ADR 0137)
 docs/adr/     decisions, with their reasons
 ```

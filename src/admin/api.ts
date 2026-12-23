@@ -3,8 +3,10 @@
  * the key from the address the command printed; on a served admin, the
  * session cookie and a header only the admin's own page sends (ADR 0022).
  */
-import type { AccountSection, Closed, Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, RedirectRefused, ExtensionCollection, ExtensionTemplates, ExtensionType, Page, Post, ShopSettings, Site, SiteStyle, OrderState, Coupon, Popup, FieldIssue, KeptPart, Words } from '../core/index.ts';
+import type { AccountSection, Closed, Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, RedirectRefused, ExtensionCollection, ExtensionTemplates, ExtensionType, Page, Post, ShopSettings, Site, SiteStyle, OrderState, Coupon, Popup, FieldIssue, KeptPart, PersonBrought, Words } from '../core/index.ts';
 import { SECTION_KIND, SITE_PAGE_KIND } from '../core/index.ts';
+import type { GoogleReport } from '../parts/shop/google.ts';
+export type { GoogleReport };
 import type { DownloadShown, Order } from '../parts/shop/pages.ts';
 import type { ViewDocument } from '../view/index.ts';
 import type { ExtensionOffer } from '../site/extensions.ts';
@@ -342,6 +344,13 @@ export interface Person {
   name: string;
   role: Role;
 }
+export type { NotePerson, NoteShown, NoteThread } from '../site/notes.ts';
+import type { NoteThread } from '../site/notes.ts';
+export interface NotesState {
+  notes: NoteThread[];
+  /** How many conversations, on any page, wait for this person. */
+  waiting: number;
+}
 /** Where an entry is in its review (ADR 0055 d4). */
 export interface ReviewInfo {
   state: 'waiting' | 'returned';
@@ -474,6 +483,8 @@ export interface State {
   me: Me;
   /** Who has an account, for an entry's author and the names in the lists (ADR 0055). */
   people: Person[];
+  /** How many conversations between colleagues wait for this person (ADR 0160 d3). */
+  notesWaiting: number;
   /** The admin is served to others, with accounts; false on one's own computer. */
   accounts: boolean;
   /** On one's own computer: the site's file, for `uhlaka mcp` (ADR 0103 d5). */
@@ -497,6 +508,21 @@ export interface State {
   forms: FormInfo[];
   posts: PostInfo[];
   entries: Record<string, PostInfo[]>;
+}
+
+/** Something deleted, kept for a while (ADR 0155). `kind`: `page`, `section` or a type's id. */
+export interface TrashItem {
+  id: string;
+  kind: string;
+  slug: string;
+  title: string;
+  published: boolean;
+  userId: string;
+  at: string;
+}
+interface Trash {
+  trash: TrashItem[];
+  days: number;
 }
 
 /** An installed extension as the admin is told (ADR 0026). The owner is told more. */
@@ -810,6 +836,8 @@ export const api = {
   saveExtensionRow: (name: string, collection: string, row: Record<string, unknown>, id: string | null) => call<{ rows: Record<string, unknown>[] }>('PUT', `/api/extensions/${name}/rows/${collection}`, { id, row }),
   deleteExtensionRow: (name: string, collection: string, id: string) => call<{ rows: Record<string, unknown>[] }>('DELETE', `/api/extensions/${name}/rows/${collection}?id=${encodeURIComponent(id)}`),
   runExtensionAction: (name: string, action: string, input: Record<string, unknown>) => call<{ answer: unknown }>('POST', `/api/extensions/${name}/run/${action}`, { input }),
+  /** A part of a list of people from another service (ADR 0159), at most `PEOPLE_AT_ONCE`, for the action that takes it. */
+  bringPeople: (name: string, action: string, people: PersonBrought[], file: string) => call<{ added: number; skipped: number }>('POST', `/api/extensions/${name}/run/${action}`, { people, file, agreed: true }),
   runOnBlock: (name: string, action: string, block: Block, slug: string, ask: Record<string, string>, fixed = false) => call<{ block: Block }>('POST', `/api/extensions/${name}/run/${action}`, { block, slug, ask, fixed }),
   runOnPage: (name: string, action: string, page: Doc, ask: Record<string, string>, fixed = false) => call<{ page: Page }>('POST', `/api/extensions/${name}/run/${action}`, { page, ask, fixed }),
   runEachLanguage: (name: string, action: string, slug: string, kind: Kind, ask: Record<string, string>) => call<{ done: string[]; skipped: string[] } & Lists>('POST', `/api/extensions/${name}/each/${action}`, { slug, kind, ask }),
@@ -857,7 +885,13 @@ export const api = {
   /** The builder's lists: what a save or a publish through the public API leaves to be read again. */
   lists: () => call<Lists>('GET', '/api/lists'),
   /** Says this page is open here, and hears who else has it open and when it was last saved (ADR 0098 d2). */
-  editing: (slug: string, kind: Kind) => call<{ editors: { name: string }[]; revision: string | null }>('POST', '/api/editing', { slug, kind }),
+  editing: (slug: string, kind: Kind) => call<{ editors: { name: string }[]; revision: string | null; notes: string }>('POST', '/api/editing', { slug, kind }),
+  /** Notes between colleagues (ADR 0160): one page's conversations, or every open one; each write answers with that page's as they are now. */
+  notes: (at?: { slug: string; kind: Kind }) => call<NotesState>('GET', at ? `/api/notes?kind=${encodeURIComponent(at.kind)}&slug=${encodeURIComponent(at.slug)}` : '/api/notes'),
+  addNote: (note: { slug: string; kind: Kind; block?: string; for?: string; parent?: string; text: string }) => call<NotesState>('POST', '/api/notes', note),
+  editNote: (id: string, text: string) => call<NotesState>('PUT', '/api/notes', { id, text }),
+  settleNote: (id: string, done: boolean) => call<NotesState>('PUT', '/api/notes', { id, done }),
+  deleteNote: (id: string) => call<NotesState>('DELETE', `/api/notes?id=${encodeURIComponent(id)}`),
   leaveEditing: () => call<{ ok: boolean }>('DELETE', '/api/editing'),
   /** A link to the draft for someone without an account, for 7 days (ADR 0098 d3); and every such link stopped. */
   /** `outside`: the same draft on the site's own front end, when the owner named its preview address (ADR 0104 d3). */
@@ -868,6 +902,10 @@ export const api = {
   /** A type's own page (`<type>` or `<type>@<category>`) in the site's other languages (ADR 0152 d5): its words there, and the places it has. */
   templateWords: (id: string) => call<{ words: Record<string, Record<string, Words>>; places: { key: string; value: Words }[] }>('GET', `/api/template-words?kind=${encodeURIComponent(`template:${id}`)}`),
   setTemplateWords: (id: string, language: string, words: Record<string, Words>) => call<{ words: Record<string, Record<string, Words>> } & Lists>('PUT', `/api/template-words?kind=${encodeURIComponent(`template:${id}`)}`, { language, words }),
+  /** The trash (ADR 0155): what was deleted, put back or deleted for good. */
+  trash: () => call<Trash>('GET', '/api/trash'),
+  putBack: (id: string) => call<Trash & Lists>('POST', '/api/trash', { id }),
+  deleteForGood: (id: string) => call<Trash>('DELETE', `/api/trash?id=${encodeURIComponent(id)}`),
   remove: (slug: string, kind: Kind = 'page') => call<Lists>('DELETE', `/api/page?kind=${kind}&slug=${encodeURIComponent(slug)}`),
   publish: async (slug: string, kind: Kind = 'page'): Promise<Lists> => {
     const at = v1Of(kind);
@@ -901,6 +939,8 @@ export const api = {
   /** Today's rates from the main currency (ADR 0134 d2), by code: read by the site at most once a day. */
   /** Carts left behind (ADR 0135 d3), counted over the last 30 days. */
   shopCarts: () => call<{ left: number; reminded: number; back: number; mails: { sent: number; back: number }[] }>('GET', '/api/shop/carts'),
+  /** The products offered to Google Shopping, and those left out (ADR 0165 d4). */
+  shopGoogle: () => call<GoogleReport>('GET', '/api/shop/google'),
   shopRates: () => call<{ main: string; today: Record<string, { rate: number; source: 'ecb' | 'bnr'; day: string }> }>('GET', '/api/shop/rates'),
   /** Turned on, `products` names the type of products it makes, when it makes one. */
   setShop: (settings: Omit<Partial<ShopSettings>, 'seller'> & { seller?: Partial<ShopSettings['seller']>; products?: { name: string; singular: string } }) => call<{ settings: ShopSettings }>('PUT', '/api/shop', settings),
@@ -1047,6 +1087,18 @@ export const api = {
       `/api/import/run?types=${encodeURIComponent(choices.types.join(','))}&categories=${encodeURIComponent(choices.categories.join(','))}&images=${choices.images ? 1 : 0}&settings=${choices.settings ? 1 : 0}${choices.shop === undefined ? '' : shopQuery(choices.shop)}`,
       file,
     ),
+  /** Starts reading a site by its address (ADR 0161); `importProgress` says how far it is, then what would come. */
+  importSite: (address: string, mine: boolean) => call<ImportProgress>('POST', '/api/import/site', { address, mine }),
+  importSiteRun: (choices: { images: boolean; settings: boolean }) => call<ImportProgress>('POST', '/api/import/site/run', choices),
+  /** A list of products (ADR 0158): what the owner said of its prices, and what it changes of the products here. */
+  importProducts: (file: Blob, answers: { currency: string; prices: 'with' | 'without'; weight: 'kg' | 'g' | 'lb' | 'oz' }, choices: { images: boolean; update: string[] }) =>
+    send<ImportProgress>(`/api/import/run?images=${choices.images ? 1 : 0}&update=${choices.update.join(',')}${shopQuery(answers)}`, file),
+  /** A selling type's products as a CSV file (ADR 0158 d4): fetched, because a link could not carry the key. */
+  async productsFile(kind: string): Promise<Blob> {
+    const response = await fetch(`/api/shop/products.csv?kind=${encodeURIComponent(kind)}`, { headers: who() });
+    if (!response.ok) await answer(response);
+    return response.blob();
+  },
   importProgress: () => call<ImportProgress>('GET', '/api/import'),
   importForget: () => call<ImportProgress>('DELETE', '/api/import'),
   /** The body is the file itself; the server reads what it is from its bytes. */
@@ -1085,6 +1137,9 @@ export const api = {
   readySites: (language = '') => call<{ sites: ReadyCard[]; blank: boolean }>('GET', `/api/ready-sites${language ? `?language=${encodeURIComponent(language)}` : ''}`),
   /** Copies one: whole into a site with nothing of its own (`new`), only its style, or its pages beside the site's own. */
   applyReadySite: (id: string, how: 'new' | 'style' | 'pages', without = false) => call<{ report: ReadyReport }>('POST', `/api/ready-sites/${encodeURIComponent(id)}`, { how, without }),
+  /** Whether a site without an owner is opened with its platform's setup code (ADR 0087 d3), and the code, for the first page's link. */
+  setup: () => call<{ code: boolean }>('GET', '/api/setup'),
+  openSetup: (code: string) => call<{ secret: string }>('POST', '/api/setup', { code }),
   link: (secret: string) =>
     call<{ kind: 'setup' | 'invite' | 'reset'; email: string; name: string; site?: { name: string; language: string }; languages?: { language: string; name: string; reviewed?: number; download?: boolean }[]; ready?: ReadyCard[] }>('POST', '/api/link', { secret }),
   useLink: (secret: string, fields: { name?: string; email?: string; password: string; siteName?: string; language?: string; ready?: string }) => call<{ me: Me } | CodeNeeded>('POST', '/api/link/use', { secret, ...fields }),

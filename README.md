@@ -3,9 +3,9 @@
 # Uhlaka
 
 **A website builder you own.** Open source, for any kind of site: a business
-card, a portfolio, a blog, a catalogue, a shop or a site for members, and soon
-bookings and courses. You build it by arranging blocks on the real page, and
-change its look without ever breaking it.
+card, a portfolio, a blog, a catalogue, a shop, a site for members, bookings or
+courses. You build it by arranging blocks on the real page, and change its look
+without ever breaking it.
 
 Website and documentation: **[uhlaka.org](https://uhlaka.org)**.
 
@@ -72,6 +72,7 @@ it apart is how, and the difference is in the details.
   anywhere.
 - Publish now or at a set hour; the last twenty publications kept, to bring one
   back.
+- A trash: what you delete stays 30 days, to be put back as it was.
 - A check before publishing: links that lead nowhere, pictures without a
   description.
 
@@ -146,6 +147,9 @@ it apart is how, and the difference is in the details.
 - Bring a WordPress site from its export file: pages, posts, images, menu and
   categories, with links rewritten and old addresses still working. You see
   what would come over before anything is written.
+- Bring a site from Wix, Squarespace, Shopify or anywhere else by its address
+  alone: its public pages become pages you edit, with pictures, menu and old
+  addresses.
 - Take the content of a Uhlaka site to another in one file, from Export to
   Import: pages, entries, sections, forms, pictures, the style and settings.
 
@@ -153,7 +157,17 @@ Part by part, with what is still missing: [docs/status.md](docs/status.md).
 
 ## Install
 
-The installer asks, one step at a time, where the site will live: only this
+Without a terminal ([ADR 0087](docs/adr/0087-the-kind-of-site-chosen-at-download.md)),
+from the first release after 0.1.0-alpha.17:
+
+- **On your computer**, for a static site: download the app from the
+  [releases](https://github.com/uhlaka-devs/uhlaka/releases) and open it.
+  `Uhlaka-Setup.exe` for Windows, `Uhlaka.dmg` for macOS, `Uhlaka-x64.AppImage`
+  for Linux. The site is kept in `Documents/Uhlaka`.
+- **On Render**, for a site with everything working:
+  [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/uhlaka-devs/uhlaka)
+
+Or with one command. The installer asks, one step at a time, where the site will live: only this
 computer, a server of yours, Docker, or a ready platform (Railway, Render,
 Fly.io) ([ADR 0048](docs/adr/0048-the-installer-in-steps.md)), and how a new
 site starts: with sample pages to put your own words in, or empty.
@@ -208,7 +222,8 @@ Four stages, each ending with something you can use
    couriers (*done*), e-invoicing (*done*), member levels (*done*), subscriptions
    (*done*), bookings (*done*), newsletters (*done*), and the whole site on
    Cloudflare Workers (*built, not yet released*).
-4. **Further:** courses, a forum, and several sites from one installation.
+4. **Further:** courses (*done*), conversations across the site instead of a
+   forum (*done*), and several sites from one installation.
 
 ## For developers
 
