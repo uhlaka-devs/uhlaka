@@ -2692,6 +2692,8 @@ export const en = {
     left: 'Left out, until you turn it on: {names}.',
     fromExtension: 'From {name}',
     none: 'There are no ready-made sites.',
+    more: 'More ready-made sites come as extensions: a school, a hotel, a garage, a magazine and others. Turn one on and its sites show here.',
+    moreOpen: 'See the extensions',
   },  look: {
     heading: 'Design',
     open: 'Design',

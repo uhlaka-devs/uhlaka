@@ -1,0 +1,159 @@
+{
+  "spec": "uhlaka.style/1",
+  "name": "Poster",
+  "tokens": {
+    "color": {
+      "background": "#ffffff",
+      "surface": "#f3f1ec",
+      "text": "#111111",
+      "muted": "#55524c",
+      "border": "#111111",
+      "primary": "#d63a0f",
+      "on-primary": "#ffffff",
+      "link": "#b32f0a",
+      "sun": "#ffc62e",
+      "on-sun": "#111111",
+      "tint-1": "#ffe08a",
+      "tint-2": "#ffc9b8",
+      "tint-3": "#cfe5ff",
+      "tint-4": "#d5f0c8"
+    },
+    "space": {
+      "xs": "0.5rem",
+      "sm": "1rem",
+      "md": "2rem",
+      "lg": "4.5rem",
+      "xl": "6.5rem"
+    },
+    "radius": {
+      "none": "0",
+      "sm": "0",
+      "md": "0",
+      "lg": "0"
+    },
+    "font": {
+      "body": "manrope",
+      "heading": "bricolage"
+    },
+    "size": {
+      "sm": "0.9375rem",
+      "base": "1.0625rem",
+      "lg": "1.375rem",
+      "xl": "1.875rem",
+      "2xl": "3.25rem",
+      "3xl": "5.75rem"
+    },
+    "width": {
+      "narrow": "44rem",
+      "content": "66rem",
+      "wide": "80rem"
+    }
+  },
+  "blocks": {
+    "hero": {
+      "style": {
+        "background": {
+          "token": "sun"
+        },
+        "color": {
+          "token": "on-sun"
+        },
+        "buttonBackground": {
+          "token": "on-sun"
+        },
+        "buttonColor": {
+          "token": "sun"
+        }
+      },
+      "variants": {
+        "bold": {
+          "background": {
+            "token": "primary"
+          },
+          "color": {
+            "token": "on-primary"
+          },
+          "buttonBackground": {
+            "token": "on-primary"
+          },
+          "buttonColor": {
+            "token": "primary"
+          }
+        },
+        "centered": {
+          "textAlign": {
+            "value": "center"
+          },
+          "maxWidth": {
+            "token": "narrow"
+          }
+        }
+      }
+    }
+  },
+  "layout": {
+    "header": {
+      "arrangement": "inline",
+      "sticky": true
+    },
+    "footer": {
+      "arrangement": "inline",
+      "style": {
+        "background": {
+          "token": "text"
+        },
+        "color": {
+          "token": "background"
+        }
+      }
+    },
+    "menu": {
+      "current": "pill",
+      "phone": "full"
+    },
+    "text": {
+      "heading": {
+        "weight": "black",
+        "line": "tight",
+        "spacing": "tight"
+      },
+      "menu": {
+        "weight": "bold"
+      },
+      "button": {
+        "weight": "bold",
+        "case": "upper"
+      },
+      "phone": "much-smaller"
+    },
+    "button": {},
+    "field": {},
+    "motion": {
+      "hover": "zoom"
+    },
+    "shop": {
+      "badge": true,
+      "zoom": true,
+      "bar": true
+    }
+  },
+  "dark": {
+    "color": {
+      "background": "#121110",
+      "surface": "#1e1c1a",
+      "text": "#f6f3ec",
+      "muted": "#b4aea2",
+      "border": "#5a554c",
+      "primary": "#ff8a5c",
+      "on-primary": "#230a02",
+      "link": "#ff9f78",
+      "sun": "#ffc62e",
+      "on-sun": "#111111",
+      "tint-1": "#40351a",
+      "tint-2": "#43291f",
+      "tint-3": "#1f2f42",
+      "tint-4": "#263a20"
+    }
+  },
+  "shows": "visitor"
+}

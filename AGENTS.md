@@ -35,7 +35,7 @@ Rules that keep the site editable and good-looking:
   pick a `variant` of the style if one fits.
 - **A style is a document** (ADR 0121: Uhlaka has no themes). To give the
   site one, copy a file from [`styles/`](styles/) into `style.published`
-  (Blueprint, Studio, Plain). A file that says `theme` is still read. Do not
+  (Blueprint, Studio, Plain, Linen, Gazette, Meadow, Signal, Poster). A file that says `theme` is still read. Do not
   invent token names. Each has light and dark colours and follows the
   visitor's device (`"shows": "visitor"`); leave that as it is.
 - **Pictures** are `{ "src": "https://…", "alt": "…" }`, or files carried in
@@ -87,7 +87,9 @@ Rules that keep the site editable and good-looking:
   replacing a page). Start a new site for a common business from one of
   those rather than from nothing; its pages are drafts, and a page that still
   holds one of its example sentences (40 characters or more, in any of its
-  languages) is not published.
+  languages) is not published. Fourteen more come in the data-only extensions
+  `sites-community`, `sites-services` and `sites-leisure`
+  (`uhlaka-devs/uhlaka-extensions`).
 - **A page that works** puts blocks together the way the admin's ready-made
   parts do ([`src/core/patterns.ts`](src/core/patterns.ts), ADR 0107 d1): a
   hero, services, a picture beside text in a two-column group, testimonials,
