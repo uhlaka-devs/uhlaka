@@ -8,7 +8,7 @@
 import { untrack } from 'svelte';
 import { type KeptPart, PATTERN_GROUPS, PATTERNS, patternBlocks } from '../core/index.ts';
 import { matches } from './blockGroups.ts';
-import { api } from './api.ts';
+import { api, proposalQuery } from './api.ts';
 import { t } from './messages.ts';
 
 let { onpick, mine = [], onmine, onforget }: { onpick: (id: string) => void; mine?: KeptPart[]; onmine?: (part: KeptPart) => void; onforget?: (id: string) => void } = $props();
@@ -28,7 +28,7 @@ const groups = $derived(
 
 /** A whole page around the part's blocks: the canvas's stylesheet, then what the part asks of it. No script. */
 const pictureOf = (body: string, css: string): string =>
-  `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/admin/site.css"><style>${css}</style><style>html,body{margin:0;overflow:hidden;pointer-events:none}.cms-empty{min-height:14rem;border-radius:.5rem;background:color-mix(in srgb,currentColor 12%,transparent)}</style></head><body><div id="cms-root">${body}</div></body></html>`;
+  `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/admin/site.css${proposalQuery}"><style>${css}</style><style>html,body{margin:0;overflow:hidden;pointer-events:none}.cms-empty{min-height:14rem;border-radius:.5rem;background:color-mix(in srgb,currentColor 12%,transparent)}</style></head><body><div id="cms-root">${body}</div></body></html>`;
 
 $effect(() => {
   let stopped = false;

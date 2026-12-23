@@ -170,7 +170,7 @@
             "name": "proposal",
             "in": "query",
             "required": false,
-            "description": "A proposal's id (ADR 0166): the pages as that proposal has them, and a write is kept in it instead of in the draft. Needs a key.",
+            "description": "A proposal's id (ADR 0166): the pages as that proposal has them. Needs a key that may `read`.",
             "schema": {
               "type": "string"
             }
@@ -245,7 +245,7 @@
             "name": "proposal",
             "in": "query",
             "required": false,
-            "description": "A proposal's id (ADR 0166): the pages as that proposal has them, and a write is kept in it instead of in the draft. Needs a key.",
+            "description": "A proposal's id (ADR 0166): the pages as that proposal has them. Needs a key that may `read`.",
             "schema": {
               "type": "string"
             }
@@ -307,20 +307,9 @@
             "key": []
           }
         ],
-        "parameters": [
-          {
-            "name": "proposal",
-            "in": "query",
-            "required": false,
-            "description": "A proposal's id (ADR 0166): the pages as that proposal has them, and a write is kept in it instead of in the draft. Needs a key.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
         "requestBody": {
           "required": true,
-          "description": "The page, the revision it was read at, and the choices above. In a proposal, `remove: true` beside a page's `slug` proposes to take the page away.",
+          "description": "The page, the revision it was read at, and the choices above.",
           "content": {
             "application/json": {
               "schema": {
@@ -686,7 +675,7 @@
           "Proposals"
         ],
         "summary": "Propose the menu, the header, the footer or the style; or name the proposal",
-        "description": "`settings` takes only what is given, among `menu`, `logo`, `logoDark`, `logoSize`, `background`, `action`, `header`, `footer`, `footerSection`, `footerLinks`, `backToTop`, `translations`; `style` is a whole style document. Pages are written with `PUT /page?proposal=`.\n\nNeeds a key that may `write`.",
+        "description": "`settings` takes only what is given, among `menu`, `logo`, `logoDark`, `logoSize`, `background`, `action`, `header`, `footer`, `footerSection`, `footerLinks`, `backToTop`, `translations`; `style` is a whole style document. Pages are written with `PUT /proposals/{id}/page`.\n\nNeeds a key that may `write`.",
         "security": [
           {
             "key": []
@@ -754,6 +743,108 @@
                     "preview": "https://example.com/_/preview/…/",
                     "previewUntil": "2026-12-30T10:00:00.000Z"
                   }
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "A new page or entry was made."
+          },
+          "401": {
+            "description": "No key, or not one of the site's."
+          },
+          "403": {
+            "description": "The key, or its person, may not do this."
+          },
+          "404": {
+            "description": "Nothing at that address."
+          },
+          "409": {
+            "description": "Someone saved it after the revision you sent; nothing was saved."
+          },
+          "429": {
+            "description": "Too many calls (ADR 0140): by default 120 a minute from one address without a key, 600 with one key, of which 60 writes; the site's owner may change these. Wait the seconds in `Retry-After`; every counted answer says what is left in `RateLimit-Policy` and `RateLimit`."
+          }
+        }
+      }
+    },
+    "/api/v1/proposals/{id}/page": {
+      "put": {
+        "operationId": "putProposalsByIdPage",
+        "tags": [
+          "Proposals"
+        ],
+        "summary": "Propose a page: changed, new, or taken away",
+        "description": "Taken as `PUT /page` takes it, with the same `revision`, `keepTheirs`, `create` and `translation`; read it first with `GET /page?proposal=`. With `remove: true`, the page at `slug` is proposed to be taken away.\n\nNeeds a key that may `write`.",
+        "security": [
+          {
+            "key": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The proposal's id, as `GET /proposals` lists it.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The page, and the revision it was read at.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              },
+              "example": {
+                "page": {
+                  "slug": "about",
+                  "title": "About us",
+                  "description": "Who we are.",
+                  "inMenu": true,
+                  "blocks": [
+                    {
+                      "type": "hero",
+                      "content": {
+                        "title": "About us"
+                      }
+                    }
+                  ]
+                },
+                "revision": "2026-12-02T10:00:00.000Z"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The page as the proposal keeps it, what was cleaned away, and its new revision.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "page": {
+                    "slug": "about",
+                    "title": "About us",
+                    "description": "Who we are.",
+                    "inMenu": true,
+                    "blocks": [
+                      {
+                        "type": "hero",
+                        "content": {
+                          "title": "About us"
+                        }
+                      }
+                    ]
+                  },
+                  "issues": [],
+                  "revision": "2026-12-02T10:01:00.000Z"
                 }
               }
             }

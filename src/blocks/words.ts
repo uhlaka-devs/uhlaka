@@ -179,7 +179,7 @@ export const en = {
   lockedStatic: 'This page is protected by a password and cannot be opened here.',
   previewNote: 'A preview of a draft: it is not published yet.',
   proposalNote: 'A proposal, not on the site yet: this is how the site would look with it.',
-  proposalPages: 'It changes:',
+  proposalPages: 'Pages it changes:',
   proposalNew: 'new',
   search: 'Search',
   searchNone: 'Nothing on this site matches “{query}”.',

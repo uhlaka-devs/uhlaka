@@ -90,7 +90,7 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === 
 const pageOf = (json: string): Page => normalizePage(JSON.parse(json)).page;
 
 /** What visitors see of a page; its draft, while it was never published. */
-const seen = (row: PageRow | undefined): Page | null => (row ? pageOf(row.published ?? row.draft) : null);
+const seen = (row: Pick<PageRow, 'draft' | 'published'> | null | undefined): Page | null => (row ? pageOf(row.published ?? row.draft) : null);
 const seenStyle = async (store: Store): Promise<SiteStyle | null> => (await store.publishedSiteStyle()) ?? (await store.siteStyle());
 
 const shown = (row: ProposalRow): Proposal => ({
@@ -273,9 +273,11 @@ export function proposals(store: Store, shared: Pick<Shared, 'claim' | 'del'>) {
     return row;
   }
 
-  /** What it changes, each thing named; what came to be the same as the site since is still listed. */
-  async function changesOf(id: string): Promise<ProposedChange[]> {
-    const rows = new Map((await store.pageRows()).map((row) => [row.slug, row]));
+  /** What it changes, each thing named; one accepted is told as it was when it was: a page it added is still a new one. */
+  async function changesOf({ id, state }: Pick<ProposalRow, 'id' | 'state'>): Promise<ProposedChange[]> {
+    const rows = new Map<string, Pick<PageRow, 'draft' | 'published'> | null>((await store.pageRows()).map((row) => [row.slug, row]));
+    const undo = state === 'accepted' ? (await store.proposal(id))?.put_back : '';
+    if (undo) for (const { slug, before } of (JSON.parse(undo) as Undo).pages) rows.set(slug, before);
     return (await store.proposalChanges(id)).map(({ what, doc }) => {
       if (!what.startsWith('page:')) return { what, kind: what === 'style' ? 'style' : 'setting', name: what === 'style' ? '' : what.slice(5), title: '', how: 'changed' };
       const slug = what.slice(5);
@@ -286,12 +288,13 @@ export function proposals(store: Store, shared: Pick<Shared, 'claim' | 'del'>) {
   }
 
   async function read(id: string, who: Proposer): Promise<Proposal & { changes: ProposedChange[] }> {
-    return { ...shown(await rowOf(id, who)), changes: await changesOf(id) };
+    const row = await rowOf(id, who);
+    return { ...shown(row), changes: await changesOf(row) };
   }
 
   async function list(who: Proposer): Promise<(Proposal & { changes: ProposedChange[] })[]> {
     const rows = (await store.proposals()).filter((row) => mayReach(row, who));
-    return Promise.all(rows.map(async (row) => ({ ...shown(row), changes: await changesOf(row.id) })));
+    return Promise.all(rows.map(async (row) => ({ ...shown(row), changes: await changesOf(row) })));
   }
 
   async function start(input: { title?: unknown; note?: unknown }, who: Proposer, now = new Date()): Promise<Proposal> {

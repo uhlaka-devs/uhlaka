@@ -490,12 +490,24 @@ export interface State {
   visitorAccounts: boolean;
   /** The site is closed to visitors (ADR 0139 d8); null while everyone sees it. */
   closed: Closed | null;
+  /** The proposal this tab works in (ADR 0166), and how many wait for the owner. */
+  proposal: { id: string; title: string; state: ProposalState } | null;
+  proposalsWaiting: number;
   templates: Record<string, TemplateInfo>;
   pages: PageInfo[];
   sections: SectionInfo[];
   forms: FormInfo[];
   posts: PostInfo[];
   entries: Record<string, PostInfo[]>;
+}
+
+import type { Proposal as KeptProposal, ProposalClash, ProposalState, ProposedChange } from '../site/proposals.ts';
+export type { ProposalClash, ProposedChange };
+/** A proposal as its screen lists it (ADR 0166): with the name of who made it. */
+export type Proposal = KeptProposal & { changes: ProposedChange[]; by: string };
+export interface Proposals {
+  proposals: Proposal[];
+  waiting: number;
 }
 
 /** Something deleted, kept for a while (ADR 0155). `kind`: `page`, `section` or a type's id. */
@@ -657,7 +669,29 @@ function v1Of(kind: Kind): string | null {
   if (kind === SECTION_KIND || kind.startsWith('template:') || kind.startsWith(SITE_PAGE_KIND)) return null;
   return `${V1}/types/${encodeURIComponent(kind)}/entry`;
 }
-const who = (): Record<string, string> => (token ? { 'x-uhlaka-token': token } : { 'x-uhlaka-request': '1' });
+/** The proposal this tab works in (ADR 0166 d3): kept for the tab, so a reload stays in it and another tab is on the site itself. */
+const PROPOSAL_KEY = 'uhlaka:proposal';
+const proposal = sessionStorage.getItem(PROPOSAL_KEY) ?? '';
+/** Added to the canvas's stylesheet's address, so it is the proposal's. */
+export const proposalQuery = proposal ? `?proposal=${encodeURIComponent(proposal)}` : '';
+/** Works in a proposal from now on, or on the site again with ''. The admin starts afresh, so nothing of one shows in the other. */
+export function enterProposal(id: string): void {
+  if (id) sessionStorage.setItem(PROPOSAL_KEY, id);
+  else sessionStorage.removeItem(PROPOSAL_KEY);
+  // The key in the address stays; the screen starts at the pages, or at the proposals when it is left.
+  const kept = new URLSearchParams(location.hash.slice(1));
+  kept.set('at', id ? 'pages' : 'proposals');
+  history.replaceState(history.state, '', `${location.pathname}${location.search}#${kept}`);
+  location.reload();
+}
+const who = (): Record<string, string> => ({ ...(token ? { 'x-uhlaka-token': token } : { 'x-uhlaka-request': '1' }), ...(proposal ? { 'x-uhlaka-proposal': proposal } : {}) });
+
+/** The site changed under a proposal since it was written, or since it was accepted (ADR 0166 d5): what, to ask before replacing it. */
+export class SiteMoved extends Error {
+  constructor(readonly clashes: ProposalClash[], message: string) {
+    super(message);
+  }
+}
 
 /** Someone else saved what is being saved, after it was opened here (ADR 0098 d1): who, and when. */
 export interface SaveConflict {
@@ -690,11 +724,12 @@ export class ExamplesLeft extends Error {
 }
 
 async function answer<T>(response: Response): Promise<T> {
-  const data = (await response.json()) as T & { error?: string; signIn?: boolean; conflict?: SaveConflict; fields?: FieldIssue[]; examples?: string[] };
+  const data = (await response.json()) as T & { error?: string; signIn?: boolean; conflict?: SaveConflict; clashes?: ProposalClash[]; fields?: FieldIssue[]; examples?: string[] };
   if (response.status === 422 && Array.isArray(data.fields)) throw new FieldsRefused(data.fields, data.error ?? 'the entry cannot be published yet');
   if (response.status === 401 && data.signIn) throw new SignInNeeded(data.error ?? 'sign in first');
   if (response.status === 403 && (data as { secondFactor?: boolean }).secondFactor) throw new SecondFactorNeeded(data.error ?? 'set up a second factor first');
   if (response.status === 409 && data.conflict) throw new SavedByOther(data.conflict);
+  if (response.status === 409 && Array.isArray(data.clashes)) throw new SiteMoved(data.clashes, data.error ?? 'the site changed since');
   if (response.status === 409 && Array.isArray(data.examples)) throw new ExamplesLeft(data.examples, data.error ?? 'the page still holds example words');
   if (!response.ok) throw new Error(data.error ?? `request failed (${response.status})`);
   return data;
@@ -827,7 +862,24 @@ export const api = {
   runOnBlock: (name: string, action: string, block: Block, slug: string, ask: Record<string, string>, fixed = false) => call<{ block: Block }>('POST', `/api/extensions/${name}/run/${action}`, { block, slug, ask, fixed }),
   runOnPage: (name: string, action: string, page: Doc, ask: Record<string, string>, fixed = false) => call<{ page: Page }>('POST', `/api/extensions/${name}/run/${action}`, { page, ask, fixed }),
   runEachLanguage: (name: string, action: string, slug: string, kind: Kind, ask: Record<string, string>) => call<{ done: string[]; skipped: string[] } & Lists>('POST', `/api/extensions/${name}/each/${action}`, { slug, kind, ask }),
-  state: () => call<State>('GET', '/api/state'),
+  state: async () => {
+    try {
+      return await call<State>('GET', '/api/state');
+    } catch (error) {
+      // The proposal this tab worked in was decided or deleted: back to the site.
+      if (proposal && !(error instanceof SignInNeeded) && !(error instanceof SecondFactorNeeded)) enterProposal('');
+      throw error;
+    }
+  },
+  proposals: () => call<Proposals>('GET', '/api/proposals'),
+  startProposal: (title: string, note: string) => call<Proposals & { proposal: Proposal }>('POST', '/api/proposals', { title, note }),
+  sendProposal: (id: string) => call<Proposals>('POST', '/api/proposals/send', { id }),
+  proposalLink: (id: string) => call<{ path: string; until: string }>('POST', '/api/proposals/link', { id }),
+  /** `seen`: the proposal's `updatedAt` as it was shown, so nothing written since is accepted unseen. */
+  acceptProposal: (id: string, seen: string, anyway: boolean) => call<Proposals & Lists>('POST', '/api/proposals/accept', { id, seen, anyway }),
+  refuseProposal: (id: string, note: string) => call<Proposals>('POST', '/api/proposals/refuse', { id, note }),
+  takeProposalBack: (id: string, anyway: boolean) => call<Proposals & Lists>('POST', '/api/proposals/back', { id, anyway }),
+  deleteProposal: (id: string) => call<Proposals>('DELETE', `/api/proposals?id=${encodeURIComponent(id)}`),
   /** A page at another address (ADR 0036), or an entry of the type `kind` (ADR 0152 d1). */
   move: (from: string, to: string, kind = 'page') => call<{ page: Page } & Lists>('POST', '/api/move', { from, to, ...(kind === 'page' ? {} : { kind }) }),
   forms: () => call<FormsState>('GET', '/api/forms'),
