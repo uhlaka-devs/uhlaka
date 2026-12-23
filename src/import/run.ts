@@ -6,9 +6,10 @@
  * taken is left as it is and named in the report, so running an import twice,
  * or into a site someone has started, loses no work.
  */
-import { authorPath, authorSlugs, type ContentType, type Coupon, MEDIA_MAX_BYTES, type MenuNode, normalizeProduct, POSTS_TYPE, postsType, reservedSlugs, slugify } from '../core/index.ts';
+import { authorPath, authorSlugs, combinations, type ContentType, type Coupon, FieldRulesError, MEDIA_MAX_BYTES, type MenuNode, normalizeProduct, POSTS_TYPE, postsType, reservedSlugs, slugify } from '../core/index.ts';
 import { cleanEmail, type Store } from '../site/store.ts';
 import { publicFetch } from '../site/public-address.ts';
+import { raiser, withPrices } from './products-csv.ts';
 import { type PlannedReview, withVat } from './woo.ts';
 import type { ImportPlan } from './wxr.ts';
 
@@ -28,6 +29,8 @@ export interface ImportReport {
   products?: number;
   coupons?: number;
   reviews?: number;
+  /** Products already here whose prices or stock a CSV changed (ADR 0158 d3). */
+  changed?: number;
   images: number;
   redirects: number;
   menu: boolean;
@@ -96,6 +99,8 @@ export interface ShopImporter {
   open(type: ContentType, currency: string, reviews: boolean): Promise<{ type: ContentType; rates: number[]; vat: boolean; currency: string; note?: string } | { refused: string }>;
   /** Sets what is left of a product just written, by combination. */
   stock(type: string, slug: string, stock: Record<string, number>): Promise<void>;
+  /** Changes what is left of a product already here, by combination, as when the owner types it: buyers who wait are told (ADR 0158 d3). */
+  restock(type: string, slug: string, stock: Record<string, number>): Promise<void>;
   /** Adds the coupons whose code the shop does not have yet; how many were added. */
   coupons(list: Coupon[]): Promise<number>;
   /** Adds the reviews not brought before, shown at once; how many were added. */
@@ -111,6 +116,8 @@ export interface ImportOptions {
   onImage?: (done: number, total: number) => void;
   /** The shop, for a plan that brings a WooCommerce shop's products (ADR 0136); without it they are left out. */
   shop?: ShopImporter | null;
+  /** What a CSV changes of the products already here (ADR 0158 d3); absent, nothing. */
+  change?: { prices: boolean; stock: boolean };
 }
 
 export async function runImport(store: Store, plan: ImportPlan, options: ImportOptions): Promise<ImportReport> {
@@ -275,7 +282,10 @@ export async function runImport(store: Store, plan: ImportPlan, options: ImportO
   let products = 0;
   let coupons = 0;
   let reviews = 0;
-  if (plan.shop && plan.shop.products.length + plan.shop.coupons.length > 0) {
+  let changed = 0;
+  const changes = options.change?.prices || options.change?.stock ? (plan.shop?.changes ?? []) : [];
+  if (plan.shop?.changes?.length && !changes.length) notes.push(`${plan.shop.changes.length === 1 ? 'One product of the file is' : `${plan.shop.changes.length} products of the file are`} already in the shop, and left as they were.`);
+  if (plan.shop && plan.shop.products.length + plan.shop.coupons.length + changes.length > 0) {
     const shop = plan.shop;
     const opened = options.shop ? await options.shop.open(shop.type, shop.answers.currency, shop.reviews.length > 0) : { refused: 'the shop could not be reached from here' };
     if ('refused' in opened) notes.push(`The shop's products, coupons and reviews were not imported: ${opened.refused}.`);
@@ -285,12 +295,26 @@ export async function runImport(store: Store, plan: ImportPlan, options: ImportO
       const odd = new Set<string>();
       const rateOf = (tax: string): number | null => {
         if (!opened.vat) return null;
+        // A CSV says the rate itself (ADR 0158).
+        if (tax.endsWith('%')) return opened.rates.includes(Number(tax.slice(0, -1))) ? Number(tax.slice(0, -1)) : (odd.add(tax), standard);
         if (tax === 'none' || tax === 'zero-rate') return opened.rates.includes(0) ? 0 : (odd.add(tax), null);
         if (tax === 'reduced-rate') return reduced ?? (odd.add(tax), standard);
         if (tax !== 'standard') odd.add(tax);
         return standard;
       };
       const written: string[] = [];
+      const unruly: string[] = [];
+      let drafted = 0;
+      // One that breaks a rule of its type's fields (ADR 0109 d1) stays a draft; the import goes on.
+      const published = async (type: string, slug: string): Promise<boolean> => {
+        try {
+          await store.publishEntry(type, slug);
+          return true;
+        } catch (error) {
+          if (error instanceof FieldRulesError) return false;
+          throw error;
+        }
+      };
       for (const { publish, author, product, tax, stock, ...entry } of shop.products) {
         if (await store.entryDraft(opened.type.id, entry.slug)) {
           kept.push(`"${entry.title}" (${opened.type.name})`);
@@ -309,14 +333,52 @@ export async function runImport(store: Store, plan: ImportPlan, options: ImportO
         if (author && people.has(author)) signed.push([opened.type.id, saved.slug, people.get(author) as string]);
         if (stock) await options.shop?.stock(opened.type.id, saved.slug, stock);
         // A product kept as a draft is said in the report's notes, not among the pages and posts.
-        if (publish) await store.publishEntry(opened.type.id, saved.slug);
+        if (publish && !(await published(opened.type.id, saved.slug))) unruly.push(`"${entry.title}"`);
+        if (!publish && plan.csv) drafted++;
         written.push(saved.slug);
         products++;
       }
-      if (odd.size) notes.push(`WooCommerce's tax classes ${[...odd].map((c) => `"${c}"`).join(', ')} have no rate of their own here: those products took the site's first rate. Check them, or the rates in Settings, Shop.`);
+      if (drafted) notes.push(`${drafted === 1 ? 'One product was' : `${drafted} products were`} kept as a draft: the file says so, or no price could be read. Look at them and publish them.`);
+      if (odd.size) notes.push(`${plan.csv ? 'The VAT rates' : "WooCommerce's tax classes"} ${[...odd].map((c) => `"${c}"`).join(', ')} have no rate of their own here: those products took the site's first rate. Check them, or the rates in Settings, Shop.`);
       if (shop.answers.prices === 'without' && opened.vat) notes.push('The old prices were without VAT, so each was raised by its product\'s rate here, where prices include it.');
       coupons = await (options.shop as ShopImporter).coupons(shop.coupons);
       if (coupons < shop.coupons.length) notes.push(`${shop.coupons.length - coupons === 1 ? 'One coupon was' : `${shop.coupons.length - coupons} coupons were`} already in the shop under the same code, or past the most a shop keeps, and left as they were.`);
+      // The products already here take the file's prices and stock, as the owner ticked (ADR 0158 d3).
+      const waiting: string[] = [];
+      const uncounted: string[] = [];
+      for (const change of changes) {
+        const entry = await store.entryDraft(opened.type.id, change.slug);
+        if (!entry?.product) continue;
+        const pending = await store.draftChanged(opened.type.id, change.slug);
+        const live = await store.entryPublished(opened.type.id, change.slug);
+        const before = entry.product;
+        const rate = before.vat !== null && opened.rates.includes(before.vat) ? before.vat : standard;
+        let product = options.change?.prices ? withPrices(before, change, raiser(shop.answers, opened.vat, rate)) : before;
+        const stock = options.change?.stock ? Object.fromEntries(change.lines.flatMap((l) => (l.stock !== undefined ? [[l.variant, before.backorders ? l.stock : Math.max(0, l.stock)]] : []))) : {};
+        const keys = combinations(before.options);
+        for (const key of Object.keys(stock)) if (!(keys.length ? keys : ['']).includes(key)) delete stock[key];
+        if (Object.keys(stock).length && !before.counted) {
+          // Counted from now on, only when the file says what is left of every combination: one it leaves out would be sold out.
+          if ((keys.length ? keys : ['']).every((key) => key in stock)) product = { ...product, counted: true };
+          else {
+            uncounted.push(`"${change.title}"`);
+            for (const key of Object.keys(stock)) delete stock[key];
+          }
+        }
+        const next = normalizeProduct(product);
+        const edited = JSON.stringify(next) !== JSON.stringify(normalizeProduct(before));
+        if (edited) {
+          await store.saveEntry(opened.type.id, { ...entry, product: next });
+          if (live && pending) waiting.push(`"${change.title}"`);
+          else if (live && !(await published(opened.type.id, change.slug))) unruly.push(`"${change.title}"`);
+        }
+        if (Object.keys(stock).length) await options.shop?.restock(opened.type.id, change.slug, stock);
+        if (edited || Object.keys(stock).length) changed++;
+      }
+      const some = (list: string[]): string => `${list.slice(0, 10).join(', ')}${list.length > 10 ? ` and ${list.length - 10} more` : ''}`;
+      if (waiting.length) notes.push(`These products had changes not published yet, so the file's changes wait in their drafts with them. Publish them when they are ready: ${some(waiting)}.`);
+      if (uncounted.length) notes.push(`The stock of these products is not counted here, and the file does not say it for every combination, so it was left as it was: ${some(uncounted)}.`);
+      if (unruly.length) notes.push(`These products break a rule of their type's fields, so what was brought waits in their drafts: ${some(unruly)}.`);
       const brought = new Set(written);
       reviews = await (options.shop as ShopImporter).reviews(opened.type.id, shop.reviews.filter((r) => brought.has(r.product)));
     }
@@ -324,7 +386,7 @@ export async function runImport(store: Store, plan: ImportPlan, options: ImportO
   if (kept.length) notes.push(`Already in this site under the same address, and left as they were: ${kept.slice(0, 10).join(', ')}${kept.length > 10 ? ` and ${kept.length - 10} more` : ''}.`);
 
   let menu: MenuNode[] | null = null;
-  if (options.fresh) {
+  if (options.fresh && !plan.csv) {
     menu = plan.menu;
     await store.setSite({ ...(await store.site()), ...plan.site, menu });
   } else if (plan.menu) {
@@ -341,5 +403,5 @@ export async function runImport(store: Store, plan: ImportPlan, options: ImportO
   const before = await store.redirects();
   const redirects = (await store.setRedirects([...before, ...plan.redirects, ...authorRedirects])).length - before.length;
 
-  return { pages, posts, entries, drafts, images: stored.size, redirects, menu: menu !== null, notes, ...(plan.shop ? { products, coupons, reviews } : {}) };
+  return { pages, posts, entries, drafts, images: stored.size, redirects, menu: menu !== null, notes, ...(plan.shop ? { products, coupons, reviews } : {}), ...(plan.csv ? { changed } : {}) };
 }
