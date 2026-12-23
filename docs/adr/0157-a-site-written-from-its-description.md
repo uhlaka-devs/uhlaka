@@ -1,7 +1,8 @@
 # ADR 0157 — A site written from its description: the owner says what they do, an AI proposes the whole site, and nothing is in it until they take it
 
-- **Status:** Proposed. Asked for by Elena on 2026-12-22, with everything
-  that leaves Uhlaka behind other site builders; waits for David.
+- **Status:** Accepted (David's agreement, given through Elena on 2026-12-23:
+  "ai acordul lui David pentru toate"). Asked for by Elena on 2026-12-22, with
+  everything that leaves Uhlaka behind other site builders.
 - **Date:** 2026-12-22
 - **Builds on:** ADR 0027 (AI writing is an extension with the owner's own
   key; what it writes is a change to look at), ADR 0062 (questions the
@@ -20,7 +21,7 @@ not true: prices, opening hours, clients who praise a business that opened
 yesterday. And the page is code or a layout the owner cannot easily change.
 Uhlaka should have neither.
 
-## Proposed
+## Decided
 
 - **d1. "Describe it" is a way to start, beside the ready-made sites.** On
   the first page it is a card among the others; the site is made empty and

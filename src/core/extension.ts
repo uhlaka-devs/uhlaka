@@ -1578,6 +1578,20 @@ function passes(value: unknown, test: FindTest): boolean {
   return true;
 }
 
+/**
+ * What every row a search finds holds in its kept text, for the database to
+ * narrow by before anything is read: each value a field must equal, as its
+ * kept text writes it (`"field":"value"`, a row being kept as compact JSON).
+ * Only a test of equality with a text, a number or a yes-or-no: `null`
+ * matches a row without the field, and every other test reads the row. A
+ * row that holds the piece elsewhere is still read, and `findRows` decides.
+ */
+export function findPieces(query: FindQuery): string[] {
+  return Object.entries(query.where).flatMap(([key, test]) =>
+    key !== 'id' && (typeof test === 'string' || (typeof test === 'number' && Number.isFinite(test)) || typeof test === 'boolean') ? [`${JSON.stringify(key)}:${JSON.stringify(test)}`] : [],
+  );
+}
+
 /** The rows a search finds, in its order, and how many there are in all. */
 export function findRows<T extends Record<string, unknown>>(rows: readonly T[], query: FindQuery): { rows: T[]; count: number } {
   const found = rows.filter((row) => Object.entries(query.where).every(([key, test]) => passes(row[key], test)));

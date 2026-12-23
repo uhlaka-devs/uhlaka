@@ -69,7 +69,7 @@ describe('the settings', () => {
     expect(normalizeStorage(null)).toBeNull();
     expect(normalizeStorage({ bucket: '' })).toBeNull();
     const kept = normalizeStorage({ bucket: ' files ', prefix: '/../site', publicUrl: 'https://media.example.com/', endpoint: 'javascript:alert(1)', secretAccessKey: 's' });
-    expect(kept).toEqual({ on: false, endpoint: '', bucket: 'files', region: 'auto', accessKeyId: '', secretAccessKey: 's', prefix: 'site/', publicUrl: 'https://media.example.com' });
+    expect(kept).toEqual({ on: false, endpoint: '', bucket: 'files', region: 'auto', accessKeyId: '', secretAccessKey: 's', prefix: 'site/', publicUrl: 'https://media.example.com', privateBucket: '' });
     expect(normalizeStorage({ bucket: 'b', publicUrl: 'media.example.com' })?.publicUrl).toBe('');
     expect(normalizeStorage({ bucket: 'b' })?.prefix).toBe(STORAGE_PREFIX);
     expect(normalizeUploadSettings({}).storage).toBeNull();

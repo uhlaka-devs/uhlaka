@@ -624,11 +624,13 @@ export interface MediaStorageSettings {
   secretAccessKey: string;
   prefix: string;
   publicUrl: string;
+  /** A second bucket, private, for the files sold and the pictures in reviews (ADR 0163); empty: they stay on the server. */
+  privateBucket?: string;
 }
 
-/** Where the library's files are kept, and a move under way (ADR 0100 d2). */
+/** Where the library's files are kept, and a move under way (ADR 0100 d2); `shop`: where the files sold are (ADR 0163). */
 export interface MediaStorageState {
-  place: { kind: 'disk' | 's3' | 'memory' | 'r2'; where: string; folder: string };
+  place: { kind: 'disk' | 's3' | 'memory' | 'r2'; where: string; folder: string; shop: string };
   storage: MediaStorageSettings | null;
   moving: { to: 'disk' | 's3'; done: number; of: number; ended: string } | null;
   trial: boolean;
