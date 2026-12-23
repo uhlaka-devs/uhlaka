@@ -87,6 +87,7 @@ jobs:
           node e2e/forms.cjs
           node e2e/admin.cjs
           node e2e/accounts.cjs
+          node e2e/setup-code.cjs
           node e2e/translations.cjs
           node e2e/extensions.cjs
           node e2e/sections.cjs
