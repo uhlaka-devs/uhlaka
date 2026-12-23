@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { type Block, exampleWordsIn, MAX_DEPTH, placeholderWords, normalizePage, normalizeSite, PAGE_STARTS, PATTERN_GROUPS, PATTERN_WORDS, PATTERNS, pageStartBlocks, parseSiteStyle, patternBlocks, READY_LAYOUTS, samplePages, type SiteStyle, withoutIds } from '../src/core/index.ts';
 import { en } from '../src/admin/messages.ts';
 import { renderParts } from '../src/site/document.ts';
+import { SHIPPED_STYLES } from '../src/site/shipped.ts';
 import blueprint from '../styles/blueprint.json';
 import plain from '../styles/plain.json';
 import studio from '../styles/studio.json';
@@ -53,7 +54,7 @@ describe('ready-made parts', () => {
 
   test('each draws under every shipped style, with its words and without a picture it was not given', () => {
     const site = normalizeSite({ name: 'S' });
-    for (const raw of [plain, studio, blueprint]) {
+    for (const raw of Object.values(SHIPPED_STYLES)) {
       const siteStyle = parseSiteStyle(raw).siteStyle as SiteStyle;
       for (const pattern of PATTERNS) {
         const page = normalizePage({ title: 'T', blocks: patternBlocks(pattern.id) }).page;

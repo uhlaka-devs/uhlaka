@@ -115,6 +115,8 @@
   "admin.ready.left": "Lăsat deoparte până o pornești: {names}.",
   "admin.ready.fromExtension": "Din {name}",
   "admin.ready.none": "Nu există site-uri gata făcute.",
+  "admin.ready.more": "Mai multe site-uri gata făcute vin ca extensii: o școală, un hotel, un service auto, o revistă și altele. Pornește una și site-urile ei apar aici.",
+  "admin.ready.moreOpen": "Vezi extensiile",
   "admin.check.heading": "Gata de publicat",
   "admin.check.run": "Verifică site-ul",
   "admin.check.working": "Verific…",

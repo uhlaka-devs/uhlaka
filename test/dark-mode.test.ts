@@ -8,6 +8,7 @@ import { DEMO_PAGES, DEMO_SITE } from '../src/site/demo.ts';
 import { renderPage } from '../src/site/document.ts';
 import { buildSite } from '../src/site/export.ts';
 import { SCHEME_SCRIPT, SCHEME_SCRIPT_PATH } from '../src/site/scheme.ts';
+import { SHIPPED_STYLES } from '../src/site/shipped.ts';
 import blueprint from '../styles/blueprint.json';
 import plain from '../styles/plain.json';
 import studio from '../styles/studio.json';
@@ -173,7 +174,7 @@ describe('readable in both schemes (ADR 0074 d5, d6)', () => {
   });
 
   test('the styles Uhlaka ships have both palettes, follow the visitor, and read at 4.5 : 1 or more', () => {
-    for (const input of [blueprint, plain, studio]) {
+    for (const input of Object.values(SHIPPED_STYLES)) {
       const siteStyle = siteStyleOf(input);
       expect(`${siteStyle.name}: ${shownBy(siteStyle)}`).toBe(`${siteStyle.name}: visitor`);
       expect(contrastIssues(siteStyle)).toEqual([]);
@@ -189,7 +190,7 @@ describe('readable in both schemes (ADR 0074 d5, d6)', () => {
   });
 
   test('a proposed palette is a valid one, and reads well for the shipped styles', () => {
-    for (const input of [blueprint, plain, studio]) {
+    for (const input of Object.values(SHIPPED_STYLES)) {
       const { dark: _d, light: _l, shows: _s, ...bare } = input as Record<string, unknown>;
       const own = siteStyleOf(bare);
       const { palette, link } = proposePalette(own);
