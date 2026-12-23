@@ -161,4 +161,4 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0159 — Subscribers brought from another service, each asked once and written to only after they confirm](0159-subscribers-brought-from-another-service.md)
 - [ADR 0163 — Files sold and pictures in reviews kept out of the public bucket](0163-files-sold-kept-out-of-the-public-bucket.md)
 - [ADR 0164 — Volunteers translate on uhlaka.org](0164-volunteers-translate-on-uhlaka-org.md)
-- [ADR 0165 — Products offered to Google Shopping](0165-products-offered-to-google-shopping.md) (proposed)
+- [ADR 0165 — Products offered to Google Shopping](0165-products-offered-to-google-shopping.md)

@@ -1,6 +1,6 @@
 # ADR 0165 — Products offered to Google Shopping
 
-- **Status:** Proposed (asked for by Elena, 2026-12-23; waits for David's agreement)
+- **Status:** Accepted (David, 2026-12-23, told by Elena: "David este de acord")
 - **Date:** 2026-12-23
 - **Asked by:** Elena, 2026-12-23, after the competition analysis of 2026-12-22
 - **Builds on:** ADR 0065 (the shop), ADR 0134 (currencies, zones), ADR 0151 d1
