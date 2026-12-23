@@ -541,6 +541,15 @@ What Uhlaka is and what it does: [README.md](README.md),
   query over all of them must leave out addresses that start with `~`.
   `deletePage`, `deleteSection` and `deleteEntry` still delete for good (a
   moderator's topic, a ready-made site laid over another).
+- **Proposals** (ADR 0166): `src/site/proposals.ts`. In the editor's server
+  `store` is `proposing(siteStore)`: a request with the header
+  `x-uhlaka-proposal` reads the site with that proposal laid over it and
+  saves into it. A new call of the admin is refused there until
+  `partOfProposal` lets it in, and a new write until `proposedStore` keeps
+  it; the connection refuses any other write. What must reach the site
+  whatever the request says (accounts, the clock) uses `siteStore`. A setting
+  joins `PROPOSED_SETTINGS` only if it frames every page. Only the owner
+  accepts, in the admin: never a route of `/api/v1`.
 - **An entry moved or locked** (ADR 0152 d1, d2): `store.moveEntry(type,
   from, to)` (`POST /api/move` with `kind`) moves everything that names the
   entry and adds a redirect for each language; a type that sells refuses it.
