@@ -120,6 +120,7 @@ jobs:
           node e2e/move.cjs
           node e2e/extension-types.cjs
           node e2e/nothing-lost.cjs
+          node e2e/notes.cjs
           node e2e/api-keys.cjs
           node e2e/two-factor.cjs
           node e2e/account-security.cjs

@@ -335,6 +335,7 @@ const SQLITE: Dialect = {
     'CREATE TABLE IF NOT EXISTS notice_settings (visitor TEXT PRIMARY KEY, mail TEXT NOT NULL, sent_at TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS entry_authors (type TEXT NOT NULL, slug TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (type, slug))',
     'CREATE TABLE IF NOT EXISTS entry_reviews (type TEXT NOT NULL, slug TEXT NOT NULL, state TEXT NOT NULL, note TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (type, slug))',
+    'CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, kind TEXT NOT NULL, slug TEXT NOT NULL, block TEXT NOT NULL, language TEXT NOT NULL, parent TEXT NOT NULL, user_id TEXT NOT NULL, name TEXT NOT NULL, via TEXT NOT NULL, for_id TEXT NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL, edited_at TEXT NOT NULL, done_at TEXT NOT NULL, done_by TEXT NOT NULL, changed_at TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS user_bios (id TEXT PRIMARY KEY, bio TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS user_pictures (id TEXT PRIMARY KEY, src TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS user_bar (id TEXT PRIMARY KEY, shown INTEGER NOT NULL)',
@@ -405,6 +406,7 @@ const POSTGRES: Dialect = {
     'CREATE TABLE IF NOT EXISTS notice_settings (visitor VARCHAR(64) PRIMARY KEY, mail VARCHAR(20) NOT NULL, sent_at VARCHAR(40) NOT NULL)',
     'CREATE TABLE IF NOT EXISTS entry_authors (type VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, user_id VARCHAR(40) NOT NULL, PRIMARY KEY (type, slug))',
     'CREATE TABLE IF NOT EXISTS entry_reviews (type VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, state VARCHAR(20) NOT NULL, note TEXT NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (type, slug))',
+    'CREATE TABLE IF NOT EXISTS notes (id VARCHAR(40) PRIMARY KEY, kind VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, block VARCHAR(64) NOT NULL, language VARCHAR(20) NOT NULL, parent VARCHAR(40) NOT NULL, user_id VARCHAR(40) NOT NULL, name VARCHAR(255) NOT NULL, via VARCHAR(255) NOT NULL, for_id VARCHAR(40) NOT NULL, body TEXT NOT NULL, at VARCHAR(40) NOT NULL, edited_at VARCHAR(40) NOT NULL, done_at VARCHAR(40) NOT NULL, done_by VARCHAR(40) NOT NULL, changed_at VARCHAR(40) NOT NULL)',
     'CREATE TABLE IF NOT EXISTS user_bios (id VARCHAR(40) PRIMARY KEY, bio TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS user_pictures (id VARCHAR(40) PRIMARY KEY, src TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS user_bar (id VARCHAR(40) PRIMARY KEY, shown INTEGER NOT NULL)',
@@ -479,6 +481,7 @@ const MYSQL: Dialect = {
     `CREATE TABLE IF NOT EXISTS notice_settings (visitor VARCHAR(64) PRIMARY KEY, mail VARCHAR(20) NOT NULL, sent_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS entry_authors (type VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, user_id VARCHAR(40) NOT NULL, PRIMARY KEY (type, slug)) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS entry_reviews (type VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, state VARCHAR(20) NOT NULL, note TEXT NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (type, slug)) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS notes (id VARCHAR(40) PRIMARY KEY, kind VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, block VARCHAR(64) NOT NULL, language VARCHAR(20) NOT NULL, parent VARCHAR(40) NOT NULL, user_id VARCHAR(40) NOT NULL, name VARCHAR(255) NOT NULL, via VARCHAR(255) NOT NULL, for_id VARCHAR(40) NOT NULL, body TEXT NOT NULL, at VARCHAR(40) NOT NULL, edited_at VARCHAR(40) NOT NULL, done_at VARCHAR(40) NOT NULL, done_by VARCHAR(40) NOT NULL, changed_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS user_bios (id VARCHAR(40) PRIMARY KEY, bio TEXT NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS user_pictures (id VARCHAR(40) PRIMARY KEY, src TEXT NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS user_bar (id VARCHAR(40) PRIMARY KEY, shown INTEGER NOT NULL) ${MYSQL_TABLE}`,
@@ -681,6 +684,52 @@ export interface Review {
 /** The longest description of a person (ADR 0055 d3), and of a note sent back with an entry (d4). */
 export const BIO_MAX = 300;
 export const NOTE_MAX = 500;
+/** The longest note between colleagues (ADR 0160 d1), and how many a page or an entry holds, answers counted. */
+export const COLLEAGUE_NOTE_MAX = 2000;
+export const COLLEAGUE_NOTES_KEPT = 500;
+/** A note a colleague left on a page, a section or an entry, or an answer to one (ADR 0160). Never on the site. */
+export interface ColleagueNote {
+  id: string;
+  /** What it is on: `page`, `_section` or a content type, and its main address. */
+  kind: string;
+  slug: string;
+  /** The block it is about; '' for the whole page. */
+  block: string;
+  /** The translation it was written on; '' for the main language. */
+  language: string;
+  /** The note it answers; '' for one that starts a conversation. */
+  parent: string;
+  /** Who wrote it; '' once their account is gone, when `name` still says who it was. */
+  userId: string;
+  name: string;
+  /** The API key it was written with, by name, when a program or an agent wrote it; '' for the person. */
+  via: string;
+  /** Whom it is for; '' for anyone. */
+  forId: string;
+  text: string;
+  at: string;
+  editedAt: string;
+  /** When it was marked done, and by whom; '' while it is open. Only on a note that starts a conversation. */
+  doneAt: string;
+  doneBy: string;
+}
+const colleagueNoteOf = (r: Row): ColleagueNote => ({
+  id: String(r.id),
+  kind: String(r.kind),
+  slug: String(r.slug),
+  block: String(r.block),
+  language: String(r.language),
+  parent: String(r.parent),
+  userId: String(r.user_id),
+  name: String(r.name),
+  via: String(r.via),
+  forId: String(r.for_id),
+  text: String(r.body),
+  at: String(r.at),
+  editedAt: String(r.edited_at),
+  doneAt: String(r.done_at),
+  doneBy: String(r.done_by),
+});
 export interface User {
   id: string;
   email: string;
@@ -1663,6 +1712,7 @@ export class Store {
     await this.run('UPDATE versions SET slug = ? WHERE kind = ? AND slug = ?', [to, 'page', from]);
     await this.run('UPDATE page_locks SET slug = ? WHERE slug = ?', [to, from]);
     await this.run('UPDATE schedule SET slug = ? WHERE kind = ? AND slug = ?', [to, 'page', from]);
+    await this.run('UPDATE notes SET slug = ? WHERE kind = ? AND slug = ?', [to, 'page', from]);
     // Who sees it goes with the page (ADR 0064 d4).
     const audiences = await this.audiences();
     if (audiences.pages[from]) {
@@ -1835,6 +1885,7 @@ export class Store {
     await this.run('DELETE FROM pages WHERE slug = ?', [slug]);
     await this.run('DELETE FROM versions WHERE kind = ? AND slug = ?', ['page', slug]);
     await this.run('DELETE FROM schedule WHERE kind = ? AND slug = ?', ['page', slug]);
+    await this.run('DELETE FROM notes WHERE kind = ? AND slug = ?', ['page', slug]);
     await this.run('DELETE FROM page_locks WHERE slug = ?', [slug]);
     await this.forgetAudience('pages', slug);
   }
@@ -1844,8 +1895,8 @@ export class Store {
   /**
    * Puts a page, a section or an entry in the trash (ADR 0155 d1): it leaves
    * the site and every list at once. Its draft, what is published, its place,
-   * password and audience are kept in one row; its versions, author, comments
-   * and conversation stay in their own tables under {@link trashKey}, which no
+   * password and audience are kept in one row; its versions, notes, author,
+   * comments and conversation stay in their own tables under {@link trashKey}, which no
    * address can be, so erasing what a person wrote reaches them there too.
    */
   async putInTrash(kind: string, slug: string, userId = '', now = new Date()): Promise<TrashItem> {
@@ -1886,6 +1937,7 @@ export class Store {
   /** What is kept beside a page, a section or an entry, named by another address: into the trash and out of it. */
   private async moveBeside(kind: string, from: string, to: string): Promise<void> {
     await this.run('UPDATE versions SET slug = ? WHERE kind = ? AND slug = ?', [to, kind, from]);
+    await this.run('UPDATE notes SET slug = ? WHERE kind = ? AND slug = ?', [to, kind === 'section' ? '_section' : kind, from]);
     if (kind === 'page' || kind === 'section') return;
     for (const table of ['entry_authors', 'conversations', 'conversation_summaries']) await this.run(`UPDATE ${table} SET slug = ? WHERE type = ? AND slug = ?`, [to, kind, from]);
     await this.run('UPDATE comments SET entry = ? WHERE type = ? AND entry = ?', [to, kind, from]);
@@ -1949,8 +2001,10 @@ export class Store {
     const row = await this.row<Row>('SELECT kind FROM trash WHERE id = ?', [id]);
     if (!row) return;
     const kind = String(row.kind);
-    if (kind === 'page' || kind === 'section') await this.run('DELETE FROM versions WHERE kind = ? AND slug = ?', [kind, trashKey(id)]);
-    else await this.deleteEntry(kind, trashKey(id));
+    if (kind === 'page' || kind === 'section') {
+      await this.run('DELETE FROM versions WHERE kind = ? AND slug = ?', [kind, trashKey(id)]);
+      await this.run('DELETE FROM notes WHERE kind = ? AND slug = ?', [kind === 'section' ? '_section' : kind, trashKey(id)]);
+    } else await this.deleteEntry(kind, trashKey(id));
     await this.run('DELETE FROM trash WHERE id = ?', [id]);
   }
 
@@ -2300,6 +2354,7 @@ export class Store {
     if (used.length) throw new Error(`this section is shown on ${used.join(', ')}; take it off there first`);
     await this.run('DELETE FROM sections WHERE slug = ?', [at]);
     await this.run('DELETE FROM versions WHERE kind = ? AND slug = ?', ['section', at]);
+    await this.run('DELETE FROM notes WHERE kind = ? AND slug = ?', ['_section', at]);
   }
 
   /** A content type of this site, by name. Asking for one it does not have is an error, not an empty list. */
@@ -2422,6 +2477,58 @@ export class Store {
   async returnReview(typeId: string, slug: string, note: unknown, now = new Date()): Promise<void> {
     if (!(await this.row("SELECT 1 AS found FROM entry_reviews WHERE type = ? AND slug = ? AND state = 'waiting'", [typeId, slug]))) throw new Error('this entry is not waiting for review');
     await this.run('UPDATE entry_reviews SET state = ?, note = ?, at = ? WHERE type = ? AND slug = ?', ['returned', str(note, NOTE_MAX).trim(), now.toISOString(), typeId, slug]);
+  }
+
+  // Notes between colleagues (ADR 0160).
+
+  /** The notes on one page, section or entry, or, without one, every note of a conversation still open, but on what is in the trash; the oldest first. */
+  async colleagueNotes(at?: { kind: string; slug: string }): Promise<ColleagueNote[]> {
+    const rows = at
+      ? await this.rows<Row>('SELECT * FROM notes WHERE kind = ? AND slug = ? ORDER BY at, id', [at.kind, at.slug])
+      : await this.rows<Row>(`SELECT * FROM notes WHERE slug NOT LIKE '${TRASHED}%' AND ((parent = '' AND done_at = '') OR parent IN (SELECT id FROM notes WHERE parent = '' AND done_at = '')) ORDER BY at, id`);
+    return rows.map(colleagueNoteOf);
+  }
+
+  /** One note; none for one on what is in the trash, which nobody answers or changes there. */
+  async colleagueNote(id: string): Promise<ColleagueNote | null> {
+    const row = await this.row<Row>(`SELECT * FROM notes WHERE id = ? AND slug NOT LIKE '${TRASHED}%'`, [id]);
+    return row ? colleagueNoteOf(row) : null;
+  }
+
+  /** Says whether the notes on a page changed since they were read: a builder that has it open asks (ADR 0160 d4). */
+  async colleagueNotesMark(kind: string, slug: string): Promise<string> {
+    const row = await this.row<{ n: number | string; at: string | null }>('SELECT COUNT(*) AS n, MAX(changed_at) AS at FROM notes WHERE kind = ? AND slug = ?', [kind, slug]);
+    return `${Number(row?.n ?? 0)} ${row?.at ?? ''}`;
+  }
+
+  /** Adds a note. An answer is on what its note is on, and opens a conversation that was done. */
+  async addColleagueNote(input: Pick<ColleagueNote, 'kind' | 'slug' | 'userId' | 'name' | 'text'> & Partial<Pick<ColleagueNote, 'block' | 'language' | 'parent' | 'via' | 'forId'>>, now = new Date()): Promise<ColleagueNote> {
+    const text = str(input.text, COLLEAGUE_NOTE_MAX).trim();
+    if (!text) throw new Error('a note says something');
+    if (Number((await this.row<{ n: number | string }>('SELECT COUNT(*) AS n FROM notes WHERE kind = ? AND slug = ?', [input.kind, input.slug]))?.n ?? 0) >= COLLEAGUE_NOTES_KEPT) throw new Error(`a page holds at most ${COLLEAGUE_NOTES_KEPT} notes; delete some that are done`);
+    const id = crypto.randomUUID();
+    const at = now.toISOString();
+    await this.run('INSERT INTO notes (id, kind, slug, block, language, parent, user_id, name, via, for_id, body, at, edited_at, done_at, done_by, changed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
+      id, input.kind, input.slug, str(input.block, 64), str(input.language, 20), str(input.parent, 40), input.userId, str(input.name, 255), str(input.via, 255), str(input.forId, 40), text, at, '', '', '', at,
+    ]);
+    if (input.parent) await this.run("UPDATE notes SET done_at = '', done_by = '', changed_at = ? WHERE id = ?", [at, input.parent]);
+    return (await this.colleagueNote(id)) as ColleagueNote;
+  }
+
+  async editColleagueNote(id: string, words: unknown, now = new Date()): Promise<void> {
+    const text = str(words, COLLEAGUE_NOTE_MAX).trim();
+    if (!text) throw new Error('a note says something');
+    await this.run('UPDATE notes SET body = ?, edited_at = ?, changed_at = ? WHERE id = ?', [text, now.toISOString(), now.toISOString(), id]);
+  }
+
+  /** Marks a conversation done, or opens it again. */
+  async settleColleagueNote(id: string, done: boolean, userId: string, now = new Date()): Promise<void> {
+    await this.run('UPDATE notes SET done_at = ?, done_by = ?, changed_at = ? WHERE id = ?', [done ? now.toISOString() : '', done ? userId : '', now.toISOString(), id]);
+  }
+
+  /** Deletes a note, with its answers. */
+  async deleteColleagueNote(id: string): Promise<void> {
+    await this.run('DELETE FROM notes WHERE id = ? OR parent = ?', [id, id]);
   }
 
   async publishEntry(typeId: string, where: string, now = new Date()): Promise<void> {
@@ -2773,7 +2880,7 @@ export class Store {
     const moved = (doc: string | null): string | null => (doc === null ? null : JSON.stringify({ ...JSON.parse(doc), slug: to }));
     await this.run('UPDATE entries SET slug = ?, draft = ?, published = ?, updated_at = ? WHERE type = ? AND slug = ?', [to, moved(String(row?.draft)), moved(row?.published ?? null), new Date().toISOString(), typeId, from]);
     for (const table of ['entry_values', 'entry_authors', 'entry_reviews', 'conversations', 'conversation_summaries']) await this.run(`UPDATE ${table} SET slug = ? WHERE type = ? AND slug = ?`, [to, typeId, from]);
-    for (const table of ['versions', 'schedule', 'saved_by', 'editing']) await this.run(`UPDATE ${table} SET slug = ? WHERE kind = ? AND slug = ?`, [to, typeId, from]);
+    for (const table of ['versions', 'schedule', 'saved_by', 'editing', 'notes']) await this.run(`UPDATE ${table} SET slug = ? WHERE kind = ? AND slug = ?`, [to, typeId, from]);
     await this.run('UPDATE comments SET entry = ? WHERE type = ? AND entry = ?', [to, typeId, from]);
     await this.run('UPDATE reactions SET target = ? WHERE target = ?', [`${typeId}/${to}`, `${typeId}/${from}`]);
     await this.run('UPDATE follows SET what = ? WHERE what = ?', [`entry:${typeId}/${to}`, `entry:${typeId}/${from}`]);
@@ -2865,6 +2972,7 @@ export class Store {
     await this.run('DELETE FROM entry_values WHERE type = ? AND slug = ?', [typeId, slug]);
     await this.run('DELETE FROM entry_authors WHERE type = ? AND slug = ?', [typeId, slug]);
     await this.run('DELETE FROM entry_reviews WHERE type = ? AND slug = ?', [typeId, slug]);
+    await this.run('DELETE FROM notes WHERE kind = ? AND slug = ?', [typeId, slug]);
     await this.unlink(typeId, slug);
     await this.run('DELETE FROM versions WHERE kind = ? AND slug = ?', [typeId, slug]);
     await this.run('DELETE FROM schedule WHERE kind = ? AND slug = ?', [typeId, slug]);
@@ -4383,6 +4491,11 @@ export class Store {
     if (heir === id || (heir && !users.some((u) => u.id === heir))) throw new Error('give what they wrote to someone who stays');
     if (heir) await this.run('UPDATE entry_authors SET user_id = ? WHERE user_id = ?', [heir, id]);
     else await this.run('DELETE FROM entry_authors WHERE user_id = ?', [id]);
+    // Their notes stay, under the name they had (ADR 0160 d2); nothing waits for someone who left.
+    const gone = users.find((u) => u.id === id);
+    if (gone?.name) await this.run('UPDATE notes SET name = ? WHERE user_id = ?', [gone.name, id]);
+    await this.run("UPDATE notes SET user_id = '' WHERE user_id = ?", [id]);
+    await this.run("UPDATE notes SET for_id = '' WHERE for_id = ?", [id]);
     await this.run('DELETE FROM user_bios WHERE id = ?', [id]);
     await this.run('DELETE FROM user_pictures WHERE id = ?', [id]);
     await this.run('DELETE FROM user_bar WHERE id = ?', [id]);
@@ -5814,6 +5927,7 @@ export const BACKUP_TABLES = [
   'extension_files',
   'entry_authors',
   'entry_reviews',
+  'notes',
   'user_bios',
   'user_pictures',
   'user_bar',

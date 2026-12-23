@@ -343,6 +343,13 @@ export interface Person {
   name: string;
   role: Role;
 }
+export type { NotePerson, NoteShown, NoteThread } from '../site/notes.ts';
+import type { NoteThread } from '../site/notes.ts';
+export interface NotesState {
+  notes: NoteThread[];
+  /** How many conversations, on any page, wait for this person. */
+  waiting: number;
+}
 /** Where an entry is in its review (ADR 0055 d4). */
 export interface ReviewInfo {
   state: 'waiting' | 'returned';
@@ -475,6 +482,8 @@ export interface State {
   me: Me;
   /** Who has an account, for an entry's author and the names in the lists (ADR 0055). */
   people: Person[];
+  /** How many conversations between colleagues wait for this person (ADR 0160 d3). */
+  notesWaiting: number;
   /** The admin is served to others, with accounts; false on one's own computer. */
   accounts: boolean;
   /** On one's own computer: the site's file, for `uhlaka mcp` (ADR 0103 d5). */
@@ -873,7 +882,13 @@ export const api = {
   /** The builder's lists: what a save or a publish through the public API leaves to be read again. */
   lists: () => call<Lists>('GET', '/api/lists'),
   /** Says this page is open here, and hears who else has it open and when it was last saved (ADR 0098 d2). */
-  editing: (slug: string, kind: Kind) => call<{ editors: { name: string }[]; revision: string | null }>('POST', '/api/editing', { slug, kind }),
+  editing: (slug: string, kind: Kind) => call<{ editors: { name: string }[]; revision: string | null; notes: string }>('POST', '/api/editing', { slug, kind }),
+  /** Notes between colleagues (ADR 0160): one page's conversations, or every open one; each write answers with that page's as they are now. */
+  notes: (at?: { slug: string; kind: Kind }) => call<NotesState>('GET', at ? `/api/notes?kind=${encodeURIComponent(at.kind)}&slug=${encodeURIComponent(at.slug)}` : '/api/notes'),
+  addNote: (note: { slug: string; kind: Kind; block?: string; for?: string; parent?: string; text: string }) => call<NotesState>('POST', '/api/notes', note),
+  editNote: (id: string, text: string) => call<NotesState>('PUT', '/api/notes', { id, text }),
+  settleNote: (id: string, done: boolean) => call<NotesState>('PUT', '/api/notes', { id, done }),
+  deleteNote: (id: string) => call<NotesState>('DELETE', `/api/notes?id=${encodeURIComponent(id)}`),
   leaveEditing: () => call<{ ok: boolean }>('DELETE', '/api/editing'),
   /** A link to the draft for someone without an account, for 7 days (ADR 0098 d3); and every such link stopped. */
   /** `outside`: the same draft on the site's own front end, when the owner named its preview address (ADR 0104 d3). */

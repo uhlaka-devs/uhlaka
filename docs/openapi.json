@@ -26,6 +26,10 @@
       "description": "The media library."
     },
     {
+      "name": "Notes",
+      "description": "What the people of the admin say to each other about a draft."
+    },
+    {
       "name": "Keys",
       "description": "The key that calls."
     },
@@ -757,6 +761,234 @@
                 },
                 "example": {
                   "published": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or not one of the site's."
+          },
+          "403": {
+            "description": "The key, or its person, may not do this."
+          },
+          "404": {
+            "description": "Nothing at that address."
+          },
+          "429": {
+            "description": "Too many calls (ADR 0140): by default 120 a minute from one address without a key, 600 with one key, of which 60 writes; the site's owner may change these. Wait the seconds in `Retry-After`; every counted answer says what is left in `RateLimit-Policy` and `RateLimit`."
+          }
+        }
+      }
+    },
+    "/api/v1/notes": {
+      "get": {
+        "operationId": "getNotes",
+        "tags": [
+          "Notes"
+        ],
+        "summary": "The notes colleagues left on pages and entries",
+        "description": "What the people of the admin say to each other about a draft (ADR 0160); visitors never see it. With `kind` and `slug`, every conversation on that page or entry, done ones too; without them, every open one. `block` is the id of the block a note is about, as the draft gives it. `waits` says it waits for the key's person.\n\nNeeds a key that may `read`.",
+        "security": [
+          {
+            "key": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "description": "`page`, or a content type's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "in": "query",
+            "required": false,
+            "description": "The page's or entry's address without its slashes; the home page is the empty one.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The conversations, oldest first, each with its answers, and how many wait for the key's person.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "notes": [
+                    {
+                      "id": "5f0c…",
+                      "kind": "page",
+                      "slug": "about",
+                      "block": "b7Kq2",
+                      "language": "",
+                      "by": {
+                        "id": "u1",
+                        "name": "Ana"
+                      },
+                      "for": {
+                        "id": "u2",
+                        "name": "Mihai"
+                      },
+                      "text": "Is this price still right?",
+                      "at": "2026-12-22T10:00:00.000Z",
+                      "edited": false,
+                      "mine": false,
+                      "removable": false,
+                      "done": null,
+                      "settles": true,
+                      "waits": true,
+                      "answers": []
+                    }
+                  ],
+                  "waiting": 1
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or not one of the site's."
+          },
+          "403": {
+            "description": "The key, or its person, may not do this."
+          },
+          "404": {
+            "description": "Nothing at that address."
+          },
+          "429": {
+            "description": "Too many calls (ADR 0140): by default 120 a minute from one address without a key, 600 with one key, of which 60 writes; the site's owner may change these. Wait the seconds in `Retry-After`; every counted answer says what is left in `RateLimit-Policy` and `RateLimit`."
+          }
+        }
+      },
+      "post": {
+        "operationId": "postNotes",
+        "tags": [
+          "Notes"
+        ],
+        "summary": "Leave a note, or answer one",
+        "description": "A note is on a page or an entry (`kind`, `slug`), on one of its blocks with `block`, and for one person with `for` (their id). With `parent`, the `id` of a note, it answers that one, and opens it again when it was done. It is shown with the key's name beside the person's.\n\nNeeds a key that may `write`.",
+        "security": [
+          {
+            "key": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The note.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              },
+              "example": {
+                "kind": "page",
+                "slug": "about",
+                "block": "b7Kq2",
+                "text": "Is this price still right?"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The conversations on that page as they are now, and the new note's `id`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "id": "5f0c…",
+                  "notes": [
+                    {
+                      "id": "5f0c…",
+                      "kind": "page",
+                      "slug": "about",
+                      "block": "b7Kq2",
+                      "language": "",
+                      "by": {
+                        "id": "u1",
+                        "name": "Ana"
+                      },
+                      "for": {
+                        "id": "u2",
+                        "name": "Mihai"
+                      },
+                      "text": "Is this price still right?",
+                      "at": "2026-12-22T10:00:00.000Z",
+                      "edited": false,
+                      "mine": false,
+                      "removable": false,
+                      "done": null,
+                      "settles": true,
+                      "waits": true,
+                      "answers": []
+                    }
+                  ],
+                  "waiting": 0
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, or not one of the site's."
+          },
+          "403": {
+            "description": "The key, or its person, may not do this."
+          },
+          "404": {
+            "description": "Nothing at that address."
+          },
+          "429": {
+            "description": "Too many calls (ADR 0140): by default 120 a minute from one address without a key, 600 with one key, of which 60 writes; the site's owner may change these. Wait the seconds in `Retry-After`; every counted answer says what is left in `RateLimit-Policy` and `RateLimit`."
+          }
+        }
+      },
+      "put": {
+        "operationId": "putNotes",
+        "tags": [
+          "Notes"
+        ],
+        "summary": "Mark a note done, open it again, or change its words",
+        "description": "`done` for the note that starts a conversation; `text` only for a note the key's person wrote.\n\nNeeds a key that may `write`.",
+        "security": [
+          {
+            "key": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The note's `id`, and `done` or `text`.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              },
+              "example": {
+                "id": "5f0c…",
+                "done": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The conversations on that page as they are now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                },
+                "example": {
+                  "notes": [],
+                  "waiting": 0
                 }
               }
             }
