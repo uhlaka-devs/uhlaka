@@ -1895,8 +1895,8 @@ export class Store {
   /**
    * Puts a page, a section or an entry in the trash (ADR 0155 d1): it leaves
    * the site and every list at once. Its draft, what is published, its place,
-   * password and audience are kept in one row; its versions, author, comments
-   * and conversation stay in their own tables under {@link trashKey}, which no
+   * password and audience are kept in one row; its versions, notes, author,
+   * comments and conversation stay in their own tables under {@link trashKey}, which no
    * address can be, so erasing what a person wrote reaches them there too.
    */
   async putInTrash(kind: string, slug: string, userId = '', now = new Date()): Promise<TrashItem> {
@@ -1937,6 +1937,7 @@ export class Store {
   /** What is kept beside a page, a section or an entry, named by another address: into the trash and out of it. */
   private async moveBeside(kind: string, from: string, to: string): Promise<void> {
     await this.run('UPDATE versions SET slug = ? WHERE kind = ? AND slug = ?', [to, kind, from]);
+    await this.run('UPDATE notes SET slug = ? WHERE kind = ? AND slug = ?', [to, kind === 'section' ? '_section' : kind, from]);
     if (kind === 'page' || kind === 'section') return;
     for (const table of ['entry_authors', 'conversations', 'conversation_summaries']) await this.run(`UPDATE ${table} SET slug = ? WHERE type = ? AND slug = ?`, [to, kind, from]);
     await this.run('UPDATE comments SET entry = ? WHERE type = ? AND entry = ?', [to, kind, from]);
@@ -2000,8 +2001,10 @@ export class Store {
     const row = await this.row<Row>('SELECT kind FROM trash WHERE id = ?', [id]);
     if (!row) return;
     const kind = String(row.kind);
-    if (kind === 'page' || kind === 'section') await this.run('DELETE FROM versions WHERE kind = ? AND slug = ?', [kind, trashKey(id)]);
-    else await this.deleteEntry(kind, trashKey(id));
+    if (kind === 'page' || kind === 'section') {
+      await this.run('DELETE FROM versions WHERE kind = ? AND slug = ?', [kind, trashKey(id)]);
+      await this.run('DELETE FROM notes WHERE kind = ? AND slug = ?', [kind === 'section' ? '_section' : kind, trashKey(id)]);
+    } else await this.deleteEntry(kind, trashKey(id));
     await this.run('DELETE FROM trash WHERE id = ?', [id]);
   }
 
@@ -2478,16 +2481,17 @@ export class Store {
 
   // Notes between colleagues (ADR 0160).
 
-  /** The notes on one page, section or entry, or, without one, every note of a conversation still open; the oldest first. */
+  /** The notes on one page, section or entry, or, without one, every note of a conversation still open, but on what is in the trash; the oldest first. */
   async colleagueNotes(at?: { kind: string; slug: string }): Promise<ColleagueNote[]> {
     const rows = at
       ? await this.rows<Row>('SELECT * FROM notes WHERE kind = ? AND slug = ? ORDER BY at, id', [at.kind, at.slug])
-      : await this.rows<Row>("SELECT * FROM notes WHERE (parent = '' AND done_at = '') OR parent IN (SELECT id FROM notes WHERE parent = '' AND done_at = '') ORDER BY at, id");
+      : await this.rows<Row>(`SELECT * FROM notes WHERE slug NOT LIKE '${TRASHED}%' AND ((parent = '' AND done_at = '') OR parent IN (SELECT id FROM notes WHERE parent = '' AND done_at = '')) ORDER BY at, id`);
     return rows.map(colleagueNoteOf);
   }
 
+  /** One note; none for one on what is in the trash, which nobody answers or changes there. */
   async colleagueNote(id: string): Promise<ColleagueNote | null> {
-    const row = await this.row<Row>('SELECT * FROM notes WHERE id = ?', [id]);
+    const row = await this.row<Row>(`SELECT * FROM notes WHERE id = ? AND slug NOT LIKE '${TRASHED}%'`, [id]);
     return row ? colleagueNoteOf(row) : null;
   }
 

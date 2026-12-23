@@ -154,6 +154,24 @@ describe('notes between colleagues', () => {
     expect(await store.colleagueNotes()).toEqual([]);
   });
 
+  test('they go to the trash with a page, a section or an entry, wait for nobody there, and come back with it', async () => {
+    await store.saveSection({ slug: 'offer', title: 'Offer', blocks: [] });
+    await store.saveEntry('posts', { slug: 'hello', title: 'Hello', date: '2026-01-01', blocks: [] });
+    for (const [kind, slug, row] of [['page', 'about', 'page'], ['section', 'offer', '_section'], ['posts', 'hello', 'posts']] as const) {
+      const note = await store.addColleagueNote({ kind: row, slug, language: '', block: '', parent: '', userId: id.ana, name: 'ana', via: '', forId: id.olga, text: 'Still true?' });
+      expect(await waits('olga')).toBe(1);
+      const binned = await store.putInTrash(kind, slug, id.ana);
+      expect(await waits('olga')).toBe(0);
+      expect(await store.colleagueNotes({ kind: row, slug })).toHaveLength(0);
+      expect((await call('olga', 'POST', '/api/notes', { parent: note.id, text: 'Yes.' })).status).toBe(404);
+      await store.putBack(binned.id);
+      expect(await waits('olga')).toBe(1);
+      expect((await store.colleagueNotes({ kind: row, slug })).map((n) => n.id)).toEqual([note.id]);
+      await store.deleteForGood((await store.putInTrash(kind, slug, id.ana)).id);
+      expect(await store.database().rows('SELECT id FROM notes')).toHaveLength(0);
+    }
+  });
+
   test('someone removed leaves their notes, under their name; nothing waits for them', async () => {
     await leave('dan', { text: 'from Dan' });
     await leave('ana', { for: id.dan, text: 'for Dan' });

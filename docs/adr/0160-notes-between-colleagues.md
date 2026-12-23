@@ -28,7 +28,9 @@ marked done, which hides it under "notes done", and an answer opens it again.
   When the block is deleted the note stays, and says so.
 - A note written on a translation says which language. All of a page's notes
   are shown together, as the page and its translations are one draft.
-- Notes follow a page or an entry to a new address, and are deleted with it.
+- Notes follow a page or an entry to a new address, and go to the
+  trash with it (ADR 0155): out of every list and count while they are
+  there, back when it is put back, deleted when it is deleted for good.
 - A type's page and the pages of the site (the cart, My account) take none:
   only the owner edits them.
 

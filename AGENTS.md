@@ -528,7 +528,7 @@ What Uhlaka is and what it does: [README.md](README.md),
 - **The trash** (ADR 0155): the admin deletes through `store.putInTrash(kind,
   slug, userId)`; `putBack(id)`, `deleteForGood(id)`, and `forgetOldTrash()`
   from the clock after `TRASH_DAYS`. The row keeps the draft and what is
-  published; versions, authors, comments, conversations and reactions stay in
+  published; versions, authors, notes, comments, conversations and reactions stay in
   their tables under the address `~<id>`, so erasing a person's data reaches
   them. A new table that names an entry must be moved in `moveBeside`, and a
   query over all of them must leave out addresses that start with `~`.
