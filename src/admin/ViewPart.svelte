@@ -12,6 +12,7 @@ import type { ExtensionCollection, ExtensionField } from '../core/index.ts';
 import { type ActionButton, type Button, buttonsFor, calendarPeople, listRows, monthOf, nextMonth, readActionResult, readReport, REPORT_RANGES, type ReportAnswer, type ReportRange, resolveInput, shownFields, type View, type ViewContext } from '../view/index.ts';
 import { api, type ExtensionInfo } from './api.ts';
 import { adminLanguage, t } from './messages.ts';
+import PeopleFile from './PeopleFile.svelte';
 import Self from './ViewPart.svelte';
 
 let { extension, view, onnavigate, context = {} }: { extension: ExtensionInfo; view: View; onnavigate: (id: string) => void; /** Where it is drawn: on an order's page, the order (ADR 0089 d2). */ context?: ViewContext } = $props();
@@ -217,6 +218,8 @@ onMount(() => {
       {@const inner = view.views[tab]}
       {#if inner}<Self {extension} view={inner} {onnavigate} {context} />{/if}
     {/key}
+  {:else if view.type === 'form' && formAction?.ask[0]?.kind === 'people'}
+    <PeopleFile extension={extension.name} action={formAction.name} label={labelOf(formAction.ask[0].key)} submit={word('submit' in view && view.submit ? view.submit : formAction.label)} />
   {:else if view.type === 'form' && formAction}
     <form class="form" onsubmit={submitAction} data-view-form={formAction.name}>
       {#each shownFields(view.fields, formAction.ask) as field (field.key)}

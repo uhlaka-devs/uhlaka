@@ -32,7 +32,7 @@ const ADMIN_PATHS = new Set(['/admin', '/preview']);
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compile } from 'svelte/compiler';
-import { exampleWordsIn, importRedirects, likelyPage, prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_PACKAGE_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, parseSiteStyle, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss, fontSlug, defaultSitePage, isSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage, withOwnPart, FieldRulesError, FormulaError, CLOSED_LAYOUT, closedSite, slugify, entryTextKeys, textPlaces, localizeBlocks, queryEntries } from '../core/index.ts';
+import { exampleWordsIn, importRedirects, likelyPage, prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_PACKAGE_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, parseSiteStyle, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss, fontSlug, defaultSitePage, isSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage, withOwnPart, FieldRulesError, FormulaError, CLOSED_LAYOUT, closedSite, slugify, stockKey, cleanPerson, PEOPLE_AT_ONCE, type PersonBrought, entryTextKeys, textPlaces, localizeBlocks, queryEntries } from '../core/index.ts';
 import type { EntryLists } from '../blocks/editing.ts';
 import { type FetchImage, fetchImage as fetchOverNetwork, IMPORT_MAX_BYTES, type ImportReport, runImport } from '../import/run.ts';
 import { type ImportPlan, planImport } from '../import/wxr.ts';
@@ -58,7 +58,9 @@ import { moderate, moderation } from './conversations.ts';
 import { VERSION } from './version.ts';
 import { backTo, barHtml, barLinks, barWords, SIGN_OUT_PATH, withBar } from './admin-bar.ts';
 import { productsTypeFor, shopGate } from '../parts/shop/gate.ts';
-import { shopImporter } from '../parts/shop/importer.ts';
+import { bringAddress } from './extension-addresses.ts';
+import { productsPlanner, shopImporter } from '../parts/shop/importer.ts';
+import { looksLikeCsv, planProducts, productsCsv } from '../import/products-csv.ts';
 import { wooAnswers } from '../import/woo.ts';
 import { extensionHost, type Isolation, type Spawn } from './extensions.ts';
 import { BUILT_ADMIN } from './built-admin.ts';
@@ -232,6 +234,8 @@ export interface ImportPreview {
   into?: { id: string; name: string }[];
   /** What the file holds of a WooCommerce shop (ADR 0136), and what the shop here is: absent when it holds none. */
   woo?: { products: number; coupons: number; reviews: number; currency: string; type: string; on: boolean };
+  /** What a CSV of products holds (ADR 0158): how many are new, how many the shop has, and what it says of those; and what the shop here is. */
+  csv?: { products: number; here: number; prices: boolean; stock: boolean; currency: string; type: string; on: boolean };
   images: number;
   redirects: number;
   menu: boolean;
@@ -248,6 +252,7 @@ export type ImportProgress =
 const preview = (plan: ImportPlan, shop?: { currency: string; type: string; on: boolean }, into: { id: string; name: string }[] = []): ImportPreview => ({
   site: { name: plan.site.name, url: plan.site.url },
   ...(plan.woo && shop ? { woo: { ...plan.woo, ...shop } } : {}),
+  ...(plan.csv && shop ? { csv: { ...plan.csv, ...shop } } : {}),
   pages: plan.pages.length,
   posts: plan.posts.length,
   types: plan.types.map((type) => ({ id: type.id, name: type.name, count: plan.entries[type.id]?.length ?? 0 })),
@@ -284,6 +289,8 @@ export async function startEditor(
     cloudflare?: boolean;
     /** The secret of the first owner's link, chosen by the Cloudflare installer (ADR 0116 d9); a new one is made when not given. */
     setupSecret?: string;
+    /** The code a one-click platform made (ADR 0087 d3): while the site has no owner, its address asks for it and opens the first page. */
+    setupCode?: string;
     /** How it is kept apart, when the program says it itself: in a Dynamic Worker on Cloudflare (ADR 0116 d7). */
     extensionIsolation?: Isolation;
     /** How the list of extensions and their files are fetched (ADR 0096 d3); the network unless a test gives its own. */
@@ -380,6 +387,7 @@ export async function startEditor(
   }
   const people = publicAddress
     ? accounts(siteStore, publicAddress, shared, {
+        setupCode: options.setupCode,
         offeredLanguages: spoken ? offeredLanguages : undefined,
         downloadLanguage: spoken ? downloadLanguage : undefined,
         // A sign-in from a new browser, told by email through the site's queue (ADR 0108 d1); nothing is queued without a mail server.
@@ -771,7 +779,11 @@ export async function startEditor(
           answers: wooAnswers({ currency: url.searchParams.get('currency'), prices: url.searchParams.get('prices'), weight: url.searchParams.get('weight') }, (await store.site()).business?.currency || 'RON'),
         }
       : null;
-    const plan = planImport(text, new Date().toISOString().slice(0, 10), { types: listed('types'), categories: listed('categories'), shop: shopAsked, siteTypes: (await store.site()).types });
+    // A list of products (ADR 0158), read beside those the shop has.
+    const csv = looksLikeCsv(text);
+    const plan = csv
+      ? planProducts(text, await productsPlanner(store, { currency: url.searchParams.get('currency'), prices: url.searchParams.get('prices'), weight: url.searchParams.get('weight') }))
+      : planImport(text, new Date().toISOString().slice(0, 10), { types: listed('types'), categories: listed('categories'), shop: shopAsked, siteTypes: (await store.site()).types });
     if (url.pathname === '/api/import/plan') {
       const here = { currency: (await store.site()).business?.currency || 'RON', type: (await productsTypeFor(store)).name, on: (await shopGate(store).settings()).on };
       // A category or a kind may go into one of the site's types that does not sell (ADR 0150).
@@ -783,11 +795,12 @@ export async function startEditor(
     importing = { status: 'running', done: 0, total: plan.images.length };
     void runImport(store, plan, {
       fetchImage: url.searchParams.get('images') === '0' ? null : (options.fetchImage ?? fetchOverNetwork),
-      fresh: url.searchParams.get('settings') === '1',
+      fresh: !csv && url.searchParams.get('settings') === '1',
       onImage: (done, total) => {
         importing = { status: 'running', done, total };
       },
       shop: shopImporter(store),
+      ...(csv ? { change: { prices: listed('update').includes('prices'), stock: listed('update').includes('stock') } } : {}),
     }).then(
       (report) => {
         importing = { status: 'done', report };
@@ -990,6 +1003,20 @@ export async function startEditor(
         if (!isObject(answer?.page)) return json({ error: `${installed.manifest.displayName} did not give back a page` }, 400);
         const next = normalizePage({ ...answer.page }).page;
         return json({ page: body.fixed === true ? { ...next, slug: page.slug, blocks: takeWords(page.blocks, next.blocks) } : next });
+      }
+      if (action.ask.some((a) => a.kind === 'people')) {
+        // A list from another service (ADR 0159 d2): the program keeps the addresses, and the action is given those that may be asked.
+        if (body.agreed !== true) return json({ error: 'say that these people agreed to receive this by e-mail' }, 400);
+        const given = Array.isArray(body.people) ? body.people : [];
+        if (given.length > PEOPLE_AT_ONCE) return json({ error: `at most ${PEOPLE_AT_ONCE} people at once` }, 400);
+        const people: PersonBrought[] = [];
+        for (const one of given) {
+          const person = isObject(one) ? cleanPerson(one) : null;
+          if (person && (await bringAddress(store, name, person.email, person.language))) people.push(person);
+        }
+        const answer = people.length ? await extensions.run(name, action.name, { people, file: str(body.file, 120), at: new Date().toISOString() }) : null;
+        const added = isObject(answer) && Number.isInteger(answer.added) ? Math.max(0, Math.min(people.length, Number(answer.added))) : 0;
+        return json({ added, skipped: given.length - added });
       }
       return json({ answer: (await extensions.run(name, action.name, body.input ?? null)) ?? null });
     }
@@ -1486,6 +1513,15 @@ export async function startEditor(
     if (url.pathname === '/api/proposals' || url.pathname.startsWith('/api/proposals/')) return proposalsApi(request, url, me);
     if (url.pathname === '/api/extensions' || url.pathname.startsWith('/api/extensions/')) return extensionsApi(request, url, me);
     if (url.pathname.startsWith('/api/import')) return importApi(request, url);
+    if (url.pathname === '/api/shop/products.csv' && request.method === 'GET') {
+      // The products as a list to change and bring back (ADR 0158 d4): for who writes every entry.
+      if (!writesAll(me.role)) return json({ error: 'only the owner and the editors may do this' }, 403);
+      const site = await store.site();
+      const type = site.types.find((t) => t.id === url.searchParams.get('kind') && t.sells);
+      if (!type) return json({ error: 'that type does not sell' }, 404);
+      const text = productsCsv(await store.entryDrafts(type.id), (await shopGate(store).shown())?.stock ?? {}, (slug, variant) => stockKey(type.id, slug, variant), (site.url || '').replace(/\/+$/, ''));
+      return new Response(text, { headers: { 'content-type': 'text/csv; charset=utf-8', 'cache-control': 'no-store', 'content-disposition': `attachment; filename="${type.path}.csv"` } });
+    }
     if (url.pathname === '/api/ready-sites' || url.pathname.startsWith('/api/ready-sites/')) return readyApi(request, url, me);
     if (url.pathname.startsWith('/api/export/') && request.method === 'GET') return exportApi(url);
     if (url.pathname === '/api/stats' || url.pathname === '/api/stats/install') return statsApi(request, url, me);
@@ -2432,6 +2468,8 @@ export async function startEditor(
       const bytes = (await shippedFont(name)) ?? (await store.fontFile(name));
       return bytes ? new Response(bytes as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'font/woff2', 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff' } }) : json({ error: 'not found' }, 404);
     }
+    // A site just installed on a platform (ADR 0087 d3): its address leads to the first page, which asks for the setup code.
+    if (url.pathname === '/' && request.method === 'GET' && people && (await people.asksCode())) return new Response(null, { status: 302, headers: { location: '/admin/', 'cache-control': 'no-store' } });
     if (!ADMIN_PATHS.has(url.pathname) && !url.pathname.startsWith('/admin/') && !url.pathname.startsWith(MEDIA_PREFIX)) return barred(request, url, ip);
     if (url.pathname === SIGN_OUT_PATH && request.method === 'POST' && people) {
       // The admin bar's form (ADR 0075): the session ends, and the person is left on the page, as a visitor.
