@@ -1,6 +1,6 @@
 # ADR 0158 — Products from a CSV file, and prices and stock changed for many at once
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-23, passed on by Elena: "ai acordul lui David pentru toate")
 - **Date:** 2026-12-22
 - **Asked by:** Elena, 2026-12-22: build what leaves Uhlaka behind its
   competition (the comparison of 2026-12-22 in `uhlaka-private`, item 6)

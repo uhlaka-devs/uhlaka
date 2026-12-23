@@ -1,6 +1,6 @@
 # ADR 0159 — Subscribers brought from another service, each asked once and written to only after they confirm
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-23, passed on by Elena: "ai acordul lui David pentru toate")
 - **Date:** 2026-12-22
 - **Asked by:** Elena, 2026-12-22: build what leaves Uhlaka behind its
   competition (the comparison of 2026-12-22 in `uhlaka-private`, item 7)
@@ -84,7 +84,7 @@ consents it cannot show.
    - B: no: on the owner's word they are subscribed at once, and only new
      sign-ups confirm. More of the list is kept, with the risks of d4.
 
-   Elena chose A on 2026-12-23. The record stays Proposed until David accepts it.
+   A, chosen by Elena on 2026-12-23.
 
 ## Left out
 

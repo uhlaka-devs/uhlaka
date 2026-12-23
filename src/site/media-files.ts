@@ -35,6 +35,12 @@ export interface StorageSettings {
   prefix: string;
   /** Where visitors read the files: `https://media.example.com`, with no `/` at the end. */
   publicUrl: string;
+  /**
+   * A second bucket of the same storage, which nobody reads without the key,
+   * for the files sold and the pictures in reviews (ADR 0163); empty: they
+   * stay in the folder on the server. Never the public bucket.
+   */
+  privateBucket?: string;
 }
 
 /** The folder of the bucket the files go to, when none is given. */
@@ -62,7 +68,17 @@ export function normalizeStorage(input: unknown): StorageSettings | null {
     secretAccessKey: text(raw.secretAccessKey, 200),
     prefix: prefix === '' ? STORAGE_PREFIX : prefix.endsWith('/') ? prefix : `${prefix}/`,
     publicUrl: webAddress(raw.publicUrl),
+    privateBucket: text(raw.privateBucket, 63).replace(/[^a-zA-Z0-9._-]/g, ''),
   };
+}
+
+/**
+ * The storage of the files sold and the pictures in reviews (ADR 0163), when
+ * the owner named a private bucket: the same service, keys and folder, the
+ * other bucket. Null when none is named.
+ */
+export function privateStorage(storage: StorageSettings | null): StorageSettings | null {
+  return storage?.privateBucket ? { ...storage, bucket: storage.privateBucket, publicUrl: '' } : null;
 }
 
 /** Where the library's files are kept: a folder, an S3 storage, or memory for a site that lives in memory. */
