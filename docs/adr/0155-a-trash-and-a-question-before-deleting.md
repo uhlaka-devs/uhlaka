@@ -1,6 +1,7 @@
 # ADR 0155 — A trash, and a question before deleting
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-23, passed on by Elena: "ai acordul lui
+  David pentru toate", you have David's agreement for all of them)
 - **Date:** 2026-12-22
 - **Asked by:** Elena, 2026-12-22: build what leaves Uhlaka behind the systems
   it is compared with

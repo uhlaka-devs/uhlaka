@@ -51,8 +51,9 @@ export class ExtensionWork {
   }
 
   /** Every row of a collection, as this action sees them, oldest first. */
-  async rows(collection: string): Promise<ExtensionRow[]> {
-    const kept = await this.store.extensionRows(this.extension, collection);
+  /** The rows the action sees; with `holding`, those of the database narrowed to rows whose text holds each piece (its own writes are all there). */
+  async rows(collection: string, holding: readonly string[] = []): Promise<ExtensionRow[]> {
+    const kept = await this.store.extensionRows(this.extension, collection, holding);
     const prefix = `${collection}\n`;
     const mine = [...this.seen].filter(([k]) => k.startsWith(prefix));
     if (!mine.length) return kept;

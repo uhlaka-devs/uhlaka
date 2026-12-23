@@ -12,7 +12,7 @@ import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { EXTENSION_FORMAT, POSTS_TYPE, postsType } from '../src/core/index.ts';
+import { EXTENSION_FORMAT, type FindQuery, findPieces, findRows, POSTS_TYPE, postsType } from '../src/core/index.ts';
 import { runImport } from '../src/import/run.ts';
 import { planImport } from '../src/import/wxr.ts';
 import { exportSite } from '../src/site/export.ts';
@@ -152,6 +152,45 @@ for (const [name, address] of databases) {
       await store.uninstallExtension('notes');
       expect(await store.extensions()).toEqual([]);
       expect(await store.extensionRows('notes', 'notes')).toEqual([]);
+    });
+
+    test("an extension's search reads only the rows that can match, and finds what it found reading them all", async () => {
+      const rows: Record<string, unknown>[] = [
+        { service: 'cut', state: 'confirmed', seats: 2, paid: true, who: '' },
+        { service: 'cut', state: 'cancelled', seats: 12, paid: false },
+        { service: 'colour', state: 'confirmed', seats: 2, paid: true, note: 'about "cut"' },
+        { service: 'Ștefan "Ș" 🌲', state: 'confirmed', seats: -0, paid: false, who: null },
+        { service: '5', state: 'held', seats: 5, paid: true, nested: { service: 'cut' } },
+        { service: 'a\\b\nc', state: 'confirmed', seats: 0.5, paid: false },
+      ];
+      for (const row of rows) await store.saveExtensionRow('bookings', 'bookings', row);
+      const searches: FindQuery['where'][] = [
+        { service: 'cut' },
+        { service: 'cut', state: 'confirmed' },
+        { service: 'Ștefan "Ș" 🌲' },
+        { service: 'a\\b\nc' },
+        { seats: 2 },
+        { seats: 0 },
+        { seats: 5 },
+        { seats: 0.5 },
+        { service: '5' },
+        { paid: true, seats: 2 },
+        { paid: false },
+        { who: null },
+        { who: '' },
+        { state: { ne: 'cancelled' }, service: 'cut' },
+        { service: 'CUT' },
+        { service: 'nobody' },
+      ];
+      const all = await store.extensionRows('bookings', 'bookings');
+      for (const where of searches) {
+        const query: FindQuery = { where, order: 'id', limit: 100, offset: 0 };
+        const narrowed = await store.extensionRows('bookings', 'bookings', findPieces(query));
+        expect(findRows(narrowed, query)).toEqual(findRows(all, query));
+      }
+      // A search by a value reads only the rows that hold it: the one with "cut" elsewhere, too, and findRows leaves it out.
+      expect((await store.extensionRows('bookings', 'bookings', findPieces({ where: { service: 'cut' }, order: 'id', limit: 100, offset: 0 }))).length).toBe(3);
+      expect(await store.extensionRows('bookings', 'bookings', findPieces({ where: { service: 'nobody' }, order: 'id', limit: 100, offset: 0 }))).toEqual([]);
     });
 
     test('a long page is kept whole', async () => {
