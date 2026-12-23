@@ -1,6 +1,7 @@
 # ADR 0092 — An import that replaces a content type's entries, for a site whose entries are written elsewhere
 
 - **Status:** Accepted (David, 2026-11-30, through Elena: "legat de adr0091 si 0092 raspunsul este da"). Asked by Elena on 2026-11-29: "cred ca de fapt ca ar trebui adusa pe uhlaka.org de fiecare data cand se modifica in repo" (the documentation should reach uhlaka.org every time it changes in its repository)
+- **d3:** Proposed (2026-12-23), not yet accepted
 - **Date:** 2026-11-29
 - **Builds on:** ADR 0044 (the site is served by Uhlaka), ADR 0057 (a complete export)
 - **Changes:** ADR 0057 d2 (nothing already in the site is replaced), for the command line only and only when asked for by name
@@ -36,6 +37,19 @@ theme and every other content type keep d2's rule.
 The Import screen keeps d2 as it is. Replacing is for a site that is fed by a
 script (a server that follows a repository), and a script runs the command.
 An owner who wants an entry back as it was has History.
+
+## d3. A replaced type's names in the site's other languages (proposed)
+
+An entry's translations come with it, into the languages the site has (ADR
+0057). The type those entries belong to is already there, so what it is
+called in a language (its name, its address, its categories' words, ADR 0054
+d3) stayed behind: a site given a new language showed its guides at
+`/fr/docs/`, in sections named in English, until its owner typed every name.
+
+For a type named in `--replace`, the import also brings those, for each
+language the site has, **only where the type says nothing**: a name, an
+address or a word written in the admin stays as it is. A language the site
+does not have is still left behind.
 
 ## Consequences
 
