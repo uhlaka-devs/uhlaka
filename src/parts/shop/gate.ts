@@ -17,6 +17,8 @@ export interface ShopGate {
   settings: () => Promise<ShopSettings>;
   /** The admin's calls under `/api/shop`: the settings (the owner's), a product's stock, and the orders. */
   admin: (request: Request, url: URL, me: User, body: Record<string, unknown>) => Promise<Response>;
+  /** Changes what is left of some combinations of a product, as when typed on it (ADR 0158 d3). */
+  restock: (type: string, slug: string, stock: Record<string, number>) => Promise<void>;
   /** What a page is drawn with (ADR 0065 d3): null while the shop is off. */
   shown: () => Promise<ShopShown | null>;
   /** `/_/cart`, `/_/checkout` and `/_/order/…` (ADR 0065 d4): not found while the shop is off. */
@@ -160,6 +162,9 @@ export function shopGate(store: Store): ShopGate {
         return json(await (await import('./google.ts')).googleReport(store, now));
       }
       return (await open()).admin(request, url, me, body);
+    },
+    async restock(type, slug, stock) {
+      if ((await settings()).on) await (await open()).restock(type, slug, stock);
     },
     async shown() {
       const now = await settings();

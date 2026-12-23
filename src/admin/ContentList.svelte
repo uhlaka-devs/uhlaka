@@ -22,6 +22,7 @@ let {
   adding = false,
   onadding,
   onduplicate,
+  ontake,
 }: {
   kind: Kind;
   /** The content type listed; none for pages. */
@@ -44,6 +45,8 @@ let {
   onadding?: () => void;
   /** Copies one whole, as a draft of its own (ADR 0128); absent where a copy may not be made. */
   onduplicate?: (slug: string) => void;
+  /** Takes a selling type's products as a CSV file (ADR 0158 d4); absent for who may not. */
+  ontake?: () => void;
 } = $props();
 
 const others = $derived(site ? site.languages : []);
@@ -107,6 +110,7 @@ const nameOf = (item: PageInfo | PostInfo): string => people.find((p) => 'author
     <h1>{words.heading}</h1>
     {#if title === null}
       <button type="button" class="primary" onclick={() => (title = '')} data-new={mark}>+ {words.add}</button>
+      {#if type?.sells && ontake}<button type="button" class="quiet" onclick={() => ontake?.()} data-products-csv>{t.ctypes.productsCsv}</button>{/if}
     {:else}
       <form
         onsubmit={(e) => {
