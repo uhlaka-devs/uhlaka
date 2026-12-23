@@ -35,7 +35,7 @@ Rules that keep the site editable and good-looking:
   pick a `variant` of the style if one fits.
 - **A style is a document** (ADR 0121: Uhlaka has no themes). To give the
   site one, copy a file from [`styles/`](styles/) into `style.published`
-  (Blueprint, Studio, Plain). A file that says `theme` is still read. Do not
+  (Blueprint, Studio, Plain, Linen, Gazette, Meadow, Signal, Poster). A file that says `theme` is still read. Do not
   invent token names. Each has light and dark colours and follows the
   visitor's device (`"shows": "visitor"`); leave that as it is.
 - **Pictures** are `{ "src": "https://…", "alt": "…" }`, or files carried in
@@ -78,7 +78,9 @@ Rules that keep the site editable and good-looking:
   replacing a page). Start a new site for a common business from one of
   those rather than from nothing; its pages are drafts, and a page that still
   holds one of its example sentences (40 characters or more, in any of its
-  languages) is not published.
+  languages) is not published. Fourteen more come in the data-only extensions
+  `sites-community`, `sites-services` and `sites-leisure`
+  (`uhlaka-devs/uhlaka-extensions`).
 - **A page that works** puts blocks together the way the admin's ready-made
   parts do ([`src/core/patterns.ts`](src/core/patterns.ts), ADR 0107 d1): a
   hero, services, a picture beside text in a two-column group, testimonials,
@@ -321,7 +323,12 @@ What Uhlaka is and what it does: [README.md](README.md),
   own folder, the SDK ([`sdk/`](sdk/), MIT, `@uhlaka/sdk`) and packages
   (ADR 0095); `test/gates.test.ts` holds the statistics to that. A change to
   the extension format or the host here is followed by moving the submodule
-  in `uhlaka-extensions`. Each action of an extension is one transaction: its
+  in `uhlaka-extensions`. An extension's `find` by a unique field reads one
+  row (`extension_unique`); any other is narrowed by the database first to
+  the rows whose kept text holds each exact value it asks for (`findPieces`,
+  `"field":value` in the compact JSON every row is kept as; `contains` of the
+  dialect), then `findRows` decides. Keep every write of `extension_rows.data`
+  `JSON.stringify` with no spaces, or a narrowed search misses rows. Each action of an extension is one transaction: its
   own writes are held and kept together when it answers, or dropped
   (`src/site/extension-work.ts`); at most four calls of one extension at once,
   256 MB, off after five crashes in ten minutes (ADR 0110). The seccomp filter
@@ -684,7 +691,7 @@ What Uhlaka is and what it does: [README.md](README.md),
   each (`content.ts`).
 - **Products to download and reviews** (ADR 0126): a product's `files`
   name files uploaded to `/api/shop/files` (`Store.addShopFile`), kept beside
-  the library's files and named as they are, but listed only in `shop_files`:
+  the library's files (never in a public bucket, ADR 0163) and named as they are, but listed only in `shop_files`:
   never add them to `media`, and never serve them but through
   `/_/order/<secret>/download/<id>`, which counts each download in one
   statement (`shop_downloads`). Links are given by `grant` when an order
@@ -772,6 +779,13 @@ What Uhlaka is and what it does: [README.md](README.md),
   program keeps beside a site is added to `siteFiles`.
 - **A product's files** are never located in what anyone reads: the open API
   gives their names and sizes, not their ids (`entryOut` in `api-v1.ts`).
+- **Files sold and review pictures are never in the public bucket** (ADR
+  0163): read and write them only through the store's `addShopFile`,
+  `shopFileBlob`, `keepShopBytes`, `shopBytes` and `dropShopBytes`, which use
+  the shop's place (`shopPlace`): beside the library's on disk, in memory or
+  in R2; with the library in S3, the folder on the server or the owner's
+  `privateBucket`. Never `store.files` for them. `keepShopFilesPrivate`
+  moves out those an older program left in the public bucket.
 - **Pictures fetched by an import** go through `imageFetcher` (public
   addresses only, each redirect checked), never a plain `fetch`.
 - **The core** (`src/core/`) is pure TypeScript: no database, no framework, no
@@ -897,7 +911,12 @@ What Uhlaka is and what it does: [README.md](README.md),
   cache never carries that `Vary`. A page drawn for one visitor is never
   compressed here. `site.css` carries `base.css` without its comments
   (`BASE_CSS`). Code that reads a runtime answer to change it (the admin
-  bar) asks without `Accept-Encoding`, or it reads gzip as text.
+  bar) asks without `Accept-Encoding`, or it reads gzip as text. A page's
+  gzip is made on its first ask, while the visitor waits, at `GZIP_LEVEL`
+  (4); it is not written at publishing, because a page is joined with its
+  frame only when asked (ADR 0113), and reading a stored copy would cost
+  about what making it does (~25 µs). That cost is why `bench` shows fewer
+  pages a second over HTTP than alpha.17, which sent pages 3.3 times bigger.
 - **Speed is gated** (ADR 0099 d7, ADR 0111): CI runs `bun bench/publish.ts
   20000 --gate` on every pull request; a change past the limits in
   `bench/publish.ts` fails. A release measures `bun run bench` again and

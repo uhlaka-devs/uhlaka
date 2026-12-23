@@ -44,7 +44,7 @@ describe('where the files are kept (d1)', () => {
       const picture = await store.addMedia(solidPng(1200, 600), 'wide.png');
       const pdf = await store.addMedia(PDF, 'menu.pdf');
       const folder = join(dir, 'kept-media');
-      expect(store.mediaPlace()).toEqual({ kind: 'disk', where: folder, folder });
+      expect(store.mediaPlace()).toEqual({ kind: 'disk', where: folder, folder, shop: folder });
       for (const name of [picture.name, pdf.name, `${picture.name.split('.')[0]}-480.webp`, `${picture.name.split('.')[0]}-960.webp`]) expect(existsSync(onDisk(folder, name))).toBe(true);
       const blob = await store.mediaBlob(pdf.name);
       expect(blob?.label).toBe('menu.pdf');

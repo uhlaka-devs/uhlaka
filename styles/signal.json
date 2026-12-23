@@ -1,0 +1,135 @@
+{
+  "spec": "uhlaka.style/1",
+  "name": "Signal",
+  "scheme": "dark",
+  "tokens": {
+    "color": {
+      "background": "#0b0f14",
+      "surface": "#131a22",
+      "text": "#e8eef4",
+      "muted": "#98a7b5",
+      "border": "#253140",
+      "primary": "#a3e635",
+      "on-primary": "#101a02",
+      "link": "#b5ec5b"
+    },
+    "space": {
+      "xs": "0.5rem",
+      "sm": "0.875rem",
+      "md": "1.75rem",
+      "lg": "4rem",
+      "xl": "6rem"
+    },
+    "radius": {
+      "none": "0",
+      "sm": "4px",
+      "md": "6px",
+      "lg": "10px"
+    },
+    "font": {
+      "body": "inter",
+      "heading": "jetbrains"
+    },
+    "size": {
+      "sm": "0.875rem",
+      "base": "1.0625rem",
+      "lg": "1.25rem",
+      "xl": "1.5rem",
+      "2xl": "2.125rem",
+      "3xl": "3.375rem"
+    },
+    "width": {
+      "narrow": "42rem",
+      "content": "66rem",
+      "wide": "78rem"
+    }
+  },
+  "blocks": {
+    "hero": {
+      "variants": {
+        "bold": {
+          "background": {
+            "token": "primary"
+          },
+          "color": {
+            "token": "on-primary"
+          },
+          "buttonBackground": {
+            "token": "on-primary"
+          },
+          "buttonColor": {
+            "token": "primary"
+          }
+        },
+        "centered": {
+          "textAlign": {
+            "value": "center"
+          },
+          "maxWidth": {
+            "token": "narrow"
+          }
+        }
+      }
+    },
+    "features": {
+      "style": {
+        "background": {
+          "token": "surface"
+        }
+      }
+    }
+  },
+  "layout": {
+    "header": {
+      "arrangement": "inline",
+      "sticky": true,
+      "shrink": true
+    },
+    "footer": {
+      "arrangement": "inline",
+      "style": {
+        "background": {
+          "token": "surface"
+        }
+      }
+    },
+    "menu": {
+      "current": "colour",
+      "phone": "side"
+    },
+    "text": {
+      "heading": {
+        "weight": "semibold",
+        "spacing": "tight",
+        "line": "tight"
+      },
+      "button": {
+        "weight": "semibold"
+      },
+      "phone": "smaller"
+    },
+    "button": {},
+    "field": {},
+    "motion": {
+      "appear": "fade",
+      "hover": "lift"
+    },
+    "shop": {
+      "badge": true,
+      "bar": true
+    }
+  },
+  "light": {
+    "color": {
+      "background": "#f7f9fb",
+      "surface": "#ffffff",
+      "text": "#101820",
+      "muted": "#4d5b69",
+      "border": "#dbe3ea",
+      "primary": "#3f6212",
+      "on-primary": "#ffffff",
+      "link": "#3f6212"
+    }
+  },
+  "shows": "visitor"
+}
