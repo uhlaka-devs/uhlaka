@@ -1,7 +1,7 @@
 # ADR 0166 — Changes to several pages, the menu and the style, proposed together and accepted at once
 
-- **Status:** Proposed. Built on the branch of its pull request; merged only
-  when David agrees
+- **Status:** Accepted (David, 2026-12-23, passed on by Elena: "David este de
+  acord")
 - **Date:** 2026-12-23
 - **Asked by:** Elena, 2026-12-23, from the list of what no other CMS does
   well: a colleague or an AI agent changes the whole site, and the owner says
