@@ -2,7 +2,8 @@
  * Ready-made sites in a real browser (ADR 0123): the first page asks what the
  * site is for and makes it from the card chosen; Design → Ready-made sites
  * adds another one's pages beside a site's own, after a backup, and says
- * which extension it uses without turning it on.
+ * which extension it uses without turning it on; more sites come as
+ * extensions, and the screen opens them.
  *
  *   node e2e/ready-sites.cjs [folder for screenshots]
  */
@@ -113,6 +114,13 @@ const PUBLIC = `http://127.0.0.1:${PORT}`;
     await page.locator('[data-nav="pages"]').click();
     await page.getByText('Prices', { exact: true }).first().waitFor();
     assert((await page.getByText('Menu', { exact: true }).count()) >= 1, 'the restaurant\'s pages are still there beside the salon\'s');
+
+    // More of them come as extensions: the screen says so and opens Extensions.
+    await page.locator('[data-nav="ready"]').click();
+    await page.locator('[data-ready-more]').click();
+    await page.locator('[data-ready-more]').waitFor({ state: 'detached' });
+    await page.getByRole('heading', { name: 'Extensions', exact: true }).waitFor();
+    assert(true, 'the screen says more sites come as extensions, and opens Extensions');
 
     assert(errors.length === 0, `no errors in the browser ${errors.join(' | ')}`);
   } catch (error) {

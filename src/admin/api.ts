@@ -498,6 +498,21 @@ export interface State {
   entries: Record<string, PostInfo[]>;
 }
 
+/** Something deleted, kept for a while (ADR 0155). `kind`: `page`, `section` or a type's id. */
+export interface TrashItem {
+  id: string;
+  kind: string;
+  slug: string;
+  title: string;
+  published: boolean;
+  userId: string;
+  at: string;
+}
+interface Trash {
+  trash: TrashItem[];
+  days: number;
+}
+
 /** An installed extension as the admin is told (ADR 0026). The owner is told more. */
 export interface ExtensionInfo {
   name: string;
@@ -867,6 +882,10 @@ export const api = {
   /** A type's own page (`<type>` or `<type>@<category>`) in the site's other languages (ADR 0152 d5): its words there, and the places it has. */
   templateWords: (id: string) => call<{ words: Record<string, Record<string, Words>>; places: { key: string; value: Words }[] }>('GET', `/api/template-words?kind=${encodeURIComponent(`template:${id}`)}`),
   setTemplateWords: (id: string, language: string, words: Record<string, Words>) => call<{ words: Record<string, Record<string, Words>> } & Lists>('PUT', `/api/template-words?kind=${encodeURIComponent(`template:${id}`)}`, { language, words }),
+  /** The trash (ADR 0155): what was deleted, put back or deleted for good. */
+  trash: () => call<Trash>('GET', '/api/trash'),
+  putBack: (id: string) => call<Trash & Lists>('POST', '/api/trash', { id }),
+  deleteForGood: (id: string) => call<Trash>('DELETE', `/api/trash?id=${encodeURIComponent(id)}`),
   remove: (slug: string, kind: Kind = 'page') => call<Lists>('DELETE', `/api/page?kind=${kind}&slug=${encodeURIComponent(slug)}`),
   publish: async (slug: string, kind: Kind = 'page'): Promise<Lists> => {
     const at = v1Of(kind);
