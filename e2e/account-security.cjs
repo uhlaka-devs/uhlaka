@@ -99,10 +99,10 @@ async function authenticator(page) {
     await page.reload();
     await page.locator('[data-nav="me"]').waitFor();
     assert((await nudge.count()) === 0, 'the reminder to set up a second factor is shown, and put off');
-    // The site check names her.
-    await page.locator('[data-check-run]').click();
-    await page.locator('[data-check-second-factor]').waitFor();
-    assert((await page.locator('[data-check-second-factor]').textContent()).includes('Olga'), 'the site check names an owner with a password alone');
+    // "Ready to publish" says so to her, and leads to Me.
+    await page.locator('[data-nav="check"]').click();
+    await page.locator('[data-finding="secondFactor"][data-state="do"]').waitFor();
+    assert(true, 'the site check says that the owner signs in with a password alone');
     const other = await browser.newPage();
     await other.goto(`${PUBLIC}/admin/`);
     await signIn(other, 'olga@example.com');

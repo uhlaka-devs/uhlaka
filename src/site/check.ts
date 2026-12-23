@@ -112,10 +112,10 @@ const ATTRIBUTE = (name: string) => new RegExp(`\\s${name}="([^"]*)"`);
 const unescape = (text: string): string => text.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
 /** The address a file is served at: `about/index.html` is `/about/`. */
-const addressOf = (file: string): string => `/${file.replace(/(^|\/)index\.html$/, '$1')}`;
+export const addressOf = (file: string): string => `/${file.replace(/(^|\/)index\.html$/, '$1')}`;
 
 /** Whether one of the files answers an address. */
-function answers(files: Map<string, unknown>, href: string): boolean {
+export function answers(files: Map<string, unknown>, href: string): boolean {
   let path = href.split(/[?#]/)[0] ?? href;
   try {
     path = decodeURI(path);
@@ -159,6 +159,8 @@ export function checkSite(files: Map<string, string | Uint8Array>): SiteCheck {
 
 /** Words a link should never say alone: they tell a screen reader's list of links nothing. English first, then the other interface languages. */
 const VAGUE = new Set(['here', 'click here', 'click', 'more', 'read more', 'learn more', 'this', 'link', 'this link', 'aici', 'click aici', 'apasă aici', 'mai mult', 'citește mai mult', 'află mai mult', 'ici', 'cliquez ici', 'en savoir plus', 'aquí', 'haz clic aquí', 'leer más', 'más', 'aqui', 'clique aqui', 'saiba mais', 'leia mais', 'qui', 'clicca qui', 'scopri di più', 'leggi di più']);
+/** Whether a link's words say nothing of where it leads. */
+export const isVague = (said: string): boolean => VAGUE.has(said.toLowerCase().replace(/[.…:!»›→]+$/u, '').trim());
 const MAIN = /<main[^>]*>([\s\S]*?)<\/main>/;
 const HEADING = /<h([1-6])\b/g;
 const ANCHOR = /<a\b([^>]*)>([\s\S]*?)<\/a>/g;
@@ -188,7 +190,7 @@ export function checkAccess(files: Map<string, string | Uint8Array>): AccessProb
       const said = words(inside);
       const alt = [...inside.matchAll(/<img\b[^>]*\salt="([^"]+)"/g)].map((m) => m[1]).join(' ').trim();
       if (!said && !alt) add(found, 'empty\n', page);
-      else if (said && VAGUE.has(said.toLowerCase().replace(/[.…:!»›→]+$/u, '').trim())) add(found, `vague\n${said}`, page);
+      else if (isVague(said)) add(found, `vague\n${said}`, page);
     }
   }
   return [...found]

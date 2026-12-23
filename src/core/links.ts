@@ -59,3 +59,46 @@ export function linkSuggestions(blocks: Block[], targets: readonly LinkTarget[],
     .slice(0, max)
     .map(({ title, path }) => ({ title, path }));
 }
+
+/**
+ * A page, an entry or the settings with every link to one address of the site
+ * led to another (ADR 0162 d4): a button, a menu's item, words in a text.
+ * What followed the old address (`?`, `#`) was its own and goes with it.
+ * `count` says how many links changed; nothing else is touched.
+ */
+export function relinkIn(value: unknown, from: string, to: string): { value: unknown; count: number } {
+  let count = 0;
+  const walk = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(walk);
+    if (!v || typeof v !== 'object') return v;
+    const out: Record<string, unknown> = {};
+    for (const [key, inner] of Object.entries(v)) {
+      if (key === 'href' && typeof inner === 'string' && inner.replace(/[?#].*$/, '') === from) {
+        count++;
+        out[key] = to;
+      } else out[key] = walk(inner);
+    }
+    return out;
+  };
+  const next = walk(value);
+  return { value: count ? next : value, count };
+}
+
+/** The same value with a picture's words given wherever it is shown without any (ADR 0162 d4); words already written stay. */
+export function describeIn(value: unknown, src: string, alt: string): { value: unknown; count: number } {
+  let count = 0;
+  const walk = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(walk);
+    if (!v || typeof v !== 'object') return v;
+    const o = v as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const [key, inner] of Object.entries(o)) out[key] = walk(inner);
+    if (o.src === src && (o.alt === undefined || (typeof o.alt === 'string' && !o.alt.trim()))) {
+      count++;
+      out.alt = alt;
+    }
+    return out;
+  };
+  const next = walk(value);
+  return { value: count ? next : value, count };
+}

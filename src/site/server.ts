@@ -46,6 +46,7 @@ import { ownExample, sitePageTitle } from './site-pages.ts';
 import { PREVIEW_PATH, previewToken, readPreviewToken } from './preview.ts';
 import { extensionPackWords, languages, packFor, patternExamples, useDownloads } from './languages.ts';
 import { languageCatalog, type LanguagesFetch, packForVersion } from './language-catalog.ts';
+import { applyFix, FixRefused, readiness } from './readiness.ts';
 import { applyReadySite, hasNothingOwn, NeedsExtension, readyCards, readyExamples, readyPicture, readySites } from './ready-sites.ts';
 import { changes, sameOrigin } from './same-origin.ts';
 import { accounts, allowedBeforeSecondFactor, cleanPublicAddress, cookieOf, hasSecondFactor, ownerOnly, shown } from './accounts.ts';
@@ -73,7 +74,7 @@ import { newer, newestTag, outsideRange, RELEASES } from './update.ts';
 import { reportSignature, type SecurityReport, securityReport } from './security.ts';
 import { catalog, type CatalogFetch, changesSince } from './catalog.ts';
 import { cleanTrustedKeys, fingerprint } from './signature.ts';
-import { exportedFiles, fullCheck, publishedSite } from './export.ts';
+import { exportedFiles } from './export.ts';
 import { type Fetch, uploads } from './upload.ts';
 import { describeNext, describePictures, describer } from './describe-media.ts';
 import { mediaStorage } from './media-storage.ts';
@@ -602,6 +603,8 @@ export async function startEditor(
       release = { at: Date.now(), tag };
       return tag;
     });
+  /** Example words of a ready-made part, and a ready-made site's sentences in every language it carries: a page that holds one is not published (ADR 0107 d1, ADR 0123 p2). */
+  const exampleSentences = async (): Promise<string[]> => [...patternExamples(), ...readyExamples(await readySites(store))];
   const security = async (me: User, looked = false): Promise<SecurityReport> => {
     const report = await securityReport({ store, me, publicAddress, plainSeen: () => plainSeen, backups: backed !== null, proxy: untrustedProxy, version: VERSION, latest: latestRelease });
     await store.setSecurityState({ at: report.at, needs: report.needs, looks: report.looks, signature: reportSignature(report) }, looked);
@@ -1208,7 +1211,7 @@ export async function startEditor(
     const path = url.pathname;
     const method = request.method;
     const reading = method === 'GET';
-    if (path === '/api/me' || path === '/api/state' || path === '/api/lists' || path === '/api/check' || path === '/api/render' || path === '/api/versions' || path === '/api/version' || path === '/api/forms' || path === '/api/parts') return reading || path === '/api/me' || path === '/api/render' ? null : no();
+    if (path === '/api/me' || path === '/api/state' || path === '/api/lists' || path === '/api/render' || path === '/api/versions' || path === '/api/version' || path === '/api/forms' || path === '/api/parts') return reading || path === '/api/me' || path === '/api/render' ? null : no();
     if (path === '/api/media/used' || path === '/api/media/edit') return null;
     if (path === '/api/media/replace') return no('only the owner and the editors replace a file everywhere');
     if (path === '/api/media/describe') return reading ? null : no('only the owner and the editors describe pictures');
@@ -1973,18 +1976,18 @@ export async function startEditor(
       case 'GET /api/state':
         return json(await state(me));
       case 'GET /api/check':
-        // The published site, built as an export would build it, and read for what it would get wrong (ADR 0029).
+        // "Ready to publish" (ADR 0162): the site as it would be with every draft published, and what it would get wrong.
         try {
-          const files = await publishedSite(store);
-          const check = await fullCheck(store, files);
-          // An owner whose account opens with a password alone (ADR 0106 d6).
-          if (people) {
-            const bare = (await store.users()).filter((u) => u.role === 'owner' && u.active && !hasSecondFactor(u)).map((u) => u.name || u.email);
-            if (bare.length) check.secondFactor = bare;
-          }
-          return json({ check });
+          return json({ check: await readiness({ store, examples: exampleSentences, security: people && me.role === 'owner' ? () => security(me) : null }) });
         } catch (error) {
           return json({ error: error instanceof Error ? error.message : String(error) }, 409);
+        }
+      case 'POST /api/check/fix':
+        try {
+          return json(await applyFix(store, body, me.role === 'owner'));
+        } catch (error) {
+          if (error instanceof FixRefused) return json({ error: error.message }, 409);
+          throw error;
         }
       case 'GET /api/page': {
         const page = await store.draft(slug);
@@ -2064,7 +2067,7 @@ export async function startEditor(
         // Example words of a ready-made part left as they were are not published (ADR 0107 d1).
         const draft = await store.draft(String(body.slug ?? ''));
         // And a ready-made site's example sentences, in every language it carries (ADR 0123 p2).
-        const examples = draft ? exampleWordsIn(draft.blocks, [...patternExamples(), ...readyExamples(await readySites(store))]) : [];
+        const examples = draft ? exampleWordsIn(draft.blocks, await exampleSentences()) : [];
         if (examples.length) return json({ error: `the page still holds example words: replace or delete "${examples.slice(0, 3).join('", "')}"${examples.length > 3 ? ` and ${examples.length - 3} more` : ''}`, examples }, 409);
         await store.publish(String(body.slug ?? ''));
         return json(await lists());

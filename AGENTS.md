@@ -872,6 +872,14 @@ What Uhlaka is and what it does: [README.md](README.md),
   the site can tell is a new check there, with its words in the packs. A
   key may have an end (`api_key_ends`); every place that takes a key refuses
   one past it (`keyEnded`), as it refuses a paused one.
+- **"Ready to publish"** (ADR 0162): `readiness` (`src/site/readiness.ts`)
+  joins the checks into findings (values and tags; `SiteCheck.svelte` says
+  them), read from `asIfPublished`, the store with its drafts in the published
+  copies' place: a new thing the build reads published is answered there too.
+  A new check is a finding with its state, places and, when one answer is
+  enough, a fix in `applyFix`. A fix goes through `Store.changeKept`, which
+  makes one small change in the draft and the published copy alike, so
+  nothing else that waits is published with it.
 - **Nothing from a third party in a page**: no CDN, no font service, no
   tracker. Fonts and files are served by the site (ADR 0001 d3, ADR 0068).
 - **No new dependency** without a decision. There are two at run time: Svelte, and ssh2 for SFTP (ADR 0086).
