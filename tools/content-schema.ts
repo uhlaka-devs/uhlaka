@@ -9,7 +9,7 @@
  *
  *   bun tools/content-schema.ts      writes docs/content-schema.json
  */
-import { BLOCKS, type BlockDef, COUPON_CODE_MAX, COUPON_KINDS, COUPON_PIECES_MAX, ENTRY_PART, MAX_COMBINATIONS, MAX_PRODUCT_OPTIONS, MAX_SHIPPING, MAX_VALUES, ORDER_STATES, type Field, FORM_FIELD_KINDS, FILE_KINDS, FORM_FILES_MAX, FORM_PERCENTS_MAX, FORMULA_MAX, PRICE_STEPS_MAX, MAX_FORM_TO, LIST_LOOKS, MARKS, POPUP_LOOK, POPUP_OFTEN, POPUP_WHEN, POPUP_WHERE, TABLE_MAX_COLUMNS, TABLE_MAX_ROWS, TRAIT_PART_PLACES, TRAIT_PART_SHOWS, TYPE_FIELD_KINDS, FIELD_FORMATS, GROUP_FIELD_KINDS, LIST_WHERE_OPS, MAX_GROUP_FIELDS, MAX_LIST_WHERE } from '../src/core/index.ts';
+import { BLOCKS, type BlockDef, COUPON_CODE_MAX, COUPON_KINDS, COUPON_PIECES_MAX, ENTRY_PART, MAX_COMBINATIONS, MAX_PRODUCT_OPTIONS, MAX_SHIPPING, PRODUCT_CONDITIONS, MAX_VALUES, ORDER_STATES, type Field, FORM_FIELD_KINDS, FILE_KINDS, FORM_FILES_MAX, FORM_PERCENTS_MAX, FORMULA_MAX, PRICE_STEPS_MAX, MAX_FORM_TO, LIST_LOOKS, MARKS, POPUP_LOOK, POPUP_OFTEN, POPUP_WHEN, POPUP_WHERE, TABLE_MAX_COLUMNS, TABLE_MAX_ROWS, TRAIT_PART_PLACES, TRAIT_PART_SHOWS, TYPE_FIELD_KINDS, FIELD_FORMATS, GROUP_FIELD_KINDS, LIST_WHERE_OPS, MAX_GROUP_FIELDS, MAX_LIST_WHERE } from '../src/core/index.ts';
 
 /** A type's field's rules (ADR 0109 d1), checked when an entry is published, never when its draft is saved. */
 const FIELD_RULES = {
@@ -283,6 +283,10 @@ export function contentSchema(): Schema {
             additionalProperties: { type: 'object', properties: { price: ref('money'), sale: ref('money') } },
           },
           sku: { type: 'string', maxLength: 60 },
+          gtin: { type: 'string', maxLength: 40, description: 'The barcode on its package (ADR 0165 d3): a GTIN (EAN, UPC, ISBN) of 8, 12, 13 or 14 digits, its check digit right. With options, each combination in `variants` has its own.' },
+          brand: { type: 'string', maxLength: 70, description: 'Who makes it (ADR 0165 d3); left out, the type\'s field that means the brand.' },
+          condition: { enum: [...PRODUCT_CONDITIONS], description: 'Left out: new.' },
+          notOnGoogle: { type: 'boolean', description: 'Kept out of Google Shopping (ADR 0165 d4).' },
           weight: { anyOf: [{ type: 'integer', minimum: 1, maximum: 1000000, description: 'In grams: 500 is half a kilogram.' }, { type: 'string', pattern: '^\\d{1,4}([.,]\\d{1,3})?$', description: 'In kilograms, as typed: "0.5" or "0,5".' }] },
           vat: { type: 'number', minimum: 0, maximum: 100, description: "One of the shop's rates; left out, the first." },
           counted: { type: 'boolean', description: "Its stock is counted: give it in `shop.stock`." },
@@ -306,7 +310,7 @@ export function contentSchema(): Schema {
             description: `What it is sold in: \`{ "name": "Size", "values": ["S", "M"] }\`. At most ${MAX_COMBINATIONS} combinations.`,
             items: { type: 'object', required: ['name', 'values'], properties: { name: { type: 'string', maxLength: 40 }, values: { type: 'array', maxItems: MAX_VALUES, items: { type: 'string', maxLength: 40 } } } },
           },
-          variants: { type: 'object', description: 'By combination (`M / Red`): its own price, sale, sku and weight, when they differ.' },
+          variants: { type: 'object', description: 'By combination (`M / Red`): its own price, sale, sku, weight and gtin, when they differ.' },
         },
       },
       shop: {
@@ -334,6 +338,7 @@ export function contentSchema(): Schema {
                 items: { type: 'object', required: ['code', 'rate'], properties: { code: { type: 'string', pattern: '^[A-Z]{3}$' }, rate: { type: 'number', exclusiveMinimum: 0 }, rounding: { enum: ['none', 'whole', '99'] }, source: { enum: ['ecb', 'bnr', 'typed'] }, day: { type: 'string' } } },
               },
               terms: { type: 'string', description: 'The terms page, as /terms/.' },
+              google: { type: 'boolean', description: 'The products are offered to Google Shopping (ADR 0165): `/google-products.xml` is served for Google Merchant Center to read.' },
               downloads: { type: 'object', description: "How long a buyer's links to their files work (ADR 0126 d4).", properties: { days: { type: 'integer', minimum: 1, maximum: 365 }, times: { type: 'integer', minimum: 1, maximum: 100, description: 'Downloads of each file.' } } },
             },
           },

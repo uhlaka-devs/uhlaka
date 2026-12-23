@@ -134,7 +134,10 @@ export function shopGate(store: Store): ShopGate {
         }
         await store.setShopSettings(asked);
         // The heart and "E-mail me when it's back" are drawn on the products' pages (ADR 0135 d4, d5): built again when they change.
-        if (asked.on && (asked.wishlist !== now.wishlist || asked.stockMails.back !== now.stockMails.back)) await store.touch();
+        // So is the file Google reads (ADR 0165), which also says what delivery costs.
+        const told = (s: ShopSettings): string => (s.google ? JSON.stringify([s.shipping, s.zones, s.seller.country]) : '');
+        if (asked.on && told(asked) !== told(now)) await store.touch();
+        else if (asked.on && (asked.wishlist !== now.wishlist || asked.stockMails.back !== now.stockMails.back)) await store.touch();
         return json({ settings: asked, site: await store.site() });
       }
       if (url.pathname === '/api/shop/rates' && request.method === 'GET') {
@@ -152,6 +155,10 @@ export function shopGate(store: Store): ShopGate {
       }
       // Off: only the settings, and nothing is loaded or made.
       if (!now.on) return json({ error: 'the shop is off' }, 404);
+      if (url.pathname === '/api/shop/google' && request.method === 'GET') {
+        if (me.role !== 'owner') return json({ error: 'only the owner may do this' }, 403);
+        return json(await (await import('./google.ts')).googleReport(store, now));
+      }
       return (await open()).admin(request, url, me, body);
     },
     async shown() {
@@ -172,6 +179,7 @@ export function shopGate(store: Store): ShopGate {
         // A heart on each product, and "E-mail me when it's back" (ADR 0135 d5, d4).
         ...(now.wishlist ? { wishlist: true as const } : {}),
         ...(now.stockMails.back ? { back: true as const } : {}),
+        ...(now.google ? { google: { shipping: now.shipping, zones: now.zones, country: now.seller.country || site.business?.country || '' } } : {}),
       };
     },
     async fetch(request, url, deps) {

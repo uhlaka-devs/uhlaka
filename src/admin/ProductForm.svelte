@@ -6,7 +6,7 @@
  * product only downloaded or used sends nothing, and gives its buyers files
  * (ADR 0126 d2, d3): uploaded to the shop, never to the library.
  */
-import { combinations, convertPrice, type CurrencyPrice, emptyProduct, priceOf, type ShopCurrency, MAX_PRODUCT_FILES, moneyOf, type Product, type ProductFile, type ProductOption, type ProductVariant, type ShopSettings, typedMoney, typedWeight, weightOf, MAX_PRODUCT_OPTIONS } from '../core/index.ts';
+import { combinations, convertPrice, type CurrencyPrice, emptyProduct, priceOf, type ShopCurrency, MAX_PRODUCT_FILES, moneyOf, type Product, type ProductFile, type ProductOption, type ProductVariant, type ShopSettings, typedMoney, typedWeight, weightOf, gtinOf, PRODUCT_CONDITIONS, MAX_PRODUCT_OPTIONS } from '../core/index.ts';
 import { api } from './api.ts';
 import { say, t } from './messages.ts';
 
@@ -21,6 +21,16 @@ const kilos = (typed: string): number | null => weightOf(typed.trim());
 const setOption = (i: number, patch: Partial<ProductOption>): void => set({ options: p.options.map((o, j) => (j === i ? { ...o, ...patch } : o)) });
 const variant = (key: string): ProductVariant => p.variants[key] ?? { price: null, sale: null, sku: '', weight: null };
 const setVariant = (key: string, patch: Partial<ProductVariant>): void => set({ variants: { ...p.variants, [key]: { ...variant(key), ...patch } } });
+
+/** The barcodes typed that are not ones, by combination: said, and not kept (ADR 0165 d3). */
+let badCodes = $state<Record<string, boolean>>({});
+function setGtin(key: string, typed: string): void {
+  const gtin = gtinOf(typed) || undefined;
+  badCodes = { ...badCodes, [key]: !!typed.trim() && !gtin };
+  if (badCodes[key]) return;
+  if (key) setVariant(key, { gtin });
+  else set({ gtin });
+}
 
 /**
  * Prices in the shop's other currencies (ADR 0134 d1): the owner's own, by
@@ -177,6 +187,21 @@ async function saveStock(): Promise<void> {
       </label>
     {/if}
   </div>
+  <!-- What Google Shopping and search engines ask of a product (ADR 0165 d3). -->
+  <div class="two">
+    {#if !keys.length}<label class="field"><span>{t.shop.gtin}</span><input type="text" inputmode="numeric" maxlength="40" value={p.gtin ?? ''} aria-invalid={badCodes[''] ? 'true' : undefined} onchange={(e) => setGtin('', e.currentTarget.value)} data-product-gtin /></label>{/if}
+    <label class="field"><span>{t.shop.brand}</span><input type="text" maxlength="70" value={p.brand ?? ''} onchange={(e) => set({ brand: e.currentTarget.value.trim() || undefined })} data-product-brand /></label>
+    <label class="field">
+      <span>{t.shop.condition}</span>
+      <select value={p.condition ?? ''} onchange={(e) => set({ condition: (e.currentTarget.value || undefined) as Product['condition'] })} data-product-condition>
+        <option value="">{t.shop.conditions.new}</option>
+        {#each PRODUCT_CONDITIONS as c (c)}<option value={c}>{t.shop.conditions[c]}</option>{/each}
+      </select>
+    </label>
+  </div>
+  <small>{t.shop.gtinHint}</small>
+  {#if Object.values(badCodes).some(Boolean)}<p class="bad" role="alert" data-product-gtin-bad>{t.shop.gtinBad}</p>{/if}
+  {#if shop.google}<label class="check"><input type="checkbox" checked={p.notOnGoogle === true} onchange={(e) => set({ notOnGoogle: e.currentTarget.checked ? true : undefined })} data-product-not-on-google /><span>{t.shop.notOnGoogle}</span></label>{/if}
   <label class="field"><span>{t.shop.weight}</span><input type="text" inputmode="decimal" value={typedWeight(p.weight)} onchange={(e) => set({ weight: kilos(e.currentTarget.value) })} data-product-weight /></label>
   <small>{t.shop.weightHint}</small>
   <label class="check"><input type="checkbox" checked={p.giftCard === true} onchange={(e) => set(e.currentTarget.checked ? { giftCard: true, delivered: false, files: [] } : { giftCard: undefined, giftOwn: undefined, delivered: true })} data-product-gift-card /><span>{t.shop.giftCard}</span></label>
@@ -211,7 +236,7 @@ async function saveStock(): Promise<void> {
 
   {#if keys.length}
     <table class="variants">
-      <thead><tr><th>{t.shop.combination}</th><th>{t.shop.price}</th><th>{t.shop.sale}</th><th>{t.shop.sku}</th><th>{t.shop.weight}</th>{#if p.counted}<th>{t.shop.stock}</th>{/if}</tr></thead>
+      <thead><tr><th>{t.shop.combination}</th><th>{t.shop.price}</th><th>{t.shop.sale}</th><th>{t.shop.sku}</th><th>{t.shop.gtin}</th><th>{t.shop.weight}</th>{#if p.counted}<th>{t.shop.stock}</th>{/if}</tr></thead>
       <tbody>
         {#each keys as key (key)}
           <tr data-product-variant={key}>
@@ -219,6 +244,7 @@ async function saveStock(): Promise<void> {
             <td><input type="text" inputmode="decimal" aria-label={`${key}: ${t.shop.price}`} placeholder={t.shop.sameAsProduct} value={typedMoney(variant(key).price)} onchange={(e) => setVariant(key, { price: money(e.currentTarget.value) })} /></td>
             <td><input type="text" inputmode="decimal" aria-label={`${key}: ${t.shop.sale}`} value={typedMoney(variant(key).sale)} onchange={(e) => setVariant(key, { sale: money(e.currentTarget.value) })} /></td>
             <td><input type="text" maxlength="60" aria-label={`${key}: ${t.shop.sku}`} placeholder={p.sku} value={variant(key).sku} onchange={(e) => setVariant(key, { sku: e.currentTarget.value })} /></td>
+            <td><input type="text" inputmode="numeric" maxlength="40" aria-label={`${key}: ${t.shop.gtin}`} aria-invalid={badCodes[key] ? 'true' : undefined} value={variant(key).gtin ?? ''} onchange={(e) => setGtin(key, e.currentTarget.value)} data-product-gtin={key} /></td>
             <td><input type="text" inputmode="decimal" aria-label={`${key}: ${t.shop.weight}`} placeholder={typedWeight(p.weight)} value={typedWeight(variant(key).weight)} onchange={(e) => setVariant(key, { weight: kilos(e.currentTarget.value) })} /></td>
             {#if p.counted}<td><input type="number" min={p.backorders ? undefined : 0} aria-label={`${key}: ${t.shop.stock}`} value={stock[key] ?? ''} oninput={(e) => typeStock(key, e.currentTarget.value)} data-product-stock={key} />{#if waiting[key]}<small data-product-waiting={key}>{say(t.shop.waiting, { count: waiting[key] })}</small>{/if}</td>{/if}
           </tr>

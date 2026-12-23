@@ -248,7 +248,7 @@ const FRAME_ONLY = ['name', 'url', 'logo', 'logoDark', 'background', 'action', '
 
 /** What a page's own part reads of the site's settings: everything the frame alone does not draw. */
 function bodySite(site: Site): Record<string, unknown> {
-  const rest: Record<string, unknown> = { ...site, pictures: { widths: site.pictures?.widths }, shop: site.shop ? { ...site.shop, stock: {}, reviews: undefined } : undefined, layouts: (site.layouts ?? []).map((l) => [l.id, l.width]) };
+  const rest: Record<string, unknown> = { ...site, pictures: { widths: site.pictures?.widths }, shop: site.shop ? { ...site.shop, stock: {}, reviews: undefined, google: undefined } : undefined, layouts: (site.layouts ?? []).map((l) => [l.id, l.width]) };
   for (const key of FRAME_ONLY) delete rest[key];
   // Only whether the site has an address: what it is, is a mark (ADR 0113 d2).
   rest.addressed = !!site.url;
@@ -478,7 +478,7 @@ export async function buildSite(
     ? hashed(
         BUILD_FORMAT,
         stamp,
-        { ...site, pictures: { widths: site.pictures?.widths }, shop: site.shop ? { ...site.shop, stock: {}, reviews: undefined } : undefined },
+        { ...site, pictures: { widths: site.pictures?.widths }, shop: site.shop ? { ...site.shop, stock: {}, reviews: undefined, google: undefined } : undefined },
         siteStyle,
         languages.map((l) => [l.language, l.lists]),
         menu,
@@ -1092,6 +1092,22 @@ export async function buildSite(
     }
   }
   const listedPaths = paths.filter((path) => !members.has(path));
+  // The shop's products as Google Shopping reads them (ADR 0165), in each language: the prices, stock and delivery the pages are drawn with.
+  if (site.url && site.shop?.google) {
+    const { googlePath, googleFeed } = await import('../parts/shop/google.ts');
+    const now = new Date();
+    for (const { language, types } of languages) {
+      const { local } = languageSetting(language);
+      const selling = types
+        .filter((t) => t.main.sells)
+        .map((t) => ({ type: t.type, posts: t.posts.filter((post) => !post.locked && !audienceOf(t.main.id, setting(language, t.main.id).byMain.get(post.of ?? post.slug) as Post)) }));
+      await emit(
+        googlePath(language === site.language ? '' : prefixOf(language)).slice(1),
+        () => hashed('google', stamp, local.url, local.name, language, site.shop, selling.map((t) => [t.type, t.posts.map((post) => postKey(post))])),
+        () => googleFeed(local, selling, now),
+      );
+    }
+  }
   if (site.url) for (const [path, text] of sitemapFiles(site, listedPaths, about)) await emit(path, () => hashed(text), () => text);
   const robots = robotsFile(site);
   await emit('robots.txt', () => hashed(robots), () => robots);

@@ -4164,6 +4164,27 @@
           "type": "string",
           "maxLength": 60
         },
+        "gtin": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "The barcode on its package (ADR 0165 d3): a GTIN (EAN, UPC, ISBN) of 8, 12, 13 or 14 digits, its check digit right. With options, each combination in `variants` has its own."
+        },
+        "brand": {
+          "type": "string",
+          "maxLength": 70,
+          "description": "Who makes it (ADR 0165 d3); left out, the type's field that means the brand."
+        },
+        "condition": {
+          "enum": [
+            "used",
+            "refurbished"
+          ],
+          "description": "Left out: new."
+        },
+        "notOnGoogle": {
+          "type": "boolean",
+          "description": "Kept out of Google Shopping (ADR 0165 d4)."
+        },
         "weight": {
           "anyOf": [
             {
@@ -4295,7 +4316,7 @@
         },
         "variants": {
           "type": "object",
-          "description": "By combination (`M / Red`): its own price, sale, sku and weight, when they differ."
+          "description": "By combination (`M / Red`): its own price, sale, sku, weight and gtin, when they differ."
         }
       }
     },
@@ -4413,6 +4434,10 @@
             "terms": {
               "type": "string",
               "description": "The terms page, as /terms/."
+            },
+            "google": {
+              "type": "boolean",
+              "description": "The products are offered to Google Shopping (ADR 0165): `/google-products.xml` is served for Google Merchant Center to read."
             },
             "downloads": {
               "type": "object",
