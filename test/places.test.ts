@@ -102,7 +102,8 @@ describe('the admin', () => {
   test('the side menu has no group an extension added, only screens inside the Shop and People', () => {
     // Content types come first (ADR 0094): a button for the owner, a name for the others.
     const groups = [...nav.matchAll(/<(?:span|button)[^\n]*?class="group"[^\n]*?>\{([^}]+)\}<\/(?:span|button)>/g)].map((m) => m[1]);
-    expect(groups).toEqual(['t.nav.groups.types', 't.nav.groups.types', 't.nav.groups.content', 't.nav.groups.design', 't.nav.groups.people', 't.nav.groups.shop', 't.nav.groups.tools']);
+    // The first two are the short menu of someone working in a proposal (ADR 0166 d3).
+    expect(groups).toEqual(['t.nav.groups.content', 't.nav.groups.design', 't.nav.groups.types', 't.nav.groups.types', 't.nav.groups.content', 't.nav.groups.design', 't.nav.groups.people', 't.nav.groups.shop', 't.nav.groups.tools']);
     expect(nav.match(/class="group"/g)?.length).toBe(groups.length);
     // Nothing in the menu is drawn from what an extension declares, but its screens of the Shop and of People, inside those groups (ADR 0114 d6, ADR 0115 d4).
     const people = nav.slice(nav.indexOf('{t.nav.groups.people}'), nav.indexOf('{t.nav.groups.tools}'));
