@@ -1082,6 +1082,19 @@ async function createPage(title: string, newKind: Kind, layout = '', start = 'em
   }
 }
 
+/** The products of a type that sells, as a CSV file to change and bring back (ADR 0158 d4). */
+async function takeProducts(of: string, path: string): Promise<void> {
+  try {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(await api.productsFile(of));
+    link.download = `${path}.csv`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  } catch (error) {
+    fail(error);
+  }
+}
+
 /** A whole page or entry copied (ADR 0128): a draft of its own at a free address, opened in the builder. */
 async function duplicatePage(slug: string, of: Kind): Promise<void> {
   if (!site) return;
@@ -1471,9 +1484,18 @@ function openForm(name: string): void {
   view = 'forms';
 }
 
+/**
+ * The site read again, once something was saved. Of several reads under way
+ * only the last counts: one asked before a later change was saved, and
+ * answered after it, would put the old value back on the screen.
+ */
+let reads = 0;
 async function reload(): Promise<void> {
+  const read = ++reads;
   try {
-    site = await api.state();
+    const answer = await api.state();
+    if (read !== reads) return;
+    site = answer;
     await draw();
   } catch (error) {
     fail(error);
@@ -1721,7 +1743,7 @@ onMount(() => {
           {@const listed = types.find((ty) => `list:${ty.id}` === view)}
           {#if listed}
             {#key listed.id}
-              <ContentList kind={listed.id} type={listed} adding={adding === listed.id} onadding={() => (adding = '')} items={listedOf(listed.id)} people={site.people} site={site.site} onopen={(slug) => edit(slug, listed.id)} oncreate={(title, _layout, _start, only) => createPage(title, listed.id, '', 'empty', only)} ontranslate={(slug, language) => translatePage(slug, language, listed.id)} onduplicate={(slug) => duplicatePage(slug, listed.id)} />
+              <ContentList kind={listed.id} type={listed} adding={adding === listed.id} onadding={() => (adding = '')} items={listedOf(listed.id)} people={site.people} site={site.site} onopen={(slug) => edit(slug, listed.id)} oncreate={(title, _layout, _start, only) => createPage(title, listed.id, '', 'empty', only)} ontranslate={(slug, language) => translatePage(slug, language, listed.id)} onduplicate={(slug) => duplicatePage(slug, listed.id)} ontake={staff ? () => void takeProducts(listed.id, listed.path) : undefined} />
             {/key}
           {/if}
         {:else if view === 'media'}

@@ -16,7 +16,14 @@ permissions:
   contents: write
 
 jobs:
+  # The desktop app for Windows, macOS and Linux (ADR 0087 d2), made and tried on each.
+  apps:
+    uses: ./.github/workflows/desktop.yml
+    permissions:
+      contents: read
+
   release:
+    needs: apps
     runs-on: ubuntu-latest
     environment: release
     outputs:
@@ -37,11 +44,16 @@ jobs:
       - run: bun tools/build.ts dist-bin
       # The site as a Cloudflare Worker (ADR 0116 d9), every file in one JSON, which `uhlaka cloudflare` sends to the owner's account.
       - run: bun tools/worker.ts --pack dist-bin/uhlaka-worker.json
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: app-*
+          path: dist-bin
+          merge-multiple: true
       # What install.sh fetches beside the program for Docker (ADR 0048) is checked the same way.
       - name: List every file
         run: |
           cp install.sh install.ps1 docker/Dockerfile docker/compose.yaml dist-bin/
-          (cd dist-bin && sha256sum Dockerfile compose.yaml install.sh uhlaka-worker.json >>checksums.sha256)
+          (cd dist-bin && sha256sum Dockerfile compose.yaml install.sh uhlaka-worker.json Uhlaka-Setup.exe Uhlaka.dmg Uhlaka-*.AppImage >>checksums.sha256)
       # Signed with Uhlaka's release key (ADR 0098 d4); without it nothing is published.
       # The secret is kept in the "release" environment, which a maintainer approves before each run.
       - name: Sign

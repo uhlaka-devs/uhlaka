@@ -2825,6 +2825,16 @@ export class Store {
     return row ? normalizePost(JSON.parse(row.draft), undefined, type).post : null;
   }
 
+  /** Every entry of a type whole, as its draft, by address (ADR 0158): with whether it is published, and whether the draft has changes visitors do not see. */
+  async entryDrafts(typeId: string): Promise<{ post: Post; published: boolean; changed: boolean }[]> {
+    const type = await this.type(typeId);
+    return (await this.rows<{ draft: string; published: string | null }>('SELECT draft, published FROM entries WHERE type = ? ORDER BY slug', [typeId])).map((row) => ({
+      post: normalizePost(JSON.parse(row.draft), undefined, type).post,
+      published: row.published !== null,
+      changed: row.published !== null && row.published !== row.draft,
+    }));
+  }
+
   /** Every entry of a type, in the order its list shows them, with whether its draft differs from what is published. */
   async entries(typeId: string): Promise<{ slug: string; title: string; date: string; published: boolean; changed: boolean; translations?: { language: string; slug: string; missing: number; split: boolean }[]; terms?: string[]; categories?: string[]; only?: string }[]> {
     const type = await this.type(typeId);

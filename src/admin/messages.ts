@@ -9,6 +9,8 @@ import { PATTERN_WORDS } from '../core/patterns.ts';
 import { applyPack, type Catalog, format, isPlural, type LanguagePack, type Message, type Plural } from '../core/language.ts';
 
 export const en = {
+  // The desktop app's icon in the tray (ADR 0087 d2), said by the program to the app that starts it.
+  desktop: { running: 'Uhlaka is running', open: 'Open the admin', folder: 'Show the site\'s folder', update: 'Update to {version}', updating: 'Updating…', stopped: 'Uhlaka has stopped', quit: 'Stop Uhlaka' },
   app: { pages: 'Pages', blocks: 'Add a block', blocksHint: 'Click to add, or drag onto the page.', blockSearch: 'Search for a block', noBlock: 'No block is called that.', tooDeep: 'Groups nest at most four deep; it cannot go there.', newPage: 'New page', pageTitle: 'Page title', create: 'Create', cancel: 'Cancel', home: 'Home page', duplicate: 'Duplicate', duplicateHint: 'Make a copy of it, as a draft', copyTitle: '{title} (copy)' },
   nav: { pages: 'Pages', posts: 'Posts', media: 'Media', trash: 'Trash', messages: 'Messages', comments: 'Conversations', settings: 'Settings', groups: { types: 'Content types', content: 'Content', design: 'Design', people: 'People and messages', shop: 'Shop', tools: 'Tools' }, label: 'Sections', back: 'All', forms: 'Forms', import: 'Import', export: 'Export', people: 'People', sections: 'Sections', layouts: 'Layouts', backups: 'Backups', stats: 'Statistics', seo: 'Search engines', me: 'Me', review: 'To review', orders: 'Orders', coupons: 'Coupons', giftCards: 'Gift cards', reviews: 'Reviews', viewSite: 'View site', newType: 'New type', typeFields: 'The fields of {type}', ready: 'Ready-made sites', security: 'Security', securityDot: 'Something to look at' },
   door: {
@@ -41,6 +43,9 @@ export const en = {
     secondFactorStill: 'Set up a code from an app or a passkey first.',
     setup: 'Your new site',
     setupIntro: 'Name the site, choose its language, and make the account that owns it: it may do everything, and invite others. All of it can be changed later.',
+    setupCode: 'Setup code',
+    setupCodeIntro: 'The site is installed. Type its setup code to name it and make your account.',
+    setupCodeWhere: 'The code is in the settings of this service, on the platform that runs it: under Environment or Variables, the value of UHLAKA_SETUP_CODE. It is asked only once, so that nobody else can claim your site.',
     siteName: 'The site\'s name',
     language: 'Language',
     invite: 'Welcome',
@@ -1146,6 +1151,7 @@ export const en = {
     job: { one: 'do “{action}” every minute', other: 'do “{action}” every {count} minutes' } as Plural,
     events: 'be told when: {list}',
     pictures: 'see the site\'s pictures, for: {list}',
+    people: 'take a list of people you bring from another service, and write to each once to ask if they agree',
     answers: 'be asked, and waited for: {list}',
     uses: 'read the site\'s data: {list}',
     blocks: 'add blocks to the site\'s pages: {list}',
@@ -1211,6 +1217,18 @@ export const en = {
     keyRemove: "Remove",
   },
   people: {
+    brought: {
+      intro: 'Bring the people who followed you on another service, from the CSV file it gives. Each gets one message that asks whether they still want to hear from you. Only those who press its button are written to again; the others are forgotten.',
+      noAddresses: 'No e-mail addresses were found in this file. Choose the CSV the other service gave you.',
+      tooMany: 'At most {count} people come from one file. Split it into several.',
+      agreed: 'These people agreed to receive this by e-mail, and I can show it.',
+      found: { one: '1 person can be asked', other: '{count} people can be asked' } as Plural,
+      left: { one: '1 left out: they unsubscribed, bounced or never confirmed there', other: '{count} left out: they unsubscribed, bounced or never confirmed there' } as Plural,
+      twice: { one: '1 address is in the file twice', other: '{count} addresses are in the file twice' } as Plural,
+      unread: { one: '1 line has no address that can be written to', other: '{count} lines have no address that can be written to' } as Plural,
+      added: { one: '1 person will be asked in the next minutes.', other: '{count} people will be asked in the next minutes, a hundred each minute.' } as Plural,
+      skipped: { one: '1 was left as they were: already here, gone, or asked before.', other: '{count} were left as they were: already here, gone, or asked before.' } as Plural,
+    },
     heading: 'People',
     intro: 'Who may sign in to this admin. To add someone, invite them by their address and send them the link that appears; the site sends no email for it.',
     you: 'you',
@@ -1728,6 +1746,19 @@ export const en = {
     shopWithout: 'without VAT (each is raised by its rate here)',
     shopWeight: 'The unit of the old weights',
     summaryShop: 'From the shop: {products} products, {coupons} coupons and {reviews} reviews.',
+    introCsv: 'Products come from a CSV file too: the export of Shopify, Wix or Squarespace, or a list made in a spreadsheet. To see its columns, open Products and choose "Download the products (CSV)".',
+    csvFound: 'Found: a list of products',
+    csvNew: 'new products',
+    csvHere: 'products already in the shop',
+    csvInto: 'The new products go into "{type}", with their options, stock, categories, tags and pictures.',
+    csvHereHeading: 'The products already here',
+    csvHereHint: 'Found by their address or their code. Their names, words and pictures stay as they are; tick what the file changes.',
+    csvPrices: 'Change their prices to the file\'s',
+    csvStock: 'Change their stock to the file\'s',
+    csvStockHint: 'The number in the file replaces what is left now, sales made since the file was written too. Download the list just before you change it.',
+    csvImages: 'Copy the pictures into this site',
+    csvSummary: { one: '1 product was added.', other: '{count} products were added.' } as Plural,
+    csvSummaryChanged: { one: '1 product already here was changed.', other: '{count} products already here were changed.' } as Plural,
   },
   exp: {
     heading: 'Export',
@@ -1944,6 +1975,7 @@ export const en = {
     } as Record<string, string>,
   },
   ctypes: {
+    productsCsv: 'Download the products (CSV)',
     heading: 'Content types',
     intro: 'A content type is a kind of entry your site keeps besides pages: projects, team members, events. Each gets its place at the top of the side menu, with a gear for its fields, a list on the site and a page for every entry.',
     none: 'Your site has no content type yet, only pages. Make one for each kind of thing you publish, and give it the name you want: News, Recipes, Projects, Journal.',

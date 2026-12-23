@@ -2,11 +2,12 @@
 
 The installer asks where the site will live (ADR 0048). This page is for two of
 its answers: **Docker** on a machine of yours, and a **ready platform** that runs
-a container for you (Railway, Render, Fly.io).
+a container for you (Render, Railway, Fly.io).
 
-Whichever you choose, the site is set up in the browser: the first time it
-starts, it prints a link that works once. Open it to name the site, choose its
-language and make your account.
+Whichever you choose, the site is set up in the browser: name it, choose its
+language and make your account. The first page is opened with the **setup code**
+where the platform made one (Render's button, Railway's template), or with the
+link the site prints the first time it starts, which works once.
 
 ## Docker
 
@@ -52,29 +53,55 @@ Each release publishes an image: `ghcr.io/uhlaka-devs/uhlaka:<version>` (and
 | Image | `ghcr.io/uhlaka-devs/uhlaka:latest` |
 | Port | `4321` |
 | A volume (a disk) | mounted at `/site`; the site lives there as a file |
-| `UHLAKA_PUBLIC` | the site's address, `https://...` |
+| `UHLAKA_PUBLIC` | the site's address, `https://...`; on Render and Railway, left out, it is the address the platform gave |
+| `UHLAKA_SETUP_CODE` (optional) | a secret of 16 characters or more: while the site has no owner, its address asks for it and opens the first page |
 | `UHLAKA_SITE` (optional) | a database's address, `postgres://...` or `mysql://...`, instead of the file |
 | `UHLAKA_VALKEY_URL` (optional) | a Valkey or Redis address, when the site runs in more than one copy |
 | `UHLAKA_START` (optional) | how a new site starts: `sample` (sample pages as drafts, the default) or `empty` |
 
-The link for the first page is in the service's logs.
+Without a setup code, the link for the first page is in the service's logs.
+The code is asked only while the site has no owner; afterwards it does nothing.
+
+### Render, with one click
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/uhlaka-devs/uhlaka)
+
+The button reads [`render.yaml`](../../render.yaml): the image, a disk of 1 GB
+at `/site` and a setup code Render makes. A disk needs a paid instance; Render
+shows the price before anything is made. Then:
+
+1. Open the service's address (`https://….onrender.com`) once it says **Live**.
+2. Copy the value of `UHLAKA_SETUP_CODE` from the service's **Environment**, and
+   type it on the page.
+
+By hand: **New → Web Service → Existing image**, the image above, a disk at
+`/site`, and `UHLAKA_SETUP_CODE` with **Generate**. Without a disk, use Render's
+PostgreSQL, with `UHLAKA_SITE` set to its *Internal Database URL*.
 
 ### Railway
 
 1. New project → **Deploy a Docker image** → `ghcr.io/uhlaka-devs/uhlaka:latest`.
-2. On the service: **Settings → Networking → Generate domain**, port `4321`.
-3. **Variables**: `UHLAKA_PUBLIC` = the domain it generated, with `https://`.
-4. Right-click the service → **Attach volume**, mounted at `/site`.
-5. With Railway's PostgreSQL instead of the file: add it to the project, and set
-   `UHLAKA_SITE` = `${{Postgres.DATABASE_URL}}`.
+2. Right-click the service → **Attach volume**, mounted at `/site`.
+3. **Variables**: `PORT` = `4321`, and `UHLAKA_SETUP_CODE` = a long secret of yours.
+4. **Settings → Networking → Generate domain**, port `4321`. Deploy again, so
+   that the site learns its address.
+5. Open the address and type the setup code.
+6. With Railway's PostgreSQL instead of the file: add it to the project, and set
+   `UHLAKA_SITE` = `${{Postgres.DATABASE_URL}}`. Keep the volume, for pictures.
 
-### Render
+**The template** does these steps by itself. Railway keeps templates in an
+account, not in a file of the repository, so a maintainer makes it once, under
+**Workspace → Templates → New Template**, with exactly this:
 
-1. **New → Web Service → Existing image** → `ghcr.io/uhlaka-devs/uhlaka:latest`.
-2. **Environment**: `UHLAKA_PUBLIC` = `https://<name>.onrender.com` (or your domain).
-3. **Disk**: mounted at `/site` (it needs a paid instance; without a disk, use
-   Render's PostgreSQL and set `UHLAKA_SITE` to its *Internal Database URL*).
-4. Render finds port `4321` by itself.
+| In the template | Value |
+| --- | --- |
+| Name | `Uhlaka` |
+| Source (Docker image) | `ghcr.io/uhlaka-devs/uhlaka:latest` |
+| Volume | mounted at `/site` |
+| Public networking | HTTP, port `4321` |
+| Healthcheck path | `/_/health` |
+| Variable `PORT` | `4321` |
+| Variable `UHLAKA_SETUP_CODE` | `${{ secret(32) }}` |
 
 ### Fly.io
 
@@ -103,6 +130,12 @@ Then `fly launch --no-deploy`, `fly volumes create site --size 1`, `fly deploy`,
 and `fly logs` for the link.
 
 ## Not here
+
+DigitalOcean's App Platform keeps no files: it
+[does not support volumes](https://docs.digitalocean.com/products/app-platform/details/limits),
+and what an app writes is lost at each deployment. The site's pictures and its
+key for signing in would be lost with it, so there is no button for it. On a
+DigitalOcean Droplet, the installer's "a server of mine" works as on any VPS.
 
 Shared hosting with cPanel runs PHP, not a program that stays running, so
 Uhlaka cannot live there.

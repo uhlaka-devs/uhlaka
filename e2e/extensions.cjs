@@ -29,6 +29,18 @@ const PORT = 4397;
   const packed = execFileSync('bun', ['tools/pack-extension.ts', 'test/fixtures/extension', dir], { cwd: root, encoding: 'utf8' }).trim().split('  ')[1];
   const seer = execFileSync('bun', ['tools/pack-extension.ts', 'test/fixtures/describer', dir], { cwd: root, encoding: 'utf8' }).trim().split('  ')[1];
 
+  const people = join(dir, 'letters');
+  mkdirSync(people);
+  writeFileSync(join(people, 'manifest.json'), JSON.stringify({
+    name: 'letters', displayName: 'Letters', description: 'Asks people brought from another service.', publisher: 'uhlaka tests', version: '1.0.0', uhlakaMinVersion: '0.1.0', uhlakaMaxVersion: '0.2.0', uses: ['mail'],
+    collections: [{ name: 'kept', label: 'Kept', fields: [{ key: 'email', label: 'E-mail', kind: 'text' }] }],
+    actions: [{ name: 'bring', label: 'Bring a list', uses: ['mail'], writes: ['kept'], ask: [{ key: 'people', label: 'The list', kind: 'people' }] }],
+    mails: [{ name: 'ask', subject: 'Still?', text: 'Open {link}' }],
+    views: [{ spec: 'uhlaka.view/1', id: 'bring', title: 'Bring a list', place: 'people', type: 'form', action: 'bring', submit: 'Bring them' }],
+  }));
+  writeFileSync(join(people, 'index.ts'), "export const actions = { bring: async ({ people }, host) => { for (const p of people) await host.collections.insert('kept', { email: p.email }); return { added: people.length }; } };\n");
+  const letters = execFileSync('bun', ['tools/pack-extension.ts', people, dir], { cwd: root, encoding: 'utf8' }).trim().split('  ')[1];
+
   // The list of extensions (ADR 0096 d3), served here as a mirror would: version 1.1.0 of the same extension, signed by an author's key.
   execFileSync('bun', ['tools/extension-key.ts', 'author-e2e', dir], { cwd: root });
   const newer = JSON.parse(readFileSync(packed, 'utf8'));
@@ -356,6 +368,20 @@ const PORT = 4397;
     await page.locator('[data-extension="seer"] [data-extension-remove]').click();
     await page.locator('[data-extension-remove-sure]').click();
     await page.locator('[data-extension="seer"]').waitFor({ state: 'detached' });
+
+    // A list of people brought from another service (ADR 0159): read, those who left there left out, and sent once the owner says they agreed.
+    await page.locator('[data-extension-file]').setInputFiles(letters);
+    assert((await page.locator('[data-asks]').innerText()).includes('take a list of people you bring from another service'), 'before it is installed, the owner reads that it takes a list of people');
+    await page.locator('[data-accept]').click();
+    await page.locator('[data-extension="letters"] [data-extension-on]').check();
+    await page.locator('[data-nav="people-letters-bring"]').click();
+    await page.locator('[data-people-file]').setInputFiles({ name: 'list.csv', mimeType: 'text/csv', buffer: Buffer.from('Email Address,First Name,Status\nana@example.com,Ana,subscribed\ndan@example.com,Dan,unsubscribed\neva@example.com,Eva,subscribed\n') });
+    assert((await page.locator('[data-people-found]').innerText()).startsWith('2 ') && (await page.locator('[data-people-left]').innerText()).startsWith('1 '), 'the file is read: two can be asked, and one who unsubscribed there is left out');
+    assert(await page.locator('[data-people-bring]').isDisabled(), 'nothing is sent until the owner says these people agreed');
+    await page.locator('[data-people-agreed]').check();
+    if (shots) await page.screenshot({ path: join(shots, 'extension-people.png') });
+    await page.locator('[data-people-bring]').click();
+    assert((await page.locator('[data-people-done]').innerText()).startsWith('2 people will be asked'), 'they are brought, to be asked once each');
     assert(errors.length === 0, `no errors in the browser ${errors.join(' | ')}`);
   } catch (error) {
     if (shots) await browser.contexts()[0]?.pages()[0]?.screenshot({ path: join(shots, 'failure.png') }).catch(() => {});

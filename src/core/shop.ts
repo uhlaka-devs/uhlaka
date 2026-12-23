@@ -172,6 +172,8 @@ export function normalizeRates(input: unknown): number[] {
   return out.length ? out : [...DEFAULT_RATES];
 }
 
+/** An option's name or value as it is kept, so a file's is compared with it (ADR 0158). */
+export const optionWord = (value: unknown): string => word(value);
 const word = (value: unknown, max = 40): string => str(value, max).replace(/\s+/g, ' ').replace(/\//g, '-').trim();
 
 function cleanOptions(input: unknown): ProductOption[] {

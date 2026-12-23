@@ -90,6 +90,8 @@ named in the report. A product "not taxable" gets 0.
 
 As ADR 0009 d9: a product whose address is taken is left as it is and named.
 Running the import again brings what is missing and touches no stock.
+(ADR 0158: from a CSV, and only when the owner ticks it, the prices
+or the stock of products already here are changed.)
 
 ## Asked of David
 
