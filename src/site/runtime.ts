@@ -9,10 +9,11 @@ import { clientAddress } from './client-address.ts';
 import type { Mailer } from './mail.ts';
 import { lockOf, membersOf } from './export.ts';
 import { contentsOf, SiteBuilder } from './built.ts';
+import { SESSION_COOKIE } from './accounts.ts';
 import { mediaResponse } from './serve-media.ts';
 import { acceptsGzip, COMPRESS_MIN_BYTES, COMPRESSIBLE, gzipKept, gzipTag, sameTag } from './compress.ts';
 import { faviconOf } from './favicon.ts';
-import { closedEnded, closedFile, closedOf, retryAfter, contentTypes, CURRENCY_COOKIE, currenciesShown, currencyCode, EMBED_ORIGINS, fillSections, hasWho, LANGUAGE_COOKIE, mediaKindOf, mediaNameOf, nextWhoChange, preferredLanguage, prefixOf, redirectMatcher, type RedirectAnswer, showWho, type SitePage, VISITOR_MARKS, whoAsksVisitor } from '../core/index.ts';
+import { cleanServices, closedEnded, closedFile, closedOf, retryAfter, contentTypes, CURRENCY_COOKIE, currenciesShown, currencyCode, EMBED_ORIGINS, fillSections, hasWho, LANGUAGE_COOKIE, mediaKindOf, mediaNameOf, measures, nextWhoChange, preferredLanguage, prefixOf, redirectMatcher, type RedirectAnswer, serviceOrigins, type SiteServices, showWho, type SitePage, VISITOR_MARKS, whoAsksVisitor } from '../core/index.ts';
 import { fillVisitorParts, hasVisitorParts } from './visitor-parts.ts';
 import { wordsFor } from '../blocks/words.ts';
 import { lockCookie, lockedPage } from './locks.ts';
@@ -24,6 +25,7 @@ import { routePage, sitePageFrame } from './route-page.ts';
 import { PREVIEW_PATH, previewPage, readPreviewToken } from './preview.ts';
 import { startForms } from './forms.ts';
 import { conversationNotices, conversationSummaries, isTalkPath, NO_PICTURE, type NoticeDeps, NOTICES_COOKIE, noticesCookie, noticesSection, sendDigests, talkPage } from './conversations.ts';
+import { lineOf, MEASURE_FRAME_PATH, measuredNot, servicesOf } from './measure-script.ts';
 import { localShared, type Shared } from './shared.ts';
 import { liveComments } from './live.ts';
 import { framed } from './framed.ts';
@@ -129,6 +131,8 @@ const CLOSED_OPEN = /^\/_\/open\/([A-Za-z0-9_-]{1,100})$/;
 const CLOSED_KEPT = /\.(css|js|woff2|png|jpe?g|gif|webp|avif|svg|ico)$/i;
 /** The cookies a page kept by Cloudflare's cache may be asked with (ADR 0117 d9): the cart's, its count and the language chosen. */
 const EDGE_COOKIES = new Set(['uhlaka_cart', 'uhlaka_items', 'uhlaka-lang', 'uhlaka_notices']);
+/** And those of the services a visitor agreed to (ADR 0156), which only the visitor's browser reads. */
+const SERVICE_COOKIES = /^_(ga|gid|gat|gcl|gac|fb)/;
 
 /** Whether an answer may be kept in Cloudflare's cache (ADR 0117 d9): a whole page the same for everyone, with its ETag. */
 export function edgeKept(response: Response): boolean {
@@ -143,6 +147,19 @@ const HEADERS = {
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'strict-origin-when-cross-origin',
 };
+
+/**
+ * The headers of a page on which the services the owner turned on may be
+ * loaded (ADR 0156 d4): the policy above, with those services' addresses and
+ * no others. `framed`: for `/_/measure`, which only the site may frame.
+ */
+export function measuredHeaders(services: SiteServices, framed = false): Record<string, string> {
+  const { script, connect, frame } = serviceOrigins(services);
+  const more = (policy: string, name: string, origins: string[]): string => (origins.length ? policy.replace(`${name} `, `${name} ${origins.join(' ')} `) : policy);
+  let policy = more(more(more(HEADERS['content-security-policy'], 'script-src', script), 'connect-src', connect), 'frame-src', frame);
+  if (framed) policy = policy.replace("frame-ancestors 'none'", "frame-ancestors 'self'");
+  return { ...HEADERS, 'content-security-policy': policy };
+}
 
 export function startRuntime(
   store: Store,
@@ -447,8 +464,12 @@ export function startRuntime(
   /** The gzip of the files the same for everyone, by their ETag (`src/site/compress.ts`). */
   const zipped = options.compress === false ? null : gzipKept();
 
-  const file = (path: string, body: string | Uint8Array, status = 200): Response =>
-    new Response(body as BodyInit, {
+  /** A page is answered with no service on it (ADR 0156 d4), unless it is one of those anyone may see: `open`. */
+  const file = (path: string, given: string | Uint8Array, status = 200, open = false): Response => {
+    const page = typeof given === 'string' && path.endsWith('.html');
+    const services = open && page ? cleanServices(servicesOf(given)) : undefined;
+    const body = page && !open ? measuredNot(given) : given;
+    return new Response(body as BodyInit, {
       status,
       headers: {
         'content-type': TYPES[path.split('.').pop() ?? ''] ?? 'application/octet-stream',
@@ -456,9 +477,10 @@ export function startRuntime(
         'cache-control': path.startsWith('media/') ? 'public, max-age=31536000, immutable' : `public, max-age=0, must-revalidate${shared_ ? `, s-maxage=${shared_}` : ''}`,
         // The site's data is for apps and other sites to read, from wherever they run (ADR 0057 d3).
         ...(path.endsWith('.json') ? { 'access-control-allow-origin': '*' } : {}),
-        ...HEADERS,
+        ...(services ? measuredHeaders(services) : HEADERS),
       },
     });
+  };
 
   /** /_/health and /_/metrics (ADR 0110 d4, d5). The clock is this runtime's own, made below, unless it is part of an editor. */
   let ownClock: (() => ClockState) | null = null;
@@ -613,6 +635,15 @@ export function startRuntime(
       });
       if (answered) return answered;
     }
+    if (url.pathname === MEASURE_FRAME_PATH && (request.method === 'GET' || request.method === 'HEAD')) {
+      // What the checkout and an order tell the services from (ADR 0156 d4): a page with nothing in it, at an address that says nothing.
+      const line = seeing.person || cookieOf(request, SESSION_COOKIE) ? '' : lineOf(String((await fileOf('404.html')) ?? ''));
+      const services = cleanServices(servicesOf(line));
+      if (!measures(services)) return new Response('not found\n', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', ...HEADERS } });
+      return new Response(`<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<meta name="robots" content="noindex">\n<title></title>\n${line}\n</head>\n<body></body>\n</html>\n`, {
+        headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store', ...measuredHeaders(services as SiteServices, true) },
+      });
+    }
     if (url.pathname === '/_/language' && (request.method === 'GET' || request.method === 'HEAD')) {
       // A language chosen with the switcher (ADR 0071 d2): kept, so the home page no longer follows the browser, then the page.
       const chosen = url.searchParams.get('l') ?? '';
@@ -675,6 +706,8 @@ export function startRuntime(
       const closed = await visitors.guard(request, url, members, /<html lang="([^"]+)"/.exec(body as string)?.[1] ?? '');
       if (closed) return closed;
     }
+    /** Someone signed in to the admin, whose pages no outside service's script may run on (ADR 0156 d4). */
+    const insider = seeing.person === true || cookieOf(request, SESSION_COOKIE) !== '';
     const locked = typeof body === 'string' ? lockOf(body) : null;
     if (locked !== null) {
       // Behind a password: shown only to a visitor holding its key, and kept by no cache in between.
@@ -703,7 +736,7 @@ export function startRuntime(
         const seen = hasWho(body) ? showWho(body, { levels: signed ? signed.levels : null, now, ...(signed ? { profile: publicId(signed.id) } : {}) }) : body;
         const language = /<html lang="([^"]+)"/.exec(seen)?.[1] ?? 'en';
         const filled = !hasVisitorParts(seen) ? seen : signed ? await fillVisitorParts(seen, (extension, what, entry) => extensions.visitorPart(extension, what, signed.id, entry, language), wordsFor(language).accountSectionEmpty) : seen.replace(VISITOR_MARKS, '');
-        const shown = file(own, filled);
+        const shown = file(own, filled, 200, !signed && !insider && members === null);
         // The count in the header (ADR 0120 d5): what is new where this visitor follows, said by a cookie the site's script reads.
         if (signed && own.endsWith('.html')) {
           const unseen = await store.unseenNotices(signed.id).catch(() => 0);
@@ -720,16 +753,18 @@ export function startRuntime(
         return shown;
       }
       // The same file is the same bytes: a browser or a CDN that has it is told so, and given nothing again (ADR 0099 d5).
-      const etag = found && members === null ? `"${found.hash}"` : null;
+      // To someone signed in to the admin it is another answer, without the services (ADR 0156 d4): never told it is the same.
+      const apart = insider && typeof body === 'string' && servicesOf(body) !== null;
+      const etag = found && members === null && !apart ? `"${found.hash}"` : null;
       if (etag && (sameTag(request, etag) || sameTag(request, gzipTag(etag)))) {
         const same = new Response(null, { status: 304, headers: { etag, 'cache-control': file(own, '').headers.get('cache-control') as string } });
         if (greeting) same.headers.set('vary', 'Accept-Language, Cookie');
         if (zipped && COMPRESSIBLE.test(TYPES[own.split('.').pop() ?? ''] ?? '')) same.headers.set('vary', greeting ? 'Accept-Language, Cookie, Accept-Encoding' : 'Accept-Encoding');
         return same;
       }
-      const shown = file(own, body);
+      const shown = file(own, body, 200, !insider && members === null);
       if (etag) shown.headers.set('etag', etag);
-      if (members !== null) shown.headers.set('cache-control', 'private, no-store');
+      if (members !== null || apart) shown.headers.set('cache-control', 'private, no-store');
       // The same address answers by the browser's language and the visitor's choice: a cache in between must keep them apart.
       if (greeting) shown.headers.set('vary', 'Accept-Language, Cookie');
       // Text the same for everyone goes as gzip to a browser that takes it, under a tag of its own; never what is anyone's own.
@@ -810,7 +845,7 @@ export function startRuntime(
     // Only the cart's cookies and the language chosen, which change nothing of a page but the home page's greeting.
     for (const part of (request.headers.get('cookie') ?? '').split(';')) {
       const name = part.split('=')[0]?.trim() ?? '';
-      if (name && !EDGE_COOKIES.has(name)) return null;
+      if (name && !EDGE_COOKIES.has(name) && !SERVICE_COOKIES.test(name)) return null;
     }
     // The generation a page of the site would be served from: a publish not drawn yet is drawn first, as for a page asked
     // of the site. Read from the live one alone, a page kept from before a publish was served until something else started

@@ -98,7 +98,8 @@ export type ExtensionPoint = (typeof EXTENSION_POINTS)[number];
 export interface ExtensionAsk {
   key: string;
   label: string;
-  kind: 'text' | 'language';
+  /** `people`: a list of e-mail addresses the owner brings from another service (ADR 0159), read and kept by the program; each may be written to once, until its owner agrees. */
+  kind: 'text' | 'language' | 'people';
 }
 
 export interface ExtensionAction {
@@ -999,8 +1000,10 @@ function action(raw: unknown, names: string[], problems: string[], format: numbe
     .slice(0, 4)
     .flatMap((a): ExtensionAsk[] => {
       if (!isObject(a) || !KEY.test(text(a.key, 40))) return [];
-      return [{ key: text(a.key, 40), label: text(a.label, 80) || text(a.key, 40), kind: a.kind === 'language' ? 'language' : 'text' }];
+      return [{ key: text(a.key, 40), label: text(a.label, 80) || text(a.key, 40), kind: a.kind === 'language' || a.kind === 'people' ? a.kind : 'text' }];
     });
+  // A list of people is brought on a screen of its own, by an action that writes to them (ADR 0159 d2).
+  if (ask.some((a) => a.kind === 'people') && (on || ask.length > 1 || !list(raw.uses).includes('mail'))) problems.push(`${name}: an action that takes a list of people asks only for it, on a screen, and declares that it uses "mail"`);
   const seconds = Number(raw.timeoutSeconds);
   const each = raw.each === 'language' && on === 'page' ? 'language' : null;
   if (raw.each !== undefined && raw.each !== null && !each) problems.push(`${name}: an action runs for each language only on a page`);
@@ -1368,6 +1371,8 @@ export function extensionAsks(manifest: ExtensionManifest): {
   invoices: boolean;
   /** Whether it sends text messages (ADR 0153 d2). */
   texts: boolean;
+  /** Whether it takes a list of people from another service, and asks each once (ADR 0159). */
+  people: boolean;
   /** The content types it brings, by the names it proposes (ADR 0089 d1). */
   types: string[];
 } {
@@ -1397,6 +1402,7 @@ export function extensionAsks(manifest: ExtensionManifest): {
     delivery: manifest.answers.some((a) => a.question === 'checkout.delivery'),
     invoices: manifest.answers.some((a) => a.question === 'invoice.make'),
     texts: manifest.answers.some((a) => a.question === 'sms.send'),
+    people: manifest.actions.some((a) => a.ask.some((q) => q.kind === 'people')),
     types: (manifest.types ?? []).map((t) => t.name),
   };
 }

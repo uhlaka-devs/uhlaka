@@ -58,7 +58,7 @@ describe('a package', () => {
       payments: [],
       delivery: false,
       invoices: false,
-      texts: false,
+      texts: false, people: false,
       types: [],
     });
     expect(extensionWord(m, 'ro', 'Louder')).toBe('Mai tare');

@@ -2,7 +2,8 @@
  * A WordPress site brought in from the admin, in a real browser (ADR 0012):
  * choose the file, look at what would come, tick a kind of entry a plugin
  * added, run it, and read the exported files; then a WooCommerce shop
- * (ADR 0136), with its questions.
+ * (ADR 0136), with its questions; then products from a CSV, their list taken
+ * out, and prices and stock changed with it (ADR 0158).
  *
  *   node e2e/import.cjs [folder for screenshots]
  */
@@ -125,6 +126,42 @@ const assert = (condition, message) => {
     await page.locator('[data-nav="reviews"]').click();
     await page.locator('[data-review]', { hasText: 'Lovely mug!' }).waitFor();
     assert((await page.locator('[data-review]', { hasText: 'Lovely mug!' }).innerText()).includes('Brought from the old shop'), 'a review brought says so on the Reviews screen');
+
+    // Products from a CSV (ADR 0158): Shopify's file, its new products brought.
+    await page.locator('[data-nav="import"]').click();
+    await done.getByRole('button').click();
+    await page.locator('[data-import-file]').setInputFiles(join(root, 'test/fixtures/shopify-products.csv'));
+    const csv = screen.locator('[data-import-csv]');
+    await csv.waitFor();
+    assert((await csv.locator('[data-import-new]').innerText()) === '2' && (await csv.locator('[data-import-here]').innerText()) === '1', "Shopify's file is read: two products are new, and one is known by its code, before anything is written");
+    if (shots) await page.screenshot({ path: join(shots, 'admin-import-csv.png'), fullPage: true });
+    await csv.locator('[data-import-images]').uncheck();
+    await csv.locator('[data-import-run]').click();
+    await done.waitFor();
+    assert((await done.innerText()).includes('2 products were added.'), 'and they come');
+
+    // Their list taken out, a price and a stock changed in it, and brought back.
+    await page.locator('[data-nav="products"]').click();
+    await page.locator('[data-list="products"] tr', { hasText: 'Linen shirt' }).waitFor();
+    if (shots) await page.screenshot({ path: join(shots, 'admin-products-csv.png') });
+    const [download] = await Promise.all([page.waitForEvent('download'), page.locator('[data-products-csv]').click()]);
+    const list = readFileSync(await download.path(), 'utf8');
+    assert(list.includes('MUG-1') && list.includes('SH-M-B') && list.includes('Blue mug'), 'the list of products is downloaded as a CSV, one line for each combination');
+    await page.locator('[data-nav="import"]').click();
+    await done.getByRole('button').click();
+    await page.locator('[data-import-file]').setInputFiles({ name: 'prices.csv', mimeType: 'text/csv', buffer: Buffer.from('code;price;stock\nMUG-1;55,00;40\nNOT-HERE;1,00;1\n') });
+    await csv.waitFor();
+    assert((await csv.locator('[data-import-here]').innerText()) === '1' && !(await csv.locator('[data-import-new-prices]').isChecked()) && !(await csv.locator('[data-import-new-stock]').isChecked()), 'a product already here is found by its code, and nothing of it changes until ticked');
+    await csv.locator('[data-import-new-prices]').check();
+    await csv.locator('[data-import-new-stock]').check();
+    if (shots) await page.screenshot({ path: join(shots, 'admin-import-csv-change.png'), fullPage: true });
+    await csv.locator('[data-import-run]').click();
+    await done.waitFor();
+    assert((await done.innerText()).includes('1 product already here was changed.'), 'ticked, the product is changed');
+    await page.locator('[data-nav="products"]').click();
+    const [after] = await Promise.all([page.waitForEvent('download'), page.locator('[data-products-csv]').click()]);
+    const mug = readFileSync(await after.path(), 'utf8').split('\n').find((line) => line.includes('MUG-1')) ?? '';
+    assert(mug.includes(',55,') && mug.includes(',MUG-1,40,'), `its price and stock are the file's (${mug.slice(0, 120)})`);
     assert(errors.length === 0, `no errors in the browser console ${errors.join(' | ')}`);
   } catch (error) {
     if (shots) await browser.contexts()[0]?.pages()[0]?.screenshot({ path: join(shots, 'failure.png') }).catch(() => {});

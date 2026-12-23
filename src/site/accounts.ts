@@ -19,7 +19,7 @@ import { localShared, type Shared } from './shared.ts';
 import { cleanEmail, cleanRole, type LinkKind, passwordProblem, type Role, type Store, type User } from './store.ts';
 import { type AssertionAnswer, creationOptions, newChallenge, type RegistrationAnswer, requestOptions, verifyAssertion, verifyRegistration } from './webauthn.ts';
 
-const OPEN_ROUTES = ['POST /api/session', 'DELETE /api/session', 'POST /api/session/passkey/options', 'POST /api/session/passkey', 'POST /api/link', 'POST /api/link/use'];
+const OPEN_ROUTES = ['POST /api/session', 'DELETE /api/session', 'POST /api/session/passkey/options', 'POST /api/session/passkey', 'GET /api/setup', 'POST /api/setup', 'POST /api/link', 'POST /api/link/use'];
 
 export const SESSION_COOKIE = `${NAME}_session`;
 /**
@@ -31,6 +31,8 @@ export const BROWSER_COOKIE = `${NAME}_browser`;
 const BROWSER_SECONDS = 400 * 86_400;
 const SESSION_SECONDS = 30 * 86_400;
 const SETUP_HOURS = 1;
+/** The shortest setup code taken (ADR 0087 d3): one that can be guessed would give the site away. */
+export const SETUP_CODE_MIN = 16;
 const INVITE_HOURS = 72;
 /** How long who a session signs in is kept where the processes share it, before the database is asked again. */
 const SESSION_KEPT_MS = 60_000;
@@ -111,6 +113,8 @@ export interface AccountsOptions {
   offeredLanguages?: () => Promise<{ language: string; name: string; reviewed: number }[]>;
   /** Downloads one of them, before the site is set to it. */
   downloadLanguage?: (language: string) => Promise<void>;
+  /** The code a one-click platform made for this site (ADR 0087 d3), asked on the first page while there is no owner. */
+  setupCode?: string;
 }
 
 export function accounts(store: Store, publicAddress: string, shared: Shared = localShared(), options: AccountsOptions = {}) {
@@ -177,6 +181,16 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
   const linkUrl = (secret: string): string => `${publicAddress}/admin/#link=${secret}`;
   const hasOwner = async (): Promise<boolean> => (await store.users()).some((u) => u.role === 'owner' && u.active);
 
+  /** The setup code (ADR 0087 d3), or '' when none was given or it is too short to be safe. */
+  const setupCode = (options.setupCode ?? '').trim().length >= SETUP_CODE_MIN ? (options.setupCode ?? '').trim() : '';
+  /** Once the site has had an owner the code is not looked at again by this process: asked at each request before that. */
+  let owned = false;
+  const asksCode = async (): Promise<boolean> => {
+    if (!setupCode || owned) return false;
+    owned = await hasOwner();
+    return !owned;
+  };
+
   // Wrong passwords, codes and passkeys are counted where the site's processes share them (ADR 0044 d4), by hashes:
   // for one account from one place, and from one place for all (ADR 0106, amended 2026-12-18). Nobody can lock another out.
   const tries = throttle(shared, 'tries');
@@ -217,6 +231,9 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
       if (given) return linkUrl(await store.keepLink('setup', '', given, SETUP_HOURS));
       return linkUrl(await store.makeLink('setup', '', SETUP_HOURS));
     },
+
+    /** Whether the first page is opened with the platform's setup code (ADR 0087 d3): one was given, and nobody owns the site yet. */
+    asksCode,
 
     /** Ends the request's session, from the admin bar's form (ADR 0075): what to set so the browser forgets it. */
     async signOut(request: Request, address = ''): Promise<string> {
@@ -302,6 +319,19 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
         }
         case 'POST /api/session/passkey':
           return this.passkeySignIn(body.response as AssertionAnswer, text('ticket'), caller);
+        case 'GET /api/setup':
+          return json({ code: await asksCode() });
+        case 'POST /api/setup': {
+          // The setup code (ADR 0087 d3) opens the first page as the link in the logs does, and leaves that link working.
+          if (!(await asksCode())) return json({ error: 'this site has an owner already; sign in' }, 410);
+          if (await tooMany('setup-code', caller.address)) return json({ error: 'too many wrong codes; wait a quarter of an hour' }, 429);
+          if (hashed(text('code').trim()) !== hashed(setupCode)) {
+            await failed('setup-code', caller.address);
+            return json({ error: 'that code is not right' }, 400);
+          }
+          await forgetTries('setup-code', caller.address);
+          return json({ secret: await store.keepLink('setup', '', newChallenge(), SETUP_HOURS) });
+        }
         case 'POST /api/link': {
           const link = await store.link(text('secret'));
           if (!link || (link.kind === 'setup' && (await hasOwner()))) return json({ error: 'this link has been used or has run out' }, 410);

@@ -129,6 +129,9 @@ forgets what it kept of that person.
 Bookings need it because most people who book have no account; the
 newsletter needs it for the same reason (double opt-in).
 
+ADR 0159 adds one exception, with its own limits: an address the
+owner brought from another service may be written to once, to ask.
+
 ### d4. Buttons that post, on a page a route answers
 
 A page a route answers (`{ page: { title, blocks } }`, ADR 0062 d6) may

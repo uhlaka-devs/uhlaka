@@ -23,6 +23,18 @@ updates:
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
 
+  # The desktop app's launcher (ADR 0087 d2).
+  - package-ecosystem: "gomod"
+    directory: "/desktop"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    groups:
+      launcher:
+        patterns: ["*"]
+    commit-message:
+      prefix: "Desktop"
+
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

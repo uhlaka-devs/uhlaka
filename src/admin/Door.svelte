@@ -18,7 +18,7 @@ import { say, t } from './messages.ts';
 /** The server's rule (store.ts PASSWORD_MIN); said here so the form can say it first. */
 const PASSWORD_MIN = 10;
 
-let stage = $state<'waiting' | 'in' | 'signIn' | 'code' | 'link' | 'key' | 'failed' | 'secondFactor'>('waiting');
+let stage = $state<'waiting' | 'in' | 'signIn' | 'code' | 'link' | 'key' | 'failed' | 'secondFactor' | 'setupCode'>('waiting');
 /** After a right password, with two-factor on (ADR 0105 d3): the ticket, and the code typed. */
 let ticket = $state('');
 /** What the second step takes: a code from an app, one of the person's passkeys, or either (ADR 0106 d1). */
@@ -124,6 +124,26 @@ const signInCode = (event: SubmitEvent): void => {
   });
 };
 
+/** The platform's setup code (ADR 0087 d3) opens the first page, by a link of its own as the one in the logs. */
+const openSetup = (event: SubmitEvent): void => {
+  event.preventDefault();
+  busy = true;
+  problem = '';
+  void api
+    .openSetup(code)
+    // main.ts opens a link put in the address.
+    .then(({ secret }) => void (location.hash = `link=${secret}`))
+    .catch((error: unknown) => {
+      problem = message(error);
+      busy = false;
+    });
+};
+
+/** Where someone not signed in goes: the setup code while nobody owns the site (ADR 0087 d3), else signing in. */
+const outside = async (): Promise<void> => {
+  stage = (await api.setup().catch(() => ({ code: false }))).code ? 'setupCode' : 'signIn';
+};
+
 const useLink = (event: SubmitEvent): void => {
   event.preventDefault();
   if (link?.kind !== 'setup') return void attempt(() => api.useLink(linkSecret, { name, email, password }));
@@ -186,14 +206,14 @@ onMount(async () => {
     } catch (error) {
       problem = message(error);
       history.replaceState(null, '', location.pathname);
-      stage = 'signIn';
+      await outside();
     }
     return;
   }
   try {
     await enter();
   } catch (error) {
-    if (error instanceof SignInNeeded) stage = 'signIn';
+    if (error instanceof SignInNeeded) await outside();
     else if (!api.hasToken) stage = 'key';
     else {
       problem = message(error);
@@ -221,6 +241,16 @@ onMount(async () => {
         <button type="submit" class="primary" disabled={busy}>{t.door.go}</button>
         {#if passkeys}<button type="button" class="quiet" disabled={busy} onclick={withPasskey} data-sign-in-passkey>{t.door.passkey}</button>{/if}
         <p class="hint">{t.door.forgot}</p>
+      </form>
+    {:else if stage === 'setupCode'}
+      <form onsubmit={openSetup} data-setup-code>
+        <h1>{t.door.setup}</h1>
+        <p class="hint">{t.door.setupCodeIntro}</p>
+        {#if problem}<p class="bad" role="alert">{problem}</p>{/if}
+        <!-- svelte-ignore a11y_autofocus -->
+        <label class="field"><span>{t.door.setupCode}</span><input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" required maxlength="200" autofocus bind:value={code} data-code /></label>
+        <button type="submit" class="primary" disabled={busy}>{t.door.save}</button>
+        <p class="hint">{t.door.setupCodeWhere}</p>
       </form>
     {:else if stage === 'code'}
       <form onsubmit={signInCode} data-sign-in-code>

@@ -16,7 +16,7 @@ import { isObject, paid, priceOf, markTest, testPass, testQuestions, type Block,
 import { wordsFor as siteWords } from '../blocks/words.ts';
 import { type FromRunner, lines, type ToRunner } from './extension-runner.ts';
 import type { Invoicer, PayAsk, PaymentChoice, Refunder, ShopProviders, Texting } from '../parts/shop/pages.ts';
-import { cleanEmail as cleanAddress, type InstalledExtension, type SiteEvent, type Store } from './store.ts';
+import { type InstalledExtension, type SiteEvent, type Store } from './store.ts';
 import type { AccountsLent } from '../parts/visitors/gate.ts';
 import { extensionMailKey, normalizeTemplates, withoutExtension } from './site-mail.ts';
 import { extensionUid, maySwitchUser } from './confine.ts';
@@ -28,7 +28,7 @@ import { readReadySite } from './ready-sites.ts';
 import { VERSION } from './version.ts';
 import { ExtensionWork } from './extension-work.ts';
 import { openMailQueue } from './mail-queue.ts';
-import { addressMayBeWritten, ADDRESSES, callingCode, cleanNumber, cleanPosts, NUMBERS, numberMayBeTexted, postsHtml, rememberAddress, rememberNumber } from './extension-addresses.ts';
+import { addressAgreed, addressMayBeWritten, callingCode, cleanNumber, cleanPosts, forgetAddress, GIVEN, linkToAgree, NUMBERS, numberMayBeTexted, postsHtml, rememberAddress, rememberNumber } from './extension-addresses.ts';
 import { METRICS, type Metrics } from './metrics.ts';
 
 const sha256 = (text: string): string => new Bun.CryptoHasher('sha256').update(text).digest('hex');
@@ -710,9 +710,7 @@ export function extensionHost(
       case 'mail.forget': {
         // An address a visitor gave it, forgotten with what the extension kept of them (ADR 0114 d3).
         if (!action.uses.includes('mail')) throw new Error(`the action "${action.name}" did not declare that it uses "mail"`);
-        const address = cleanAddress(String(args[0] ?? '').slice(0, 300));
-        const row = address ? await store.extensionRowBy(name, ADDRESSES, 'address', address) : null;
-        if (row) await store.deleteExtensionRow(name, ADDRESSES, row.id);
+        await forgetAddress(store, name, String(args[0] ?? ''));
         return null;
       }
       case 'orders.get':
@@ -742,13 +740,14 @@ export function extensionHost(
         const own = extension.manifest.mails.find((m) => m.name === asked);
         if (asked !== 'welcome' && !own) throw new Error(`"${asked.slice(0, 40)}" is not one of its messages, nor the site's welcome`);
         const values = (args[2] && typeof args[2] === 'object' ? args[2] : {}) as { link?: unknown; name?: unknown; entry?: unknown; unsubscribe?: unknown; html?: unknown };
-        const link = await linkFor(extension, typeof values.link === 'string' ? values.link : asked === 'welcome' ? '/_/account' : '');
+        let link = await linkFor(extension, typeof values.link === 'string' ? values.link : asked === 'welcome' ? '/_/account' : '');
         const manifest = extension.manifest;
         const to = String(args[0] ?? '');
         if (to.includes('@')) {
           // An address a visitor typed into one of its blocks (ADR 0114 d3); no other.
           if (!own) throw new Error("the site's welcome goes to a member, by id");
-          const given = await addressMayBeWritten(store, name, to, Date.now());
+          const given = await addressMayBeWritten(store, name, to, Date.now(), values);
+          link = await linkToAgree(store, name, given.address, link);
           const key = extensionMailKey(name, own.name);
           const saved = normalizeTemplates(await store.mailTemplates());
           const words = saved[given.language]?.[key] ?? { subject: extensionWord(manifest, given.language, own.subject), text: extensionWord(manifest, given.language, own.text) };
@@ -1047,10 +1046,13 @@ export function extensionHost(
         log(`Visitor accounts could not say who is signed in: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
+    // A button pressed on the page a brought address was led to (ADR 0159 d2): its owner agreed.
+    const agreed = url.searchParams.get(GIVEN);
+    if (method === 'POST' && agreed) await addressAgreed(store, name, agreed);
     const input = {
       method,
       path: found.path,
-      query: Object.fromEntries(url.searchParams),
+      query: Object.fromEntries([...url.searchParams].filter(([key]) => key !== GIVEN)),
       headers: Object.fromEntries([...request.headers].filter(([key]) => !UNSAID.has(key.toLowerCase()))),
       body,
       visitor,

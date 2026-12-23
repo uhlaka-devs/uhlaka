@@ -184,7 +184,7 @@ describe('a site closed to visitors', () => {
     const drawn = await call('POST', '/api/render?kind=site:closed', { page: { blocks: [{ id: 'b_own', type: 'own', content: {} }] } });
     expect(JSON.stringify(drawn.body)).toContain("We'll be back soon");
     const check = await call('GET', '/api/check');
-    expect((check.body.check as { closed?: string }).closed).toBe('maintenance');
+    expect((check.body.check as { findings: { id: string; closed?: string }[] }).findings.find((f) => f.id === 'closed')?.closed).toBe('maintenance');
     expect((await call('PUT', '/api/closed', { closed: null })).body.closed).toBeNull();
     editor.stop();
   });

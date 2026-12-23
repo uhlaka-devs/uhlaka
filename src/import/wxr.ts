@@ -121,6 +121,8 @@ export interface ImportPlan {
   shop?: PlannedShop;
   /** What the file holds of a WooCommerce shop, for the screen that offers it; absent when it holds none. */
   woo?: { products: number; coupons: number; reviews: number };
+  /** A CSV of products (ADR 0158): how many are new, how many the shop has, and whether it says prices and stock for those. */
+  csv?: { products: number; here: number; prices: boolean; stock: boolean };
 }
 
 interface Item {

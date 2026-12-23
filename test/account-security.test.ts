@@ -266,15 +266,18 @@ describe('the served admin', () => {
     expect((await call('GET', '/api/state', undefined, ion)).status).toBe(200);
   });
 
-  test('the site check names an owner who signs in with a password alone', async () => {
+  test('the site check says what of security needs doing, to the owner alone', async () => {
     const { cookie } = await ana();
     await store.addUser({ email: 'ion@example.com', role: 'editor', password: PASSWORD });
     await store.publishSiteStyle();
     await store.savePage({ slug: '', title: 'Home', blocks: [] });
     await call('POST', '/api/publish', { slug: '' }, cookie);
-    expect(((await call('GET', '/api/check', undefined, cookie)).data.check as { secondFactor?: string[] }).secondFactor).toEqual(['Ana']);
+    const factor = async (who: string) => ((await call('GET', '/api/check', undefined, who)).data.check as { security: { id: string; state: string }[] }).security.find((c) => c.id === 'secondFactor')?.state;
+    expect(await factor(cookie)).toBe('do');
     await addPasskey(cookie);
-    expect(((await call('GET', '/api/check', undefined, cookie)).data.check as { secondFactor?: string[] }).secondFactor).toBeUndefined();
+    expect(await factor(cookie)).toBe('look');
+    const { cookie: ion } = await signIn('ion@example.com');
+    expect(((await call('GET', '/api/check', undefined, ion)).data.check as { security: unknown[] }).security).toEqual([]);
   });
 
   test('the owner\'s "turn off two-factor" takes someone\'s passkeys too', async () => {

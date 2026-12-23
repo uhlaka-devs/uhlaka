@@ -9,9 +9,11 @@
  *                                         home page (ADR 0107); dynamic unless --mode=files (ADR 0087);
  *                                         with --from, the site of an existing installation instead (ADR 0086 d10)
  *   uhlaka edit <site.db> [port]          open the visual editor in a browser
+ *   uhlaka desktop <folder>              what the desktop app runs: the site in that folder of sites, made if new (ADR 0087 d2)
  *   uhlaka style <site.db> <style.json>   set and publish the site's style
  *   uhlaka export <site.db> <folder>      write the published site as static files
  *   uhlaka upload <site.db>               send what changed to the static host set in Deploy as static site (ADR 0086)
+ *   uhlaka import <site.db> https://old.example --mine  bring in a public site by its address (Wix, Squarespace, Shopify and others)
  *   uhlaka import <site.db> <export.xml>  bring in a WordPress site, and a WooCommerce shop's products (add --no-images to skip copying images)
  *   uhlaka forms <site.db> [port]         receive what visitors send through the site's forms (ADR 0019)
  *   uhlaka run <site.db> [--port=4323] [--host=127.0.0.1]
@@ -47,10 +49,13 @@ import { backupHeader, backupName, backups, backupsFolder, isBackupName, normali
 import { fileBytes, sealedFile, unseal, writeAll } from './backup-crypt.ts';
 import { fill, type Start, startOf } from './start.ts';
 import { fetchImage, runImport } from '../import/run.ts';
+import { readOldSite, siteImages } from '../import/crawl.ts';
+import { planOldSite } from '../import/oldsite.ts';
 import { planImport } from '../import/wxr.ts';
 import { wooAnswers } from '../import/woo.ts';
 import { productsTypeFor } from '../parts/shop/gate.ts';
-import { shopImporter } from '../parts/shop/importer.ts';
+import { looksLikeCsv, planProducts } from '../import/products-csv.ts';
+import { productsPlanner, shopImporter } from '../parts/shop/importer.ts';
 import { exportedFiles, exportSite } from './export.ts';
 import { isContentFile, readContentFile, runContentImport } from '../import/uhlaka.ts';
 import { exportContent } from './transfer.ts';
@@ -60,14 +65,16 @@ import { startForms } from './forms.ts';
 import { startRuntime } from './runtime.ts';
 import { openShared } from './shared.ts';
 import { smtpMailer } from './mail.ts';
-import { cleanPublicAddress } from './accounts.ts';
+import { cleanPublicAddress, SETUP_CODE_MIN } from './accounts.ts';
 import { startEditor } from './server.ts';
+import { hasNothingOwn } from './ready-sites.ts';
 import { DEFAULT_STYLE } from './shipped.ts';
 import { databaseKind, shownAddress, Store } from './store.ts';
 import { type ExtensionOffer, extensionHost } from './extensions.ts';
 import type { Signer } from './signature.ts';
 import { startConfined } from './extension-runner.ts';
-import { newer, outsideRange, update } from './update.ts';
+import { isCompiled, newer, newerRelease, outsideRange, update } from './update.ts';
+import { desktop, inputEnded } from './desktop.ts';
 import { closeSiteFiles } from './site-files.ts';
 import { backUpFirst, rollback } from './rollback.ts';
 import { catalog } from './catalog.ts';
@@ -96,6 +103,8 @@ Usage:
   ${NAME} run <site.db> [--port=4323] [--host=127.0.0.1]
   ${NAME} import <site.db> <export.xml> [--no-images] [--types=portfolio,team] [--categories=projects,work:portfolio]
       [--no-shop] [--currency=EUR] [--prices=without] [--weight=kg|g|lb|oz]   (a WooCommerce shop, ADR 0136)
+  ${NAME} import <site.db> https://old.example --mine [--no-images]
+  ${NAME} import <site.db> <products.csv> [--update=prices,stock] [--no-images] [--currency=EUR] [--prices=without] [--weight=kg|g|lb|oz]   (ADR 0158)
   ${NAME} import <site.db> <content.uhlaka.json> [--replace=docs,posts]
   ${NAME} extension <site.db> list | available
   ${NAME} extension <site.db> install <file | name> [--yes]
@@ -113,6 +122,7 @@ Usage:
 
 UHLAKA_SITE and UHLAKA_PUBLIC stand for the site and the public address when they are not given,
 and UHLAKA_START for how a new site starts: sample (its sample pages, as drafts, the default) or empty.
+UHLAKA_SETUP_CODE (16 characters or more) opens the first page at the site's own address, while the site has no owner.
 Backups are kept in UHLAKA_BACKUPS, or in "backups" beside the site's file.
 An encrypted copy is put back with its passphrase in UHLAKA_BACKUP_PASSPHRASE.
 The media library's files are kept in UHLAKA_MEDIA, or in "<site>-media" beside the site's file
@@ -154,6 +164,20 @@ async function bring(store: Store, mode: 'served' | 'files', file: string): Prom
   return true;
 }
 
+/** The address the image is given when nobody says another (docker/Dockerfile). */
+const IMAGE_PUBLIC = 'http://localhost:4321';
+
+/**
+ * The address people open, from the environment: UHLAKA_PUBLIC, or, while that
+ * is not set (or is only the image's own default), the one a ready platform
+ * gives the service it runs (ADR 0087 d3): Render's and Railway's.
+ */
+export function publicFrom(env: Record<string, string | undefined>): string {
+  const given = env.UHLAKA_PUBLIC ?? '';
+  if (given && given !== IMAGE_PUBLIC) return given;
+  return env.RENDER_EXTERNAL_URL || (env.RAILWAY_PUBLIC_DOMAIN ? `https://${env.RAILWAY_PUBLIC_DOMAIN}` : '') || given;
+}
+
 /** What an extension asks for, said before it is installed. */
 /** Who signed a package (ADR 0096 d2), in one line. */
 export function signedLine(signer: Signer): string {
@@ -177,6 +201,7 @@ export function describeOffer(offer: ExtensionOffer): string {
   if (manifest.description) lines.push(manifest.description);
   lines.push(`SHA-256 ${offer.sha256}`, signedLine(offer.signer), 'It asks to:');
   if (asks.collections.length) lines.push(`  keep its own ${asks.collections.join(', ')}`);
+  if (asks.people) lines.push('  take a list of people from another service, and write to each once to ask if they agree');
   if (asks.secrets.length) lines.push(`  hold secrets: ${asks.secrets.join(', ')}`);
   lines.push(asks.egress.length ? `  call ${asks.egress.join(', ')}` : '  call nothing outside this program');
   for (const point of asks.points) lines.push(`  offer "${point.action}" on ${point.on === 'page' ? 'a page' : 'a block'} in the editor`);
@@ -225,7 +250,7 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
   // Without a command: the site here, made if new, edited on this computer or served for others.
   if (!words.length) {
     const site = process.env.UHLAKA_SITE || 'site.db';
-    const served = option('public') || process.env.UHLAKA_PUBLIC;
+    const served = option('public') || publicFrom(process.env);
     const store = await openSite(site);
     // Asked only of a site that is not there yet.
     const start = (await store.isEmpty()) ? await askStart(option('start') || process.env.UHLAKA_START || '') : 'sample';
@@ -445,11 +470,40 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
     );
     return editor;
   }
+  if (command === 'desktop' && dbPath) {
+    return desktop({
+      sites: dbPath,
+      open: async (file) => {
+        const store = await openSite(file);
+        // On one's own computer, a new site is static (ADR 0087 d5).
+        await fill(store, 'files', startOf(process.env.UHLAKA_START || ''));
+        return store;
+      },
+      start: (store, file, port) => startEditor(store, { ...mail(), ...kept(file), siteFile: resolve(file), port }),
+      // From the sources there is nothing to replace, and nothing to offer.
+      newerRelease: async () => (isCompiled() ? newerRelease() : ''),
+      gone: inputEnded(0),
+    });
+  }
   if (command === 'import' && dbPath && extra) {
-    if (!existsSync(extra)) throw new Error(`${extra} does not exist`);
+    // A site read by its address (ADR 0161), read whole before the database is opened.
+    const moved = /^https?:\/\//i.test(extra);
+    if (moved && !flags.includes('--mine')) throw new Error('add --mine to say that the site is yours, or that its owner asked you to move it');
+    if (!moved && !existsSync(extra)) throw new Error(`${extra} does not exist`);
+    if (moved) console.log(`Reading ${extra}...`);
+    const old = moved
+      ? planOldSite(
+          await readOldSite(extra, {
+            onPage: (done, total) => {
+              if (done % 25 === 0) console.log(`  ${done} of ${total} pages found so far`);
+            },
+          }),
+          new Date().toISOString().slice(0, 10),
+        )
+      : null;
     // Read and understood before anything is written: a file that is not an export creates nothing.
     const listed = (flag: string): string[] => flags.find((f) => f.startsWith(`${flag}=`))?.slice(flag.length + 1).split(',').map((name) => name.trim()).filter(Boolean) ?? [];
-    const text = await Bun.file(extra).text();
+    const text = old ? '' : await Bun.file(extra).text();
     // A Uhlaka content export goes into a new site or one that has content (ADR 0057 d2).
     const content = isContentFile(text) ? readContentFile(text) : null;
     const store = await openSite(dbPath);
@@ -459,7 +513,12 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
       const shop = content || flags.includes('--no-shop')
         ? null
         : { type: await productsTypeFor(store), answers: wooAnswers({ currency: given('--currency'), prices: given('--prices'), weight: given('--weight') }, (await store.site()).business?.currency || 'RON') };
-      const plan = content ? null : planImport(text, new Date().toISOString().slice(0, 10), { types: listed('--types'), categories: listed('--categories'), shop, siteTypes: (await store.site()).types });
+      const csv = !content && !old && looksLikeCsv(text);
+      const plan = content
+        ? null
+        : old ?? (csv
+          ? planProducts(text, await productsPlanner(store, { currency: given('--currency'), prices: given('--prices'), weight: given('--weight') }))
+          : planImport(text, new Date().toISOString().slice(0, 10), { types: listed('--types'), categories: listed('--categories'), shop, siteTypes: (await store.site()).types }));
       const fresh = await store.isEmpty();
       if (content) {
         if (fresh) {
@@ -481,13 +540,20 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
       const copy = !flags.includes('--no-images');
       if (copy && plan.images.length) console.log(`Copying ${plan.images.length} images from the old site...`);
       const report = await runImport(store, plan, {
-        fetchImage: copy ? fetchImage : null,
+        ...(old ? { starter: await hasNothingOwn(store) } : {}),
+        fetchImage: copy ? (old ? siteImages() : fetchImage) : null,
         fresh,
         shop: shopImporter(store),
+        ...(csv ? { change: { prices: listed('--update').includes('prices'), stock: listed('--update').includes('stock') } } : {}),
         onImage: (done, total) => {
           if (done % 25 === 0 && done < total) console.log(`  ${done} of ${total}`);
         },
       });
+      if (csv) {
+        console.log(`Imported ${report.products ?? 0} products into ${shown}, with ${report.images} images. ${report.changed ?? 0} already there were changed.`);
+        if (report.notes.length) console.log(`\nWhat to know:\n${report.notes.map((n) => `  - ${n}`).join('\n')}`);
+        return;
+      }
       console.log(
         `Imported ${report.pages} pages, ${report.posts} posts${report.entries ? ` and ${report.entries} entries of other types` : ''} into ${shown} (${report.drafts} of them as drafts), with ${report.images} images.` +
           `${report.menu ? ' The menu came over too.' : ''}${report.redirects ? ` ${report.redirects} old addresses now lead to their new ones.` : ''}` +
@@ -544,11 +610,14 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
     if (missing()) throw new Error(`${shown} does not exist`);
     if (!option('public')) throw new Error('give the address people will open, like --public=https://cms.example.com');
     const store = await openSite(dbPath);
-    const editor = await startEditor(store, { ...mail(), ...kept(dbPath), public: option('public'), port: option('port') ? Number(option('port')) : 4321, hostname: option('host') || '127.0.0.1' });
+    // The code a one-click platform made (ADR 0087 d3): the site's address asks for it while nobody owns the site.
+    const setupCode = (process.env.UHLAKA_SETUP_CODE ?? '').trim();
+    if (setupCode && setupCode.length < SETUP_CODE_MIN) console.log(`UHLAKA_SETUP_CODE is not used: it must be at least ${SETUP_CODE_MIN} characters, so that nobody guesses it.`);
+    const editor = await startEditor(store, { ...mail(), ...kept(dbPath), setupCode, public: option('public'), port: option('port') ? Number(option('port')) : 4321, hostname: option('host') || '127.0.0.1' });
     console.log(
       `Serving ${shown} on port ${editor.port}: the site at ${option('public').replace(/\/+$/, '')}/, its editor at ${editor.url}\n\n` +
         (editor.setupUrl
-          ? `Nobody has an account yet. Open this link within the hour to make the owner's account; it works once. Started again, the editor prints a new one.\n\n  ${editor.setupUrl}\n`
+          ? `Nobody has an account yet. Open this link within the hour to make the owner's account; it works once. Started again, the editor prints a new one.\n\n  ${editor.setupUrl}\n${setupCode.length >= SETUP_CODE_MIN ? `\nOr open the site's address and type the setup code (UHLAKA_SETUP_CODE, in the platform's settings of this service).\n` : ''}`
           : 'Sign in there with your account.\n'),
     );
     return editor;
@@ -623,9 +692,15 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
   return undefined;
 }
 
-if (import.meta.main && Bun.argv[2] === '__extension-runner') startConfined();
-else if (import.meta.main) {
-  main(Bun.argv.slice(2)).catch((error: unknown) => {
+// In the single executable this file is always the one that runs. Asked too, because on Windows Bun 1.4 says
+// `import.meta.main` is false there, and the program ended without a word (every release up to 0.1.0-alpha.17).
+const isMain = import.meta.main || isCompiled();
+if (isMain && Bun.argv[2] === '__extension-runner') startConfined();
+else if (isMain) {
+  const ran = main(Bun.argv.slice(2));
+  // The desktop app's site ends with the app (ADR 0087 d2), whatever else still waits.
+  void ran.then((server) => server && 'ended' in server && (server.ended as Promise<void>).then(() => process.exit(0))).catch(() => {});
+  ran.catch((error: unknown) => {
     console.error(`${NAME}: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;
   });

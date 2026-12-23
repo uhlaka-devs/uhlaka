@@ -144,6 +144,27 @@ the other kind by the import (ADR 0086 d10).
 - Whether the download page also offers **Cloudflare** when the runtime on
   Workers arrives (ADR 0037 stage 3), as a fourth way for a dynamic site.
 
+## Built (2026-12-22)
+
+d2 and d3 are built as decided, but for what the platforms do not allow:
+
+- **Render** (d3): `render.yaml` and its button. The setup code is asked at the
+  site's own address (`/api/setup`, counted as wrong passwords are; 16
+  characters at least). The site takes its address from the platform
+  (`RENDER_EXTERNAL_URL`, `RAILWAY_PUBLIC_DOMAIN`) until `UHLAKA_PUBLIC` is set.
+- **Railway** (d3): a template cannot be a file of the repository; it is made in
+  a Railway account. What it holds is written in `docs/install/platforms.md`.
+- **DigitalOcean** (d3) has **no button**: App Platform has no volumes, so
+  pictures and the key for signing in would be lost at each deployment, and it
+  makes no secret by itself. To be weighed again if it gains volumes.
+- **The app** (d2): a launcher in Go (`desktop/`) around the program. Its
+  Windows installer needs no administrator; one `.dmg` serves both kinds of Mac;
+  the AppImage is made for x64 and arm64. The app keeps its own copy of the
+  program, which `uhlaka update` replaces with the signature checked. It opens
+  one site, `Documents/Uhlaka/my-site`; choosing among several is not built.
+- PostgreSQL is not offered by the button: the site's file on the disk is enough
+  for a first site, and the guide says how to use a database.
+
 ## Weighed
 
 - **The choice in the terminal**, as the installer's first question: one

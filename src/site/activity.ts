@@ -30,7 +30,7 @@ export const ACCOUNT_ACTIONS = [
 ] as const;
 
 /** Calls that change nothing worth a line: a heartbeat, a preview, a test, a plan. */
-const QUIET = new Set(['/api/editing', '/api/render', '/api/check', '/api/import/plan', '/api/upload/test', '/api/upload/storage-test', '/api/preview', '/api/mail/test', '/api/locks', '/api/columns', '/api/lists', '/api/state', '/api/site-draft', '/api/site-draft/page']);
+const QUIET = new Set(['/api/editing', '/api/render', '/api/check', '/api/import/plan', '/api/import/site', '/api/upload/test', '/api/upload/storage-test', '/api/preview', '/api/mail/test', '/api/locks', '/api/columns', '/api/lists', '/api/state', '/api/site-draft', '/api/site-draft/page']);
 /** Calls written by `accounts.ts` itself, with more to say than the call does. */
 const WRITTEN_ELSEWHERE = ['/api/me/two-factor', '/api/me/passkeys', '/api/me/sessions', '/api/users/two-factor', '/api/users/sign-out', '/api/users/second-factor', '/api/keys/pause'];
 
@@ -38,7 +38,7 @@ const WRITTEN_ELSEWHERE = ['/api/me/two-factor', '/api/me/passkeys', '/api/me/se
  * The areas the admin has words for; anything else is shown by its address.
  * `search-console` names only lines written before it became an extension (ADR 0129).
  */
-export const AREAS = ['page', 'entry', 'section', 'template', 'media', 'settings', 'style', 'theme', 'fonts', 'forms', 'redirects', 'seo', 'search-console', 'messages', 'comments', 'schedule', 'translation', 'review', 'shop', 'visitors', 'audiences', 'mail', 'performance', 'upload', 'backups', 'import', 'export', 'extensions', 'keys', 'webhooks', 'people', 'profile'] as const;
+export const AREAS = ['page', 'entry', 'section', 'template', 'media', 'settings', 'style', 'theme', 'fonts', 'forms', 'redirects', 'seo', 'search-console', 'messages', 'comments', 'schedule', 'translation', 'review', 'notes', 'shop', 'visitors', 'audiences', 'mail', 'performance', 'upload', 'backups', 'import', 'export', 'extensions', 'keys', 'webhooks', 'people', 'profile'] as const;
 export const VERBS = ['saved', 'published', 'removed', 'done'] as const;
 
 const AREA_OF: [string, string][] = [
@@ -59,6 +59,7 @@ const AREA_OF: [string, string][] = [
   ['/api/translate', 'translation'],
   ['/api/split', 'translation'],
   ['/api/review', 'review'],
+  ['/api/notes', 'notes'],
   ['/api/shop', 'shop'],
   ['/api/visitors', 'visitors'],
   ['/api/audiences', 'audiences'],
@@ -110,13 +111,19 @@ export function describe(method: string, url: URL, body: Record<string, unknown>
   const typed = /^\/api\/v1\/types\/([^/]+)\/entry/.exec(path);
   if (path.startsWith('/api/v1/page') || (path === '/api/move')) area = 'page';
   else if (typed) area = 'entry', (target = target ? `${decodeURIComponent(typed[1] as string)}/${target}` : decodeURIComponent(typed[1] as string));
+  else if (path === '/api/notes' || path === '/api/v1/notes') area = 'notes';
   else if (path.startsWith('/api/v1/media')) area = 'media', (target = text(query.get('label')));
-  else if (path === '/api/page' || path === '/api/publish') {
+  // Fixed from "Ready to publish" (ADR 0162 d4): said as what it changed.
+  else if (path === '/api/check/fix') {
+    area = body?.fix === 'redirect' ? 'redirects' : body?.fix === 'describe' ? 'media' : body?.fix === 'title' ? 'seo' : 'page';
+    if (!target) target = text(body?.from) || text(body?.src);
+  } else if (path === '/api/page' || path === '/api/publish') {
     area = kindArea(kind);
     if (area === 'entry' && typeof kind === 'string' && target) target = `${kind}/${target}`;
   } else area = AREA_OF.find(([prefix]) => path === prefix || path.startsWith(`${prefix}/`))?.[1] ?? path.replace(/^\/api\//, '').split('/')[0] ?? '';
   if (!area) return null;
-  if (!target) target = text(body?.name) || text(body?.email) || text(body?.code) || text(query.get('name')) || text(query.get('id')) || text(query.get('code')) || text(body?.id);
+  // A note is told by the page it is on, never by its id, which says nothing.
+  if (!target && area !== 'notes') target = text(body?.name) || text(body?.email) || text(body?.code) || text(query.get('name')) || text(query.get('id')) || text(query.get('code')) || text(body?.id);
   if (area === 'extensions' && !target) target = path.split('/')[3] ?? '';
   return { action: `${area}.${verb}`, target };
 }

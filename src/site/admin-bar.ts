@@ -52,6 +52,8 @@ export interface Waiting {
   comments: number;
   review: number;
   orders: number;
+  /** Notes from colleagues that wait for this person (ADR 0160 d3); told to every role. */
+  notes?: number;
 }
 
 type Words = typeof en.siteBar;
@@ -111,6 +113,7 @@ const ICON = {
   me: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   comments: '<path d="M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-6.4A8 8 0 1 1 21 12z"/>',
   review: '<path d="M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/>',
+  notes: '<path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8zM15 3v6h6M8 13h8M8 17h5"/>',
   orders: '<path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4zM3 6h18M16 10a4 4 0 0 1-8 0"/>',
   out: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
 };
@@ -124,7 +127,7 @@ export function barHtml(person: BarPerson, links: BarLinks, waiting: Waiting, wo
   const word = (text: string, short = false): string => `<span${short ? ' class="uhlaka-bar-short"' : ''}>${esc(text)}</span>`;
   const link = (href: string, name: keyof typeof ICON, inside: string, data: string, extra = ''): string => `<a href="${esc(href)}" data-bar="${data}"${extra}>${icon(name)}${inside}</a>`;
   // A number in the bar says what it counts to whoever cannot see the icon, and on hover.
-  const count = (n: number, name: 'comments' | 'review' | 'orders', at: string): string => {
+  const count = (n: number, name: 'comments' | 'review' | 'orders' | 'notes', at: string): string => {
     if (n <= 0) return '';
     const said = format(words[name], { count: n }, language);
     return link(adminAt(at), name, `<span class="uhlaka-bar-count">${n}</span>`, name, ` title="${esc(said)}" aria-label="${esc(said)}"`);
@@ -141,6 +144,7 @@ export function barHtml(person: BarPerson, links: BarLinks, waiting: Waiting, wo
     count(waiting.comments, 'comments', 'comments'),
     count(waiting.review, 'review', 'review'),
     count(waiting.orders, 'orders', 'orders'),
+    count(waiting.notes ?? 0, 'notes', 'notes'),
     link(adminAt('me'), 'me', word(person.name || words.admin, true), 'me', ` class="uhlaka-bar-me" title="${esc(format(words.me, { name: person.name }, language))}" aria-label="${esc(format(words.me, { name: person.name || words.admin }, language))}"`),
     `<form method="post" action="${SIGN_OUT_PATH}" data-bar="sign-out"><input type="hidden" name="back" value="${esc(back)}"><button type="submit" title="${esc(words.signOut)}" aria-label="${esc(words.signOut)}">${icon('out')}${word(words.signOut, true)}</button></form>`,
     '</nav>',
