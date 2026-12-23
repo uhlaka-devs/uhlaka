@@ -57,7 +57,7 @@ const PASSWORD = 'a long enough password';
   try {
     const errors = [];
     const signIn = async (email) => {
-      const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: shots ? 2 : 1 })).newPage();
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: shots ? 2 : 1 });
       page.on('pageerror', (e) => errors.push(String(e)));
       page.on('dialog', (dialog) => void dialog.accept());
       await page.goto(`${PUBLIC}/admin/`);
@@ -184,6 +184,9 @@ const PASSWORD = 'a long enough password';
     await other.locator('[data-proposal-refuse-now]').click();
     await other.locator('[data-proposal-answer]', { hasText: 'Not now.' }).waitFor();
     assert(true, 'a refused proposal keeps the reason');
+    await other.locator('[data-proposal-delete]').click();
+    await other.waitFor({ state: 'detached' });
+    assert(await card.isVisible(), 'one deleted leaves the others');
 
     assert(errors.length === 0, `no errors in the browser${errors.length ? `: ${errors.join('; ')}` : ''}`);
   } catch (error) {
