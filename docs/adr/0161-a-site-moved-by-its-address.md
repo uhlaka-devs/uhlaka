@@ -82,7 +82,7 @@ here, so it gets none and the owner is told.
 ### d6. Products are not read from pages
 
 A price, a stock and a variant read off a page would be guesses, and a shop
-must not sell by guesses. All three services export products as a file. The
+must not sell by guesses. All three services export products as a file, and the import reads it (ADR 0158). The
 plan says how many product pages it saw and left out.
 
 ## What this does not do

@@ -1,8 +1,9 @@
 <script lang="ts">
 /**
  * Bringing in a WordPress site from the admin (ADR 0012), or a content file
- * another Uhlaka site made (ADR 0057 d2), or a site read by its address
- * (ADR 0161). What is brought is read first and nothing
+ * another Uhlaka site made (ADR 0057 d2), or a list of products as a CSV
+ * (ADR 0158), or a site read by its address (ADR 0161). What is brought is
+ * read first and nothing
  * is written: the owner sees what would come over and what would not,
  * chooses, and only then starts it.
  */
@@ -11,7 +12,9 @@ import { api, type ImportPreview, type ImportProgress } from './api.ts';
 import { say, t } from './messages.ts';
 
 /** What the import brought over, in as many sentences as it needs. */
-function summary(r: { pages: number; posts: number; entries: number; drafts: number; images: number; redirects: number; menu: boolean; products?: number; coupons?: number; reviews?: number }): string {
+function summary(r: { pages: number; posts: number; entries: number; drafts: number; images: number; redirects: number; menu: boolean; products?: number; coupons?: number; reviews?: number; changed?: number }): string {
+  // A list of products (ADR 0158) brings nothing else.
+  if (r.changed !== undefined) return [say(t.imp.csvSummary, { count: r.products ?? 0 }), say(t.imp.csvSummaryChanged, { count: r.changed })].join(' ');
   return [
     r.products || r.coupons || r.reviews ? say(t.imp.summaryShop, { products: r.products ?? 0, coupons: r.coupons ?? 0, reviews: r.reviews ?? 0 }) : '',
     say(t.imp.summary, { pages: r.pages, posts: r.posts, drafts: r.drafts, images: r.images }),
@@ -41,6 +44,9 @@ let currency = $state('');
 let prices = $state<'with' | 'without'>('with');
 let weight = $state<'kg' | 'g' | 'lb' | 'oz'>('kg');
 const shopChoice = (): { currency: string; prices: 'with' | 'without'; weight: 'kg' | 'g' | 'lb' | 'oz' } | null => (shop ? { currency: currency.trim().toUpperCase(), prices, weight } : null);
+/** What a list of products changes of those already here (ADR 0158 d3): nothing until ticked. */
+let newPrices = $state(false);
+let newStock = $state(false);
 let progress = $state.raw<ImportProgress>({ status: 'idle' });
 let busy = $state(false);
 let problem = $state('');
@@ -65,7 +71,8 @@ const attempt = async (work: () => Promise<void>): Promise<void> => {
 const read = (): Promise<void> =>
   attempt(async () => {
     if (file) preview = await api.importPlan(file, withOnto(chosen, 'type'), withOnto(sections, 'category'), shopChoice());
-    if (preview?.woo && !currency) currency = preview.woo.currency;
+    const selling = preview?.csv ?? preview?.woo;
+    if (selling && !currency) currency = selling.currency;
   });
 
 function choose(event: Event): void {
@@ -76,6 +83,8 @@ function choose(event: Event): void {
   onto = {};
   shop = true;
   currency = '';
+  newPrices = false;
+  newStock = false;
   progress = { status: 'idle' };
   void read();
 }
@@ -121,9 +130,16 @@ const readAddress = (event: Event): Promise<void> => {
 
 const run = (): Promise<void> =>
   attempt(async () => {
-    if (preview?.kind === 'address') progress = await api.importSiteRun({ images, settings });
-    else if (!file) return;
-    else progress = await api.importRun(file, { types: withOnto(chosen, 'type'), categories: withOnto(sections, 'category'), images, settings, shop: shopChoice() });
+    if (preview?.kind === 'address') {
+      progress = await api.importSiteRun({ images, settings });
+      await watch();
+      return;
+    }
+    if (!file) return;
+    const answers = { currency: currency.trim().toUpperCase(), prices, weight };
+    progress = preview?.csv
+      ? await api.importProducts(file, answers, { images, update: [...(newPrices ? ['prices'] : []), ...(newStock ? ['stock'] : [])] })
+      : await api.importRun(file, { types: withOnto(chosen, 'type'), categories: withOnto(sections, 'category'), images, settings, shop: shopChoice() });
     await watch();
   });
 
@@ -154,12 +170,34 @@ onMount(() =>
   </label>
 {/snippet}
 
+{#snippet questions(now: string)}
+  <!-- What a file of products does not say (ADR 0136 d3). -->
+  <div class="shop">
+    <label>{t.imp.shopCurrency} <input type="text" bind:value={currency} maxlength="3" size="4" autocomplete="off" disabled={busy} data-import-currency /></label>
+    <p class="hint">{say(t.imp.shopCurrencyHint, { currency: now })}</p>
+    <label>{t.imp.shopPrices}
+      <select bind:value={prices} disabled={busy} data-import-prices>
+        <option value="with">{t.imp.shopWith}</option>
+        <option value="without">{t.imp.shopWithout}</option>
+      </select>
+    </label>
+    <label>{t.imp.shopWeight}
+      <select bind:value={weight} disabled={busy} data-import-weight>
+        <option value="kg">kg</option>
+        <option value="g">g</option>
+        <option value="lb">lb</option>
+        <option value="oz">oz</option>
+      </select>
+    </label>
+  </div>
+{/snippet}
+
 <section class="screen" data-list="import">
   <header>
     <h1>{t.imp.heading}</h1>
   </header>
   {#if problem}<p class="bad" role="alert">{problem}</p>{/if}
-  <input type="file" accept=".xml,text/xml,application/xml,.json,application/json" bind:this={fileInput} onchange={choose} hidden data-import-file />
+  <input type="file" accept=".xml,text/xml,application/xml,.json,application/json,.csv,.tsv,text/csv" bind:this={fileInput} onchange={choose} hidden data-import-file />
 
   {#if progress.status === 'reading'}
     <p role="status" data-import-reading>{say(t.imp.addressReading, { done: progress.done, total: progress.total })}</p>
@@ -191,6 +229,7 @@ onMount(() =>
     <h2>{t.imp.fileHeading}</h2>
     <p class="intro">{t.imp.intro}</p>
     <p class="intro">{t.imp.introContent}</p>
+    <p class="intro">{t.imp.introCsv}</p>
     <p><button type="button" class={preview ? '' : 'primary'} onclick={() => fileInput?.click()} disabled={busy} data-import-choose>{file ? t.imp.other : t.imp.choose}</button> {#if file}<span class="quiet">{file.name}</span>{/if}</p>
     {#if file && !preview && busy}<p class="hint">{t.imp.reading}</p>{/if}
     {#if !file}
@@ -203,7 +242,40 @@ onMount(() =>
       </form>
     {/if}
     {/if}
-    {#if preview}
+    {#if preview?.csv}
+      {@const csv = preview.csv}
+      <div class="card" data-import-preview data-import-csv>
+        <h2>{t.imp.csvFound}</h2>
+        <ul class="counts">
+          <li><strong data-import-new>{csv.products}</strong> {t.imp.csvNew}</li>
+          <li><strong data-import-here>{csv.here}</strong> {t.imp.csvHere}</li>
+          <li><strong>{preview.images}</strong> {t.imp.images}</li>
+        </ul>
+        {#if csv.products}<p class="hint">{say(t.imp.csvInto, { type: csv.type })}{csv.on ? '' : ` ${t.imp.shopTurnsOn}`}</p>{/if}
+        {#if csv.products || csv.here}
+          {@render questions(csv.currency)}
+          {#if csv.here}
+            <h3>{t.imp.csvHereHeading}</h3>
+            <p class="hint">{t.imp.csvHereHint}</p>
+            {#if csv.prices}<label class="check"><input type="checkbox" bind:checked={newPrices} disabled={busy} data-import-new-prices /> {t.imp.csvPrices}</label>{/if}
+            {#if csv.stock}
+              <label class="check"><input type="checkbox" bind:checked={newStock} disabled={busy} data-import-new-stock /> {t.imp.csvStock}</label>
+              <p class="hint">{t.imp.csvStockHint}</p>
+            {/if}
+          {/if}
+          {#if preview.images}
+            <label class="check"><input type="checkbox" bind:checked={images} data-import-images /> {t.imp.csvImages}</label>
+          {/if}
+        {/if}
+        {#if preview.notes.length}
+          <h3>{t.imp.notes}</h3>
+          <ul class="notes">
+            {#each preview.notes as note}<li>{note}</li>{/each}
+          </ul>
+        {/if}
+        <button type="button" class="primary" onclick={run} disabled={busy || !(csv.products || newPrices || newStock)} data-import-run>{t.imp.run}</button>
+      </div>
+    {:else if preview}
       <div class="card" data-import-preview>
         <h2>{say(t.imp.found, { name: preview.site.name })}</h2>
         {#if preview.site.url}<p class="quiet">{preview.site.url}</p>{/if}
@@ -225,24 +297,7 @@ onMount(() =>
           <label class="check"><input type="checkbox" bind:checked={shop} onchange={() => void read()} disabled={busy} data-import-shop /> {say(t.imp.shopBring, { products: woo.products, coupons: woo.coupons, reviews: woo.reviews })}</label>
           <p class="hint">{say(t.imp.shopInto, { type: woo.type })}{woo.on ? '' : ` ${t.imp.shopTurnsOn}`}</p>
           {#if shop}
-            <div class="shop">
-              <label>{t.imp.shopCurrency} <input type="text" bind:value={currency} maxlength="3" size="4" autocomplete="off" disabled={busy} data-import-currency /></label>
-              <p class="hint">{say(t.imp.shopCurrencyHint, { currency: woo.currency })}</p>
-              <label>{t.imp.shopPrices}
-                <select bind:value={prices} disabled={busy} data-import-prices>
-                  <option value="with">{t.imp.shopWith}</option>
-                  <option value="without">{t.imp.shopWithout}</option>
-                </select>
-              </label>
-              <label>{t.imp.shopWeight}
-                <select bind:value={weight} disabled={busy} data-import-weight>
-                  <option value="kg">kg</option>
-                  <option value="g">g</option>
-                  <option value="lb">lb</option>
-                  <option value="oz">oz</option>
-                </select>
-              </label>
-            </div>
+            {@render questions(woo.currency)}
           {/if}
         {/if}
 

@@ -606,7 +606,7 @@ export function planOldSite(site: OldSite, today: string): ImportPlan {
   if (repeated) notes.push('Parts repeated on most pages (a sidebar, a call at the end) were kept only on the first page that has them. To show one everywhere, make it a section and add it to a layout.');
   if (homeLists) notes.push('The old home page lists the posts, so the home page here lists them too, by itself.');
   if (bare.length) notes.push(`No words could be read on these pages, probably because scripts draw them. Only their title came: ${list(bare)}.`);
-  if (site.products) notes.push(`${count(site.products, 'product page')} left out: a price or a stock read off a page could be wrong. ${site.platform ? `Export the products from ${NAMES[site.platform]} as a file to move them.` : 'Export the products from the old shop as a file to move them.'}`);
+  if (site.products) notes.push(`${count(site.products, 'product page')} left out: a price or a stock read off a page could be wrong. ${site.platform ? `Export the products from ${NAMES[site.platform]} as a CSV file and bring that file in here too.` : 'Export the products from the old shop as a CSV file and bring that file in here too.'}`);
   if (menuLeft) notes.push(`${count(menuLeft, 'item')} of the old menu left out, because what ${menuLeft === 1 ? 'it leads to' : 'they lead to'} did not come (a shop's list, a page not read).`);
   for (const [what, titles] of lost) notes.push(`Changed or left out: ${what}. In: ${list(titles)}.`);
   if (undated.size) notes.push(`These posts did not say when they were written, so they carry today's date: ${list(undated)}.`);
