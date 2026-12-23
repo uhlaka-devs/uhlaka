@@ -62,6 +62,10 @@ barcode nor brand is sent as having no identifiers (`identifier_exists: no`),
 which is right for what a shop makes itself. The barcode's hint asks for it when
 the package has one.
 
+Barcodes and brands come with the products from a CSV file (Shopify's `Variant
+Barcode` and `Vendor` too, ADR 0158) and barcodes from WooCommerce, and are in
+the CSV file the shop gives.
+
 ### d4. What is left out, and said
 
 Left out: a product without a price or a picture, a gift card, a subscription, one

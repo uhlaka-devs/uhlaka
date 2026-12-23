@@ -5,7 +5,7 @@
  * of sale, and who handles orders. While off, nothing else is shown, and
  * nothing of the shop is loaded on the server.
  */
-import { allCurrencies, CART_HOURS_MAX, CART_MAILS_MAX, type CartMail, convert, countriesFor, countryName, currencyName, MAX_CURRENCIES, rateValue, ROUNDINGS, type Rounding, type ShopCurrency, EU_COUNTRIES, inEu, INVOICE_MAKERS, MAX_ZONES, INVOICES_WHEN, invoiceNumber, moneyOf, type Seller, sellerMissing, type ShippingMethod, type ShippingZone, type ShopSettings, typedMoney } from '../core/index.ts';
+import { allCurrencies, CART_HOURS_MAX, CART_MAILS_MAX, type CartMail, convert, countriesFor, countryName, currencyName, MAX_CURRENCIES, rateValue, ROUNDINGS, type Rounding, type ShopCurrency, EU_COUNTRIES, inEu, languageName, INVOICE_MAKERS, MAX_ZONES, INVOICES_WHEN, invoiceNumber, moneyOf, type Seller, sellerMissing, type ShippingMethod, type ShippingZone, type ShopSettings, typedMoney } from '../core/index.ts';
 import { api, type ExtensionInfo, type GoogleReport } from './api.ts';
 import PlacedViews from './PlacedViews.svelte';
 import TypeNaming, { type Naming } from './TypeNaming.svelte';
@@ -463,7 +463,7 @@ const rates = (typed: string): number[] => typed.split(/[;,\s]+/).filter(Boolean
       {/if}
       {#each google.feeds as feed (feed.href)}
         <div class="feed">
-          <label class="field"><span>{say(t.shop.googleFeed, { language: feed.language, currency: feed.currency })}</span><input type="text" readonly value={feed.href} onfocus={(e) => e.currentTarget.select()} data-shop-google-feed={feed.language} /></label>
+          <label class="field"><span>{say(t.shop.googleFeed, { language: languageName(feed.language), currency: feed.currency })}</span><input type="text" readonly value={feed.href} onfocus={(e) => e.currentTarget.select()} data-shop-google-feed={feed.language} /></label>
           <button type="button" class="quiet" onclick={() => void copyFeed(feed.href)}>{copied === feed.href ? t.shop.googleCopied : t.shop.googleCopy}</button>
         </div>
       {/each}

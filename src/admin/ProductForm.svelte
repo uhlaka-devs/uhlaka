@@ -155,7 +155,7 @@ async function saveStock(): Promise<void> {
   </div>
   <small>{t.shop.saleHint}</small>
   <!-- A sale planned (ADR 0151 d1): its days, the last included. -->
-  <div class="two">
+  <div class="two wrap">
     <label class="field"><span>{t.shop.saleFrom}</span><input type="date" value={saleFrom.day} onchange={(e) => setSale('saleFrom', 'day', e.currentTarget.value)} data-product-sale-from /></label>
     <label class="field"><span>{t.shop.saleFromHour}</span><input type="time" value={saleFrom.hour} disabled={!saleFrom.day} onchange={(e) => setSale('saleFrom', 'hour', e.currentTarget.value)} data-product-sale-from-hour /></label>
     <label class="field"><span>{t.shop.saleUntil}</span><input type="date" min={saleFrom.day || undefined} value={saleUntil.day} onchange={(e) => setSale('saleUntil', 'day', e.currentTarget.value)} data-product-sale-until /></label>
@@ -188,7 +188,7 @@ async function saveStock(): Promise<void> {
     {/if}
   </div>
   <!-- What Google Shopping and search engines ask of a product (ADR 0165 d3). -->
-  <div class="two">
+  <div class="two wrap">
     {#if !keys.length}<label class="field"><span>{t.shop.gtin}</span><input type="text" inputmode="numeric" maxlength="40" value={p.gtin ?? ''} aria-invalid={badCodes[''] ? 'true' : undefined} onchange={(e) => setGtin('', e.currentTarget.value)} data-product-gtin /></label>{/if}
     <label class="field"><span>{t.shop.brand}</span><input type="text" maxlength="70" value={p.brand ?? ''} onchange={(e) => set({ brand: e.currentTarget.value.trim() || undefined })} data-product-brand /></label>
     <label class="field">
@@ -291,13 +291,15 @@ async function saveStock(): Promise<void> {
 </fieldset>
 
 <style>
-  .product { min-width: 0; border: 1px solid var(--outline-variant); border-radius: var(--shape-sm); padding: var(--sp-2); margin: var(--sp-3) 0; display: grid; gap: var(--sp-1); }
+  .product { min-width: 0; border: 1px solid var(--outline-variant); border-radius: var(--shape-sm); padding: var(--sp-2); margin: var(--sp-3) 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); }
   legend { font-weight: 600; font-size: var(--size-m); padding: 0 var(--sp-1); }
   h4 { margin: var(--sp-2) 0 0; font-size: var(--size-s); }
   .field { display: grid; gap: 0.15rem; font-size: var(--size-s); }
   .two { display: flex; gap: var(--sp-2); align-items: end; }
   .two > * { flex: 1; min-width: 0; }
   .two > button { flex: none; }
+  .two.wrap { flex-wrap: wrap; }
+  .two.wrap > * { flex: 1 1 10.5rem; }
   .check { display: flex; align-items: center; gap: var(--sp-2); }
   .check span { margin: 0; }
   .variants { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--size-xs); }
