@@ -27,7 +27,13 @@ export interface ProductVariant {
   weight: number | null;
   /** Its own prices in other currencies (ADR 0134 d1), by code; absent: converted from its price in the main one. */
   prices?: Record<string, CurrencyPrice>;
+  /** Its own barcode (ADR 0165 d3); absent: none. */
+  gtin?: string;
 }
+
+/** A product's condition when it is not new (ADR 0165 d3). */
+export const PRODUCT_CONDITIONS = ['used', 'refurbished'] as const;
+export type ProductCondition = (typeof PRODUCT_CONDITIONS)[number];
 
 export interface Product {
   /** With VAT included, in the smallest unit; null while the owner has not given one (it cannot be bought then). */
@@ -83,6 +89,14 @@ export interface Product {
   saleZone?: string;
   /** Counted, it may still be bought when none is left (ADR 0151 d2): what is ordered past its stock is sent when it comes. */
   backorders?: true;
+  /** The barcode on its package (ADR 0165 d3): a GTIN of 8, 12, 13 or 14 digits. Absent: none. */
+  gtin?: string;
+  /** Who makes it (ADR 0165 d3). Absent: what the type's field that means the brand says. */
+  brand?: string;
+  /** Absent: new (ADR 0165 d3). */
+  condition?: ProductCondition;
+  /** The owner keeps it out of Google Shopping (ADR 0165 d4). */
+  notOnGoogle?: true;
 }
 
 /** A file a product gives its buyer (ADR 0126 d2). */
@@ -123,6 +137,20 @@ export function moneyOf(value: unknown): number | null {
   const match = /^(\d{1,9})(?:[.,](\d{1,2}))?$/.exec(typed);
   if (!match) return null;
   return Number(match[1]) * 100 + Number(((match[2] ?? '') + '00').slice(0, 2));
+}
+
+/**
+ * A barcode as typed or scanned (ADR 0165 d3), spaces and dashes left out: a
+ * GTIN of 8, 12, 13 or 14 digits whose last digit checks the others; '' for
+ * what is not one.
+ */
+export function gtinOf(value: unknown): string {
+  const digits = str(typeof value === 'number' ? String(value) : value, 40).replace(/[\s-]/g, '');
+  if (!/^(\d{8}|\d{12,14})$/.test(digits) || /^0+$/.test(digits)) return '';
+  // From the right, the digits before the last count three times and once by turns.
+  let sum = 0;
+  for (let i = digits.length - 2, times = 3; i >= 0; i--, times = 4 - times) sum += Number(digits[i]) * times;
+  return (10 - (sum % 10)) % 10 === Number(digits.at(-1)) ? digits : '';
 }
 
 /** The most a product weighs, in grams: 1 000 kg. */
@@ -222,9 +250,13 @@ export function normalizeProduct(input: unknown): Product {
     if (own.sale !== null && (base === null || own.sale >= base)) own.sale = null;
     const prices = cleanCurrencyPrices(given.prices, moneyOf);
     if (prices) own.prices = prices;
-    if (own.price !== null || own.sale !== null || own.sku || own.weight !== null || prices) variants[key] = own;
+    const gtin = gtinOf(given.gtin);
+    if (gtin) own.gtin = gtin;
+    if (own.price !== null || own.sale !== null || own.sku || own.weight !== null || prices || gtin) variants[key] = own;
   }
   const prices = cleanCurrencyPrices(raw.prices, moneyOf);
+  const gtin = gtinOf(raw.gtin);
+  const brand = str(raw.brand, 70).replace(/\s+/g, ' ').trim();
   // A gift card (ADR 0135 d2) is never sent and gives no files; the buyer's own value is between two sums, from 1.
   const giftCard = raw.giftCard === true;
   const own = giftCard && isObject(raw.giftOwn) ? { min: moneyOf(raw.giftOwn.min), max: moneyOf(raw.giftOwn.max) } : null;
@@ -245,6 +277,10 @@ export function normalizeProduct(input: unknown): Product {
     ...(raw.lowStock !== undefined && raw.lowStock !== null && raw.lowStock !== '' && Number.isInteger(Number(raw.lowStock)) && Number(raw.lowStock) >= 0 && Number(raw.lowStock) <= LOW_STOCK_MAX ? { lowStock: Number(raw.lowStock) } : {}),
     ...saleDays(raw.saleFrom, raw.saleUntil, raw.saleZone),
     ...(raw.backorders === true && raw.counted === true && !giftCard ? { backorders: true as const } : {}),
+    ...(gtin ? { gtin } : {}),
+    ...(brand ? { brand } : {}),
+    ...((PRODUCT_CONDITIONS as readonly unknown[]).includes(raw.condition) ? { condition: raw.condition as ProductCondition } : {}),
+    ...(raw.notOnGoogle === true ? { notOnGoogle: true as const } : {}),
   };
 }
 
@@ -539,6 +575,8 @@ export interface ShopSettings {
    * ready to collect; and to the owner's own number when an order comes.
    */
   texts: { paid: boolean; sent: boolean; ready: boolean; owner: boolean };
+  /** The products offered to Google Shopping (ADR 0165 d1), in a file Google reads: off until the owner turns it on. */
+  google: boolean;
 }
 
 /** One e-mail of a cart left behind (ADR 0153 d3): how many hours after the cart was last changed, and the coupon it offers ('' for none). */
@@ -682,6 +720,7 @@ export const SHOP_OFF: ShopSettings = {
   wishlist: true,
   reviewMail: { on: false, days: REVIEW_DAYS_DEFAULT },
   texts: { paid: false, sent: false, ready: false, owner: false },
+  google: false,
 };
 
 /** An IBAN as people type it, in groups or not: `RO49 AAAA 1B31…` → `RO49AAAA1B31…`; '' for what is not one. */
@@ -807,6 +846,7 @@ export function normalizeShopSettings(input: unknown): ShopSettings {
       ready: isObject(raw.texts) && raw.texts.ready === true,
       owner: isObject(raw.texts) && raw.texts.owner === true,
     },
+    google: raw.google === true,
   };
 }
 
@@ -893,6 +933,8 @@ export interface ShopShown {
   wishlist?: true;
   /** A product sold out offers "E-mail me when it's back" (ADR 0135 d4). Absent: it does not. */
   back?: true;
+  /** The products are offered to Google Shopping (ADR 0165): what delivery costs, and the country it is in without zones ('' for not known). Absent: they are not. */
+  google?: Pick<ShopSettings, 'shipping' | 'zones'> & { country: string };
 }
 
 /** A review as a product's page shows it (ADR 0126 d1). */

@@ -164,6 +164,13 @@ export function newBrowserMail(language: string, values: { name: string; site: s
   return { subject: fill(said.mailNewBrowserSubject).replace(/[\r\n]+/g, ' '), text: fill(said.mailNewBrowserText) };
 }
 
+/** A note a colleague left for someone, or an answer in a conversation they are in (ADR 0160 d3). */
+export function colleagueNoteMail(language: string, values: { name: string; who: string; site: string; title: string; note: string; link: string }): Template {
+  const said = wordsFor(language);
+  const fill = (words: string): string => words.replace(/\{(name|who|site|title|note|link)\}/g, (_whole, key: keyof typeof values) => values[key]);
+  return { subject: fill(said.mailNoteSubject).replace(/[\r\n]+/g, ' '), text: fill(said.mailNoteText) };
+}
+
 /** A scheduled backup that failed, told to the owner (ADR 0117 d3). */
 export function backupFailedMail(language: string, values: { name: string; site: string; when: string; what: string; link: string }): Template {
   const said = wordsFor(language);

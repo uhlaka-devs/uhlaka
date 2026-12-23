@@ -103,7 +103,26 @@ describe('the command line', () => {
     const db = join(dir, 'none.db');
     for (const args of [['edit', db], ['forms', db], ['export', db, join(dir, 'out')], ['style', db, 'x.json'], ['theme', db, 'x.json']]) await expect(run(...args)).rejects.toThrow('does not exist');
     await expect(run('import', db, join(dir, 'none.xml'))).rejects.toThrow('does not exist');
+    // A site by its address (ADR 0161): its owner's word first, public addresses only.
+    await expect(run('import', db, 'https://old.example')).rejects.toThrow('add --mine');
+    await expect(run('import', db, 'http://127.0.0.1/', '--mine')).rejects.toThrow('only public addresses');
     expect(existsSync(db)).toBe(false);
+  });
+
+  test('import brings a public site by its address (ADR 0161)', async () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (input: string) =>
+      new URL(String(input)).pathname === '/' ? new Response('<html lang="ro"><title>Vechi</title><main><h1>Bun venit</h1><p>Salut.</p></main>', { headers: { 'content-type': 'text/html' } }) : new Response('', { status: 404 })) as unknown as typeof fetch;
+    const moved = join(dir, 'moved.db');
+    try {
+      await run('import', moved, 'http://93.184.216.34/', '--mine');
+    } finally {
+      globalThis.fetch = real;
+    }
+    const store = await Store.open(moved);
+    expect((await store.draft(''))?.blocks[0]?.content).toMatchObject({ title: 'Bun venit', subtitle: 'Salut.' });
+    expect((await store.site()).language).toBe('ro');
+    await store.close();
   });
 
   test('import brings a WordPress export in, with what to know', async () => {

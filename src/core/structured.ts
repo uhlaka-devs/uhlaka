@@ -8,7 +8,8 @@ import type { Site } from './page.ts';
 import type { Post } from './post.ts';
 import { richTextPlain, type RichText } from './richtext.ts';
 import { WEEKDAYS } from './seo.ts';
-import { combinations, inStock, onBackorder, paid, priceOf, type ShopShown, stockKey } from './shop.ts';
+import { buyerCurrency } from './currency.ts';
+import { combinations, drawnCurrencies, inStock, onBackorder, paid, priceIn, type ShopShown, stockKey } from './shop.ts';
 import { type ContentType, fieldMeaning, type FieldMeaning } from './types.ts';
 
 type Data = Record<string, unknown>;
@@ -125,7 +126,11 @@ export function entrySchemaData(site: Site, type: ContentType, post: Post, url: 
     const product = post.product;
     const slug = post.of ?? post.slug;
     const keys = product.options.length ? combinations(product.options) : [''];
-    const sold = keys.map((key) => ({ ...priceOf(product, key), left: inStock(site.shop as ShopShown, product, stockKey(type.id, slug, key)), later: onBackorder(site.shop as ShopShown, product, stockKey(type.id, slug, key)) })).filter((c) => c.price !== null);
+    // In the currency the page shows (ADR 0165 d1): the language's when the shop sells in it.
+    const code = buyerCurrency(site.shop.currency, site.shop.currencies ?? [], site.language);
+    const shown = drawnCurrencies(site.shop).find((c) => c.code === code)?.currency ?? null;
+    const maker = product.brand ?? brand;
+    const sold = keys.map((key) => ({ ...priceIn(product, key, shown), left: inStock(site.shop as ShopShown, product, stockKey(type.id, slug, key)), later: onBackorder(site.shop as ShopShown, product, stockKey(type.id, slug, key)) })).filter((c) => c.price !== null);
     const prices = sold.map((c) => (paid(c) as number) / 100);
     const rated = site.shop.reviews?.[`${type.id}/${slug}`];
     // Only on backorder (ADR 0151 d2) is said as such to search engines.
@@ -133,8 +138,8 @@ export function entrySchemaData(site: Site, type: ContentType, post: Post, url: 
     const offers = !prices.length
       ? {}
       : prices.length === 1 || Math.min(...prices) === Math.max(...prices)
-        ? { offers: { '@type': 'Offer', price: prices[0], priceCurrency: site.shop.currency, url, availability } }
-        : { offers: { '@type': 'AggregateOffer', lowPrice: Math.min(...prices), highPrice: Math.max(...prices), offerCount: prices.length, priceCurrency: site.shop.currency, url, availability } };
+        ? { offers: { '@type': 'Offer', price: prices[0], priceCurrency: code, url, availability, ...(product.condition ? { itemCondition: `https://schema.org/${product.condition === 'used' ? 'UsedCondition' : 'RefurbishedCondition'}` } : {}) } }
+        : { offers: { '@type': 'AggregateOffer', lowPrice: Math.min(...prices), highPrice: Math.max(...prices), offerCount: prices.length, priceCurrency: code, url, availability, ...(product.condition ? { itemCondition: `https://schema.org/${product.condition === 'used' ? 'UsedCondition' : 'RefurbishedCondition'}` } : {}) } };
     return {
       '@type': 'Product',
       name: post.title,
@@ -142,7 +147,8 @@ export function entrySchemaData(site: Site, type: ContentType, post: Post, url: 
       ...(description ? { description } : {}),
       ...(image ? { image } : {}),
       ...(product.sku ? { sku: product.sku } : {}),
-      ...(typeof brand === 'string' ? { brand: { '@type': 'Brand', name: brand } } : {}),
+      ...(product.gtin && !product.options.length ? { gtin: product.gtin } : {}),
+      ...(typeof maker === 'string' ? { brand: { '@type': 'Brand', name: maker } } : {}),
       ...offers,
       // What buyers said, as the page shows it (ADR 0126 d1): only reviews the owner approved.
       ...(type.reviews && rated

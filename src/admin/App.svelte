@@ -78,8 +78,10 @@ import {
   type BroughtReady,
   traitOf,
 } from '../core/index.ts';
-import { api, enterProposal, type ExtensionInfo, ExamplesLeft, FieldsRefused, SavedByOther, type SaveConflict, signedIn, type Doc, type Kind, type MediaItem, type PostInfo, type State, type TranslationInfo, type UploadStatus } from './api.ts';
+import { api, enterProposal, type ExtensionInfo, ExamplesLeft, FieldsRefused, SavedByOther, type SaveConflict, signedIn, type Doc, type Kind, type MediaItem, type NotesState, type NoteThread, type PostInfo, type State, type TranslationInfo, type UploadStatus } from './api.ts';
 import EditingNow from './EditingNow.svelte';
+import NotesPanel from './NotesPanel.svelte';
+import NotesScreen from './NotesScreen.svelte';
 import PopupPanel from './PopupPanel.svelte';
 import PreviewLink from './PreviewLink.svelte';
 import Icon from './Icon.svelte';
@@ -174,7 +176,7 @@ const linkTargets = $derived.by((): LinkTarget[] => {
 });
 const fixed = $derived(translation !== null && !translation.split);
 /** Which section of the admin is showing: a list, or the builder with one page or post open. */
-let view = $state<'settings' | 'pages' | 'sections' | 'forms' | 'layouts' | 'media' | 'trash' | 'proposals' | 'messages' | 'orders' | 'coupons' | 'giftcards' | 'reviews' | 'backups' | 'security' | 'stats' | 'seo' | 'comments' | 'people' | 'me' | 'review' | 'types' | 'import' | 'export' | 'deploy' | 'extensions' | 'ready' | 'edit' | `list:${string}` | `ext:${string}`>('pages');
+let view = $state<'settings' | 'pages' | 'sections' | 'forms' | 'layouts' | 'media' | 'trash' | 'proposals' | 'messages' | 'orders' | 'coupons' | 'giftcards' | 'reviews' | 'backups' | 'security' | 'check' | 'stats' | 'seo' | 'comments' | 'people' | 'me' | 'review' | 'notes' | 'types' | 'import' | 'export' | 'deploy' | 'extensions' | 'ready' | 'edit' | `list:${string}` | `ext:${string}`>('pages');
 /** Put off until this time, on this device (ADR 0106 d6): the reminder to set up a second factor. */
 const LATER_KEY = 'uhlaka:second-factor-later';
 const LATER_DAYS = 7;
@@ -208,6 +210,10 @@ let conflict = $state<SaveConflict | null>(null);
 let notice = $state('');
 /** Design open beside the page, and which of its parts (ADR 0082); '' while blocks are edited. */
 let design = $state<'' | DesignPart>('');
+/** The conversations between colleagues on what is open (ADR 0160), whether they are shown beside it, and the mark they were read at. */
+let notes = $state.raw<NoteThread[]>([]);
+let notesOpen = $state(false);
+let notesMark = '';
 /** The canvas shows the header as on the site, sticky included, while Design is open. */
 const siteStyleMode = $derived(design !== '');
 /** The site's own words are being edited (Settings, or Design's header or footer): the admin keeps what is typed. */
@@ -438,6 +444,8 @@ const listedOf = (id: string): PostInfo[] => (site?.entries[id] ?? []).filter((e
 const review = $derived(info && 'review' in info ? (info as PostInfo).review : undefined);
 /** The note an editor writes to send an entry back. */
 let returnNote = $state('');
+/** The conversations still open on the page being written. */
+const openNotes = $derived(notes.filter((n) => !n.done));
 /** How many entries wait to be read (ADR 0055 d4). */
 const waiting = $derived(site ? Object.values(site.entries).flat().filter((e) => e.review?.state === 'waiting').length : 0);
 const freeOnPage = $derived(page ? countFreeValues(page.blocks) : 0);
@@ -769,7 +777,7 @@ async function forgetPart(id: string): Promise<void> {
 }
 
 /** A block chosen in the page's tree: selected, and shown on the canvas. */
-function selectFromTree(id: string): void {
+function selectFromTree(id: string | null): void {
   selected = id;
   tab = 'content';
   frame?.contentWindow?.postMessage({ type: 'select', selected: id }, location.origin);
@@ -956,6 +964,9 @@ function onFrameMessage(event: MessageEvent): void {
     openFormService();
   } else if (message.type === 'select') {
     selected = message.id;
+  } else if (message.type === 'notes' && message.id) {
+    void showNotes(message.id);
+    selectFromTree(message.id);
   } else if (message.type === 'edit' && message.id) {
     // Typed on the page: the page already shows it, so nothing is redrawn.
     const key = `${message.id}:${message.path}`;
@@ -993,10 +1004,56 @@ async function open(slug: string, next: Kind = 'page'): Promise<void> {
     past = [];
     future = [];
     saving = 'saved';
+    notes = [];
+    notesMark = '';
     await draw();
+    void readNotes();
   } catch (error) {
     fail(error);
   }
+}
+
+/** The notes on what is open, read again; an answer for a page left meanwhile is dropped. A type's page and the pages of the site take none. */
+async function readNotes(): Promise<void> {
+  if (!page || designing) return;
+  const at = { slug: page.slug, kind };
+  try {
+    const now = await api.notes(at);
+    if (page?.slug === at.slug && kind === at.kind) tookNotes(now);
+  } catch {
+    // Notes that cannot be read never stop anyone from writing.
+  }
+}
+function tookNotes(now: NotesState): void {
+  notes = now.notes;
+  if (site) site = { ...site, notesWaiting: now.waiting };
+  markNotes();
+}
+/** The open notes counted on each block of the canvas (ADR 0160 d4). */
+function markNotes(): void {
+  const counts: Record<string, number> = {};
+  for (const note of openNotes) if (note.block) counts[note.block] = (counts[note.block] ?? 0) + 1;
+  const marks = Object.fromEntries(Object.entries(counts).map(([id, count]) => [id, { count, label: say(t.notes.mark, { count }) }]));
+  frame?.contentWindow?.postMessage({ type: 'notes', marks }, location.origin);
+}
+/** A mark that changed says a colleague wrote, answered or settled something here. */
+function heardNotes(mark: string): void {
+  if (mark === notesMark) return;
+  notesMark = mark;
+  if (notes.length || !mark.startsWith('0 ')) void readNotes();
+}
+/** The notes beside the page, in the place of Design; on a block, when one is given. */
+async function showNotes(block?: string): Promise<void> {
+  if (block) selected = block;
+  notesOpen = true;
+  if (!design) return;
+  design = '';
+  await draw();
+}
+/** A page opened from a note, with its notes beside it. */
+async function openAtNotes(slug: string, next: Kind): Promise<void> {
+  await edit(slug, next);
+  await showNotes();
 }
 
 /** Chosen from a list: opened in the builder. */
@@ -1005,11 +1062,42 @@ async function edit(slug: string, next: Kind): Promise<void> {
   view = 'edit';
 }
 
+/** Opened from "Ready to publish" (ADR 0162), on the block the finding is about. */
+async function editAt(place: { kind: string; slug: string; block?: string }): Promise<void> {
+  design = '';
+  await edit(place.slug, place.kind);
+  if (place.block && page?.slug === place.slug && findById(page.blocks, place.block)) {
+    selectFromTree(place.block);
+    await draw();
+  }
+}
+
+/** The screen a finding is fixed on: one of the menu's, or a part of Design. */
+function openFromCheck(to: string): void {
+  if (to === 'design/style') void openDesign('style');
+  else if (to.startsWith('templates/')) void openTemplates(to.slice('templates/'.length));
+  else {
+    design = '';
+    view = to as typeof view;
+  }
+}
+
+function takeLists({ pages, sections, posts, entries, templates }: Pick<State, 'pages' | 'sections' | 'posts' | 'entries' | 'templates'>): void {
+  if (site) site = { ...site, pages, sections, posts, entries, templates };
+}
+
+/** After a fix made on the server: the lists, the settings and the page held open are read again, so an old copy is never saved over it. */
+async function rereadAll(): Promise<void> {
+  site = await api.state();
+  if (page && saving === 'saved' && !sitePage) await open(page.slug, kind);
+}
+
 /** A section that lives on the page itself: the builder, with that panel open. */
 /** Design, beside the page being edited, at one of its parts (ADR 0082 d2). */
 async function openDesign(part: DesignPart): Promise<void> {
   view = 'edit';
   if (design === part) return;
+  notesOpen = false;
   design = part;
   await draw();
 }
@@ -1034,7 +1122,7 @@ async function showTemplate(id: string): Promise<void> {
  * the one before, and a screen opens in a new tab. The key stays where it is.
  */
 const AT = 'at';
-const SCREENS = new Set(['pages', 'sections', 'forms', 'layouts', 'media', 'trash', 'proposals', 'messages', 'orders', 'coupons', 'giftcards', 'reviews', 'backups', 'security', 'stats', 'comments', 'people', 'me', 'review', 'types', 'import', 'export', 'deploy', 'extensions', 'ready']);
+const SCREENS = new Set(['pages', 'sections', 'forms', 'layouts', 'media', 'trash', 'proposals', 'messages', 'orders', 'coupons', 'giftcards', 'reviews', 'backups', 'security', 'check', 'stats', 'comments', 'people', 'me', 'review', 'notes', 'types', 'import', 'export', 'deploy', 'extensions', 'ready']);
 /** A list asked to start a new page or entry at once (`#at=new/page`), until it has. */
 let adding = $state('');
 /** Set while an address is being followed, so following it does not write a new one. */
@@ -1083,6 +1171,10 @@ async function follow(): Promise<void> {
       design = '';
       if (!page || next !== kind || slug !== page.slug) await open(slug, next);
       view = 'edit';
+    } else if (at.startsWith('notes/')) {
+      // From the email that told of a note (ADR 0160 d3): its page, with the notes beside it.
+      const [next = '', ...rest] = at.slice('notes/'.length).split('/');
+      await openAtNotes(rest.join('/'), next);
     } else if (at.startsWith('new/')) {
       // From the bar over the site (ADR 0075): the list, with the title of a new one asked at once.
       const wanted = at.slice('new/'.length);
@@ -1567,6 +1659,7 @@ async function settleSite(): Promise<void> {
 
 async function toggleDesign(): Promise<void> {
   design = design ? '' : 'style';
+  if (design) notesOpen = false;
   await draw();
 }
 
@@ -1688,11 +1781,13 @@ onMount(() => {
         <button type="button" aria-current={view === 'layouts' ? 'page' : undefined} onclick={() => (view = 'layouts')} data-nav="layouts"><Icon name="layout-dashboard" />{t.nav.layouts}</button>
         <button type="button" onclick={() => openTemplates()} data-nav="templates"><Icon name="layout-list" />{t.look.parts.templates}</button>
       {/if}
-      {#if staff}
       <span class="group">{t.nav.groups.people}</span>
+      {#if staff}
       <button type="button" aria-current={view === 'review' ? 'page' : undefined} onclick={() => (view = 'review')} data-nav="review"><Icon name="clipboard-check" />{t.nav.review}{waiting ? ` (${waiting})` : ''}</button>
       <button type="button" aria-current={view === 'proposals' ? 'page' : undefined} onclick={() => (view = 'proposals')} data-nav="proposals"><Icon name="layers" />{t.nav.proposals}{site.proposalsWaiting ? ` (${site.proposalsWaiting})` : ''}</button>
       {/if}
+      <!-- Notes from colleagues are everyone's, whatever their role (ADR 0160 d2). -->
+      <button type="button" aria-current={view === 'notes' ? 'page' : undefined} onclick={() => (view = 'notes')} data-nav="notes"><Icon name="sticky-note" />{t.nav.notes}{site.notesWaiting ? ` (${site.notesWaiting})` : ''}</button>
       {#if owner}
         <button type="button" aria-current={view === 'messages' ? 'page' : undefined} onclick={() => (view = 'messages')} data-nav="messages"><Icon name="mail" />{t.nav.messages}</button>
       {/if}
@@ -1726,6 +1821,7 @@ onMount(() => {
       {/if}
       {#if staff}
       <span class="group">{t.nav.groups.tools}</span>
+      {#if staff}<button type="button" aria-current={view === 'check' ? 'page' : undefined} onclick={() => (view = 'check')} data-nav="check"><Icon name="circle-check-big" />{t.check.heading}</button>{/if}
       <button type="button" aria-current={view === 'stats' ? 'page' : undefined} onclick={() => (view = 'stats')} data-nav="stats"><Icon name="chart-line" />{t.nav.stats}</button>
       <button type="button" aria-current={view === 'seo' ? 'page' : undefined} onclick={() => (view = 'seo')} data-nav="seo"><Icon name="search" />{t.nav.seo}</button>
       {/if}
@@ -1783,7 +1879,7 @@ onMount(() => {
         {#if view === 'pages'}
           <div class="stack">
             <ContentList kind="page" items={site.pages} site={site.site} adding={adding === 'page'} onadding={() => (adding = '')} onopen={(slug) => edit(slug, 'page')} layouts={site.site.layouts ?? READY_LAYOUTS} oncreate={(title, layout, start) => createPage(title, 'page', layout, start)} ontranslate={translatePage} onduplicate={staff ? (slug) => duplicatePage(slug, 'page') : undefined} />
-            {#if !proposal}<SiteCheck statement={!site.pages.some((p) => p.slug === slugify(t.patterns.words.accessibilityPage ?? ''))} onstatement={() => createPage(t.patterns.words.accessibilityPage ?? '', 'page', '', 'accessibility')} />{/if}
+            {#if !proposal}<p class="to-check"><button type="button" onclick={() => (view = 'check')} data-to-check><Icon name="circle-check-big" />{t.check.heading}</button></p>{/if}
           </div>
         {:else if view === 'sections'}
           <Sections sections={site.sections} site={site.site} onopen={(slug) => edit(slug, SECTION_KIND)} oncreate={(title) => createPage(title, SECTION_KIND)} ontranslate={(slug, language) => translatePage(slug, language, SECTION_KIND)} />
@@ -1830,6 +1926,8 @@ onMount(() => {
             {#if !upload?.host}<p class="hint" data-deploy-moving>{t.deploy.moving} <button type="button" class="move-link" onclick={() => (view = 'backups')} data-deploy-move>{t.deploy.moveLink}</button></p>{/if}
             <StaticHost site={site.site} last={upload?.last?.at ?? ''} alone={site.alone} onkeep={() => (view = 'backups')} onaddress={(url) => site && editSite({ ...site.site, url })} onchanged={followUpload} />
           </section>
+        {:else if view === 'check' && staff}
+          <SiteCheck {owner} pages={site.pages.length + Object.values(site.entries).reduce((n, list) => n + list.length, 0)} statement={!site.pages.some((p) => p.slug === slugify(t.patterns.words.accessibilityPage ?? ''))} onstatement={() => createPage(t.patterns.words.accessibilityPage ?? '', 'page', '', 'accessibility')} onedit={editAt} onopen={openFromCheck} onlists={takeLists} onfixed={rereadAll} />
         {:else if view === 'security'}
           <Security onopen={(to) => (view = to as typeof view)} />
         {:else if view === 'backups'}
@@ -1848,6 +1946,8 @@ onMount(() => {
           <ExportScreen site={site.site} />
         {:else if view === 'people'}
           <People />
+        {:else if view === 'notes'}
+          <NotesScreen {site} {types} onopen={openAtNotes} onwaiting={(count) => site && (site = { ...site, notesWaiting: count })} />
         {:else if view === 'review'}
           <Reviews {types} entries={site.entries} people={site.people} onopen={(slug, of) => edit(slug, of)} />
         {:else if view === 'me'}
@@ -1893,8 +1993,9 @@ onMount(() => {
         </span>
       {/if}
       <span class="status" data-state={saving} role="status">{failure && saving === 'error' ? `${t.bar.error}: ${failure}` : notice || t.bar[saving]}</span>
-      {#if !designing}{#key `${kind}/${page.slug}`}<EditingNow slug={page.slug} {kind} onnewer={heardNewer} />{/key}{/if}
+      {#if !designing}{#key `${kind}/${page.slug}`}<EditingNow slug={page.slug} {kind} onnewer={heardNewer} onnotes={heardNotes} />{/key}{/if}
       <span class="grow"></span>
+      {#if !designing && !proposal}<button type="button" class:on={notesOpen} onclick={() => (notesOpen ? (notesOpen = false) : showNotes())} aria-pressed={notesOpen} title={openNotes.length ? say(t.notes.openCount, { count: openNotes.length }) : t.notes.hint} data-notes-mode>{t.notes.open}{openNotes.length ? ` (${openNotes.length})` : ''}</button>{/if}
       {#if designer}
       <!-- One way in to how the site looks: Design, beside the page (ADR 0082). -->
       <button type="button" class:on={!!design} onclick={toggleDesign} aria-pressed={!!design} data-design-mode>{design ? t.look.done : t.look.open}</button>
@@ -2023,11 +2124,16 @@ onMount(() => {
           onpublish={publishSiteStyle}
           proposing={proposal !== null}
         />
+      {:else if notesOpen && !designing}
+        {#key `${kind}/${page.slug}`}
+          <NotesPanel slug={page.slug} {kind} {notes} blocks={page.blocks} {selected} me={site.me.id} people={site.people} mails={site.accounts} onselect={selectFromTree} onchange={tookNotes} onclose={() => (notesOpen = false)} />
+        {/key}
       {:else if block && def}
         <h2>{t.types[block.type] ?? block.type}</h2>
         {#key block.id}
           <BlockTools
             {block}
+            onnote={designing ? undefined : () => showNotes()}
             onpaste={pasteBlock}
             onstyle={(style) =>
               patch(block.id, (b) => {
@@ -2434,6 +2540,7 @@ onMount(() => {
   :global(.editor .rail button[aria-current='page']) { background: var(--secondary-container); color: var(--on-secondary-container); font-weight: 650; }
   :global(.editor .screen) { overflow-y: auto; padding: var(--sp-6) var(--sp-8); }
   .stack { min-width: 0; overflow-y: auto; }
+  .to-check { margin: 0 var(--sp-8) var(--sp-8); }
   /* Settings: one column at reading width, each group of settings a card of its own. */
   .settings { max-width: 46rem; }
   .settings :global(h3) { margin-top: var(--sp-6); padding-top: var(--sp-5); border-top: 1px solid var(--outline-variant); font: var(--title-m); }

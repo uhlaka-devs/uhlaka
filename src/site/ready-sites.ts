@@ -185,11 +185,19 @@ export async function applyReadySite(store: Store, id: string, how: ApplyHow, op
   const on = new Set((await store.extensions()).filter((e) => e.enabled).map((e) => e.manifest.name));
   const missing = site.head.needs.filter((n) => !on.has(n));
   if (missing.length && !options.without && how !== 'style') throw new NeedsExtension(missing);
-  if (how === 'new' && !(await hasNothingOwn(store))) throw new Error('this site already has pages of its own: add the ready-made site\'s pages beside them, or use only its style');
-
   const words = readyWordsFor(site.head, options.language ?? here.language);
-  let file = asDrafts(withoutExtensions(tellReady(site.file, words), missing));
-  const left = missing.map((m) => m);
+  return copySite(store, withoutExtensions(tellReady(site.file, words), missing), how, { ...(options.backup ? { backup: options.backup } : {}), left: [...missing] });
+}
+
+/**
+ * Copies a whole site's content file into the site, as `how` says: a
+ * ready-made one's, or one drafted from a description (ADR 0157 d3).
+ */
+export async function copySite(store: Store, given: ContentFile, how: ApplyHow, options: Pick<ApplyOptions, 'backup'> & { left?: string[] } = {}): Promise<ApplyReport> {
+  const here = await store.site();
+  if (how === 'new' && !(await hasNothingOwn(store))) throw new Error('this site already has pages of its own: add the ready-made site\'s pages beside them, or use only its style');
+  let file = asDrafts(given);
+  const left = options.left ?? [];
   const backup = how === 'new' ? null : ((await options.backup?.()) ?? null);
   const style = file.style?.published ?? file.style?.draft ?? null;
 

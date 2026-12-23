@@ -187,8 +187,8 @@ export function proposedStore(store: Store, id: string): Store {
       for (const [slug, { doc, at }] of [...own].sort(([, a], [, b]) => a.at.localeCompare(b.at))) if (doc !== 'null') rows.push({ slug, position: ++position, draft: doc, published: null, published_at: null, updated_at: at });
       return rows;
     },
-    drafts: async () => (await over.pageRows()).map((row) => pageOf(row.draft)),
-    draft: async (slug: string) => (await over.drafts()).find((page) => page.slug === slug) ?? null,
+    draftPages: async () => (await over.pageRows()).map((row) => pageOf(row.draft)),
+    draft: async (slug: string) => (await over.draftPages()).find((page) => page.slug === slug) ?? null,
     // As it will be once accepted: what is published, and what the proposal changes or adds.
     published: async () => {
       const proposed = new Set((await changes()).map((c) => c.what));
@@ -388,7 +388,7 @@ export function proposals(store: Store, shared: Pick<Shared, 'claim' | 'del'>) {
     const pages = own.filter((c) => c.doc !== 'null').map((c) => pageOf(c.doc));
     const examples = pages.length ? [...patternExamples(), ...readyExamples(await readySites(store))] : [];
     const slugs = new Set(own.map((c) => c.what.slice(5)));
-    const others = (await store.drafts()).filter((page) => !slugs.has(page.slug));
+    const others = (await store.draftPages()).filter((page) => !slugs.has(page.slug));
     const taken = new Map<string, string>();
     for (const page of others) for (const placed of placePages(site, [page])) taken.set(placed.slug, page.title);
     for (const page of pages) {

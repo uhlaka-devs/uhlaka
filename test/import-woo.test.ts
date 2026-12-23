@@ -71,7 +71,7 @@ describe('a WooCommerce shop planned (ADR 0136 d2)', () => {
 
   test('a simple product: price, sale, code, weight, stock, categories, tags, pictures, attributes', () => {
     const mug = product('blue-mug');
-    expect(mug?.product).toMatchObject({ price: 4990, sale: 3990, sku: 'MUG-1', weight: 350, counted: true, delivered: true });
+    expect(mug?.product).toMatchObject({ price: 4990, sale: 3990, sku: 'MUG-1', gtin: '4006381333931', weight: 350, counted: true, delivered: true });
     expect(mug?.stock).toEqual({ '': 5 });
     expect(mug?.categories).toEqual(['Mugs']);
     expect(mug?.tags).toEqual(['Gift']);
@@ -89,6 +89,7 @@ describe('a WooCommerce shop planned (ADR 0136 d2)', () => {
     expect(shirt?.product.price).toBe(8000);
     expect(shirt?.product.variants['Red / M']).toEqual({ price: 9000, sale: 8500, sku: 'SH-RM', weight: null });
     expect(shirt?.product.variants['Red / S']?.sku).toBe('SH-RS');
+    expect(shirt?.product.variants['Red / S']?.gtin).toBe('96385074');
     // Red / L was turned off on the old shop; Blue was sold in any size without counting.
     expect(shirt?.stock).toEqual({ 'Red / S': 3, 'Red / M': 0, 'Red / L': 0, 'Blue / S': 999, 'Blue / M': 999, 'Blue / L': 999 });
     expect(shirt?.tax).toBe('reduced-rate');

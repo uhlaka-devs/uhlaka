@@ -11,6 +11,8 @@ import { domToRichText, richTextToDom } from './richdom.ts';
 type Up =
   | { type: 'ready' }
   | { type: 'select'; id: string | null }
+  /** The mark of a block's notes was pressed (ADR 0160 d4). */
+  | { type: 'notes'; id: string }
   /** The header or footer was clicked: Design opens at it (ADR 0082 d3). */
   | { type: 'site'; part: 'header' | 'footer' }
   | { type: 'edit'; id: string; path: string; value: unknown }
@@ -47,6 +49,12 @@ interface Render {
   trying?: string;
 }
 
+/** The open notes on each block, by its id, with the words of each mark (ADR 0160 d4): sent by itself, as they change without the page being drawn again. */
+interface Notes {
+  type: 'notes';
+  marks: Record<string, { count: number; label: string }>;
+}
+
 const post = (message: Up): void => parent.postMessage({ uhlaka: true, ...message }, location.origin);
 
 const root = document.getElementById('cms-root') as HTMLElement;
@@ -60,6 +68,7 @@ let siteStyleVersion = 0;
 let trying = '';
 let needs: Record<string, string> = {};
 let needsLabels: Record<string, string> = {};
+let noteMarks: Notes['marks'] = {};
 
 const style = document.createElement('style');
 style.textContent = `
@@ -89,6 +98,8 @@ style.textContent = `
 /* A block shown only to some visitors, or only for a while (ADR 0107 d6): drawn, with who and when in words. */
 [data-who]{box-shadow:inset 3px 0 0 #c98a00}
 [data-who]::before{content:"\\25D4  " attr(data-who);position:absolute;top:0;inset-inline-start:0;z-index:9;padding:3px 8px;background:#fff4d6;color:#3d2e00;border-radius:0 0 6px 0;font:600 11.5px/1.3 system-ui,sans-serif;pointer-events:none}
+.cms-note{position:absolute;bottom:6px;inset-inline-end:6px;z-index:9;min-width:28px;height:28px;padding:0 8px;border:2px solid #fff;border-radius:14px 14px 14px 2px;background:#6d5dfc;color:#fff;font:700 12px/1 system-ui,sans-serif;cursor:pointer}
+.cms-note:focus-visible{outline:3px solid #1c1b22;outline-offset:1px}
 .cms-bar{position:absolute;top:0;inset-inline-end:0;z-index:10;display:flex;background:#6d5dfc;color:#fff;border-radius:0 0 0 6px;font:600 12px/1 system-ui,sans-serif;text-align:start}
 .cms-bar span{display:flex;align-items:center;padding:0 10px}
 .cms-bar button{width:28px;height:28px;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer}
@@ -163,6 +174,24 @@ function showSelection(): void {
   block.append(toolbar(block));
 }
 
+/** How many open notes a block has, on its lower corner; pressing it opens them beside the page. */
+function showNotes(): void {
+  for (const el of root.querySelectorAll('.cms-note')) el.remove();
+  for (const [id, { count, label }] of Object.entries(noteMarks)) {
+    const block = root.querySelector<HTMLElement>(`[data-b="${CSS.escape(id)}"]`);
+    if (!block || !live(block)) continue;
+    const mark = document.createElement('button');
+    mark.type = 'button';
+    mark.className = 'cms-note';
+    mark.contentEditable = 'false';
+    mark.textContent = String(count);
+    mark.title = label;
+    mark.setAttribute('aria-label', label);
+    mark.dataset.noteOf = id;
+    block.append(mark);
+  }
+}
+
 function prepare(): void {
   for (const el of root.querySelectorAll<HTMLElement>('[data-edit]')) {
     el.contentEditable = 'plaintext-only';
@@ -219,6 +248,11 @@ window.addEventListener('message', (event) => {
     if (selected) root.querySelector<HTMLElement>(`[data-b="${CSS.escape(selected)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
     return;
   }
+  if ((event.data as { type?: string })?.type === 'notes') {
+    noteMarks = (event.data as Notes).marks;
+    showNotes();
+    return;
+  }
   const message = event.data as Render;
   if (message?.type !== 'render') return;
   labels = message.labels;
@@ -240,6 +274,7 @@ window.addEventListener('message', (event) => {
   document.documentElement.toggleAttribute('data-cms-style', message.siteStyleMode);
   prepare();
   showSelection();
+  showNotes();
   if (rich && !rich.isConnected) leaveRich();
 });
 
@@ -249,6 +284,12 @@ document.addEventListener('click', (event) => {
   if (target.closest('[data-needs-choose]')) {
     event.preventDefault();
     post({ type: 'forms-service' });
+    return;
+  }
+  const mark = target.closest<HTMLElement>('.cms-note');
+  if (mark?.dataset.noteOf) {
+    event.preventDefault();
+    post({ type: 'notes', id: mark.dataset.noteOf });
     return;
   }
   const button = target.closest<HTMLElement>('.cms-bar button');

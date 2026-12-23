@@ -117,7 +117,7 @@ describe('MCP over HTTP, on a served site', () => {
   test('a key is shown only the tools it may use', async () => {
     const reader = await keyFor('ana', ['read']);
     const names = ((await rpc(reader, 'tools/list')).data.result?.tools as { name: string }[]).map((t) => t.name);
-    expect(names).toEqual(['site', 'who_am_i', 'content_schema', 'list_pages', 'read_page', 'list_proposals', 'read_proposal', 'list_entries', 'read_entry', 'list_media']);
+    expect(names).toEqual(['site', 'who_am_i', 'content_schema', 'list_pages', 'read_page', 'list_proposals', 'read_proposal', 'list_entries', 'read_entry', 'list_notes', 'list_media']);
     const forReview = await keyFor('olga', ['read', 'write', 'publish'], true);
     const reviewNames = ((await rpc(forReview, 'tools/list')).data.result?.tools as { name: string }[]).map((t) => t.name);
     expect(reviewNames).toContain('write_entry');

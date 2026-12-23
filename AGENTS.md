@@ -194,6 +194,13 @@ Rules that keep the site editable and good-looking:
   `shop.files` (base64) and reach buyers only after payment. A type that
   sells may set `reviews: true`; reviews themselves are written by buyers on
   the site, never in a content file.
+- **Google Shopping** (ADR 0165): `shop.settings.google: true` serves
+  `/google-products.xml` (and `/<language>/google-products.xml`) for Google
+  Merchant Center. A product's `gtin` (its barcode; each combination's own in
+  `variants`), `brand` and `condition` (`used`, `refurbished`) are written only
+  when known: never invent a barcode. `notOnGoogle: true` keeps one out. In
+  code, the file is `googleFeed` in `src/parts/shop/google.ts`; an item's `id`
+  is the product's address and must not change shape, or Google forgets it.
 - **Shipping zones** (ADR 0134 d4): `ShopSettings.zones` lists countries
   (or `rest: true`, every country no other zone lists); a way that sends
   may carry `zones` (zone id → price). `methodsTo(settings, country)` is the
@@ -359,6 +366,15 @@ What Uhlaka is and what it does: [README.md](README.md),
   language for the program's six is a test failure until every word has it
   (`test/ready-sites.test.ts`), and the tools that wrote them are in
   `uhlaka-private`'s `drafts/ready-sites/`.
+- **A site from its description** (ADR 0157): the question `site.draft`, in
+  any format, answered with `{ site }`: choices from the lists the program
+  sends (`DRAFT_PARTS`, the styles, palettes, pictures, icons) and plain
+  words, never blocks or HTML. `cleanSiteDraft` in `src/core/sitedraft.ts`
+  keeps a price, hours, a name or a contact detail only when the owner's own
+  words hold it, and takes nothing a client is supposed to have said; never
+  loosen that, and never trust the extension to have done it. A new part goes
+  in `DRAFT_PARTS` and `draftBlocks`. The draft lives in the store's `meta`
+  until `takeDraft` copies it in through `copySite`, as a ready-made site.
 - **Ready-made templates of an extension** (ADR 0090 d5): a type in the
   manifest may carry `templates.list` and `templates.entry` (at most four
   each), cleaned by `cleanReadyList` / `cleanReadyEntry` in
@@ -544,7 +560,7 @@ What Uhlaka is and what it does: [README.md](README.md),
 - **The trash** (ADR 0155): the admin deletes through `store.putInTrash(kind,
   slug, userId)`; `putBack(id)`, `deleteForGood(id)`, and `forgetOldTrash()`
   from the clock after `TRASH_DAYS`. The row keeps the draft and what is
-  published; versions, authors, comments, conversations and reactions stay in
+  published; versions, authors, notes, comments, conversations and reactions stay in
   their tables under the address `~<id>`, so erasing a person's data reaches
   them. A new table that names an entry must be moved in `moveBeside`, and a
   query over all of them must leave out addresses that start with `~`.
@@ -731,6 +747,14 @@ What Uhlaka is and what it does: [README.md](README.md),
   fields (never with a rule), the entry's value in its `fields`. Galleries
   (block editor, `[gallery]`, Jetpack) become gallery blocks, 48 pictures
   each (`content.ts`).
+- **A site moved by its address** (ADR 0161): `readOldSite`
+  (`src/import/crawl.ts`) reads a public site through `publicFetch` only, no
+  redirect followed unchecked; `readPage` (`oldpage.ts`) reads one page and
+  `planOldSite` (`oldsite.ts`) makes the `ImportPlan` that `runImport` carries
+  out. `POST /api/import/site` reads, `GET /api/import` says `reading` then
+  `read`, `POST /api/import/site/run` writes. Products are never read from a
+  page. Tests give `fetchSite` with `test/fixtures/old-sites.ts`; when a
+  service changes its markup, add what it writes now there first.
 - **Products to download and reviews** (ADR 0126): a product's `files`
   name files uploaded to `/api/shop/files` (`Store.addShopFile`), kept beside
   the library's files (never in a public bucket, ADR 0163) and named as they are, but listed only in `shop_files`:
@@ -854,12 +878,26 @@ What Uhlaka is and what it does: [README.md](README.md),
 - **What anyone reads through the API** is what the site shows everyone: a
   published page or entry goes out through `forEveryone` in `api-v1.ts`
   (no block with a `who`, no quiz answers), as the export's data does.
+- **Notes between colleagues** (ADR 0160): the table `notes`, the rules in
+  `src/site/notes.ts` (who may do what, what waits for whom, who is emailed),
+  one address for the admin (`/api/notes`), `/api/v1/notes` and the MCP tools
+  `list_notes`, `add_note`, `update_note`. A note never reaches the site:
+  nothing that draws, exports or publishes may read that table. Whatever
+  moves or deletes a page, a section or an entry moves or deletes its notes.
 - **The security screen** (ADR 0133) reads its checks in
   `src/site/security.ts` from what the site keeps: values and tags, never
   sentences (the admin's `Security.svelte` says them). A new kind of risk
   the site can tell is a new check there, with its words in the packs. A
   key may have an end (`api_key_ends`); every place that takes a key refuses
   one past it (`keyEnded`), as it refuses a paused one.
+- **"Ready to publish"** (ADR 0162): `readiness` (`src/site/readiness.ts`)
+  joins the checks into findings (values and tags; `SiteCheck.svelte` says
+  them), read from `asIfPublished`, the store with its drafts in the published
+  copies' place: a new thing the build reads published is answered there too.
+  A new check is a finding with its state, places and, when one answer is
+  enough, a fix in `applyFix`. A fix goes through `Store.changeKept`, which
+  makes one small change in the draft and the published copy alike, so
+  nothing else that waits is published with it.
 - **Nothing from a third party in a page**: no CDN, no font service, no
   tracker. Fonts and files are served by the site (ADR 0001 d3, ADR 0068).
 - **No new dependency** without a decision. There are two at run time: Svelte, and ssh2 for SFTP (ADR 0086).

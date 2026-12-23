@@ -23,7 +23,7 @@ A page, a section or an entry deleted from the admin leaves the site, the
 menu and every list at once, as before, and is kept in the trash: its draft,
 what was published, its place, its password and who may see it.
 
-Its versions, author, comments, conversation and reactions stay in their own
+Its versions, author, notes, comments, conversation and reactions stay in their own
 tables, under an address no page can have (`~` and the item's id). So the
 export and the erasing of a person's data (ADR 0040, ADR 0064) still find
 what they wrote, and none of it shows in the admin's lists or counts.

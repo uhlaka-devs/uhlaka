@@ -548,6 +548,8 @@ export const en = {
   mailSignInCodeText: "Hello {name},\n\nYour code to sign in to {site} is:\n\n{code}\n\nIt works for 10 minutes. Or open this link on this device:\n\n{link}\n\nIf you did not ask for it, there is nothing to do.",
   mailNewBrowserSubject: 'A new sign-in to {site}',
   mailNewBrowserText: 'Hello {name},\n\nSomeone signed in to the admin of {site} as you, from a browser you had not used there before:\n\n{browser}, from the address {address}, on {when} (UTC).\n\nIf it was you, there is nothing to do.\n\nIf it was not you, open Me in the admin, choose "Sign out everywhere else" under Where you are signed in, then choose a new password:\n\n{link}',
+  mailNoteSubject: '{who} left a note on "{title}"',
+  mailNoteText: 'Hello {name},\n\n{who} wrote on "{title}", on {site}:\n\n{note}\n\nAnswer it, or mark it done, in the admin:\n\n{link}',
   mailBackupFailedSubject: 'A backup of {site} failed',
   mailBackupFailedText: 'Hello {name},\n\nThe backup {site} makes by itself on {when} (UTC) did not go as it should:\n\n{what}\n\nOpen Tools → Backups in the admin to see the backups kept and to try again with Back up now:\n\n{link}',
   mailOrderReceivedSubject: 'Your order {number} on {site}',

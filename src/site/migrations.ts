@@ -181,6 +181,12 @@ export const MIGRATIONS: readonly Migration[] = [
   },
   {
     to: 22,
+    what: 'notes between colleagues on pages, sections and entries (ADR 0160)',
+    // A new table, `notes`, which the schema makes; nothing that was there changes.
+    up: async () => {},
+  },
+  {
+    to: 23,
     what: 'proposals: changes to pages, the menu and the style, taken or refused at once (ADR 0166)',
     // Two new tables, `proposals` and `proposal_changes`, which the schema makes; nothing that was there changes.
     up: async () => {},

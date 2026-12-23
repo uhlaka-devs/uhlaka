@@ -5,7 +5,7 @@
  * and no network: it is given the products the shop has, and says which of
  * the file's are new and what it would change of the others.
  */
-import {
+import { gtinOf,
   type Block,
   blocksMailText,
   combinations,
@@ -66,7 +66,7 @@ export interface ProductHere {
 }
 
 type Field =
-  | 'handle' | 'title' | 'text' | 'excerpt' | 'category' | 'tags' | 'price' | 'compare' | 'sale' | 'saleFrom' | 'saleUntil' | 'sku' | 'stock' | 'tracker' | 'policy'
+  | 'handle' | 'title' | 'text' | 'excerpt' | 'category' | 'tags' | 'price' | 'compare' | 'sale' | 'saleFrom' | 'saleUntil' | 'sku' | 'gtin' | 'brand' | 'stock' | 'tracker' | 'policy'
   | 'weight' | 'weightKg' | 'weightG' | 'vat' | 'taxable' | 'ships' | 'picture' | 'alt' | 'status' | 'published' | 'gift' | 'seoTitle' | 'seoText'
   | `name${1 | 2 | 3}` | `value${1 | 2 | 3}`;
 
@@ -84,6 +84,8 @@ const COLUMNS: Record<Field, readonly string[]> = {
   saleFrom: ['sale from'],
   saleUntil: ['sale until'],
   sku: ['code', 'sku', 'variant sku', 'product code'],
+  gtin: ['barcode', 'variant barcode', 'gtin', 'ean', 'upc', 'isbn'],
+  brand: ['brand', 'vendor'],
   stock: ['stock', 'quantity', 'inventory quantity', 'variant inventory qty'],
   tracker: ['inventory tracker', 'variant inventory tracker'],
   policy: ['backorders', 'continue selling when out of stock', 'variant inventory policy'],
@@ -111,7 +113,7 @@ const COLUMNS: Record<Field, readonly string[]> = {
 /** The columns of the file the shop gives (d4), in order. */
 export const PRODUCT_COLUMNS = [
   'address', 'name', 'short description', 'text', 'price', 'sale price', 'sale from', 'sale until', 'code', 'stock', 'backorders', 'weight (kg)', 'VAT', 'delivered',
-  'categories', 'tags', 'pictures', 'published', 'option 1', 'value 1', 'option 2', 'value 2', 'option 3', 'value 3',
+  'categories', 'tags', 'pictures', 'published', 'barcode', 'brand', 'option 1', 'value 1', 'option 2', 'value 2', 'option 3', 'value 3',
 ] as const;
 
 /** Whether a file the owner chose is a list and not XML or JSON. */
@@ -376,6 +378,8 @@ export function planProducts(source: string, input: { type: ContentType; answers
       options: options.map(({ name, values }) => ({ name, values })),
       variants: {},
       delivered: !no(first.get('ships')),
+      ...(gtinOf(first.get('gtin')) && !options.length ? { gtin: gtinOf(first.get('gtin')) } : {}),
+      ...(first.get('brand') ? { brand: decodeHtml(first.get('brand')).slice(0, 70) } : {}),
     };
     let stock: Record<string, number> | null = null;
     if (options.length) {
@@ -385,13 +389,13 @@ export function planProducts(source: string, input: { type: ContentType; answers
         const key = options.map((o) => optionWord(line.get(`value${o.n}`))).join(VARIANT_JOIN);
         if (keys.includes(key) && !found.has(key)) found.set(key, line);
       }
-      const said = new Map([...found].map(([key, line]) => [key, { ...(line === first ? own : sums(line)), stock: stockOf(line), sku: line.get('sku').slice(0, 60), weight: line === first ? product.weight : weigh(line) }]));
+      const said = new Map([...found].map(([key, line]) => [key, { ...(line === first ? own : sums(line)), stock: stockOf(line), sku: line.get('sku').slice(0, 60), gtin: gtinOf(line.get('gtin')), weight: line === first ? product.weight : weigh(line) }]));
       const prices = [...said.values()].flatMap((s) => (s.price !== undefined ? [s.price] : []));
       product.price = prices.length ? Math.min(...prices) : null;
       product.sale = null;
       for (const [key, s] of said) {
-        const variant = { price: s.price === undefined || s.price === product.price ? null : s.price, sale: s.sale ?? null, sku: s.sku, weight: s.weight === product.weight ? null : s.weight };
-        if (variant.price !== null || variant.sale !== null || variant.sku || variant.weight !== null) product.variants[key] = variant;
+        const variant = { price: s.price === undefined || s.price === product.price ? null : s.price, sale: s.sale ?? null, sku: s.sku, weight: s.weight === product.weight ? null : s.weight, ...(s.gtin ? { gtin: s.gtin } : {}) };
+        if (variant.price !== null || variant.sale !== null || variant.sku || variant.weight !== null || variant.gtin) product.variants[key] = variant;
       }
       // A combination the file does not sell, or has no price for, cannot be bought; then every one is counted.
       const missing = keys.some((key) => said.get(key)?.price === undefined);
@@ -522,7 +526,7 @@ export function withPrices(product: Product, change: ProductChange, raise: (valu
     // The product's own prices stand for a combination that costs the same.
     const same = price === next.price && sale === next.sale;
     const kept: ProductVariant = { ...(own ?? { sku: '', weight: null }), price: same ? null : price, sale: same ? null : sale };
-    if (kept.price === null && kept.sale === null && !kept.sku && kept.weight === null && !kept.prices) delete next.variants[line.variant];
+    if (kept.price === null && kept.sale === null && !kept.sku && kept.weight === null && !kept.prices && !kept.gtin) delete next.variants[line.variant];
     else next.variants[line.variant] = kept;
   }
   if (change.saleFrom !== undefined) next.saleFrom = change.saleFrom || undefined;
@@ -554,6 +558,7 @@ export function productsCsv(list: readonly { post: Post; published: boolean }[],
         typedMoney(price), typedMoney(sale), only(p.saleFrom ?? ''), only(p.saleUntil ?? ''), key ? (p.variants[key]?.sku ?? '') : sku, left, only(p.backorders ? 'yes' : 'no'),
         typedWeight((key ? p.variants[key]?.weight : null) ?? p.weight), only(p.vat === null ? '' : String(p.vat)), only(p.delivered ? 'yes' : 'no'),
         only(post.categories.join(', ')), only(post.tags.join(', ')), only(pictures), only(published ? 'yes' : 'no'),
+        (key ? p.variants[key]?.gtin : p.gtin) ?? '', only(p.brand ?? ''),
         ...[0, 1, 2].flatMap((n) => [only(p.options[n]?.name ?? ''), values[n] ?? '']),
       ]);
     });

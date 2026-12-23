@@ -83,6 +83,7 @@ jobs:
           node e2e/editor.cjs
           node e2e/editor-beta.cjs
           node e2e/import.cjs
+          node e2e/import-address.cjs
           node e2e/templates.cjs
           node e2e/forms.cjs
           node e2e/admin.cjs
@@ -99,6 +100,7 @@ jobs:
           node e2e/structured-data.cjs
           node e2e/not-found.cjs
           node e2e/seo-tools.cjs
+          node e2e/ready-to-publish.cjs
           node e2e/visitors.cjs
           node e2e/backups.cjs
           node e2e/media-storage.cjs
@@ -111,6 +113,7 @@ jobs:
           node e2e/export.cjs
           node e2e/shop.cjs
           node e2e/shop-more.cjs
+          node e2e/shop-google.cjs
           node e2e/dark-mode.cjs
           node e2e/palettes.cjs
           node e2e/admin-bar.cjs
@@ -118,11 +121,13 @@ jobs:
           node e2e/move.cjs
           node e2e/extension-types.cjs
           node e2e/nothing-lost.cjs
+          node e2e/notes.cjs
           node e2e/api-keys.cjs
           node e2e/two-factor.cjs
           node e2e/account-security.cjs
           node e2e/ready-made-parts.cjs
           node e2e/ready-sites.cjs
+          node e2e/describe-site.cjs
           node e2e/builder-blocks.cjs
           node e2e/popups.cjs
           node e2e/stronger-forms.cjs
