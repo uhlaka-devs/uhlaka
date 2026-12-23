@@ -45,6 +45,7 @@ let {
   trying = '',
   ontry,
   onpublish,
+  proposing = false,
 }: {
   part: DesignPart;
   site: Site;
@@ -87,21 +88,25 @@ let {
   trying?: string;
   ontry?: (name: string) => void;
   onpublish: () => void;
+  /** Inside a proposal (ADR 0166): the templates are not part of one, and nothing is published here. */
+  proposing?: boolean;
 } = $props();
 
 </script>
 
 <h2>{t.look.heading}</h2>
 <div class="parts" role="tablist" aria-label={t.look.heading}>
-  {#each DESIGN_PARTS as one (one)}
+  {#each DESIGN_PARTS.filter((one) => !proposing || one !== 'templates') as one (one)}
     <button type="button" role="tab" aria-selected={part === one} onclick={() => onpart(one)} data-design-part={one}>{t.look.parts[one]}</button>
   {/each}
 </div>
 
+{#if !proposing}
 <div class="saved" data-site-style-state={changed ? 'changed' : 'published'}>
   <p class="hint">{changed ? t.look.savedDraft : t.look.savedLive}</p>
   {#if changed}<button type="button" class="primary" onclick={onpublish} data-site-style-publish-here>{t.siteStyle.publish}</button>{/if}
 </div>
+{/if}
 
 <div role="tabpanel" data-design={part}>
   {#if part === 'style'}
@@ -121,7 +126,7 @@ let {
 
 <style>
   /* Five parts as tabs, with an indicator under the chosen one (ADR 0084). */
-  .parts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 0 0 var(--sp-4); border-bottom: 1px solid var(--outline-variant); }
+  .parts { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; margin: 0 0 var(--sp-4); border-bottom: 1px solid var(--outline-variant); }
   .parts button { position: relative; margin: 0; min-height: 48px; padding: var(--sp-1) var(--sp-1); border: 0; border-radius: 0; background: transparent; font: var(--title-s); color: var(--on-surface-variant); line-height: 1.2; }
   .parts button::after { content: ''; position: absolute; inset-inline: 20%; bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--primary); transform: scaleX(0); transition: transform var(--dur-medium) var(--ease-decel); }
   .parts button[aria-selected='true'] { color: var(--primary); }
