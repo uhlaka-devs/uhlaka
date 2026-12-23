@@ -79,6 +79,7 @@ import Performance from './Performance.svelte';
 import ShopSettingsPanel from './ShopSettings.svelte';
 import Visitors from './Visitors.svelte';
 import EmailSettings from './EmailSettings.svelte';
+import Services from './Services.svelte';
 import SchemeChoice from './SchemeChoice.svelte';
 import Redirects from './Redirects.svelte';
 import NeedsServer from './NeedsServer.svelte';
@@ -244,6 +245,8 @@ import NeedsServer from './NeedsServer.svelte';
   <span>{t.site.embedsAsk}</span>
 </label>
 <small>{t.site.embedsAskHint}</small>
+
+<Services {site} onchange={(services) => set({ services })} />
 
 <Visitors languages={[site.language, ...site.languages]} />
 

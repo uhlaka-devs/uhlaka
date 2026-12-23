@@ -12,6 +12,7 @@ import { type Business, cleanBusiness, cleanSeo, type Seo } from './seo.ts';
 import { pageSlug, prefixOf } from './translation.ts';
 import { BLOG_SLUG, type ContentType, normalizeTypes, POSTS_TYPE, postsType, RESERVED_SLUGS } from './types.ts';
 import type { ShopShown } from './shop.ts';
+import { cleanServices, type SiteServices } from './measure.ts';
 import { type Issue, isObject, safeHref, slugify, str } from './util.ts';
 
 export interface Page extends Seo {
@@ -73,6 +74,8 @@ export interface Site {
    * asks for it, so the service sets nothing before they agree.
    */
   embedsAtOnce?: true;
+  /** The outside services for statistics, adverts and a chat the owner turned on (ADR 0156); absent: none. */
+  services?: SiteServices;
   /** A section shown on the page for an address that does not exist, under its heading and a search field; absent: only those. */
   notFound?: string;
   /** A section shown under the results of a search. */
@@ -276,6 +279,7 @@ export function normalizeSite(input: unknown): Site {
     ...(slugify(raw.footerSection) ? { footerSection: slugify(raw.footerSection) } : {}),
     ...(raw.backToTop === true ? { backToTop: true as const } : {}),
     ...(raw.embedsAtOnce === true ? { embedsAtOnce: true as const } : {}),
+    ...(cleanServices(raw.services) ? { services: cleanServices(raw.services) } : {}),
     ...(slugify(raw.notFound) ? { notFound: slugify(raw.notFound) } : {}),
     ...(slugify(raw.searchSection) ? { searchSection: slugify(raw.searchSection) } : {}),
     footerLinks: cleanFooterLinks(raw.footerLinks),
