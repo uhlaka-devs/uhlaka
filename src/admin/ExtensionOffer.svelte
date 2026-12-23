@@ -40,6 +40,7 @@ const signed = $derived.by(() => {
     {#each offer.asks.jobs as job}
       <li>{say(t.ext.job, { action: job.action, count: job.everyMinutes })}</li>
     {/each}
+    {#if offer.asks.people}<li>{t.ext.people}</li>{/if}
     {#if offer.asks.pictures?.length}<li>{say(t.ext.pictures, { list: offer.asks.pictures.join(', ') })}</li>{/if}
     {#if offer.asks.events.length}<li>{say(t.ext.events, { list: offer.asks.events.join(', ') })}</li>{/if}
     {#if offer.asks.answers?.length}<li>{say(t.ext.answers, { list: offer.asks.answers.join(', ') })}</li>{/if}

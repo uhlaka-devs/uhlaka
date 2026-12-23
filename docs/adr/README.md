@@ -158,5 +158,7 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0154 — What was left out, built before beta 1: coupons that leave things alone and make pieces cheaper, sales by the hour, days free told apart, plans changed into another currency, files dropped into a block, links in every language, a video's own poster, a rule between two fields, a feed for each person](0154-what-was-left-out-built-before-beta-1.md)
 - [ADR 0155 — A trash, and a question before deleting](0155-a-trash-and-a-question-before-deleting.md)
 - [ADR 0156 — Measuring adverts and live chat, once the visitor agrees](0156-measuring-adverts-and-live-chat-once-the-visitor-agrees.md)
+- [ADR 0158 — Products from a CSV file, and prices and stock changed for many at once](0158-products-from-a-csv-file.md)
+- [ADR 0159 — Subscribers brought from another service, each asked once and written to only after they confirm](0159-subscribers-brought-from-another-service.md)
 - [ADR 0163 — Files sold and pictures in reviews kept out of the public bucket](0163-files-sold-kept-out-of-the-public-bucket.md)
 - [ADR 0164 — Volunteers translate on uhlaka.org](0164-volunteers-translate-on-uhlaka-org.md)

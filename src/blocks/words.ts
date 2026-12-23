@@ -295,7 +295,8 @@ export const en = {
   giftCardFromWho: ", from {from}",
   cartCouponMinimum: 'The coupon {code} is taken from {sum} of products.',
   cartCouponGone: 'The coupon {code} can no longer be used: it was taken off.',
-  cartCheckout: 'Place the order',
+  /** Says that the order must be paid, as Directive 2011/83/EU, art. 8(2) asks of the last button. */
+  cartCheckout: 'Order with obligation to pay',
   cartToCheckout: 'Go to checkout',
   checkout: 'Checkout',
   checkoutContact: 'Your details',

@@ -109,6 +109,12 @@ export interface ExtensionHost {
      * `{unsubscribe}` and is said in the headers `List-Unsubscribe` and
      * `List-Unsubscribe-Post` (RFC 8058), which post to it.
      *
+     * To an address the owner brought from another service (ADR 0159), given
+     * to an action whose `ask` is of the kind `people`: one message, ever,
+     * with no `entry` and a `link` to one of the extension's own pages
+     * (`/_/x/<name>/…`). When its owner presses a button of that page, the
+     * address may be written to as any other.
+     *
      * `html: true` with an `entry` (ADR 0148 d5) adds the entry drawn in HTML
      * beside the text, in the colours and type of the site's published style:
      * its title, its words and pictures, a button to its page (`link`), and
