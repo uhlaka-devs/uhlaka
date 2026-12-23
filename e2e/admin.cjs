@@ -203,12 +203,29 @@ function png(width, height) {
     const deselect = () => canvas.locator('main').evaluate((main) => main.click());
     await deselect();
     await serverDown();
+    // It is asked first (ADR 0155 d6): refused, nothing happens.
+    let asked = '';
+    page.once('dialog', (d) => { asked = d.message(); void d.dismiss(); });
+    await page.getByRole('button', { name: 'Delete this page' }).click();
+    assert(asked.includes('trash') && (await alert().count()) === 0, 'deleting asks first, and says the page stays in the trash');
+    page.once('dialog', (d) => void d.accept());
     await page.getByRole('button', { name: 'Delete this page' }).click();
     await alert().waitFor();
     await page.unroute('**/api/**');
+    page.once('dialog', (d) => void d.accept());
     await page.getByRole('button', { name: 'Delete this page' }).click();
     await page.locator('[data-list="page"]').waitFor();
     assert((await page.locator('[data-open="corners"]').count()) === 0, 'a page can be deleted');
+
+    // And put back from the trash, as it was (ADR 0155).
+    await page.locator('[data-nav="trash"]').click();
+    await page.locator('[data-trashed="page/corners"]').waitFor();
+    if (shots) await page.screenshot({ path: join(shots, 'trash.png') });
+    await page.locator('[data-trashed="page/corners"] [data-trash-restore]').click();
+    await page.locator('[data-trash-said]').waitFor();
+    await page.locator('[data-trash-none]').waitFor();
+    await page.locator('[data-nav="pages"]').click();
+    assert((await page.locator('[data-open="corners"]').count()) === 1, 'and put back from the trash');
 
     // A new page that cannot be made says why.
     await serverDown();
