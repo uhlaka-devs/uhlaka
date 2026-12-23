@@ -154,6 +154,35 @@ describe('the served editor, for an author and a contributor', () => {
     await rm(siteDir, { recursive: true, force: true });
   });
 
+  test('the trash shows an author their own entries, and staff everything (ADR 0155 d5)', async () => {
+    const slugs = async (who: string) => ((await call(who, 'GET', '/api/trash')).data.trash as { slug: string; id: string }[]).map((i) => i.slug).sort();
+    await store.savePage({ slug: 'about', title: 'About', blocks: [] });
+    await call('ana', 'PUT', '/api/page', { page: entry('oak'), kind: 'post', create: true });
+    await call('dan', 'PUT', '/api/page', { page: entry('pine'), kind: 'post', create: true });
+    await call('mihai', 'PUT', '/api/page', { page: entry('elm'), kind: 'post', create: true });
+    for (const [who, slug, kind] of [['ana', 'oak', 'post'], ['dan', 'pine', 'post'], ['mihai', 'elm', 'post'], ['editor', 'about', 'page']] as const) {
+      expect((await call(who, 'DELETE', `/api/page?slug=${slug}&kind=${kind}`)).status).toBe(200);
+    }
+    expect(await slugs('ana')).toEqual(['oak']);
+    expect(await slugs('editor')).toEqual(['about', 'elm', 'oak', 'pine']);
+    const items = (await call('owner', 'GET', '/api/trash')).data.trash as { slug: string; id: string }[];
+    const id = (slug: string) => items.find((i) => i.slug === slug)?.id;
+    expect((await call('ana', 'POST', '/api/trash', { id: id('pine') })).status).toBe(404);
+    expect((await call('ana', 'DELETE', `/api/trash?id=${id('about')}`)).status).toBe(404);
+    expect((await call('ana', 'POST', '/api/trash', { id: id('oak') })).data.back).toEqual({ kind: 'posts', slug: 'oak' });
+    expect(await store.entryAuthor('posts', 'oak')).toBe(ids.ana as string);
+    expect((await call('mihai', 'POST', '/api/trash', { id: id('elm') })).status).toBe(200);
+    // What was published is not a contributor's to put back.
+    await store.publishEntry('posts', 'elm');
+    const published = await store.putInTrash('posts', 'elm', ids.mihai);
+    expect((await call('mihai', 'POST', '/api/trash', { id: published.id })).status).toBe(403);
+    // Someone who was an editor sees no more than an author does.
+    await store.putInTrash('posts', 'oak', ids.dan);
+    expect(await slugs('dan')).toEqual(['pine']);
+    expect((await call('editor', 'DELETE', `/api/trash?id=${id('about')}`)).status).toBe(200);
+    expect(await slugs('editor')).toEqual(['elm', 'oak', 'pine']);
+  });
+
   test('an author writes, publishes, sets for later and deletes their own entries, and nothing else', async () => {
     await store.savePage({ slug: 'about', title: 'About', blocks: [] });
     // A new entry is theirs.

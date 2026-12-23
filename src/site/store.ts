@@ -357,6 +357,7 @@ const SQLITE: Dialect = {
     'CREATE TABLE IF NOT EXISTS known_browsers (user_id TEXT NOT NULL, hash TEXT NOT NULL, seen_at TEXT NOT NULL, PRIMARY KEY (user_id, hash))',
     'CREATE TABLE IF NOT EXISTS api_key_paused (id TEXT PRIMARY KEY, paused_at TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS api_key_ends (id TEXT PRIMARY KEY, ends_at TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS trash (id TEXT PRIMARY KEY, kind TEXT NOT NULL, slug TEXT NOT NULL, title TEXT NOT NULL, doc TEXT NOT NULL, user_id TEXT NOT NULL, at TEXT NOT NULL)',
   ],
   params: (query) => query,
   upsert: (table, columns, key, update) =>
@@ -426,6 +427,7 @@ const POSTGRES: Dialect = {
     'CREATE TABLE IF NOT EXISTS known_browsers (user_id VARCHAR(40) NOT NULL, hash VARCHAR(64) NOT NULL, seen_at VARCHAR(40) NOT NULL, PRIMARY KEY (user_id, hash))',
     'CREATE TABLE IF NOT EXISTS api_key_paused (id VARCHAR(40) PRIMARY KEY, paused_at VARCHAR(40) NOT NULL)',
     'CREATE TABLE IF NOT EXISTS api_key_ends (id VARCHAR(40) PRIMARY KEY, ends_at VARCHAR(40) NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS trash (id VARCHAR(40) PRIMARY KEY, kind VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, title TEXT NOT NULL, doc TEXT NOT NULL, user_id VARCHAR(40) NOT NULL, at VARCHAR(40) NOT NULL)',
   ],
   params: (query) => {
     let n = 0;
@@ -499,6 +501,7 @@ const MYSQL: Dialect = {
     `CREATE TABLE IF NOT EXISTS known_browsers (user_id VARCHAR(40) NOT NULL, hash VARCHAR(64) NOT NULL, seen_at VARCHAR(40) NOT NULL, PRIMARY KEY (user_id, hash)) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS api_key_paused (id VARCHAR(40) PRIMARY KEY, paused_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS api_key_ends (id VARCHAR(40) PRIMARY KEY, ends_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS trash (id VARCHAR(40) PRIMARY KEY, kind VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, title TEXT NOT NULL, doc LONGTEXT NOT NULL, user_id VARCHAR(40) NOT NULL, at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
   ],
   params: (query) => query,
   upsert: (table, columns, _key, update) =>
@@ -1836,6 +1839,127 @@ export class Store {
     await this.forgetAudience('pages', slug);
   }
 
+  // The trash (ADR 0155): what was deleted, kept TRASH_DAYS days, to be put back as it was.
+
+  /**
+   * Puts a page, a section or an entry in the trash (ADR 0155 d1): it leaves
+   * the site and every list at once. Its draft, what is published, its place,
+   * password and audience are kept in one row; its versions, author, comments
+   * and conversation stay in their own tables under {@link trashKey}, which no
+   * address can be, so erasing what a person wrote reaches them there too.
+   */
+  async putInTrash(kind: string, slug: string, userId = '', now = new Date()): Promise<TrashItem> {
+    const page = kind === 'page';
+    const section = kind === 'section';
+    if (page && slug === '') throw new Error('the home page cannot be deleted');
+    if (section) {
+      const used = (await this.sectionUses()).get(slug) ?? [];
+      if (used.length) throw new Error(`this section is shown on ${used.join(', ')}; take it off there first`);
+    }
+    const row =
+      page || section
+        ? await this.row<Row>(`SELECT position, draft, published, published_at FROM ${page ? 'pages' : 'sections'} WHERE slug = ?`, [slug])
+        : await this.row<Row>('SELECT draft, published, published_at FROM entries WHERE type = ? AND slug = ?', [kind, slug]);
+    if (!row) throw new Error(`no ${page || section ? kind : 'entry'} "${slug}"`);
+    const draft = JSON.parse(String(row.draft)) as Record<string, unknown>;
+    const audiences = await this.audiences();
+    const audience = page ? audiences.pages[slug] : section ? undefined : audiences.entries[`${kind}/${slug}`];
+    const lock = section ? null : await this.row<{ hash: string }>('SELECT hash FROM page_locks WHERE slug = ?', [page ? slug : entryLockKey(kind, slug)]);
+    const doc: TrashDoc = {
+      draft,
+      published: typeof row.published === 'string' ? JSON.parse(row.published) : null,
+      ...(typeof row.published_at === 'string' ? { publishedAt: row.published_at } : {}),
+      ...(page || section ? { position: Number(row.position) } : {}),
+      ...(lock ? { lock: String(lock.hash) } : {}),
+      ...(audience ? { audience } : {}),
+    };
+    const id = crypto.randomUUID();
+    const item: TrashItem = { id, kind, slug, title: str(draft.title, 300) || slug, published: doc.published !== null, userId, at: now.toISOString() };
+    await this.run('INSERT INTO trash (id, kind, slug, title, doc, user_id, at) VALUES (?, ?, ?, ?, ?, ?, ?)', [id, kind, slug, item.title, JSON.stringify(doc), userId, item.at]);
+    await this.moveBeside(kind, slug, trashKey(id));
+    if (page) await this.deletePage(slug);
+    else if (section) await this.deleteSection(slug);
+    else await this.deleteEntry(kind, slug);
+    return item;
+  }
+
+  /** What is kept beside a page, a section or an entry, named by another address: into the trash and out of it. */
+  private async moveBeside(kind: string, from: string, to: string): Promise<void> {
+    await this.run('UPDATE versions SET slug = ? WHERE kind = ? AND slug = ?', [to, kind, from]);
+    if (kind === 'page' || kind === 'section') return;
+    for (const table of ['entry_authors', 'conversations', 'conversation_summaries']) await this.run(`UPDATE ${table} SET slug = ? WHERE type = ? AND slug = ?`, [to, kind, from]);
+    await this.run('UPDATE comments SET entry = ? WHERE type = ? AND entry = ?', [to, kind, from]);
+    await this.run('UPDATE reactions SET target = ? WHERE target = ?', [`${kind}/${to}`, `${kind}/${from}`]);
+  }
+
+  /** What is in the trash, the newest first; all of it, or what one person deleted. */
+  async trash(userId?: string): Promise<TrashItem[]> {
+    const rows = await this.rows<Row>(`SELECT id, kind, slug, title, doc, user_id, at FROM trash${userId === undefined ? '' : ' WHERE user_id = ?'} ORDER BY at DESC, id`, userId === undefined ? [] : [userId]);
+    return rows.map((r) => ({ id: String(r.id), kind: String(r.kind), slug: String(r.slug), title: String(r.title), published: (JSON.parse(String(r.doc)) as TrashDoc).published !== null, userId: String(r.user_id), at: String(r.at) }));
+  }
+
+  /**
+   * Puts something back from the trash as it was (ADR 0155 d2), what was
+   * published published again. Refused, and nothing changed, when its address
+   * is taken or its content type is gone.
+   */
+  async putBack(id: string): Promise<{ kind: string; slug: string }> {
+    const row = await this.row<Row>('SELECT kind, slug, doc FROM trash WHERE id = ?', [id]);
+    if (!row) throw new Error('this is no longer in the trash');
+    const kind = String(row.kind);
+    const slug = String(row.slug);
+    const doc = JSON.parse(String(row.doc)) as TrashDoc;
+    const published = doc.published === null ? null : JSON.stringify(doc.published);
+    const values = [JSON.stringify(doc.draft), published, doc.publishedAt ?? null, new Date().toISOString()];
+    if (kind === 'page' || kind === 'section') {
+      const table = kind === 'page' ? 'pages' : 'sections';
+      if (await this.row(`SELECT 1 AS found FROM ${table} WHERE slug = ?`, [slug])) throw new Error(kind === 'page' ? `another page is at "/${slug}/" now; give that one another address first` : `another section is named "${slug}" now`);
+      if (kind === 'page') {
+        const site = await this.site();
+        const problem = slugProblem(site, slug, reservedSlugs(site));
+        if (problem) throw new Error(problem);
+        const mine = placePages(site, [normalizePage(doc.draft).page]);
+        const taken = placePages(site, await this.drafts()).find((p) => mine.some((m) => m.slug === p.slug));
+        if (taken) throw new Error(`"/${taken.slug}/" is the address of "${taken.title}" now; give that one another address first`);
+      }
+      await this.run(`INSERT INTO ${table} (slug, position, draft, published, published_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`, [slug, doc.position ?? 0, ...values]);
+    } else {
+      const type = typeById(await this.site(), kind);
+      if (!type) throw new Error(`its content type "${kind}" is gone; make it again first`);
+      const problem = entrySlugProblem(type, slug);
+      if (problem) throw new Error(problem);
+      if (await this.row('SELECT 1 AS found FROM entries WHERE type = ? AND slug = ?', [kind, slug])) throw new Error(`another entry of "${type.name}" is at "${slug}" now; give that one another address first`);
+      await this.run('INSERT INTO entries (type, slug, draft, published, published_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)', [kind, slug, ...values]);
+      if (published !== null) await this.keepValues(type, slug);
+    }
+    await this.moveBeside(kind, trashKey(id), slug);
+    if (doc.lock) await this.run(this.dialect.upsert('page_locks', ['slug', 'hash'], ['slug'], ['hash']), [kind === 'page' ? slug : entryLockKey(kind, slug), doc.lock]);
+    if (doc.audience) {
+      const audiences = await this.audiences();
+      if (kind === 'page') audiences.pages[slug] = doc.audience;
+      else audiences.entries[`${kind}/${slug}`] = doc.audience;
+      await this.setMeta(AUDIENCES, audiences);
+    }
+    await this.run('DELETE FROM trash WHERE id = ?', [id]);
+    return { kind, slug };
+  }
+
+  /** Deletes something in the trash for good, with all that was kept beside it. */
+  async deleteForGood(id: string): Promise<void> {
+    const row = await this.row<Row>('SELECT kind FROM trash WHERE id = ?', [id]);
+    if (!row) return;
+    const kind = String(row.kind);
+    if (kind === 'page' || kind === 'section') await this.run('DELETE FROM versions WHERE kind = ? AND slug = ?', [kind, trashKey(id)]);
+    else await this.deleteEntry(kind, trashKey(id));
+    await this.run('DELETE FROM trash WHERE id = ?', [id]);
+  }
+
+  /** Deletes for good what has been in the trash longer than TRASH_DAYS (ADR 0155 d3). */
+  async forgetOldTrash(now = new Date()): Promise<void> {
+    const old = await this.rows<Row>('SELECT id FROM trash WHERE at < ?', [new Date(now.getTime() - TRASH_DAYS * 86_400_000).toISOString()]);
+    for (const r of old) await this.deleteForGood(String(r.id));
+  }
+
   // Pages behind a password (ADR 0043).
 
   /**
@@ -2211,7 +2335,7 @@ export class Store {
 
   /** Who wrote each entry, by `type/slug`: their account's id. An entry made before ADR 0055 has none. */
   async entryAuthors(): Promise<Map<string, string>> {
-    return new Map((await this.rows<Row>('SELECT type, slug, user_id FROM entry_authors')).map((r) => [`${r.type}/${r.slug}`, String(r.user_id)]));
+    return new Map((await this.rows<Row>(`SELECT type, slug, user_id FROM entry_authors WHERE slug NOT LIKE '${TRASHED}%'`)).map((r) => [`${r.type}/${r.slug}`, String(r.user_id)]));
   }
 
   /** The id of whoever wrote an entry, '' when nobody is named. */
@@ -2265,11 +2389,11 @@ export class Store {
     return {
       // Conversations to see to (ADR 0120 d9): comments and topics waiting, and what was reported.
       comments:
-        (await count('SELECT COUNT(*) AS n FROM comments WHERE approved = 0')) +
+        (await count(`SELECT COUNT(*) AS n FROM comments WHERE approved = 0 AND entry NOT LIKE '${TRASHED}%'`)) +
         (await count("SELECT COUNT(*) AS n FROM conversations c JOIN entries e ON e.type = c.type AND e.slug = c.slug WHERE c.visitor <> '' AND e.published IS NULL")) +
-        (await count('SELECT COUNT(DISTINCT comment) AS n FROM comment_reports')) +
+        (await count(`SELECT COUNT(DISTINCT comment) AS n FROM comment_reports WHERE comment NOT IN (SELECT id FROM comments WHERE entry LIKE '${TRASHED}%')`)) +
         // And a summary to approve (d7).
-        (await count("SELECT COUNT(*) AS n FROM conversation_summaries WHERE waiting <> ''")),
+        (await count(`SELECT COUNT(*) AS n FROM conversation_summaries WHERE waiting <> '' AND slug NOT LIKE '${TRASHED}%'`)),
       review: await count("SELECT COUNT(*) AS n FROM entry_reviews WHERE state = 'waiting'"),
       // The shop's tables are there only once it was turned on (ADR 0065 d10).
       // With the reviews waiting for approval (ADR 0126 d1), the shop's other work.
@@ -3245,6 +3369,8 @@ export class Store {
       const copies = [row.draft, row.published].filter((c): c is string => c !== null).map((c) => normalizePage(JSON.parse(c)).page);
       if (copies.some((page) => mediaSources(page.blocks).some((src) => mediaNameOf(src) === name))) titles.push(`the section "${(copies[0] as Page).title}"`);
     }
+    // What is in the trash still shows it, once put back (ADR 0155 d4).
+    for (const row of await this.rows<{ title: string; doc: string }>('SELECT title, doc FROM trash ORDER BY at DESC, id')) if (row.doc.includes(name)) titles.push(`"${row.title}", in the trash`);
     return titles;
   }
 
@@ -3298,6 +3424,10 @@ export class Store {
       if (draft === row.draft && published === row.published) continue;
       seen ||= published !== row.published;
       await this.run('UPDATE entries SET draft = ?, published = ? WHERE type = ? AND slug = ?', [draft, published, row.type, row.slug]);
+    }
+    for (const row of await this.rows<{ id: string; doc: string }>('SELECT id, doc FROM trash')) {
+      const doc = swap(row.doc) as string;
+      if (doc !== row.doc) await this.run('UPDATE trash SET doc = ? WHERE id = ?', [doc, row.id]);
     }
     // The settings, the kept parts, the types' pages and the site's own pages live in `meta`; only what visitors see is a publication.
     const key = this.dialect.key;
@@ -3633,10 +3763,10 @@ export class Store {
     return comment;
   }
 
-  /** Every comment, those waiting first and then newest first; or those one address sent. */
-  async comments(email?: string): Promise<Comment[]> {
+  /** Every comment, those waiting first and then newest first; or those one address sent, on entries in the trash too (`trashed`). */
+  async comments(email?: string, trashed = email !== undefined): Promise<Comment[]> {
     const rows = await this.rows<Row>(
-      `SELECT c.id, c.type, c.entry, c.name, c.email, c.body, c.consent, c.at, c.approved, l.language, t.parent, t.visitor FROM comments c LEFT JOIN comment_languages l ON l.id = c.id LEFT JOIN comment_threads t ON t.id = c.id${email ? ' WHERE LOWER(c.email) = ?' : ''} ORDER BY CASE c.approved WHEN 0 THEN 0 WHEN 1 THEN 1 ELSE 2 END, c.at DESC, c.id`,
+      `SELECT c.id, c.type, c.entry, c.name, c.email, c.body, c.consent, c.at, c.approved, l.language, t.parent, t.visitor FROM comments c LEFT JOIN comment_languages l ON l.id = c.id LEFT JOIN comment_threads t ON t.id = c.id${email ? ' WHERE LOWER(c.email) = ?' : ' WHERE 1 = 1'}${trashed ? '' : ` AND c.entry NOT LIKE '${TRASHED}%'`} ORDER BY CASE c.approved WHEN 0 THEN 0 WHEN 1 THEN 1 ELSE 2 END, c.at DESC, c.id`,
       email ? [email.trim().toLowerCase()] : [],
     );
     return rows.map((r) => ({
@@ -3738,7 +3868,7 @@ export class Store {
   /** What the site shows: the approved comments of each entry, by `type/entry`, oldest first, without their addresses. */
   async shownComments(): Promise<Record<string, ShownComment[]>> {
     const rows = await this.rows<Row>(
-      'SELECT c.id, c.type, c.entry, c.name, c.body, c.at, l.language, t.parent, t.visitor FROM comments c LEFT JOIN comment_languages l ON l.id = c.id LEFT JOIN comment_threads t ON t.id = c.id WHERE c.approved = 1 ORDER BY c.at, c.id',
+      `SELECT c.id, c.type, c.entry, c.name, c.body, c.at, l.language, t.parent, t.visitor FROM comments c LEFT JOIN comment_languages l ON l.id = c.id LEFT JOIN comment_threads t ON t.id = c.id WHERE c.approved = 1 AND c.entry NOT LIKE '${TRASHED}%' ORDER BY c.at, c.id`,
     );
     // What visitors added to each (ADR 0120 d3, d6): counted here, never who.
     const votes = new Map((await this.rows<Row>('SELECT comment, COUNT(*) AS n FROM comment_votes GROUP BY comment')).map((r) => [String(r.comment), Number(r.n)]));
@@ -3857,7 +3987,7 @@ export class Store {
 
   /** The summaries of long conversations (ADR 0120 d7): what is shown, what waits for a moderator, how many comments the last one read. */
   async conversationSummaries(): Promise<ConversationSummary[]> {
-    return (await this.rows<Row>('SELECT type, slug, language, shown, waiting, writer, count, at FROM conversation_summaries ORDER BY at DESC')).map((r) => ({
+    return (await this.rows<Row>(`SELECT type, slug, language, shown, waiting, writer, count, at FROM conversation_summaries WHERE slug NOT LIKE '${TRASHED}%' ORDER BY at DESC`)).map((r) => ({
       type: String(r.type),
       slug: String(r.slug),
       language: String(r.language),
@@ -3917,7 +4047,7 @@ export class Store {
 
   /** How many posts of this visitor the owner let be shown: approved comments and published topics (ADR 0120 d1, d9). */
   async visitorApprovedCount(visitor: string): Promise<number> {
-    const comments = Number((await this.row<Row>('SELECT COUNT(*) AS n FROM comments c JOIN comment_threads t ON t.id = c.id WHERE t.visitor = ? AND c.approved = 1', [visitor]))?.n ?? 0);
+    const comments = Number((await this.row<Row>(`SELECT COUNT(*) AS n FROM comments c JOIN comment_threads t ON t.id = c.id WHERE t.visitor = ? AND c.approved = 1 AND c.entry NOT LIKE '${TRASHED}%'`, [visitor]))?.n ?? 0);
     const topics = Number((await this.row<Row>('SELECT COUNT(*) AS n FROM conversations c JOIN entries e ON e.type = c.type AND e.slug = c.slug WHERE c.visitor = ? AND e.published IS NOT NULL', [visitor]))?.n ?? 0);
     return comments + topics;
   }
@@ -4090,7 +4220,7 @@ export class Store {
   /** Everything a visitor did in conversations, for "download my data" (ADR 0120 d9, ADR 0064 d6). */
   async visitorConversations(visitor: string): Promise<Record<string, unknown>> {
     return {
-      comments: (await this.comments()).filter((c) => c.visitor === visitor).map(({ email: _e, consent: _c, visitor: _v, ...kept }) => kept),
+      comments: (await this.comments(undefined, true)).filter((c) => c.visitor === visitor).map(({ email: _e, consent: _c, visitor: _v, ...kept }) => kept),
       topics: (await this.rows<Row>('SELECT type, slug, question, at FROM conversations WHERE visitor = ?', [visitor])).map((r) => ({ type: String(r.type), slug: String(r.slug), question: Number(r.question) === 1, at: String(r.at) })),
       votes: (await this.rows<Row>('SELECT comment FROM comment_votes WHERE visitor = ?', [visitor])).map((r) => String(r.comment)),
       reactions: (await this.rows<Row>('SELECT target, reaction FROM reactions WHERE visitor = ?', [visitor])).map((r) => ({ on: String(r.target), reaction: String(r.reaction) })),
@@ -4103,7 +4233,12 @@ export class Store {
   /** Erases everything a visitor did in conversations, with their account (ADR 0120 d9): what they wrote, voted, followed. */
   async forgetVisitorConversations(visitor: string): Promise<void> {
     const topics = await this.rows<Row>('SELECT type, slug FROM conversations WHERE visitor = ?', [visitor]);
-    for (const r of topics) await this.deleteEntry(String(r.type), String(r.slug));
+    // A topic of theirs in the trash goes for good too (ADR 0155 d4).
+    for (const r of topics) {
+      const slug = String(r.slug);
+      if (slug.startsWith(TRASHED)) await this.deleteForGood(slug.slice(TRASHED.length));
+      else await this.deleteEntry(String(r.type), slug);
+    }
     for (const r of await this.rows<Row>('SELECT id FROM comment_threads WHERE visitor = ?', [visitor])) await this.run('DELETE FROM comments WHERE id = ?', [String(r.id)]);
     await this.forgetLooseComments();
     for (const table of ['comment_votes', 'reactions', 'follows', 'notices', 'notice_settings']) await this.run(`DELETE FROM ${table} WHERE visitor = ?`, [visitor]);
@@ -5564,6 +5699,34 @@ export interface NotFound {
 
 /** Who sees each page, entry and type that is not for everyone (ADR 0064 d4). */
 const AUDIENCES = 'audiences';
+/** How many days what was deleted stays in the trash (ADR 0155 d3). */
+export const TRASH_DAYS = 30;
+/** What the address of something in the trash starts with, in the tables kept beside it: no address can. */
+const TRASHED = '~';
+export const trashKey = (id: string): string => `${TRASHED}${id}`;
+
+/** Something in the trash, as the admin lists it (ADR 0155). `kind`: `page`, `section` or a type's id. */
+export interface TrashItem {
+  id: string;
+  kind: string;
+  slug: string;
+  title: string;
+  /** Whether visitors saw it: put back, they see it again. */
+  published: boolean;
+  /** Whose hand deleted it; '' when nobody is named. */
+  userId: string;
+  at: string;
+}
+
+/** What a row of the trash keeps, to put it back as it was. */
+interface TrashDoc {
+  draft: Record<string, unknown>;
+  published: unknown;
+  publishedAt?: string;
+  position?: number;
+  lock?: string;
+  audience?: Audience;
+}
 
 /** Where visitor accounts' settings, the mail server and the messages' words are kept (ADR 0064). */
 const VISITOR_SETTINGS = 'visitors';
@@ -5632,6 +5795,7 @@ export const BACKUP_TABLES = [
   'notice_settings',
   'users',
   'page_locks',
+  'trash',
   'extensions',
   'extension_rows',
   'extension_jobs',
@@ -5690,6 +5854,7 @@ const TOUCHING = [
   'deleteSection',
   'publishEntry',
   'deleteEntry',
+  'putBack',
   'setMediaFocus',
   'deleteMedia',
   'addComment',

@@ -259,7 +259,7 @@ describe('the command line', () => {
       delete process.env.UHLAKA_SITE;
       delete process.env.UHLAKA_PUBLIC;
     }
-    // The admin is built three times here, over a second each on a slow machine.
+    // Three editors, each building the admin: over the usual 5 seconds on a slow machine.
   }, 20_000);
 
   test('init --if-new leaves a site that is there as it is', async () => {

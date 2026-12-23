@@ -156,5 +156,7 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0152 — Content and the site before beta 1: entries moved and locked, comments approved, category pages, words per language, captions and playlists, the header's social links](0152-content-and-the-site-before-beta-1.md)
 - [ADR 0153 — The small and medium extras before beta 1: bookings that repeat or take several services, prices by day and season, text messages, more cart reminders, and forms that count more than sums](0153-the-small-and-medium-extras-before-beta-1.md)
 - [ADR 0154 — What was left out, built before beta 1: coupons that leave things alone and make pieces cheaper, sales by the hour, days free told apart, plans changed into another currency, files dropped into a block, links in every language, a video's own poster, a rule between two fields, a feed for each person](0154-what-was-left-out-built-before-beta-1.md)
+- [ADR 0155 — A trash, and a question before deleting](0155-a-trash-and-a-question-before-deleting.md)
 - [ADR 0161 — A site moved from Wix, Squarespace or Shopify by its address](0161-a-site-moved-by-its-address.md)
 - [ADR 0163 — Files sold and pictures in reviews kept out of the public bucket](0163-files-sold-kept-out-of-the-public-bucket.md)
+- [ADR 0164 — Volunteers translate on uhlaka.org](0164-volunteers-translate-on-uhlaka-org.md)

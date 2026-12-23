@@ -525,6 +525,15 @@ What Uhlaka is and what it does: [README.md](README.md),
   `chores`). A static export of a closed site is `closedExport`: the closed
   page as `index.html` and `404.html`, and only the files it shows. Admin:
   `GET`/`PUT /api/closed`, `POST /api/closed/link`, the owner's only.
+- **The trash** (ADR 0155): the admin deletes through `store.putInTrash(kind,
+  slug, userId)`; `putBack(id)`, `deleteForGood(id)`, and `forgetOldTrash()`
+  from the clock after `TRASH_DAYS`. The row keeps the draft and what is
+  published; versions, authors, comments, conversations and reactions stay in
+  their tables under the address `~<id>`, so erasing a person's data reaches
+  them. A new table that names an entry must be moved in `moveBeside`, and a
+  query over all of them must leave out addresses that start with `~`.
+  `deletePage`, `deleteSection` and `deleteEntry` still delete for good (a
+  moderator's topic, a ready-made site laid over another).
 - **An entry moved or locked** (ADR 0152 d1, d2): `store.moveEntry(type,
   from, to)` (`POST /api/move` with `kind`) moves everything that names the
   entry and adds a redirect for each language; a type that sells refuses it.
@@ -838,13 +847,13 @@ What Uhlaka is and what it does: [README.md](README.md),
 - **Words** the admin or the site shows are in the language packs
   (`languages/`), English first, checked by the tests; Romanian ships
   complete.
-  Every other language is the community's (ADR 0137): translated on Weblate
-  in `uhlaka-devs/uhlaka-languages`, never added to `languages/` here. A new
+  Every other language is the community's (ADR 0137): translated on
+  uhlaka.org (ADR 0164), kept in `uhlaka-devs/uhlaka-languages`, never added to `languages/` here. A new
   English message is translated only into Romanian in the same change; the
   platform's first pass by AI drafts the others. Packs are downloaded from
   the signed list `languages.json` (`src/site/language-catalog.ts`) into the
   installation's `languages` folder; `bun tools/languages.ts` turns the
-  words into Weblate's form and back.
+  words into that repository's form (i18next v4) and back.
 - **A page is kept apart from its frame** (ADR 0113): a served site keeps
   each page's own part and, per layout and language, the frame (header,
   menu, layout sections, footer, pop-ups) in `.frames/`; `SiteBuilder.file`
