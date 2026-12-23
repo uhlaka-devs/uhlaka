@@ -153,7 +153,7 @@ describe('the fourth format at checkout', () => {
     const third = parseExtension({ format: EXTENSION_FORMAT_3, manifest, code: CODE }).problems;
     expect(third).toContain('invoice: an action is on block or page or media, or on its own screen');
     expect(third).toContain('invoice: keeping files needs uhlaka.extension/4');
-    expect(third).toContain('an extension answers one of comment.check, conversation.similar, conversation.summary ("checkout.payment")');
+    expect(third).toContain('an extension answers one of comment.check, conversation.similar, conversation.summary, site.draft ("checkout.payment")');
     const bad = parseExtension({
       format: EXTENSION_FORMAT,
       manifest: { ...manifest, answers: [{ question: 'checkout.payment', action: 'pay' }], actions: [...manifest.actions.slice(0, 3), { name: 'invoice', label: 'I', on: 'order' }] },

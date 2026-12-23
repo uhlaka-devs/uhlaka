@@ -366,6 +366,15 @@ What Uhlaka is and what it does: [README.md](README.md),
   language for the program's six is a test failure until every word has it
   (`test/ready-sites.test.ts`), and the tools that wrote them are in
   `uhlaka-private`'s `drafts/ready-sites/`.
+- **A site from its description** (ADR 0157): the question `site.draft`, in
+  any format, answered with `{ site }`: choices from the lists the program
+  sends (`DRAFT_PARTS`, the styles, palettes, pictures, icons) and plain
+  words, never blocks or HTML. `cleanSiteDraft` in `src/core/sitedraft.ts`
+  keeps a price, hours, a name or a contact detail only when the owner's own
+  words hold it, and takes nothing a client is supposed to have said; never
+  loosen that, and never trust the extension to have done it. A new part goes
+  in `DRAFT_PARTS` and `draftBlocks`. The draft lives in the store's `meta`
+  until `takeDraft` copies it in through `copySite`, as a ready-made site.
 - **Ready-made templates of an extension** (ADR 0090 d5): a type in the
   manifest may carry `templates.list` and `templates.entry` (at most four
   each), cleaned by `cleanReadyList` / `cleanReadyEntry` in

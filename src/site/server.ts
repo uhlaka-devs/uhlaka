@@ -32,7 +32,7 @@ const ADMIN_PATHS = new Set(['/admin', '/preview']);
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compile } from 'svelte/compiler';
-import { exampleWordsIn, importRedirects, likelyPage, prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_PACKAGE_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, parseSiteStyle, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss, fontSlug, defaultSitePage, isSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage, withOwnPart, FieldRulesError, FormulaError, CLOSED_LAYOUT, closedSite, slugify, stockKey, cleanPerson, PEOPLE_AT_ONCE, type PersonBrought, entryTextKeys, textPlaces, localizeBlocks, queryEntries } from '../core/index.ts';
+import { exampleWordsIn, importRedirects, likelyPage, prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_PACKAGE_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, normalizeSite, parseSiteStyle, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss, fontSlug, defaultSitePage, isSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage, withOwnPart, FieldRulesError, FormulaError, CLOSED_LAYOUT, closedSite, slugify, stockKey, cleanPerson, PEOPLE_AT_ONCE, type PersonBrought, entryTextKeys, textPlaces, localizeBlocks, queryEntries } from '../core/index.ts';
 import type { EntryLists } from '../blocks/editing.ts';
 import { readOldSite, type SiteFetch, siteImages, siteRoot } from '../import/crawl.ts';
 import { planOldSite } from '../import/oldsite.ts';
@@ -41,11 +41,12 @@ import { type ImportPlan, planImport } from '../import/wxr.ts';
 import { contentPreview, isContentFile, readContentFile, runContentImport } from '../import/uhlaka.ts';
 import { contentFileName, contentParts, exportContent } from './transfer.ts';
 import { zipFiles } from './zip.ts';
-import { type MenuItem, menuOf, pageSetting, renderListParts, renderParts, renderPostParts } from './document.ts';
+import { type MenuItem, menuOf, pageSetting, renderListParts, renderPage, renderParts, renderPostParts, STYLESHEET } from './document.ts';
 import { ownExample, sitePageTitle } from './site-pages.ts';
 import { PREVIEW_PATH, previewToken, readPreviewToken } from './preview.ts';
 import { extensionPackWords, languages, packFor, patternExamples, useDownloads } from './languages.ts';
 import { languageCatalog, type LanguagesFetch, packForVersion } from './language-catalog.ts';
+import { askDraft, draftFile, draftPage, keptDraft, shownDraft, takeDraft } from './site-draft.ts';
 import { applyFix, FixRefused, readiness } from './readiness.ts';
 import { applyReadySite, hasNothingOwn, NeedsExtension, readyCards, readyExamples, readyPicture, readySites } from './ready-sites.ts';
 import { changes, sameOrigin } from './same-origin.ts';
@@ -895,18 +896,67 @@ export async function startEditor(
     try {
       const report = await applyReadySite(store, id, how, {
         without: body.without === true,
-        backup: async () => {
-          if (!backed) return null;
-          const made = await backed.make('before-ready-site', new Date());
-          if (!made.ok) throw new Error(`the backup before it could not be made (${made.error}), so nothing was changed`);
-          return made.name;
-        },
+        backup: beforeReadySite,
       });
       return json({ report, ...(await lists()) });
     } catch (error) {
       if (error instanceof NeedsExtension) return json({ error: error.message, needs: error.needs }, 409);
       return json({ error: error instanceof Error ? error.message : String(error) }, 400);
     }
+  }
+
+  /** The backup made before a whole site's pages are added beside the site's own (ADR 0123 d3); null where there are none. */
+  async function beforeReadySite(): Promise<string | null> {
+    if (!backed) return null;
+    const made = await backed.make('before-ready-site', new Date());
+    if (!made.ok) throw new Error(`the backup before it could not be made (${made.error}), so nothing was changed`);
+    return made.name;
+  }
+
+  /**
+   * A site written from a description (ADR 0157), the owner's: who writes it
+   * and what is kept; asked for, or changed; one page of it to look at;
+   * taken, as a ready-made site is; thrown away.
+   */
+  async function draftApi(request: Request, url: URL): Promise<Response> {
+    const styles = (await readyStyles()).siteStyles;
+    const shown = async () => ({ by: await extensions.drafter.who(), draft: shownDraft(await keptDraft(store)), blank: await hasNothingOwn(store) });
+    const route = `${request.method} ${url.pathname}`;
+    if (route === 'GET /api/site-draft') return json(await shown());
+    if (route === 'GET /api/site-draft/page') {
+      const kept = await keptDraft(store);
+      if (!kept?.draft) return json({ error: 'there is no written site' }, 404);
+      const site = await store.site();
+      const file = draftFile(kept.draft, site, styles, await siteStyle());
+      const found = draftPage(kept.draft, url.searchParams.get('slug') ?? '', file);
+      const style = file.style?.draft;
+      if (!found || !style) return json({ error: 'there is no such page' }, 404);
+      const drawn = await framed(normalizeSite({ ...site, ...file.settings, menu: null }));
+      const pages = (file.pages ?? []).map((p) => ({ slug: p.slug, ...(p.draft as { title: string; inMenu: boolean }) }));
+      let page = renderPage(drawn, style, found.page, menuOf(drawn, pages, false));
+      for (const [src, data] of found.pictures) page = page.replaceAll(src, data);
+      // Whole in one answer, for a frame that runs no script and follows no link.
+      const css = `${fontFacesCss([...SHIPPED_FACES, ...(await store.siteFaces())])}${baseCss}${siteStyleCss(style)}a,button,input,textarea,select{pointer-events:none}`;
+      return json({ html: page.replace(`<link rel="stylesheet" href="${STYLESHEET}">`, () => `<style>${css}</style>`) });
+    }
+    if (route === 'DELETE /api/site-draft') {
+      await store.setSiteDraft(null);
+      return json(await shown());
+    }
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    if (route === 'POST /api/site-draft') {
+      if (!(await extensions.drafter.who())) return json({ error: 'no extension that writes a site from a description is turned on' }, 409);
+      const { written } = await askDraft(store, extensions.drafter, styles, { description: body.description, change: body.change });
+      void inBackground(written).catch((error: unknown) => (options.log ?? console.log)(`The site was not written: ${error instanceof Error ? error.message : String(error)}`));
+      return json(await shown(), 202);
+    }
+    if (route === 'POST /api/site-draft/take') {
+      const how = body.how === 'new' || body.how === 'style' || body.how === 'pages' ? body.how : null;
+      if (!how) return json({ error: 'say how: new, style or pages' }, 400);
+      const report = await takeDraft(store, styles, how, beforeReadySite);
+      return json({ report, ...(await shown()) });
+    }
+    return json({ error: 'not found' }, 404);
   }
 
   /**
@@ -1537,6 +1587,7 @@ export async function startEditor(
       return new Response(text, { headers: { 'content-type': 'text/csv; charset=utf-8', 'cache-control': 'no-store', 'content-disposition': `attachment; filename="${type.path}.csv"` } });
     }
     if (url.pathname === '/api/ready-sites' || url.pathname.startsWith('/api/ready-sites/')) return readyApi(request, url, me);
+    if (url.pathname === '/api/site-draft' || url.pathname.startsWith('/api/site-draft/')) return draftApi(request, url);
     if (url.pathname.startsWith('/api/export/') && request.method === 'GET') return exportApi(url);
     if (url.pathname === '/api/stats' || url.pathname === '/api/stats/install') return statsApi(request, url, me);
     if (url.pathname === '/api/upload' || url.pathname.startsWith('/api/upload/')) return uploaded.api(request, url, me);

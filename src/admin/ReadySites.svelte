@@ -8,6 +8,7 @@
 import { onMount } from 'svelte';
 import type { SiteStyle } from '../core/index.ts';
 import { api, type ReadyCard, readyPicture, type ReadyReport } from './api.ts';
+import DescribeSite from './DescribeSite.svelte';
 import { say, t } from './messages.ts';
 
 let { siteStyle, ondone, onextensions }: { siteStyle: SiteStyle; ondone: () => void; onextensions: () => void } = $props();
@@ -50,6 +51,14 @@ async function apply(how: 'new' | 'style' | 'pages'): Promise<void> {
   }
 }
 
+/** A site written from the owner's description was taken (ADR 0157): said as a ready-made one is. */
+async function described(done: ReadyReport): Promise<void> {
+  report = done;
+  shownAs = {};
+  ({ sites, blank } = await api.readySites());
+  ondone();
+}
+
 /** The site's style as a file, before it is replaced (ADR 0082 d4). */
 function downloadStyle(): void {
   const link = document.createElement('a');
@@ -72,6 +81,8 @@ function downloadStyle(): void {
       {#each report.notes as note (note)}<p class="hint">{note}</p>{/each}
     </div>
   {/if}
+
+  <DescribeSite ondone={described} {onextensions} />
 
   {#if chosen}
     <div class="ask" data-ready-ask={chosen.id}>

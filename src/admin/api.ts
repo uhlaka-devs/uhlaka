@@ -292,6 +292,20 @@ export interface ReadyReport {
   left: string[];
 }
 
+/** A site written from a description (ADR 0157): who writes it, what is kept of it, and whether the site may take it whole. */
+export interface SiteDraftState {
+  by: string | null;
+  blank: boolean;
+  draft: {
+    status: 'running' | 'done' | 'failed';
+    at: string;
+    description: string;
+    changes: string[];
+    error: string;
+    site: { style: string; palette: string; pages: { slug: string; title: string; parts: string[] }[]; fill: { page: string; part: string }[]; check: { page: string; text: string }[] } | null;
+  } | null;
+}
+
 /** The address of a ready-made site's picture. */
 export const readyPicture = (id: string): string => `/api/ready-sites/${encodeURIComponent(id)}/picture`;
 
@@ -1137,6 +1151,12 @@ export const api = {
   readySites: (language = '') => call<{ sites: ReadyCard[]; blank: boolean }>('GET', `/api/ready-sites${language ? `?language=${encodeURIComponent(language)}` : ''}`),
   /** Copies one: whole into a site with nothing of its own (`new`), only its style, or its pages beside the site's own. */
   applyReadySite: (id: string, how: 'new' | 'style' | 'pages', without = false) => call<{ report: ReadyReport }>('POST', `/api/ready-sites/${encodeURIComponent(id)}`, { how, without }),
+  /** The site written from a description (ADR 0157): what is kept, asked for or changed, one page drawn, taken, thrown away. */
+  siteDraft: () => call<SiteDraftState>('GET', '/api/site-draft'),
+  askSiteDraft: (asked: { description?: string; change?: string }) => call<SiteDraftState>('POST', '/api/site-draft', asked),
+  siteDraftPage: (slug: string) => call<{ html: string }>('GET', `/api/site-draft/page?slug=${encodeURIComponent(slug)}`),
+  takeSiteDraft: (how: 'new' | 'style' | 'pages') => call<SiteDraftState & { report: ReadyReport }>('POST', '/api/site-draft/take', { how }),
+  dropSiteDraft: () => call<SiteDraftState>('DELETE', '/api/site-draft'),
   /** Whether a site without an owner is opened with its platform's setup code (ADR 0087 d3), and the code, for the first page's link. */
   setup: () => call<{ code: boolean }>('GET', '/api/setup'),
   openSetup: (code: string) => call<{ secret: string }>('POST', '/api/setup', { code }),

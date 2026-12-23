@@ -30,7 +30,7 @@ export const ACCOUNT_ACTIONS = [
 ] as const;
 
 /** Calls that change nothing worth a line: a heartbeat, a preview, a test, a plan. */
-const QUIET = new Set(['/api/editing', '/api/render', '/api/check', '/api/import/plan', '/api/import/site', '/api/upload/test', '/api/upload/storage-test', '/api/preview', '/api/mail/test', '/api/locks', '/api/columns', '/api/lists', '/api/state']);
+const QUIET = new Set(['/api/editing', '/api/render', '/api/check', '/api/import/plan', '/api/import/site', '/api/upload/test', '/api/upload/storage-test', '/api/preview', '/api/mail/test', '/api/locks', '/api/columns', '/api/lists', '/api/state', '/api/site-draft', '/api/site-draft/page']);
 /** Calls written by `accounts.ts` itself, with more to say than the call does. */
 const WRITTEN_ELSEWHERE = ['/api/me/two-factor', '/api/me/passkeys', '/api/me/sessions', '/api/users/two-factor', '/api/users/sign-out', '/api/users/second-factor', '/api/keys/pause'];
 
@@ -68,6 +68,7 @@ const AREA_OF: [string, string][] = [
   ['/api/upload', 'upload'],
   ['/api/backups', 'backups'],
   ['/api/import', 'import'],
+  ['/api/site-draft', 'import'],
   ['/api/export', 'export'],
   ['/api/extensions', 'extensions'],
   ['/api/stats/install', 'extensions'],
