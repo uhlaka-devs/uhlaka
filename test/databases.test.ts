@@ -48,7 +48,7 @@ for (const [name, address] of databases) {
 
     beforeEach(async () => {
       const old = await Store.open(address);
-      for (const table of ['meta', 'pages', 'entries', 'media', 'messages', 'users', 'sessions', 'links', 'extensions', 'extension_rows', 'versions', 'visitors', 'visitor_sessions', 'visitor_links', 'mail_queue']) await old.rawForTests(`DROP TABLE IF EXISTS ${table}`);
+      for (const table of ['meta', 'pages', 'entries', 'media', 'messages', 'users', 'sessions', 'links', 'extensions', 'extension_rows', 'versions', 'visitors', 'visitor_sessions', 'visitor_links', 'mail_queue', 'trash']) await old.rawForTests(`DROP TABLE IF EXISTS ${table}`);
       await old.close();
       store = await Store.open(address);
       await store.setSiteStyle(plain);
@@ -85,6 +85,27 @@ for (const [name, address] of databases) {
       expect((await store.published())[0]?.title).toBe('About us');
       await store.deletePage('about');
       expect(await store.draft('about')).toBeNull();
+    });
+
+    test('a page and an entry go to the trash and come back (ADR 0155)', async () => {
+      await store.setSite({ name: 'S', types: [postsType()] });
+      await store.savePage({ slug: 'about', title: 'About ăîș 🌲', blocks: [] });
+      await store.publish('about');
+      await store.saveEntry(POSTS_TYPE, { slug: 'hello', title: 'Hello', date: '2026-01-01' });
+      await store.publishEntry(POSTS_TYPE, 'hello');
+      const page = await store.putInTrash('page', 'about');
+      const entry = await store.putInTrash(POSTS_TYPE, 'hello');
+      expect(await store.trash()).toHaveLength(2);
+      expect(await store.draft('about')).toBeNull();
+      expect(await store.waiting(false)).toMatchObject({ comments: 0 });
+      expect(await store.comments()).toEqual([]);
+      await store.putBack(page.id);
+      await store.putBack(entry.id);
+      expect((await store.published()).map((p) => p.title)).toEqual(['About ăîș 🌲']);
+      expect(await store.versions(POSTS_TYPE, 'hello')).toHaveLength(1);
+      await store.putInTrash('page', 'about', '', new Date('2026-01-01T00:00:00Z'));
+      await store.forgetOldTrash(new Date('2026-03-01T00:00:00Z'));
+      expect(await store.trash()).toEqual([]);
     });
 
     test('what was published is kept, the newest twenty, until the page or entry is deleted', async () => {

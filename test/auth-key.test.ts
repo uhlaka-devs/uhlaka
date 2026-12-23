@@ -77,7 +77,7 @@ describe('the key for signing in, outside the database', () => {
     const said: string[] = [];
     const now = await Store.open(path, { log: (line) => said.push(line) });
     expect(await now.schemaVersion()).toBe(SCHEMA_VERSION);
-    expect(said.join('\n')).toContain('schema version 20');
+    expect(said.join('\n')).toContain('schema version 21');
     expect(said.join('\n')).toContain(`moved out of the database, to ${join(folder, 'site-auth.key')}`);
     // Gone from the database; the file holds a new key, not the one that was there.
     expect(await metaValue(now, 'auth:key')).toBeUndefined();

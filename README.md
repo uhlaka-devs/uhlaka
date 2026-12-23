@@ -3,9 +3,9 @@
 # Uhlaka
 
 **A website builder you own.** Open source, for any kind of site: a business
-card, a portfolio, a blog, a catalogue, a shop or a site for members, and soon
-bookings and courses. You build it by arranging blocks on the real page, and
-change its look without ever breaking it.
+card, a portfolio, a blog, a catalogue, a shop, a site for members, bookings or
+courses. You build it by arranging blocks on the real page, and change its look
+without ever breaking it.
 
 Website and documentation: **[uhlaka.org](https://uhlaka.org)**.
 
@@ -78,6 +78,7 @@ it apart is how, and the difference is in the details.
   anywhere.
 - Publish now or at a set hour; the last twenty publications kept, to bring one
   back.
+- A trash: what you delete stays 30 days, to be put back as it was.
 - A check before publishing: links that lead nowhere, pictures without a
   description.
 
@@ -216,7 +217,8 @@ The road here was four stages, each ending with something you can use
    couriers (*done*), e-invoicing (*done*), member levels (*done*), subscriptions
    (*done*), bookings (*done*), newsletters (*done*), and the whole site on
    Cloudflare Workers (*done*).
-4. **Further:** courses, a forum, and several sites from one installation.
+4. **Further:** courses (*done*), conversations across the site instead of a
+   forum (*done*), and several sites from one installation.
 
 ## For developers
 

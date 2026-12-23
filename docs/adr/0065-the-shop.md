@@ -268,3 +268,12 @@ complete export.
   product, a type that `sells`, and the `shop` part, for an agent writing a
   shop.
 
+
+## Amended 2026-12-23: the last button says that the order must be paid
+
+The checkout's last button said "Place the order". Directive 2011/83/EU,
+art. 8(2), asks that it say, and only say, that the order comes with an
+obligation to pay; without it the buyer is not bound by the order. It now
+says "Order with obligation to pay", and in every language the words that
+country's own law gives ("Comandă cu obligație de plată", "Zahlungspflichtig
+bestellen"). The shop's owner has nothing to set.

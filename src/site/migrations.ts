@@ -173,6 +173,12 @@ export const MIGRATIONS: readonly Migration[] = [
       await store.settleKeyForSigningIn();
     },
   },
+  {
+    to: 21,
+    what: 'the trash: pages, sections and entries deleted, kept for 30 days (ADR 0155)',
+    // A new table, `trash`, which the schema makes; nothing that was there changes.
+    up: async () => {},
+  },
 ];
 
 /** The schema version from which the site's key for signing in is kept outside the database. */
