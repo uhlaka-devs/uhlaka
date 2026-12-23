@@ -1,6 +1,7 @@
 # ADR 0164 — Volunteers translate on uhlaka.org
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-23, passed on by Elena: "ai acordul lui
+  David pentru toate", you have David's agreement for all of them)
 - **Date:** 2026-12-23
 - **Asked by:** Elena, 2026-12-23 ("as implementa pe uhlaka.org traducerile.
   nu mai depindem de un proiect extern": I would build the translations on
