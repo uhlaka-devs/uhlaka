@@ -84,6 +84,8 @@ consents it cannot show.
    - B: no: on the owner's word they are subscribed at once, and only new
      sign-ups confirm. More of the list is kept, with the risks of d4.
 
+   Elena chose A on 2026-12-23. The record stays Proposed until David accepts it.
+
 ## Left out
 
 - Reading from the services' own APIs: a file is enough, and asks for no key.
