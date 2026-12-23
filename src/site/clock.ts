@@ -59,6 +59,7 @@ export function startClock(
       const said = done.map((d) => (d.kind === 'page' ? `/${d.slug}${d.slug ? '/' : ''}` : `${d.kind}/${d.slug}`));
       if (said.length) log(`Published as set: ${said.join(', ')}`);
       await store.forgetOldMessages();
+      await store.forgetOldTrash(now);
       await newDay(store, now, log);
       await options.jobs?.(now);
       ok = true;
