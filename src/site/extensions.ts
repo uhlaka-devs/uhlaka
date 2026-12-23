@@ -12,7 +12,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isIP } from 'node:net';
-import { isObject, paid, priceOf, markTest, testPass, testQuestions, type Block, newId, ACCESS_KEPT_SECONDS, ACCESS_SECONDS, ACCOUNT_DATA_BYTES, ACCOUNT_DATA_SECONDS, type AccountSection, ACCOUNT_SECONDS, cleanAccountRows, cleanColumnValues, COLUMN_SECONDS, type ContentType, traitOf, type TypeColumn, type ShippingMethod, ANSWER_SECONDS, extensionWord, cleanBlockPost, cleanFind, cleanRow, findRows, LATER_TRIES, uniqueFields, contentTypes, egressAllows, entryIn, entryPath, type ExtensionAction, type ExtensionEventName, pagePath, type Question, QUESTIONS, CHECK_REASON_MAX, type CheckAnswer, type ConversationQuestion, SIMILAR_SHOWN, SUMMARY_MAX, SUMMARY_SECONDS, typeIn, type ExtensionManifest, extensionAsks, EXTENSION_PACKAGE_MAX_BYTES, mediaKindOf, mediaNameOf, parseExtension, variantOf, typesToMake, type TypeNames, blocksMailText, blocksMailHtml, issueHtml, localizeBlocks, mailLook, countryOf, SMS_MAX, SMS_SECONDS } from '../core/index.ts';
+import { isObject, paid, priceOf, markTest, testPass, testQuestions, type Block, newId, ACCESS_KEPT_SECONDS, ACCESS_SECONDS, ACCOUNT_DATA_BYTES, ACCOUNT_DATA_SECONDS, type AccountSection, ACCOUNT_SECONDS, cleanAccountRows, cleanColumnValues, COLUMN_SECONDS, type ContentType, traitOf, type TypeColumn, type ShippingMethod, ANSWER_SECONDS, extensionWord, cleanBlockPost, cleanFind, cleanRow, findPieces, findRows, LATER_TRIES, uniqueFields, contentTypes, egressAllows, entryIn, entryPath, type ExtensionAction, type ExtensionEventName, pagePath, type Question, QUESTIONS, CHECK_REASON_MAX, type CheckAnswer, type ConversationQuestion, SIMILAR_SHOWN, SUMMARY_MAX, SUMMARY_SECONDS, typeIn, type ExtensionManifest, extensionAsks, EXTENSION_PACKAGE_MAX_BYTES, mediaKindOf, mediaNameOf, parseExtension, variantOf, typesToMake, type TypeNames, blocksMailText, blocksMailHtml, issueHtml, localizeBlocks, mailLook, countryOf, SMS_MAX, SMS_SECONDS } from '../core/index.ts';
 import { wordsFor as siteWords } from '../blocks/words.ts';
 import { type FromRunner, lines, type ToRunner } from './extension-runner.ts';
 import type { Invoicer, PayAsk, PaymentChoice, Refunder, ShopProviders, Texting } from '../parts/shop/pages.ts';
@@ -574,7 +574,7 @@ export function extensionHost(
         const { query, problems } = cleanFind(of, args[1]);
         if (problems.length) throw new Error(problems.join('; '));
         const unique = Object.entries(query.where).find(([key, test]) => of.fields.find((f) => f.key === key)?.unique && (typeof test === 'string' || typeof test === 'number'));
-        const rows = unique ? [await work.rowBy(of.name, unique[0], unique[1])].filter((r) => r !== null) : await work.rows(of.name);
+        const rows = unique ? [await work.rowBy(of.name, unique[0], unique[1])].filter((r) => r !== null) : await work.rows(of.name, findPieces(query));
         return findRows(rows, query);
       }
       case 'later': {

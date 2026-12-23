@@ -11,7 +11,7 @@ import { say, t } from './messages.ts';
 
 let { onmoved }: { onmoved?: () => void } = $props();
 
-const EMPTY: MediaStorageSettings = { on: false, endpoint: '', bucket: '', region: 'auto', accessKeyId: '', secretAccessKey: '', prefix: 'media/', publicUrl: '' };
+const EMPTY: MediaStorageSettings = { on: false, endpoint: '', bucket: '', region: 'auto', accessKeyId: '', secretAccessKey: '', prefix: 'media/', publicUrl: '', privateBucket: '' };
 let kept = $state<MediaStorageState | null>(null);
 let storage = $state<MediaStorageSettings>({ ...EMPTY });
 let open = $state(false);
@@ -81,6 +81,9 @@ onDestroy(() => clearTimeout(timer));
     <p data-media-storage-where>
       {#if inS3}{say(t.mediaStorage.inS3, { where: kept.place.where })}{:else}{say(t.mediaStorage.onServer, { where: kept.place.where })}{/if}
     </p>
+    {#if inS3}
+      <p class="hint" data-media-storage-shop>{say(kept.storage?.privateBucket ? t.mediaStorage.shopPrivate : t.mediaStorage.shopOnServer, { where: kept.place.shop })}</p>
+    {/if}
     {#if kept.moving}
       <p class="hint" role="status" data-media-storage-moving>
         {#if !kept.moving.ended}{say(t.mediaStorage.moving, { done: kept.moving.done, of: kept.moving.of })}
@@ -104,6 +107,10 @@ onDestroy(() => clearTimeout(timer));
         <label class="field"><span>{t.backups.region}</span><input type="text" class="mono" bind:value={storage.region} placeholder="auto" data-media-storage-field="region" /></label>
       </div>
       <label class="field"><span>{t.backups.prefix}</span><input type="text" class="mono" bind:value={storage.prefix} placeholder="media/" disabled={inS3} data-media-storage-field="prefix" /></label>
+      <label class="field"><span>{t.mediaStorage.privateBucket}</span>
+        <input type="text" class="mono" bind:value={storage.privateBucket} data-media-storage-field="privateBucket" />
+        <small>{t.mediaStorage.privateBucketHint}</small>
+      </label>
       <label class="field"><span>{t.backups.accessKeyId}</span><input type="text" class="mono" autocomplete="off" bind:value={storage.accessKeyId} data-media-storage-field="accessKeyId" /></label>
       <label class="field"><span>{t.backups.secretAccessKey}</span><input type="password" autocomplete="new-password" bind:value={storage.secretAccessKey} data-media-storage-field="secretAccessKey" /></label>
       <div class="row">

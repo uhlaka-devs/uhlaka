@@ -498,6 +498,35 @@ function storageError(error: unknown, what: string): UploadError {
 }
 
 /** Any S3 storage: Cloudflare R2, Amazon S3, Backblaze B2 and others. */
+/**
+ * Checks the bucket for files sold (ADR 0163): Uhlaka writes in it with the
+ * key and reads the file back, and nobody reads it without the key, neither
+ * at the public address nor at the storage's own.
+ */
+async function testPrivate(storage: StorageSettings, fetcher: Fetch): Promise<void> {
+  if (storage.privateBucket === storage.bucket) throw new UploadError('storage', 'the bucket for files sold must be another bucket, one nobody can read without the key');
+  const client = new Bun.S3Client({ endpoint: storage.endpoint || undefined, bucket: storage.privateBucket, region: storage.region, accessKeyId: storage.accessKeyId, secretAccessKey: storage.secretAccessKey });
+  const key = `${storage.prefix}uhlaka-test-${crypto.randomUUID().slice(0, 8)}.txt`;
+  const words = `uhlaka checks that only it can read what it puts here; this file is deleted at once. ${key}`;
+  try {
+    await client.write(key, words, { type: 'text/plain; charset=utf-8' });
+  } catch (error) {
+    throw storageError(error, `Uhlaka may not write in the bucket for files sold, ${storage.privateBucket}`);
+  }
+  try {
+    const back = await client.file(key).text().catch(() => '');
+    if (back !== words) throw new UploadError('storage', `Uhlaka wrote in ${storage.privateBucket} but could not read the file back with the key`);
+    const path = key.split('/').map(encodeURIComponent).join('/');
+    const open = [`${storage.publicUrl}/${path}`, storage.endpoint ? `${storage.endpoint}/${encodeURIComponent(storage.privateBucket ?? '')}/${path}` : `https://${storage.privateBucket}.s3.${storage.region === 'auto' ? 'us-east-1' : storage.region}.amazonaws.com/${path}`];
+    for (const address of open) {
+      const read = await fetcher(address, { signal: AbortSignal.timeout(30_000) }).catch(() => null);
+      if (read?.ok && (await read.text()) === words) throw new UploadError('storage', `anyone can read the bucket for files sold at ${address}: make ${storage.privateBucket} private, or leave it empty to keep those files on this server`);
+    }
+  } finally {
+    await client.delete(key).catch(() => {});
+  }
+}
+
 export function s3Storage(storage: StorageSettings, fetcher: Fetch = fetch): FileStorage {
   const client = new Bun.S3Client({
     endpoint: storage.endpoint || undefined,
@@ -527,10 +556,11 @@ export function s3Storage(storage: StorageSettings, fetcher: Fetch = fetch): Fil
         }
         if (!read.ok) throw new UploadError('storage', `the file was written, but ${address} answers ${read.status}: the bucket is not public at that address`);
         if ((await read.text()) !== words) throw new UploadError('storage', `${address} does not show the file Uhlaka wrote: the public address is not this bucket's`);
-        return storage.publicUrl;
       } finally {
         await client.delete(key).catch(() => {});
       }
+      if (storage.privateBucket) await testPrivate(storage, fetcher);
+      return storage.publicUrl;
     },
     keys: async () => {
       const found = new Set<string>();

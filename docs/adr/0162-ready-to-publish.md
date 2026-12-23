@@ -1,11 +1,11 @@
 # ADR 0162 — "Ready to publish": every check of the site on one screen, each finding with its fix
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-23, passed on by Elena: "ai acordul lui David pentru toate" (you have David's agreement for all of them))
 - **Date:** 2026-12-22
 - **Asked by:** Elena, 2026-12-22: build what leaves Uhlaka behind its
   competition "si in plus peste competitie" (and beyond it). This screen is
   the third proposal of that comparison; the choices below are the
-  proposal's, for David to confirm.
+  proposal's.
 - **Changes:** ADR 0029 and ADR 0044 (where the site check is, and what it
   reads), ADR 0132 d4 and d5 (where its Accessibility part is)
 - **Builds on:** ADR 0032 d6 (untranslated words), ADR 0036 (redirects),
@@ -60,11 +60,14 @@ A title goes the way of the search engines' table (ADR 0077 d2): published at
 once unless the page has other changes waiting. The settings and the
 redirects are changed only by the owner.
 
-## Questions for David
+## Asked of David, kept as built
 
-1. **d1:** the first place in Tools (as built), or higher in the menu?
-2. **d4:** a repair visible to visitors at once (as built), or kept in the
-   draft until the page is published?
+The agreement was given for the whole, without a separate answer to these
+two. Both can be changed later.
+
+1. **d1:** the screen is the first in Tools, not higher in the menu.
+2. **d4:** a repair is visible to visitors at once, not kept in the draft
+   until the page is published.
 
 ## Not done here
 
