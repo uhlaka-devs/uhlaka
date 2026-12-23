@@ -62,6 +62,15 @@ Rules that keep the site editable and good-looking:
   reach visitors as a card that loads the player when they press Load, so the
   service sets nothing before they agree (ADR 0125). Leave `embedsAtOnce` out
   of the settings unless the owner asks for players to load at once.
+- **Outside services** (ADR 0156): `settings.services` holds ids only
+  (`analytics`, `ads`, `adsLabel`, `meta`, and one of `crisp` or `tawk`), set
+  by the owner in Settings → Site and never taken from a content file. The
+  list and each service's addresses are in `src/core/measure.ts`; the page's
+  script, which asks the visitor first, is `src/site/measure-script.ts`. In
+  `runtime.ts`, `file()` answers a page with no service allowed unless it is
+  given `open`: only a page anyone may see, to someone not signed in to the
+  admin. Keep any new page closed. What a page under `/_/` has to tell goes in
+  a `measureMark`, never with a name, an address or an order's secret.
 - **Every page** gets a `description` (one or two sentences, for search
   engines) and `inMenu` when it belongs in the menu; `settings.menu: null` lets
   the site make the menu from those pages. `published` the same as `draft`
@@ -185,6 +194,13 @@ Rules that keep the site editable and good-looking:
   `shop.files` (base64) and reach buyers only after payment. A type that
   sells may set `reviews: true`; reviews themselves are written by buyers on
   the site, never in a content file.
+- **Google Shopping** (ADR 0165): `shop.settings.google: true` serves
+  `/google-products.xml` (and `/<language>/google-products.xml`) for Google
+  Merchant Center. A product's `gtin` (its barcode; each combination's own in
+  `variants`), `brand` and `condition` (`used`, `refurbished`) are written only
+  when known: never invent a barcode. `notOnGoogle: true` keeps one out. In
+  code, the file is `googleFeed` in `src/parts/shop/google.ts`; an item's `id`
+  is the product's address and must not change shape, or Google forgets it.
 - **Shipping zones** (ADR 0134 d4): `ShopSettings.zones` lists countries
   (or `rest: true`, every country no other zone lists); a way that sends
   may carry `zones` (zone id → price). `methodsTo(settings, country)` is the
@@ -713,6 +729,14 @@ What Uhlaka is and what it does: [README.md](README.md),
   fields (never with a rule), the entry's value in its `fields`. Galleries
   (block editor, `[gallery]`, Jetpack) become gallery blocks, 48 pictures
   each (`content.ts`).
+- **A site moved by its address** (ADR 0161): `readOldSite`
+  (`src/import/crawl.ts`) reads a public site through `publicFetch` only, no
+  redirect followed unchecked; `readPage` (`oldpage.ts`) reads one page and
+  `planOldSite` (`oldsite.ts`) makes the `ImportPlan` that `runImport` carries
+  out. `POST /api/import/site` reads, `GET /api/import` says `reading` then
+  `read`, `POST /api/import/site/run` writes. Products are never read from a
+  page. Tests give `fetchSite` with `test/fixtures/old-sites.ts`; when a
+  service changes its markup, add what it writes now there first.
 - **Products to download and reviews** (ADR 0126): a product's `files`
   name files uploaded to `/api/shop/files` (`Store.addShopFile`), kept beside
   the library's files (never in a public bucket, ADR 0163) and named as they are, but listed only in `shop_files`:

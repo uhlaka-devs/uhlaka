@@ -79,7 +79,9 @@ describe("Shopify's export", () => {
     expect(read.redirects).toEqual([]);
     expect(read.csv).toEqual({ products: 3, here: 0, prices: false, stock: false });
     expect(read.notes.join('\n')).toContain('"Gift card"');
-    expect(read.notes.join('\n')).toContain('"Vendor"');
+    expect(read.notes.join('\n')).toContain('"Image Position"');
+    // Shopify's vendor is the brand (ADR 0165 d3).
+    expect(mug!.product.brand).toBe('Studio');
     const moved = planProducts(SHOPIFY, { type: { ...PRODUCTS, path: 'shop' }, answers: wooAnswers({}, 'RON'), today: '2026-12-22', here: [] });
     expect(moved.redirects[0]).toEqual({ from: '/products/clay-mug/', to: '/shop/clay-mug/' });
   });
@@ -175,6 +177,24 @@ describe('a list made in a spreadsheet', () => {
 });
 
 describe('brought into a shop', () => {
+  test('barcodes and brands come and go with the products (ADR 0165 d3), and new prices leave them', async () => {
+    const store = await fresh();
+    await bring(store, 'Title,Vendor,Variant Barcode,Option1 Name,Option1 Value,Variant Price\nMug,Acme,4006381333931,,,10\nBowl,,123,,,8\nTee,Acme,96385074,Size,S,20\nTee,,4006381333931,Size,M,20\n');
+    const id = (await store.site()).types.find((t) => t.sells)!.id;
+    const product = async (slug: string) => (await store.publishedEntry(id, slug))!.product!;
+    expect(await product('mug')).toMatchObject({ gtin: '4006381333931', brand: 'Acme' });
+    // What is not a barcode is not kept.
+    expect('gtin' in (await product('bowl'))).toBe(false);
+    const tee = await product('tee');
+    expect([tee.gtin, tee.variants.S?.gtin, tee.variants.M?.gtin]).toEqual([undefined, '96385074', '4006381333931']);
+    const [head, ...rows] = parseCsv(await take(store));
+    const at = head!.cells.indexOf('barcode');
+    expect(rows.map((r) => r.cells[at]).sort()).toEqual(['', '4006381333931', '4006381333931', '96385074']);
+    const same = normalizeProduct(withPrices(tee, { slug: 'tee', title: 'Tee', lines: [{ variant: 'S', price: 2000, sale: null }] }, (v) => v));
+    expect(same.variants.S?.gtin).toBe('96385074');
+    await store.close();
+  });
+
   test('the shop is turned on; products published with their stock and pictures; twice brings nothing twice', async () => {
     const store = await fresh();
     const report = await bring(store, SHOPIFY);

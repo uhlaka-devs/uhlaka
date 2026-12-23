@@ -1,5 +1,5 @@
 /**
- * An extension reaches only public addresses (ADR 0027 and ADR 0076 d7,
+ * An extension, and the import of a site by its address (ADR 0161), reach only public addresses (ADR 0027 and ADR 0076 d7,
  * amended 2026-12-01). Whatever it names, the program refuses a call that
  * would land on this machine, on the local network or on a cloud's metadata
  * service: loopback, private and shared ranges, link-local, multicast and
@@ -104,13 +104,13 @@ const resolveByDns: Resolve = async (name) => (await lookup(name, { all: true, v
  * that does not resolve is refused too: handed to `fetch` by name, it would be
  * resolved again, unchecked.
  */
-export async function publicAddress(url: URL, resolve: Resolve = resolveByDns): Promise<string> {
+export async function publicAddress(url: URL, resolve: Resolve = resolveByDns, who = 'an extension'): Promise<string> {
   const host = url.hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
   if (isIP(host)) {
-    if (refusedAddress(host)) throw new Error(`an extension calls only public addresses, not ${host}`);
+    if (refusedAddress(host)) throw new Error(`${who} calls only public addresses, not ${host}`);
     return host;
   }
-  if (host === 'localhost' || host.endsWith('.localhost')) throw new Error(`an extension calls only public addresses, not ${host}`);
+  if (host === 'localhost' || host.endsWith('.localhost')) throw new Error(`${who} calls only public addresses, not ${host}`);
   let addresses: string[];
   try {
     addresses = await resolve(host);
@@ -119,7 +119,7 @@ export async function publicAddress(url: URL, resolve: Resolve = resolveByDns): 
   }
   if (!addresses.length) throw new Error(`${host} has no address`);
   const inside = addresses.find(refusedAddress);
-  if (inside) throw new Error(`an extension calls only public addresses: ${host} is at ${inside}`);
+  if (inside) throw new Error(`${who} calls only public addresses: ${host} is at ${inside}`);
   return addresses[0] as string;
 }
 
@@ -145,12 +145,12 @@ const proxied = (env: Record<string, string | undefined>) => Boolean(env.HTTPS_P
  * and resolves it again: pinning an address there would make the proxy open a
  * tunnel to a bare address, which many refuse.
  */
-export function publicFetch(options: { resolve?: Resolve; fetch?: (url: string, init: RequestInit) => Promise<Response>; env?: Record<string, string | undefined> } = {}) {
+export function publicFetch(options: { /** Who asks, as a refusal names it. */ who?: string; resolve?: Resolve; fetch?: (url: string, init: RequestInit) => Promise<Response>; env?: Record<string, string | undefined> } = {}) {
   const send = options.fetch ?? ((url: string, init: RequestInit) => fetch(url, init));
   const env = options.env ?? process.env;
   return async (href: string, init: RequestInit): Promise<Response> => {
     const url = new URL(href);
-    const address = await publicAddress(url, options.resolve);
+    const address = await publicAddress(url, options.resolve, options.who);
     if (proxied(env)) return send(url.href, init);
     const request = pinned(url, address, init);
     return send(request.url, request.init);

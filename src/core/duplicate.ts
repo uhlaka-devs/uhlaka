@@ -30,16 +30,22 @@ export function copyPage(page: Page, title: string, taken: Iterable<string>): Pa
   return { ...rest, slug: copySlug(title, page.slug, taken), title, inMenu: false, blocks: copyBlocks(page.blocks) };
 }
 
+const withoutBarcode = <T extends { gtin?: string }>({ gtin: _g, ...rest }: T): Omit<T, 'gtin'> => rest;
+
 /**
  * A copy of an entry, named `title`, at an address none of `taken` has:
  * without a date (the server dates it the day it is made), translations, its
- * comments or conversation, and without the product's codes (SKU), which name
+ * comments or conversation, and without the product's codes (SKU, barcode), which name
  * one product alone. Its stock is the shop's and is not copied either.
  */
 export function copyEntry(entry: Post, title: string, taken: Iterable<string>): Post {
   const { translations: _t, seoTitle: _s, date: _d, author: _a, comments: _c, conversation: _v, of: _o, language: _l, mainFields: _m, ...rest } = structuredClone(entry);
   const product = rest.product
-    ? { ...rest.product, sku: '', variants: Object.fromEntries(Object.entries(rest.product.variants).map(([key, variant]) => [key, { ...variant, sku: '' }])) }
+    ? {
+        ...withoutBarcode(rest.product),
+        sku: '',
+        variants: Object.fromEntries(Object.entries(rest.product.variants).map(([key, variant]) => [key, { ...withoutBarcode(variant), sku: '' }])),
+      }
     : undefined;
   return { ...rest, ...(product ? { product } : {}), slug: copySlug(title, entry.slug, taken), title, blocks: copyBlocks(entry.blocks) } as Post;
 }

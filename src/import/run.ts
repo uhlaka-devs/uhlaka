@@ -112,6 +112,8 @@ export interface ImportOptions {
   fetchImage: FetchImage | null;
   /** The site was just created: take its name, language, address and menu from the old one. */
   fresh: boolean;
+  /** The site holds only the pages every new site starts with (`hasNothingOwn`): one at an address the old site has takes the old site's page (ADR 0161). */
+  starter?: boolean;
   /** Called as each image is done, for a sign of life on a long import. */
   onImage?: (done: number, total: number) => void;
   /** The shop, for a plan that brings a WooCommerce shop's products (ADR 0136); without it they are left out. */
@@ -227,11 +229,11 @@ export async function runImport(store: Store, plan: ImportPlan, options: ImportO
     entries: Object.fromEntries(Object.entries(plan.entries).map(([id, list]) => [id, list.flatMap((entry) => inLanguages(entry) ?? [])])),
     ...(plan.shop ? { shop: { ...plan.shop, products: plan.shop.products.flatMap((product) => inLanguages(product) ?? []) } } : {}),
   };
-  if (dropped.size) notes.push(`This site is not in ${[...dropped].join(', ')}: what WordPress kept in ${dropped.size === 1 ? 'that language' : 'those languages'} was left out. Add the language in Settings and import again to bring it.`);
+  if (dropped.size) notes.push(`This site is not in ${[...dropped].join(', ')}: what the old site kept in ${dropped.size === 1 ? 'that language' : 'those languages'} was left out. Add the language in Settings and import again to bring it.`);
 
   const reserved = new Set(reservedSlugs(await store.site()));
   for (const { publish, ...page } of plan.pages) {
-    if ((await store.draft(page.slug)) || reserved.has(page.slug)) {
+    if ((!options.starter && (await store.draft(page.slug))) || reserved.has(page.slug)) {
       kept.push(`the page "${page.title}"`);
       continue;
     }
@@ -388,7 +390,8 @@ export async function runImport(store: Store, plan: ImportPlan, options: ImportO
   let menu: MenuNode[] | null = null;
   if (options.fresh && !plan.csv) {
     menu = plan.menu;
-    await store.setSite({ ...(await store.site()), ...plan.site, menu });
+    const site = await store.site();
+    await store.setSite({ ...site, ...plan.site, language: plan.site.language || site.language, url: plan.site.url || site.url, menu });
   } else if (plan.menu) {
     notes.push('The site already had its settings, so its name, address and menu were left alone.');
   }
