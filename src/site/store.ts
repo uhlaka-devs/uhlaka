@@ -168,7 +168,7 @@ import { outsideRange } from './update.ts';
 import { VERSION } from './version.ts';
 import { NewerDatabase, SCHEMA_VERSION, stepsFrom } from './migrations.ts';
 import { editPicture } from './picture-edit.ts';
-import { diskFiles, type MediaFiles, makeSizes, mediaFolder, memoryFiles, normalizeStorage, pictureSize, s3Files, type StorageSettings } from './media-files.ts';
+import { diskFiles, type MediaFiles, makeSizes, mediaFolder, memoryFiles, normalizeStorage, pictureSize, privateStorage, s3Files, type StorageSettings } from './media-files.ts';
 import { BACKED_UP_VISITOR_TABLES, VISITOR_TABLES, visitorSchema, visitorTable } from '../parts/visitors/schema.ts';
 import { BACKED_UP_SHOP_TABLES, SHOP_TABLES, shopSchema, shopTable } from '../parts/shop/schema.ts';
 import type { UpdateNote } from './rollback.ts';
@@ -291,6 +291,8 @@ interface Dialect {
   insertNew: (table: string, columns: string[]) => string;
   /** The meta table's key column: a reserved word in MySQL. */
   key: string;
+  /** A test that a text column holds a piece of text (one `?`), as bytes: no pattern, no case folded. */
+  contains: (column: string) => string;
 }
 
 const marks = (columns: string[]): string => columns.map(() => '?').join(', ');
@@ -361,7 +363,7 @@ const SQLITE: Dialect = {
   upsert: (table, columns, key, update) =>
     `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${marks(columns)}) ON CONFLICT (${key.join(', ')}) DO UPDATE SET ${update.map((c) => `${c} = excluded.${c}`).join(', ')}`,
   insertNew: (table, columns) => `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${marks(columns)}) ON CONFLICT DO NOTHING`,
-  key: 'key',
+  key: 'key',  contains: (column) => `instr(${column}, ?) > 0`,
 };
 
 // An address or a name is at most 255 characters here; the core cuts them far shorter.
@@ -430,7 +432,7 @@ const POSTGRES: Dialect = {
   params: (query) => {
     let n = 0;
     return query.replace(/\?/g, () => `$${++n}`);
-  },
+  },  contains: (column) => `strpos(${column}, ?) > 0`,
 };
 
 // Binary collation: an address compares as its bytes, as it does in the other two.
@@ -506,6 +508,8 @@ const MYSQL: Dialect = {
     `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${marks(columns)}) ON DUPLICATE KEY UPDATE ${update.map((c) => `${c} = VALUES(${c})`).join(', ')}`,
   insertNew: (table, columns) => `INSERT IGNORE INTO ${table} (${columns.join(', ')}) VALUES (${marks(columns)})`,
   key: '`key`',
+  // The tables are utf8mb4_bin: INSTR compares bytes, as the others do.
+  contains: (column) => `INSTR(${column}, ?) > 0`,
 };
 
 const DIALECTS: Record<DatabaseKind, Dialect> = { sqlite: SQLITE, postgres: POSTGRES, mysql: MYSQL };
@@ -941,6 +945,15 @@ export class Store {
   private files: MediaFiles = memoryFiles();
   /** The folder on this computer they are kept in when no S3 storage is chosen (memory, for a site in memory). */
   private local: MediaFiles = this.files;
+  /**
+   * Where the files sold and the pictures in reviews are kept (ADR 0163):
+   * where the library's are, unless those are in an S3 storage, whose bucket
+   * anyone reads at its public address; then the folder on the server, or the
+   * private bucket the owner named.
+   */
+  private shop: MediaFiles = this.files;
+  /** The files sold that an older program left in the public bucket, moved out once the site is open (ADR 0163). */
+  private sweep: Promise<number> = Promise.resolve(0);
 
   /** On D1 (ADR 0116 d2) a transaction's writes are sent as one batch when it ends, so a write's count is not known inside it. */
   readonly batched: boolean;
@@ -1008,7 +1021,21 @@ export class Store {
         const chosen = await store.mediaStorage();
         if (chosen?.on) store.files = s3Files(chosen);
       }
+      store.shop = store.shopPlace(store.files, (await store.hasTable('meta')) ? await store.mediaStorage() : null);
       await store.prepare(options);
+      // Files sold that an older program kept in the public bucket go to their own place, in the background (ADR 0163).
+      if (store.shop !== store.files) {
+        store.sweep = store.keepShopFilesPrivate().then(
+          (moved) => {
+            if (moved) store.say(`${moved} files sold moved out of the public bucket, to ${store.shop.where}.`);
+            return moved;
+          },
+          (error) => {
+            store.say(`Files sold could not all be moved out of the public bucket yet; they are still sent only to buyers: ${error instanceof Error ? error.message : String(error)}`);
+            return 0;
+          },
+        );
+      }
     } catch (error) {
       await sql.close();
       throw error;
@@ -1026,6 +1053,8 @@ export class Store {
     store.keyPlace = options.authKey ?? null;
     store.local = media;
     store.files = media;
+    // R2 is read only through the Worker, never at a public address: the files sold stay beside the library's (ADR 0163).
+    store.shop = media;
     await store.prepare(options);
     return store;
   }
@@ -3146,8 +3175,8 @@ export class Store {
     if (bytes.length > max) throw new Error(`${kind === 'image' ? 'a picture' : kind === 'document' ? 'a document' : kind === 'audio' ? 'a sound file' : 'a video'} is at most ${max / 1024 / 1024} MB`);
     const name = `${new Bun.CryptoHasher('sha256').update(bytes).digest('hex').slice(0, 32)}.${ext}`;
     const given = fileLabel(label) || name;
-    // The file first, then the row that names it.
-    await this.files.write(name, bytes);
+    // The file first, then the row that names it; never in a public bucket (ADR 0163).
+    await this.shop.write(name, bytes);
     await this.run(this.dialect.insertNew('shop_files', ['name', 'label', 'size', 'created_at']), [name, given, bytes.length, new Date().toISOString()]);
     return { id: name, label: given, size: bytes.length };
   }
@@ -3156,11 +3185,11 @@ export class Store {
   async shopFileBlob(name: string): Promise<{ type: string; blob: Blob } | null> {
     if (!PRODUCT_FILE_ID.test(name) || !(await this.hasTable('shop_files'))) return null;
     if (!(await this.row<{ name: string }>('SELECT name FROM shop_files WHERE name = ?', [name]))) return null;
-    const blob = await this.files.read(name);
+    const blob = await this.shopRead(name);
     return blob ? { type: MEDIA_TYPES[name.split('.').pop() as MediaExt] ?? 'application/octet-stream', blob } : null;
   }
 
-  /** The names of the files products give (ADR 0126 d2), kept where the library's are: moved, kept and backed up with them. */
+  /** The names of the files products give (ADR 0126 d2) and of the pictures in reviews: kept apart from a public bucket (ADR 0163), backed up with the library's. */
   private async shopFileNames(): Promise<string[]> {
     if (!(await this.hasTable('shop_files'))) return [];
     const files = (await this.rows<{ name: string }>('SELECT name FROM shop_files ORDER BY name')).map((r) => r.name);
@@ -3169,21 +3198,108 @@ export class Store {
     return [...files, ...(await this.rows<{ name: string }>('SELECT name FROM shop_review_pictures ORDER BY name')).map((r) => r.name)];
   }
 
-  /** Keeps the bytes of a picture in a review (ADR 0135 d7) where the library's files are, named by them; never in the library. */
+  /** Keeps the bytes of a picture in a review (ADR 0135 d7) with the files sold (ADR 0163), named by them; never in the library. */
   async keepShopBytes(name: string, bytes: Uint8Array): Promise<void> {
-    await this.files.write(name, bytes);
+    await this.shop.write(name, bytes);
   }
 
   /** The bytes kept by {@link keepShopBytes}; null when there are none. */
   async shopBytes(name: string): Promise<Blob | null> {
-    return this.files.read(name);
+    return this.shopRead(name);
   }
 
   /** Forgets the bytes kept by {@link keepShopBytes}. */
   async dropShopBytes(name: string): Promise<void> {
+    await this.shop.remove(name).catch(() => undefined);
     // Named by its bytes: the same bytes in the library stay.
-    if (await this.row('SELECT name FROM media WHERE name = ?', [name])) return;
-    await this.files.remove(name).catch(() => undefined);
+    if (this.files !== this.shop && !(await this.inLibrary(name))) await this.files.remove(name).catch(() => undefined);
+  }
+
+  /**
+   * A file sold or a picture in a review, from where they are kept (ADR 0163);
+   * one an older program left with the library's files is still read there
+   * until the move out of the public bucket reaches it.
+   */
+  private async shopRead(name: string): Promise<Blob | null> {
+    return (await this.shop.read(name)) ?? (this.files !== this.shop ? this.files.read(name) : null);
+  }
+
+  /** Whether the library itself keeps a file by this name (the same bytes, uploaded there too). */
+  private async inLibrary(name: string): Promise<boolean> {
+    return !!((await this.row('SELECT name FROM media WHERE name = ?', [name])) ?? (await this.row('SELECT name FROM media_variants WHERE name = ?', [name])));
+  }
+
+  /**
+   * Where the files sold are kept when the library's files are in `files`
+   * (ADR 0163): beside them, unless that is an S3 storage, which visitors read
+   * at its public address; then the private bucket named, or the folder on
+   * the server.
+   */
+  private shopPlace(files: MediaFiles, storage: StorageSettings | null): MediaFiles {
+    if (files.kind !== 's3') return files;
+    const hidden = privateStorage(storage);
+    return hidden ? s3Files(hidden) : this.local;
+  }
+
+  /** Whether two places are the same: the same folder, or the same bucket and folder. */
+  private static samePlace(a: MediaFiles, b: MediaFiles): boolean {
+    return a === b || (a.kind === b.kind && a.where === b.where);
+  }
+
+  /**
+   * Moves the files sold and the pictures in reviews from one place to
+   * another (ADR 0163): each is written there and read back whole, then the
+   * old copies go, except a file the library keeps too. Returns how many
+   * were written.
+   */
+  private async moveShopFiles(from: MediaFiles, to: MediaFiles): Promise<number> {
+    const names = await this.shopFileNames();
+    let written = 0;
+    for (const name of names) {
+      if (await to.read(name)) continue;
+      const file = (await from.read(name)) ?? (from !== this.files ? await this.files.read(name) : null);
+      if (!file) continue;
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      await to.write(name, bytes);
+      const back = await to.read(name);
+      if (!back || back.size !== bytes.length) throw new Error(`${name} did not arrive whole in ${to.where}; the files sold stay in ${from.where}`);
+      written++;
+    }
+    for (const name of names) if (from !== this.files || !(await this.inLibrary(name))) await from.remove(name).catch(() => {});
+    return written;
+  }
+
+  /**
+   * Moves out of the public bucket the files sold and the pictures in reviews
+   * that an older program kept there with the library's (ADR 0163), to where
+   * they are kept now. Run each time the site opens; with nothing left there
+   * it only lists the bucket once. Returns how many were moved.
+   */
+  async keepShopFilesPrivate(): Promise<number> {
+    if (this.files.kind !== 's3' || this.shop === this.files) return 0;
+    const names = await this.shopFileNames();
+    if (!names.length) return 0;
+    const there = await this.files.names();
+    let moved = 0;
+    for (const name of names) {
+      if (!there.has(name)) continue;
+      if (!(await this.shop.read(name))) {
+        const file = await this.files.read(name);
+        if (!file) continue;
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        await this.shop.write(name, bytes);
+        const back = await this.shop.read(name);
+        if (!back || back.size !== bytes.length) throw new Error(`${name} did not arrive whole in ${this.shop.where}`);
+        moved++;
+      }
+      if (!(await this.inLibrary(name))) await this.files.remove(name);
+    }
+    return moved;
+  }
+
+  /** The move of {@link keepShopFilesPrivate} started when the site opened, for a test that waits for it. */
+  shopFilesSwept(): Promise<number> {
+    return this.sweep;
   }
 
   /**
@@ -3336,8 +3452,8 @@ export class Store {
   }
 
   /** Where the library's files are kept now (ADR 0100): the folder, or the bucket and its folder; and the folder on this computer. */
-  mediaPlace(): { kind: MediaFiles['kind']; where: string; folder: string } {
-    return { kind: this.files.kind, where: this.files.where, folder: this.local.where };
+  mediaPlace(): { kind: MediaFiles['kind']; where: string; folder: string; shop: string } {
+    return { kind: this.files.kind, where: this.files.where, folder: this.local.where, shop: this.shop.where };
   }
 
   /** The folder on this computer, where the files go back to from an S3 storage. */
@@ -3357,6 +3473,15 @@ export class Store {
     if (this.files.kind === 's3' && now && (now.endpoint !== storage.endpoint || now.bucket !== storage.bucket || now.prefix !== storage.prefix)) {
       throw new Error('the files are kept in this bucket now: move them back to the server first, then choose another storage');
     }
+    if (storage.privateBucket && storage.privateBucket === storage.bucket) throw new Error('the bucket for files sold must be another bucket, one nobody can read without the key');
+    if (this.files.kind === 's3') {
+      // Another private bucket, or none: the files sold go there first, each checked (ADR 0163).
+      const shop = this.shopPlace(this.files, storage);
+      if (!Store.samePlace(shop, this.shop)) {
+        await this.moveShopFiles(this.shop, shop);
+        this.shop = shop;
+      } else if (shop.kind === 's3') this.shop = shop;
+    }
     await this.setMeta(MEDIA_STORAGE, { ...storage, on: this.files.kind === 's3' });
     if (this.files.kind === 's3') this.files = s3Files(storage);
   }
@@ -3370,10 +3495,12 @@ export class Store {
    */
   async moveMedia(to: MediaFiles, storage: StorageSettings | null, onstep: (done: number, of: number) => void = () => {}): Promise<number> {
     const from = this.files;
+    // Files sold an older program left in the public bucket leave it first (ADR 0163).
+    await this.keepShopFilesPrivate();
+    // The files sold are not the library's: they go to their own place, below.
     const names = [
       ...(await this.rows<{ name: string }>('SELECT name FROM media ORDER BY name')).map((r) => r.name),
       ...(await this.rows<{ name: string }>('SELECT name FROM media_variants ORDER BY name')).map((r) => r.name),
-      ...(await this.shopFileNames()),
     ];
     const there = await to.names();
     for (const [i, name] of names.entries()) {
@@ -3387,6 +3514,10 @@ export class Store {
       if (!back || back.size !== bytes.length) throw new Error(`${name} did not arrive whole in ${to.where}; the site still keeps its files in ${from.where}`);
     }
     onstep(names.length, names.length);
+    // The files sold go where they belong beside the new place: the folder, or the private bucket (ADR 0163).
+    const shop = this.shopPlace(to, storage ?? (await this.mediaStorage()));
+    if (!Store.samePlace(shop, this.shop)) await this.moveShopFiles(this.shop, shop);
+    this.shop = shop;
     if (storage) await this.setMeta(MEDIA_STORAGE, { ...storage, on: true });
     else {
       const kept = await this.mediaStorage();
@@ -4853,9 +4984,14 @@ export class Store {
     return (await this.changed('UPDATE extension_jobs SET last_at = ? WHERE extension = ? AND action = ? AND last_at = ?', [at, extension, action, last.last_at])) === 1;
   }
 
-  /** The rows of one of an extension's collections, oldest first. */
-  async extensionRows(extension: string, collection: string): Promise<ExtensionRow[]> {
-    const rows = await this.rows<{ id: string; data: string; updated_at: string }>('SELECT id, data, updated_at FROM extension_rows WHERE extension = ? AND collection = ? ORDER BY id', [extension, collection]);
+  /**
+   * The rows of one of an extension's collections, oldest first. With
+   * `holding`, only rows whose kept text holds each of those pieces: a search
+   * narrows what is read before it reads it (`findPieces`).
+   */
+  async extensionRows(extension: string, collection: string, holding: readonly string[] = []): Promise<ExtensionRow[]> {
+    const narrowed = holding.map(() => ` AND ${this.dialect.contains('data')}`).join('');
+    const rows = await this.rows<{ id: string; data: string; updated_at: string }>(`SELECT id, data, updated_at FROM extension_rows WHERE extension = ? AND collection = ?${narrowed} ORDER BY id`, [extension, collection, ...holding]);
     return rows.map((row) => ({ ...(JSON.parse(row.data) as Record<string, unknown>), id: row.id }));
   }
 
@@ -5430,7 +5566,7 @@ export class Store {
             !(value instanceof Uint8Array) ? value : column === 'bytes' ? new Uint8Array(value) : new TextDecoder().decode(value);
           const read = Object.fromEntries(Object.entries(row).map(([column, value]) => [column, asRead(column, value)]));
           if (withFile) {
-            const file = await this.files.read(String(row.name));
+            const file = table === 'shop_files' ? await this.shopRead(String(row.name)) : await this.files.read(String(row.name));
             // A file lost from the folder is left out with its row: the backup says what the site can show.
             if (!file) continue;
             read.bytes = new Uint8Array(await file.arrayBuffer());
@@ -5488,7 +5624,8 @@ export class Store {
         // A file of the library goes to where files are kept, and its row without it (ADR 0100 d6).
         if ((table === 'media' || table === 'media_variants' || table === 'shop_files') && row.bytes instanceof Uint8Array) {
           const { bytes, ...rest } = row;
-          await this.files.write(String(row.name), bytes as Uint8Array);
+          // A file sold goes to where they are kept, never to a public bucket (ADR 0163).
+          await (table === 'shop_files' ? this.shop : this.files).write(String(row.name), bytes as Uint8Array);
           row = rest;
         }
         const names = Object.keys(row);

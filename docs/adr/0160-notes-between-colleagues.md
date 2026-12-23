@@ -1,6 +1,6 @@
 # ADR 0160 — Notes between colleagues on a draft
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-23, passed on by Elena: "ai acordul lui David pentru toate", you have David's agreement for all of them)
 - **Date:** 2026-12-22
 - **Asked by:** Elena, 2026-12-22: "facem tot ceea ce ne lasa in urma fata de
   competitie si in plus peste competitie" (we do everything that leaves us
