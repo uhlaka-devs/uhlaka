@@ -3080,7 +3080,7 @@
   "site.giftCardFromWho": ", de la {from}",
   "site.cartCouponMinimum": "Cuponul {code} se aplică de la {sum} în produse.",
   "site.cartCouponGone": "Cuponul {code} nu mai poate fi folosit: a fost scos.",
-  "site.cartCheckout": "Plasează comanda",
+  "site.cartCheckout": "Comandă cu obligație de plată",
   "site.cartToCheckout": "Mergi la comandă",
   "site.checkout": "Comanda",
   "site.checkoutContact": "Datele tale",
