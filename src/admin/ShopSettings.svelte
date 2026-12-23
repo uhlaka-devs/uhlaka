@@ -5,8 +5,8 @@
  * of sale, and who handles orders. While off, nothing else is shown, and
  * nothing of the shop is loaded on the server.
  */
-import { allCurrencies, CART_HOURS_MAX, CART_MAILS_MAX, type CartMail, convert, countriesFor, countryName, currencyName, MAX_CURRENCIES, rateValue, ROUNDINGS, type Rounding, type ShopCurrency, EU_COUNTRIES, inEu, INVOICE_MAKERS, MAX_ZONES, INVOICES_WHEN, invoiceNumber, moneyOf, type Seller, sellerMissing, type ShippingMethod, type ShippingZone, type ShopSettings, typedMoney } from '../core/index.ts';
-import { api, type ExtensionInfo } from './api.ts';
+import { allCurrencies, CART_HOURS_MAX, CART_MAILS_MAX, type CartMail, convert, countriesFor, countryName, currencyName, MAX_CURRENCIES, rateValue, ROUNDINGS, type Rounding, type ShopCurrency, EU_COUNTRIES, inEu, languageName, INVOICE_MAKERS, MAX_ZONES, INVOICES_WHEN, invoiceNumber, moneyOf, type Seller, sellerMissing, type ShippingMethod, type ShippingZone, type ShopSettings, typedMoney } from '../core/index.ts';
+import { api, type ExtensionInfo, type GoogleReport } from './api.ts';
 import PlacedViews from './PlacedViews.svelte';
 import TypeNaming, { type Naming } from './TypeNaming.svelte';
 import { adminLanguage, say, t } from './messages.ts';
@@ -162,6 +162,25 @@ $effect(() => {
     .then((answer) => ((main = answer.main), (today = answer.today)))
     .catch(() => {});
 });
+/** What Google Shopping is offered (ADR 0165 d4), counted again when what it depends on here changes. */
+let google = $state<GoogleReport | null>(null);
+const googleOf = $derived(settings.on && settings.google ? JSON.stringify([settings.shipping, settings.zones, settings.seller.country, settings.currencies]) : '');
+$effect(() => {
+  if (!googleOf) return;
+  api
+    .shopGoogle()
+    .then((answer) => (google = answer))
+    .catch(() => {});
+});
+let copied = $state('');
+async function copyFeed(href: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(href);
+    copied = href;
+  } catch {
+    // The address stays there to be selected by hand.
+  }
+}
 const saveCurrencies = (): Promise<void> =>
   save({ currencies: currencies.filter((c) => rateValue(c.rate) !== null).map((c) => ({ ...c, rate: rateValue(c.rate) as number })) });
 const addCurrency = (code: string): void => {
@@ -422,6 +441,39 @@ const rates = (typed: string): number[] => typed.split(/[;,\s]+/).filter(Boolean
       <input type="number" min="1" max="90" value={settings.reviewMail.days} onchange={(e) => save({ reviewMail: { ...settings.reviewMail, days: Number(e.currentTarget.value) } })} data-shop-review-days />
     </label>
   {/if}
+  <!-- Google Shopping (ADR 0165): the addresses Google reads, the steps there, and what is left out. -->
+  <h4>{t.shop.google}</h4>
+  <label class="check">
+    <input type="checkbox" checked={settings.google} onchange={(e) => save({ google: e.currentTarget.checked })} data-shop-google />
+    <span>{t.shop.googleOn}</span>
+  </label>
+  <small>{t.shop.googleHint}</small>
+  {#if settings.google && google}
+    <div class="google" data-shop-google-report>
+      {#if google.noAddress}<p class="bad" data-shop-google-no-address>{t.shop.googleNoAddress}</p>{/if}
+      <p data-shop-google-offered>{say(t.shop.googleOffered, { count: google.offered, out: google.outAll })}</p>
+      {#if google.outAll}
+        <details data-shop-google-out>
+          <summary>{t.shop.googleOut}</summary>
+          <ul>
+            {#each google.out as one (`${one.type}/${one.slug}`)}<li>{one.title}: {t.shop.googleWhy[one.why]}</li>{/each}
+            {#if google.outAll > google.out.length}<li>{say(t.shop.googleMore, { count: google.outAll - google.out.length })}</li>{/if}
+          </ul>
+        </details>
+      {/if}
+      {#each google.feeds as feed (feed.href)}
+        <div class="feed">
+          <label class="field"><span>{say(t.shop.googleFeed, { language: languageName(feed.language), currency: feed.currency })}</span><input type="text" readonly value={feed.href} onfocus={(e) => e.currentTarget.select()} data-shop-google-feed={feed.language} /></label>
+          <button type="button" class="quiet" onclick={() => void copyFeed(feed.href)}>{copied === feed.href ? t.shop.googleCopied : t.shop.googleCopy}</button>
+        </div>
+      {/each}
+      {#if google.feeds.length}
+        <ol><li>{t.shop.googleSteps.account}</li><li>{t.shop.googleSteps.file}</li><li>{t.shop.googleSteps.daily}</li></ol>
+        <p><a href="https://merchants.google.com/" target="_blank" rel="noopener noreferrer">{t.shop.googleOpen}</a></p>
+      {/if}
+      {#if google.noDelivery}<p class="bad" data-shop-google-no-delivery>{t.shop.googleNoDelivery}</p>{/if}
+    </div>
+  {/if}
   <h4>{t.shop.texts}</h4>
   <small>{hasTexts ? t.shop.textsHint : t.shop.textsNone}</small>
   {#each [['paid', t.shop.textPaid], ['sent', t.shop.textSent], ['ready', t.shop.textReady], ['owner', t.shop.textOwner]] as const as [key, label] (key)}
@@ -499,6 +551,10 @@ const rates = (typed: string): number[] => typed.split(/[;,\s]+/).filter(Boolean
   .countries li { display: inline-flex; align-items: center; gap: 0.25rem; background: var(--surface-high); border-radius: 999px; padding: 0 0 0 var(--sp-2); font-size: var(--size-s); }
   .zone-add { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; margin-top: var(--sp-2); }
   .numbering { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 0 var(--sp-2); }
+  .google { display: grid; gap: var(--sp-2); }
+  .google p, .google ol, .google ul { margin: 0; }
+  .google .feed { display: flex; gap: var(--sp-2); align-items: end; }
+  .google .feed .field { flex: 1; min-width: 0; }
   .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0 var(--sp-2); }
   textarea { font: inherit; }
   .field { display: grid; gap: 0.15rem; font-size: var(--size-s); margin-top: var(--sp-2); }

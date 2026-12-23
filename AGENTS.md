@@ -194,6 +194,13 @@ Rules that keep the site editable and good-looking:
   `shop.files` (base64) and reach buyers only after payment. A type that
   sells may set `reviews: true`; reviews themselves are written by buyers on
   the site, never in a content file.
+- **Google Shopping** (ADR 0165): `shop.settings.google: true` serves
+  `/google-products.xml` (and `/<language>/google-products.xml`) for Google
+  Merchant Center. A product's `gtin` (its barcode; each combination's own in
+  `variants`), `brand` and `condition` (`used`, `refurbished`) are written only
+  when known: never invent a barcode. `notOnGoogle: true` keeps one out. In
+  code, the file is `googleFeed` in `src/parts/shop/google.ts`; an item's `id`
+  is the product's address and must not change shape, or Google forgets it.
 - **Shipping zones** (ADR 0134 d4): `ShopSettings.zones` lists countries
   (or `rest: true`, every country no other zone lists); a way that sends
   may carry `zones` (zone id → price). `methodsTo(settings, country)` is the

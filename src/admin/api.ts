@@ -5,6 +5,8 @@
  */
 import type { AccountSection, Closed, Audience, BlockGroupId, Audiences, Block, Level, ExtensionAction, Form, Redirect, RedirectProblem, RedirectRefused, ExtensionCollection, ExtensionTemplates, ExtensionType, Page, Post, ShopSettings, Site, SiteStyle, OrderState, Coupon, Popup, FieldIssue, KeptPart, PersonBrought, Words } from '../core/index.ts';
 import { SECTION_KIND, SITE_PAGE_KIND } from '../core/index.ts';
+import type { GoogleReport } from '../parts/shop/google.ts';
+export type { GoogleReport };
 import type { DownloadShown, Order } from '../parts/shop/pages.ts';
 import type { ViewDocument } from '../view/index.ts';
 import type { ExtensionOffer } from '../site/extensions.ts';
@@ -919,6 +921,8 @@ export const api = {
   /** Today's rates from the main currency (ADR 0134 d2), by code: read by the site at most once a day. */
   /** Carts left behind (ADR 0135 d3), counted over the last 30 days. */
   shopCarts: () => call<{ left: number; reminded: number; back: number; mails: { sent: number; back: number }[] }>('GET', '/api/shop/carts'),
+  /** The products offered to Google Shopping, and those left out (ADR 0165 d4). */
+  shopGoogle: () => call<GoogleReport>('GET', '/api/shop/google'),
   shopRates: () => call<{ main: string; today: Record<string, { rate: number; source: 'ecb' | 'bnr'; day: string }> }>('GET', '/api/shop/rates'),
   /** Turned on, `products` names the type of products it makes, when it makes one. */
   setShop: (settings: Omit<Partial<ShopSettings>, 'seller'> & { seller?: Partial<ShopSettings['seller']>; products?: { name: string; singular: string } }) => call<{ settings: ShopSettings }>('PUT', '/api/shop', settings),
