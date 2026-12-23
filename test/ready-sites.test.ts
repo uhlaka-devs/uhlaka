@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const LANGUAGES = ['ro', 'fr', 'es', 'pt', 'it'];
+const LANGUAGES = ['ro', 'fr', 'es', 'pt', 'it', 'de'];
 const newSite = async (language = 'en'): Promise<Store> => {
   const store = await Store.open(':memory:');
   await fill(store, 'served', 'sample');

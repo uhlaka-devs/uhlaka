@@ -194,6 +194,8 @@ main:focus{outline:0}
 .form-field label{font-weight:600}
 /* A field's edge in the style's muted colour, which the style's check holds to 4.5:1 on its background, so a field is seen at 3:1 or more (WCAG 1.4.11, ADR 0132 d3). */
 .form input[type=text],.form input[type=password],.form input[type=email],.form input[type=tel],.form input[type=number],.form input[type=date],.form select,.form textarea{font:inherit;color:inherit;background:var(--t-color-background);border:1px solid var(--t-color-muted);border-radius:var(--t-radius-sm);padding:.6em .75em;width:100%}
+/* A file field gives way on a phone, as the others do: its own width is wider than a narrow screen (ADR 0123). */
+.form input[type=file]{font:inherit;width:100%}
 .form input:focus-visible,.form input[type=date]:focus-within,.form select:focus-visible,.form textarea:focus-visible{outline:2px solid var(--t-color-link,var(--t-color-primary));outline-offset:1px}
 .form fieldset{border:0;margin:0;padding:0;display:grid;gap:.3em}
 .form legend{font-weight:600;padding:0;margin-bottom:.2em}
@@ -213,7 +215,7 @@ main:focus{outline:0}
 .form-step-nav{display:flex;flex-wrap:wrap;gap:var(--t-space-xs);align-items:center}
 .form-step-count{flex:1 1 auto;font-size:var(--t-size-sm)}
 .form-hint{font-size:var(--t-size-sm);opacity:.8}
-.form input[type=file]{font:inherit;max-width:100%}
+.form input[type=file]{font:inherit;width:100%}
 .b-form,.b-extension,.b-own{--b-width:var(--t-width-narrow)}
 
 .b-comments{--b-width:var(--t-width-narrow)}
