@@ -211,6 +211,11 @@ password (`proveCode`, wrong tries counted as for passwords). A new address,
 once confirmed, is told to the old one (`addressChanged`). Both messages can be
 changed in Settings → E-mail.
 
+Setting a first password and connecting another provider ask the same, found
+in the second look before beta 1: each is a new way to sign in, and a first
+password set without it would then prove the visitor itself, so the code for
+one without a password could be passed over.
+
 ### d10. Off costs nothing
 
 Each way is loaded only when it is on; while the accounts are off, none of
