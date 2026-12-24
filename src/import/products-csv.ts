@@ -245,6 +245,7 @@ export function planProducts(source: string, input: { type: ContentType; answers
   const trimmed: string[] = [];
   const gifts: string[] = [];
   const guessed: string[] = [];
+  const unsold: string[] = [];
   const lost = new Set<string>();
   const images = new Set<string>();
   const redirects: { from: string; to: string }[] = [];
@@ -404,7 +405,10 @@ export function planProducts(source: string, input: { type: ContentType; answers
         stock = {};
         for (const key of keys) {
           const s = said.get(key);
-          if (s?.price === undefined) stock[key] = 0;
+          if (s?.price === undefined) {
+            stock[key] = 0;
+            unsold.push(`"${title}" (${key})`);
+          }
           else if (s.stock !== undefined) stock[key] = Math.max(0, s.stock);
           else {
             stock[key] = 999;
@@ -492,6 +496,7 @@ export function planProducts(source: string, input: { type: ContentType; answers
     [twice, (l) => `Codes that more than one product here has, so their lines were left out: ${l}.`],
     [unknownVariants, (l) => `Combinations these products do not have here were left out: ${l}.`],
     [trimmed, (l) => `Products with more options than a product here takes (${MAX_PRODUCT_OPTIONS} options, ${MAX_VALUES} values each, ${MAX_COMBINATIONS} combinations) come with the first ones, as drafts: ${l}.`],
+    [unsold, (l) => `Combinations the file does not sell, or gives no price for, show as out of stock: ${l}.`],
     [guessed, (l) => `Some combinations of these products are counted and others are not, so those not counted are given 999. Check them: ${l}.`],
     [gifts, (l) => `Gift cards are not brought; make them here as a product: ${l}.`],
     [[...lost], (l) => `In the products' texts, these could not come over: ${l}.`],
