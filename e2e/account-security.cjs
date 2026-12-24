@@ -223,6 +223,7 @@ async function authenticator(page) {
 
     // Olga removes her passkey.
     await me();
+    await keys.locator('[data-passkeys-password]').fill(PASSWORD);
     await keys.locator('[data-remove-passkey]').click();
     await keys.locator('[data-no-passkeys]').waitFor();
     assert(true, 'her passkey is removed');
