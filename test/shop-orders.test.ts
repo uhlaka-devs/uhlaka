@@ -271,6 +271,8 @@ describe('the cart and checkout', () => {
       expect(page).toContain('value="m1" checked');
       expect(page).toContain('<a href="/terms/">');
       expect(totalIn(page)).toBe('12000');
+      // The shop has said no country of its own: none is chosen for the buyer, not the first of the list.
+      expect(page).toContain('autocomplete="country"><option value="" selected>—</option>');
 
       // What is missing is said, and what was typed is kept.
       answer = await tab.go('POST', '/_/checkout', { ...buyer, street: '', terms: '', total: '12000' });

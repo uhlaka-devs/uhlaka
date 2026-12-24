@@ -516,6 +516,8 @@ export function checkoutForm(
     total: number;
     payments: PaymentChoice[];
     countries?: { code: string; name: string }[];
+    /** The country chosen before the buyer picks one: the one the cart was priced for, or the shop's own; empty when neither is known. */
+    country?: string;
     /** Something in the cart is sent (ADR 0126 d3): without it, no way to deliver and no address are asked. */
     delivered?: boolean;
     /** Something in the cart is downloaded (ADR 0126 d5): the buyer asks for it at once and agrees to lose the right to withdraw. */
@@ -576,7 +578,9 @@ export function checkoutForm(
     // The buyer's country (ADR 0122 d6), the site's own first.
     (options.countries?.length
       ? `<p class="form-field"><label for="checkout-country">${escape(said.checkoutCountry)}</label><select id="checkout-country" name="country" autocomplete="country"${bad.has('country') ? ' aria-invalid="true"' : ''}>` +
-        options.countries.map((c) => `<option value="${c.code}"${typed.country === c.code ? ' selected' : ''}>${escape(c.name)}</option>`).join('') +
+        // With no country known, none is chosen for the buyer: the browser would take the first of the list.
+        (options.countries.some((c) => c.code === (typed.country ?? options.country)) ? '' : '<option value="" selected>—</option>') +
+        options.countries.map((c) => `<option value="${c.code}"${(typed.country ?? options.country) === c.code ? ' selected' : ''}>${escape(c.name)}</option>`).join('') +
         '</select></p>'
       : '') +
     `<p class="form-field form-consent"><label><input type="checkbox" name="company" value="yes"${typed.company === 'yes' ? ' checked' : ''}> ${escape(said.checkoutCompany)}</label></p>` +
