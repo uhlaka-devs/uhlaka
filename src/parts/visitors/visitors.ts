@@ -25,6 +25,8 @@ const oidc = (): Promise<typeof import('./oidc.ts')> => import('./oidc.ts');
 import { visitorSchema } from './schema.ts';
 import { throttle } from '../../site/throttle.ts';
 import { sameOrigin } from '../../site/same-origin.ts';
+import { formAtMost, textAtMost } from '../../site/read-at-most.ts';
+import { addressGroup } from '../../site/client-address.ts';
 
 export const VISITOR_COOKIE = `${NAME}_visitor`;
 const SESSION_DAYS = 30;
@@ -33,9 +35,14 @@ const LINK_HOURS = 24;
 /** An account whose address is not confirmed in this time is deleted (ADR 0064 d6). */
 const UNCONFIRMED_DAYS = 7;
 const PASSWORD_MAX = 200;
-/** Messages asked for one address, and from one visitor, in an hour: enough for a person, too few to fill someone's mailbox. */
+/**
+ * Messages asked for one address from one place, from one place for all, and
+ * for one address from everywhere, in an hour: enough for a person, too few to
+ * fill someone's mailbox, and a stranger elsewhere does not use up theirs.
+ */
 const MAILS_PER_ADDRESS = 3;
 const MAILS_PER_VISITOR = 10;
+const MAILS_PER_ADDRESS_ALL = 10;
 const HOUR = 3_600_000;
 /** A picture as it comes, at most (ADR 0130): what a phone's photo weighs; it is kept far smaller. */
 export const PICTURE_MAX = 5 * 1024 * 1024;
@@ -275,7 +282,9 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
   const tooMany = (email: string, ip: string): Promise<boolean> => tries.blocked(email, ip);
   const failed = (email: string, ip: string): Promise<void> => tries.failed(email, ip);
   const mayMail = async (email: string, ip: string): Promise<boolean> =>
-    (await shared.hit(`visitor-mail:${hashed(email)}`, HOUR)) <= MAILS_PER_ADDRESS && (await shared.hit(`visitor-mail-from:${hashed(ip || 'unknown')}`, HOUR)) <= MAILS_PER_VISITOR;
+    (await shared.hit(`visitor-mail:${hashed(`${email} ${addressGroup(ip || 'unknown')}`)}`, HOUR)) <= MAILS_PER_ADDRESS &&
+    (await shared.hit(`visitor-mail-from:${hashed(addressGroup(ip || 'unknown'))}`, HOUR)) <= MAILS_PER_VISITOR &&
+    (await shared.hit(`visitor-mail-all:${hashed(email)}`, HOUR)) <= MAILS_PER_ADDRESS_ALL;
 
   // What a visitor's browser is told.
   const cookieOf = (request: Request, name = VISITOR_COOKIE): string => {
@@ -337,15 +346,16 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         const length = Number(request.headers.get('content-length') ?? 0);
         // A browser says how long the form is; one that says nothing is read, and its file still held to the limit.
         if (me && length <= PICTURE_MAX + 65_536 && (request.headers.get('content-type') ?? '').startsWith('multipart/form-data')) {
-          const given = await request.formData().catch(() => null);
+          const given = await formAtMost(request, PICTURE_MAX + 65_536);
           const file = given?.get('picture');
           sent = { bytes: file instanceof Blob && file.size > 0 && file.size <= PICTURE_MAX ? new Uint8Array(await file.arrayBuffer()) : null, remove: given?.get('remove') === 'yes' };
           const asked = given?.get('l');
           if (typeof asked === 'string') fields.set('l', asked.slice(0, 20));
         }
       } else {
-        if (Number(request.headers.get('content-length') ?? 0) > 16_384) return plain('too large', 413);
-        fields = new URLSearchParams((await request.text()).slice(0, 16_384));
+        const sent = await textAtMost(request, 16_384);
+        if (sent === null) return plain('too large', 413);
+        fields = new URLSearchParams(sent);
       }
     } else if (request.method !== 'GET' && request.method !== 'HEAD') return plain('not found', 404);
     const field = (name: string, max = 500): string => (fields.get(name) ?? '').slice(0, max);

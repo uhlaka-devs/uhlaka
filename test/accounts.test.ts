@@ -132,7 +132,7 @@ describe('the served editor', () => {
         body: body === undefined ? undefined : JSON.stringify(body),
       }),
     );
-    return { status: response.status, data: (await response.json()) as Record<string, unknown>, cookie: response.headers.getSetCookie()[0] ?? '' };
+    return { status: response.status, data: (await response.json()) as Record<string, unknown>, cookie: response.headers.getSetCookie()[0] ?? '', cookies: response.headers.getSetCookie() };
   };
   const secretOf = (link: unknown): string => String(link).split('#link=')[1] ?? '';
   const session = (setCookie: string): string => setCookie.split(';')[0] ?? '';
@@ -148,6 +148,17 @@ describe('the served editor', () => {
     editor.stop();
     await store.close();
     await rm(siteDir, { recursive: true, force: true });
+  });
+
+  test('a password set again by a link pauses that person\'s API keys', async () => {
+    const secret = secretOf(editor.setupUrl);
+    await call('POST', '/api/link/use', { secret, name: 'Ana', email: 'ana@example.com', password: PASSWORD });
+    const ana = (await store.users())[0]!;
+    const { key } = await store.makeApiKey(ana.id, { name: 'Robot', scopes: ['read'] });
+    expect((await store.apiKey(key.id))?.pausedAt).toBe('');
+    const reset = await store.makeLink('reset', ana.id, 72);
+    expect((await call('POST', '/api/link/use', { secret: reset, password: `${PASSWORD} again` })).status).toBe(200);
+    expect((await store.apiKey(key.id))?.pausedAt).not.toBe('');
   });
 
   test('the first owner comes from the setup link, once', async () => {
@@ -209,6 +220,9 @@ describe('the served editor', () => {
     expect((await call('GET', '/api/state', undefined, cookie)).status).toBe(200);
     const out = await call('DELETE', '/api/session', undefined, cookie);
     expect(out.cookie).toContain('Max-Age=0');
+    // The marker beside the session (ADR 0156 d4): set with it, Lax, and gone with it.
+    expect(right.cookies[1]).toMatch(/^uhlaka_insider=1; Path=\/; HttpOnly; SameSite=Lax; Max-Age=2592000; Secure$/);
+    expect(out.cookies[1]).toMatch(/^uhlaka_insider=; .*Max-Age=0/);
     expect((await call('GET', '/api/state', undefined, cookie)).status).toBe(401);
     for (let i = 0; i < 10; i++) await call('POST', '/api/session', { email: 'ana@example.com', password: `guess number ${i}` });
     const blocked = await call('POST', '/api/session', { email: 'ana@example.com', password: PASSWORD });

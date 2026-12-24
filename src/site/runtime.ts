@@ -9,7 +9,7 @@ import { clientAddress } from './client-address.ts';
 import type { Mailer } from './mail.ts';
 import { lockOf, membersOf } from './export.ts';
 import { contentsOf, SiteBuilder } from './built.ts';
-import { SESSION_COOKIE } from './accounts.ts';
+import { INSIDER_COOKIE, SESSION_COOKIE } from './accounts.ts';
 import { mediaResponse } from './serve-media.ts';
 import { acceptsGzip, COMPRESS_MIN_BYTES, COMPRESSIBLE, gzipKept, gzipTag, sameTag } from './compress.ts';
 import { faviconOf } from './favicon.ts';
@@ -21,6 +21,7 @@ import { type ClockState, startClock } from './clock.ts';
 import { counted } from './metrics.ts';
 import { type Health, operator } from './operator.ts';
 import { type Batches, batches, type DrawPage, type ExtensionHostApi, extensionHost, type Spawn } from './extensions.ts';
+import { textAtMost } from './read-at-most.ts';
 import { routePage, sitePageFrame } from './route-page.ts';
 import { PREVIEW_PATH, previewPage, readPreviewToken } from './preview.ts';
 import { PROPOSAL_KIND, proposalPage } from './proposal-preview.ts';
@@ -593,8 +594,9 @@ export function startRuntime(
     }
     if (url.pathname === '/_/unlock' && request.method === 'POST') {
       // A password given for a page behind one (ADR 0043): right, and the visitor keeps its key; wrong, and they are told.
-      if (Number(request.headers.get('content-length') ?? 0) > 4096) return new Response('too large\n', { status: 413 });
-      const fields = new URLSearchParams((await request.text()).slice(0, 4096));
+      const sent = await textAtMost(request, 4096);
+      if (sent === null) return new Response('too large\n', { status: 413 });
+      const fields = new URLSearchParams(sent);
       const back = /^\/(?!\/)[^\s\\#?]*$/.test(fields.get('back') ?? '') ? (fields.get('back') as string) : '/';
       const body = await fileOf(back.endsWith('/') ? `${back.slice(1)}index.html` : back.slice(1));
       const slug = typeof body === 'string' ? lockOf(body) : null;
@@ -643,7 +645,7 @@ export function startRuntime(
     }
     if (url.pathname === MEASURE_FRAME_PATH && (request.method === 'GET' || request.method === 'HEAD')) {
       // What the checkout and an order tell the services from (ADR 0156 d4): a page with nothing in it, at an address that says nothing.
-      const line = seeing.person || cookieOf(request, SESSION_COOKIE) ? '' : lineOf(String((await fileOf('404.html')) ?? ''));
+      const line = seeing.person || cookieOf(request, SESSION_COOKIE) || cookieOf(request, INSIDER_COOKIE) ? '' : lineOf(String((await fileOf('404.html')) ?? ''));
       const services = cleanServices(servicesOf(line));
       if (!measures(services)) return new Response('not found\n', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', ...HEADERS } });
       return new Response(`<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<meta name="robots" content="noindex">\n<title></title>\n${line}\n</head>\n<body></body>\n</html>\n`, {
@@ -713,7 +715,8 @@ export function startRuntime(
       if (closed) return closed;
     }
     /** Someone signed in to the admin, whose pages no outside service's script may run on (ADR 0156 d4). */
-    const insider = seeing.person === true || cookieOf(request, SESSION_COOKIE) !== '';
+    // Also when they arrive by a link from another site, which brings the marker but not the session.
+    const insider = seeing.person === true || cookieOf(request, SESSION_COOKIE) !== '' || cookieOf(request, INSIDER_COOKIE) !== '';
     const locked = typeof body === 'string' ? lockOf(body) : null;
     if (locked !== null) {
       // Behind a password: shown only to a visitor holding its key, and kept by no cache in between.
