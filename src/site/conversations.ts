@@ -12,6 +12,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { type AccountSection, type CheckAnswer, checkReasons, commentKey, SIMILAR_CANDIDATES, strictest, type ContentType, contentTypes, entryIn, entryPath, initialOf, paragraphs, pictureHref, REACTIONS, slugify, type Site, typeIn } from '../core/index.ts';
 import { wordsFor } from '../blocks/words.ts';
+import { mayView } from '../core/audience.ts';
 import { type CommentWriter, MAX_COMMENT, mayComment } from './forms.ts';
 import { badgesOf, type NoticeMail, NOTICE_MAILS, publicId, siteWriterFor, type SiteEvent, type Store } from './store.ts';
 import { escape, framed } from './framed.ts';
@@ -48,6 +49,22 @@ export function cleanFollow(raw: string): string | null {
   if (entry) return raw;
   const category = /^category:([a-z0-9-]{1,60})\/([a-z0-9-]{1,80})$/.exec(raw);
   return category ? raw : null;
+}
+
+/** Whether a visitor may follow this: what they would be told of, they could read. */
+async function mayFollow(store: Store, site: Site, what: string, writer: CommentWriter): Promise<boolean> {
+  if (what === 'community') return true;
+  const [kind, rest = ''] = what.split(':');
+  const [typeId = '', slug = ''] = rest.split('/');
+  const type = contentTypes(site).find((t) => t.id === typeId && t.comments);
+  if (!type) return false;
+  const audiences = await store.audiences();
+  const typeAudience = audiences.types[typeId] ?? null;
+  if (typeAudience && !mayView(typeAudience, writer.levels)) return false;
+  if (kind === 'category') return true;
+  if (!(await store.publishedEntry(typeId, slug))) return false;
+  const audience = audiences.entries[`${typeId}/${slug}`] ?? null;
+  return !audience || mayView(audience, writer.levels);
 }
 
 /** Back to the page, at a place on it: only an address of this site. */
@@ -88,7 +105,10 @@ export async function talk(store: Store, path: string, fields: URLSearchParams, 
   if (path === '/follow') {
     const what = cleanFollow(field('what'));
     if (!what) return backTo(home, back, 'follow-failed');
-    await store.setFollow(writer.id, what, field('on') !== 'no');
+    // Followed only where the visitor may read: a published conversation, of a type that takes them, not behind an audience they are not in.
+    const on = field('on') !== 'no';
+    if (on && !(await mayFollow(store, site, what, writer))) return backTo(home, back, 'follow-failed');
+    await store.setFollow(writer.id, what, on);
     return backTo(home, back, 'follow-sent');
   }
 

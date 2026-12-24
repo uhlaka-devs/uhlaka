@@ -106,6 +106,7 @@ import { cleanEmail, type Database, type OrderEvent, type Store, type User } fro
 import { type Refund, type RefundWay, refundable, refundedPart, refundedWhole, refundOf, REFUND_REASON_MAX } from './refund.ts';
 import '../../site/languages.ts';
 import { parsePriceRules, priceOn } from '../../../sdk/prices.ts';
+import { formAtMost, textAtMost } from '../../site/read-at-most.ts';
 
 type Row = Record<string, unknown>;
 /** A way to deliver an extension offers (ADR 0076 d4.1): `<extension>:<option>`, and `:<point>` for a place to pick it up. */
@@ -1231,9 +1232,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       const origin = request.headers.get('origin');
       if (request.headers.get('sec-fetch-site') === 'cross-site' || (origin && origin !== 'null' && new URL(origin).host !== url.host)) return plain('a form of another site', 403);
       if (/\/review$/.test(route) && /^multipart\/form-data/i.test(request.headers.get('content-type') ?? '')) {
-        if (Number(request.headers.get('content-length') ?? 0) > REVIEW_PICTURES * REVIEW_PICTURE_BYTES + 65_536) return plain('too large', 413);
-        const form = await request.formData().catch(() => null);
-        if (!form) return plain('not a form', 400);
+        const form = await formAtMost(request, REVIEW_PICTURES * REVIEW_PICTURE_BYTES + 65_536);
+        if (!form) return plain('too large, or not a form', 413);
         for (const [name, value] of form) {
           if (typeof value === 'string') fields.append(name, value.slice(0, 16_384));
           else if (name === 'pictures' && value.size > 0) {
@@ -1242,8 +1242,9 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           }
         }
       } else {
-        if (Number(request.headers.get('content-length') ?? 0) > 16_384) return plain('too large', 413);
-        fields = new URLSearchParams((await request.text()).slice(0, 16_384));
+        const sent = await textAtMost(request, 16_384);
+        if (sent === null) return plain('too large', 413);
+        fields = new URLSearchParams(sent);
       }
     } else if (request.method !== 'GET' && request.method !== 'HEAD') return plain('not found', 404);
     const field = (name: string, max = 200): string => (fields.get(name) ?? '').slice(0, max).replace(/[\u0000-\u001F\u007F]/g, ' ').trim();
@@ -1824,7 +1825,16 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         // Paid by transfer or with an extension's way, it waits for the money; paid on delivery, it is prepared at once.
         const state: OrderState = data.payment === 'cod' ? 'preparing' : 'waiting';
         data.history.push({ state, at: new Date().toISOString() });
-        let order = await place(data, email, me?.id ?? '', language, state);
+        let order: Order;
+        try {
+          order = await place(data, email, me?.id ?? '', language, state);
+        } catch (error) {
+          // Not placed after all: what was taken above is given back, the coupon's use, the stock and the gift card's part.
+          await giveCouponBack(totals.coupon).catch(() => undefined);
+          await giveBack({ data: { lines: buying.filter((l) => l.left !== null) } } as unknown as Order).catch(() => undefined);
+          if (card && cardTake) await db.run('UPDATE shop_gift_cards SET balance = balance + ?, updated_at = ? WHERE id = ?', [cardTake, new Date().toISOString(), card.id]).catch(() => undefined);
+          throw error;
+        }
         if (data.giftCard) await cardUsed(data.giftCard.id, order.id, data.giftCard.taken);
         told('order.made', order);
         await db.run('DELETE FROM shop_carts WHERE id = ?', [hashed(secret)]);

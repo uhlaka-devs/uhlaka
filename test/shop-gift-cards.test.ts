@@ -353,4 +353,33 @@ describe('buying, sending and spending a gift card', () => {
       await stop();
     }
   });
+  test('an order that cannot be kept after everything was taken: the coupon’s use, the stock and the card’s part go back', async () => {
+    const { store, call, runtime, stop } = await shop('order-not-kept');
+    try {
+      await store.saveEntry('products', { title: 'Mug', product: { price: '80', counted: true } });
+      await store.publishEntry('products', 'mug');
+      await call('PUT', '/api/shop/stock', { kind: 'products', slug: 'mug', stock: { '': 5 } });
+      await call('PUT', '/api/shop/coupons', { code: 'TEN', value: 10 });
+      const code = (await call('POST', '/api/shop/giftcards', { value: '30' })).body.code as string;
+      const tab = browser((r) => runtime.fetch(r));
+      await tab.go('POST', '/_/cart', { product: 'products/mug' });
+      await tab.go('POST', '/_/cart', { coupon: 'TEN' });
+      await tab.go('POST', '/_/cart', { card: code });
+      const page = await tab.read('GET', '/_/checkout');
+      await store.database().run("CREATE TRIGGER not_kept BEFORE INSERT ON shop_orders BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+      // The server answers 500 for what throws; here the error reaches the test.
+      const placed = await tab.go('POST', '/_/checkout', { ...BUYER, payment: 'transfer', street: 'Str. Mare 2', town: 'Cluj', county: 'Cluj', shipping: 'm1', total: totalIn(page) }).then(
+        (r) => r.status,
+        (e: Error) => e.message,
+      );
+      expect([500, 'disk full']).toContain(placed);
+      await store.database().run('DROP TRIGGER not_kept');
+      expect((await store.database().rows('SELECT id FROM shop_orders')).length).toBe(0);
+      expect(((await call('GET', '/api/shop/coupons')).body.coupons as { code: string; used: number }[]).find((c) => c.code === 'TEN')?.used).toBe(0);
+      expect(await store.database().rows('SELECT product, quantity FROM shop_stock')).toEqual([{ product: 'products/mug', quantity: 5 }]);
+      expect(await store.database().rows('SELECT balance FROM shop_gift_cards')).toEqual([{ balance: 3000 }]);
+    } finally {
+      await stop();
+    }
+  });
 });
