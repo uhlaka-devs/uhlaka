@@ -605,6 +605,8 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         if (!trying && !post) return to('/_/account');
         const linking = !trying && Boolean(me) && field('link') === 'yes';
         if (me && !linking && !trying) return to('/_/account');
+        // Another way to sign in is a way back in: connected only once it is them, as a passkey is.
+        if (me && linking && !(await provedHere(request))) return accountPage(me, { text: said.accountProveFirst, failed: true }, 403, true);
         const started = await (await oidc()).start(provider, app, redirect, deps.signInFetch ?? globalThis.fetch).catch((problem: unknown) => problem as Error);
         if (started instanceof Error) {
           log(`visitor sign-in with ${named} failed: ${started.message}`);
@@ -1136,6 +1138,8 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         if (await tooMany(me.email, ip)) return accountPage(me, { text: said.accountTooMany, failed: true }, 429);
         // One without a password sets a first one, while passwords are offered (ADR 0138 d6).
         if (!hasPassword(me) && !settings.ways.password) return to('/_/account');
+        // A first password is a way to sign in, and would then confirm it is them: set only once it is them.
+        if (!hasPassword(me) && !(await provedHere(request))) return accountPage(me, { text: said.accountProveFirst, failed: true }, 403, true);
         if (hasPassword(me) && !(await checkHash(field('current', PASSWORD_MAX + 1), me.password))) {
           await failed(me.email, ip);
           return accountPage(me, { text: said.accountWrong, failed: true }, 401);
