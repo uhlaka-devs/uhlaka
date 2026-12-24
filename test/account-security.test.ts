@@ -109,7 +109,9 @@ describe('the served admin', () => {
     return { user, cookie: (await signIn()).cookie };
   }
   async function addPasskey(cookie: string, device = new Authenticator()) {
-    const asked = await call('POST', '/api/me/passkeys', {}, cookie);
+    expect((await call('POST', '/api/me/passkeys', {}, cookie)).status).toBe(403);
+    expect((await call('POST', '/api/me/passkeys', { password: 'wrong password here' }, cookie)).data.password).toBe(true);
+    const asked = await call('POST', '/api/me/passkeys', { password: PASSWORD }, cookie);
     const options = asked.data.options as { challenge: string; rp: { id: string }; authenticatorSelection: { userVerification: string } };
     expect(options.rp.id).toBe(RP);
     expect(options.authenticatorSelection.userVerification).toBe('required');
@@ -165,7 +167,8 @@ describe('the served admin', () => {
     expect(((await call('GET', '/api/me/passkeys', undefined, done.cookie)).data.passkeys as { usedAt: string }[])[0]?.usedAt).not.toBe('');
 
     // Removed: it signs nobody in.
-    await call('DELETE', `/api/me/passkeys?id=${b64(device.id)}`, undefined, cookie);
+    expect((await call('DELETE', `/api/me/passkeys?id=${b64(device.id)}`, undefined, cookie)).status).toBe(403);
+    await call('DELETE', `/api/me/passkeys?id=${b64(device.id)}`, { password: PASSWORD }, cookie);
     const last = (await call('POST', '/api/session/passkey/options', {})).data.options as { challenge: string };
     expect((await call('POST', '/api/session/passkey', { response: device.get(last.challenge) })).data.error).toContain('not one of this site');
     expect((await signIn()).cookie).toStartWith('uhlaka_session=');
@@ -260,7 +263,7 @@ describe('the served admin', () => {
     // Their last second factor stays while it is required.
     expect((await call('POST', '/api/me/two-factor/off', { code: '123456' }, ion)).data.error).toContain('requires a second factor');
     const keys = (await call('GET', '/api/me/passkeys', undefined, cookie)).data.passkeys as { id: string }[];
-    expect((await call('DELETE', `/api/me/passkeys?id=${keys[0]?.id}`, undefined, cookie)).data.error).toContain('requires a second factor');
+    expect((await call('DELETE', `/api/me/passkeys?id=${keys[0]?.id}`, { password: PASSWORD }, cookie)).data.error).toContain('requires a second factor');
     // Keys are not asked (ADR 0105 d3).
     expect((await call('PUT', '/api/users/second-factor', { on: false }, cookie)).data.secondFactorRequired).toBe(false);
     expect((await call('GET', '/api/state', undefined, ion)).status).toBe(200);

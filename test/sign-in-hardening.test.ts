@@ -133,7 +133,7 @@ describe('the served admin', () => {
     await store.addUser({ email: 'ana@example.com', role: 'owner', password: PASSWORD });
     const cookie = (await signIn()).cookie;
     const device = new Authenticator();
-    const asked = (await call('POST', '/api/me/passkeys', {}, cookie)).data.options as { challenge: string };
+    const asked = (await call('POST', '/api/me/passkeys', { password: PASSWORD }, cookie)).data.options as { challenge: string };
     expect((await call('PUT', '/api/me/passkeys', { name: 'Phone', response: device.create(asked.challenge) }, cookie)).status).toBe(200);
     const question = (await call('POST', '/api/session/passkey/options', {})).data.options as { challenge: string };
     // A synced passkey says 0 each time: the count cannot tell the two apart.

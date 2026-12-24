@@ -95,6 +95,11 @@ was lost, or someone who is leaving. Their password stays as it is.
 Sessions started before this version show without a browser or an address
 until they end.
 
+**Amended 2026-12-24 (after that day's audit, David's choice).** Adding or
+removing a passkey in Me asks for the password again (`password` in the body of
+`POST` and `DELETE /api/me/passkeys`, wrong tries counted as at sign-in), so a
+computer left signed in gives no lasting way in.
+
 ### d4. The owner can require a second factor of everyone
 
 **People → Sign-in security** has one choice: everyone who signs in to the

@@ -557,7 +557,14 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
      */
     async passkeys(request: Request, url: URL, me: User, address = ''): Promise<Response> {
       const caller = callerOf(request, address);
-      const body = request.method === 'POST' || request.method === 'PUT' ? ((await request.json().catch(() => ({}))) as Record<string, unknown>) : {};
+      const body = request.method === 'POST' || request.method === 'PUT' || request.method === 'DELETE' ? ((await request.json().catch(() => ({}))) as Record<string, unknown>) : {};
+      // Adding or removing one asks for the password again: a browser left signed in does not give a lasting way in.
+      const confirmed = async (): Promise<Response | null> => {
+        if (await tooMany(me.email, caller.address)) return json({ error: 'too many wrong passwords; wait a quarter of an hour' }, 429);
+        if (typeof body.password === 'string' && (await store.checkPassword(me.email, body.password))) return null;
+        await failed(me.email, caller.address);
+        return json({ error: 'type your password to confirm it is you', password: true }, 403);
+      };
       const listed = async (extra: Record<string, unknown> = {}) => {
         const now = (await store.user(me.id)) as User;
         const keys = await store.passkeys(me.id);
@@ -568,6 +575,8 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
         case 'GET':
           return listed();
         case 'POST': {
+          const refused = await confirmed();
+          if (refused) return refused;
           const challenge = newChallenge();
           await shared.set(pending, challenge, CHALLENGE_MS);
           const site = await store.site();
@@ -589,6 +598,8 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
           return listed();
         }
         case 'DELETE': {
+          const refused = await confirmed();
+          if (refused) return refused;
           const id = url.searchParams.get('id') ?? '';
           const keys = await store.passkeys(me.id);
           const gone = keys.find((k) => k.id === id);
