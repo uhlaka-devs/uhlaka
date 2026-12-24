@@ -4,14 +4,15 @@ Thank you for helping keep Uhlaka and the sites built with it safe.
 
 ## Supported versions
 
-Uhlaka is in alpha (ADR 0045). Only the newest release gets security fixes;
-an older one is fixed by updating to the newest. This will be widened once
-there is a stable release.
+Uhlaka is in beta (ADR 0045, ADR 0141 d6). Only the newest beta gets
+security fixes, and a security fix is released alone, at once; an older
+release is fixed by updating to the newest. This will be widened once there
+is a stable release.
 
-| Version                  | Security fixes |
-| ------------------------ | -------------- |
-| Newest `0.x` release     | Yes            |
-| Any older release        | No, update     |
+| Version                          | Security fixes |
+| -------------------------------- | -------------- |
+| Newest `1.0.0-beta.N` release    | Yes            |
+| Any older beta, any `0.x` alpha  | No, update     |
 
 ## Reporting a vulnerability
 
