@@ -168,12 +168,16 @@ describe('a proposal, over the store', () => {
     await expect(service.takeBack(id, {}, 'olga')).rejects.toThrow('only an accepted');
   });
 
-  test('taken back after the trash was emptied, the page it removed still comes back', async () => {
+  test('a page it removed and then deleted for good does not come back when it is taken back', async () => {
     const id = await written();
     await service.accept(id, {}, 'olga');
     for (const item of await store.trash()) await store.deleteForGood(item.id);
-    await service.takeBack(id, {}, 'olga');
-    expect((await store.published()).map((p) => p.slug)).toContain('old');
+    // The proposal keeps no copy of it either.
+    expect((JSON.parse((await store.proposal(id))!.put_back) as { pages: { slug: string; before: unknown }[] }).pages.find((p) => p.slug === 'old')?.before).toBeNull();
+    const back = await service.takeBack(id, {}, 'olga');
+    expect(back.state).toBe('back');
+    expect((await store.published()).map((p) => p.slug)).not.toContain('old');
+    expect((await store.pageRows()).map((p) => p.slug)).not.toContain('old');
   });
 
   test('names what changed on the site since, when accepting and when taking back', async () => {

@@ -502,7 +502,7 @@ export function proposals(store: Store, shared: Pick<Shared, 'claim' | 'del'>) {
       const pages: { slug: string; row: Omit<PageRow, 'slug'> }[] = [];
       for (const { slug, before, trash } of undo.pages) {
         if (trash && kept.has(trash)) await store.putBack(trash);
-        // The trash was emptied since: the page itself comes back from here, without its earlier versions.
+        // The trash was emptied since: the page itself comes back from here, without its earlier versions; deleted for good, it does not (ADR 0155 d3).
         else if (before) {
           if (rows.has(slug)) await store.keepDraft('page', slug);
           pages.push({ slug, row: { position: before.position, draft: before.draft, published: before.published, published_at: before.published_at, updated_at: at } });
