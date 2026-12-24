@@ -871,7 +871,8 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
       }
       case '/_/account/code': {
         // A code by e-mail (ADR 0138 d3): asked for, then its link opened.
-        if (!settings.ways.code) return plain('not found', 404);
+        // Its link also comes with the code a provider's sign-in asks for (ADR 0138 d6).
+        if (!settings.ways.code && !(anyProvider(settings.ways) && !post)) return plain('not found', 404);
         if (me) return to('/_/account');
         if (!post) {
           const k = (url.searchParams.get('k') ?? '').slice(0, 100);
@@ -914,7 +915,9 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
           if (!raw) return draw(said.accountLinkGone, `<p>${linkTo('', said.accountSignIn)}</p>`, undefined, 410);
           const { email: address, back, attempt, pending } = JSON.parse(raw) as { email: string; back: string; attempt: string; pending?: Pending };
           await shared.del(`visitor-code:${attempt}`);
-          return proved(address, backOf(back), {}, pending);
+          // A provider waiting on the address is linked only in the browser that started it (ADR 0138 d6); elsewhere the link signs in, and links nothing.
+          const here = hashed(cookieOf(request, CODE_COOKIE).slice(0, 100)) === attempt;
+          return proved(address, backOf(back), here ? { 'set-cookie': codeCookie(secure, '', 0) } : {}, here ? pending : undefined);
         }
         const address = cleanEmail(field('email', 300));
         const back = backOf(field('back'));
