@@ -71,7 +71,7 @@ const shownNumbers = $derived.by(() => {
     <div class="b-in">
       {#if person}
         <div class="author-head" data-author-page>
-          {#if person.picture}<img class="author-picture" src={person.picture.src} alt="" width="64" height="64" />{/if}
+          {#if person.picture}<img class="author-picture" src={person.picture.src} alt="" role="presentation" width="64" height="64" />{/if}
           <div>
             <h1>{heading}</h1>
             {#if person.bio}<p class="lead">{person.bio}</p>{/if}
@@ -96,7 +96,7 @@ const shownNumbers = $derived.by(() => {
           {@const shown = priced(post, i)}
           {@const badge = shown ? (!shown.left ? words.shopSoldOut : shown.sale !== null ? words.shopSale : '') : ''}
           <li class="post-card" class:has-picture={!!post.cover}>
-            {#if post.cover}{@const pa = pictureIn(site, kind.layout, post.cover.src, 'card')}<a class="post-picture" href={entryPath(typeOf(i), post.slug)} tabindex="-1" aria-hidden="true">{#if badge}{@render tag(badge, !shown?.left)}{/if}<img src={post.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} style={pa.style} alt="" loading="lazy" decoding="async" /></a>{:else if badge}{@render tag(badge, !shown?.left)}{/if}
+            {#if post.cover}{@const pa = pictureIn(site, kind.layout, post.cover.src, 'card')}<a class="post-picture" href={entryPath(typeOf(i), post.slug)} tabindex="-1" aria-hidden="true">{#if badge}{@render tag(badge, !shown?.left)}{/if}<img src={post.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} style={pa.style} alt="" role="presentation" loading="lazy" decoding="async" /></a>{:else if badge}{@render tag(badge, !shown?.left)}{/if}
             <PostMeta type={typeOf(i)} {post} language={site.language} />
             <h2><a href={entryPath(typeOf(i), post.slug)}>{post.title}</a></h2>
             {#if shown && site.shop}<ShopPrice shop={site.shop} {shown} language={site.language} product={post.product} type={typeOf(i).id} slug={post.of ?? post.slug} />{/if}
