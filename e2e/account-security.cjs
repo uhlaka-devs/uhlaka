@@ -123,6 +123,7 @@ async function authenticator(page) {
     // A passkey, added in Me.
     const keys = page.locator('[data-passkeys]');
     await keys.locator('[data-no-passkeys]').waitFor();
+    await keys.locator('[data-passkeys-password]').fill(PASSWORD);
     await keys.locator('[data-passkey-name]').fill('Work laptop');
     await keys.locator('[data-add-passkey-go]').click();
     await keys.locator('[data-passkey="Work laptop"]').waitFor();
@@ -168,6 +169,7 @@ async function authenticator(page) {
     await needed.locator('[data-second-factor-go]').click();
     await needed.locator('[role="alert"]').waitFor();
     assert(true, 'and cannot go on without one');
+    await needed.locator('[data-passkeys-password]').fill(PASSWORD);
     await needed.locator('[data-passkey-name]').fill('Ion\'s phone');
     await needed.locator('[data-add-passkey-go]').click();
     await needed.locator('[data-passkey="Ion\'s phone"]').waitFor();
@@ -221,6 +223,7 @@ async function authenticator(page) {
 
     // Olga removes her passkey.
     await me();
+    await keys.locator('[data-passkeys-password]').fill(PASSWORD);
     await keys.locator('[data-remove-passkey]').click();
     await keys.locator('[data-no-passkeys]').waitFor();
     assert(true, 'her passkey is removed');

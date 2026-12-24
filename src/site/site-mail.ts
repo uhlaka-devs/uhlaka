@@ -73,7 +73,7 @@ export async function siteMailer(store: Store, environment: MailEnvironment = {}
 }
 
 /** The messages the site sends a visitor (ADR 0064 d5), then those of the shop's orders (ADR 0065 d7). */
-export const TEMPLATES = ['confirm', 'reset', 'welcome', 'invite', 'deleted', 'signInCode', 'orderReceived', 'orderPaid', 'orderSent', 'orderCancelled', 'orderRefunded', 'orderNew', 'orderRenew', 'orderFiles', 'giftCard', 'cartLeft', 'stockLow', 'stockBack', 'reviewAsk'] as const;
+export const TEMPLATES = ['confirm', 'reset', 'welcome', 'invite', 'deleted', 'signInCode', 'proveCode', 'addressChanged', 'orderReceived', 'orderPaid', 'orderSent', 'orderCancelled', 'orderRefunded', 'orderNew', 'orderRenew', 'orderFiles', 'giftCard', 'cartLeft', 'stockLow', 'stockBack', 'reviewAsk'] as const;
 /** The shop's: offered in Settings → E-mail only while the shop is on (ADR 0065 d10). */
 export const ORDER_TEMPLATES: readonly TemplateName[] = ['orderReceived', 'orderPaid', 'orderSent', 'orderCancelled', 'orderRefunded', 'orderNew', 'orderRenew', 'orderFiles', 'giftCard', 'cartLeft', 'stockLow', 'stockBack', 'reviewAsk'];
 export type TemplateName = (typeof TEMPLATES)[number];
@@ -100,6 +100,8 @@ const KEYS: Record<TemplateName, [WordKey, WordKey]> = {
   invite: ['mailInviteSubject', 'mailInviteText'],
   deleted: ['mailDeletedSubject', 'mailDeletedText'],
   signInCode: ['mailSignInCodeSubject', 'mailSignInCodeText'],
+  proveCode: ['mailProveCodeSubject', 'mailProveCodeText'],
+  addressChanged: ['mailAddressChangedSubject', 'mailAddressChangedText'],
   orderReceived: ['mailOrderReceivedSubject', 'mailOrderReceivedText'],
   orderPaid: ['mailOrderPaidSubject', 'mailOrderPaidText'],
   orderSent: ['mailOrderSentSubject', 'mailOrderSentText'],
@@ -148,9 +150,9 @@ export function normalizeTemplates(input: unknown): Templates {
 export type OrderValues = Partial<Record<'number' | 'total' | 'order' | 'tracking' | 'files' | 'refund' | 'code' | 'amount' | 'from' | 'message' | 'ends' | 'cart' | 'coupon' | 'more' | 'stop' | 'product' | 'left' | 'under' | 'products', string>>;
 
 /** A message in a language: the owner's words where they gave them, with `{name}`, `{link}` and `{site}` filled in (and an order's words, for the shop's). */
-export function renderTemplate(templates: Templates, name: TemplateName, language: string, values: { name: string; link: string; site: string } & OrderValues): Template {
+export function renderTemplate(templates: Templates, name: TemplateName, language: string, values: { name: string; link: string; site: string; email?: string } & OrderValues): Template {
   const chosen = templates[language]?.[name] ?? defaultTemplate(name, language);
-  const fill = (words: string): string => words.replace(/\{(name|link|site|number|total|order|tracking|files|refund|code|amount|from|message|ends|cart|coupon|more|stop|product|left|under|products)\}/g, (_whole, key: keyof typeof values) => values[key] ?? '');
+  const fill = (words: string): string => words.replace(/\{(name|link|site|email|number|total|order|tracking|files|refund|code|amount|from|message|ends|cart|coupon|more|stop|product|left|under|products)\}/g, (_whole, key: keyof typeof values) => values[key] ?? '');
   return { subject: fill(chosen.subject).replace(/[\r\n]+/g, ' '), text: fill(chosen.text) };
 }
 

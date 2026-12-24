@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Mail } from '../src/site/mail.ts';
 import { startRuntime } from '../src/site/runtime.ts';
+import { localShared } from '../src/site/shared.ts';
 import { Store } from '../src/site/store.ts';
 import plain from '../styles/plain.json';
 import { Authenticator, PUBLIC } from './authenticator.ts';
@@ -130,6 +131,81 @@ describe('passkeys for visitors', () => {
       expect((await runtime.fetch(new Request(`${PUBLIC}/_/account/passkey`, { method: 'POST', headers: { origin: PUBLIC } }))).status).toBe(404);
     } finally {
       runtime.stop();
+      await store.close();
+    }
+  });
+});
+
+describe('confirming it is them (audit of 2026-12-24)', () => {
+  test('ten minutes after signing in, passkeys and the address ask again: the password, or a code for one without; the old address is told', async () => {
+    const store = await site('prove');
+    let now = Date.now();
+    const sent: Mail[] = [];
+    const runtime = startRuntime(store, { listen: false, log: () => {}, mailer: async (mail) => void sent.push(mail), from: 'site@example.com', shared: localShared({ now: () => now }) });
+    await store.setVisitorSettings({ on: true, signup: 'open', ways: { password: true, passkey: true, code: true } });
+    const tab = browser((r) => runtime.fetch(r));
+    try {
+      await tab.go('POST', '/_/account/signup', { name: 'Ana', email: 'ana@example.com', password: 'long enough pass', consent: 'yes' });
+      await runtime.chores(new Date());
+      const k = /k=([A-Za-z0-9_-]+)/.exec(sent[0]?.text ?? '')?.[1] as string;
+      await tab.go('POST', '/_/account/link', { k });
+      // Just signed in: the passkey's form is there.
+      expect(await (await tab.go('GET', '/_/account')).text()).toContain('data-passkey="make"');
+      now += 11 * 60_000;
+      const later = await (await tab.go('GET', '/_/account')).text();
+      expect(later).not.toContain('data-passkey="make"');
+      expect(later).toContain('prove=1#prove');
+      // Refused without it, the address kept; the name is saved all the same.
+      const refused = await tab.go('POST', '/_/account/profile', { name: 'Ana Pop', email: 'pop@example.com' });
+      expect(refused.status).toBe(403);
+      expect(await refused.text()).toContain('data-account-prove');
+      expect((await tab.go('POST', '/_/account/passkeys/remove', { id: 'x' })).status).toBe(403);
+      // A wrong password, then the right one.
+      expect((await tab.go('POST', '/_/account/prove', { current: 'not the password' })).status).toBe(400);
+      expect((await tab.go('POST', '/_/account/prove', { current: 'long enough pass' })).headers.get('location')).toContain('said=proved');
+      expect(await (await tab.go('GET', '/_/account')).text()).toContain('data-passkey="make"');
+      await tab.go('POST', '/_/account/profile', { name: 'Ana Pop', email: 'pop@example.com' });
+      await runtime.chores(new Date());
+      const link = /k=([A-Za-z0-9_-]+)/.exec(sent.at(-1)?.text ?? '')?.[1] as string;
+      expect(sent.at(-1)?.to).toBe('pop@example.com');
+      await tab.go('POST', '/_/account/link', { k: link });
+      await runtime.chores(new Date());
+      const told = sent.at(-1);
+      expect(told?.to).toBe('ana@example.com');
+      expect(told?.subject).toBe('Atelier: the address of your account changed');
+      expect(told?.text).toContain('changed to pop@example.com');
+    } finally {
+      runtime.stop?.();
+      await store.close();
+    }
+  });
+
+  test('one with no password confirms with a code sent to their address', async () => {
+    const store = await site('prove-code');
+    let now = Date.now();
+    const sent: Mail[] = [];
+    const runtime = startRuntime(store, { listen: false, log: () => {}, mailer: async (mail) => void sent.push(mail), from: 'site@example.com', shared: localShared({ now: () => now }) });
+    await store.setVisitorSettings({ on: true, signup: 'open', ways: { password: false, passkey: true, code: true } });
+    const tab = browser((r) => runtime.fetch(r));
+    try {
+      await tab.go('POST', '/_/account/code', { email: 'ion@example.com' });
+      await runtime.chores(new Date());
+      const code = /(\d{4} \d{4})/.exec(sent.at(-1)?.text ?? '')?.[1] as string;
+      const finish = await (await tab.go('POST', '/_/account/code/check', { email: 'ion@example.com', code })).text();
+      const t = /name="t" value="([^"]+)"/.exec(finish)?.[1] as string;
+      await tab.go('POST', '/_/account/code/finish', { t, name: 'Ion', consent: 'yes' });
+      expect(tab.signedIn()).toBe(true);
+      now += 11 * 60_000;
+      const asked = await (await tab.go('GET', '/_/account?prove=1')).text();
+      expect(asked).toContain('name="send"');
+      await tab.go('POST', '/_/account/prove', { send: 'yes' });
+      await runtime.chores(new Date());
+      expect(sent.at(-1)?.subject).toMatch(/^Your code for Atelier: \d{4} \d{4}$/);
+      const mine = /(\d{4} \d{4})/.exec(sent.at(-1)?.text ?? '')?.[1] as string;
+      expect((await tab.go('POST', '/_/account/prove', { code: '0000 0000' })).status).toBe(400);
+      expect((await tab.go('POST', '/_/account/prove', { code: mine })).headers.get('location')).toContain('said=proved');
+    } finally {
+      runtime.stop?.();
       await store.close();
     }
   });
