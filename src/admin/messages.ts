@@ -1062,6 +1062,8 @@ export const en = {
     invite: 'Invitation',
     deleted: 'Account deleted',
     signInCode: 'A code to sign in',
+    proveCode: 'A code to confirm it is them',
+    addressChanged: 'Their address changed (to the old one)',
     orderReceived: 'Order received (to the buyer)',
     orderPaid: 'Order paid',
     orderSent: 'Order sent',
@@ -1380,6 +1382,8 @@ export const en = {
     remove: 'Remove',
     cancelled: 'No passkey was made. Try again when you are ready.',
     notHere: 'This browser cannot make passkeys. Open the admin in a recent Chrome, Edge, Firefox or Safari.',
+    password: 'Your password',
+    passwordHint: 'Asked again to add or remove a passkey, so that a computer left signed in gives no lasting way in.',
   },
   // Where one is signed in (ADR 0106 d3).
   sessions: {

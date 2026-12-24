@@ -554,6 +554,9 @@ export function extensionHost(
         const rows = unique ? [await work.rowBy(of.name, unique[0], unique[1])].filter((r) => r !== null) : await work.rows(of.name, findPieces(query));
         return findRows(rows, query);
       }
+      case 'claim':
+        // Kept at once, unlike what the action writes (ADR 0110 d6): how two of its actions do something once.
+        return work.claim(String(args[0] ?? ''), action.timeoutSeconds);
       case 'later': {
         // Queued once (ADR 0076 d4.3): only an action it declared as such, and not without end.
         const wanted = String(args[0] ?? '');
@@ -951,6 +954,8 @@ export function extensionHost(
     } finally {
       counts.runs++;
       if (timer) clearTimeout(timer);
+      // The name it held, now that what it wrote is kept (ADR 0110 d6). One not given back runs out by itself.
+      await work.end().catch((error: unknown) => log(`${extension.manifest.displayName}: a name it held was not given back: ${error instanceof Error ? error.message : String(error)}`));
       giveBack();
       if (one && running.get(name) === one && one.runs.size === 0 && !one.idle) {
         const idle = one;

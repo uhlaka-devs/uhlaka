@@ -31,6 +31,16 @@ export interface ExtensionHost {
     find(collection: string, query?: { where?: Record<string, unknown>; order?: string; limit?: number; offset?: number }): Promise<{ rows: Record<string, unknown>[]; count: number }>;
   };
   /**
+   * Holds a name of the extension's own (`awb:<order>`, 1 to 120 characters)
+   * until this action ends and what it wrote is kept (ADR 0110 d6). Another
+   * of its actions that claims the same name waits for that, then goes on and
+   * reads what this one wrote; it throws when it waited too long. For work to
+   * be done once however many ask at the same moment: claim first, then look
+   * whether it is done, then do it. One name for each action; claiming it
+   * again changes nothing.
+   */
+  claim(name: string): Promise<void>;
+  /**
    * Runs one of its actions declared as a job with `"once": true` (ADR 0076
    * d4.3), once, at least `minutes` from now (0 for as soon as the clock
    * ticks), with `input`. What fails is tried again later, waiting longer each

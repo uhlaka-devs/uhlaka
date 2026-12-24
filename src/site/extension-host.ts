@@ -19,6 +19,7 @@ export function hostWith(asked: (method: string, args: unknown[]) => Promise<unk
       take: (collection, id, numbers) => ask('take', collection, id, numbers),
       find: (collection, query) => ask('find', collection, query ?? {}),
     },
+    claim: (name) => ask('claim', name),
     later: (action, input, minutes) => ask('later', action, input ?? null, minutes ?? 0),
     files: {
       put: (file) => ask('files.put', file),

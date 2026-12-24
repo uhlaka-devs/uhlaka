@@ -14,6 +14,7 @@ let { onchanged }: { onchanged?: () => void } = $props();
 
 let keys = $state.raw<PasskeyInfo[] | null>(null);
 let name = $state('');
+let password = $state('');
 let problem = $state('');
 let busy = $state(false);
 const works = passkeysWork();
@@ -36,9 +37,10 @@ async function attempt(work: () => Promise<{ passkeys: PasskeyInfo[] }>, changes
 const add = (event: SubmitEvent): void => {
   event.preventDefault();
   void attempt(async () => {
-    const { options } = await api.passkeyQuestion();
+    const { options } = await api.passkeyQuestion(password);
     const done = await api.addPasskey(name, await makePasskey(options));
     name = '';
+    password = '';
     return done;
   });
 };
@@ -50,12 +52,17 @@ onMount(() => void attempt(api.passkeys, false));
   <h2>{t.passkeys.heading}</h2>
   <p class="hint">{t.passkeys.intro}</p>
   {#if problem}<p class="bad" role="alert">{problem}</p>{/if}
+  <p class="password">
+    <label for="passkeys-password">{t.passkeys.password}</label>
+    <input id="passkeys-password" type="password" autocomplete="current-password" bind:value={password} data-passkeys-password />
+    <small>{t.passkeys.passwordHint}</small>
+  </p>
   {#if keys?.length}
     <ul>
       {#each keys as key (key.id)}
         <li data-passkey={key.name}>
           <span><strong>{key.name}</strong> <small>{t.passkeys.added} {day(key.createdAt)}{#if key.usedAt} · {t.passkeys.used} {day(key.usedAt)}{/if}</small></span>
-          <button type="button" class="quiet" disabled={busy} onclick={() => attempt(() => api.removePasskey(key.id))} data-remove-passkey>{t.passkeys.remove}</button>
+          <button type="button" class="quiet" disabled={busy} onclick={() => attempt(async () => { const done = await api.removePasskey(key.id, password); password = ''; return done; })} data-remove-passkey>{t.passkeys.remove}</button>
         </li>
       {/each}
     </ul>
@@ -81,4 +88,5 @@ onMount(() => void attempt(api.passkeys, false));
   .row { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
   .row input { flex: 1 1 12rem; width: auto; }
   .bad { color: var(--error); }
+  .password { display: grid; gap: var(--sp-1); margin: var(--sp-3) 0; }
 </style>

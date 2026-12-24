@@ -1,6 +1,7 @@
 # ADR 0110 — Extensions kept in bounds, one transaction for each action, and what an operator sees
 
 - **Status:** Accepted (David, 2026-12-05: "da")
+- **Amended:** 2026-12-24 (d6, a name claimed; chosen by David)
 - **Date:** 2026-12-05
 - **Asked by:** David, 2026-12-04 ("lanseaza cate un fir pe rand ca sa
   implementam tot ce a mai ramas": start one thread after another to build
@@ -157,7 +158,38 @@ monitor on the same machine (Docker's health check, a systemd timer, Uptime
 Kuma beside it) reaches them at `127.0.0.1`; and by `uhlaka run`, the runtime
 alone, as by the editor.
 
+### d6. A name an action holds while it runs (2026-12-24)
+
+What an action writes is seen by the others when it is kept (d3), and up to
+four run at once (d1). An action whose work is to be done **once**, however
+many ask for it at the same moment, says so:
+
+    await host.claim(`awb:${order.id}`);
+    // Look whether it is done; if not, do it.
+
+- The claim is kept in the database **at once**, outside the action's
+  transaction. Another action of the extension that claims the same name waits
+  until the first has ended and what it wrote is kept or dropped, then goes on
+  and reads it. This holds between several processes on one database too.
+- It is given back when the action ends, however it ends. If the program itself
+  stops, the claim runs out a minute after the action's time would have.
+- An action that waits does so for at most 20 seconds, and at most half of its
+  own `timeoutSeconds`; then the call throws "try again shortly", so waiting is
+  never counted as a crash (d2). While it waits it holds one of the four places.
+- An action claims **one** name, so two actions never wait for each other.
+  Names are the extension's own, 1 to 120 characters.
+
+Considered and left out: marking an action in the manifest to run alone, which
+makes work on different orders wait for each other; and one action at a time
+for every extension, which undoes d1.
+
+A claim says nothing of what is outside: a call that was made and whose answer
+was lost is for the extension to ask about.
+
 ## For AI agents and programs
+
+- Work to be done once (a label, a place in a calendar): `host.claim` first,
+  then look, then do it (d6).
 
 - An extension's action is one transaction: write its own rows, queue its
   work and keep its files, and they are kept when it answers. Throw to keep

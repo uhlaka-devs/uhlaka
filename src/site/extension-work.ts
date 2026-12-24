@@ -10,11 +10,20 @@
  * extension does, and no wait for its process, happens while it is open, so
  * it is as short as the writes themselves on all three databases.
  *
+ * A name the action claims (d6) is the one thing kept at once: it is how two
+ * actions running at the same time do something once.
+ *
  * What goes outside the extension's own data (mail, a member's level, an
  * order's state, a call over the network) happens when it is asked for, as
  * before: those belong to other parts of the site, and are not undone.
  */
 import type { ExtensionRow, ExtensionWorkOp, Store } from './store.ts';
+
+/** The longest an action waits for a name another holds (ADR 0110 d6), and at most half of its own time: waiting never makes it late. */
+export const CLAIM_WAIT_MS = 20_000;
+/** How long a claim outlives the time its action has, for one whose program stopped before giving it back. */
+const CLAIM_SPARE_MS = 60_000;
+const CLAIM_NAME_MAX = 120;
 
 /** A row as this action sees it: written by it, taken away by it (null), or as the database has it (undefined). */
 type Seen = ExtensionRow | null | undefined;
@@ -25,6 +34,7 @@ export class ExtensionWork {
   private removedFiles = new Set<string>();
   private laterCount = 0;
   private closed = false;
+  private claimed: { name: string; holder: string; held: Promise<void> } | null = null;
 
   constructor(
     private readonly store: Store,
@@ -162,6 +172,49 @@ export class ExtensionWork {
     this.removedFiles.add(id);
     this.ops.push({ k: 'file.remove', id });
     return true;
+  }
+
+  /**
+   * Holds a name until this action ends (ADR 0110 d6). Unlike what it writes,
+   * the claim is kept at once, so an action that asks for the same name, here
+   * or in another process on the same database, waits until `end`: what this
+   * one wrote is kept by then, and the other reads it. An action holds one
+   * name, so two never wait for each other.
+   */
+  claim(name: string, timeoutSeconds: number): Promise<void> {
+    this.open();
+    if (!name || name.length > CLAIM_NAME_MAX || /[\u0000-\u001f]/.test(name)) throw new Error(`a name claimed is 1 to ${CLAIM_NAME_MAX} characters`);
+    if (this.claimed && this.claimed.name !== name) throw new Error(`this action holds "${this.claimed.name}" already: an action claims one name`);
+    if (!this.claimed) {
+      const holder = crypto.randomUUID();
+      const held = this.wait(name, holder, timeoutSeconds * 1000);
+      this.claimed = { name, holder, held };
+      // Refused, it may be asked for again.
+      held.catch(() => (this.claimed = null));
+    }
+    return this.claimed.held;
+  }
+
+  private async wait(name: string, holder: string, time: number): Promise<void> {
+    const last = Date.now() + Math.min(CLAIM_WAIT_MS, time / 2);
+    for (let pause = 25; ; pause = Math.min(pause * 2, 200)) {
+      if (await this.store.claimForExtension(this.extension, name, holder, new Date(Date.now() + time + CLAIM_SPARE_MS))) return;
+      if (Date.now() + pause > last) throw new Error(`"${name}" is being done by another of its actions: try again shortly`);
+      await new Promise((resolve) => setTimeout(resolve, pause));
+      this.open();
+    }
+  }
+
+  /** The action has ended, and what it wrote is kept or dropped: the name it held, or was still asking for, is given back. */
+  async end(): Promise<void> {
+    this.closed = true;
+    const mine = this.claimed;
+    if (!mine) return;
+    const got = await mine.held.then(
+      () => true,
+      () => false,
+    );
+    if (got) await this.store.endExtensionClaim(this.extension, mine.name, mine.holder);
   }
 
   /** The action answered: everything it wrote, in one transaction, or none of it. */
