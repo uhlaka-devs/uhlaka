@@ -17,6 +17,7 @@
 import { type Block, blocksForEveryone, cleanListWhere, type ContentType, keepWords, POSTS_TYPE, type Post, withoutRightAnswers, type Words } from '../core/index.ts';
 import { API_KEY_PREFIX, type ApiKey, ENDED, keyEnded, type Scope } from './api-keys.ts';
 import { ADDRESS_LIMIT, type Counted, KEY_LIMIT, type LimitedBy, tooMany, WRITE_LIMIT } from './api-limits.ts';
+import { PROPOSED_SETTINGS, proposalNow, ProposalProblem, type Proposals, type Proposer } from './proposals.ts';
 import type { Store, User } from './store.ts';
 
 export const API_V1 = '/api/v1';
@@ -42,7 +43,7 @@ interface Route {
   path: string;
   summary: string;
   description?: string;
-  tag: 'Site' | 'Pages' | 'Entries' | 'Media' | 'Notes' | 'Keys' | 'Activity';
+  tag: 'Site' | 'Pages' | 'Proposals' | 'Entries' | 'Media' | 'Notes' | 'Keys' | 'Activity';
   /** What the key must be allowed; `open` for what anyone reads, `key` for any key at all. */
   needs: 'open' | 'key' | Scope;
   params?: Param[];
@@ -57,9 +58,13 @@ const DRAFT: Param = { name: 'draft', in: 'query', type: 'boolean', description:
 const TYPE: Param = { name: 'type', in: 'path', required: true, description: 'The content type\'s id, as `GET /types` lists it.' };
 const SLUG = (what: string): Param => ({ name: 'slug', in: 'query', required: true, description: `The ${what}'s address without its slashes: \`about\`, \`ro/despre\`; the home page is the empty one.` });
 
+const PROPOSAL: Param = { name: 'proposal', in: 'query', description: 'A proposal\'s id (ADR 0166): the pages as that proposal has them. Needs a key that may `read`.' };
+const PROPOSAL_ID: Param = { name: 'id', in: 'path', required: true, description: 'The proposal\'s id, as `GET /proposals` lists it.' };
+
 const PAGE_EXAMPLE = { slug: 'about', title: 'About us', description: 'Who we are.', inMenu: true, blocks: [{ type: 'hero', content: { title: 'About us' } }] };
 const ENTRY_EXAMPLE = { slug: 'first-post', title: 'First post', date: '2026-12-02', description: '', excerpt: '', cover: null, categories: [], tags: [], fields: {}, blocks: [] };
 
+const PROPOSAL_EXAMPLE = { id: '5f0c…', title: 'A clearer menu', note: 'Services in one page, a shorter menu.', state: 'open', answer: '', updatedAt: '2026-12-23T10:00:00.000Z', changes: [{ what: 'page:services', kind: 'page', name: 'services', title: 'Services', how: 'new' }, { what: 'site:menu', kind: 'setting', name: 'menu', title: '', how: 'changed' }], preview: 'https://example.com/_/preview/…/', previewUntil: '2026-12-30T10:00:00.000Z' };
 const NOTE_EXAMPLE = {
   id: '5f0c…', kind: 'page', slug: 'about', block: 'b7Kq2', language: '', by: { id: 'u1', name: 'Ana' }, for: { id: 'u2', name: 'Mihai' }, text: 'Is this price still right?', at: '2026-12-22T10:00:00.000Z',
   edited: false, mine: false, removable: false, done: null, settles: true, waits: true, answers: [],
@@ -69,8 +74,8 @@ const NOTE_EXAMPLE = {
 export const ROUTES: readonly Route[] = [
   { method: 'GET', path: '/site', tag: 'Site', needs: 'open', summary: 'The site: its name, address, languages and content types', answer: { description: 'The site.', example: { name: 'Example', url: 'https://example.com', language: 'en', languages: [], types: [{ id: 'posts', name: 'Posts', singular: 'Post', path: 'blog' }], version: '0.1.0' } } },
   { method: 'GET', path: '/me', tag: 'Keys', needs: 'key', summary: 'Who the key acts as, and what it may do', answer: { description: 'The key and its person.', example: { name: 'Ana', role: 'editor', key: { id: 'k3Yq…', name: 'My front end', scopes: ['read'], review: false } } } },
-  { method: 'GET', path: '/pages', tag: 'Pages', needs: 'open', summary: 'Every published page, in menu order', params: [DRAFT], answer: { description: 'The pages, without their blocks.', example: { pages: [{ slug: 'about', title: 'About us', description: 'Who we are.', language: 'en', of: 'about', inMenu: true }] } } },
-  { method: 'GET', path: '/page', tag: 'Pages', needs: 'open', summary: 'One page, as published', params: [SLUG('page'), DRAFT, PREVIEW], answer: { description: 'The page, with its blocks (`docs/content-schema.json`, `$defs/page`).', example: { page: PAGE_EXAMPLE } } },
+  { method: 'GET', path: '/pages', tag: 'Pages', needs: 'open', summary: 'Every published page, in menu order', params: [DRAFT, PROPOSAL], answer: { description: 'The pages, without their blocks.', example: { pages: [{ slug: 'about', title: 'About us', description: 'Who we are.', language: 'en', of: 'about', inMenu: true }] } } },
+  { method: 'GET', path: '/page', tag: 'Pages', needs: 'open', summary: 'One page, as published', params: [SLUG('page'), DRAFT, PROPOSAL, PREVIEW], answer: { description: 'The page, with its blocks (`docs/content-schema.json`, `$defs/page`).', example: { page: PAGE_EXAMPLE } } },
   {
     method: 'PUT',
     path: '/page',
@@ -83,6 +88,12 @@ export const ROUTES: readonly Route[] = [
     answer: { description: 'The draft as kept, what was cleaned away, and its new revision.', example: { page: PAGE_EXAMPLE, issues: [], revision: '2026-12-02T10:01:00.000Z' } },
   },
   { method: 'POST', path: '/page/publish', tag: 'Pages', needs: 'publish', summary: 'Publish a page\'s draft', body: { description: 'The page\'s address.', example: { slug: 'about' } }, answer: { description: 'Done.', example: { published: true } } },
+  { method: 'GET', path: '/proposals', tag: 'Proposals', needs: 'read', summary: 'The proposals, newest first, each with what it changes', description: 'A proposal (ADR 0166) holds changes to several pages, the menu, the header, the footer and the style, kept apart from the site until the owner accepts them all at once. Only a key of the owner or of an editor may use them; a key that sends for review sees the ones it made.', answer: { description: 'The proposals.', example: { proposals: [{ id: PROPOSAL_EXAMPLE.id, title: PROPOSAL_EXAMPLE.title, state: 'sent', changes: PROPOSAL_EXAMPLE.changes }] } } },
+  { method: 'POST', path: '/proposals', tag: 'Proposals', needs: 'write', summary: 'Start a proposal', description: 'Nothing on the site changes, not even a draft, until the owner accepts it in the admin. A key that sends for review may start one too.', body: { description: 'Its name, and what it is for.', example: { title: PROPOSAL_EXAMPLE.title, note: PROPOSAL_EXAMPLE.note } }, answer: { description: 'The proposal, with the address that previews it.', example: { proposal: PROPOSAL_EXAMPLE } } },
+  { method: 'GET', path: '/proposals/{id}', tag: 'Proposals', needs: 'read', summary: 'One proposal: what it changes, and the menu, the header, the footer and the style as it has them', params: [PROPOSAL_ID], answer: { description: 'The proposal; `preview` opens the whole site as it would be, for 7 days, without an account.', example: { proposal: PROPOSAL_EXAMPLE, settings: { menu: null, footer: '© Example' }, style: { name: 'Clear' } } } },
+  { method: 'PUT', path: '/proposals/{id}', tag: 'Proposals', needs: 'write', summary: 'Propose the menu, the header, the footer or the style; or name the proposal', description: `\`settings\` takes only what is given, among ${PROPOSED_SETTINGS.map((name) => `\`${name}\``).join(', ')}; \`style\` is a whole style document. Pages are written with \`PUT /proposals/{id}/page\`.`, params: [PROPOSAL_ID], body: { description: 'What to change of `title`, `note`, `settings` and `style`.', example: { settings: { footer: '© Example' } } }, answer: { description: 'The proposal as `GET` gives it.', example: { proposal: PROPOSAL_EXAMPLE } } },
+  { method: 'PUT', path: '/proposals/{id}/page', tag: 'Proposals', needs: 'write', summary: 'Propose a page: changed, new, or taken away', description: 'Taken as `PUT /page` takes it, with the same `revision`, `keepTheirs`, `create` and `translation`; read it first with `GET /page?proposal=`. With `remove: true`, the page at `slug` is proposed to be taken away.', params: [PROPOSAL_ID], body: { description: 'The page, and the revision it was read at.', example: { page: PAGE_EXAMPLE, revision: '2026-12-02T10:00:00.000Z' } }, answer: { description: 'The page as the proposal keeps it, what was cleaned away, and its new revision.', example: { page: PAGE_EXAMPLE, issues: [], revision: '2026-12-02T10:01:00.000Z' } } },
+  { method: 'POST', path: '/proposals/{id}/send', tag: 'Proposals', needs: 'write', summary: 'Send a proposal to the owner', description: 'The owner sees it in the admin and accepts or refuses it there; no call of this API does. A refused one says why in `answer`; change it and send it again.', params: [PROPOSAL_ID], body: { description: 'What the owner is told, when it is not what the proposal already says.', example: { note: PROPOSAL_EXAMPLE.note } }, answer: { description: 'The proposal, sent.', example: { proposal: { ...PROPOSAL_EXAMPLE, state: 'sent' } } } },
   { method: 'GET', path: '/types/{type}/entries', tag: 'Entries', needs: 'open', summary: 'A type\'s published entries, in the order its list shows them', description: 'Kept by `where` and ordered by `order` (ADR 0109 d3), answered from the table of field values: `where=price:from:10;kind:is:Talk` (a field, then `is`, `not`, `from`, `to`, `set` or `empty`, then a value; at most three, all must hold), `order=start` or `order=-price` (largest, latest or last first). Text and choices are compared without minding case or accents; a day is written `YYYY-MM-DD`, yes or no as `yes` and `no`, a linked entry by its address.', params: [TYPE, { name: 'where', in: 'query', type: 'string', description: 'Conditions, `field:op:value`, separated by `;`.' }, { name: 'order', in: 'query', type: 'string', description: 'The field to order by; `-` before it for the other way.' }, { name: 'limit', in: 'query', type: 'integer', description: `How many, at most ${LIST_MAX}; ${LIST_DEFAULT} unless said.` }, { name: 'offset', in: 'query', type: 'integer', description: 'How many to skip.' }, DRAFT], answer: { description: 'The entries, with how many there are in all.', example: { entries: [ENTRY_EXAMPLE], total: 1 } } },
   { method: 'GET', path: '/types/{type}/entry', tag: 'Entries', needs: 'open', summary: 'One entry, as published', params: [TYPE, SLUG('entry'), DRAFT, PREVIEW], answer: { description: 'The entry.', example: { entry: ENTRY_EXAMPLE } } },
   {
@@ -200,6 +211,15 @@ export interface V1Options {
   draft?: (request: Request, url: URL) => Promise<Response>;
   /** Counts a call (ADR 0140): by its key, or by its address without one; null for what is not counted. */
   limit?: (call: { keyId?: string; address: string; write: boolean }) => Promise<Counted | null>;
+  /** The proposals (ADR 0166): what is done with them, the link that shows one, and running a call inside one. */
+  proposals?: {
+    of: Proposals;
+    /** The address that shows a proposal, and until when. */
+    link: (id: string) => Promise<{ url: string; until: string }>;
+    /** Written in the activity log once done, as every change is (ADR 0106 d2). */
+    record: (request: Request, url: URL, me: User, key: ApiKey, run: () => Promise<Response>) => Promise<Response>;
+    inside: (id: string, me: User, who: Omit<Proposer, 'userId'>, run: () => Promise<Response>) => Promise<Response>;
+  };
   /** A call refused for being over its count, for the operator's numbers (ADR 0140 d5). */
   limited?: (by: LimitedBy) => void;
 }
@@ -228,7 +248,8 @@ export function apiV1(options: V1Options) {
   }
 
   /** Who the key acts as when it writes: a key that sends for review is a contributor, whatever its person (d3). */
-  const actingAs = (found: { user: User; key: ApiKey }): User => (found.key.review && found.user.role !== 'contributor' ? { ...found.user, role: 'contributor' } : found.user);
+  // In a proposal everything it writes waits for the owner anyway, so it writes as its person (ADR 0166 d6).
+  const actingAs = (found: { user: User; key: ApiKey }): User => (found.key.review && found.user.role !== 'contributor' && !proposalNow() ? { ...found.user, role: 'contributor' } : found.user);
 
   /** One of the admin's calls, as the key's person, answered as JSON. */
   async function admin(found: { user: User; key: ApiKey }, method: string, path: string, body?: unknown, raw?: { bytes: ArrayBuffer; length: string }): Promise<{ status: number; data: Record<string, unknown> }> {
@@ -302,16 +323,99 @@ export function apiV1(options: V1Options) {
       options.limited?.(counted.refused.by);
       return answer(tooMany(counted.refused), 429, { ...counted.headers, 'retry-after': String(counted.refused.retryAfter) });
     }
-    const response = await call(request, url, found);
+    const response = await (url.searchParams.get('proposal') ? inside(request, url, found) : call(request, url, found));
     if (counted) for (const [name, value] of Object.entries(counted.headers)) response.headers.set(name, value);
     return response;
+  }
+
+  /** Who asks, as a proposal knows them: the key's name too, unless it is the admin's own page. */
+  const proposer = (found: { user: User; key: ApiKey }): Proposer => ({ userId: found.user.id, ...(found.key.id === 'session' ? {} : { via: found.key.name }), review: found.key.review });
+
+  /** The pages read as a proposal has them (ADR 0166 d6): `?proposal=` with its id. */
+  async function inside(request: Request, url: URL, found: { user: User; key: ApiKey } | null | Response): Promise<Response> {
+    const route = `${request.method} ${url.pathname.slice(API_V1.length)}`;
+    if (!['GET /pages', 'GET /page'].includes(route)) return refused('only GET /pages and GET /page take a proposal; write its pages with PUT /proposals/{id}/page', 400);
+    if (!options.proposals) return refused('no such call', 404);
+    if (found instanceof Response) return found;
+    if (!found) return refused('this call needs a key: Authorization: Bearer uhk_…', 401);
+    const { userId: _own, ...who } = proposer(found);
+    // What a proposal holds is a draft: it is read as one.
+    url.searchParams.set('draft', 'true');
+    return options.proposals.inside(url.searchParams.get('proposal') ?? '', found.user, who, () => call(request, url, found));
+  }
+
+  /** The calls on proposals themselves (ADR 0166 d6). Accepting one is not among them. */
+  async function proposalCall(request: Request, url: URL, found: { user: User; key: ApiKey }, route: string, id: string): Promise<Response> {
+    const with_ = options.proposals;
+    if (!with_) return refused('no such call', 404);
+    if (found.user.role !== 'owner' && found.user.role !== 'editor') return refused('only a key of the owner or of an editor works with proposals', 403);
+    const who = proposer(found);
+    const body = request.method === 'GET' ? {} : ((await request.clone().json().catch(() => ({}))) as Record<string, unknown>);
+    const out = async (at: string): Promise<Record<string, unknown>> => {
+      const { userId: _user, decidedBy: _by, ...proposal } = await with_.of.read(at, who);
+      const link = proposal.state === 'accepted' || proposal.state === 'back' ? null : await with_.link(at);
+      return { ...proposal, ...(link ? { preview: link.url, previewUntil: link.until } : {}) };
+    };
+    /** Read inside the proposal: the settings it may change and the style, as it has them. */
+    const look = (): Promise<Response> =>
+      with_.inside(id, found.user, who, async () => {
+        const site = await store.site();
+        return answer({ proposal: await out(id), settings: Object.fromEntries(PROPOSED_SETTINGS.map((name) => [name, site[name] ?? null])), style: await store.siteStyle() });
+      });
+    try {
+      switch (route) {
+        case 'GET /proposals':
+          return answer({ proposals: (await with_.of.list(who)).map(({ userId: _user, decidedBy: _by, ...one }) => one) });
+        case 'POST /proposals':
+          return await with_.record(request, url, found.user, found.key, async () => answer({ proposal: await out((await with_.of.start(body, who)).id) }, 201));
+        case 'GET /proposals/{id}': {
+          const read = await out(id);
+          // A decided one is only told: what it held is on the site, or was refused for good.
+          return read.state === 'accepted' || read.state === 'back' ? answer({ proposal: read }) : await look();
+        }
+        case 'PUT /proposals/{id}': {
+          const settings = body.settings;
+          if (settings !== undefined && (typeof settings !== 'object' || settings === null || Array.isArray(settings))) return refused('`settings` is an object', 400);
+          const unknown = Object.keys(settings ?? {}).find((name) => !(PROPOSED_SETTINGS as readonly string[]).includes(name));
+          if (unknown) return refused(`"${unknown}" is not part of a proposal; it takes ${PROPOSED_SETTINGS.join(', ')}`, 400);
+          if (body.title !== undefined || body.note !== undefined) await with_.of.describe(id, body, who);
+          for (const [path, said] of [settings ? ['/api/site', { site: settings }] : null, body.style ? ['/api/style', { style: body.style }] : null].filter((one) => one !== null) as [string, Record<string, unknown>][]) {
+            const done = await with_.inside(id, found.user, who, async () => {
+              const sent = said.site ? { site: { ...(await store.site()), ...(said.site as Record<string, unknown>) } } : said;
+              const written = await admin(found, 'PUT', path, sent);
+              return answer(written.status === 200 ? {} : written.data, written.status);
+            });
+            if (!done.ok) return done;
+          }
+          return await look();
+        }
+        case 'PUT /proposals/{id}/page':
+          return await with_.inside(id, found.user, who, async () => {
+            // Taking a page away is proposed, never done by a key: a person deletes in the admin.
+            if (body.remove !== true) return call(request, new URL(`${url.origin}${API_V1}/page`), found);
+            const at = String((body.page as { slug?: unknown } | undefined)?.slug ?? '').replace(/^\/+|\/+$/g, '');
+            const done = await admin(found, 'DELETE', `/api/page?kind=page&slug=${encodeURIComponent(at)}`);
+            return done.status === 200 ? answer({ removed: at }) : answer(done.data, done.status);
+          });
+        case 'POST /proposals/{id}/send':
+          return await with_.record(request, url, found.user, found.key, async () => {
+            await with_.of.send(id, body, who);
+            return answer({ proposal: await out(id) });
+          });
+      }
+    } catch (error) {
+      if (error instanceof ProposalProblem) return answer({ error: error.message, ...error.more }, error.status);
+      throw error;
+    }
+    return refused('no such call', 404);
   }
 
   async function call(request: Request, url: URL, found: { user: User; key: ApiKey } | null | Response): Promise<Response> {
     const path = url.pathname.slice(API_V1.length) || '/';
     const method = request.method;
     const typed = /^\/types\/([^/]+)\/(entries|entry|entry\/publish)$/.exec(path);
-    const shape = typed ? `/types/{type}/${typed[2]}` : path;
+    const one = /^\/proposals\/([^/]+)(\/send|\/page)?$/.exec(path);
+    const shape = typed ? `/types/{type}/${typed[2]}` : one ? `/proposals/{id}${one[2] ?? ''}` : path;
     const route = ROUTES.find((r) => r.path === shape && r.method === method);
     if (!route) return refused(ROUTES.some((r) => r.path === shape) ? 'this call does not take that method' : 'no such call; the calls are in /api/v1/openapi.json', ROUTES.some((r) => r.path === shape) ? 405 : 404);
     if (found instanceof Response) return found;
@@ -321,6 +425,7 @@ export function apiV1(options: V1Options) {
       if (!found) return refused('this call needs a key: Authorization: Bearer uhk_…', 401);
       if (needs !== 'key' && !found.key.scopes.includes(needs)) return refused(`this key may not ${needs === 'read' ? 'read drafts' : needs === 'write' ? 'write' : needs === 'publish' ? 'publish' : needs === 'media' ? 'add files' : 'read the activity log'}`, 403);
     }
+    if (route.tag === 'Proposals') return proposalCall(request, url, found as { user: User; key: ApiKey }, `${method} ${shape}`, one ? decodeURIComponent(one[1] as string) : '');
     const typeId = typed ? decodeURIComponent(typed[1] as string) : '';
     const type = typed ? await typeOf(typeId) : null;
     if (typed && !type) return refused(`no content type "${typeId}"`, 404);
@@ -559,6 +664,7 @@ export function openApi(version: string, server = ''): Record<string, unknown> {
     tags: [
       { name: 'Site', description: 'The site and this description.' },
       { name: 'Pages', description: 'Pages, as published or as drafts.' },
+      { name: 'Proposals', description: 'Changes to pages, the menu and the style, for the owner to accept all at once.' },
       { name: 'Entries', description: 'Entries of the content types.' },
       { name: 'Media', description: 'The media library.' },
       { name: 'Notes', description: 'What the people of the admin say to each other about a draft.' },

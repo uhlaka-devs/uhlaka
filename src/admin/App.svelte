@@ -78,7 +78,7 @@ import {
   type BroughtReady,
   traitOf,
 } from '../core/index.ts';
-import { api, type ExtensionInfo, ExamplesLeft, FieldsRefused, SavedByOther, type SaveConflict, signedIn, type Doc, type Kind, type MediaItem, type NotesState, type NoteThread, type PostInfo, type State, type TranslationInfo, type UploadStatus } from './api.ts';
+import { api, enterProposal, type ExtensionInfo, ExamplesLeft, FieldsRefused, SavedByOther, type SaveConflict, signedIn, type Doc, type Kind, type MediaItem, type NotesState, type NoteThread, type PostInfo, type State, type TranslationInfo, type UploadStatus } from './api.ts';
 import EditingNow from './EditingNow.svelte';
 import NotesPanel from './NotesPanel.svelte';
 import NotesScreen from './NotesScreen.svelte';
@@ -126,6 +126,7 @@ import Forms from './Forms.svelte';
 import Comments from './Comments.svelte';
 import PageLock from './PageLock.svelte';
 import Trash from './Trash.svelte';
+import Proposals from './Proposals.svelte';
 import TemplateWords from './TemplateWords.svelte';
 import Audience from './Audience.svelte';
 import Fields from './Fields.svelte';
@@ -175,7 +176,7 @@ const linkTargets = $derived.by((): LinkTarget[] => {
 });
 const fixed = $derived(translation !== null && !translation.split);
 /** Which section of the admin is showing: a list, or the builder with one page or post open. */
-let view = $state<'settings' | 'pages' | 'sections' | 'forms' | 'layouts' | 'media' | 'trash' | 'messages' | 'orders' | 'coupons' | 'giftcards' | 'reviews' | 'backups' | 'security' | 'check' | 'stats' | 'seo' | 'comments' | 'people' | 'me' | 'review' | 'notes' | 'types' | 'import' | 'export' | 'deploy' | 'extensions' | 'ready' | 'edit' | `list:${string}` | `ext:${string}`>('pages');
+let view = $state<'settings' | 'pages' | 'sections' | 'forms' | 'layouts' | 'media' | 'trash' | 'proposals' | 'messages' | 'orders' | 'coupons' | 'giftcards' | 'reviews' | 'backups' | 'security' | 'check' | 'stats' | 'seo' | 'comments' | 'people' | 'me' | 'review' | 'notes' | 'types' | 'import' | 'export' | 'deploy' | 'extensions' | 'ready' | 'edit' | `list:${string}` | `ext:${string}`>('pages');
 /** Put off until this time, on this device (ADR 0106 d6): the reminder to set up a second factor. */
 const LATER_KEY = 'uhlaka:second-factor-later';
 const LATER_DAYS = 7;
@@ -333,6 +334,40 @@ const owner = $derived(site?.me.role === 'owner');
 let securityDot = $state(false);
 /** The owner and the editors write the whole site; an author and a contributor only their own entries (ADR 0055 d1). */
 const staff = $derived(site?.me.role === 'owner' || site?.me.role === 'editor');
+/** The proposal this tab works in (ADR 0166): the pages, the media and the look of the site, and nothing that reaches visitors. */
+const proposal = $derived(site?.proposal ?? null);
+/** Who changes how the site looks: the owner, and an editor inside a proposal, where it changes nothing yet. */
+const designer = $derived(owner || (staff && proposal !== null));
+let proposalUrl = $state('');
+async function previewProposal(): Promise<void> {
+  if (!proposal) return;
+  // Opened at once, inside the click, so the browser lets it; the address comes when it is made.
+  const tab = window.open('about:blank', '_blank');
+  try {
+    if (saving !== 'saved') await save();
+    proposalUrl = (await api.proposalLink(proposal.id)).path;
+    if (tab) {
+      tab.opener = null;
+      tab.location.replace(proposalUrl);
+    }
+  } catch (error) {
+    tab?.close();
+    fail(error);
+  }
+}
+/** Sent to the owner, and back to the site; the owner goes to the list, where it is accepted. */
+async function finishProposal(send: boolean): Promise<void> {
+  if (!proposal) return;
+  try {
+    if (saving !== 'saved') await save();
+    clearTimeout(siteStyleTimer);
+    await sendSiteStyle();
+    if (send) await api.sendProposal(proposal.id);
+    enterProposal('');
+  } catch (error) {
+    fail(error);
+  }
+}
 
 /** Where the site stands on its static host (ADR 0086 d4), for whoever publishes; null on a site Uhlaka serves. */
 let upload = $state<UploadStatus | null>(null);
@@ -924,7 +959,7 @@ function onFrameMessage(event: MessageEvent): void {
     draw();
   } else if (message.type === 'site') {
     // Edit where you click (ADR 0082 d3): the header or the footer, whole.
-    if (owner) openDesign(message.part === 'footer' ? 'footer' : 'header');
+    if (designer) openDesign(message.part === 'footer' ? 'footer' : 'header');
   } else if (message.type === 'forms-service') {
     openFormService();
   } else if (message.type === 'select') {
@@ -1087,7 +1122,7 @@ async function showTemplate(id: string): Promise<void> {
  * the one before, and a screen opens in a new tab. The key stays where it is.
  */
 const AT = 'at';
-const SCREENS = new Set(['pages', 'sections', 'forms', 'layouts', 'media', 'messages', 'orders', 'coupons', 'giftcards', 'reviews', 'backups', 'security', 'check', 'stats', 'comments', 'people', 'me', 'review', 'notes', 'types', 'import', 'export', 'deploy', 'extensions', 'ready']);
+const SCREENS = new Set(['pages', 'sections', 'forms', 'layouts', 'media', 'trash', 'proposals', 'messages', 'orders', 'coupons', 'giftcards', 'reviews', 'backups', 'security', 'check', 'stats', 'comments', 'people', 'me', 'review', 'notes', 'types', 'import', 'export', 'deploy', 'extensions', 'ready']);
 /** A list asked to start a new page or entry at once (`#at=new/page`), until it has. */
 let adding = $state('');
 /** Set while an address is being followed, so following it does not write a new one. */
@@ -1115,6 +1150,8 @@ $effect(() => {
 async function follow(): Promise<void> {
   const at = new URLSearchParams(location.hash.slice(1)).get(AT);
   if (!at || at === here || !site) return;
+  // Only what a proposal holds has a screen while working in one (ADR 0166 d3).
+  if (site.proposal && !/^(pages$|media$|new\/page$|edit\/page\/|design\/|style$|theme$)/.test(at)) return;
   following = true;
   try {
     if (at === 'settings') {
@@ -1125,7 +1162,7 @@ async function follow(): Promise<void> {
     } else if (at === 'theme' || at === 'style' || at.startsWith('design/')) {
       // `#at=theme` (before ADR 0082) and `#at=style` still lead to the style.
       const part = at === 'theme' || at === 'style' ? 'style' : at.slice('design/'.length);
-      if (owner && (DESIGN_PARTS as readonly string[]).includes(part)) await openDesign(part as DesignPart);
+      if (designer && (DESIGN_PARTS as readonly string[]).includes(part) && !(proposal && part === 'templates')) await openDesign(part as DesignPart);
     } else if (at.startsWith('edit/')) {
       const rest = at.slice('edit/'.length);
       const cut = rest.indexOf('/');
@@ -1242,7 +1279,7 @@ async function removePage(): Promise<void> {
   // Asked first (ADR 0155 d6), and said whether it can be brought back. What only goes back to its default is not a deletion.
   if (!designing) {
     const words = { title: page.title };
-    if (!confirm(translation ? say(t.trash.translationConfirm, { ...words, language: languageName(translation.language) }) : say(info?.published ? t.trash.confirmPublished : t.trash.confirm, words))) return;
+    if (!confirm(proposal && !translation ? say(t.proposals.removeConfirm, words) : translation ? say(t.trash.translationConfirm, { ...words, language: languageName(translation.language) }) : say(info?.published ? t.trash.confirmPublished : t.trash.confirm, words))) return;
   }
   try {
     clearTimeout(saveTimer);
@@ -1694,6 +1731,17 @@ onMount(() => {
   <div class="editor admin" class:building={view === 'edit'}>
     <!-- Like a page builder elsewhere, the builder takes the whole window: the page needs the width. -->
     <nav class="rail" aria-label={t.nav.label} hidden={view === 'edit'}>
+      {#if proposal}
+        <!-- Working in a proposal (ADR 0166 d3): only what it may change. -->
+        <span class="site"><strong>{site.site.name}</strong><small>{t.proposals.working}</small></span>
+        <span class="group">{t.nav.groups.content}</span>
+        <button type="button" aria-current={view === 'pages' ? 'page' : undefined} onclick={() => (view = 'pages')} data-nav="pages"><Icon name="file-text" />{t.nav.pages}</button>
+        <button type="button" aria-current={view === 'media' ? 'page' : undefined} onclick={() => (view = 'media')} data-nav="media"><Icon name="image" />{t.nav.media}</button>
+        <span class="group">{t.nav.groups.design}</span>
+        <button type="button" onclick={() => openDesign('style')} data-nav="style"><Icon name="palette" />{t.look.parts.style}</button>
+        <button type="button" onclick={() => openDesign('header')} data-nav="header"><Icon name="panel-top" />{t.look.parts.header}</button>
+        <button type="button" onclick={() => openDesign('footer')} data-nav="footer"><Icon name="panel-bottom" />{t.look.parts.footer}</button>
+      {:else}
       <!-- The way out to the site, as visitors see it, in a tab of its own (like the admin bar elsewhere). -->
       <a class="site" href="/" target="_blank" rel="noopener" data-view-site><strong>{site.site.name}</strong><small>{t.nav.viewSite} ↗</small></a>
       <!-- In groups, each named by what it holds (ADR 0082 d5). Content types come first: they are the site's own (ADR 0094). -->
@@ -1736,6 +1784,7 @@ onMount(() => {
       <span class="group">{t.nav.groups.people}</span>
       {#if staff}
       <button type="button" aria-current={view === 'review' ? 'page' : undefined} onclick={() => (view = 'review')} data-nav="review"><Icon name="clipboard-check" />{t.nav.review}{waiting ? ` (${waiting})` : ''}</button>
+      <button type="button" aria-current={view === 'proposals' ? 'page' : undefined} onclick={() => (view = 'proposals')} data-nav="proposals"><Icon name="layers" />{t.nav.proposals}{site.proposalsWaiting ? ` (${site.proposalsWaiting})` : ''}</button>
       {/if}
       <!-- Notes from colleagues are everyone's, whatever their role (ADR 0160 d2). -->
       <button type="button" aria-current={view === 'notes' ? 'page' : undefined} onclick={() => (view = 'notes')} data-nav="notes"><Icon name="sticky-note" />{t.nav.notes}{site.notesWaiting ? ` (${site.notesWaiting})` : ''}</button>
@@ -1792,6 +1841,7 @@ onMount(() => {
         <small class="me">{site.me.name || site.me.email}</small>
         <button type="button" onclick={signOut} data-sign-out>{t.door.signOut}</button>
       {/if}
+      {/if}
     </nav>
 
     {#if view !== 'edit'}
@@ -1816,11 +1866,20 @@ onMount(() => {
         <!-- The site closed to visitors (ADR 0139 d8): said at the top of every screen, so it is never forgotten. -->
         <p class="closed-note" role="status" data-closed-note><strong>{site.closed.how === 'soon' ? t.closed.badgeSoon : t.closed.badgeMaintenance}</strong> {t.closed.badgeHint}{#if owner} <button type="button" class="text" onclick={() => ((design = ''), (view = 'settings'))} data-closed-open>{t.closed.change}</button>{/if}</p>
       {/if}
+      {#if proposal}
+        <div class="proposal" role="status" data-proposal-band>
+          <span><strong>{say(t.proposals.band, { title: proposal.title })}</strong> {t.proposals.bandHint}</span>
+          <span class="grow"></span>
+          <button type="button" onclick={previewProposal} data-proposal-band-preview>{t.proposals.preview}</button>
+          <button type="button" onclick={() => finishProposal(false)} data-proposal-leave>{t.proposals.leave}</button>
+          <button type="button" class="primary" onclick={() => finishProposal(!owner)} data-proposal-finish>{owner ? t.proposals.toAccept : t.proposals.send}</button>
+        </div>
+      {/if}
       <div class="content">
         {#if view === 'pages'}
           <div class="stack">
             <ContentList kind="page" items={site.pages} site={site.site} adding={adding === 'page'} onadding={() => (adding = '')} onopen={(slug) => edit(slug, 'page')} layouts={site.site.layouts ?? READY_LAYOUTS} oncreate={(title, layout, start) => createPage(title, 'page', layout, start)} ontranslate={translatePage} onduplicate={staff ? (slug) => duplicatePage(slug, 'page') : undefined} />
-            <p class="to-check"><button type="button" onclick={() => (view = 'check')} data-to-check><Icon name="circle-check-big" />{t.check.heading}</button></p>
+            {#if !proposal}<p class="to-check"><button type="button" onclick={() => (view = 'check')} data-to-check><Icon name="circle-check-big" />{t.check.heading}</button></p>{/if}
           </div>
         {:else if view === 'sections'}
           <Sections sections={site.sections} site={site.site} onopen={(slug) => edit(slug, SECTION_KIND)} oncreate={(title) => createPage(title, SECTION_KIND)} ontranslate={(slug, language) => translatePage(slug, language, SECTION_KIND)} />
@@ -1846,6 +1905,8 @@ onMount(() => {
           <MediaLibrary {owner} />
         {:else if view === 'trash'}
           <Trash {types} people={site.people} onback={({ pages, sections, posts, entries, templates }) => site && (site = { ...site, pages, sections, posts, entries, templates })} />
+        {:else if view === 'proposals'}
+          <Proposals {owner} me={site.me.id} onwaiting={(count) => site && (site = { ...site, proposalsWaiting: count })} onsite={() => void reload()} />
         {:else if view === 'forms'}
           {#key formAsked}<Forms site={site.site} open={formAsked} pages={site.pages.filter((p) => !p.translated && languageOf(site!.site, p.slug) === site!.site.language)} onchange={(forms) => site && (site = { ...site, forms: forms.map((f) => ({ name: f.name, title: f.title })) })} />{/key}
         {:else if view === 'messages'}
@@ -1934,20 +1995,27 @@ onMount(() => {
       <span class="status" data-state={saving} role="status">{failure && saving === 'error' ? `${t.bar.error}: ${failure}` : notice || t.bar[saving]}</span>
       {#if !designing}{#key `${kind}/${page.slug}`}<EditingNow slug={page.slug} {kind} onnewer={heardNewer} onnotes={heardNotes} />{/key}{/if}
       <span class="grow"></span>
-      {#if !designing}<button type="button" class:on={notesOpen} onclick={() => (notesOpen ? (notesOpen = false) : showNotes())} aria-pressed={notesOpen} title={openNotes.length ? say(t.notes.openCount, { count: openNotes.length }) : t.notes.hint} data-notes-mode>{t.notes.open}{openNotes.length ? ` (${openNotes.length})` : ''}</button>{/if}
-      {#if owner}
+      {#if !designing && !proposal}<button type="button" class:on={notesOpen} onclick={() => (notesOpen ? (notesOpen = false) : showNotes())} aria-pressed={notesOpen} title={openNotes.length ? say(t.notes.openCount, { count: openNotes.length }) : t.notes.hint} data-notes-mode>{t.notes.open}{openNotes.length ? ` (${openNotes.length})` : ''}</button>{/if}
+      {#if designer}
       <!-- One way in to how the site looks: Design, beside the page (ADR 0082). -->
       <button type="button" class:on={!!design} onclick={toggleDesign} aria-pressed={!!design} data-design-mode>{design ? t.look.done : t.look.open}</button>
-      {#if site.siteStyleChanged}<button type="button" onclick={publishSiteStyle} title={t.siteStyle.changed} data-publish-style>{t.siteStyle.publish}</button>{/if}
+      {#if site.siteStyleChanged && !proposal}<button type="button" onclick={publishSiteStyle} title={t.siteStyle.changed} data-publish-style>{t.siteStyle.publish}</button>{/if}
       {/if}
-      {#if publicPath && info?.published}<a class="out" href={publicPath} target="_blank" rel="noopener" title={t.bar.viewPageHint} data-view-page>{t.bar.viewPage} ↗</a>{/if}
+      {#if publicPath && info?.published && !proposal}<a class="out" href={publicPath} target="_blank" rel="noopener" title={t.bar.viewPageHint} data-view-page>{t.bar.viewPage} ↗</a>{/if}
       {#if upload?.reach === 'files'}<UploadBar status={upload} done={uploadDone} compact onupload={uploadNow} onclose={() => (uploadDone = null)} onsettings={() => (view = 'deploy')} />{/if}
       <span class="sep"></span>
+      {#if proposal}
+        <!-- Nothing is published from inside a proposal: it is seen whole, and sent. -->
+        <span class="state" title={t.proposals.bandHint} data-proposal-tag>{say(t.proposals.band, { title: proposal.title })}</span>
+        <button type="button" onclick={previewProposal} data-proposal-band-preview>{t.proposals.preview}</button>
+        <button type="button" class="primary" onclick={() => finishProposal(!owner)} data-proposal-finish>{owner ? t.proposals.toAccept : t.proposals.send}</button>
+      {:else}
       <span class="state" data-review-state={review?.state ?? ''}>{review ? (review.state === 'waiting' ? t.review.waiting : t.review.returned) : !info?.published ? t.bar.draft : info.changed || saving !== 'saved' ? t.bar.changed : t.bar.published}</span>
       {#if contributor}
         <button type="button" class="primary" onclick={askReview} disabled={!type || info?.published || (review?.state === 'waiting' && saving === 'saved')} data-ask-review>{t.review.send}</button>
       {:else}
         <button type="button" class="primary" onclick={publish} disabled={info?.published && !info.changed && saving === 'saved'}>{t.bar.publish}</button>
+      {/if}
       {/if}
     </header>
 
@@ -2054,6 +2122,7 @@ onMount(() => {
           trying={tryingStyle}
           ontry={tryStyle}
           onpublish={publishSiteStyle}
+          proposing={proposal !== null}
         />
       {:else if notesOpen && !designing}
         {#key `${kind}/${page.slug}`}
@@ -2100,7 +2169,7 @@ onMount(() => {
               onchange={(path, value) => patch(block.id, (b) => ({ ...b, content: setPath(b.content, path, value) }))}
             />
           {/key}
-          <ExtensionTools extensions={site.extensions} on="block" languages={siteLanguages} onrun={runOnBlock} />
+          <ExtensionTools extensions={proposal ? [] : site.extensions} on="block" languages={siteLanguages} onrun={runOnBlock} />
           {#key block.id}
             <FromPanel
               {block}
@@ -2371,7 +2440,7 @@ onMount(() => {
             }}
           />
         {:else if 'inMenu' in page}
-          {#if kind === 'page' && page.slug !== ''}
+          {#if kind === 'page' && page.slug !== '' && !proposal}
             <label class="field">
               <span>{t.inspector.pageAddress}</span>
               <input type="text" value={page.slug} onchange={(e) => movePage(e.currentTarget)} data-page-address />
@@ -2405,8 +2474,8 @@ onMount(() => {
           <button type="button" onclick={() => page && setBlocks(resetToSiteStyle(page.blocks))}>{t.style.resetPage}</button>
         {/if}
         <p class="hint">{t.inspector.nothing}</p>
-        <ExtensionTools extensions={site.extensions} on="page" languages={siteLanguages} onrun={runOnPage} oneach={everyLanguage && staff ? runEveryLanguage : undefined} />
-        {#if !designing && !sectioning && !translation && !contributor}
+        <ExtensionTools extensions={proposal ? [] : site.extensions} on="page" languages={siteLanguages} onrun={runOnPage} oneach={everyLanguage && staff ? runEveryLanguage : undefined} />
+        {#if !designing && !sectioning && !translation && !contributor && !proposal}
           {#key `${kind}/${page.slug}`}<Schedule slug={page.slug} {kind} />{/key}
           {#if kind === 'page' && page.slug !== ''}{#key page.slug}<PageLock slug={page.slug} />{/key}{/if}
           {#if type}{#key `${kind}/${page.slug}`}<PageLock slug={page.slug} type={kind} />{/key}{/if}
@@ -2488,6 +2557,7 @@ onMount(() => {
   .topbar { display: flex; align-items: center; gap: var(--sp-3); min-height: 3.5rem; padding: var(--sp-2) var(--sp-6); border-bottom: 1px solid var(--outline-variant); background: var(--surface); }
   .topbar .brand { color: var(--primary); font: var(--title-m); font-weight: 800; }
   .topbar .where { font: var(--title-s); }
+  .proposal { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-2) var(--sp-4); background: var(--warning-container); color: var(--on-warning-container); }
   .closed-note { margin: 0; padding: var(--sp-1) var(--sp-3); border-inline-start: 3px solid var(--warning); background: var(--warning-container); color: var(--on-surface); font-size: var(--size-s); }
   .topbar .grow { flex: 1; }
   .topbar .alone { padding: var(--sp-1) var(--sp-3); border: 1px solid var(--warning); border-radius: var(--shape-full); background: var(--warning-container); color: var(--on-surface); font: var(--label-l); white-space: nowrap; }

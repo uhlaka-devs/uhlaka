@@ -192,10 +192,13 @@ function mailServer(mails) {
     await page.locator('[data-level-name]').fill('Premium');
     await page.locator('[data-level-add]').click();
     await page.locator('[data-level="premium"]').waitFor();
+    // Waited for from before each change: the answer may come before the next line runs.
+    const welcomed = page.waitForResponse((r) => r.url().endsWith('/api/visitors') && r.request().method() === 'PUT');
     await page.locator('[data-visitors-welcome]').selectOption('premium');
-    await page.waitForResponse((r) => r.url().endsWith('/api/visitors') && r.request().method() === 'PUT');
+    await welcomed;
+    const given = page.waitForResponse((r) => r.url().includes('/api/visitors/levels'));
     await page.locator('[data-visitor="ana@example.com"] [data-visitor-level="premium"]').check();
-    await page.waitForResponse((r) => r.url().includes('/api/visitors/levels'));
+    await given;
     assert(await page.locator('[data-visitor="ana@example.com"] [data-visitor-level="premium"]').isChecked(), 'a level is named and given to a visitor');
 
     // "My account" in the menu, while the accounts are on.

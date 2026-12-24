@@ -234,6 +234,11 @@ function prepare(): void {
   }
 }
 
+/** The proposal this tab works in (ADR 0166): the canvas is drawn in its style. */
+const proposal = sessionStorage.getItem('uhlaka:proposal');
+const within = proposal ? `&proposal=${encodeURIComponent(proposal)}` : '';
+if (within) siteStyleLink.href = `/admin/site.css?v=0${within}`;
+
 window.addEventListener('message', (event) => {
   if (event.origin !== location.origin || event.source !== parent) return;
   // A block chosen in the page's tree (ADR 0107 d8): selected here too, and brought into view.
@@ -261,7 +266,7 @@ window.addEventListener('message', (event) => {
   if (message.siteStyleVersion !== siteStyleVersion || tried !== trying) {
     siteStyleVersion = message.siteStyleVersion;
     trying = tried;
-    siteStyleLink.href = `/admin/site.css?v=${siteStyleVersion}${trying ? `&try=${encodeURIComponent(trying)}` : ''}`;
+    siteStyleLink.href = `/admin/site.css?v=${siteStyleVersion}${trying ? `&try=${encodeURIComponent(trying)}` : ''}${within}`;
   }
   if (message.links) fillLinks(message.links);
   if (message.scheme) document.documentElement.dataset.scheme = message.scheme;
