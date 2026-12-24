@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test';
 import { checkSite, describeCheck, SERVER_BLOCKS, serverBlock, serverOnly } from '../src/site/check.ts';
 
 const files = new Map<string, string | Uint8Array>([
-  ['index.html', '<a href="/about/">About</a><a class="x" href="/servicii/#oak">Services</a><a href="https://elsewhere.example/">Out</a><a href="//cdn.example/x">CDN</a><img src="/media/a.webp" alt="An oak table"><img src="/media/b.webp" alt=""><a href="/assets/site.css">css</a>'],
+  ['index.html', '<a href="/about/">About</a><a class="x" href="/servicii/#oak">Services</a><a href="https://elsewhere.example/">Out</a><a href="//cdn.example/x">CDN</a><img src="/media/a.webp" alt="An oak table"><img src="/media/b.webp" alt=""><img src="/media/card.webp" alt="" role="presentation"><a href="/assets/site.css">css</a>'],
   ['about/index.html', '<a href="/servicii/?x=1">Again</a><a href="/caf%C3%A9/">Café</a><a href="/%E0%A4%A/">bad</a><img alt="  " src="/media/b.webp"><img src="/media/c&amp;d.webp"><a href="/a&amp;b">amp</a><a href="/blog">blog</a>'],
   ['café/index.html', '<p>ok</p>'],
   ['blog/index.html', '<p>ok</p>'],

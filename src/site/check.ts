@@ -146,7 +146,8 @@ export function checkSite(files: Map<string, string | Uint8Array>): SiteCheck {
     }
     for (const [tag] of contents.matchAll(IMAGE)) {
       const alt = tag.match(ATTRIBUTE('alt'))?.[1] ?? '';
-      if (alt.trim()) continue;
+      // A picture beside words that already say the same (a card's cover, a face beside a name) is marked as decoration.
+      if (alt.trim() || tag.match(ATTRIBUTE('role'))?.[1] === 'presentation') continue;
       add(unnamed, unescape(tag.match(ATTRIBUTE('src'))?.[1] ?? ''), page);
     }
   }
