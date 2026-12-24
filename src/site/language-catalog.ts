@@ -14,6 +14,7 @@ import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { isObject } from '../core/index.ts';
+import { readAtMost } from './read-at-most.ts';
 import { databaseKind } from './store.ts';
 import { type KeyFile, UHLAKA_KEYS } from './signature.ts';
 import { newer } from './update.ts';
@@ -183,8 +184,9 @@ export function languageCatalog(options: { folder: string; fetch?: LanguagesFetc
       if (!under) return null;
       const response = await get(address, { redirect: 'follow', signal: AbortSignal.timeout(10_000) });
       if (!response.ok) return null;
-      const text = await response.text();
-      if (text.length > CATALOG_MAX_BYTES) return null;
+      const bytes = await readAtMost(response, CATALOG_MAX_BYTES);
+      if (!bytes) return null;
+      const text = new TextDecoder().decode(bytes);
       return cleanLanguageCatalog(JSON.parse(text), under);
     } catch {
       return null;
@@ -207,8 +209,9 @@ export function languageCatalog(options: { folder: string; fetch?: LanguagesFetc
     if (before[name]?.sha256 === file.sha256 && existsSync(join(options.folder, name))) return false;
     const response = await get(file.url, { redirect: 'follow', signal: AbortSignal.timeout(30_000) });
     if (!response.ok) throw new Error(`the language could not be downloaded (${response.status})`);
-    const text = await response.text();
-    if (text.length > PACK_MAX_BYTES) throw new Error('a language pack is at most 2 MB');
+    const bytes = await readAtMost(response, PACK_MAX_BYTES);
+    if (!bytes) throw new Error('a language pack is at most 2 MB');
+    const text = new TextDecoder().decode(bytes);
     if (new Bun.CryptoHasher('sha256').update(text).digest('hex') !== file.sha256) throw new Error('the language downloaded is not the one the list names');
     if (!packSignatureHolds(text, file, options.keys)) throw new Error('the language downloaded is not signed by Uhlaka');
     JSON.parse(text);

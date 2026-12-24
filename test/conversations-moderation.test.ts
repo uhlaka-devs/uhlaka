@@ -294,6 +294,15 @@ describe('profiles, badges, following and notices', () => {
       await go('POST', '/_/account/link', { k });
       expect((await go('POST', '/_/topic', { back: '/', type: 'community', title: 'Planing', text: 'By hand?', category: 'Questions', consent: 'yes' })).headers.get('location')).toEndWith('#topic-sent');
       expect((await go('POST', '/_/follow', { back: '/', what: 'community', on: 'yes' })).headers.get('location')).toEndWith('#follow-sent');
+      // Only what they may read: not an entry that is not published, nor one for members they are not.
+      await store.saveEntry('community', { title: 'Secret' });
+      await store.publishEntry('community', 'secret');
+      await store.setAudience('entry', 'community/secret', { who: 'members', levels: ['gold'] });
+      expect((await go('POST', '/_/follow', { back: '/', what: 'entry:community/secret', on: 'yes' })).headers.get('location')).toEndWith('#follow-failed');
+      expect((await go('POST', '/_/follow', { back: '/', what: 'entry:community/nothing', on: 'yes' })).headers.get('location')).toEndWith('#follow-failed');
+      await store.setAudience('entry', 'community/secret', null);
+      expect((await go('POST', '/_/follow', { back: '/', what: 'entry:community/secret', on: 'yes' })).headers.get('location')).toEndWith('#follow-sent');
+      expect((await go('POST', '/_/follow', { back: '/', what: 'entry:community/secret', on: 'no' })).headers.get('location')).toEndWith('#follow-sent');
       const account = await (await go('GET', '/_/account')).text();
       expect(account).toContain('data-account-section="conversations/notices"');
       const data = JSON.parse(await (await go('GET', '/_/account/data')).text()) as { extensions?: { conversations?: { topics: unknown[]; follows: string[] } } };

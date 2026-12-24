@@ -8,6 +8,7 @@
  */
 import { isObject } from '../core/index.ts';
 import { newer } from './update.ts';
+import { readAtMost } from './read-at-most.ts';
 
 /** Where our own extensions are published; `UHLAKA_CATALOG_URL` may name a mirror of the list, whose files are then beside it. */
 export const EXTENSIONS_REPOSITORY = 'uhlaka-devs/uhlaka-extensions';
@@ -99,8 +100,9 @@ export function catalog(options: { fetch?: CatalogFetch; url?: string; now?: () 
       if (!under) return null;
       const response = await get(address, { redirect: 'follow', signal: AbortSignal.timeout(10_000) });
       if (!response.ok) return null;
-      const text = await response.text();
-      if (text.length > CATALOG_MAX_BYTES) return null;
+      const bytes = await readAtMost(response, CATALOG_MAX_BYTES);
+      if (!bytes) return null;
+      const text = new TextDecoder().decode(bytes);
       return cleanCatalog(JSON.parse(text), under);
     } catch {
       return null;
@@ -121,8 +123,9 @@ export function catalog(options: { fetch?: CatalogFetch; url?: string; now?: () 
       if (!entry) throw new Error(`the list of extensions has no "${name}" (or it cannot be reached now)`);
       const response = await get(entry.url, { redirect: 'follow', signal: AbortSignal.timeout(30_000) });
       if (!response.ok) throw new Error(`${entry.displayName} could not be downloaded (${response.status})`);
-      const text = await response.text();
-      if (text.length > PACKAGE_MAX_BYTES) throw new Error('an extension is at most 5 MB');
+      const bytes = await readAtMost(response, PACKAGE_MAX_BYTES);
+      if (!bytes) throw new Error('an extension is at most 5 MB');
+      const text = new TextDecoder().decode(bytes);
       if (new Bun.CryptoHasher('sha256').update(text).digest('hex') !== entry.sha256) throw new Error(`${entry.displayName}: the file downloaded is not the one the list names`);
       return { entry, text };
     },
