@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import type { Mail } from '../src/site/mail.ts';
 import { startRuntime } from '../src/site/runtime.ts';
 import { startEditor } from '../src/site/server.ts';
+import { localShared } from '../src/site/shared.ts';
 import { Store } from '../src/site/store.ts';
 import { forgetKeys } from '../src/parts/visitors/oidc.ts';
 import { fakeProvider, OTHER_ISSUER } from './fake-provider.ts';
@@ -414,6 +415,33 @@ describe('signing in with a provider', () => {
       const started = await tab.go('POST', '/_/account/with/openid/start', {});
       expect(started.status).toBe(400);
       expect(tab.signedIn()).toBe(false);
+    } finally {
+      runtime.stop();
+      await store.close();
+    }
+  });
+
+  test('connecting another way to sign in asks first whether it is them, ten minutes after signing in', async () => {
+    forgetKeys();
+    const store = await site('link-prove');
+    const fake = await fakeProvider();
+    let now = Date.now();
+    const runtime = startRuntime(store, { listen: false, log: () => {}, signInFetch: fake.fetch, mailer: async () => {}, from: 'site@example.com', shared: localShared({ now: () => now }) });
+    await store.setVisitorSettings({ on: true, signup: 'open', ways: { password: true, microsoft: true }, providers: { microsoft: APPS.microsoft } });
+    const db = store.database();
+    const tab = browser((r) => runtime.fetch(r));
+    try {
+      await tab.go('GET', '/_/account');
+      await db.run('INSERT INTO visitors (id, email, name, password, language, created_at, confirmed_at, last_at) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)', ['v1', 'bob@example.com', 'Bob', await Bun.password.hash('a long password', { algorithm: 'argon2id' }), 'en', new Date().toISOString(), new Date().toISOString()]);
+      await tab.go('POST', '/_/account/signin', { email: 'bob@example.com', current: 'a long password' });
+      expect(tab.signedIn()).toBe(true);
+      now += 11 * 60_000;
+      const refused = await tab.go('POST', '/_/account/with/microsoft/start', { link: 'yes' });
+      expect(refused.status).toBe(403);
+      expect(await refused.text()).toContain('data-account-prove');
+      expect((await tab.go('POST', '/_/account/prove', { current: 'a long password' })).headers.get('location')).toContain('said=proved');
+      const linked = await signInWith(tab, fake, 'microsoft', { sub: 'm-bob', tid: '9188040d-6c67-4c5b-b112-36a304b66dad', email: 'bob@example.com' }, { link: true });
+      expect(linked.back.headers.get('location')).toBe('/_/account?said=linked');
     } finally {
       runtime.stop();
       await store.close();

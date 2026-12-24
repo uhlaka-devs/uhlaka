@@ -209,4 +209,38 @@ describe('confirming it is them (audit of 2026-12-24)', () => {
       await store.close();
     }
   });
+
+  test('a first password is set only once it is them: else it would confirm the address change itself', async () => {
+    const store = await site('prove-first-password');
+    let now = Date.now();
+    const sent: Mail[] = [];
+    const runtime = startRuntime(store, { listen: false, log: () => {}, mailer: async (mail) => void sent.push(mail), from: 'site@example.com', shared: localShared({ now: () => now }) });
+    await store.setVisitorSettings({ on: true, signup: 'open', ways: { password: true, passkey: true, code: true } });
+    const tab = browser((r) => runtime.fetch(r));
+    try {
+      await tab.go('POST', '/_/account/code', { email: 'ion@example.com' });
+      await runtime.chores(new Date());
+      const code = /(\d{4} \d{4})/.exec(sent.at(-1)?.text ?? '')?.[1] as string;
+      const finish = await (await tab.go('POST', '/_/account/code/check', { email: 'ion@example.com', code })).text();
+      const t = /name="t" value="([^"]+)"/.exec(finish)?.[1] as string;
+      await tab.go('POST', '/_/account/code/finish', { t, name: 'Ion', consent: 'yes' });
+      expect(tab.signedIn()).toBe(true);
+      now += 11 * 60_000;
+      const refused = await tab.go('POST', '/_/account/password', { password: 'a first long password' });
+      expect(refused.status).toBe(403);
+      const page = await refused.text();
+      expect(page).toContain('data-account-prove');
+      expect(page).toContain('name="send"');
+      expect(await store.database().rows("SELECT id FROM visitors WHERE email = 'ion@example.com' AND password != ''")).toEqual([]);
+      // With the code from the address, it is set.
+      await tab.go('POST', '/_/account/prove', { send: 'yes' });
+      await runtime.chores(new Date());
+      const mine = /(\d{4} \d{4})/.exec(sent.at(-1)?.text ?? '')?.[1] as string;
+      await tab.go('POST', '/_/account/prove', { code: mine });
+      expect((await tab.go('POST', '/_/account/password', { password: 'a first long password' })).headers.get('location')).toContain('said=password');
+    } finally {
+      runtime.stop?.();
+      await store.close();
+    }
+  });
 });
