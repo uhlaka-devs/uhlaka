@@ -70,6 +70,8 @@ export function testHost(options: TestHostOptions = {}) {
   for (const [c, list] of Object.entries(options.rows ?? {})) rows[c] = list;
   const calls: { url: URL; method: string; headers: Record<string, string>; body: string }[] = [];
   const later: { action: string; input: unknown; minutes: number }[] = [];
+  /** The names it claimed, in order (ADR 0110 d6). Nothing waits here: two actions at once are tried with the program. */
+  const claims: string[] = [];
   const files: { order: string; name: string; type: string; data: string; buyer?: boolean }[] = [];
   const filed = new Map<string, (typeof files)[number]>();
   const moved: string[] = [];
@@ -136,6 +138,7 @@ export function testHost(options: TestHostOptions = {}) {
         return { rows: found.slice(offset, offset + (q.limit ?? 100)), count: found.length };
       },
     },
+    claim: async (name) => void claims.push(name),
     later: async (action, input, minutes = 0) => (later.push({ action, input, minutes }), `l${later.length}`),
     files: {
       put: async (file) => {
@@ -267,5 +270,5 @@ export function testHost(options: TestHostOptions = {}) {
       sent: async (invoice, said) => (sent[invoice] = { ...said, extension: 'test', updatedAt: new Date().toISOString() }),
     },
   };
-  return { host, rows, calls, later, files, moved, mail, texts, orders, members, sent };
+  return { host, rows, calls, claims, later, files, moved, mail, texts, orders, members, sent };
 }
