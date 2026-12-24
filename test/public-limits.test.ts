@@ -31,6 +31,8 @@ test('orders and the e-mails a visitor asks for, a cart\'s changes and searches:
     expect((await post('/_/checkout', '203.0.113.7')).status).toBe(429);
     expect((await post('/_/stock', '203.0.113.7')).status).toBe(429);
     expect((await post('/_/checkout', '198.51.100.9')).status).not.toBe(429);
+    // This computer itself is not counted: a proxy here that does not say who it forwards is every visitor.
+    expect((await statuses('/_/checkout', '127.0.0.1', 12)).includes(429)).toBe(false);
     // An IPv6 network counts as one place.
     await statuses('/_/checkout/remind', '2001:db8:1:2::1', 10);
     expect((await post('/_/checkout', '2001:db8:1:2::99')).status).toBe(429);

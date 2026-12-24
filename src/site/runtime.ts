@@ -437,8 +437,9 @@ export function startRuntime(
   const tooMany = async (ip: string): Promise<boolean> => (await shared.hit(`unlock:${ip}`, 10 * 60_000)) > 10;
   /** Asks of the shop and the search from one place (a network, for IPv6) in their window, before the site answers it to wait. */
   const tooOften = async (what: keyof typeof PUBLIC_LIMITS, ip: string): Promise<boolean> => {
-    // Without the client's address (a test, a call from inside the program) there is no place to count.
-    if (!ip) return false;
+    // Without the client's address (a test, a call from inside the program) there is no place to count. Nor from this
+    // computer itself: a proxy on it that does not say who it forwards would make every visitor one, and hold the whole shop.
+    if (!ip || /^(127\.|::1$|::ffff:127\.)/.test(ip)) return false;
     const [most, ms] = PUBLIC_LIMITS[what];
     return (await shared.hit(`public-${what}:${addressGroup(ip)}`, ms)) > most;
   };
