@@ -87,6 +87,11 @@ drafts included, the pages it took away put back from the trash, the ones it
 added sent to the trash, the menu and the style as before. What was changed
 after it was accepted is named first, in the same way.
 
+A page it took away and that was then **deleted for good** from the trash
+does not come back: the proposal's copy of it is deleted with it, so "delete
+for good" keeps its word (ADR 0155 d3). David chose this on 2026-12-24, after
+the end-to-end check before beta 1 found the page coming back.
+
 A refused, accepted or taken back proposal is deleted after 30 days. One not
 decided stays.
 

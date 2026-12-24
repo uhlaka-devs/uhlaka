@@ -2032,8 +2032,28 @@ export class Store {
     if (kind === 'page' || kind === 'section') {
       await this.run('DELETE FROM versions WHERE kind = ? AND slug = ?', [kind, trashKey(id)]);
       await this.run('DELETE FROM notes WHERE kind = ? AND slug = ?', [kind === 'section' ? '_section' : kind, trashKey(id)]);
+      await this.forgetTakenAway(id);
     } else await this.deleteEntry(kind, trashKey(id));
     await this.run('DELETE FROM trash WHERE id = ?', [id]);
+  }
+
+  /**
+   * A page an accepted proposal took away keeps a copy in the proposal, to
+   * come back if it is taken back (ADR 0166 d5). Deleted for good, the copy
+   * goes too (ADR 0155 d3): taking the proposal back then leaves it out.
+   */
+  private async forgetTakenAway(trash: string): Promise<void> {
+    for (const row of await this.rows<{ id: string; put_back: string }>(`SELECT id, put_back FROM proposals WHERE ${this.dialect.contains('put_back')}`, [trash])) {
+      let undo: { pages?: { before: unknown; trash?: string }[] };
+      try {
+        undo = JSON.parse(row.put_back);
+      } catch {
+        continue;
+      }
+      if (!Array.isArray(undo.pages) || !undo.pages.some((p) => p.trash === trash)) continue;
+      for (const page of undo.pages) if (page.trash === trash) page.before = null;
+      await this.run('UPDATE proposals SET put_back = ? WHERE id = ?', [JSON.stringify(undo), row.id]);
+    }
   }
 
   /** Deletes for good what has been in the trash longer than TRASH_DAYS (ADR 0155 d3). */
