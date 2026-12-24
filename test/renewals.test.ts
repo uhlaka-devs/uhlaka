@@ -388,6 +388,11 @@ describe('days free told apart by more than the address, a plan changed into ano
       // EUR 60.00 for the year, less half of RON 30.00 (RON 15.00, EUR 3.00).
       expect(Math.abs(o.data.lines[0]!.price - (6000 - 300))).toBeLessThanOrEqual(2);
       expect(o.data.lines[0]!.detail?.replace(/\u00a0/g, ' ')).toMatch(/^Less €3\.0\d left of Monthly$/);
+      // What is left is given once: the same change asked again is the order made, not another one.
+      const again = JSON.parse(await (await post('/_/x/payer/change', { order: monthly, product: 'products/monthly', to: 'products/yearly', period: { ...period, currency: 'EUR' } })).text()) as { id: string };
+      expect(again.id).toBe(changed.id);
+      // Once that change is paid, the earlier order is not changed into another plan again: its new order is.
+      expect((await post('/_/x/payer/change', { order: monthly, product: 'products/monthly', to: 'products/weekly', period })).status).toBe(409);
     } finally {
       stop();
     }

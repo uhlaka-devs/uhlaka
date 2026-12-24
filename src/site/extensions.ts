@@ -30,6 +30,9 @@ import { ExtensionWork } from './extension-work.ts';
 import { openMailQueue } from './mail-queue.ts';
 import { addressAgreed, addressMayBeWritten, callingCode, cleanNumber, cleanPosts, forgetAddress, GIVEN, linkToAgree, NUMBERS, numberMayBeTexted, postsHtml, rememberAddress, rememberNumber } from './extension-addresses.ts';
 import { METRICS, type Metrics } from './metrics.ts';
+import { readAtMost } from './read-at-most.ts';
+
+export { readAtMost };
 
 const sha256 = (text: string): string => new Bun.CryptoHasher('sha256').update(text).digest('hex');
 /** The largest picture an extension is given (ADR 0059 d3). */
@@ -120,34 +123,6 @@ export const ROUTE_SANDBOX = "sandbox; default-src 'none'; img-src 'self' data:;
  * browser runs (`RUNS`) or not a type at all, then plain text. `text/html`
  * is kept: the runtime gives it the site's rules.
  */
-/** An answer's bytes, read until `max`: null as soon as it holds more, the rest never read. */
-export async function readAtMost(response: Response, max: number): Promise<Uint8Array | null> {
-  if (Number(response.headers.get('content-length') ?? 0) > max) {
-    await response.body?.cancel().catch(() => {});
-    return null;
-  }
-  if (!response.body) return new Uint8Array(0);
-  const reader = response.body.getReader();
-  const parts: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > max) {
-      await reader.cancel().catch(() => {});
-      return null;
-    }
-    parts.push(value);
-  }
-  const out = new Uint8Array(size);
-  let at = 0;
-  for (const part of parts) {
-    out.set(part, at);
-    at += part.byteLength;
-  }
-  return out;
-}
 
 export function routeType(given: string | undefined, fallback: string): string {
   if (given === undefined) return fallback;
@@ -464,9 +439,11 @@ export function extensionHost(
    * answer (ADR 0110 d2). The fifth time within ten minutes, it is turned
    * off, and the Extensions screen says why until the owner turns it on.
    */
-  async function crashed(extension: InstalledExtension, reason: string): Promise<void> {
+  async function crashed(extension: InstalledExtension, reason: string, counted = true): Promise<void> {
     const name = extension.manifest.name;
     metrics.extension(name).crashes++;
+    // Not counted toward turning it off: what anyone on the internet can ask as often as they like (amended 2026-12-24).
+    if (!counted) return log(`${extension.manifest.displayName}: ${reason}`);
     const now = clock();
     const recent = (crashes.get(name) ?? []).filter((at) => now - at < CRASH_WINDOW_MS);
     recent.push(now);
@@ -922,8 +899,13 @@ export function extensionHost(
     return one;
   }
 
-  /** Runs one of an extension's actions and gives back what it answered. */
-  async function run(name: string, actionName: string, input: unknown): Promise<unknown> {
+  /**
+   * Runs one of an extension's actions and gives back what it answered. A
+   * call `fromVisitor`, one of its routes asked by anyone, that does not
+   * answer in time is stopped as any other, but does not count toward
+   * turning the extension off: a stranger cannot turn it off by asking.
+   */
+  async function run(name: string, actionName: string, input: unknown, fromVisitor = false): Promise<unknown> {
     const extension = await store.extension(name);
     if (!extension) throw new Error(`no extension "${name}" is installed`);
     if (!extension.enabled) throw new Error(`${extension.manifest.displayName} is turned off`);
@@ -954,7 +936,7 @@ export function extensionHost(
           const said = `did not answer within ${action.timeoutSeconds} seconds`;
           reject(new Error(`${extension.manifest.displayName} ${said}`));
           stop(name);
-          void crashed(extension, `it ${said}`);
+          void crashed(extension, `it ${said}`, !fromVisitor);
         }, action.timeoutSeconds * 1000);
       });
       const value = await Promise.race([answered, late]);
@@ -1060,7 +1042,7 @@ export function extensionHost(
     };
     let answer: unknown;
     try {
-      answer = await run(name, found.action, input);
+      answer = await run(name, found.action, input, true);
     } catch (error) {
       log(`${extension.manifest.displayName} could not answer /_/x/${name}/${found.path}: ${error instanceof Error ? error.message : String(error)}`);
       return say('the extension could not answer\n', 502);

@@ -5,11 +5,11 @@
  * share them (Valkey on a server); what a visitor sends goes under `/_/`.
  */
 import { timingSafeEqual } from 'node:crypto';
-import { clientAddress } from './client-address.ts';
+import { addressGroup, clientAddress } from './client-address.ts';
 import type { Mailer } from './mail.ts';
 import { lockOf, membersOf } from './export.ts';
 import { contentsOf, SiteBuilder } from './built.ts';
-import { SESSION_COOKIE } from './accounts.ts';
+import { INSIDER_COOKIE, SESSION_COOKIE } from './accounts.ts';
 import { mediaResponse } from './serve-media.ts';
 import { acceptsGzip, COMPRESS_MIN_BYTES, COMPRESSIBLE, gzipKept, gzipTag, sameTag } from './compress.ts';
 import { faviconOf } from './favicon.ts';
@@ -21,6 +21,7 @@ import { type ClockState, startClock } from './clock.ts';
 import { counted } from './metrics.ts';
 import { type Health, operator } from './operator.ts';
 import { type Batches, batches, type DrawPage, type ExtensionHostApi, extensionHost, type Spawn } from './extensions.ts';
+import { textAtMost } from './read-at-most.ts';
 import { routePage, sitePageFrame } from './route-page.ts';
 import { PREVIEW_PATH, previewPage, readPreviewToken } from './preview.ts';
 import { PROPOSAL_KIND, proposalPage } from './proposal-preview.ts';
@@ -40,6 +41,8 @@ import { openMailQueue } from './mail-queue.ts';
 import type { EditTarget } from './admin-bar.ts';
 
 /** The shop's other pages (ADR 0135): a cart's reminder, the box at checkout, stock, the wishlist, a review's picture. */
+/** How many asks from one place, in how long: orders and the e-mails a visitor asks for; a cart's changes; searches. Far above what a person does. */
+const PUBLIC_LIMITS = { order: [10, 10 * 60_000], cart: [200, 10 * 60_000], search: [120, 60_000] } as const;
 const SHOP_PATHS = /^\/_\/(cart\/(back|stop)\/[A-Za-z0-9_-]+|checkout\/remind|stock|wishlist|review-picture\/[A-Za-z0-9_-]+)\/?$/;
 
 export interface Runtime {
@@ -433,6 +436,15 @@ export function startRuntime(
 
   /** Passwords a visitor may try in a window: enough for a person, too few to guess one. */
   const tooMany = async (ip: string): Promise<boolean> => (await shared.hit(`unlock:${ip}`, 10 * 60_000)) > 10;
+  /** Asks of the shop and the search from one place (a network, for IPv6) in their window, before the site answers it to wait. */
+  const tooOften = async (what: keyof typeof PUBLIC_LIMITS, ip: string): Promise<boolean> => {
+    // Without the client's address (a test, a call from inside the program) there is no place to count. Nor from this
+    // computer itself: a proxy on it that does not say who it forwards would make every visitor one, and hold the whole shop.
+    if (!ip || /^(127\.|::1$|::ffff:127\.)/.test(ip)) return false;
+    const [most, ms] = PUBLIC_LIMITS[what];
+    return (await shared.hit(`public-${what}:${addressGroup(ip)}`, ms)) > most;
+  };
+  const busy = (): Response => new Response('Too many asks from here. Wait a few minutes, then try again.\n', { status: 429, headers: { 'content-type': 'text/plain; charset=utf-8', 'retry-after': '300', 'cache-control': 'no-store' } });
   /** And for each page, from everywhere at once: a guesser who comes from many addresses is still slowed to a crawl. */
   const tooManyFor = async (slug: string): Promise<boolean> => (await shared.hit(`unlock-page:${slug}`, 10 * 60_000)) > UNLOCK_PAGE_TRIES;
   const cookieOf = (request: Request, name: string): string => {
@@ -593,8 +605,9 @@ export function startRuntime(
     }
     if (url.pathname === '/_/unlock' && request.method === 'POST') {
       // A password given for a page behind one (ADR 0043): right, and the visitor keeps its key; wrong, and they are told.
-      if (Number(request.headers.get('content-length') ?? 0) > 4096) return new Response('too large\n', { status: 413 });
-      const fields = new URLSearchParams((await request.text()).slice(0, 4096));
+      const sent = await textAtMost(request, 4096);
+      if (sent === null) return new Response('too large\n', { status: 413 });
+      const fields = new URLSearchParams(sent);
       const back = /^\/(?!\/)[^\s\\#?]*$/.test(fields.get('back') ?? '') ? (fields.get('back') as string) : '/';
       const body = await fileOf(back.endsWith('/') ? `${back.slice(1)}index.html` : back.slice(1));
       const slug = typeof body === 'string' ? lockOf(body) : null;
@@ -607,6 +620,7 @@ export function startRuntime(
       });
     }
     if (url.pathname === '/_/search' && (request.method === 'GET' || request.method === 'HEAD')) {
+      if (await tooOften('search', ip)) return busy();
       const main = await fileOf('404.html');
       if (typeof main !== 'string') return new Response('nothing is published yet\n', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } });
       const query = (url.searchParams.get('q') ?? '').trim().slice(0, SEARCH_MAX_QUERY);
@@ -624,7 +638,11 @@ export function startRuntime(
     }
     // The cart, checkout and an order (ADR 0065 d4): not found while the shop is off (d10).
     // And what ADR 0135 adds: a cart's reminder, "E-mail me when it's back", the wishlist and the pictures of reviews.
-    if (url.pathname === '/_/cart' || url.pathname === '/_/checkout' || url.pathname.startsWith('/_/order/') || SHOP_PATHS.test(url.pathname)) return shop.fetch(request, url, shopDeps);
+    if (url.pathname === '/_/cart' || url.pathname === '/_/checkout' || url.pathname.startsWith('/_/order/') || SHOP_PATHS.test(url.pathname)) {
+      // An order placed, or an e-mail asked for, is limited per place, as the forms are (ADR 0022); a cart changes more often.
+      if (request.method === 'POST' && (await tooOften(/^\/_\/(checkout|stock|checkout\/remind)\/?$/.test(url.pathname) ? 'order' : 'cart', ip))) return busy();
+      return shop.fetch(request, url, shopDeps);
+    }
     // A visitor's account (ADR 0064 d1): not found while the accounts are off (d8).
     if (url.pathname === '/_/account' || url.pathname.startsWith('/_/account/')) return visitors.fetch(request, url, ip);
     // A writer's picture (ADR 0130): an empty one while visitor accounts are off, so pages built before draw only the initial.
@@ -643,7 +661,7 @@ export function startRuntime(
     }
     if (url.pathname === MEASURE_FRAME_PATH && (request.method === 'GET' || request.method === 'HEAD')) {
       // What the checkout and an order tell the services from (ADR 0156 d4): a page with nothing in it, at an address that says nothing.
-      const line = seeing.person || cookieOf(request, SESSION_COOKIE) ? '' : lineOf(String((await fileOf('404.html')) ?? ''));
+      const line = seeing.person || cookieOf(request, SESSION_COOKIE) || cookieOf(request, INSIDER_COOKIE) ? '' : lineOf(String((await fileOf('404.html')) ?? ''));
       const services = cleanServices(servicesOf(line));
       if (!measures(services)) return new Response('not found\n', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', ...HEADERS } });
       return new Response(`<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<meta name="robots" content="noindex">\n<title></title>\n${line}\n</head>\n<body></body>\n</html>\n`, {
@@ -713,7 +731,8 @@ export function startRuntime(
       if (closed) return closed;
     }
     /** Someone signed in to the admin, whose pages no outside service's script may run on (ADR 0156 d4). */
-    const insider = seeing.person === true || cookieOf(request, SESSION_COOKIE) !== '';
+    // Also when they arrive by a link from another site, which brings the marker but not the session.
+    const insider = seeing.person === true || cookieOf(request, SESSION_COOKIE) !== '' || cookieOf(request, INSIDER_COOKIE) !== '';
     const locked = typeof body === 'string' ? lockOf(body) : null;
     if (locked !== null) {
       // Behind a password: shown only to a visitor holding its key, and kept by no cache in between.

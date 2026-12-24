@@ -25,6 +25,8 @@ const oidc = (): Promise<typeof import('./oidc.ts')> => import('./oidc.ts');
 import { visitorSchema } from './schema.ts';
 import { throttle } from '../../site/throttle.ts';
 import { sameOrigin } from '../../site/same-origin.ts';
+import { formAtMost, textAtMost } from '../../site/read-at-most.ts';
+import { addressGroup } from '../../site/client-address.ts';
 
 export const VISITOR_COOKIE = `${NAME}_visitor`;
 const SESSION_DAYS = 30;
@@ -33,9 +35,14 @@ const LINK_HOURS = 24;
 /** An account whose address is not confirmed in this time is deleted (ADR 0064 d6). */
 const UNCONFIRMED_DAYS = 7;
 const PASSWORD_MAX = 200;
-/** Messages asked for one address, and from one visitor, in an hour: enough for a person, too few to fill someone's mailbox. */
+/**
+ * Messages asked for one address from one place, from one place for all, and
+ * for one address from everywhere, in an hour: enough for a person, too few to
+ * fill someone's mailbox, and a stranger elsewhere does not use up theirs.
+ */
 const MAILS_PER_ADDRESS = 3;
 const MAILS_PER_VISITOR = 10;
+const MAILS_PER_ADDRESS_ALL = 10;
 const HOUR = 3_600_000;
 /** A picture as it comes, at most (ADR 0130): what a phone's photo weighs; it is kept far smaller. */
 export const PICTURE_MAX = 5 * 1024 * 1024;
@@ -275,7 +282,9 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
   const tooMany = (email: string, ip: string): Promise<boolean> => tries.blocked(email, ip);
   const failed = (email: string, ip: string): Promise<void> => tries.failed(email, ip);
   const mayMail = async (email: string, ip: string): Promise<boolean> =>
-    (await shared.hit(`visitor-mail:${hashed(email)}`, HOUR)) <= MAILS_PER_ADDRESS && (await shared.hit(`visitor-mail-from:${hashed(ip || 'unknown')}`, HOUR)) <= MAILS_PER_VISITOR;
+    (await shared.hit(`visitor-mail:${hashed(`${email} ${addressGroup(ip || 'unknown')}`)}`, HOUR)) <= MAILS_PER_ADDRESS &&
+    (await shared.hit(`visitor-mail-from:${hashed(addressGroup(ip || 'unknown'))}`, HOUR)) <= MAILS_PER_VISITOR &&
+    (await shared.hit(`visitor-mail-all:${hashed(email)}`, HOUR)) <= MAILS_PER_ADDRESS_ALL;
 
   // What a visitor's browser is told.
   const cookieOf = (request: Request, name = VISITOR_COOKIE): string => {
@@ -337,15 +346,16 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         const length = Number(request.headers.get('content-length') ?? 0);
         // A browser says how long the form is; one that says nothing is read, and its file still held to the limit.
         if (me && length <= PICTURE_MAX + 65_536 && (request.headers.get('content-type') ?? '').startsWith('multipart/form-data')) {
-          const given = await request.formData().catch(() => null);
+          const given = await formAtMost(request, PICTURE_MAX + 65_536);
           const file = given?.get('picture');
           sent = { bytes: file instanceof Blob && file.size > 0 && file.size <= PICTURE_MAX ? new Uint8Array(await file.arrayBuffer()) : null, remove: given?.get('remove') === 'yes' };
           const asked = given?.get('l');
           if (typeof asked === 'string') fields.set('l', asked.slice(0, 20));
         }
       } else {
-        if (Number(request.headers.get('content-length') ?? 0) > 16_384) return plain('too large', 413);
-        fields = new URLSearchParams((await request.text()).slice(0, 16_384));
+        const sent = await textAtMost(request, 16_384);
+        if (sent === null) return plain('too large', 413);
+        fields = new URLSearchParams(sent);
       }
     } else if (request.method !== 'GET' && request.method !== 'HEAD') return plain('not found', 404);
     const field = (name: string, max = 500): string => (fields.get(name) ?? '').slice(0, max);
@@ -871,7 +881,8 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
       }
       case '/_/account/code': {
         // A code by e-mail (ADR 0138 d3): asked for, then its link opened.
-        if (!settings.ways.code) return plain('not found', 404);
+        // Its link also comes with the code a provider's sign-in asks for (ADR 0138 d6).
+        if (!settings.ways.code && !(anyProvider(settings.ways) && !post)) return plain('not found', 404);
         if (me) return to('/_/account');
         if (!post) {
           const k = (url.searchParams.get('k') ?? '').slice(0, 100);
@@ -914,7 +925,9 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
           if (!raw) return draw(said.accountLinkGone, `<p>${linkTo('', said.accountSignIn)}</p>`, undefined, 410);
           const { email: address, back, attempt, pending } = JSON.parse(raw) as { email: string; back: string; attempt: string; pending?: Pending };
           await shared.del(`visitor-code:${attempt}`);
-          return proved(address, backOf(back), {}, pending);
+          // A provider waiting on the address is linked only in the browser that started it (ADR 0138 d6); elsewhere the link signs in, and links nothing.
+          const here = hashed(cookieOf(request, CODE_COOKIE).slice(0, 100)) === attempt;
+          return proved(address, backOf(back), here ? { 'set-cookie': codeCookie(secure, '', 0) } : {}, here ? pending : undefined);
         }
         const address = cleanEmail(field('email', 300));
         const back = backOf(field('back'));

@@ -185,6 +185,15 @@ describe('crashes and memory (d2)', () => {
     host.close();
   });
 
+  test('a route anyone may ask that does not answer is stopped, but never turns the extension off', async () => {
+    const { store, host, metrics } = await installed('late-route');
+    for (let i = 0; i < CRASHES_MAX; i++) await expect(host.run('bounded', 'never', {}, true)).rejects.toThrow('did not answer within 1 seconds');
+    await Bun.sleep(100);
+    expect((await store.extension('bounded'))?.enabled).toBe(true);
+    expect(metrics.extension('bounded').crashes).toBe(CRASHES_MAX);
+    host.close();
+  }, 15_000);
+
   test.if(process.platform === 'linux')('a process that holds more memory than its limit is stopped', async () => {
     // A limit below what any Bun process holds: the first look stops it.
     const { host, metrics, log } = await installed('memory', { memoryMb: 1 });

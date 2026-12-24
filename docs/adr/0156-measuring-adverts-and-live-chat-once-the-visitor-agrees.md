@@ -86,6 +86,12 @@ site's own address, so this matters more than it looks:
 - a page reached from one of those is not told as where the visitor was;
 - a content file or a ready-made site cannot bring ids of its own.
 
+Someone signed in who arrives by a link from another site does not bring the
+session cookie (`SameSite=Strict`). A second cookie, `uhlaka_insider`, set and
+cleared with the session, `SameSite=Lax` and letting nobody in, says they use
+this browser, and their pages are answered without the services as well
+(amended 2026-12-24, after the audit of that day).
+
 What is left: if a service's script were taken over while an owner has a
 public page open and then signs in to the admin in the same browser, it could
 act as them. A script taken over could also look out of the hidden frame at the

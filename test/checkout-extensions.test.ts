@@ -268,6 +268,10 @@ describe('the fourth format at checkout', () => {
       let extras = (await call('GET', `/api/shop/orders/extensions?id=${id}&l=ro`)).body;
       expect(extras).toEqual({ actions: [{ extension: 'payer', action: 'invoice', label: 'Fă factura' }, { extension: 'payer', action: 'sneak', label: 'Sneak' }], files: [] });
       expect((await call('POST', '/api/shop/orders/run', { id, extension: 'payer', action: 'nothing' })).status).toBe(404);
+      // Only from the order, where the right to handle orders is checked; never through the extension's own route.
+      const elsewhere = await call('POST', '/api/extensions/payer/run/invoice', { input: { id } });
+      expect(elsewhere.status).toBe(400);
+      expect(elsewhere.body.error).toBe('an action on an order is run from the order');
       const ran = await call('POST', '/api/shop/orders/run', { id, extension: 'payer', action: 'invoice' });
       expect(ran.body.said).toBe('Invoice 1 made.');
       expect((ran.body.order as { tracking: string }).tracking).toBe('AWB123');

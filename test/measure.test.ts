@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cleanServices, measures, normalizeSite, serviceId, serviceOrigins } from '../src/core/index.ts';
 import { runContentImport } from '../src/import/uhlaka.ts';
-import { SESSION_COOKIE } from '../src/site/accounts.ts';
+import { INSIDER_COOKIE, SESSION_COOKIE } from '../src/site/accounts.ts';
 import { exportSite } from '../src/site/export.ts';
 import { MEASURE_SCRIPT, MEASURE_SCRIPT_PATH, measureLine, servicesOf } from '../src/site/measure-script.ts';
 import { startRuntime } from '../src/site/runtime.ts';
@@ -107,7 +107,8 @@ describe('the pages', () => {
     const visitor = await runtime.fetch(get('/'));
     const etag = visitor.headers.get('etag') as string;
     expect((await runtime.fetch(get('/', { 'if-none-match': etag }))).status).toBe(304);
-    for (const page of [await runtime.fetch(get('/', { 'if-none-match': etag }), '', { person: true }), await runtime.fetch(get('/', { cookie: `${SESSION_COOKIE}=x`, 'if-none-match': etag }))]) {
+    // Arriving by a link from another site, the session stays behind (SameSite=Strict); the marker beside it comes along.
+    for (const page of [await runtime.fetch(get('/', { 'if-none-match': etag }), '', { person: true }), await runtime.fetch(get('/', { cookie: `${SESSION_COOKIE}=x`, 'if-none-match': etag })), await runtime.fetch(get('/', { cookie: `${INSIDER_COOKIE}=1`, 'if-none-match': etag }))]) {
       expect(page.status).toBe(200);
       expect(page.headers.get('etag')).toBeNull();
       expect(page.headers.get('cache-control')).toBe('private, no-store');
@@ -115,6 +116,7 @@ describe('the pages', () => {
       expect(await page.text()).toContain('data-measure-off="');
     }
     expect((await runtime.fetch(get('/_/measure', { cookie: `${SESSION_COOKIE}=x` }))).status).toBe(404);
+    expect((await runtime.fetch(get('/_/measure', { cookie: `${INSIDER_COOKIE}=1` }))).status).toBe(404);
     runtime.stop();
   });
 

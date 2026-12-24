@@ -234,6 +234,44 @@ describe('signing in with a provider', () => {
     }
   });
 
+  test('the link mailed with that code links Facebook only in the browser that asked; elsewhere it signs in alone', async () => {
+    forgetKeys();
+    const store = await site('facebook-link');
+    const fake = await fakeProvider();
+    const sent: Mail[] = [];
+    const runtime = startRuntime(store, { listen: false, log: () => {}, signInFetch: fake.fetch, mailer: async (mail) => void sent.push(mail), from: 'site@example.com' });
+    // Signing in by code is off: the link of a provider's code still opens.
+    await store.setVisitorSettings({ on: true, signup: 'open', ways: { password: true, facebook: true }, providers: { facebook: APPS.facebook } });
+    const db = store.database();
+    const asker = browser((r) => runtime.fetch(r));
+    const owner = browser((r) => runtime.fetch(r));
+    try {
+      await asker.go('GET', '/_/account');
+      await db.run('INSERT INTO visitors (id, email, name, password, language, created_at, confirmed_at, last_at) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)', ['v1', 'dan@example.com', 'Dan', await Bun.password.hash('a long password', { algorithm: 'argon2id' }), 'en', new Date().toISOString(), new Date().toISOString()]);
+      const linkOf = async (tab: ReturnType<typeof browser>, sub: string): Promise<string> => {
+        const { back } = await signInWith(tab, fake, 'facebook', { sub, name: 'Someone' });
+        const t = /name="t" value="([^"]+)"/.exec(await back.text())?.[1] as string;
+        await tab.go('POST', '/_/account/with/address', { t, email: 'dan@example.com' });
+        await runtime.chores(new Date());
+        return /\/_\/account\/code\?k=([\w-]+)/.exec(sent.at(-1)?.text ?? '')?.[1] as string;
+      };
+      // Asked in one browser, opened in another: signed in, and nothing linked.
+      const k = await linkOf(asker, 'f-other');
+      expect((await owner.go('GET', `/_/account/code?k=${k}`)).status).toBe(200);
+      expect((await owner.go('POST', '/_/account/code/check', { k })).status).toBe(303);
+      expect(owner.signedIn()).toBe(true);
+      expect(await db.rows('SELECT provider, subject FROM visitor_identities')).toEqual([]);
+      // Opened where it was asked: linked.
+      const again = browser((r) => runtime.fetch(r));
+      const mine = await linkOf(again, 'f-dan');
+      expect((await again.go('POST', '/_/account/code/check', { k: mine })).status).toBe(303);
+      expect(await db.rows('SELECT provider, subject, visitor_id FROM visitor_identities')).toEqual([{ provider: 'facebook', subject: 'f-dan', visitor_id: 'v1' }]);
+    } finally {
+      runtime.stop();
+      await store.close();
+    }
+  });
+
   test('a wrong answer signs nobody in: another browser, a nonce, a key, an app', async () => {
     forgetKeys();
     const store = await site('wrong');

@@ -1106,6 +1106,8 @@ export async function startEditor(
     if (part === 'run' && request.method === 'POST') {
       const action = installed.manifest.actions.find((a) => a.name === what);
       if (!action) return json({ error: `${installed.manifest.displayName} has no action "${what}"` }, 404);
+      // An action on an order runs from the order, for whoever handles the orders (ADR 0076 d4.2), never from here.
+      if (action.on === 'order') return json({ error: 'an action on an order is run from the order' }, 400);
       if (!action.on && !owner && !(me.role === 'editor' && reportsOf(installed.manifest).includes(action.name))) return refused;
       // An action on the library is given its pictures by the program only (ADR 0119), never what a caller sends.
       if (action.on === 'media') return json({ error: 'pictures are described from the media library' }, 400);
@@ -2624,7 +2626,9 @@ export async function startEditor(
       // A form from another site is refused, by its Origin or Referer (ADR 0106, amended 2026-12-18); the cookie is SameSite=Strict, so it would not come with one either.
       if (!sameOrigin(request, [publicAddress])) return json({ error: 'wrong origin' }, 403);
       const fields = new URLSearchParams((await request.text()).slice(0, 4096));
-      return new Response(null, { status: 303, headers: { location: backTo(fields.get('back')), 'set-cookie': await people.signOut(request, ip), 'cache-control': 'no-store' } });
+      const out = new Response(null, { status: 303, headers: { location: backTo(fields.get('back')), 'cache-control': 'no-store' } });
+      for (const line of await people.signOut(request, ip)) out.headers.append('set-cookie', line);
+      return out;
     }
     if (request.method !== 'GET') return json({ error: 'not found' }, 404);
     if (url.pathname.startsWith(MEDIA_PREFIX)) {
