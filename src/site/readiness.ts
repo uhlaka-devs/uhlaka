@@ -58,7 +58,7 @@ export interface FindingPlace {
   block?: string;
 }
 
-export type FindingId = 'closed' | 'home' | 'examples' | 'unpublished' | 'broken' | 'redirect' | 'unnamed' | 'skipped' | 'vague' | 'empty' | 'contrast' | 'long' | 'duplicate' | 'hidden' | 'blocked' | 'untranslated';
+export type FindingId = 'closed' | 'home' | 'examples' | 'footer' | 'unpublished' | 'broken' | 'redirect' | 'unnamed' | 'skipped' | 'vague' | 'empty' | 'contrast' | 'long' | 'duplicate' | 'hidden' | 'blocked' | 'untranslated';
 
 /** What the server changes when asked, from the list itself (d4); the rest are fixed on the screen the finding opens. */
 export type FixId = 'publish' | 'link' | 'redirect' | 'describe' | 'colours' | 'title' | 'show';
@@ -263,6 +263,11 @@ export async function readiness(deps: ReadinessDeps): Promise<Readiness> {
   for (const page of await store.draftPages()) {
     const left = exampleWordsIn(page.blocks, examples);
     if (left.length) add({ id: 'examples', group: 'visitors', state: 'do', text: left[0] as string }, [pagePath(page.slug)], (known) => blockWith(known.blocks, (b) => exampleWordsIn([{ ...b, children: [] }], examples).length > 0));
+  }
+  // The footer, on every page, as the ready-made site wrote it: a business that is not the owner's.
+  for (const [language, footer] of [[site.language, site.footer], ...Object.entries(site.translations ?? {}).map(([l, t]) => [l, t.footer] as const)] as const) {
+    const left = footer.trim() && examples.find((e) => footer.includes(e));
+    if (left) add({ id: 'footer', group: 'visitors', state: 'do', text: footer.trim(), ...(language !== site.language ? { language } : {}) });
   }
   // A page visitors are led to that is still a draft: answered once it is published, nowhere until then.
   for (const { href, from } of now?.broken ?? []) {

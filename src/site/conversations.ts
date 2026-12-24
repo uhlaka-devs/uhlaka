@@ -629,7 +629,7 @@ export async function talkPage(store: Store, request: Request, url: URL, deps: T
     const comments = (await Promise.all(posts.comments.slice(0, 50).map(async (c) => ({ c, on: await titleOf(c.type, c.entry) })))).filter((one) => one.on !== null);
     const list = (rows: string[]): string => (rows.length ? `<ul class="account-rows">${rows.join('')}</ul>` : `<p>${escape(words.profileNone)}</p>`);
     const badgeText = (badge: string): string => (badge === 'moderator' ? words.badgeModerator : badge.slice(7));
-    const face = `<span class="profile-picture profile-picture-large" aria-hidden="true">${escape(initialOf(member.name))}<img src="${pictureHref(profile[1] as string)}" alt="" width="96" height="96"></span>`;
+    const face = `<span class="profile-picture profile-picture-large" aria-hidden="true">${escape(initialOf(member.name))}<img src="${pictureHref(profile[1] as string)}" alt="" role="presentation" width="96" height="96"></span>`;
     const inside =
       face +
       (marks.length ? `<p class="comment-tools" data-profile-badges>${marks.map((b) => `<span class="comment-badge">${escape(badgeText(b))}</span>`).join(' ')}</p>` : '') +

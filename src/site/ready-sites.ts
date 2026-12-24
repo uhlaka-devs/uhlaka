@@ -60,13 +60,16 @@ const examplesOf = new WeakMap<ReadySite, string[]>();
  * The example sentences of ready-made sites' pages, in English and in every
  * language each carries, for the check before publishing (ADR 0123 p2): a
  * page that still holds one is not published, as with the ready-made parts'
- * words (ADR 0107 d1). Names, addresses and short labels are left out.
+ * words (ADR 0107 d1). Names, addresses and short labels are left out, but
+ * for the footer's line, which "Ready to publish" (ADR 0162) also reads.
  */
 export function readyExamples(sites: readonly ReadySite[]): string[] {
   return sites.flatMap((site) => {
     let found = examplesOf.get(site);
     if (!found) {
-      const english = readyWordsIn(site.file.pages ?? []).filter((w) => w.trim().length >= EXAMPLE_LENGTH);
+      // The footer names a business that is not the owner's ("Clay & Ash · 8 Garden Lane"), however short it is.
+      const footer = typeof site.file.settings?.footer === 'string' && site.file.settings.footer.trim() ? [site.file.settings.footer.trim()] : [];
+      const english = [...readyWordsIn(site.file.pages ?? []).filter((w) => w.trim().length >= EXAMPLE_LENGTH), ...footer];
       found = [...english, ...Object.values(site.head.words).flatMap((told) => english.map((w) => told[w] ?? '').filter((w) => w.trim().length >= EXAMPLE_LENGTH))];
       examplesOf.set(site, found);
     }

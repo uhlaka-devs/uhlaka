@@ -210,6 +210,7 @@
   "admin.check.groups.security": "Securitate",
   "admin.check.home": "Pagina de start nu e publicată: vizitatorii nu găsesc nimic la adresa site-ului.",
   "admin.check.examples": "Are încă texte de exemplu: „{text}”. Nu se publică până nu sunt înlocuite sau șterse.",
+  "admin.check.footer": "Subsolul spune încă ce a scris site-ul gata făcut: „{text}”. Vizitatorii îl văd pe fiecare pagină; scrie-l pe al tău în Design, Subsol.",
   "admin.check.unpublished": "Vizitatorii sunt trimiși la „{title}” ({text}), care nu e publicată.",
   "admin.check.redirect": "Adresa veche {from} duce la {to}: {problem}.",
   "admin.check.on": "Pe",

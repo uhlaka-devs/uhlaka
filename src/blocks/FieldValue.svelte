@@ -42,7 +42,7 @@ const number = (n: number): string => {
     {#each linked as entry (entry.slug)}
       <li>
         <a href={entryPath(target, entry.slug)}>
-          {#if entry.cover}{@const pa = pic(entry.cover.src, 'card')}<img src={entry.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} style={pa.style} alt="" loading="lazy" decoding="async" />{/if}
+          {#if entry.cover}{@const pa = pic(entry.cover.src, 'card')}<img src={entry.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} style={pa.style} alt="" role="presentation" loading="lazy" decoding="async" />{/if}
           <span>{entry.title}</span>
         </a>
       </li>

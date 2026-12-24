@@ -104,6 +104,16 @@ describe('the list', () => {
     expect(report.waiting).toEqual([{ kind: 'page', slug: '', title: 'Home again', changed: true }]);
   });
 
+  test('a footer still as the ready-made site wrote it, in each language', async () => {
+    const store = await site({ language: 'en', languages: ['ro'], footer: 'Clay & Ash · Handmade', translations: { ro: { footer: 'Clay & Ash · Lucrate manual' } } });
+    await store.savePage({ slug: '', title: 'Home', blocks: [] });
+    await store.publish('');
+    const report = await read(store, null, ['Clay & Ash · Handmade', 'Clay & Ash · Lucrate manual']);
+    expect(of(report, 'footer')).toMatchObject([{ state: 'do', group: 'visitors', text: 'Clay & Ash · Handmade' }, { state: 'do', text: 'Clay & Ash · Lucrate manual', language: 'ro' }]);
+    await store.setSite({ ...(await store.site()), footer: 'Atelier Ioana · Sibiu', translations: { ro: { footer: 'Atelier Ioana · Sibiu' } } });
+    expect(of(await read(store, null, ['Clay & Ash · Handmade', 'Clay & Ash · Lucrate manual']), 'footer')).toEqual([]);
+  });
+
   test('entries are places too, in each language', async () => {
     const store = await site({ language: 'en', languages: ['ro'] });
     await store.savePage({ slug: '', title: 'Home', blocks: [] });

@@ -713,7 +713,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
     const picturePart = async (visitor: Visitor): Promise<string> => {
       const kept = await store.visitorPicture(visitor.id);
       const shown = kept
-        ? `<img class="profile-picture" src="${at('/picture')}${query ? '&amp;' : '?'}v=${encodeURIComponent(kept.at)}" alt="" width="96" height="96">`
+        ? `<img class="profile-picture" src="${at('/picture')}${query ? '&amp;' : '?'}v=${encodeURIComponent(kept.at)}" alt="" role="presentation" width="96" height="96">`
         : `<span class="profile-picture" aria-hidden="true">${escape(initialOf(visitor.name || visitor.email))}</span>`;
       const hidden = language === site.language ? '' : `<input type="hidden" name="l" value="${escape(language)}">`;
       return (

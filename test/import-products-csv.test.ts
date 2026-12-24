@@ -80,6 +80,7 @@ describe("Shopify's export", () => {
     expect(read.csv).toEqual({ products: 3, here: 0, prices: false, stock: false });
     expect(read.notes.join('\n')).toContain('"Gift card"');
     expect(read.notes.join('\n')).toContain('"Image Position"');
+    expect(read.notes.join('\n')).toContain('show as out of stock: "Linen shirt" (S / Blue)');
     // Shopify's vendor is the brand (ADR 0165 d3).
     expect(mug!.product.brand).toBe('Studio');
     const moved = planProducts(SHOPIFY, { type: { ...PRODUCTS, path: 'shop' }, answers: wooAnswers({}, 'RON'), today: '2026-12-22', here: [] });

@@ -96,6 +96,8 @@ because the Worker's tests had left mail going through a socket that never
 answers. To look for such a leak, run the files in another order with
 `bun test --randomize --seed=<n> <files>` (it also reorders the tests inside
 each file, and some of them rely on their order, so read only the leak).
+CI gives each test 15 seconds (`--timeout=15000`) instead of Bun's 5: the
+shared runners stall now and then, and a test of 2 seconds once took 16.
 
 Coverage is counted over the whole source tree: the unit tests, and what the
 browser ran in the end-to-end tests, traced back to the source lines. CI fails

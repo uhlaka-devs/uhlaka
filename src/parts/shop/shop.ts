@@ -1723,7 +1723,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
             linesPart(said, freeFirst(taxed.lines).map((l) => ({ ...l, href: l.href })), money) +
               (post ? '' : measured('begin_checkout', taxed.lines, totals.total, currency)) +
               totalsPart(said, totals, money, method ? method.name : null, settings.vat, taxNote(rule, buyerCountry, vatNumber)) +
-              checkoutForm(said, settings, { action: `/_/checkout${query}`, typed, bad, methods: methodsAll(), money, subtotal: totals.subtotal, total: totals.total, payments, countries: countriesFor(language, homeCountry), delivered: sending, digital, due, remind: settings.carts.on, reviewMail: settings.reviewMail.on, texts: texting }),
+              checkoutForm(said, settings, { action: `/_/checkout${query}`, typed, bad, methods: methodsAll(), money, subtotal: totals.subtotal, total: totals.total, payments, countries: countriesFor(language, homeCountry), country: shipTo, delivered: sending, digital, due, remind: settings.carts.on, reviewMail: settings.reviewMail.on, texts: texting }),
             notice,
             status,
           );
