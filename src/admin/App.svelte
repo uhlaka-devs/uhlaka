@@ -1075,6 +1075,7 @@ async function editAt(place: { kind: string; slug: string; block?: string }): Pr
 /** The screen a finding is fixed on: one of the menu's, or a part of Design. */
 function openFromCheck(to: string): void {
   if (to === 'design/style') void openDesign('style');
+  else if (to === 'design/footer') void openDesign('footer');
   else if (to.startsWith('templates/')) void openTemplates(to.slice('templates/'.length));
   else {
     design = '';

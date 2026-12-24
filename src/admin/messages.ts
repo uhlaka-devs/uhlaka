@@ -86,6 +86,7 @@ export const en = {
     groups: { visitors: 'What visitors find', links: 'Links', pictures: 'Pictures', access: 'Accessibility', search: 'Search engines', languages: 'Languages', security: 'Security' } as Record<string, string>,
     home: 'The home page is not published: visitors find nothing at the site\'s address.',
     examples: 'Still holds example words: "{text}". It is not published until they are replaced or deleted.',
+    footer: 'The footer still says what the ready-made site wrote: "{text}". Visitors see it on every page; write your own in Design, Footer.',
     unpublished: 'Visitors are led to "{title}" ({text}), which is not published.',
     broken: 'A link leads to {text}, an address the site does not have. The site is not exported until it is fixed.',
     unnamed: 'This picture has no description, for people who cannot see it.',

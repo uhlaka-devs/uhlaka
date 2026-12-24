@@ -173,6 +173,10 @@ describe('the check before publishing (ADR 0123 p2)', () => {
     for (const language of LANGUAGES) expect(examples.has(restaurant.words[language]![sentence]!)).toBe(true);
     expect(examples.has('Book a table')).toBe(false);
     expect(examples.has('Trattoria del Ponte')).toBe(false);
+    // The footer's line names a business that is not the owner's, short as it is.
+    const footer = 'Trattoria del Ponte · 14 River Street · Open Tuesday to Sunday';
+    expect(examples.has(footer)).toBe(true);
+    for (const language of LANGUAGES) expect(examples.has(restaurant.words[language]![footer]!)).toBe(true);
   });
 
   test('a page taken from one is not published until its example sentences are replaced, in the site\'s language too', async () => {
