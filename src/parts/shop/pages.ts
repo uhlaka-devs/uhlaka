@@ -144,6 +144,8 @@ export interface OrderData {
   tax?: { rule: 'oss' | 'reverse'; country: string; number?: string; checked?: string };
   /** Money given back on part of it (ADR 0135 d1), in the order given; absent: none. */
   refunds?: Refund[];
+  /** A refund the payment's provider is being asked for (ADR 0135 d1): another is refused until it answers. */
+  giving?: { id: string; at: string };
   /** The gift card that paid part of it (ADR 0135 d2): its key, and what it gave up in its own currency, given back if the order is cancelled. */
   giftCard?: { id: string; taken: number; currency: string };
 }

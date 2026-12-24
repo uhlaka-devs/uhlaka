@@ -596,6 +596,9 @@ export function depositLines(lines: OrderData['lines'], counted: TotalsLine[], c
 /** The coupon a deposit keeps for its rest (ADR 0154 d10). */
 const depositCoupon = (c: TotalsCoupon): DepositCoupon => ({ code: c.code, kind: c.kind, value: c.value, ...(c.free ? { free: true as const } : {}), ...(c.buy !== undefined ? { buy: c.buy } : {}), ...(c.get !== undefined ? { get: c.get } : {}), ...(c.once ? { once: true as const } : {}) });
 
+/** How long a refund being asked of the provider holds off another: longer than any provider takes to answer. */
+const GIVING_MS = 10 * 60_000;
+
 export async function openShop(store: Store, invoicerOf: () => Invoicer | null = () => null, refunderOf: () => Refunder | null = () => null, textingOf: () => Texting | null = () => null): Promise<Shop> {
   const db: Database = store.database();
   await db.make(shopSchema(db.kind));
@@ -2560,18 +2563,22 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       // What a gift card paid (ADR 0135 d2) was never the provider's to give back.
       const byProvider = dueOf(order.data.totals) - (order.data.refunds ?? []).filter((r) => r.way === 'provider').reduce((n, r) => n + r.total, 0);
       if (refund.total > byProvider) return { error: `the payment took only ${byProvider} of this order; a gift card paid the rest: give that back as a gift card`, status: 409 };
-      // Claimed before the money moves: of two people giving money back at once, only one asks the extension.
+      // One refund at a time is asked of the provider: another, even one that read the order after this claim, waits for its answer.
+      if (order.data.giving && Date.now() - Date.parse(order.data.giving.at) < GIVING_MS) return { error: 'money is being given back on this order already: wait, then open it again', status: 409 };
+      // Claimed before the money moves, on the order itself: of two people giving money back at once, only one asks the extension.
       const read = order.updatedAt;
+      const readData = JSON.stringify(order.data);
       const claimed = new Date(Math.max(Date.now(), Date.parse(read) + 1)).toISOString();
-      if ((await db.changed('UPDATE shop_orders SET updated_at = ? WHERE id = ? AND updated_at = ?', [claimed, order.id, read])) !== 1) {
+      const giving: OrderData = { ...order.data, giving: { id: refund.id, at: claimed } };
+      if ((await db.changed('UPDATE shop_orders SET data = ?, updated_at = ? WHERE id = ? AND updated_at = ?', [JSON.stringify(giving), claimed, order.id, read])) !== 1) {
         return { error: 'someone else changed this order: open it again', status: 409 };
       }
-      order = { ...order, updatedAt: claimed };
+      order = { ...order, data: giving, updatedAt: claimed };
       try {
         refund.said = await refunder.refund(order.data.payment, { order: askOf(order), refund: { id: refund.id, amount: refund.total, currency: order.data.currency, reason } });
       } catch (error) {
         // Nothing was given back: the order is left as it was read.
-        await db.run('UPDATE shop_orders SET updated_at = ? WHERE id = ? AND updated_at = ?', [read, order.id, claimed]);
+        await db.run('UPDATE shop_orders SET data = ?, updated_at = ? WHERE id = ? AND updated_at = ?', [readData, read, order.id, claimed]);
         return { error: error instanceof Error ? error.message : String(error), status: 502 };
       }
     }
@@ -2582,7 +2589,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     const whole = refundedWhole({ ...order.data, refunds });
     const at = new Date().toISOString();
     const state: OrderState = whole ? 'refunded' : order.state;
-    const data: OrderData = { ...order.data, refunds, history: whole ? [...order.data.history, { state, at }] : order.data.history };
+    const { giving: _given, ...kept } = order.data;
+    const data: OrderData = { ...kept, refunds, history: whole ? [...order.data.history, { state, at }] : order.data.history };
     // Kept only on the order as it was read: two people giving money back do not both give it.
     if ((await db.changed('UPDATE shop_orders SET state = ?, data = ?, updated_at = ? WHERE id = ? AND updated_at = ?', [state, JSON.stringify(data), at, order.id, order.updatedAt])) !== 1) {
       return { error: 'someone else changed this order: open it again', status: 409 };
@@ -3412,6 +3420,16 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     const from = Date.parse(String(period?.from ?? ''));
     const until = Date.parse(String(period?.until ?? ''));
     if (!Number.isFinite(from) || !Number.isFinite(until) || until <= from) throw new Error('the period paid is given by when it started and when it ends');
+    // What is left of the period is given once. The same change asked again is the order already made; another one, while
+    // that waits to be paid, takes its place; once one is paid, it is that order's plan that changes next.
+    for (const row of await db.rows<Row>("SELECT * FROM shop_orders WHERE state NOT IN ('cancelled', 'refunded') AND data LIKE ?", [`%"changes":"${earlier.id}"%`])) {
+      const made = asOrder(row);
+      if (made.data.changes !== earlier.id) continue;
+      if (made.data.lines[0]?.product === next) return { ...lentOrder(made), link: orderLink(site, null, made) };
+      if (made.state !== 'waiting') throw new Error(`this plan was changed already, by order ${made.number}: change that one`);
+      const dropped = await change(made, { state: 'cancelled' }, null);
+      if ('error' in dropped) throw new Error(dropped.error);
+    }
     const left = Math.max(0, Math.min(1, (until - Date.now()) / (until - from)));
     // What is left is counted in the earlier order's currency, then brought to the new one: back to the main currency at the
     // earlier order's frozen rate, then at today's rate of the new one (ADR 0154 d4).

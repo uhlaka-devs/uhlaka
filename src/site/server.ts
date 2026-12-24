@@ -1106,6 +1106,8 @@ export async function startEditor(
     if (part === 'run' && request.method === 'POST') {
       const action = installed.manifest.actions.find((a) => a.name === what);
       if (!action) return json({ error: `${installed.manifest.displayName} has no action "${what}"` }, 404);
+      // An action on an order runs from the order, for whoever handles the orders (ADR 0076 d4.2), never from here.
+      if (action.on === 'order') return json({ error: 'an action on an order is run from the order' }, 400);
       if (!action.on && !owner && !(me.role === 'editor' && reportsOf(installed.manifest).includes(action.name))) return refused;
       // An action on the library is given its pictures by the program only (ADR 0119), never what a caller sends.
       if (action.on === 'media') return json({ error: 'pictures are described from the media library' }, 400);
