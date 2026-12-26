@@ -1187,9 +1187,9 @@ export const api = {
   turnOffTwoFactorFor: (id: string) => call<People>('POST', '/api/users/two-factor/off', { id }),
   // Passkeys, sessions, the activity log and a second factor for everyone (ADR 0106).
   passkeys: () => call<{ passkeys: PasskeyInfo[]; me: Me }>('GET', '/api/me/passkeys'),
-  passkeyQuestion: () => call<{ options: PasskeyCreation }>('POST', '/api/me/passkeys', {}),
+  passkeyQuestion: (password: string) => call<{ options: PasskeyCreation }>('POST', '/api/me/passkeys', { password }),
   addPasskey: (name: string, response: unknown) => call<{ passkeys: PasskeyInfo[]; me: Me }>('PUT', '/api/me/passkeys', { name, response }),
-  removePasskey: (id: string) => call<{ passkeys: PasskeyInfo[]; me: Me }>('DELETE', `/api/me/passkeys?id=${encodeURIComponent(id)}`),
+  removePasskey: (id: string, password: string) => call<{ passkeys: PasskeyInfo[]; me: Me }>('DELETE', `/api/me/passkeys?id=${encodeURIComponent(id)}`, { password }),
   signInQuestion: (ticket = '') => call<{ options: PasskeyRequest }>('POST', '/api/session/passkey/options', ticket ? { ticket } : {}),
   signInPasskey: (response: unknown, ticket = '') => call<{ me: Me }>('POST', '/api/session/passkey', { response, ...(ticket ? { ticket } : {}) }),
   sessions: () => call<{ sessions: SessionInfo[] }>('GET', '/api/me/sessions'),

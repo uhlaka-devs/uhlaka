@@ -247,6 +247,35 @@ describe('giving money back from the Orders screen', () => {
     await settled(store);
   });
 
+  test('one asked a moment after another, while the provider is still answering: asked once, the other told to wait', async () => {
+    let asks = 0;
+    let release: () => void = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    const refunder: Refunder = {
+      can: async () => true,
+      refund: async () => {
+        asks++;
+        await held;
+        return 're_once';
+      },
+    };
+    const { store, id, shop, call } = await site('provider-later', anOrder('stripe:card'), refunder);
+    await shop.lent.paid(id);
+    const first = call('POST', '/api/shop/refund', { id, shipping: true, way: 'provider' });
+    // The second reads the order after the first claimed it.
+    while (asks === 0) await Bun.sleep(5);
+    const second = await call('POST', '/api/shop/refund', { id, shipping: true, way: 'provider' });
+    expect(second.status).toBe(409);
+    expect(second.body).toEqual({ error: 'money is being given back on this order already: wait, then open it again' });
+    release();
+    expect((await first).status).toBe(200);
+    expect(asks).toBe(1);
+    const order = (await call('GET', `/api/shop/orders?id=${id}`)).body.order as Order;
+    expect(order.data.giving).toBeUndefined();
+    expect((order.data.refunds ?? []).map((r) => r.said)).toEqual(['re_once']);
+    await settled(store);
+  });
+
   test('an extension that refuses leaves the order as it was: the next refund is not told someone else changed it', async () => {
     let yes = false;
     const refunder: Refunder = { can: async () => true, refund: async () => (yes ? 're_2' : Promise.reject(new Error('Stripe: not now'))) };

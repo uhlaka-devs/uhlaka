@@ -54,6 +54,9 @@ David chose A to every question below (2026-12-11). So:
   brings its own languages, as the program's do. The program's six are in all
   six interface languages (English, French, Spanish, Portuguese, Italian,
   Romanian); a test fails while any word lacks one.
+  *Amended 2026-12-23:* German is a seventh language of every ready-made site,
+  the program's six and the fourteen in the extensions; the test asks for it
+  too.
 
 ### How it was built (2026-12-12)
 

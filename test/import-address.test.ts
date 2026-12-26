@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { readOldSite, readRobots, siteImages, siteRoot } from '../src/import/crawl.ts';
+import { locations, readOldSite, readRobots, siteImages, siteRoot } from '../src/import/crawl.ts';
 import { readPage } from '../src/import/oldpage.ts';
 import { fullPicture, planOldSite } from '../src/import/oldsite.ts';
 import { runImport } from '../src/import/run.ts';
@@ -238,6 +238,13 @@ test('pictures are asked for at the size worth keeping', () => {
   expect(full('https://static.wixstatic.com/media/a~mv2.gif/v1/fill/w_1,h_1/a.gif')).toBe('https://static.wixstatic.com/media/a~mv2.gif');
   expect(full('https://cdn.shopify.com/s/files/1/a_600x600_crop_center.png?v=2&height=10')).toBe('https://cdn.shopify.com/s/files/1/a.png?v=2&width=2048');
   expect(full('https://old.example/a_300x300.png')).toBe('https://old.example/a_300x300.png');
+});
+
+test('a sitemap\'s addresses, plain or in CDATA, and one never closed read in one pass', () => {
+  expect(locations('<url><loc> https://a.example/one/ </loc></url><url><loc><![CDATA[https://a.example/two/?a=1&b=2]]></loc></url><loc>https://a.example/t&amp;h/</loc><loc>  </loc>')).toEqual(['https://a.example/one/', 'https://a.example/two/?a=1&b=2', 'https://a.example/t&h/']);
+  const started = performance.now();
+  expect(locations(`<loc>https://a.example/${' '.repeat(20_000)}`.repeat(20))).toEqual([]);
+  expect(performance.now() - started).toBeLessThan(500);
 });
 
 test('a page made to break the reader is read as nothing, quickly', () => {

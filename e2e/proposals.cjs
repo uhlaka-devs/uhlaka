@@ -174,6 +174,8 @@ const PASSWORD = 'a long enough password';
     // A refused one says why.
     await olga.locator('[data-proposal-title]').fill('Another idea');
     await olga.locator('[data-proposal-start]').click();
+    // Starting one reloads the admin: the footer is opened in the proposal, not on the screen before it.
+    await olga.locator('[data-proposal-band]', { hasText: 'Another idea' }).waitFor();
     await olga.locator('[data-nav="footer"]').click();
     await olga.locator('[data-site-footer]').fill('Another footer');
     await olga.frameLocator('iframe').locator('footer', { hasText: 'Another footer' }).waitFor();

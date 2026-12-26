@@ -346,7 +346,8 @@ What Uhlaka is and what it does: [README.md](README.md),
   dialect), then `findRows` decides. Keep every write of `extension_rows.data`
   `JSON.stringify` with no spaces, or a narrowed search misses rows. Each action of an extension is one transaction: its
   own writes are held and kept together when it answers, or dropped
-  (`src/site/extension-work.ts`); at most four calls of one extension at once,
+  (`src/site/extension-work.ts`), so two running at once do not see each
+  other's: work to be done once claims a name first (`host.claim`, d6); at most four calls of one extension at once,
   256 MB, off after five crashes in ten minutes (ADR 0110). The seccomp filter
   (`src/site/confine.ts`) also refuses ptrace and other processes' memory, and
   a package's signature is checked again at each start (ADR 0117 d8).

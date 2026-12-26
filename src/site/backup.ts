@@ -633,8 +633,16 @@ export function s3Remote(s3: S3Settings): Remote {
       await client.write(`${s3.prefix}${name}`, Bun.file(path));
     },
     names: async () => {
-      const listed = await client.list({ prefix: s3.prefix, maxKeys: 1000 });
-      return (listed.contents ?? []).map((item) => item.key.slice(s3.prefix.length)).filter(isBackupName);
+      // Page by page: a bucket answers at most 1000 names at once, and the oldest must be seen to be cleaned up.
+      const names: string[] = [];
+      let continuationToken: string | undefined;
+      for (let pages = 0; pages < 100; pages++) {
+        const listed = await client.list({ prefix: s3.prefix, maxKeys: 1000, ...(continuationToken ? { continuationToken } : {}) });
+        names.push(...(listed.contents ?? []).map((item) => item.key.slice(s3.prefix.length)).filter(isBackupName));
+        if (!listed.isTruncated || !listed.nextContinuationToken) break;
+        continuationToken = listed.nextContinuationToken;
+      }
+      return names;
     },
     remove: async (name) => {
       await client.delete(`${s3.prefix}${name}`);

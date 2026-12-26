@@ -328,7 +328,7 @@ onMount(async () => {
                   <input type="radio" name="ready" value={card.id} bind:group={ready} data-ready={card.id} />
                   <img src={readyPicture(card.id)} alt="" loading="lazy" />
                   <strong>{card.name}</strong>
-                  <small>{card.line}{#if card.needs.some((n) => !n.on)} {say(t.door.readyNeeds, { names: card.needs.map((n) => n.displayName).join(', ') })}{/if}</small>
+                  <small>{card.line}{#if card.needs.some((n) => !n.on)}{' '}{say(t.door.readyNeeds, { names: card.needs.map((n) => n.displayName).join(', ') })}{/if}</small>
                 </label>
               {/each}
               <label class="kind plain"><input type="radio" name="ready" value="describe" bind:group={ready} data-ready="describe" /><strong>{t.door.startDescribe}</strong><small>{t.door.startDescribeLine}</small></label>

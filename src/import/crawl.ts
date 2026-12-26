@@ -179,7 +179,12 @@ const NOT_READ = new RegExp(
 const SHOP_LISTS = new RegExp(`${LOCALE}(?:collections|products)(?:\\/|$)`, 'i');
 const notRead = (platform: Platform, path: string): boolean => NOT_READ.test(path) || (platform === 'shopify' && SHOP_LISTS.test(path));
 
-const locations = (xml: string): string[] => [...xml.matchAll(/<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]]+?)\s*(?:\]\]>)?\s*<\/loc>/g)].map((m) => decodeHtml(m[1] as string));
+// Each part of the expression starts with a character no other part starts with, so a sitemap never closing a tag is read in one pass.
+export const locations = (xml: string): string[] =>
+  [...xml.matchAll(/<loc>((?:<!\[CDATA\[[^\]]*\]\]>|[^<])*)<\/loc>/g)].flatMap((m) => {
+    const address = (m[1] as string).replace(/<!\[CDATA\[([^\]]*)\]\]>/g, '$1').trim();
+    return address ? [decodeHtml(address)] : [];
+  });
 
 export interface CrawlOptions {
   fetch?: SiteFetch;

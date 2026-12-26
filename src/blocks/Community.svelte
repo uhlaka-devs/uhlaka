@@ -103,7 +103,7 @@ const writers = (type: ContentType) => (type.commentsBy === 'members' ? { people
             {#if conversation?.question}<span class="community-mark">{talk.answered ? words.answeredMark : words.questionMark}</span>{/if}
             {#if conversation?.closed}<span class="community-mark">{words.communityClosed}</span>{/if}
             <span>{talk.post.categories[0] ?? talk.type.name}</span>
-            {#if conversation?.by}<span class="community-by">{#if conversation.visitor}<span class="profile-picture" aria-hidden="true">{initialOf(conversation.by)}<img src={pictureHref(conversation.visitor)} alt="" width="40" height="40" loading="lazy" /></span>{/if}{words.communityStartedBy.replace('{name}', conversation.by)}</span>{/if}
+            {#if conversation?.by}<span class="community-by">{#if conversation.visitor}<span class="profile-picture" aria-hidden="true">{initialOf(conversation.by)}<img src={pictureHref(conversation.visitor)} alt="" role="presentation" width="40" height="40" loading="lazy" /></span>{/if}{words.communityStartedBy.replace('{name}', conversation.by)}</span>{/if}
             <span>{words.communityReplies.replace('{n}', String(talk.replies))}</span>
             <time datetime={talk.last}>{dateText(talk.last.slice(0, 10), language)}</time>
           </p>

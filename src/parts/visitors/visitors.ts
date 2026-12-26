@@ -25,6 +25,8 @@ const oidc = (): Promise<typeof import('./oidc.ts')> => import('./oidc.ts');
 import { visitorSchema } from './schema.ts';
 import { throttle } from '../../site/throttle.ts';
 import { sameOrigin } from '../../site/same-origin.ts';
+import { formAtMost, textAtMost } from '../../site/read-at-most.ts';
+import { addressGroup } from '../../site/client-address.ts';
 
 export const VISITOR_COOKIE = `${NAME}_visitor`;
 const SESSION_DAYS = 30;
@@ -33,10 +35,18 @@ const LINK_HOURS = 24;
 /** An account whose address is not confirmed in this time is deleted (ADR 0064 d6). */
 const UNCONFIRMED_DAYS = 7;
 const PASSWORD_MAX = 200;
-/** Messages asked for one address, and from one visitor, in an hour: enough for a person, too few to fill someone's mailbox. */
+/**
+ * Messages asked for one address from one place, from one place for all, and
+ * for one address from everywhere, in an hour: enough for a person, too few to
+ * fill someone's mailbox, and a stranger elsewhere does not use up theirs.
+ */
 const MAILS_PER_ADDRESS = 3;
 const MAILS_PER_VISITOR = 10;
+const MAILS_PER_ADDRESS_ALL = 10;
 const HOUR = 3_600_000;
+/** How long signing in, or a password or code typed again, lets a visitor change their passkeys and their address. */
+const PROVE_MS = 10 * 60_000;
+const proofKey = (secret: string): string => `visitor-proved:${hashed(secret)}`;
 /** A picture as it comes, at most (ADR 0130): what a phone's photo weighs; it is kept far smaller. */
 export const PICTURE_MAX = 5 * 1024 * 1024;
 /** Pictures one visitor may send in an hour: enough to try a few, too few to keep the server busy. */
@@ -221,7 +231,14 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
     const secret = newSecret();
     await db.run('INSERT INTO visitor_sessions (id, visitor_id, expires_at) VALUES (?, ?, ?)', [hashed(secret), id, new Date(now.getTime() + SESSION_DAYS * 86_400_000).toISOString()]);
     await db.run('UPDATE visitors SET last_at = ? WHERE id = ?', [now.toISOString().slice(0, 10), id]);
+    // Just signed in, so it is them: passkeys and the address may be changed for a while without asking again.
+    await shared.set(proofKey(secret), '1', PROVE_MS);
     return secret;
+  };
+  /** Whether the session on this request proved lately that it is its visitor (signed in, or a password or a code typed again). */
+  const provedHere = async (request: Request): Promise<boolean> => {
+    const secret = cookieOf(request);
+    return secret !== '' && (await shared.get(proofKey(secret))) !== null;
   };
   const sessionVisitor = async (secret: string, now = new Date()): Promise<(Visitor & { password: string }) | null> => {
     if (!secret) return null;
@@ -255,7 +272,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
   const siteOf = (): Promise<Site> => store.site();
   const mails = await openMailQueue(store, deps.mail, log);
   const queue = mails.queue;
-  const enqueue = async (to: string, what: TemplateName, language: string, values: { name: string; link: string; code?: string }): Promise<void> => {
+  const enqueue = async (to: string, what: TemplateName, language: string, values: { name: string; link: string; code?: string; email?: string }): Promise<void> => {
     const site = await siteOf();
     await queue(to, what, renderTemplate(normalizeTemplates(await store.mailTemplates()), what, language, { ...values, site: site.name }));
   };
@@ -275,7 +292,9 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
   const tooMany = (email: string, ip: string): Promise<boolean> => tries.blocked(email, ip);
   const failed = (email: string, ip: string): Promise<void> => tries.failed(email, ip);
   const mayMail = async (email: string, ip: string): Promise<boolean> =>
-    (await shared.hit(`visitor-mail:${hashed(email)}`, HOUR)) <= MAILS_PER_ADDRESS && (await shared.hit(`visitor-mail-from:${hashed(ip || 'unknown')}`, HOUR)) <= MAILS_PER_VISITOR;
+    (await shared.hit(`visitor-mail:${hashed(`${email} ${addressGroup(ip || 'unknown')}`)}`, HOUR)) <= MAILS_PER_ADDRESS &&
+    (await shared.hit(`visitor-mail-from:${hashed(addressGroup(ip || 'unknown'))}`, HOUR)) <= MAILS_PER_VISITOR &&
+    (await shared.hit(`visitor-mail-all:${hashed(email)}`, HOUR)) <= MAILS_PER_ADDRESS_ALL;
 
   // What a visitor's browser is told.
   const cookieOf = (request: Request, name = VISITOR_COOKIE): string => {
@@ -337,15 +356,16 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         const length = Number(request.headers.get('content-length') ?? 0);
         // A browser says how long the form is; one that says nothing is read, and its file still held to the limit.
         if (me && length <= PICTURE_MAX + 65_536 && (request.headers.get('content-type') ?? '').startsWith('multipart/form-data')) {
-          const given = await request.formData().catch(() => null);
+          const given = await formAtMost(request, PICTURE_MAX + 65_536);
           const file = given?.get('picture');
           sent = { bytes: file instanceof Blob && file.size > 0 && file.size <= PICTURE_MAX ? new Uint8Array(await file.arrayBuffer()) : null, remove: given?.get('remove') === 'yes' };
           const asked = given?.get('l');
           if (typeof asked === 'string') fields.set('l', asked.slice(0, 20));
         }
       } else {
-        if (Number(request.headers.get('content-length') ?? 0) > 16_384) return plain('too large', 413);
-        fields = new URLSearchParams((await request.text()).slice(0, 16_384));
+        const sent = await textAtMost(request, 16_384);
+        if (sent === null) return plain('too large', 413);
+        fields = new URLSearchParams(sent);
       }
     } else if (request.method !== 'GET' && request.method !== 'HEAD') return plain('not found', 404);
     const field = (name: string, max = 500): string => (fields.get(name) ?? '').slice(0, max);
@@ -416,6 +436,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
       unpictured: said.accountPictureRemoved,
       passkey: said.accountPasskeySaved,
       unpasskeyed: said.accountPasskeyRemoved,
+      proved: said.accountProveDone,
       linked: said.accountWithSaved,
       unlinked: said.accountWithRemoved,
     };
@@ -490,7 +511,8 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
             .join('')}</ul>`
         : `<p data-account-passkeys>${escape(said.accountPasskeyNone)}</p>`;
       let add = '';
-      if (keys.length < PASSKEYS_MAX) {
+      if (keys.length < PASSKEYS_MAX && !(await provedHere(request))) add = `<p><a class="button" href="${at('')}${query ? '&amp;' : '?'}prove=1#prove">${escape(said.accountProveToAdd)}</a></p>`;
+      else if (keys.length < PASSKEYS_MAX) {
         const challenge = newChallenge();
         await shared.set(`visitor-passkey-new:${visitor.id}`, challenge, PASSKEY_MS);
         const options = creationOptions({ id: rpId, name: site.name || rpId }, { id: visitor.id, email: visitor.email, name: visitor.name }, challenge, keys);
@@ -583,6 +605,8 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         if (!trying && !post) return to('/_/account');
         const linking = !trying && Boolean(me) && field('link') === 'yes';
         if (me && !linking && !trying) return to('/_/account');
+        // Another way to sign in is a way back in: connected only once it is them, as a passkey is.
+        if (me && linking && !(await provedHere(request))) return accountPage(me, { text: said.accountProveFirst, failed: true }, 403, true);
         const started = await (await oidc()).start(provider, app, redirect, deps.signInFetch ?? globalThis.fetch).catch((problem: unknown) => problem as Error);
         if (started instanceof Error) {
           log(`visitor sign-in with ${named} failed: ${started.message}`);
@@ -681,7 +705,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
       );
     };
     /** My account, in the page the owner designed around it (ADR 0089 d5). */
-    const accountPage = async (visitor: Visitor, notice?: Notice, status = 200): Promise<Response> => {
+    const accountPage = async (visitor: Visitor, notice?: Notice, status = 200, proving = false, codeSent = false): Promise<Response> => {
       // The sections after the account itself (ADR 0089 d6): the shop's orders, then each extension's.
       const sections = deps.sections ? (await deps.sections(visitor.id, language)).map(sectionPart).join('') : '';
       return page(
@@ -689,6 +713,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
           (await deps.frame(language, 'account')) ?? frame,
           said.account,
           `<p class="lead">${escape(said.accountHello.replace('{name}', visitor.name || visitor.email))}</p>` +
+            (proving ? await provePart(visitor, codeSent) : '') +
             form('/profile', name(visitor.name) + email(visitor.email), said.accountSave) +
             (await picturePart(visitor)) +
             levelsPart(visitor) +
@@ -705,6 +730,16 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         status,
       );
     };
+    /** Confirm it is you: the password again, or a code sent to the address, for one without a password. */
+    const provePart = async (visitor: Visitor, codeSent: boolean): Promise<string> => {
+      const kept = await byId(visitor.id);
+      const inside = kept && hasPassword(kept)
+        ? form('/prove', password(said.accountProvePassword, 'current-password'), said.accountProveCheck)
+        : codeSent
+          ? form('/prove', field_(said.accountProveCode, 'code', 'text', 'inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{8,9}" maxlength="9" required'), said.accountProveCheck)
+          : `<p>${escape(said.accountProveSendHint.replace('{email}', visitor.email))}</p>` + form('/prove', '', said.accountProveSend, { send: 'yes' });
+      return `<section id="prove" data-account-prove><h2>${escape(said.accountProve)}</h2><p>${escape(said.accountProveHint)}</p>${inside}</section>`;
+    };
     /**
      * The visitor's picture (ADR 0130): the one they gave, or their initial;
      * a form that sends a file, and one that takes the picture away. Plain
@@ -713,7 +748,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
     const picturePart = async (visitor: Visitor): Promise<string> => {
       const kept = await store.visitorPicture(visitor.id);
       const shown = kept
-        ? `<img class="profile-picture" src="${at('/picture')}${query ? '&amp;' : '?'}v=${encodeURIComponent(kept.at)}" alt="" width="96" height="96">`
+        ? `<img class="profile-picture" src="${at('/picture')}${query ? '&amp;' : '?'}v=${encodeURIComponent(kept.at)}" alt="" role="presentation" width="96" height="96">`
         : `<span class="profile-picture" aria-hidden="true">${escape(initialOf(visitor.name || visitor.email))}</span>`;
       const hidden = language === site.language ? '' : `<input type="hidden" name="l" value="${escape(language)}">`;
       return (
@@ -752,7 +787,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
     switch (route) {
       case '/_/account': {
         if (post) return plain('not found', 404);
-        if (me) return accountPage(me, shownNotice());
+        if (me) return accountPage(me, shownNotice(), 200, url.searchParams.has('prove') && !(await provedHere(request)));
         return signInForm(shownNotice(), '', backOf(url.searchParams.get('back') ?? ''));
       }
       case '/_/account/signin': {
@@ -831,6 +866,8 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
             const address = cleanEmail(String(data.email ?? ''));
             if (!address || (await byEmail(address))) return gone();
             await db.run('UPDATE visitors SET email = ? WHERE id = ?', [address, visitor.id]);
+            // The old address is told, so a change they did not make does not go unseen.
+            if (visitor.email && visitor.email !== address) await enqueue(visitor.email, 'addressChanged', visitor.language, { name: visitor.name, email: address, link: `${base}/_/account` });
             return to('/_/account', 'saved');
           }
           if (visitor.confirmedAt) return gone();
@@ -871,7 +908,8 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
       }
       case '/_/account/code': {
         // A code by e-mail (ADR 0138 d3): asked for, then its link opened.
-        if (!settings.ways.code) return plain('not found', 404);
+        // Its link also comes with the code a provider's sign-in asks for (ADR 0138 d6).
+        if (!settings.ways.code && !(anyProvider(settings.ways) && !post)) return plain('not found', 404);
         if (me) return to('/_/account');
         if (!post) {
           const k = (url.searchParams.get('k') ?? '').slice(0, 100);
@@ -914,7 +952,9 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
           if (!raw) return draw(said.accountLinkGone, `<p>${linkTo('', said.accountSignIn)}</p>`, undefined, 410);
           const { email: address, back, attempt, pending } = JSON.parse(raw) as { email: string; back: string; attempt: string; pending?: Pending };
           await shared.del(`visitor-code:${attempt}`);
-          return proved(address, backOf(back), {}, pending);
+          // A provider waiting on the address is linked only in the browser that started it (ADR 0138 d6); elsewhere the link signs in, and links nothing.
+          const here = hashed(cookieOf(request, CODE_COOKIE).slice(0, 100)) === attempt;
+          return proved(address, backOf(back), here ? { 'set-cookie': codeCookie(secure, '', 0) } : {}, here ? pending : undefined);
         }
         const address = cleanEmail(field('email', 300));
         const back = backOf(field('back'));
@@ -983,10 +1023,43 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         }
         return signIn(visitor, back);
       }
+      case '/_/account/prove': {
+        // Confirm it is you (audit of 2026-12-24): the password, or a code sent to the address for one who has none.
+        if (!me || !post) return to('/_/account');
+        const kept = await byId(me.id);
+        if (!kept) return to('/_/account');
+        const secret = cookieOf(request);
+        const wrong = (sent = false): Promise<Response> => accountPage(me, { text: said.accountProveWrong, failed: true }, 400, true, sent);
+        if (await tooMany(me.email, ip)) return accountPage(me, { text: said.accountTooMany, failed: true }, 429, true);
+        if (hasPassword(kept)) {
+          if (!(await checkHash(field('current', PASSWORD_MAX + 1), kept.password))) {
+            await failed(me.email, ip);
+            return wrong();
+          }
+        } else if (fields.get('send') === 'yes') {
+          if (!(await mailReady())) return accountPage(me, { text: said.accountNoMail, failed: true }, 503, true);
+          const code = newCode();
+          await shared.set(`visitor-prove-code:${hashed(secret)}`, hashed(code), CODE_MS);
+          if (await mayMail(me.email, ip)) await enqueue(me.email, 'proveCode', me.language, { name: me.name, code: `${code.slice(0, 4)} ${code.slice(4)}`, link: `${base}/_/account` });
+          return accountPage(me, { text: said.accountCodeSent.replace('{email}', me.email) }, 200, true, true);
+        } else {
+          const typed = field('code', 20).replace(/\D/g, '');
+          const key = `visitor-prove-code:${hashed(secret)}`;
+          const expected = await shared.get(key);
+          if (!expected || typed.length !== 8 || hashed(typed) !== expected) {
+            await failed(me.email, ip);
+            return wrong(expected !== null);
+          }
+          await shared.del(key);
+        }
+        await shared.set(proofKey(secret), '1', PROVE_MS);
+        return to('/_/account', 'proved');
+      }
       case '/_/account/passkeys': {
         // Adding a passkey, by a visitor signed in (ADR 0138 d4).
         if (!settings.ways.passkey) return plain('not found', 404);
         if (!me || !post) return to('/_/account');
+        if (!(await provedHere(request))) return accountPage(me, { text: said.accountProveFirst, failed: true }, 403, true);
         const challenge = await shared.take(`visitor-passkey-new:${me.id}`);
         const keys = await passkeysOf(me.id);
         if (keys.length >= PASSKEYS_MAX) return accountPage(me, { text: said.accountPasskeyTooMany, failed: true }, 400);
@@ -1013,6 +1086,7 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
       }
       case '/_/account/passkeys/remove': {
         if (!me || !post) return to('/_/account');
+        if (!(await provedHere(request))) return accountPage(me, { text: said.accountProveFirst, failed: true }, 403, true);
         await db.run('DELETE FROM visitor_passkeys WHERE credential = ? AND visitor_id = ?', [field('id', 255), me.id]);
         return to('/_/account', 'unpasskeyed');
       }
@@ -1052,6 +1126,8 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         if (!named || !address) return accountPage(me, { text: said.accountInvalid, failed: true }, 400);
         await db.run('UPDATE visitors SET name = ? WHERE id = ?', [named, me.id]);
         if (address === me.email) return to('/_/account', 'saved');
+        // A new address only once it is them (audit of 2026-12-24): the name is kept either way.
+        if (!(await provedHere(request))) return accountPage({ ...me, name: named }, { text: said.accountProveFirst, failed: true }, 403, true);
         // A new address is confirmed by a link sent to it; whether another account has it is never said.
         if (!(await mailReady())) return accountPage({ ...me, name: named }, { text: said.accountNoMail, failed: true }, 503);
         if (!(await byEmail(address)) && (await mayMail(address, ip))) await enqueue(address, 'confirm', me.language, { name: named, link: linkUrl(await makeLink('email', me.id, { email: address })) });
@@ -1062,6 +1138,8 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
         if (await tooMany(me.email, ip)) return accountPage(me, { text: said.accountTooMany, failed: true }, 429);
         // One without a password sets a first one, while passwords are offered (ADR 0138 d6).
         if (!hasPassword(me) && !settings.ways.password) return to('/_/account');
+        // A first password is a way to sign in, and would then confirm it is them: set only once it is them.
+        if (!hasPassword(me) && !(await provedHere(request))) return accountPage(me, { text: said.accountProveFirst, failed: true }, 403, true);
         if (hasPassword(me) && !(await checkHash(field('current', PASSWORD_MAX + 1), me.password))) {
           await failed(me.email, ip);
           return accountPage(me, { text: said.accountWrong, failed: true }, 401);

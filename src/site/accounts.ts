@@ -19,10 +19,20 @@ import { throttle } from './throttle.ts';
 import { localShared, type Shared } from './shared.ts';
 import { cleanEmail, cleanRole, type LinkKind, passwordProblem, type Role, type Store, type User } from './store.ts';
 import { type AssertionAnswer, creationOptions, newChallenge, type RegistrationAnswer, requestOptions, verifyAssertion, verifyRegistration } from './webauthn.ts';
+import { textAtMost } from './read-at-most.ts';
 
+/** The most a call anyone may make sends: a sign-in, a passkey's answer, a link's form. */
+const OPEN_BODY_MAX = 65_536;
 const OPEN_ROUTES = ['POST /api/session', 'DELETE /api/session', 'POST /api/session/passkey/options', 'POST /api/session/passkey', 'GET /api/setup', 'POST /api/setup', 'POST /api/link', 'POST /api/link/use'];
 
 export const SESSION_COOKIE = `${NAME}_session`;
+/**
+ * Said beside the session, and nothing more: someone signed in to the admin
+ * uses this browser. `SameSite=Lax`, so it comes along when they arrive by a
+ * link from another site, which the session does not; it lets nobody in, and
+ * only keeps outside services' scripts off their pages (ADR 0156 d4).
+ */
+export const INSIDER_COOKIE = `${NAME}_insider`;
 /**
  * A browser that signed someone in (ADR 0108 d1): a random secret of its own,
  * only its hash kept, by person. Sent only to the admin's calls.
@@ -129,6 +139,7 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
     new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
   const cookie = (secret: string, seconds: number): string =>
     `${SESSION_COOKIE}=${secret}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${seconds}${secure ? '; Secure' : ''}`;
+  const insider = (seconds: number): string => `${INSIDER_COOKIE}=${seconds ? '1' : ''}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}${secure ? '; Secure' : ''}`;
   /** A line of the activity log (ADR 0106 d2). Never in the way: a log that cannot be written does not stop the work. */
   const log = async (user: User | null, action: string, target: string, caller: Caller, via = ''): Promise<void> => {
     await store.addActivity({ userId: user?.id ?? '', who: user ? user.name || user.email : '', action, target, via, address: caller.address }).catch(() => {});
@@ -139,6 +150,7 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
     await log(user, 'signed-in', how, caller);
     const response = json({ me: shown(user) });
     response.headers.append('set-cookie', cookie(secret, SESSION_SECONDS));
+    response.headers.append('set-cookie', insider(SESSION_SECONDS));
     // The browser is remembered for this person (ADR 0108 d1). One they had not used, when they had used another, is told to them by email.
     const browser = /^[A-Za-z0-9_-]{43}$/.test(caller.browser ?? '') ? (caller.browser as string) : Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
     try {
@@ -237,7 +249,7 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
     asksCode,
 
     /** Ends the request's session, from the admin bar's form (ADR 0075): what to set so the browser forgets it. */
-    async signOut(request: Request, address = ''): Promise<string> {
+    async signOut(request: Request, address = ''): Promise<string[]> {
       const secret = cookieOf(request);
       if (secret) {
         const user = await sessionUser(secret);
@@ -245,7 +257,7 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
         await store.endSession(secret);
         await changed();
       }
-      return cookie('', 0);
+      return [cookie('', 0), insider(0)];
     },
 
     /** The person a request's session signs in, or null. */
@@ -257,7 +269,17 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
       const route = `${request.method} ${url.pathname}`;
       // Only its own calls' bodies are read: a body is read once, and the rest are for the admin's calls.
       if (!OPEN_ROUTES.includes(route)) return null;
-      const body = request.method === 'POST' ? ((await request.json().catch(() => ({}))) as Record<string, unknown>) : {};
+      // Read before anyone is signed in: held to a size, a body sent in chunks too.
+      const sent = request.method === 'POST' ? await textAtMost(request, OPEN_BODY_MAX) : '';
+      if (sent === null) return json({ error: 'too large' }, 413);
+      const body = (() => {
+        try {
+          const parsed: unknown = sent ? JSON.parse(sent) : {};
+          return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+        } catch {
+          return {};
+        }
+      })();
       const text = (key: string): string => (typeof body[key] === 'string' ? (body[key] as string) : '');
       switch (route) {
         case 'POST /api/session': {
@@ -303,7 +325,9 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
           if (user) await log(user, 'signed-out', '', caller);
           await store.endSession(cookieOf(request));
           await changed();
-          return json({ signedOut: true }, 200, { 'set-cookie': cookie('', 0) });
+          const out = json({ signedOut: true });
+          for (const line of [cookie('', 0), insider(0)]) out.headers.append('set-cookie', line);
+          return out;
         }
         case 'POST /api/session/passkey/options': {
           // A passkey's question (ADR 0106 d1): alone, any passkey of this site's, with the fingerprint, face or PIN;
@@ -380,6 +404,8 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
       }
       else {
         await store.setPassword((user as User).id, password, kind === 'invite' ? name : undefined);
+        // A password set again by a link: whoever had it may have made keys too, so each key is paused until its person resumes it (ADR 0108 d3).
+        if (kind === 'reset') for (const key of await store.apiKeys((user as User).id)) if (!key.pausedAt) await store.pauseApiKey(key.id, true);
         who = (await store.user((user as User).id)) as User;
       }
       await changed();
@@ -447,7 +473,11 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
       await store.link(secret, true);
       await changed();
       const who = signIn ? await store.checkPassword(signIn.email.toLowerCase(), signIn.password) : null;
-      if (who?.role === 'owner' && who.active && !hasSecondFactor(who)) return json({ ...about, owner: true, me: shown(who) }, 200, { 'set-cookie': cookie(await store.startSession(who.id, new Date(), { how: 'import' }), SESSION_SECONDS) });
+      if (who?.role === 'owner' && who.active && !hasSecondFactor(who)) {
+        const out = json({ ...about, owner: true, me: shown(who) });
+        for (const line of [cookie(await store.startSession(who.id, new Date(), { how: 'import' }), SESSION_SECONDS), insider(SESSION_SECONDS)]) out.headers.append('set-cookie', line);
+        return out;
+      }
       return json({ ...about, owner: true });
     },
 
@@ -527,7 +557,14 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
      */
     async passkeys(request: Request, url: URL, me: User, address = ''): Promise<Response> {
       const caller = callerOf(request, address);
-      const body = request.method === 'POST' || request.method === 'PUT' ? ((await request.json().catch(() => ({}))) as Record<string, unknown>) : {};
+      const body = request.method === 'POST' || request.method === 'PUT' || request.method === 'DELETE' ? ((await request.json().catch(() => ({}))) as Record<string, unknown>) : {};
+      // Adding or removing one asks for the password again: a browser left signed in does not give a lasting way in.
+      const confirmed = async (): Promise<Response | null> => {
+        if (await tooMany(me.email, caller.address)) return json({ error: 'too many wrong passwords; wait a quarter of an hour' }, 429);
+        if (typeof body.password === 'string' && (await store.checkPassword(me.email, body.password))) return null;
+        await failed(me.email, caller.address);
+        return json({ error: 'type your password to confirm it is you', password: true }, 403);
+      };
       const listed = async (extra: Record<string, unknown> = {}) => {
         const now = (await store.user(me.id)) as User;
         const keys = await store.passkeys(me.id);
@@ -538,6 +575,8 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
         case 'GET':
           return listed();
         case 'POST': {
+          const refused = await confirmed();
+          if (refused) return refused;
           const challenge = newChallenge();
           await shared.set(pending, challenge, CHALLENGE_MS);
           const site = await store.site();
@@ -559,6 +598,8 @@ export function accounts(store: Store, publicAddress: string, shared: Shared = l
           return listed();
         }
         case 'DELETE': {
+          const refused = await confirmed();
+          if (refused) return refused;
           const id = url.searchParams.get('id') ?? '';
           const keys = await store.passkeys(me.id);
           const gone = keys.find((k) => k.id === id);

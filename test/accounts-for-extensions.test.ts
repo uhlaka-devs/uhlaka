@@ -296,7 +296,7 @@ describe('while visitor accounts are on', () => {
     try {
       // Listed after the site's own, by the extension's name, with its own words in each language.
       const listed = (await (await ask('GET', '/api/mail/templates')).json()) as Words;
-      expect(listed.names).toEqual(['confirm', 'reset', 'welcome', 'invite', 'deleted', 'signInCode', 'club:receipt']);
+      expect(listed.names).toEqual(['confirm', 'reset', 'welcome', 'invite', 'deleted', 'signInCode', 'proveCode', 'addressChanged', 'club:receipt']);
       expect(listed.labels).toEqual({ 'club:receipt': 'Club: Your receipt from {site}' });
       expect(listed.defaults.ro?.['club:receipt']).toEqual({ subject: 'Chitanța ta de la {site}', text: 'Salut {name}, e la {link}' });
       expect(listed.defaults.en?.['club:receipt']).toEqual({ subject: 'Your receipt from {site}', text: 'Hello {name}, it is at {link}' });

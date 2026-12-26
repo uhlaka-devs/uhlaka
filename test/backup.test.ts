@@ -412,9 +412,13 @@ describe('a copy in S3', () => {
           return new Response(null, { status: 204 });
         }
         const prefix = url.searchParams.get('prefix') ?? '';
-        const keys = [...objects.keys()].filter((k) => k.startsWith(prefix));
+        // Two names a page, as a bucket answers 1000: the rest follows the token.
+        const all = [...objects.keys()].filter((k) => k.startsWith(prefix)).sort();
+        const from = Number(url.searchParams.get('continuation-token') ?? 0);
+        const keys = all.slice(from, from + 2);
+        const more = from + 2 < all.length;
         return new Response(
-          `<?xml version="1.0"?><ListBucketResult><Name>bucket</Name><Prefix>${prefix}</Prefix><KeyCount>${keys.length}</KeyCount><IsTruncated>false</IsTruncated>${keys.map((k) => `<Contents><Key>${k}</Key><Size>1</Size></Contents>`).join('')}</ListBucketResult>`,
+          `<?xml version="1.0"?><ListBucketResult><Name>bucket</Name><Prefix>${prefix}</Prefix><KeyCount>${keys.length}</KeyCount><IsTruncated>${more}</IsTruncated>${more ? `<NextContinuationToken>${from + 2}</NextContinuationToken>` : ''}${keys.map((k) => `<Contents><Key>${k}</Key><Size>1</Size></Contents>`).join('')}</ListBucketResult>`,
           { headers: { 'content-type': 'application/xml' } },
         );
       },
@@ -428,6 +432,10 @@ describe('a copy in S3', () => {
       expect(objects.has('mine/site-2026-11-21-010000.uhlaka-backup')).toBe(true);
       objects.set('mine/notes.txt', new Uint8Array());
       expect(await remote.names()).toEqual(['site-2026-11-21-010000.uhlaka-backup']);
+      // More names than one page holds: every one is listed, the oldest too.
+      for (const day of ['22', '23', '24', '25']) objects.set(`mine/site-2026-11-${day}-010000.uhlaka-backup`, new Uint8Array());
+      expect((await remote.names()).sort()).toEqual(['21', '22', '23', '24', '25'].map((day) => `site-2026-11-${day}-010000.uhlaka-backup`));
+      for (const day of ['22', '23', '24', '25']) objects.delete(`mine/site-2026-11-${day}-010000.uhlaka-backup`);
       await remote.remove('site-2026-11-21-010000.uhlaka-backup');
       expect(await remote.names()).toEqual([]);
       await remote.test();

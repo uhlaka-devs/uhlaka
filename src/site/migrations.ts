@@ -191,6 +191,12 @@ export const MIGRATIONS: readonly Migration[] = [
     // Two new tables, `proposals` and `proposal_changes`, which the schema makes; nothing that was there changes.
     up: async () => {},
   },
+  {
+    to: 24,
+    what: 'names an extension holds while one of its actions runs (ADR 0110 d6)',
+    // A new table, `extension_claims`, which the schema makes; nothing that was there changes.
+    up: async () => {},
+  },
 ];
 
 /** The schema version from which the site's key for signing in is kept outside the database. */

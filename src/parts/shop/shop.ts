@@ -106,6 +106,7 @@ import { cleanEmail, type Database, type OrderEvent, type Store, type User } fro
 import { type Refund, type RefundWay, refundable, refundedPart, refundedWhole, refundOf, REFUND_REASON_MAX } from './refund.ts';
 import '../../site/languages.ts';
 import { parsePriceRules, priceOn } from '../../../sdk/prices.ts';
+import { formAtMost, textAtMost } from '../../site/read-at-most.ts';
 
 type Row = Record<string, unknown>;
 /** A way to deliver an extension offers (ADR 0076 d4.1): `<extension>:<option>`, and `:<point>` for a place to pick it up. */
@@ -594,6 +595,9 @@ export function depositLines(lines: OrderData['lines'], counted: TotalsLine[], c
 
 /** The coupon a deposit keeps for its rest (ADR 0154 d10). */
 const depositCoupon = (c: TotalsCoupon): DepositCoupon => ({ code: c.code, kind: c.kind, value: c.value, ...(c.free ? { free: true as const } : {}), ...(c.buy !== undefined ? { buy: c.buy } : {}), ...(c.get !== undefined ? { get: c.get } : {}), ...(c.once ? { once: true as const } : {}) });
+
+/** How long a refund being asked of the provider holds off another: longer than any provider takes to answer. */
+const GIVING_MS = 10 * 60_000;
 
 export async function openShop(store: Store, invoicerOf: () => Invoicer | null = () => null, refunderOf: () => Refunder | null = () => null, textingOf: () => Texting | null = () => null): Promise<Shop> {
   const db: Database = store.database();
@@ -1228,9 +1232,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       const origin = request.headers.get('origin');
       if (request.headers.get('sec-fetch-site') === 'cross-site' || (origin && origin !== 'null' && new URL(origin).host !== url.host)) return plain('a form of another site', 403);
       if (/\/review$/.test(route) && /^multipart\/form-data/i.test(request.headers.get('content-type') ?? '')) {
-        if (Number(request.headers.get('content-length') ?? 0) > REVIEW_PICTURES * REVIEW_PICTURE_BYTES + 65_536) return plain('too large', 413);
-        const form = await request.formData().catch(() => null);
-        if (!form) return plain('not a form', 400);
+        const form = await formAtMost(request, REVIEW_PICTURES * REVIEW_PICTURE_BYTES + 65_536);
+        if (!form) return plain('too large, or not a form', 413);
         for (const [name, value] of form) {
           if (typeof value === 'string') fields.append(name, value.slice(0, 16_384));
           else if (name === 'pictures' && value.size > 0) {
@@ -1239,8 +1242,9 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
           }
         }
       } else {
-        if (Number(request.headers.get('content-length') ?? 0) > 16_384) return plain('too large', 413);
-        fields = new URLSearchParams((await request.text()).slice(0, 16_384));
+        const sent = await textAtMost(request, 16_384);
+        if (sent === null) return plain('too large', 413);
+        fields = new URLSearchParams(sent);
       }
     } else if (request.method !== 'GET' && request.method !== 'HEAD') return plain('not found', 404);
     const field = (name: string, max = 200): string => (fields.get(name) ?? '').slice(0, max).replace(/[\u0000-\u001F\u007F]/g, ' ').trim();
@@ -1723,7 +1727,7 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
             linesPart(said, freeFirst(taxed.lines).map((l) => ({ ...l, href: l.href })), money) +
               (post ? '' : measured('begin_checkout', taxed.lines, totals.total, currency)) +
               totalsPart(said, totals, money, method ? method.name : null, settings.vat, taxNote(rule, buyerCountry, vatNumber)) +
-              checkoutForm(said, settings, { action: `/_/checkout${query}`, typed, bad, methods: methodsAll(), money, subtotal: totals.subtotal, total: totals.total, payments, countries: countriesFor(language, homeCountry), delivered: sending, digital, due, remind: settings.carts.on, reviewMail: settings.reviewMail.on, texts: texting }),
+              checkoutForm(said, settings, { action: `/_/checkout${query}`, typed, bad, methods: methodsAll(), money, subtotal: totals.subtotal, total: totals.total, payments, countries: countriesFor(language, homeCountry), country: shipTo, delivered: sending, digital, due, remind: settings.carts.on, reviewMail: settings.reviewMail.on, texts: texting }),
             notice,
             status,
           );
@@ -1821,7 +1825,16 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
         // Paid by transfer or with an extension's way, it waits for the money; paid on delivery, it is prepared at once.
         const state: OrderState = data.payment === 'cod' ? 'preparing' : 'waiting';
         data.history.push({ state, at: new Date().toISOString() });
-        let order = await place(data, email, me?.id ?? '', language, state);
+        let order: Order;
+        try {
+          order = await place(data, email, me?.id ?? '', language, state);
+        } catch (error) {
+          // Not placed after all: what was taken above is given back, the coupon's use, the stock and the gift card's part.
+          await giveCouponBack(totals.coupon).catch(() => undefined);
+          await giveBack({ data: { lines: buying.filter((l) => l.left !== null) } } as unknown as Order).catch(() => undefined);
+          if (card && cardTake) await db.run('UPDATE shop_gift_cards SET balance = balance + ?, updated_at = ? WHERE id = ?', [cardTake, new Date().toISOString(), card.id]).catch(() => undefined);
+          throw error;
+        }
         if (data.giftCard) await cardUsed(data.giftCard.id, order.id, data.giftCard.taken);
         told('order.made', order);
         await db.run('DELETE FROM shop_carts WHERE id = ?', [hashed(secret)]);
@@ -2550,18 +2563,22 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
       // What a gift card paid (ADR 0135 d2) was never the provider's to give back.
       const byProvider = dueOf(order.data.totals) - (order.data.refunds ?? []).filter((r) => r.way === 'provider').reduce((n, r) => n + r.total, 0);
       if (refund.total > byProvider) return { error: `the payment took only ${byProvider} of this order; a gift card paid the rest: give that back as a gift card`, status: 409 };
-      // Claimed before the money moves: of two people giving money back at once, only one asks the extension.
+      // One refund at a time is asked of the provider: another, even one that read the order after this claim, waits for its answer.
+      if (order.data.giving && Date.now() - Date.parse(order.data.giving.at) < GIVING_MS) return { error: 'money is being given back on this order already: wait, then open it again', status: 409 };
+      // Claimed before the money moves, on the order itself: of two people giving money back at once, only one asks the extension.
       const read = order.updatedAt;
+      const readData = JSON.stringify(order.data);
       const claimed = new Date(Math.max(Date.now(), Date.parse(read) + 1)).toISOString();
-      if ((await db.changed('UPDATE shop_orders SET updated_at = ? WHERE id = ? AND updated_at = ?', [claimed, order.id, read])) !== 1) {
+      const giving: OrderData = { ...order.data, giving: { id: refund.id, at: claimed } };
+      if ((await db.changed('UPDATE shop_orders SET data = ?, updated_at = ? WHERE id = ? AND updated_at = ?', [JSON.stringify(giving), claimed, order.id, read])) !== 1) {
         return { error: 'someone else changed this order: open it again', status: 409 };
       }
-      order = { ...order, updatedAt: claimed };
+      order = { ...order, data: giving, updatedAt: claimed };
       try {
         refund.said = await refunder.refund(order.data.payment, { order: askOf(order), refund: { id: refund.id, amount: refund.total, currency: order.data.currency, reason } });
       } catch (error) {
         // Nothing was given back: the order is left as it was read.
-        await db.run('UPDATE shop_orders SET updated_at = ? WHERE id = ? AND updated_at = ?', [read, order.id, claimed]);
+        await db.run('UPDATE shop_orders SET data = ?, updated_at = ? WHERE id = ? AND updated_at = ?', [readData, read, order.id, claimed]);
         return { error: error instanceof Error ? error.message : String(error), status: 502 };
       }
     }
@@ -2572,7 +2589,8 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     const whole = refundedWhole({ ...order.data, refunds });
     const at = new Date().toISOString();
     const state: OrderState = whole ? 'refunded' : order.state;
-    const data: OrderData = { ...order.data, refunds, history: whole ? [...order.data.history, { state, at }] : order.data.history };
+    const { giving: _given, ...kept } = order.data;
+    const data: OrderData = { ...kept, refunds, history: whole ? [...order.data.history, { state, at }] : order.data.history };
     // Kept only on the order as it was read: two people giving money back do not both give it.
     if ((await db.changed('UPDATE shop_orders SET state = ?, data = ?, updated_at = ? WHERE id = ? AND updated_at = ?', [state, JSON.stringify(data), at, order.id, order.updatedAt])) !== 1) {
       return { error: 'someone else changed this order: open it again', status: 409 };
@@ -3402,6 +3420,16 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
     const from = Date.parse(String(period?.from ?? ''));
     const until = Date.parse(String(period?.until ?? ''));
     if (!Number.isFinite(from) || !Number.isFinite(until) || until <= from) throw new Error('the period paid is given by when it started and when it ends');
+    // What is left of the period is given once. The same change asked again is the order already made; another one, while
+    // that waits to be paid, takes its place; once one is paid, it is that order's plan that changes next.
+    for (const row of await db.rows<Row>("SELECT * FROM shop_orders WHERE state NOT IN ('cancelled', 'refunded') AND data LIKE ?", [`%"changes":"${earlier.id}"%`])) {
+      const made = asOrder(row);
+      if (made.data.changes !== earlier.id) continue;
+      if (made.data.lines[0]?.product === next) return { ...lentOrder(made), link: orderLink(site, null, made) };
+      if (made.state !== 'waiting') throw new Error(`this plan was changed already, by order ${made.number}: change that one`);
+      const dropped = await change(made, { state: 'cancelled' }, null);
+      if ('error' in dropped) throw new Error(dropped.error);
+    }
     const left = Math.max(0, Math.min(1, (until - Date.now()) / (until - from)));
     // What is left is counted in the earlier order's currency, then brought to the new one: back to the main currency at the
     // earlier order's frozen rate, then at today's rate of the new one (ADR 0154 d4).

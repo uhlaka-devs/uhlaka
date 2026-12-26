@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import type { Mail } from '../src/site/mail.ts';
 import { startRuntime } from '../src/site/runtime.ts';
 import { startEditor } from '../src/site/server.ts';
+import { localShared } from '../src/site/shared.ts';
 import { Store } from '../src/site/store.ts';
 import { forgetKeys } from '../src/parts/visitors/oidc.ts';
 import { fakeProvider, OTHER_ISSUER } from './fake-provider.ts';
@@ -234,6 +235,44 @@ describe('signing in with a provider', () => {
     }
   });
 
+  test('the link mailed with that code links Facebook only in the browser that asked; elsewhere it signs in alone', async () => {
+    forgetKeys();
+    const store = await site('facebook-link');
+    const fake = await fakeProvider();
+    const sent: Mail[] = [];
+    const runtime = startRuntime(store, { listen: false, log: () => {}, signInFetch: fake.fetch, mailer: async (mail) => void sent.push(mail), from: 'site@example.com' });
+    // Signing in by code is off: the link of a provider's code still opens.
+    await store.setVisitorSettings({ on: true, signup: 'open', ways: { password: true, facebook: true }, providers: { facebook: APPS.facebook } });
+    const db = store.database();
+    const asker = browser((r) => runtime.fetch(r));
+    const owner = browser((r) => runtime.fetch(r));
+    try {
+      await asker.go('GET', '/_/account');
+      await db.run('INSERT INTO visitors (id, email, name, password, language, created_at, confirmed_at, last_at) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)', ['v1', 'dan@example.com', 'Dan', await Bun.password.hash('a long password', { algorithm: 'argon2id' }), 'en', new Date().toISOString(), new Date().toISOString()]);
+      const linkOf = async (tab: ReturnType<typeof browser>, sub: string): Promise<string> => {
+        const { back } = await signInWith(tab, fake, 'facebook', { sub, name: 'Someone' });
+        const t = /name="t" value="([^"]+)"/.exec(await back.text())?.[1] as string;
+        await tab.go('POST', '/_/account/with/address', { t, email: 'dan@example.com' });
+        await runtime.chores(new Date());
+        return /\/_\/account\/code\?k=([\w-]+)/.exec(sent.at(-1)?.text ?? '')?.[1] as string;
+      };
+      // Asked in one browser, opened in another: signed in, and nothing linked.
+      const k = await linkOf(asker, 'f-other');
+      expect((await owner.go('GET', `/_/account/code?k=${k}`)).status).toBe(200);
+      expect((await owner.go('POST', '/_/account/code/check', { k })).status).toBe(303);
+      expect(owner.signedIn()).toBe(true);
+      expect(await db.rows('SELECT provider, subject FROM visitor_identities')).toEqual([]);
+      // Opened where it was asked: linked.
+      const again = browser((r) => runtime.fetch(r));
+      const mine = await linkOf(again, 'f-dan');
+      expect((await again.go('POST', '/_/account/code/check', { k: mine })).status).toBe(303);
+      expect(await db.rows('SELECT provider, subject, visitor_id FROM visitor_identities')).toEqual([{ provider: 'facebook', subject: 'f-dan', visitor_id: 'v1' }]);
+    } finally {
+      runtime.stop();
+      await store.close();
+    }
+  });
+
   test('a wrong answer signs nobody in: another browser, a nonce, a key, an app', async () => {
     forgetKeys();
     const store = await site('wrong');
@@ -376,6 +415,33 @@ describe('signing in with a provider', () => {
       const started = await tab.go('POST', '/_/account/with/openid/start', {});
       expect(started.status).toBe(400);
       expect(tab.signedIn()).toBe(false);
+    } finally {
+      runtime.stop();
+      await store.close();
+    }
+  });
+
+  test('connecting another way to sign in asks first whether it is them, ten minutes after signing in', async () => {
+    forgetKeys();
+    const store = await site('link-prove');
+    const fake = await fakeProvider();
+    let now = Date.now();
+    const runtime = startRuntime(store, { listen: false, log: () => {}, signInFetch: fake.fetch, mailer: async () => {}, from: 'site@example.com', shared: localShared({ now: () => now }) });
+    await store.setVisitorSettings({ on: true, signup: 'open', ways: { password: true, microsoft: true }, providers: { microsoft: APPS.microsoft } });
+    const db = store.database();
+    const tab = browser((r) => runtime.fetch(r));
+    try {
+      await tab.go('GET', '/_/account');
+      await db.run('INSERT INTO visitors (id, email, name, password, language, created_at, confirmed_at, last_at) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)', ['v1', 'bob@example.com', 'Bob', await Bun.password.hash('a long password', { algorithm: 'argon2id' }), 'en', new Date().toISOString(), new Date().toISOString()]);
+      await tab.go('POST', '/_/account/signin', { email: 'bob@example.com', current: 'a long password' });
+      expect(tab.signedIn()).toBe(true);
+      now += 11 * 60_000;
+      const refused = await tab.go('POST', '/_/account/with/microsoft/start', { link: 'yes' });
+      expect(refused.status).toBe(403);
+      expect(await refused.text()).toContain('data-account-prove');
+      expect((await tab.go('POST', '/_/account/prove', { current: 'a long password' })).headers.get('location')).toContain('said=proved');
+      const linked = await signInWith(tab, fake, 'microsoft', { sub: 'm-bob', tid: '9188040d-6c67-4c5b-b112-36a304b66dad', email: 'bob@example.com' }, { link: true });
+      expect(linked.back.headers.get('location')).toBe('/_/account?said=linked');
     } finally {
       runtime.stop();
       await store.close();

@@ -112,6 +112,7 @@ function sentence(f: Finding): string {
     case 'closed': return f.closed === 'soon' ? c.closedSoon : c.closedMaintenance;
     case 'home': return c.home;
     case 'examples': return say(c.examples, { text });
+    case 'footer': return say(c.footer, { text });
     case 'unpublished': return say(c.unpublished, { title: f.to ?? '', text });
     case 'broken': return say(c.broken, { text });
     case 'unnamed': return c.unnamed;
@@ -183,6 +184,8 @@ const publishedHere = (w: Waiting): boolean => w.kind !== 'style' && w.kind !== 
               {:else if f.fix === 'publish' && f.target}
                 {@const target = f.target}
                 <button type="button" onclick={() => publish(key, target)} disabled={!!busy} data-fix-go>{c.publish}</button>
+              {:else if f.id === 'footer'}
+                <button type="button" onclick={() => onopen('design/footer')} data-finding-go>{t.look.parts.footer}</button>
               {:else if f.id === 'home'}
                 <button type="button" onclick={() => onopen('pages')} data-finding-go>{t.nav.pages}</button>
               {:else if f.fix === 'link'}

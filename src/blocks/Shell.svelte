@@ -127,7 +127,7 @@ const footerArea = $derived(frame.footer ? area(site.footerSection ?? '') : null
 {/snippet}
 {#if site.background}{@const pa = pictureIn(site, layout, site.background.src, 'full')}
 <!-- Around the box while the style puts the page in one (ADR 0085 d8); faintly behind a page that is not boxed (ADR 0152 d7). -->
-<div class="site-backdrop" aria-hidden="true"><img src={site.background.src} srcset={pa.srcset} sizes="100vw" style={pa.style} alt="" decoding="async" /></div>
+<div class="site-backdrop" aria-hidden="true"><img src={site.background.src} srcset={pa.srcset} sizes="100vw" style={pa.style} alt="" role="presentation" decoding="async" /></div>
 {/if}
 <a class="skip-link" href="#main">{words.skipToContent}</a>
 {#if bar && bar.children.length}

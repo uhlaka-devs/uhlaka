@@ -86,6 +86,7 @@ export const en = {
     groups: { visitors: 'What visitors find', links: 'Links', pictures: 'Pictures', access: 'Accessibility', search: 'Search engines', languages: 'Languages', security: 'Security' } as Record<string, string>,
     home: 'The home page is not published: visitors find nothing at the site\'s address.',
     examples: 'Still holds example words: "{text}". It is not published until they are replaced or deleted.',
+    footer: 'The footer still says what the ready-made site wrote: "{text}". Visitors see it on every page; write your own in Design, Footer.',
     unpublished: 'Visitors are led to "{title}" ({text}), which is not published.',
     broken: 'A link leads to {text}, an address the site does not have. The site is not exported until it is fixed.',
     unnamed: 'This picture has no description, for people who cannot see it.',
@@ -1061,6 +1062,8 @@ export const en = {
     invite: 'Invitation',
     deleted: 'Account deleted',
     signInCode: 'A code to sign in',
+    proveCode: 'A code to confirm it is them',
+    addressChanged: 'Their address changed (to the old one)',
     orderReceived: 'Order received (to the buyer)',
     orderPaid: 'Order paid',
     orderSent: 'Order sent',
@@ -1379,6 +1382,8 @@ export const en = {
     remove: 'Remove',
     cancelled: 'No passkey was made. Try again when you are ready.',
     notHere: 'This browser cannot make passkeys. Open the admin in a recent Chrome, Edge, Firefox or Safari.',
+    password: 'Your password',
+    passwordHint: 'Asked again to add or remove a passkey, so that a computer left signed in gives no lasting way in.',
   },
   // Where one is signed in (ADR 0106 d3).
   sessions: {

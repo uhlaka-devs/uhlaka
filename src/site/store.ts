@@ -342,6 +342,7 @@ const SQLITE: Dialect = {
     'CREATE TABLE IF NOT EXISTS not_found (path TEXT PRIMARY KEY, hits INTEGER NOT NULL, last_at TEXT NOT NULL, referrer TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS extension_unique (extension TEXT NOT NULL, collection TEXT NOT NULL, field TEXT NOT NULL, value TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (extension, collection, field, value))',
     'CREATE TABLE IF NOT EXISTS extension_later (id TEXT PRIMARY KEY, extension TEXT NOT NULL, action TEXT NOT NULL, input TEXT NOT NULL, due_at TEXT NOT NULL, tries INTEGER NOT NULL, made_at TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS extension_claims (extension TEXT NOT NULL, name TEXT NOT NULL, holder TEXT NOT NULL, until TEXT NOT NULL, PRIMARY KEY (extension, name))',
     'CREATE TABLE IF NOT EXISTS extension_files (id TEXT PRIMARY KEY, extension TEXT NOT NULL, order_id TEXT NOT NULL, name TEXT NOT NULL, type TEXT NOT NULL, buyer INTEGER NOT NULL, size INTEGER NOT NULL, bytes BLOB NOT NULL, created_at TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS fonts (name TEXT PRIMARY KEY, label TEXT NOT NULL, faces TEXT NOT NULL, created_at TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS font_files (name TEXT PRIMARY KEY, bytes BLOB NOT NULL)',
@@ -415,6 +416,7 @@ const POSTGRES: Dialect = {
     'CREATE TABLE IF NOT EXISTS not_found (path VARCHAR(255) PRIMARY KEY, hits INTEGER NOT NULL, last_at VARCHAR(40) NOT NULL, referrer VARCHAR(255) NOT NULL)',
     'CREATE TABLE IF NOT EXISTS extension_unique (extension VARCHAR(64) NOT NULL, collection VARCHAR(64) NOT NULL, field VARCHAR(64) NOT NULL, value VARCHAR(255) NOT NULL, id VARCHAR(40) NOT NULL, PRIMARY KEY (extension, collection, field, value))',
     'CREATE TABLE IF NOT EXISTS extension_later (id VARCHAR(40) PRIMARY KEY, extension VARCHAR(64) NOT NULL, action VARCHAR(64) NOT NULL, input TEXT NOT NULL, due_at VARCHAR(40) NOT NULL, tries INTEGER NOT NULL, made_at VARCHAR(40) NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS extension_claims (extension VARCHAR(64) NOT NULL, name VARCHAR(120) NOT NULL, holder VARCHAR(40) NOT NULL, until VARCHAR(40) NOT NULL, PRIMARY KEY (extension, name))',
     'CREATE TABLE IF NOT EXISTS extension_files (id VARCHAR(40) PRIMARY KEY, extension VARCHAR(64) NOT NULL, order_id VARCHAR(64) NOT NULL, name VARCHAR(255) NOT NULL, type VARCHAR(100) NOT NULL, buyer INTEGER NOT NULL, size INTEGER NOT NULL, bytes BYTEA NOT NULL, created_at VARCHAR(40) NOT NULL)',
     'CREATE TABLE IF NOT EXISTS fonts (name VARCHAR(64) PRIMARY KEY, label VARCHAR(255) NOT NULL, faces TEXT NOT NULL, created_at VARCHAR(40) NOT NULL)',
     'CREATE TABLE IF NOT EXISTS font_files (name VARCHAR(255) PRIMARY KEY, bytes BYTEA NOT NULL)',
@@ -492,6 +494,7 @@ const MYSQL: Dialect = {
     `CREATE TABLE IF NOT EXISTS not_found (path VARCHAR(255) PRIMARY KEY, hits INTEGER NOT NULL, last_at VARCHAR(40) NOT NULL, referrer VARCHAR(255) NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS extension_unique (extension VARCHAR(64) NOT NULL, collection VARCHAR(64) NOT NULL, field VARCHAR(64) NOT NULL, value VARCHAR(255) NOT NULL, id VARCHAR(40) NOT NULL, PRIMARY KEY (extension, collection, field, value)) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS extension_later (id VARCHAR(40) PRIMARY KEY, extension VARCHAR(64) NOT NULL, action VARCHAR(64) NOT NULL, input LONGTEXT NOT NULL, due_at VARCHAR(40) NOT NULL, tries INTEGER NOT NULL, made_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS extension_claims (extension VARCHAR(64) NOT NULL, name VARCHAR(120) NOT NULL, holder VARCHAR(40) NOT NULL, until VARCHAR(40) NOT NULL, PRIMARY KEY (extension, name)) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS extension_files (id VARCHAR(40) PRIMARY KEY, extension VARCHAR(64) NOT NULL, order_id VARCHAR(64) NOT NULL, name VARCHAR(255) NOT NULL, type VARCHAR(100) NOT NULL, buyer INTEGER NOT NULL, size INTEGER NOT NULL, bytes LONGBLOB NOT NULL, created_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS fonts (name VARCHAR(64) PRIMARY KEY, label VARCHAR(255) NOT NULL, faces LONGTEXT NOT NULL, created_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS font_files (name VARCHAR(255) PRIMARY KEY, bytes LONGBLOB NOT NULL) ${MYSQL_TABLE}`,
@@ -2032,8 +2035,28 @@ export class Store {
     if (kind === 'page' || kind === 'section') {
       await this.run('DELETE FROM versions WHERE kind = ? AND slug = ?', [kind, trashKey(id)]);
       await this.run('DELETE FROM notes WHERE kind = ? AND slug = ?', [kind === 'section' ? '_section' : kind, trashKey(id)]);
+      await this.forgetTakenAway(id);
     } else await this.deleteEntry(kind, trashKey(id));
     await this.run('DELETE FROM trash WHERE id = ?', [id]);
+  }
+
+  /**
+   * A page an accepted proposal took away keeps a copy in the proposal, to
+   * come back if it is taken back (ADR 0166 d5). Deleted for good, the copy
+   * goes too (ADR 0155 d3): taking the proposal back then leaves it out.
+   */
+  private async forgetTakenAway(trash: string): Promise<void> {
+    for (const row of await this.rows<{ id: string; put_back: string }>(`SELECT id, put_back FROM proposals WHERE ${this.dialect.contains('put_back')}`, [trash])) {
+      let undo: { pages?: { before: unknown; trash?: string }[] };
+      try {
+        undo = JSON.parse(row.put_back);
+      } catch {
+        continue;
+      }
+      if (!Array.isArray(undo.pages) || !undo.pages.some((p) => p.trash === trash)) continue;
+      for (const page of undo.pages) if (page.trash === trash) page.before = null;
+      await this.run('UPDATE proposals SET put_back = ? WHERE id = ?', [JSON.stringify(undo), row.id]);
+    }
   }
 
   /** Deletes for good what has been in the trash longer than TRASH_DAYS (ADR 0155 d3). */
@@ -5262,7 +5285,7 @@ export class Store {
       await tx.unsafe(this.dialect.params('DELETE FROM extensions WHERE name = ?'), [name]);
       await tx.unsafe(this.dialect.params('DELETE FROM extension_jobs WHERE extension = ?'), [name]);
       // What the fourth format keeps goes with it too (ADR 0076 d4): its unique values, its queued work and its files.
-      for (const table of ['extension_unique', 'extension_later', 'extension_files']) await tx.unsafe(this.dialect.params(`DELETE FROM ${table} WHERE extension = ?`), [name]);
+      for (const table of ['extension_unique', 'extension_later', 'extension_files', 'extension_claims']) await tx.unsafe(this.dialect.params(`DELETE FROM ${table} WHERE extension = ?`), [name]);
     });
     if (blocks) await this.touch();
   }
@@ -5381,6 +5404,21 @@ export class Store {
   async laterRan(id: string, retry: { tries: number; due: Date } | null): Promise<void> {
     if (retry) await this.run('UPDATE extension_later SET tries = ?, due_at = ? WHERE id = ?', [retry.tries, retry.due.toISOString(), id]);
     else await this.run('DELETE FROM extension_later WHERE id = ?', [id]);
+  }
+
+  /**
+   * Claims a name for one run of an extension's action (ADR 0110 d6), kept at
+   * once: true when nobody holds it, or who did let it run out. The row says
+   * which of two that ask at the same moment has it, on every database.
+   */
+  async claimForExtension(extension: string, name: string, holder: string, until: Date, now = new Date()): Promise<boolean> {
+    if ((await this.changed(this.dialect.insertNew('extension_claims', ['extension', 'name', 'holder', 'until']), [extension, name, holder, until.toISOString()])) === 1) return true;
+    return (await this.changed('UPDATE extension_claims SET holder = ?, until = ? WHERE extension = ? AND name = ? AND until <= ?', [holder, until.toISOString(), extension, name, now.toISOString()])) === 1;
+  }
+
+  /** Gives a claimed name back; one that ran out and another holds since is left to them. */
+  async endExtensionClaim(extension: string, name: string, holder: string): Promise<void> {
+    await this.run('DELETE FROM extension_claims WHERE extension = ? AND name = ? AND holder = ?', [extension, name, holder]);
   }
 
   /** Keeps a file an extension made for an order (ADR 0076 d4.4); its id. */

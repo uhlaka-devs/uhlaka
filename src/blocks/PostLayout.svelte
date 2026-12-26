@@ -177,7 +177,7 @@ setEntry({ post, type: type ?? postsType(), language: site.language, editing: ed
     {#if extras.author !== false && kind.dated && post.author && (post.author.bio || post.author.picture)}
       <aside class="b post-bio" data-author>
         <div class="b-in">
-          {#if post.author.picture}<img class="author-picture" src={post.author.picture.src} alt="" width="64" height="64" loading="lazy" />{/if}
+          {#if post.author.picture}<img class="author-picture" src={post.author.picture.src} alt="" role="presentation" width="64" height="64" loading="lazy" />{/if}
           <div>
             <p><strong>{#if post.author.slug}<a href={typeAuthorPath(kind, post.author.slug)} rel="author">{post.author.name}</a>{:else}{post.author.name}{/if}</strong></p>
             {#if post.author.bio}<p>{post.author.bio}</p>{/if}
