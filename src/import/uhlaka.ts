@@ -198,6 +198,18 @@ const forMembersCount = (file: ContentFile): number =>
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 const reason = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
+/** A type with the names, addresses and words `from` has for these languages, where the type itself says nothing. */
+function withNamesOf(type: ContentType, from: ContentType, languages: string[]): ContentType {
+  const translations = { ...type.translations };
+  for (const language of languages) {
+    const theirs = from.translations?.[language];
+    if (!theirs) continue;
+    const own = translations[language];
+    translations[language] = { name: own?.name || theirs.name, singular: own?.singular || theirs.singular, path: own?.path || theirs.path, words: { ...own?.words, ...theirs.words, ...own?.words } };
+  }
+  return Object.keys(translations).length ? { ...type, translations } : type;
+}
+
 /**
  * Writes what the file holds into the site. `fresh`: take the old site's
  * settings, menu, layouts and style too, in place of this one's. `replace`:
@@ -274,6 +286,10 @@ export async function runContentImport(store: Store, file: ContentFile, options:
         notes.push(`The content type "${type.name}" was not added, and its entries were not brought: ${reason(error)}.`);
         continue;
       }
+    } else if (replace.has(type.id)) {
+      // What the type is called in a language this site gained, from the file that also brings its entries in it (ADR 0092 d3).
+      const types = now.types.map((t) => (t.id === type.id ? withNamesOf(t, type, now.languages) : t));
+      if (!same(types, now.types)) await store.setSite({ ...now, types }).catch((error: unknown) => notes.push(`The names of "${type.name}" in other languages were not taken: ${reason(error)}.`));
     }
     brought.push(type.id);
   }

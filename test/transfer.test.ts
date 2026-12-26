@@ -273,6 +273,36 @@ describe('the content in one file (ADR 0057 d1)', () => {
     }
   });
 
+  test('a replaced type brings its names in the languages the site has, where the type says nothing (ADR 0092 d3)', async () => {
+    const file = readContentFile(JSON.stringify(await exportContent(store)));
+    const other = await Store.open(':memory:');
+    try {
+      await runContentImport(other, file, { fresh: true });
+      const named = structuredClone(file);
+      const type = named.types.find((t) => t.type.id === 'projects')?.type;
+      if (!type) throw new Error('the fixture has projects');
+      type.translations = {
+        ro: { name: 'Proiecte', singular: 'Proiect', path: 'lucrari', words: { Wood: 'Lemn', Stone: 'Piatra' } },
+        fr: { name: 'Projets', singular: 'Projet', path: 'projets', words: {} },
+      };
+      const names = async () => (await other.site()).types.find((t) => t.id === 'projects')?.translations;
+      // Only when asked to replace the type.
+      await runContentImport(other, named, { fresh: false });
+      expect(await names()).toBeUndefined();
+      // What the owner wrote stays, the rest comes; not in a language the site does not have.
+      const site = await other.site();
+      await other.setSite({ ...site, types: site.types.map((t) => (t.id === 'projects' ? { ...t, translations: { ro: { name: 'Lucrări', singular: '', path: '', words: { Stone: 'Piatră' } } } } : t)) });
+      await runContentImport(other, named, { fresh: false, replace: ['projects'] });
+      expect(await names()).toEqual({ ro: { name: 'Lucrări', singular: 'Proiect', path: 'lucrari', words: { Stone: 'Piatră', Wood: 'Lemn' } } });
+      // Again, nothing changes.
+      const before = JSON.stringify(await other.site());
+      await runContentImport(other, named, { fresh: false, replace: ['projects'] });
+      expect(JSON.stringify(await other.site())).toBe(before);
+    } finally {
+      await other.close();
+    }
+  });
+
   test('into a site that has its own: added beside, translations into a language it lacks stay behind', async () => {
     const file = readContentFile(JSON.stringify(await exportContent(store)));
     const other = await Store.open(':memory:');
