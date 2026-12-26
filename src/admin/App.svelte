@@ -1729,7 +1729,7 @@ onMount(() => {
   <datalist id="popup-links">
     {#each choices as one (one.href)}<option value={one.href} label={one.label}></option>{/each}
   </datalist>
-  <div class="editor admin" class:building={view === 'edit'}>
+  <div class={['editor admin', { building: view === 'edit' }]}>
     <!-- Like a page builder elsewhere, the builder takes the whole window: the page needs the width. -->
     <nav class="rail" aria-label={t.nav.label} hidden={view === 'edit'}>
       {#if proposal}
@@ -1896,7 +1896,7 @@ onMount(() => {
         {:else if view === 'types'}
           {#key typeAsked.n}<ContentTypes open={typeAsked.id} onclose={(id) => (view = id && types.some((ty) => ty.id === id) ? `list:${id}` : typeAsked.from === 'types' ? 'pages' : typeAsked.from)} site={site.site} shop={site.shop.on} counts={Object.fromEntries(types.map((ty) => [ty.id, site?.entries[ty.id]?.length ?? 0]))} templates={site.templates} terms={Object.fromEntries(types.map((ty) => [ty.id, [...new Set((site?.entries[ty.id] ?? []).flatMap((e) => e.terms ?? []))]]))} onsave={saveTypes} ontemplate={(id) => openTemplates(id)} />{/key}
         {:else if view.startsWith('list:')}
-          {@const listed = types.find((ty) => `list:${ty.id}` === view)}
+          {const listed = $derived(types.find((ty) => `list:${ty.id}` === view))}
           {#if listed}
             {#key listed.id}
               <ContentList kind={listed.id} type={listed} adding={adding === listed.id} onadding={() => (adding = '')} items={listedOf(listed.id)} people={site.people} site={site.site} onopen={(slug) => edit(slug, listed.id)} oncreate={(title, _layout, _start, only) => createPage(title, listed.id, '', 'empty', only)} ontranslate={(slug, language) => translatePage(slug, language, listed.id)} onduplicate={(slug) => duplicatePage(slug, listed.id)} ontake={staff ? () => void takeProducts(listed.id, listed.path) : undefined} />
@@ -1956,9 +1956,9 @@ onMount(() => {
         {:else if view === 'extensions'}
           <Extensions extensions={site.extensions} shop={site.shop.on} onchange={(next) => site && (site = { ...site, extensions: next })} {onplace} onparts={reload} onsettings={() => ((design = ''), (view = 'settings'))} />
         {:else if view.startsWith('ext:')}
-          {@const [name, screen] = view.slice(4).split('/')}
-          {@const extension = site.extensions.find((e) => e.name === name)}
-          {@const found = extension ? findView(extension.views ?? [], screen ?? '') : null}
+          {const [name, screen] = $derived(view.slice(4).split('/'))}
+          {const extension = $derived(site.extensions.find((e) => e.name === name))}
+          {const found = $derived(extension ? findView(extension.views ?? [], screen ?? '') : null)}
           {#if extension && found}
             {#key view}<ExtensionScreen {extension} doc={found.view === found.doc ? found.doc : { ...found.view, spec: found.doc.spec, id: screen ?? '', title: found.view.title ?? found.doc.title }} onnavigate={(id) => (view = `ext:${extension.name}/${id}`)} />{/key}
           {/if}
@@ -1996,10 +1996,10 @@ onMount(() => {
       <span class="status" data-state={saving} role="status">{failure && saving === 'error' ? `${t.bar.error}: ${failure}` : notice || t.bar[saving]}</span>
       {#if !designing}{#key `${kind}/${page.slug}`}<EditingNow slug={page.slug} {kind} onnewer={heardNewer} onnotes={heardNotes} />{/key}{/if}
       <span class="grow"></span>
-      {#if !designing && !proposal}<button type="button" class:on={notesOpen} onclick={() => (notesOpen ? (notesOpen = false) : showNotes())} aria-pressed={notesOpen} title={openNotes.length ? say(t.notes.openCount, { count: openNotes.length }) : t.notes.hint} data-notes-mode>{t.notes.open}{openNotes.length ? ` (${openNotes.length})` : ''}</button>{/if}
+      {#if !designing && !proposal}<button type="button" class={{ on: notesOpen }} onclick={() => (notesOpen ? (notesOpen = false) : showNotes())} aria-pressed={notesOpen} title={openNotes.length ? say(t.notes.openCount, { count: openNotes.length }) : t.notes.hint} data-notes-mode>{t.notes.open}{openNotes.length ? ` (${openNotes.length})` : ''}</button>{/if}
       {#if designer}
       <!-- One way in to how the site looks: Design, beside the page (ADR 0082). -->
-      <button type="button" class:on={!!design} onclick={toggleDesign} aria-pressed={!!design} data-design-mode>{design ? t.look.done : t.look.open}</button>
+      <button type="button" class={{ on: !!design }} onclick={toggleDesign} aria-pressed={!!design} data-design-mode>{design ? t.look.done : t.look.open}</button>
       {#if site.siteStyleChanged && !proposal}<button type="button" onclick={publishSiteStyle} title={t.siteStyle.changed} data-publish-style>{t.siteStyle.publish}</button>{/if}
       {/if}
       {#if publicPath && info?.published && !proposal}<a class="out" href={publicPath} target="_blank" rel="noopener" title={t.bar.viewPageHint} data-view-page>{t.bar.viewPage} ↗</a>{/if}
@@ -2221,7 +2221,7 @@ onMount(() => {
         {/if}
       {:else if designed}
         {#if designedCategory}
-          {@const shownCategory = (site.entries[designed.id] ?? []).flatMap((e) => e.categories ?? []).find((c) => slugify(c) === designedCategory) ?? designedCategory}
+          {const shownCategory = $derived((site.entries[designed.id] ?? []).flatMap((e) => e.categories ?? []).find((c) => slugify(c) === designedCategory) ?? designedCategory)}
           <h2>{say(t.design.headingCategory, { singular: designed.singular.toLowerCase(), category: shownCategory })}</h2>
           <p class="hint">{say(t.design.introCategory, { name: designed.name })}</p>
         {:else}
@@ -2247,7 +2247,7 @@ onMount(() => {
           <small>{t.inspector.descriptionHint}</small>
         </label>
         {#if !sectioning}
-          {@const entry = type && 'date' in page ? page : null}
+          {const entry = $derived(type && 'date' in page ? page : null)}
           <SeoPanel
             seo={page}
             title={page.slug || entry ? `${page.title} · ${site.site.name}` : site.site.name}
@@ -2260,9 +2260,9 @@ onMount(() => {
           />
         {/if}
         {#if type && 'date' in page && translation}
-          {@const post = page}
-          {@const within = translation}
-          {@const languageLabel = languageName(within.language)}
+          {const post = $derived(page)}
+          {const within = $derived(translation)}
+          {const languageLabel = $derived(languageName(within.language))}
           <label class="field">
             <span>{say(t.inspector.address, { language: languageLabel })}</span>
             <input
@@ -2277,7 +2277,7 @@ onMount(() => {
             <textarea rows="3" maxlength="400" value={post.excerpt} oninput={(e) => change({ ...post, excerpt: e.currentTarget.value }, { step: false, redraw: false })} data-post-excerpt></textarea>
           </label>
           {#if post.cover}
-            {@const cover = post.cover}
+            {const cover = $derived(post.cover)}
             <label class="field">
               <span>{say(t.ctypes.coverAlt, { language: languageLabel })}</span>
               <input type="text" maxlength="300" value={cover.alt} onchange={(e) => change({ ...post, cover: { ...cover, alt: e.currentTarget.value } }, { step: false })} data-cover-alt />
@@ -2295,7 +2295,7 @@ onMount(() => {
           {/each}
           <!-- A repeating group's words, item by item (ADR 0109 d2): the rest of each item is the main entry's. -->
           {#each type.fields.filter((f) => f.kind === 'group') as group (group.key)}
-            {@const items = Array.isArray(post.fields[group.key]) ? (post.fields[group.key] as Record<string, unknown>[]) : []}
+            {const items = $derived(Array.isArray(post.fields[group.key]) ? (post.fields[group.key] as Record<string, unknown>[]) : [])}
             {#each items as item, i (i)}
               {#each (group.fields ?? []).filter((f) => f.kind === 'text' || f.kind === 'longtext') as inner (inner.key)}
                 <label class="field">
@@ -2313,7 +2313,7 @@ onMount(() => {
             <small>{t.ctypes.splitEntryHint}</small>
           {/if}
         {:else if type && 'date' in page}
-          {@const post = page}
+          {const post = $derived(page)}
           {#if staff && !type.sells}
             <label class="field">
               <span>{t.inspector.pageAddress}</span>
@@ -2380,7 +2380,7 @@ onMount(() => {
           {#if type.sells && site.shop.on}
             <ProductForm product={post.product} shop={site.shop} kind={type.id} slug={post.slug} onchange={(product) => change({ ...post, product }, { step: false })} />
           {/if}
-          {@const entry = info as PostInfo | undefined}
+          {const entry = $derived(info as PostInfo | undefined)}
           {#if staff && site.accounts}
             <label class="field">
               <span>{t.review.author}</span>
@@ -2405,8 +2405,8 @@ onMount(() => {
             <p class="hint" data-review-published>{t.review.published}</p>
           {/if}
         {:else if 'inMenu' in page && translation}
-          {@const within = translation}
-          {@const languageLabel = languageName(within.language)}
+          {const within = $derived(translation)}
+          {const languageLabel = $derived(languageName(within.language))}
           {#if !sectioning}
           <label class="field">
             <span>{say(t.inspector.address, { language: languageLabel })}</span>
@@ -2427,7 +2427,7 @@ onMount(() => {
             <small>{t.inspector.splitHint}</small>
           {/if}
         {:else if sectioning}
-          {@const info = site.sections.find((one) => one.slug === page?.slug)}
+          {const info = $derived(site.sections.find((one) => one.slug === page?.slug))}
           <p class="hint" data-section-used>{t.sections.usedOn}: {info?.usedOn.length ? info.usedOn.join(', ') : t.sections.unused}</p>
           <PopupPanel
             popup={(page as Page).popup}
@@ -2448,7 +2448,7 @@ onMount(() => {
               <small>{t.inspector.pageAddressHint}</small>
             </label>
           {/if}
-          <label class="check" class:off={site.site.menu !== null} title={site.site.menu !== null ? t.inspector.inMenuOff : undefined}>
+          <label class={['check', { off: site.site.menu !== null }]} title={site.site.menu !== null ? t.inspector.inMenuOff : undefined}>
             <input type="checkbox" disabled={site.site.menu !== null} checked={page.inMenu} onchange={(e) => page && 'inMenu' in page && change({ ...page, inMenu: e.currentTarget.checked }, { step: false })} />
             <span>{t.inspector.inMenu}</span>
           </label>

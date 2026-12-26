@@ -45,9 +45,9 @@ const word = (e: ExtensionInfo, text: string): string => e.messages[adminLanguag
   <p class="hint">{t.stats.intro}</p>
   {#if others.length}
     <div class="tabs" role="tablist" data-stats-tabs>
-      <button type="button" role="tab" aria-selected={tab === ''} class:on={tab === ''} onclick={() => (tab = '')} data-stats-tab="">{t.stats.visits}</button>
+      <button type="button" role="tab" aria-selected={tab === ''} class={{ on: tab === '' }} onclick={() => (tab = '')} data-stats-tab="">{t.stats.visits}</button>
       {#each others as { extension: e, doc } (`${e.name}/${doc.id}`)}
-        <button type="button" role="tab" aria-selected={tab === `${e.name}/${doc.id}`} class:on={tab === `${e.name}/${doc.id}`} onclick={() => (tab = `${e.name}/${doc.id}`)} data-stats-tab={`${e.name}/${doc.id}`}>{word(e, doc.title)}</button>
+        <button type="button" role="tab" aria-selected={tab === `${e.name}/${doc.id}`} class={{ on: tab === `${e.name}/${doc.id}` }} onclick={() => (tab = `${e.name}/${doc.id}`)} data-stats-tab={`${e.name}/${doc.id}`}>{word(e, doc.title)}</button>
       {/each}
     </div>
   {/if}
@@ -56,7 +56,7 @@ const word = (e: ExtensionInfo, text: string): string => e.messages[adminLanguag
   {:else if shown}
     {#if shown.offer}
       <p data-stats-offer={shown.installed ? 'update' : 'install'}>{shown.installed ? t.stats.update : t.stats.extension}</p>
-      {@const offer = shown.offer}
+      {const offer = $derived(shown.offer)}
       <ExtensionOfferBox {offer} onaccept={() => attempt(() => api.installStats(offer.sha256))} />
     {:else if !shown.installed}
       <p data-stats-missing>{t.stats.ownerInstalls}</p>

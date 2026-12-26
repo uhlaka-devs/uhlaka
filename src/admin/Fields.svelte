@@ -140,7 +140,7 @@ const input = (e: Event): string => (e.currentTarget as HTMLInputElement | HTMLT
       <fieldset class="icons" data-field-icons>
         <legend>{t.fields[name] ?? name}</legend>
         {#each Object.entries(SITE_ICONS) as [icon, drawing] (icon)}
-          <label class="icon" class:on={text(name) === icon} title={t.icons[icon] ?? icon}>
+          <label class={['icon', { on: text(name) === icon }]} title={t.icons[icon] ?? icon}>
             <input type="radio" name={at(name)} value={icon} checked={text(name) === icon} onchange={() => onchange(at(name), icon)} aria-label={t.icons[icon] ?? icon} data-icon={icon} />
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{@html drawing}</svg>
           </label>

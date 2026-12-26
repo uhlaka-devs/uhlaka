@@ -176,7 +176,7 @@ onMount(() => void list());
 <section class="orders">
   <h2>{t.orders.heading}</h2>
   {#if open}
-    {@const o = open}
+    {const o = $derived(open)}
     <p><button type="button" class="quiet" onclick={back} data-orders-back>← {t.orders.back}</button></p>
     <h3 data-order-number>{t.orders.number} {o.number}</h3>
     <p class="hint">{when(o.createdAt)} · {paidWith(o)}</p>
@@ -221,7 +221,7 @@ onMount(() => void list());
       </div>
     {/if}
     {#if invoices && invoices.when !== 'off'}
-      {@const made = invoices.list.find((i) => i.kind === 'invoice')}
+      {const made = $derived(invoices.list.find((i) => i.kind === 'invoice'))}
       <h4>{t.orders.invoices}</h4>
       {#if !invoices.by}
         <p class="hint" data-order-invoice-none>{t.orders.invoiceNone}</p>
@@ -233,7 +233,7 @@ onMount(() => void list());
               <li data-order-invoice={i.kind}>
                 {t.orders.invoiceKinds[i.kind]} {i.number.startsWith(i.series) ? i.number : `${i.series}${i.number}`} · {t.orders.invoiceStates[i.state]}{#if i.link} · <a href={i.link} target="_blank" rel="noopener noreferrer">{t.orders.openInApp}</a>{/if}{#if i.state !== 'made' && i.said}<br /><small class="bad">{i.said}</small>{/if}
                 {#each i.sent ?? [] as s (s.extension)}
-                  <br /><small data-order-invoice-sent={s.state} class:bad={s.state === 'refused' || s.state === 'failed'}>{s.place}: {t.orders.sentStates[s.state]}{#if s.reference} · {say(t.orders.sentReference, { reference: s.reference })}{/if}{#if s.link} · <a href={s.link} target="_blank" rel="noopener noreferrer">{t.orders.sentOpen}</a>{/if}{#if s.said}<br />{s.said}{/if}</small>
+                  <br /><small data-order-invoice-sent={s.state} class={{ bad: s.state === 'refused' || s.state === 'failed' }}>{s.place}: {t.orders.sentStates[s.state]}{#if s.reference} · {say(t.orders.sentReference, { reference: s.reference })}{/if}{#if s.link} · <a href={s.link} target="_blank" rel="noopener noreferrer">{t.orders.sentOpen}</a>{/if}{#if s.said}<br />{s.said}{/if}</small>
                 {/each}
               </li>
             {/each}

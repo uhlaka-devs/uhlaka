@@ -65,7 +65,7 @@ const yesno = (key: string): string => (values[key] === true ? 'yes' : values[ke
 </script>
 
 {#snippet one(field: TypeField)}
-  <div class="field" class:required={field.required} class:wrong={issuesOf(field.key).length > 0} data-entry-field={field.key}>
+  <div class={['field', { required: field.required, wrong: issuesOf(field.key).length > 0 }]} data-entry-field={field.key}>
     {#if field.kind === 'group'}
       <!-- A repeating group (ADR 0109 d2): its items one under another, each with its own fields. -->
       <fieldset class="group" data-entry-group={field.key}>

@@ -68,37 +68,37 @@ async function save(): Promise<void> {
     <button type="button" onclick={test} data-valkey-test>{t.performance.test}</button>
     {#if !shown.fromEnvironment}<button type="button" onclick={save} disabled={address.trim() === shown.address} data-valkey-save>{t.performance.save}</button>{/if}
   </div>
-  {#if tested}<p class:bad={!good && tested !== '…'} role="status" data-valkey-tested>{tested}</p>{/if}
+  {#if tested}<p class={{ bad: !good && tested !== '…' }} role="status" data-valkey-tested>{tested}</p>{/if}
 {/if}
 {#if shown?.health}
-  {@const health = shown.health}
-  {@const checks = health.checks}
+  {const health = $derived(shown.health)}
+  {const checks = $derived(health.checks)}
   <h3>{t.performance.healthHeading}</h3>
-  <p class:bad={health.status !== 'ok'} data-health={health.status}>
+  <p class={{ bad: health.status !== 'ok' }} data-health={health.status}>
     {health.status === 'ok' ? t.performance.healthOk : health.status === 'degraded' ? t.performance.healthDegraded : t.performance.healthDown}
   </p>
   <dl class="checks">
     <dt>{t.performance.database}</dt>
-    <dd class:bad={!checks.database.ok} data-health-check="database">{checks.database.ok ? say(t.performance.databaseOk, { ms: checks.database.ms ?? 0 }) : t.performance.databaseDown}</dd>
+    <dd class={{ bad: !checks.database.ok }} data-health-check="database">{checks.database.ok ? say(t.performance.databaseOk, { ms: checks.database.ms ?? 0 }) : t.performance.databaseDown}</dd>
     <dt>{t.performance.shared}</dt>
-    <dd class:bad={!checks.shared.ok} data-health-check="shared">{checks.shared.kind === 'local' ? t.performance.sharedLocal : checks.shared.kind === 'd1' ? t.performance.sharedD1 : checks.shared.ok ? t.performance.sharedValkey : t.performance.sharedValkeyDown}</dd>
+    <dd class={{ bad: !checks.shared.ok }} data-health-check="shared">{checks.shared.kind === 'local' ? t.performance.sharedLocal : checks.shared.kind === 'd1' ? t.performance.sharedD1 : checks.shared.ok ? t.performance.sharedValkey : t.performance.sharedValkeyDown}</dd>
     {#if checks.clock}
       <dt>{t.performance.clock}</dt>
-      <dd class:bad={!checks.clock.ok} data-health-check="clock">{!checks.clock.ok ? t.performance.clockLate : checks.clock.secondsAgo === null ? t.performance.clockFirst : say(t.performance.clockOk, { seconds: checks.clock.secondsAgo })}</dd>
+      <dd class={{ bad: !checks.clock.ok }} data-health-check="clock">{!checks.clock.ok ? t.performance.clockLate : checks.clock.secondsAgo === null ? t.performance.clockFirst : say(t.performance.clockOk, { seconds: checks.clock.secondsAgo })}</dd>
     {/if}
     <dt>{t.performance.extensions}</dt>
-    <dd class:bad={!checks.extensions.ok} data-health-check="extensions">{checks.extensions.stopped ? say(t.performance.extensionsStopped, { on: checks.extensions.on, stopped: checks.extensions.stopped }) : say(t.performance.extensionsOk, { on: checks.extensions.on })}</dd>
+    <dd class={{ bad: !checks.extensions.ok }} data-health-check="extensions">{checks.extensions.stopped ? say(t.performance.extensionsStopped, { on: checks.extensions.on, stopped: checks.extensions.stopped }) : say(t.performance.extensionsOk, { on: checks.extensions.on })}</dd>
     {#if checks.backup}
       <dt>{t.performance.backup}</dt>
-      <dd class:bad={!checks.backup.ok} data-health-check="backup">
+      <dd class={{ bad: !checks.backup.ok }} data-health-check="backup">
         {!checks.backup.on ? t.performance.backupOff : !checks.backup.ok ? t.performance.backupLate : checks.backup.hoursAgo === null ? t.performance.backupNone : say(t.performance.backupOk, { hours: checks.backup.hoursAgo })}
       </dd>
     {/if}
   </dl>
 {/if}
 {#if shown?.numbers}
-  {@const numbers = shown.numbers}
-  {@const all = numbers.cache.hits + numbers.cache.misses}
+  {const numbers = $derived(shown.numbers)}
+  {const all = $derived(numbers.cache.hits + numbers.cache.misses)}
   <h3>{t.performance.numbersHeading}</h3>
   <p class="hint">{say(t.performance.numbersIntro, { time: uptime(numbers.uptimeSeconds), memory: Math.round(numbers.memory.rss / 1024 / 1024) })}</p>
   {#if numbers.times.length}
@@ -106,7 +106,7 @@ async function save(): Promise<void> {
       <thead><tr><th>{t.performance.kind}</th><th>{t.performance.count}</th><th>{t.performance.average}</th><th>{t.performance.p95}</th></tr></thead>
       <tbody>
         {#each KINDS.filter((k) => numbers.times.some((one) => one.kind === k)) as kind (kind)}
-          {@const one = numbers.times.find((x) => x.kind === kind)}
+          {const one = $derived(numbers.times.find((x) => x.kind === kind))}
           {#if one}<tr><td>{t.performance.kinds[kind]}</td><td>{one.count}</td><td>{one.averageMs} ms</td><td>{one.p95Ms === null ? '> 10 s' : `${one.p95Ms} ms`}</td></tr>{/if}
         {/each}
       </tbody>
@@ -120,7 +120,7 @@ async function save(): Promise<void> {
       <thead><tr><th>{t.performance.extensionRuns}</th><th>{t.performance.runs}</th><th>{t.performance.kept}</th><th>{t.performance.dropped}</th><th>{t.performance.crashes}</th><th>{t.performance.busy}</th></tr></thead>
       <tbody>
         {#each Object.entries(numbers.extensions) as [name, one] (name)}
-          <tr><td>{name}</td><td>{one.runs}</td><td>{one.kept}</td><td>{one.dropped}</td><td class:bad={one.crashes > 0}>{one.crashes}</td><td>{one.refused}</td></tr>
+          <tr><td>{name}</td><td>{one.runs}</td><td>{one.kept}</td><td>{one.dropped}</td><td class={{ bad: one.crashes > 0 }}>{one.crashes}</td><td>{one.refused}</td></tr>
         {/each}
       </tbody>
     </table>

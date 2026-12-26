@@ -75,7 +75,7 @@ const show = (key: ApiKeyInfo) =>
   {#if keys.length}
     <ul>
       {#each keys as key (key.id)}
-        <li class:paused={key.pausedAt} data-agent-key={key.name}>
+        <li class={{ paused: key.pausedAt }} data-agent-key={key.name}>
           <div class="head">
             <strong>{key.name}</strong>
             {#if key.pausedAt}<span class="tag" data-agent-key-paused>{t.keys.pausedTag}</span>{/if}

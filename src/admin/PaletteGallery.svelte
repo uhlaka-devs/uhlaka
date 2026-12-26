@@ -54,11 +54,11 @@ const SWATCHES = ['background', 'text', 'primary', 'muted'] as const;
   <p class="hint">{t.palettes.intro}</p>
   <div class="grid">
     {#each PALETTES as palette (palette.id)}
-      {@const current = inUse?.id === palette.id}
-      <button type="button" class="card" class:current aria-pressed={current} onclick={() => use(palette, t.palettes.names[palette.id] ?? palette.id)} data-palette={palette.id}>
+      {const current = $derived(inUse?.id === palette.id)}
+      <button type="button" class={['card', { current }]} aria-pressed={current} onclick={() => use(palette, t.palettes.names[palette.id] ?? palette.id)} data-palette={palette.id}>
         <span class="sides">
           {#each ['light', 'dark'] as const as scheme (scheme)}
-            {@const c = palette[scheme]}
+            {const c = $derived(palette[scheme])}
             <span class="side" style:background={c.background} style:color={c.text} title={t.palettes[scheme]}>
               <span class="aa">Aa</span>
               <span class="dots" aria-hidden="true">{#each SWATCHES as name}<i style:background={c[name]}></i>{/each}</span>

@@ -102,7 +102,7 @@ const customValue = (prop: StyleProp): string => {
 </script>
 
 {#each styleProps as prop (prop)}
-  <label class="field" class:phone={onPhone(prop)}>
+  <label class={['field', { phone: onPhone(prop) }]}>
     <span>{#if onPhone(prop)}<span class="phone-mark" title={t.style.onPhone}><Icon name="smartphone" size={14} /></span>{/if}{t.style.props[prop]}{#if isOwnValue(prop, current(prop))}<em class="own" title={t.style.custom}>●</em>{/if}</span>
     <select value={mode(prop)} onchange={(e) => choose(prop, e.currentTarget.value)} data-style={prop} data-phone={onPhone(prop) ? '' : undefined}>
       <option value="">{onPhone(prop) ? t.style.sameAsWide : defaultLabel}</option>

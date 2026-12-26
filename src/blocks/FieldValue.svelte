@@ -27,7 +27,7 @@ const number = (n: number): string => {
 
 {#if field.kind === 'link'}
   <a href={(value as LinkValue).href} rel={relOf(value as LinkValue)}>{(value as LinkValue).label}</a>
-{:else if field.kind === 'image'}{@const pa = pic((value as ImageValue).src, 'card')}
+{:else if field.kind === 'image'}{const pa = $derived(pic((value as ImageValue).src, 'card'))}
   <img src={(value as ImageValue).src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} style={pa.style} alt={(value as ImageValue).alt} loading="lazy" decoding="async" />
 {:else if field.kind === 'file'}
   <a href={(value as FileValue).src} class="entry-file">{(value as FileValue).label || (value as FileValue).src.split('/').pop()}</a>
@@ -42,7 +42,7 @@ const number = (n: number): string => {
     {#each linked as entry (entry.slug)}
       <li>
         <a href={entryPath(target, entry.slug)}>
-          {#if entry.cover}{@const pa = pic(entry.cover.src, 'card')}<img src={entry.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} style={pa.style} alt="" role="presentation" loading="lazy" decoding="async" />{/if}
+          {#if entry.cover}{const pa = $derived(pic(entry.cover.src, 'card'))}<img src={entry.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} style={pa.style} alt="" role="presentation" loading="lazy" decoding="async" />{/if}
           <span>{entry.title}</span>
         </a>
       </li>
@@ -52,7 +52,7 @@ const number = (n: number): string => {
   <!-- A repeating group (ADR 0109 d2): one item under another, each its fields as name and value; empty ones are left out. -->
   <ol class="entry-group">
     {#each (value as Record<string, unknown>[]).filter((item) => groupItemShown(field, item)) as item, i (i)}
-      {@const one = { ...post, fields: item }}
+      {const one = $derived({ ...post, fields: item })}
       <li>
         <dl>
           {#each (field.fields ?? []).filter((inner) => fieldShown(inner, one, lists)) as inner (inner.key)}

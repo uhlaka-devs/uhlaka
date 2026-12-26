@@ -111,7 +111,7 @@ const remove = (name: string): Promise<void> => run(name, () => api.deleteFont(n
   {#if found.length}
     <ul class="found">
       {#each found as family (family.family)}
-        {@const have = fonts.some((f) => f.label === family.family && f.name.startsWith('google:'))}
+        {const have = $derived(fonts.some((f) => f.label === family.family && f.name.startsWith('google:')))}
         <li>
           <span><strong>{family.family}</strong><small>{scripts(family.subsets)}</small></span>
           <button type="button" class="tonal" disabled={have || busy !== ''} onclick={() => addGoogle(family.family)} data-google-add={family.family}>

@@ -86,7 +86,7 @@ function paste(address: string): void {
     {:else}
       <ul class="list">
         {#each library as item (item.name)}
-          <li><button type="button" class="pick" class:current={item.path === src} onclick={() => onchange({ src: item.path, label: named(item) })} data-file={item.name}>{item.label || item.name}</button></li>
+          <li><button type="button" class={['pick', { current: item.path === src }]} onclick={() => onchange({ src: item.path, label: named(item) })} data-file={item.name}>{item.label || item.name}</button></li>
         {/each}
       </ul>
     {/if}

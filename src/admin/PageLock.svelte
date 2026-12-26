@@ -35,7 +35,7 @@ $effect(() => {
 });
 </script>
 
-<div class="lock" class:dim={needs(where, 'locked')} data-lock>
+<div class={['lock', { dim: needs(where, 'locked') }]} data-lock>
   <h3>{t.lock.heading}</h3>
   <NeedsServer what="locked" />
   {#if locked !== null}

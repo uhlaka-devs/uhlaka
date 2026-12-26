@@ -59,11 +59,11 @@ const status = (item: SectionInfo): string => (!item.published ? t.bar.draft : i
             <td><button type="button" class="open" onclick={() => onopen(item.slug)} data-open-section={item.slug}>{item.title}</button></td>
             <td class="quiet" data-used-on>{item.usedOn.length ? item.usedOn.join(', ') : t.sections.unused}</td>
             <td class="quiet" data-popup-shown>{item.popup ? `${t.sections.where[item.popup.where]} · ${t.sections.when[item.popup.when]}` : t.sections.popupOff}</td>
-            <td class="quiet" class:live={item.published && !item.changed}>{status(item)}</td>
+            <td class={['quiet', { live: item.published && !item.changed }]}>{status(item)}</td>
             {#if site.languages.length}
               <td class="translations">
                 {#each site.languages as language (language)}
-                  {@const at = `${prefixOf(language)}/${item.slug}`}
+                  {const at = $derived(`${prefixOf(language)}/${item.slug}`)}
                   {#if item.languages.includes(language)}
                     <button type="button" class="chip" title={languageName(language)} onclick={() => onopen(at)} data-open-section={at}>{prefixOf(language)}</button>
                   {:else}

@@ -209,7 +209,7 @@ onMount(() =>
     {#if progress.total}<progress value={progress.done} max={progress.total}></progress>{/if}
     <p class="hint">{t.imp.stay}</p>
   {:else if progress.status === 'done'}
-    {@const report = progress.report}
+    {const report = $derived(progress.report)}
     <div class="card" data-import-done>
       <h2>{t.imp.done}</h2>
       <p>{summary(report)}</p>
@@ -243,7 +243,7 @@ onMount(() =>
     {/if}
     {/if}
     {#if preview?.csv}
-      {@const csv = preview.csv}
+      {const csv = $derived(preview.csv)}
       <div class="card" data-import-preview data-import-csv>
         <h2>{t.imp.csvFound}</h2>
         <ul class="counts">
@@ -292,7 +292,7 @@ onMount(() =>
         </ul>
 
         {#if preview.woo}
-          {@const woo = preview.woo}
+          {const woo = $derived(preview.woo)}
           <h3>{t.imp.shop}</h3>
           <label class="check"><input type="checkbox" bind:checked={shop} onchange={() => void read()} disabled={busy} data-import-shop /> {say(t.imp.shopBring, { products: woo.products, coupons: woo.coupons, reviews: woo.reviews })}</label>
           <p class="hint">{say(t.imp.shopInto, { type: woo.type })}{woo.on ? '' : ` ${t.imp.shopTurnsOn}`}</p>

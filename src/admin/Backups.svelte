@@ -222,7 +222,7 @@ const bring = () =>
       <div class="row">
         <button type="button" onclick={testFolder} disabled={busy !== '' || !folder.trim()} data-backup-folder-test>{t.backups.test}</button>
       </div>
-      {#if testedFolder}<p class:good={testedFolder.ok} class:bad={!testedFolder.ok} role="status" data-backup-folder-tested>{testedFolder.ok ? t.backups.tested : say(t.backups.untested, { error: testedFolder.error })}</p>{/if}
+      {#if testedFolder}<p class={{ good: testedFolder.ok, bad: !testedFolder.ok }} role="status" data-backup-folder-tested>{testedFolder.ok ? t.backups.tested : say(t.backups.untested, { error: testedFolder.error })}</p>{/if}
     {/if}
 
     {#if useFolder || useS3}
@@ -247,7 +247,7 @@ const bring = () =>
       <div class="row">
         <button type="button" onclick={test} disabled={busy !== '' || !s3.bucket.trim()} data-backup-test>{t.backups.test}</button>
       </div>
-      {#if tested}<p class:good={tested.ok} class:bad={!tested.ok} role="status" data-backup-tested>{tested.ok ? t.backups.tested : say(t.backups.untested, { error: tested.error })}</p>{/if}
+      {#if tested}<p class={{ good: tested.ok, bad: !tested.ok }} role="status" data-backup-tested>{tested.ok ? t.backups.tested : say(t.backups.untested, { error: tested.error })}</p>{/if}
     {/if}
     <div class="row">
       <button type="button" class="primary" onclick={save} disabled={busy !== ''} data-backup-save>{t.backups.save}</button>

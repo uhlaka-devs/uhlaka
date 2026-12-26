@@ -252,10 +252,10 @@ onMount(() => {
   {#if items && items.length === 0}
     <p class="hint">{t.media.empty}</p>
   {:else if items}
-    <div class="split" class:open={chosen}>
+    <div class={['split', { open: chosen }]}>
       <ul>
         {#each shown as item (item.name)}
-          <li data-media-item={item.name} class:current={item.name === open}>
+          <li data-media-item={item.name} class={{ current: item.name === open }}>
             {#if item.kind === 'image'}
               <button type="button" class="thumb" onclick={() => show(item)} aria-label={say(t.media.open, { name: item.label || item.name })} data-media-open={item.name}><img src={item.path} alt="" loading="lazy" /></button>
             {:else if item.kind === 'video'}

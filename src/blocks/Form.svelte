@@ -115,8 +115,8 @@ const say = (text: string, values: Record<string, string | number>): string => t
 </script>
 
 {#snippet one(field: ShownField)}
-  {@const when = waits(field) ? field.when : undefined}
-  {@const required = field.required && !when}
+  {const when = $derived(waits(field) ? field.when : undefined)}
+  {const required = $derived(field.required && !when)}
   {#if field.kind === 'radio' || field.kind === 'checkboxes'}
     <fieldset class="form-field" data-when={when ? nameOf({ id: when.field }) : undefined} data-is={when?.is || undefined} data-required={when && field.required ? '1' : undefined}>
       <legend>{field.label}{#if field.required}<span class="form-required" aria-hidden="true">*</span>{/if}</legend>

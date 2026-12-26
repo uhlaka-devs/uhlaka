@@ -40,7 +40,7 @@ function place(note: NoteThread): { title: string; what: string } {
 </script>
 
 {#snippet card(thread: NoteThread)}
-  {@const on = place(thread)}
+  {const on = $derived(place(thread))}
   <li>
     <NoteCard {thread} me={site.me.id} onchange={changed}>
       {#snippet about()}

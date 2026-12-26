@@ -11,7 +11,7 @@ let { type, post, language }: { type: ContentType; post: Post; language: string 
   <p class="post-meta">
     {#if type.dated}<time datetime={post.date}>{dateText(post.date, language)}</time>{/if}
     {#if type.dated && post.author}
-      {@const [before, after] = wordsFor(language).by.split('{name}')}
+      {const [before, after] = $derived(wordsFor(language).by.split('{name}'))}
       <span class="post-author">{before}{#if post.author.slug}<a href={typeAuthorPath(type, post.author.slug)} rel="author">{post.author.name}</a>{:else}{post.author.name}{/if}{after ?? ''}</span>
     {/if}
     {#each post.categories as name}<a href={typeCategoryPath(type, name)}>{name}</a>{/each}

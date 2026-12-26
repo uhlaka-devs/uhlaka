@@ -56,7 +56,7 @@ const badgeText = (badge: string): string => (badge === 'bought' ? words.badgeBo
 {#snippet hidden(name: string, value: string)}<input type="hidden" {name} {value} />{/snippet}
 
 {#snippet form(parent: ShownComment | null)}
-  {@const key = parent ? parent.id : 'new'}
+  {const key = $derived(parent ? parent.id : 'new')}
   <form class="form" method="post" {action} accept-charset="utf-8">
     {@render hidden('back', here)}
     {@render hidden('type', type.id)}
@@ -85,7 +85,7 @@ const badgeText = (badge: string): string => (badge === 'bought' ? words.badgeBo
 
 <!-- Reactions (d6): counted for everyone; a visitor who may write gives or takes one back with each button. -->
 {#snippet reactions(target: string, counts: Record<string, number> | undefined, id: string)}
-  {@const given = REACTIONS.filter((r) => counts?.[r])}
+  {const given = $derived(REACTIONS.filter((r) => counts?.[r]))}
   {#if anyone}
     {#if given.length}<p class="reactions" aria-label={words.reactions}>{#each given as r (r)}<span class="reaction" title={label[r]?.()}>{REACTION_EMOJI[r]} {counts?.[r]}</span>{/each}</p>{/if}
   {:else}
@@ -142,7 +142,7 @@ const badgeText = (badge: string): string => (badge === 'bought' ? words.badgeBo
     {#if tops.length}
       <ol class="comments">
         {#each tops as c (c.id)}
-          {@const replies = repliesTo(c.id)}
+          {const replies = $derived(repliesTo(c.id))}
           <li class={['comment', c.id === talk.answer && 'comment-is-answer']} id={`comment-${c.id}`}>
             {@render one(c, true)}
             {#if replies.length}

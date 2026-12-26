@@ -32,9 +32,9 @@ function set(name: string, source: string): void {
     {#if shown}
       <p class="hint">{types.length ? t.from.hintEntry : t.from.hintSite}</p>
       {#each names as name (name)}
-        {@const kind = fields[name] ?? 'text'}
-        {@const fromEntry = types.length ? entryChoices(kind, types) : []}
-        {@const fromSite = siteChoices(kind)}
+        {const kind = $derived(fields[name] ?? 'text')}
+        {const fromEntry = $derived(types.length ? entryChoices(kind, types) : [])}
+        {const fromSite = $derived(siteChoices(kind))}
         {#if fromEntry.length || fromSite.length}
           <div class="field">
             <span aria-hidden="true">{label(name)}</span>

@@ -17,7 +17,7 @@ const slideLanguage = getLists().language;
 {#if c.images.some((item) => item.image) || editing}
   <ul class={['gallery', c.slide && !editing && 'slides']} {...slideAttributes(c.slide && !editing, slideLanguage, c.title)}>
     {#each c.images as item, i}
-      {#if item.image}{@const pa = pic(item.image.src, 'card')}
+      {#if item.image}{const pa = $derived(pic(item.image.src, 'card'))}
         <li>
           <figure class="figure">
             <img src={item.image.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} style={pa.style} alt={item.image.alt} loading="lazy" decoding="async" />

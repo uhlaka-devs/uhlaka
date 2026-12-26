@@ -192,7 +192,7 @@ const underName = $derived.by(() => {
   {#if settings}
     <div class="tabs" role="tablist" aria-label={t.deploy.heading}>
       {#each steps as name, i (name)}
-        <button type="button" role="tab" class="tab" class:on={step === i + 1} aria-selected={step === i + 1} disabled={i > 0 && !host} onclick={() => (step = i + 1)} data-deploy-step={i + 1}>{i + 1} {name}</button>
+        <button type="button" role="tab" class={['tab', { on: step === i + 1 }]} aria-selected={step === i + 1} disabled={i > 0 && !host} onclick={() => (step = i + 1)} data-deploy-step={i + 1}>{i + 1} {name}</button>
       {/each}
     </div>
 
@@ -201,8 +201,7 @@ const underName = $derived.by(() => {
         {#each HOSTS as id (id)}
           <button
             type="button"
-            class="card"
-            class:sel={host?.kind === id}
+            class={['card', { sel: host?.kind === id }]}
             role="radio"
             aria-checked={host?.kind === id}
             onclick={() => kind(id)}
@@ -223,12 +222,12 @@ const underName = $derived.by(() => {
       </label>
       <div class="row">
         <button type="button" onclick={test} disabled={busy !== '' || !host.folder.trim()} data-deploy-test>{busy === 'test' ? t.deploy.testing : t.deploy.test}</button>
-        {#if tested}<span class="chip" class:good={tested.ok} class:bad={!tested.ok} role="status" data-deploy-tested>{#if tested.ok}✓ {/if}{testedSays(tested)}</span>{/if}
+        {#if tested}<span class={['chip', { good: tested.ok, bad: !tested.ok }]} role="status" data-deploy-tested>{#if tested.ok}✓ {/if}{testedSays(tested)}</span>{/if}
       </div>
     {:else if step === 2 && host?.kind === 'ftp'}
       <div class="cards three" role="radiogroup" aria-label={t.deploy.protocol}>
         {#each PROTOCOLS as p (p)}
-          <button type="button" class="card" class:sel={host.protocol === p} role="radio" aria-checked={host.protocol === p} onclick={() => setHost({ protocol: p, pin: '' })} data-deploy-protocol={p}>
+          <button type="button" class={['card', { sel: host.protocol === p }]} role="radio" aria-checked={host.protocol === p} onclick={() => setHost({ protocol: p, pin: '' })} data-deploy-protocol={p}>
             <strong>{t.deploy.protocols[p]}</strong><small>{t.deploy.protocolHints[p]}</small>
           </button>
         {/each}
@@ -267,7 +266,7 @@ const underName = $derived.by(() => {
       </label>
       <div class="row">
         <button type="button" onclick={test} disabled={busy !== '' || !host.server || !host.user} data-deploy-test>{busy === 'test' ? t.deploy.testing : t.deploy.test}</button>
-        {#if tested}<span class="chip" class:good={tested.ok} class:bad={!tested.ok} role="status" data-deploy-tested>{#if tested.ok}✓ {/if}{testedSays(tested)}</span>{/if}
+        {#if tested}<span class={['chip', { good: tested.ok, bad: !tested.ok }]} role="status" data-deploy-tested>{#if tested.ok}✓ {/if}{testedSays(tested)}</span>{/if}
       </div>
       {#if tested?.untrusted}
         <p class="hint" data-deploy-untrusted>{say(t.deploy.trustHint, { pin: tested.untrusted })}
@@ -282,13 +281,13 @@ const underName = $derived.by(() => {
       </label>
       <ol class="steps">
         {#each keyed.lines() as line, i (i)}
-          {@const [before, after] = linked(line)}
+          {const [before, after] = $derived(linked(line))}
           <li>{before}{#if line.includes('{link}')}<a href={keyed.link} target="_blank" rel="noopener">{keyed.shown}</a>{/if}{after}</li>
         {/each}
       </ol>
       <div class="row">
         <button type="button" onclick={test} disabled={busy !== '' || !host.token} data-deploy-test>{busy === 'test' ? t.deploy.testing : t.deploy.test}</button>
-        {#if tested}<span class="chip" class:good={tested.ok} class:bad={!tested.ok} role="status" data-deploy-tested>{#if tested.ok}✓ {/if}{testedSays(tested)}</span>{/if}
+        {#if tested}<span class={['chip', { good: tested.ok, bad: !tested.ok }]} role="status" data-deploy-tested>{#if tested.ok}✓ {/if}{testedSays(tested)}</span>{/if}
       </div>
       <small class="hint">{t.deploy.keyKept}</small>
     {:else if step === 3 && host && keyed}
@@ -354,7 +353,7 @@ const underName = $derived.by(() => {
         <label class="field"><span>{t.backups.secretAccessKey}</span><input type="password" autocomplete="new-password" value={storage.secretAccessKey} oninput={(e) => setStorage({ secretAccessKey: e.currentTarget.value.trim() })} data-storage="secretAccessKey" /></label>
         <div class="row">
           <button type="button" onclick={testStorage} disabled={busy !== '' || !storage.bucket || !storage.publicUrl} data-deploy-storage-test>{busy === 'storage' ? t.deploy.testing : t.deploy.test}</button>
-          {#if storageTested}<span class="chip" class:good={storageTested.ok} class:bad={!storageTested.ok} role="status" data-deploy-storage-tested>{#if storageTested.ok}✓ {say(t.deploy.storage.tested, { who: storageTested.who ?? '' })}{:else}{say(t.deploy.untested, { error: storageTested.error })}{/if}</span>{/if}
+          {#if storageTested}<span class={['chip', { good: storageTested.ok, bad: !storageTested.ok }]} role="status" data-deploy-storage-tested>{#if storageTested.ok}✓ {say(t.deploy.storage.tested, { who: storageTested.who ?? '' })}{:else}{say(t.deploy.untested, { error: storageTested.error })}{/if}</span>{/if}
         </div>
         <small class="hint">{t.deploy.storage.testHint} {t.deploy.keyKept}</small>
       </fieldset>
@@ -374,7 +373,7 @@ const underName = $derived.by(() => {
       {:else}
         <ul class="history" data-deploy-history>
           {#each shown.history as one (one.at)}
-            <li class:bad={!one.ok} data-upload-record={one.ok ? 'ok' : 'failed'}>
+            <li class={{ bad: !one.ok }} data-upload-record={one.ok ? 'ok' : 'failed'}>
               <strong>{when(one.at)}</strong>
               <small>{one.host} · {one.by ? say(t.deploy.by, { name: one.by }) : t.deploy.byItself} · {one.ok ? say(t.deploy.historyRow, { changed: one.changed, removed: one.removed }) : `${t.deploy.failed} ${one.error}`}</small>
             </li>

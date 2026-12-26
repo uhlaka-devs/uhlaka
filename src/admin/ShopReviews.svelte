@@ -70,7 +70,7 @@ onMount(() => void attempt(async () => take((await api.shopReviews()).reviews)))
   <p class="hint">{t.shopReviews.intro}</p>
   <div class="row" role="group">
     {#each [['', t.shopReviews.all], ['waiting', t.shopReviews.waiting], ['shown', t.shopReviews.shown]] as [value, label] (value)}
-      <button type="button" class:quiet={filter !== value} aria-pressed={filter === value} onclick={() => (filter = value as typeof filter)}>{label}</button>
+      <button type="button" class={{ quiet: filter !== value }} aria-pressed={filter === value} onclick={() => (filter = value as typeof filter)}>{label}</button>
     {/each}
   </div>
   {#if note}<p role="status">{note}</p>{/if}
@@ -83,7 +83,7 @@ onMount(() => void attempt(async () => take((await api.shopReviews()).reviews)))
           <p class="head">
             <strong>{titleOf(r.product)}</strong>
             <span class="stars" role="img" aria-label={say(t.shopReviews.stars, { stars: r.stars })}>{'★'.repeat(r.stars)}{'☆'.repeat(5 - r.stars)}</span>
-            <span class="badge" class:waiting={r.state === 'waiting'}>{r.state === 'shown' ? t.shopReviews.shown : t.shopReviews.waiting}</span>
+            <span class={['badge', { waiting: r.state === 'waiting' }]}>{r.state === 'shown' ? t.shopReviews.shown : t.shopReviews.waiting}</span>
           </p>
           <p class="who">{r.name} · {day(r.updated)}{r.order ? ` · ${say(t.shopReviews.order, { number: r.order })}` : r.orderId.startsWith('woo:') ? ` · ${t.shopReviews.imported}` : ''}</p>
           {#if r.body}<p class="body">{r.body}</p>{/if}

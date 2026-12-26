@@ -83,18 +83,18 @@ async function fill(what: 'title' | 'describe'): Promise<void> {
         <thead><tr><th>{t.seoTable.page}</th><th>{t.seoTable.title}</th><th>{t.seoTable.description}</th></tr></thead>
         <tbody>
           {#each shown as row (key(row))}
-            <tr class:hidden={row.noindex} data-seo-row={key(row)}>
+            <tr class={{ hidden: row.noindex }} data-seo-row={key(row)}>
               <td>
                 <button type="button" class="link" onclick={() => onopen(row.slug, row.type || 'page')}>{row.title}</button>
                 <small><code>{row.path}</code>{#if row.noindex} · {t.seoTable.hidden}{/if}{#if !row.published} · {t.seoTable.draft}{/if}</small>
               </td>
               <td>
                 <input type="text" maxlength="120" placeholder={row.title} value={row.seoTitle} onchange={(e) => save(row, { seoTitle: e.currentTarget.value })} data-seo-row-title />
-                <small class:long={(row.seoTitle || row.title).length > LONG_TITLE}>{(row.seoTitle || row.title).length} / {LONG_TITLE}</small>
+                <small class={{ long: (row.seoTitle || row.title).length > LONG_TITLE }}>{(row.seoTitle || row.title).length} / {LONG_TITLE}</small>
               </td>
               <td>
                 <textarea rows="2" maxlength="300" placeholder={row.auto} value={row.description} onchange={(e) => save(row, { description: e.currentTarget.value })} data-seo-row-description></textarea>
-                <small class:long={(row.description || row.auto).length > DESCRIPTION}>{row.description ? `${row.description.length} / ${DESCRIPTION}` : t.seoTable.auto}</small>
+                <small class={{ long: (row.description || row.auto).length > DESCRIPTION }}>{row.description ? `${row.description.length} / ${DESCRIPTION}` : t.seoTable.auto}</small>
               </td>
             </tr>
           {/each}

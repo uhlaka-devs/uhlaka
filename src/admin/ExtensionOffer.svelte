@@ -27,7 +27,7 @@ const signed = $derived.by(() => {
   </p>
   {#if offer.manifest.description}<p>{offer.manifest.description}</p>{/if}
   {#if offer.replaces}<p>{say(t.ext.replaces, { version: offer.replaces })}</p>{/if}
-  <p class:warn={offer.signer.by === 'new'} data-signed={offer.signer.by}>{signed}</p>
+  <p class={{ warn: offer.signer.by === 'new' }} data-signed={offer.signer.by}>{signed}</p>
   <p>{t.ext.asks}</p>
   <ul data-asks>
     {#if offer.asks.collections.length}<li>{say(t.ext.keeps, { list: offer.asks.collections.join(', ') })}</li>{/if}

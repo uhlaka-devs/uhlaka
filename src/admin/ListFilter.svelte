@@ -42,7 +42,7 @@ const pick = (i: number, key: string): void => {
     <p class="hint">{t.ctypes.listWhereNone}</p>
   {:else}
     {#each where as one, i (i)}
-      {@const field = fieldOf(one.field)}
+      {const field = $derived(fieldOf(one.field))}
       <div class="condition" data-list-where>
         <select value={one.field} onchange={(e) => pick(i, e.currentTarget.value)} aria-label={t.ctypes.fieldLabel} data-list-where-field>
           {#if !field}<option value={one.field}>{one.field}</option>{/if}

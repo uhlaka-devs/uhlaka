@@ -122,7 +122,7 @@ onDestroy(() => clearTimeout(timer));
           <button type="button" class="primary" onclick={() => move('s3')} disabled={busy !== '' || running || !tested?.ok} data-media-storage-move>{t.mediaStorage.move}</button>
         {/if}
       </div>
-      {#if tested}<p class="chip" class:good={tested.ok} class:bad={!tested.ok} role="status" data-media-storage-tested>{#if tested.ok}✓ {/if}{tested.text}</p>{/if}
+      {#if tested}<p class={['chip', { good: tested.ok, bad: !tested.ok }]} role="status" data-media-storage-tested>{#if tested.ok}✓ {/if}{tested.text}</p>{/if}
       <small class="hint">{t.mediaStorage.testFirst} {t.deploy.keyKept}</small>
     {/if}
   </section>

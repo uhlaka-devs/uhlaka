@@ -96,7 +96,7 @@ const saveWords = (back = false) =>
 <h3>{t.mail.heading}</h3>
 {#if shown}
   <p class="hint">{t.mail.intro}</p>
-  <p class:bad={!shown.ready} data-mail-ready={shown.ready}>{shown.ready ? t.mail.ready : t.mail.notReady}</p>
+  <p class={{ bad: !shown.ready }} data-mail-ready={shown.ready}>{shown.ready ? t.mail.ready : t.mail.notReady}</p>
   {#if shown.fromEnvironment.server}
     <small>{t.mail.fromEnvironment}</small>
   {:else}

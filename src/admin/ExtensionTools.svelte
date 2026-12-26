@@ -52,9 +52,9 @@ async function run(extension: string, action: string, ask: Record<string, string
   <div class="tools" data-extension-tools={on}>
     <h3>{t.ext.tools}</h3>
     {#each offered as { extension, action } (`${extension.name}/${action.name}`)}
-      {@const key = `${extension.name}/${action.name}`}
+      {const key = $derived(`${extension.name}/${action.name}`)}
       {#if asking?.key === key}
-        {@const answers = asking.answers}
+        {const answers = $derived(asking.answers)}
         <form class="ask" onsubmit={(e) => (e.preventDefault(), run(extension.name, action.name, answers))}>
           <strong>{label(extension, action)}</strong>
           {#each action.ask as question (question.key)}

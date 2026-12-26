@@ -89,7 +89,7 @@ setEntry({ post, type: type ?? postsType(), language: site.language, editing: ed
       {#if contents.length}
         <nav class="entry-toc" aria-label={words.contents}>
           <p class="entry-nav-title">{words.contents}</p>
-          <ol>{#each contents as item (item.id)}<li class:sub={item.level === 3}><a href={`#${item.id}`}>{item.text}</a></li>{/each}</ol>
+          <ol>{#each contents as item (item.id)}<li class={{ sub: item.level === 3 }}><a href={`#${item.id}`}>{item.text}</a></li>{/each}</ol>
         </nav>
       {/if}
       <nav class="entry-nav" aria-label={kind.name}>
@@ -138,7 +138,7 @@ setEntry({ post, type: type ?? postsType(), language: site.language, editing: ed
           <PostMeta type={kind} {post} language={site.language} />
           {#if extras.readingTime}<p class="post-reading">{words.readingTime.replace('{n}', String(readingMinutes(post)))}</p>{/if}
           <h1 data-edit-title={editing && !designing ? '' : undefined}>{post.title}</h1>
-          {#if post.cover}{@const pa = pictureIn(site, kind.layout, post.cover.src, 'full')}
+          {#if post.cover}{const pa = $derived(pictureIn(site, kind.layout, post.cover.src, 'full'))}
             {#if zooms}
               <a class="post-zoom post-cover" id="zoom-from" href="#zoom-whole" aria-label={words.zoomOpen}><img src={post.cover.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} style={pa.style} alt={post.cover.alt} /></a>
               <div class="zoom-whole" id="zoom-whole" role="dialog" aria-label={post.cover.alt || post.title}>
@@ -155,7 +155,7 @@ setEntry({ post, type: type ?? postsType(), language: site.language, editing: ed
         <nav class="b post-contents" aria-label={words.contents}>
           <div class="b-in">
             <p class="post-contents-title">{words.contents}</p>
-            <ol>{#each contents as item (item.id)}<li class:sub={item.level === 3}><a href={`#${item.id}`}>{item.text}</a></li>{/each}</ol>
+            <ol>{#each contents as item (item.id)}<li class={{ sub: item.level === 3 }}><a href={`#${item.id}`}>{item.text}</a></li>{/each}</ol>
           </div>
         </nav>
       {/if}

@@ -137,7 +137,7 @@ async function download(id: string, address: string): Promise<void> {
       <small>{t.visitors.providersHint}</small>
       {#if !shown.siteAddress}<p class="bad">{t.visitors.providerNoAddress}</p>{/if}
       {#each PROVIDERS as provider (provider.id)}
-        {@const app = shown.settings.providers[provider.id]}
+        {const app = $derived(shown.settings.providers[provider.id])}
         <details data-visitors-provider={provider.id}>
           <summary>{provider.name}{shown.settings.ways[provider.id] ? ' ✓' : ''}</summary>
           <label class="check">

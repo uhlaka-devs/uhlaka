@@ -12,7 +12,7 @@ const pic = picture();
 const shown = (link: HeroContent['action']): link is NonNullable<HeroContent['action']> => (editing ? !!link?.label : isLink(link));
 </script>
 
-<div class="hero" class:has-image={c.image}>
+<div class={['hero', { 'has-image': c.image }]}>
   <div class="hero-text">
     {#if c.eyebrow || editing}<p class="eyebrow" data-edit={mark('eyebrow')}>{c.eyebrow}</p>{/if}
     <h1 data-edit={mark('title')}>{c.title}</h1>
@@ -24,5 +24,5 @@ const shown = (link: HeroContent['action']): link is NonNullable<HeroContent['ac
       </p>
     {/if}
   </div>
-  {#if c.image}{@const pa = pic(c.image.src, 'half')}<img class="hero-image" src={c.image.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} style={pa.style} alt={c.image.alt} />{/if}
+  {#if c.image}{const pa = $derived(pic(c.image.src, 'half'))}<img class="hero-image" src={c.image.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} style={pa.style} alt={c.image.alt} />{/if}
 </div>

@@ -51,7 +51,7 @@ const writers = (type: ContentType) => (type.commentsBy === 'members' ? { people
 </script>
 
 {#snippet start(type: ContentType)}
-  {@const key = `${block.id}-${type.id}`}
+  {const key = $derived(`${block.id}-${type.id}`)}
   <details class="community-start">
     <summary>{open.length > 1 ? words.communityStartIn.replace('{type}', type.name) : words.communityStart}</summary>
     <form class="form" method="post" action="/_/topic" accept-charset="utf-8">
@@ -95,7 +95,7 @@ const writers = (type: ContentType) => (type.commentsBy === 'members' ? { people
     </fieldset>
     <ol class="community-list">
       {#each talks as talk (`${talk.type.id}/${talk.post.slug}`)}
-        {@const conversation = talk.post.conversation}
+        {const conversation = $derived(talk.post.conversation)}
         <li class="community-item" data-answered={talk.answered ? 'yes' : 'no'}>
           <h3><a href={entryPath(talk.type, talk.post.slug)}>{talk.post.title}</a></h3>
           <p class="post-meta">

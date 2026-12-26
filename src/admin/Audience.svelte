@@ -60,7 +60,7 @@ function toggle(id: string, on: boolean): void {
 </script>
 
 {#if levels !== null}
-  <div class="audience" class:dim={needs(where, 'members')} data-audience={kind}>
+  <div class={['audience', { dim: needs(where, 'members') }]} data-audience={kind}>
     <h3>{t.audience.heading}</h3>
     <NeedsServer what="members" />
     <label class="check"><input type="radio" name={`audience-${kind}-${key}`} checked={audience === null} onchange={() => choose(null)} data-audience-who="everyone" /><span>{t.audience.everyone}</span></label>

@@ -104,9 +104,7 @@ const missing = (target: MenuTarget): boolean => target.kind === 'page' && !page
   <ul class="menu-items" data-menu-level={depth}>
     {#each list as node, i (node.id)}
       <li
-        data-menu-item
-        class:before={over?.id === node.id && !over.after}
-        class:after={over?.id === node.id && over.after}
+        data-menu-item class={{ before: over?.id === node.id && !over.after, after: over?.id === node.id && over.after }}
         ondragover={(e) => {
           if (!dragged) return;
           e.preventDefault();
