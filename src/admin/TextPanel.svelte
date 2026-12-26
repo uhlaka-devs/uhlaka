@@ -78,7 +78,7 @@ const setField = (value: string): void =>
   <legend>{t.text.buttons}</legend>
   <div class="choices">
     {#each BUTTON_LOOKS as name (name)}
-      <label class="choice" class:on={(siteStyle.layout.button.look ?? 'filled') === name}>
+      <label class={['choice', { on: (siteStyle.layout.button.look ?? 'filled') === name }]}>
         <input type="radio" name="button-look" value={name} checked={(siteStyle.layout.button.look ?? 'filled') === name} onchange={() => setButton('look', name)} data-button={name} />
         <span class="pic {name}" aria-hidden="true">Aa</span>
         <span>{t.text.buttonLooks[name]}</span>

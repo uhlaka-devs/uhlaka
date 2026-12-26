@@ -9,7 +9,7 @@ const mark = marker();
 const pic = picture();
 </script>
 
-{#if c.image}{@const pa = pic(c.image.src, 'full')}
+{#if c.image}{const pa = $derived(pic(c.image.src, 'full'))}
   <figure class="figure">
     <img src={c.image.src} srcset={pa.srcset} sizes={pa.sizes} width={pa.width} height={pa.height} style={pa.style} alt={c.image.alt} loading="lazy" decoding="async" />
     {#if c.caption || editing}<figcaption data-edit={mark('caption')}>{c.caption}</figcaption>{/if}

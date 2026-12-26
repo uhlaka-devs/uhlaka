@@ -45,7 +45,7 @@ const save = (edit: { id: string; text: string }) => act(() => api.editNote(edit
     <small><time datetime={note.at}>{when(note.at)}</time>{note.edited ? ` · ${t.notes.edited}` : ''}</small>
   </p>
   {#if editing?.id === note.id}
-    {@const edit = editing}
+    {const edit = $derived(editing)}
     <textarea rows="3" maxlength="2000" aria-label={t.notes.text} bind:value={edit.text} data-note-edit-text></textarea>
     <div class="actions">
       <button type="button" disabled={busy || !edit.text.trim()} onclick={() => save(edit)} data-note-save>{t.notes.save}</button>

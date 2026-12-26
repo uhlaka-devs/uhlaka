@@ -74,7 +74,7 @@ const short = (text: string, max: number): string => (text.length > max ? `${tex
     <small>{t.inspector.linkSuggestionsHint}</small>
   {/if}
   <p class="label">{t.inspector.seoPreview}</p>
-  <div class="result" class:hidden={seo.noindex} data-seo-preview>
+  <div class={['result', { hidden: seo.noindex }]} data-seo-preview>
     <small>{address}</small>
     <strong>{short(shown, LONG_TITLE)}</strong>
     <span>{short(description, 160)}</span>

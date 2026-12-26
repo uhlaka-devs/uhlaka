@@ -154,8 +154,8 @@ const publishedHere = (w: Waiting): boolean => w.kind !== 'style' && w.kind !== 
   <h1>{c.heading}</h1>
   <p class="hint">{c.intro}{#if pages > SMALL} {c.large}{/if}</p>
   <p class="summary">
-    {#if check}<strong class:good={nothing} data-check-summary data-needs={check.needs} data-looks={check.looks}>{nothing ? c.fine : say(t.security.summary, { needs: check.needs, looks: check.looks })}</strong>{/if}
-    <button type="button" class:primary={!check} onclick={run} disabled={working} data-check-run>{working ? c.working : check ? t.security.again : c.run}</button>
+    {#if check}<strong class={{ good: nothing }} data-check-summary data-needs={check.needs} data-looks={check.looks}>{nothing ? c.fine : say(t.security.summary, { needs: check.needs, looks: check.looks })}</strong>{/if}
+    <button type="button" class={{ primary: !check }} onclick={run} disabled={working} data-check-run>{working ? c.working : check ? t.security.again : c.run}</button>
   </p>
   {#if problem}<p class="bad" role="alert">{problem}</p>{/if}
 
@@ -164,8 +164,8 @@ const publishedHere = (w: Waiting): boolean => w.kind !== 'style' && w.kind !== 
       <h2>{c.groups[group.id]}</h2>
       <ul class="findings" data-check-group={group.id}>
         {#each group.findings as f, i (`${i}${keyOf(f)}`)}
-          {@const key = keyOf(f)}
-          <li class="finding {f.state}" class:done={done[key]} data-finding={f.id} data-state={f.state}>
+          {const key = $derived(keyOf(f))}
+          <li class={[`finding ${f.state}`, { done: done[key] }]} data-finding={f.id} data-state={f.state}>
             <span class="mark" aria-hidden="true">{done[key] ? '✓' : f.state === 'do' ? '✕' : '!'}</span>
             <div class="body">
               <p class="said"><span class="state">{t.security.states[f.state]}</span> <span class="words">{sentence(f)}</span></p>
@@ -182,7 +182,7 @@ const publishedHere = (w: Waiting): boolean => w.kind !== 'style' && w.kind !== 
               {#if done[key]}
                 <p class="good" role="status" data-finding-done>{c.fixed}</p>
               {:else if f.fix === 'publish' && f.target}
-                {@const target = f.target}
+                {const target = $derived(f.target)}
                 <button type="button" onclick={() => publish(key, target)} disabled={!!busy} data-fix-go>{c.publish}</button>
               {:else if f.id === 'footer'}
                 <button type="button" onclick={() => onopen('design/footer')} data-finding-go>{t.look.parts.footer}</button>
@@ -193,13 +193,13 @@ const publishedHere = (w: Waiting): boolean => w.kind !== 'style' && w.kind !== 
               {:else if f.fix === 'describe'}
                 {@render field(key, c.shows, c.save, () => fix(key, { fix: 'describe', src: f.text ?? '', alt: typed[key] ?? '' }), '', 300)}
               {:else if f.fix === 'colours'}
-                {@const place = f.places[0]}
+                {const place = $derived(f.places[0])}
                 <button type="button" onclick={() => fix(key, { fix: 'colours', kind: 'page', slug: place?.slug ?? '' })} disabled={!!busy} data-fix-go>{c.colours}</button>
               {:else if f.fix === 'show'}
                 <button type="button" onclick={() => fix(key, { fix: 'show', kind: 'page', slug: '' })} disabled={!!busy} data-fix-go>{c.show}</button>
               {:else if f.fix === 'title'}
                 {#each f.places.filter((p) => p.main) as place (place.path)}
-                  {@const own = `${key}|${place.path}`}
+                  {const own = $derived(`${key}|${place.path}`)}
                   {#if done[own]}<p class="good" role="status">{c.fixed}</p>
                   {:else}{@render field(own, say(c.titleOf, { title: named(place) }), c.save, () => fix(own, { fix: 'title', kind: place.kind ?? 'page', slug: place.slug ?? '', title: typed[own] ?? '' }), '', LONG_TITLE)}{/if}
                   {#if refused[own]}<p class="bad" role="alert">{refused[own]}</p>{/if}
@@ -243,7 +243,7 @@ const publishedHere = (w: Waiting): boolean => w.kind !== 'style' && w.kind !== 
       <p class="hint">{c.waitingHint}</p>
       <ul class="waiting" data-check-waiting>
         {#each check.waiting as w (`${w.kind}/${w.slug}`)}
-          {@const key = `waiting|${w.kind}/${w.slug}`}
+          {const key = $derived(`waiting|${w.kind}/${w.slug}`)}
           {#if owner || publishedHere(w)}
             <li data-waiting={`${w.kind}/${w.slug}`}>
               <button type="button" class="quiet name" onclick={() => openWaiting(w)} aria-label={say(c.open, { title: waitingName(w) })}>{waitingName(w)}</button>

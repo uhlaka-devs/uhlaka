@@ -162,7 +162,7 @@ const nameOf = (item: PageInfo | PostInfo): string => people.find((p) => 'author
       </thead>
       <tbody>
         {#each shown as item (item.slug)}
-          {@const address = type ? entryPath(site && 'only' in item && item.only ? typeIn(site, type, item.only) : type, item.slug) : pagePath(item.slug)}
+          {const address = $derived(type ? entryPath(site && 'only' in item && item.only ? typeIn(site, type, item.only) : type, item.slug) : pagePath(item.slug))}
           <tr>
             <td><button type="button" class="open" onclick={() => onopen(item.slug)} data-open={item.slug}>{item.title}</button></td>
             <!-- A published page's address opens it on the site, in a tab of its own. -->
@@ -170,21 +170,20 @@ const nameOf = (item: PageInfo | PostInfo): string => people.find((p) => 'author
             {#if type?.dated}<td class="quiet">{'date' in item ? item.date : ''}</td>{/if}
             {#if authors}<td class="quiet" data-author-of={item.slug}>{nameOf(item)}</td>{/if}
             {#each columns as column (column.id)}<td class="quiet" data-column-of={`${column.id}:${item.slug}`}>{column.values[item.slug] ?? ''}</td>{/each}
-            <td class="quiet" class:live={item.published && !item.changed && !('review' in item && item.review)} data-status-of={item.slug}>{status(item)}</td>
+            <td class={['quiet', { live: item.published && !item.changed && !('review' in item && item.review) }]} data-status-of={item.slug}>{status(item)}</td>
             {#if site && others.length}
               <td class="translations">
                 {#if 'only' in item && item.only}
                   <span class="chip" title={say(t.list.onlyIn, { language: languageName(item.only) })} data-only={item.slug}>{prefixOf(item.only)}</span>
                 {:else}
                 {#each others as language (language)}
-                  {@const slug = slugIn(site, language, item.slug)}
-                  {@const translation = type ? entryIn(item, language) : (items.find((i) => i.translated && i.of === item.slug && i.language === language) ?? bySlug.get(slug))}
+                  {const slug = $derived(slugIn(site, language, item.slug))}
+                  {const translation = $derived(type ? entryIn(item, language) : (items.find((i) => i.translated && i.of === item.slug && i.language === language) ?? bySlug.get(slug)))}
                   {#if translation}
-                    {@const missing = translation.missing ?? 0}
+                    {const missing = $derived(translation.missing ?? 0)}
                     <button
                       type="button"
-                      class="chip"
-                      class:partial={missing > 0}
+                      class={['chip', { partial: missing > 0 }]}
                       title={`${languageName(language)}: ${translation.title} (${status(translation)})${missing ? ` · ${say(t.list.missing, { count: String(missing) })}` : ''}`}
                       onclick={() => onopen(translation.slug)}
                       data-open={translation.slug}>{prefixOf(language)}</button

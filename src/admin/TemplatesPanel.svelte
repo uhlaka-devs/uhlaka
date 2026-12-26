@@ -231,7 +231,7 @@ const ownPages = $derived(SITE_PAGES.filter((id) => (id === 'closed' ? true : id
       <legend>{t.templates.list}</legend>
       <div class="choices">
         {#each LIST_LOOKS as name (name)}
-          <label class="choice" class:on={(list.look ?? LIST_LOOKS[0]) === name}>
+          <label class={['choice', { on: (list.look ?? LIST_LOOKS[0]) === name }]}>
             <input type="radio" name="list-look" value={name} checked={(list.look ?? LIST_LOOKS[0]) === name} onchange={() => setLook(name)} data-list={name} />
             <span class="pic {name}" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
             <span>{t.templates.looks[name]}</span>
@@ -377,7 +377,7 @@ const ownPages = $derived(SITE_PAGES.filter((id) => (id === 'closed' ? true : id
 <small class="hint">{t.templates.sectionHint}</small>
 
 {#snippet preset(ready: ReadyList | ReadyEntry, drawn: string, name: string, line: string)}
-  <button type="button" class="preset" class:on={inUse === ready.id} aria-pressed={inUse === ready.id} onclick={() => applyReady(ready)} data-ready={ready.id}>
+  <button type="button" class={['preset', { on: inUse === ready.id }]} aria-pressed={inUse === ready.id} onclick={() => applyReady(ready)} data-ready={ready.id}>
     <span class="mini {drawn}" aria-hidden="true">
       {#if 'list' in ready}
         {#each [0, 1, 2, 3] as n (n)}<span class="e"><i></i><span class="w"><s class="d"></s><u></u><s></s><b></b></span></span>{/each}
@@ -391,12 +391,12 @@ const ownPages = $derived(SITE_PAGES.filter((id) => (id === 'closed' ? true : id
 {/snippet}
 
 {#snippet readyMade(all: readonly (ReadyList | ReadyEntry)[])}
-  {@const c = siteStyle.tokens.color}
-  {@const theirs = tab === 'list' ? (extra?.list ?? []) : (extra?.entry ?? [])}
+  {const c = $derived(siteStyle.tokens.color)}
+  {const theirs = $derived(tab === 'list' ? (extra?.list ?? []) : (extra?.entry ?? []))}
   <section class="ready" data-ready-made={tab} aria-labelledby="ready-heading">
     <div class="ready-head">
       <h3 id="ready-heading">{t.templates.ready.heading}</h3>
-      <span class="in-use" class:yours={!inUse} data-ready-in-use={inUse ?? ''}>
+      <span class={['in-use', { yours: !inUse }]} data-ready-in-use={inUse ?? ''}>
         {#if inUse}{t.templates.ready.inUse.replace('{name}', nameOf(inUse))}
         {:else if startedFrom}{t.templates.ready.yoursFrom.replace('{name}', nameOf(startedFrom))}
         {:else}{t.templates.ready.yours}{/if}

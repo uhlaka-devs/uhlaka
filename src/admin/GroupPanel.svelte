@@ -49,9 +49,9 @@ function setStyle(prop: StyleProp, choice: string): void {
   <legend>{t.group.columns}</legend>
   <div class="choices">
     {#each LAYOUTS as name (name)}
-      <label class="choice" class:on={columns === name}>
+      <label class={['choice', { on: columns === name }]}>
         <input type="radio" name="group-columns" value={name} checked={columns === name} onchange={() => setColumns(name)} data-columns={name || 'none'} />
-        <span class="pic" class:stack={!name} aria-hidden="true">
+        <span class={['pic', { stack: !name }]} aria-hidden="true">
           {#each name ? name.split('-') : ['1', '1'] as share, i (i)}<i style:flex-grow={share}></i>{/each}
         </span>
         <span>{t.group.layouts[name || 'none']}</span>

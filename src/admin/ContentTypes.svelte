@@ -178,7 +178,7 @@ async function remove(): Promise<void> {
       </label>
       <label class="check"><input type="checkbox" checked={draft.dated} onchange={(e) => patch({ dated: e.currentTarget.checked, feed: e.currentTarget.checked && (draft?.feed ?? false) })} data-type-dated /><span>{t.ctypes.dated}</span></label>
       <label class="check"><input type="checkbox" checked={draft.categories} onchange={(e) => patch({ categories: e.currentTarget.checked })} data-type-categories /><span>{t.ctypes.categories}</span></label>
-      <label class="check" class:off={!draft.dated}><input type="checkbox" disabled={!draft.dated} checked={draft.feed} onchange={(e) => patch({ feed: e.currentTarget.checked })} /><span>{t.ctypes.feed}</span></label>
+      <label class={['check', { off: !draft.dated }]}><input type="checkbox" disabled={!draft.dated} checked={draft.feed} onchange={(e) => patch({ feed: e.currentTarget.checked })} /><span>{t.ctypes.feed}</span></label>
       <label class="check"><input type="checkbox" checked={draft.comments === true} onchange={(e) => patch(e.currentTarget.checked ? { comments: true } : { comments: undefined, commentsBy: undefined, commentLevels: undefined, topics: undefined, topicCategories: undefined })} data-type-comments /><span>{t.ctypes.comments}</span></label>
       {#if draft.comments === true}<CommentWriters by={draft.commentsBy} levels={draft.commentLevels} topics={draft.topics} topicCategories={draft.topicCategories} categories={draft.categories} change={(next) => patch(next)} /><NeedsServer what="comments" />{/if}
       {#if editing}{#key editing}<Audience kind="type" key={editing} />{/key}{/if}
@@ -273,8 +273,8 @@ async function remove(): Promise<void> {
       {#if editing}<p><button type="button" class="link" onclick={() => ontemplate(editing)} data-type-template>{t.templates.open} →</button></p>{/if}
 
       {#each site.languages as language (language)}
-        {@const own = translationOf(language)}
-        {@const label = languageName(language)}
+        {const own = $derived(translationOf(language))}
+        {const label = $derived(languageName(language))}
         <h2>{say(t.ctypes.inLanguage, { language: label })}</h2>
         <p class="hint">{say(t.ctypes.inLanguageHint, { language: label })}</p>
         <div class="language" data-type-language={language}>

@@ -66,12 +66,11 @@ function choose(style: SiteStyle): void {
 
 <div class="gallery" data-styles>
   {#each ready as style (style.name)}
-    {@const current = style.name === siteStyle.name}
+    {const current = $derived(style.name === siteStyle.name)}
     <div class="cell">
     <button
       type="button"
-      class="card"
-      class:current
+      class={['card', { current }]}
       aria-pressed={current}
       onclick={() => choose(style)}
       style:--bg={color(style, 'background', '#fff')}
@@ -104,7 +103,7 @@ function choose(style: SiteStyle): void {
 </div>
 
 {#if trying && ontry}
-  {@const shown = ready.find((r) => r.name === trying)}
+  {const shown = $derived(ready.find((r) => r.name === trying))}
   {#if shown}
     <div class="trying" role="status" data-style-trying>
       <p>{say(t.look.trying, { name: shown.name })}</p>
@@ -117,7 +116,7 @@ function choose(style: SiteStyle): void {
 {/if}
 
 {#if asking}
-  {@const next = asking}
+  {const next = $derived(asking)}
   <div class="ask" role="alertdialog" aria-labelledby="style-ask" data-style-ask {@attach (node) => node.scrollIntoView({ block: 'nearest' })}>
     <p id="style-ask"><strong>{say(t.look.askTitle, { name: next.name })}</strong></p>
     <p>{say(t.look.askBody, { name: next.name })}</p>

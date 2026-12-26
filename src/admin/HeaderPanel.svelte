@@ -149,11 +149,11 @@ onMount(() => {
   <span><strong>{t.layout.search}</strong><small>{t.layout.searchHint}</small></span>
 </label>
 {#if site.header?.search === true}<NeedsServer what="search" />{/if}
-<label class="switch" data-header-cart class:off={!shop}>
+<label class={['switch', { off: !shop }]} data-header-cart>
   <input type="checkbox" role="switch" checked={site.header?.cart === true} disabled={!shop} onchange={(e) => setHeader({ cart: e.currentTarget.checked })} data-site-cart />
   <span><strong>{t.layout.cart}</strong><small>{shop ? t.layout.cartHint : t.layout.cartOff}</small></span>
 </label>
-<label class="switch" data-header-social class:off={!site.business?.profiles?.length}>
+<label class={['switch', { off: !site.business?.profiles?.length }]} data-header-social>
   <input type="checkbox" role="switch" checked={site.header?.social === true} disabled={!site.business?.profiles?.length && site.header?.social !== true} onchange={(e) => setHeader({ social: e.currentTarget.checked })} data-site-social />
   <span><strong>{t.layout.social}</strong><small>{site.business?.profiles?.length ? t.layout.socialHint : t.layout.socialOff}</small></span>
 </label>
@@ -176,7 +176,7 @@ onMount(() => {
   <legend>{t.layout.arrangement}</legend>
   <div class="choices">
     {#each HEADER_ARRANGEMENTS as name (name)}
-      <label class="choice" class:on={siteStyle.layout.header.arrangement === name}>
+      <label class={['choice', { on: siteStyle.layout.header.arrangement === name }]}>
         <input type="radio" name="header-arrangement" value={name} checked={siteStyle.layout.header.arrangement === name} onchange={() => apply((d) => { d.layout.header.arrangement = name; })} data-layout-header={name} />
         <span class="pic {name}" aria-hidden="true"><i class="logo"></i><i class="nav"></i><i class="nav"></i><i class="nav"></i></span>
         <span>{t.layout.arrangements[name] ?? name}</span>
@@ -193,7 +193,7 @@ onMount(() => {
 <h3>{t.layout.onPhone}</h3>
 <p class="hint">{t.layout.onPhoneHint}</p>
 <div data-header-phone>
-  <label class="switch" class:off={!hasPhone} data-header-call>
+  <label class={['switch', { off: !hasPhone }]} data-header-call>
     <input type="checkbox" role="switch" checked={site.header?.call === true} disabled={!hasPhone && site.header?.call !== true} onchange={(e) => setHeader({ call: e.currentTarget.checked })} data-site-call />
     <span><strong>{t.layout.call}</strong><small>{hasPhone ? t.layout.callHint : t.layout.callOff}</small></span>
   </label>

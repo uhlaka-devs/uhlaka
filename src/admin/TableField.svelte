@@ -17,7 +17,7 @@ const cell = (i: number, j: number, text: string): void => set(table.rows.map((r
   <div class="grid" style:grid-template-columns={`repeat(${width}, minmax(4rem, 1fr)) auto`}>
     {#each table.rows as row, i}
       {#each row as text, j}
-        <input type="text" maxlength="500" value={text} class:head={table.header && i === 0} aria-label={`${i + 1}, ${j + 1}`} oninput={(e) => cell(i, j, e.currentTarget.value)} data-cell={`${i}.${j}`} />
+        <input type="text" maxlength="500" value={text} class={{ head: table.header && i === 0 }} aria-label={`${i + 1}, ${j + 1}`} oninput={(e) => cell(i, j, e.currentTarget.value)} data-cell={`${i}.${j}`} />
       {/each}
       <button type="button" class="quiet" title={t.table.removeRow} aria-label={`${t.table.removeRow} ${i + 1}`} disabled={table.rows.length < 2} onclick={() => set(table.rows.filter((_, r) => r !== i))}>✕</button>
     {/each}

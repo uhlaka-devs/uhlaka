@@ -136,14 +136,14 @@ const named = (changes: ProposedChange[]) => {
         <li data-proposal={one.title} data-proposal-state={one.state}>
           <header>
             <h2>{one.title}</h2>
-            <span class="state" class:waiting={one.state === 'sent'}>{t.proposals.states[one.state]}</span>
+            <span class={['state', { waiting: one.state === 'sent' }]}>{t.proposals.states[one.state]}</span>
           </header>
           <small>{one.via ? say(t.proposals.byKey, { name: one.by || '?', key: one.via, date: date(one.madeAt) }) : one.by ? say(t.proposals.by, { name: one.by, date: date(one.madeAt) }) : date(one.madeAt)}</small>
           {#if one.note}<p class="note">{one.note}</p>{/if}
           {#if one.answer}<p class="note answer" data-proposal-answer>{say(t.proposals.answer, { note: one.answer })}</p>{/if}
           {#if one.changes.length}
             <ul class="changes" aria-label={t.proposals.changes}>
-              {#each named(one.changes) as change (change.label + change.how)}<li class:gone={change.how === 'removed'}><span>{change.label}</span> <small>{t.proposals.how[change.how]}</small></li>{/each}
+              {#each named(one.changes) as change (change.label + change.how)}<li class={{ gone: change.how === 'removed' }}><span>{change.label}</span> <small>{t.proposals.how[change.how]}</small></li>{/each}
             </ul>
           {:else}
             <p class="hint">{t.proposals.empty}</p>

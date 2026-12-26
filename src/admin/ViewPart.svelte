@@ -149,9 +149,9 @@ onMount(() => {
 
 {#snippet buttons(list: Button[], row: Record<string, unknown> | null)}
   {#each buttonsFor(list, row) as button (keyOf(button, row))}
-    {@const key = keyOf(button, row)}
+    {const key = $derived(keyOf(button, row))}
     {#if pending?.key === key && 'action' in button}
-      {@const waiting = pending}
+      {const waiting = $derived(pending)}
       <form class="ask" onsubmit={(e) => (e.preventDefault(), run(waiting.button, waiting.row, waiting.answers))} data-view-ask={key}>
         {#each waiting.button.prompt ?? [] as question (question)}
           <label class="field"><span>{labelOf(question)}</span><input type="text" bind:value={waiting.answers[question]} data-ask={question} /></label>
@@ -211,11 +211,11 @@ onMount(() => {
   {#if view.type === 'tabs'}
     <div class="tabs" role="tablist">
       {#each view.views as inner, i (i)}
-        <button type="button" role="tab" aria-selected={tab === i} class:on={tab === i} onclick={() => (tab = i)} data-view-tab={i}>{word(inner.title ?? '')}</button>
+        <button type="button" role="tab" aria-selected={tab === i} class={{ on: tab === i }} onclick={() => (tab = i)} data-view-tab={i}>{word(inner.title ?? '')}</button>
       {/each}
     </div>
     {#key tab}
-      {@const inner = view.views[tab]}
+      {const inner = $derived(view.views[tab])}
       {#if inner}<Self {extension} view={inner} {onnavigate} {context} />{/if}
     {/key}
   {:else if view.type === 'form' && formAction?.ask[0]?.kind === 'people'}
@@ -228,7 +228,7 @@ onMount(() => {
       <div class="row"><button type="submit" class="primary" disabled={working} data-view-submit>{working ? t.ext.working : word('submit' in view && view.submit ? view.submit : formAction.label)}</button></div>
     </form>
   {:else if view.type === 'form' && collection && draft}
-    {@const fields = view.fields ? shownFields(view.fields, collection.fields).map((s) => collection.fields.find((f) => f.key === s.key)).filter((f) => f !== undefined) : collection.fields}
+    {const fields = $derived(view.fields ? shownFields(view.fields, collection.fields).map((s) => collection.fields.find((f) => f.key === s.key)).filter((f) => f !== undefined) : collection.fields)}
     <form class="form" onsubmit={save} data-extension-form>
       {@render fieldInputs(fields, draft)}
       <div class="row"><button type="submit" class="primary" data-extension-save>{t.ext.save}</button></div>
@@ -246,10 +246,10 @@ onMount(() => {
         </div>
       {/if}
       {#if report.chart}
-        {@const chart = report.chart}
-        {@const top = Math.max(1, ...chart.series.flatMap((one) => one.values))}
-        {@const step = W / chart.labels.length}
-        {@const width = (step * 0.76) / chart.series.length}
+        {const chart = $derived(report.chart)}
+        {const top = $derived(Math.max(1, ...chart.series.flatMap((one) => one.values)))}
+        {const step = $derived(W / chart.labels.length)}
+        {const width = $derived((step * 0.76) / chart.series.length)}
         <svg class="chart" viewBox="0 0 {W} {H + 18}" role="img" aria-label={chart.series.map((one) => word(one.label)).join(', ')} data-report-chart>
           {#each chart.labels as at, i (i)}
             <g>
@@ -266,7 +266,7 @@ onMount(() => {
       {/if}
       <div class="lists">
         {#each report.lists as list, i (i)}
-          {@const most = Math.max(1, ...list.rows.map((r) => r.value))}
+          {const most = $derived(Math.max(1, ...list.rows.map((r) => r.value)))}
           <div class="list" data-report-list={i}>
             <h3>{word(list.title)}</h3>
             {#if list.rows.length}
@@ -279,9 +279,9 @@ onMount(() => {
       </div>
     {/if}
   {:else if view.type === 'calendar' && collection}
-    {@const by = view.by}
-    {@const people = by ? calendarPeople(rows, by) : []}
-    {@const shownMonth = monthOf(month, by && person ? rows.filter((r) => r[by] === person) : rows, view.date, view.until)}
+    {const by = $derived(view.by)}
+    {const people = $derived(by ? calendarPeople(rows, by) : [])}
+    {const shownMonth = $derived(monthOf(month, by && person ? rows.filter((r) => r[by] === person) : rows, view.date, view.until))}
     {#if draft}
       <form class="form" onsubmit={save} data-extension-form>
         {@render fieldInputs(collection.fields, draft)}
@@ -312,11 +312,11 @@ onMount(() => {
         {#each shownMonth.weeks as week, w (w)}
           <tr>
             {#each week as day, d (d)}
-              <td class:out={!day} data-day={day || undefined}>
+              <td class={{ out: !day }} data-day={day || undefined}>
                 {#if day}
                   <span class="date">{Number(day.slice(8))}</span>
                   {#each shownMonth.on[day] ?? [] as row (row.id)}
-                    {@const named = `${timeOf(row[view.date])} ${shown(row[view.name])}`.trim()}
+                    {const named = $derived(`${timeOf(row[view.date])} ${shown(row[view.name])}`.trim())}
                     {#if view.edit !== false}
                       <button type="button" class="quiet item" onclick={() => collection && (draft = { id: String(row.id), row: editable(row, collection.fields) })} data-calendar-row={row.id}>{named}</button>
                     {:else}
@@ -324,7 +324,7 @@ onMount(() => {
                     {/if}
                   {/each}
                   {#if view.create !== false}
-                    {@const date = view.date}
+                    {const date = $derived(view.date)}
                     <button type="button" class="quiet add" aria-label={t.ext.add} onclick={() => collection && (draft = { id: null, row: { ...blank(collection.fields), [date]: collection.fields.find((f) => f.key === date)?.kind === 'datetime' ? `${day}T09:00` : day } })} data-calendar-add={day}>+</button>
                   {/if}
                 {/if}
@@ -335,7 +335,7 @@ onMount(() => {
       </tbody>
     </table>
   {:else if view.type === 'list' && collection}
-    {@const columns = shownFields(view.fields, collection.fields)}
+    {const columns = $derived(shownFields(view.fields, collection.fields))}
     {#if draft}
       <form class="form" onsubmit={save} data-extension-form>
         {@render fieldInputs(collection.fields, draft)}
@@ -347,7 +347,7 @@ onMount(() => {
     {:else if view.create !== false}
       <button type="button" class="primary" onclick={() => (draft = { id: null, row: blank(collection.fields) })} data-extension-add>+ {t.ext.add}</button>
     {/if}
-    {@const shownRows = listRows(rows, view.filter, view.sort, context)}
+    {const shownRows = $derived(listRows(rows, view.filter, view.sort, context))}
     {#if shownRows.length === 0}
       <p class="hint">{t.ext.empty}</p>
     {:else}

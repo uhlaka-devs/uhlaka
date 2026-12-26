@@ -45,7 +45,7 @@ async function add(): Promise<void> {
 </script>
 
 {#snippet card(thread: NoteThread)}
-  {@const on = thread.block ? findById(blocks, thread.block) : null}
+  {const on = $derived(thread.block ? findById(blocks, thread.block) : null)}
   <NoteCard {thread} {me} {onchange}>
     {#snippet about()}
       {#if on}<button type="button" class="on-block" onclick={() => onselect(on.id)} data-note-goto>{named(on)}</button>

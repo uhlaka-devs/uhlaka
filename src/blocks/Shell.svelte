@@ -125,7 +125,7 @@ const footerArea = $derived(frame.footer ? area(site.footerSection ?? '') : null
     <ul>{#each profiles as href}<li><a {href} rel="me noopener">{profileName(href)}</a></li>{/each}</ul>
   </nav>
 {/snippet}
-{#if site.background}{@const pa = pictureIn(site, layout, site.background.src, 'full')}
+{#if site.background}{const pa = $derived(pictureIn(site, layout, site.background.src, 'full'))}
 <!-- Around the box while the style puts the page in one (ADR 0085 d8); faintly behind a page that is not boxed (ADR 0152 d7). -->
 <div class="site-backdrop" aria-hidden="true"><img src={site.background.src} srcset={pa.srcset} sizes="100vw" style={pa.style} alt="" role="presentation" decoding="async" /></div>
 {/if}
@@ -137,7 +137,7 @@ const footerArea = $derived(frame.footer ? area(site.footerSection ?? '') : null
 <header class="site-header" data-site={mark('header')}>
   <div class="site-in">
     <a class="site-name" href={framing ? HOME_MARK : home}>
-      {#if site.logo}<img class="site-logo" class:logo-light={!!site.logoDark} src={site.logo.src} alt={site.logo.alt || site.name} style:--uh-logo={site.logoSize ? `${site.logoSize}px` : undefined} />{#if site.logoDark}<img class="site-logo logo-dark" src={site.logoDark.src} alt={site.logoDark.alt || site.logo.alt || site.name} style:--uh-logo={site.logoSize ? `${site.logoSize}px` : undefined} />{/if}{:else}{site.name}{/if}
+      {#if site.logo}<img class={['site-logo', { 'logo-light': !!site.logoDark }]} src={site.logo.src} alt={site.logo.alt || site.name} style:--uh-logo={site.logoSize ? `${site.logoSize}px` : undefined} />{#if site.logoDark}<img class="site-logo logo-dark" src={site.logoDark.src} alt={site.logoDark.alt || site.logo.alt || site.name} style:--uh-logo={site.logoSize ? `${site.logoSize}px` : undefined} />{/if}{:else}{site.name}{/if}
     </a>
     {#if isLink(site.action) && popupOf(site.action.href) === null}
       <!-- The header's button for a phone, shown beside the menu button only when the style says so (ADR 0118 d1). -->
@@ -180,7 +180,7 @@ const footerArea = $derived(frame.footer ? area(site.footerSection ?? '') : null
             </ul>
           </nav>
         {/if}
-        {#if isLink(site.action)}{@const opens = popupOf(site.action.href)}{#if opens === null}<a class="button" href={site.action.href}>{site.action.label}</a>{:else if opens}{#if framing}{@html popupMark(opens)}{/if}<button type="button" class="button" popovertarget={popupId(opens)} data-opens={opens}>{site.action.label}</button>{#if framing}{@html POPUP_END}{/if}{/if}{/if}
+        {#if isLink(site.action)}{const opens = $derived(popupOf(site.action.href))}{#if opens === null}<a class="button" href={site.action.href}>{site.action.label}</a>{:else if opens}{#if framing}{@html popupMark(opens)}{/if}<button type="button" class="button" popovertarget={popupId(opens)} data-opens={opens}>{site.action.label}</button>{#if framing}{@html POPUP_END}{/if}{/if}{/if}
         {#if inNav}{@render social('site-social social-phone')}{/if}
       </div>
     {/if}
@@ -228,7 +228,7 @@ const footerArea = $derived(frame.footer ? area(site.footerSection ?? '') : null
   </div>
 </header>
 {/if}
-<div class="layout layout-{frame.width}" class:layout-side={frame.sidebar !== 'none'} data-layout={frame.id} data-sidebar={frame.sidebar}>
+<div class={[`layout layout-${frame.width}`, { 'layout-side': frame.sidebar !== 'none' }]} data-layout={frame.id} data-sidebar={frame.sidebar}>
   {#if top}<div class="layout-top" data-area="top"><BlockView block={top} /></div>{/if}
   {#if frame.sidebar === 'none'}
     <main id="main" tabindex="-1">
@@ -266,7 +266,7 @@ const footerArea = $derived(frame.footer ? area(site.footerSection ?? '') : null
 </div>{#if framing}{@html POPUP_END}{/if}
 {/each}
 
-{#snippet link(item: MenuLink)}{@const opens = popupOf(item.href)}{#if opens === null}{#if framing}{@html linkMark(item.href)}{/if}<a href={item.href} aria-current={item.href === at ? 'page' : undefined}>{item.title}</a>{:else if opens}{#if framing}{@html popupMark(opens)}{/if}<button type="button" class="menu-popup" popovertarget={popupId(opens)} data-opens={opens}>{item.title}</button>{#if framing}{@html POPUP_END}{/if}{/if}{/snippet}
+{#snippet link(item: MenuLink)}{const opens = $derived(popupOf(item.href))}{#if opens === null}{#if framing}{@html linkMark(item.href)}{/if}<a href={item.href} aria-current={item.href === at ? 'page' : undefined}>{item.title}</a>{:else if opens}{#if framing}{@html popupMark(opens)}{/if}<button type="button" class="menu-popup" popovertarget={popupId(opens)} data-opens={opens}>{item.title}</button>{#if framing}{@html POPUP_END}{/if}{/if}{/snippet}
 
 {#snippet list(items: MenuLink[])}
   <ul>

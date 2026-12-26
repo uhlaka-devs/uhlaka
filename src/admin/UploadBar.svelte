@@ -94,7 +94,7 @@ const share = $derived(running ? (running.step === 'checking' ? 0.1 : running.st
           <li data-upload-row={row.mark}><span class="dot {row.mark}" aria-hidden="true">{row.mark === 'done' ? '✓' : row.mark === 'failed' ? '!' : ''}</span>{row.text}</li>
         {/each}
       </ul>
-      <div class="progress" class:failed={done && !done.ok}><i style:width={`${Math.round(share * 100)}%`}></i></div>
+      <div class={['progress', { failed: done && !done.ok }]}><i style:width={`${Math.round(share * 100)}%`}></i></div>
       {#if done}
         {#if done.ok}
           <p class="good" data-upload-result="ok">

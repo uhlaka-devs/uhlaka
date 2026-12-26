@@ -112,7 +112,7 @@ const setStyle = (style: BlockStyle): void =>
   <legend>{t.layout.arrangement}</legend>
   <div class="choices">
     {#each FOOTER_ARRANGEMENTS as name (name)}
-      <label class="choice" class:on={siteStyle.layout.footer.arrangement === name}>
+      <label class={['choice', { on: siteStyle.layout.footer.arrangement === name }]}>
         <input type="radio" name="footer-arrangement" value={name} checked={siteStyle.layout.footer.arrangement === name} onchange={() => apply((d) => { d.layout.footer.arrangement = name; })} data-layout-footer={name} />
         <span>{t.layout.arrangements[name] ?? name}</span>
       </label>

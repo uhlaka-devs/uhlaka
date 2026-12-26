@@ -242,7 +242,7 @@ async function confirmNames(types: Naming[]): Promise<void> {
             />
           {/if}
           {#if extension.enabled}
-            {@const others = elsewhere(extension)}
+            {const others = $derived(elsewhere(extension))}
             <div class="where" data-extension-where>
               <strong>{t.ext.where}</strong>
               {#if !(extension.views ?? []).length && !others.length}
@@ -251,7 +251,7 @@ async function confirmNames(types: Naming[]): Promise<void> {
                 <ul>
                   {#each extension.views ?? [] as screen (screen.id)}
                     {#if screen.place}
-                      {@const place = screen.place}
+                      {const place = $derived(screen.place)}
                       <li><button type="button" class="link" onclick={() => onplace(place, extension.name, screen.id)} data-extension-place={screen.id}>{say(t.ext.placed, { place: t.ext.places[place] ?? place, title: word(extension, screen.title) })} ↗</button></li>
                     {/if}
                   {/each}
@@ -293,7 +293,7 @@ async function confirmNames(types: Naming[]): Promise<void> {
               {#if item.outside && (item.newer || !item.installed)}<p class="outside">{say(t.ext.notForThis, { why: item.outside })}</p>{/if}
             </div>
             {#if !item.outside && (item.newer || !item.installed)}
-              <button type="button" class:primary={item.newer} onclick={() => fromList(item)} data-catalog-get>{item.newer ? say(t.ext.update, { version: item.version }) : say(t.ext.installVersion, { version: item.version })}</button>
+              <button type="button" class={{ primary: item.newer }} onclick={() => fromList(item)} data-catalog-get>{item.newer ? say(t.ext.update, { version: item.version }) : say(t.ext.installVersion, { version: item.version })}</button>
             {/if}
             {#if listed?.name === item.name}
               <div class="offered"><ExtensionOfferBox offer={listed.offer} onaccept={acceptListed} oncancel={() => (listed = null)} /></div>

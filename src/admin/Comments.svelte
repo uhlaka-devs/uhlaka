@@ -110,11 +110,11 @@ const fromSite = (visitor: string | undefined): boolean => visitor === '@site' |
       <h2>{t.comments.summaries}</h2>
       <ul class="comments">
         {#each tab === 'waiting' ? waitingSummaries : shown.summaries.filter((s) => s.shown) as summary (summaryKey(summary))}
-          {@const key = summaryKey(summary)}
-          {@const place = where(summary.type, summary.slug)}
+          {const key = $derived(summaryKey(summary))}
+          {const place = $derived(where(summary.type, summary.slug))}
           <li data-summary={key}>
             <p class="from">
-              <span class="state" class:waiting={tab === 'waiting'}>{tab === 'waiting' ? t.comments.waiting : t.comments.summaryShown}</span>
+              <span class={['state', { waiting: tab === 'waiting' }]}>{tab === 'waiting' ? t.comments.waiting : t.comments.summaryShown}</span>
               {#if place.href}<a href={place.href} target="_blank" rel="noopener">{summary.title}</a>{:else}<strong>{summary.title}</strong>{/if}
               {#if summary.language}<small>{summary.language.toUpperCase()}</small>{/if}
             </p>
@@ -141,18 +141,18 @@ const fromSite = (visitor: string | undefined): boolean => visitor === '@site' |
     {:else if list.length}
       <ul class="comments">
         {#each list as c (c.id)}
-          {@const on = where(c.type, c.entry)}
-          {@const talk = talkOf(c)}
-          {@const reported = reportsOf(c)}
+          {const on = $derived(where(c.type, c.entry))}
+          {const talk = $derived(talkOf(c))}
+          {const reported = $derived(reportsOf(c))}
           <li data-comment={c.id} data-approved={c.approved ? 'yes' : c.spam ? 'spam' : c.hidden ? 'hidden' : 'no'}>
             <p class="from">
-              <span class="state" class:waiting={!c.approved}>{c.approved ? t.comments.shown : c.spam ? t.comments.spam : c.hidden ? t.comments.hidden : t.comments.waiting}</span>
+              <span class={['state', { waiting: !c.approved }]}>{c.approved ? t.comments.shown : c.spam ? t.comments.spam : c.hidden ? t.comments.hidden : t.comments.waiting}</span>
               {#if fromSite(c.visitor)}<strong>{t.comments.fromSite}</strong>{:else}<strong>{c.name}</strong> {#if c.email}<a href={`mailto:${c.email}`}>{c.email}</a>{/if}{/if}
               <small>{when(c.at)} · {#if on.href}<a href={on.href} target="_blank" rel="noopener">{say(t.comments.on, { entry: on.title })}</a>{:else}{say(t.comments.on, { entry: on.title })}{/if}</small>
             </p>
             {#if c.parent || (c.visitor && !fromSite(c.visitor)) || reported || talk.answer === c.id || talk.closed || talk.pinned}
               <p class="about">
-                {#if c.parent}{@const answered = shown.comments.find((one) => one.id === c.parent)}<span data-comment-reply>{say(t.comments.replyTo, { name: answered?.name ?? '…' })}</span>{/if}
+                {#if c.parent}{const answered = $derived(shown.comments.find((one) => one.id === c.parent))}<span data-comment-reply>{say(t.comments.replyTo, { name: answered?.name ?? '…' })}</span>{/if}
                 {#if c.visitor && !fromSite(c.visitor)}<span class="signed">{t.comments.signed}</span>{/if}
                 {#if reported}<span class="reported" data-reported={reported.count}>{say(t.comments.reported, { count: reported.count })}{#if reported.reasons.length}: {reported.reasons.join(' · ')}{/if}</span>{/if}
                 {#if talk.answer === c.id}<span class="signed">{t.comments.isAnswer}</span>{/if}
