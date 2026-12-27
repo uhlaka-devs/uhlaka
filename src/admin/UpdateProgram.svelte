@@ -29,7 +29,8 @@ onMount(async () => {
   try {
     info = await api.programUpdate();
     // An update asked for before this page was opened, still going.
-    if (info.asked && info.status?.state !== 'failed' && !(info.status && info.status.at > info.asked)) watch(info.asked, info.version, Date.now());
+    const ended = info.status && info.status.at >= info.asked && info.status.state !== 'running';
+    if (info.asked && !ended) watch(info.asked, info.version, Date.now());
   } catch {
     info = null;
   }
