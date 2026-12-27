@@ -1260,6 +1260,8 @@ export const en = {
     installVersion: "Install {version}",
     installedVersion: "Installed: {version}",
     newerOut: "Version {version} is out",
+    newerCarried: "Version {version} comes with the program",
+    updateAbove: "Update it from its card under Installed extensions.",
     update: "Update to {version}",
     changes: "What changed",
     notForThis: "Not for this version of Uhlaka: {why}",

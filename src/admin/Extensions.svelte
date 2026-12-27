@@ -52,14 +52,48 @@ let offer = $state.raw<ExtensionOffer | null>(null);
  * null when it cannot be reached.
  */
 let catalog = $state.raw<CatalogItem[] | null | undefined>(undefined);
-/** The one from the list whose offer is shown, with the offer. */
-let listed = $state.raw<{ name: string; offer: ExtensionOffer } | null>(null);
+/**
+ * The one whose offer is shown, with the offer: from the list, or the newer
+ * version of the statistics the program carries (ADR 0062 d8).
+ */
+let listed = $state.raw<{ name: string; offer: ExtensionOffer; shipped?: boolean } | null>(null);
+/** The newer statistics the program carries, offered when an older one is installed. */
+let shipped = $state.raw<ExtensionOffer | null>(null);
+const readShipped = (): Promise<void> => api.stats().then((read) => void (shipped = read.installed ? read.offer : null), () => void (shipped = null));
 /** The keys the owner trusted (ADR 0096 d2). */
 let keys = $state.raw<TrustedKeyInfo[]>([]);
 $effect(() => {
   void api.extensionCatalog().then((read) => (catalog = read.catalog), () => (catalog = null));
   void api.extensionKeys().then((read) => (keys = read.keys), () => (keys = []));
 });
+// Read again whenever what is installed changes: an older statistics installed from a file is offered the newer one.
+$effect(() => {
+  void extensions;
+  void readShipped();
+});
+/** Whether dotted version `a` comes after `b` (pre-releases are not told apart: extensions have none). */
+const after = (a: string, b: string): boolean => {
+  const [x, y] = [a, b].map((v) => v.split('-')[0]!.split('.').map((n) => Number(n) || 0));
+  for (let i = 0; i < 3; i++) if ((x![i] ?? 0) !== (y![i] ?? 0)) return (x![i] ?? 0) > (y![i] ?? 0);
+  return false;
+};
+/**
+ * The newer version of an installed extension, offered on its own card: the
+ * one the program carries, or the list's, whichever is newer.
+ */
+function updateFor(extension: ExtensionInfo): { version: string; item?: CatalogItem; offer?: ExtensionOffer } | null {
+  const item = catalog?.find((i) => i.name === extension.name && i.newer && !i.outside);
+  const own = shipped?.manifest.name === extension.name ? shipped : null;
+  if (own && !(item && after(item.version, own.manifest.version))) return { version: own.manifest.version, offer: own };
+  return item ? { version: item.version, item } : null;
+}
+function getUpdate(extension: ExtensionInfo, update: NonNullable<ReturnType<typeof updateFor>>): void {
+  if (update.item) void fromList(update.item);
+  else if (update.offer) {
+    problem = '';
+    listed = { name: extension.name, offer: update.offer, shipped: true };
+  }
+}
 async function fromList(item: CatalogItem): Promise<void> {
   problem = '';
   listed = null;
@@ -71,12 +105,19 @@ async function fromList(item: CatalogItem): Promise<void> {
 }
 async function acceptListed(): Promise<void> {
   if (!listed) return;
-  const { name, offer: shown } = listed;
+  const { name, offer: shown, shipped: carried } = listed;
   problem = '';
   try {
-    const done = await api.installFromCatalog(name, shown.sha256);
-    onchange(done.extensions);
-    catalog = done.catalog;
+    if (carried) {
+      const done = await api.installStats(shown.sha256);
+      onchange(done.extensions);
+      shipped = done.installed ? done.offer : null;
+      catalog = (await api.extensionCatalog()).catalog;
+    } else {
+      const done = await api.installFromCatalog(name, shown.sha256);
+      onchange(done.extensions);
+      catalog = done.catalog;
+    }
     listed = null;
     keys = (await api.extensionKeys()).keys;
   } catch (error) {
@@ -220,11 +261,24 @@ async function confirmNames(types: Naming[]): Promise<void> {
     <ul class="cards">
       {#each extensions as extension (extension.name)}
         <li data-extension={extension.name}>
+          {const update = $derived(updateFor(extension))}
           <div class="who">
             <strong>{extension.displayName}</strong>
             <small>{extension.version}{extension.publisher ? ` · ${say(t.ext.by, { publisher: extension.publisher })}` : ''}</small>
             {#if extension.description}<p>{extension.description}</p>{/if}
+            {#if update}
+              <p data-extension-newer><strong>{say(update.offer ? t.ext.newerCarried : t.ext.newerOut, { version: update.version })}</strong></p>
+              {#if update.item?.changes.length}
+                <details>
+                  <summary>{t.ext.changes}</summary>
+                  {#each update.item.changes as change (change.version)}<p class="change"><strong>{change.version}</strong> {change.notes}</p>{/each}
+                </details>
+              {/if}
+            {/if}
           </div>
+          {#if update && listed?.name !== extension.name}
+            <button type="button" class="primary" onclick={() => getUpdate(extension, update)} data-extension-update>{say(t.ext.update, { version: update.version })}</button>
+          {/if}
           <label class="check">
             <input type="checkbox" checked={extension.enabled} disabled={!!extension.outside} onchange={(e) => turn(extension, e.currentTarget.checked, e.currentTarget)} data-extension-on />
             <span>{extension.enabled ? t.ext.on : t.ext.off}</span>
@@ -240,6 +294,9 @@ async function confirmNames(types: Naming[]): Promise<void> {
               onconfirm={(types) => void confirmNames(types)}
               oncancel={() => (naming = null)}
             />
+          {/if}
+          {#if listed?.name === extension.name}
+            <div class="offered"><ExtensionOfferBox offer={listed.offer} onaccept={acceptListed} oncancel={() => (listed = null)} /></div>
           {/if}
           {#if extension.enabled}
             {const others = $derived(elsewhere(extension))}
@@ -283,19 +340,19 @@ async function confirmNames(types: Naming[]): Promise<void> {
               <strong>{item.displayName}</strong>
               <small>{item.installed ? say(t.ext.installedVersion, { version: item.installed }) : item.version}</small>
               {#if item.description}<p>{item.description}</p>{/if}
-              {#if item.newer}<p data-catalog-newer><strong>{say(t.ext.newerOut, { version: item.version })}</strong></p>{/if}
-              {#if (item.newer || !item.installed) && item.changes.length}
+              {#if item.newer}<p data-catalog-newer><strong>{say(t.ext.newerOut, { version: item.version })}</strong> {t.ext.updateAbove}</p>{/if}
+              {#if !item.installed && item.changes.length}
                 <details>
                   <summary>{t.ext.changes}</summary>
                   {#each item.changes as change (change.version)}<p class="change"><strong>{change.version}</strong> {change.notes}</p>{/each}
                 </details>
               {/if}
-              {#if item.outside && (item.newer || !item.installed)}<p class="outside">{say(t.ext.notForThis, { why: item.outside })}</p>{/if}
+              {#if item.outside && !item.installed}<p class="outside">{say(t.ext.notForThis, { why: item.outside })}</p>{/if}
             </div>
-            {#if !item.outside && (item.newer || !item.installed)}
-              <button type="button" class={{ primary: item.newer }} onclick={() => fromList(item)} data-catalog-get>{item.newer ? say(t.ext.update, { version: item.version }) : say(t.ext.installVersion, { version: item.version })}</button>
+            {#if !item.outside && !item.installed}
+              <button type="button" onclick={() => fromList(item)} data-catalog-get>{say(t.ext.installVersion, { version: item.version })}</button>
             {/if}
-            {#if listed?.name === item.name}
+            {#if listed?.name === item.name && !item.installed}
               <div class="offered"><ExtensionOfferBox offer={listed.offer} onaccept={acceptListed} oncancel={() => (listed = null)} /></div>
             {/if}
           </li>
