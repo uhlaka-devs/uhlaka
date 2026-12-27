@@ -1,6 +1,6 @@
 # ADR 0167 — The update button in the admin
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-27: "unește")
 - **Date:** 2026-12-27
 - **Asked by:** David, 2026-12-27 ("implementează-l acum"), after finding
   that beta 1 had no such button although ADR 0141 d5 and the beta 1 release
