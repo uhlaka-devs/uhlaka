@@ -56,6 +56,10 @@ const PORT = 4398;
     await page.locator('[data-language-add]').click();
     await saved;
     await page.locator('[data-site-other="ro"]').getByText('Română').waitFor();
+    // A language the site already has is not offered again to add, nor is its main one.
+    const offeredToAdd = await page.locator('#cms-other-languages option').evaluateAll((options) => options.map((o) => o.value.toLowerCase()));
+    const mainLanguage = (await page.locator('[data-site-language]').inputValue()).toLowerCase();
+    assert(!offeredToAdd.includes('ro') && !offeredToAdd.includes(mainLanguage), 'the languages the site already has are left out of the list to add from');
     // The footer and the button in that language are in Design (ADR 0082).
     await page.locator('[data-nav="footer"]').click();
     saved = siteSaved();
