@@ -779,6 +779,18 @@ async function send<T>(path: string, file: Blob): Promise<T> {
 /** The owner's security screen (ADR 0133): each check, as the server found it. */
 export type { SecurityCheck, SecurityReport } from '../site/security.ts';
 import type { SecurityReport } from '../site/security.ts';
+import type { UpdateStatus, UpdateWay } from '../site/self-update.ts';
+export type { UpdateStatus, UpdateWay };
+/** The update button (ADR 0167): what is newer and what it fixes, how this installation is updated, how the last update went. */
+export interface ProgramUpdate {
+  version: string;
+  latest: string;
+  newer: boolean;
+  notes: { name: string; url: string; body: string } | null;
+  way: UpdateWay;
+  status: UpdateStatus | null;
+  asked: string;
+}
 
 /** A key for the public API as the admin lists it (ADR 0101 d2); its secret is shown once, when it is made. */
 export interface ApiKeyInfo {
@@ -1247,6 +1259,8 @@ export const api = {
   newClosedLink: () => call<{ link: string }>('POST', '/api/closed/link', {}),
   security: () => call<SecurityReport>('GET', '/api/security'),
   securityDot: () => call<{ dot: boolean; needs: number }>('GET', '/api/security/dot'),
+  programUpdate: () => call<ProgramUpdate>('GET', '/api/security/update'),
+  updateProgram: () => call<{ asked: string }>('POST', '/api/security/update', {}),
   removeApiKey: (id: string) => call<ApiKeys>('DELETE', `/api/keys?id=${encodeURIComponent(id)}`),
   /** A key paused or let work again (ADR 0108 d3). */
   pauseApiKey: (id: string, paused: boolean) => call<ApiKeys>('POST', '/api/keys/pause', { id, paused }),
