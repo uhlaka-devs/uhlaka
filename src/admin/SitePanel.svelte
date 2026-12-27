@@ -69,8 +69,15 @@ const setOutside = (value: string): void => {
   set({ forms: '', formsOutside: clean || undefined });
 };
 let adding = $state('');
+/** The site's languages already (main and others), by address prefix: they are not offered again to add. */
+const taken = $derived(new Set([site.language, ...site.languages].map(prefixOf)));
+const free = (l: { language: string }): boolean => !taken.has(prefixOf(l.language));
 const addLanguage = async (): Promise<void> => {
   const language = adding.trim();
+  if (language && taken.has(prefixOf(language))) {
+    adding = '';
+    return;
+  }
   if (!language || !(await fetched(language))) return;
   set({ languages: [...site.languages, language] });
   adding = '';
@@ -108,8 +115,9 @@ import NeedsServer from './NeedsServer.svelte';
   {/each}
   {#if site.languages.length < MAX_LANGUAGES}
     <div class="custom">
-      <input type="text" maxlength="20" list="cms-languages" placeholder="ro, de, fr" bind:value={adding} onkeydown={(e) => e.key === 'Enter' && void addLanguage()} data-language-new />
+      <input type="text" maxlength="20" list="cms-other-languages" placeholder="ro, de, fr" bind:value={adding} onkeydown={(e) => e.key === 'Enter' && void addLanguage()} data-language-new />
       <button type="button" onclick={() => void addLanguage()} data-language-add>{t.inspector.add}</button>
+      <datalist id="cms-other-languages">{#each languages.filter(free) as l (l.language)}<option value={l.language}>{named(l)}</option>{/each}{#each offered.filter(free) as l (l.language)}<option value={l.language}>{named(l)} · {t.site.toDownload}</option>{/each}</datalist>
     </div>
   {/if}
   <small>{t.site.otherLanguagesHint}</small>
