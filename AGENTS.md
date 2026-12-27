@@ -891,6 +891,15 @@ What Uhlaka is and what it does: [README.md](README.md),
   the site can tell is a new check there, with its words in the packs. A
   key may have an end (`api_key_ends`); every place that takes a key refuses
   one past it (`keyEnded`), as it refuses a paused one.
+- **The update button** (ADR 0167): `src/site/self-update.ts`. The site
+  never replaces the program itself: on a server installed by `install.sh`
+  it writes `update-requested` in its folder, and `uhlaka-update.path` runs
+  `uhlaka update --status=… --restart=uhlaka` as root, which reads nothing
+  from that file. Keep it that way: never let the request carry a version,
+  an address or a command. The units are written by `install.sh` and by
+  `installUpdateUnits` alike (`test/self-update.test.ts` holds the two
+  together); the admin's calls are `GET`/`POST /api/security/update`, the
+  owner's only.
 - **"Ready to publish"** (ADR 0162): `readiness` (`src/site/readiness.ts`)
   joins the checks into findings (values and tags; `SiteCheck.svelte` says
   them), read from `asIfPublished`, the store with its drafts in the published

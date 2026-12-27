@@ -36,6 +36,7 @@
  *                                         the same for a served site's /api/mcp, with the key in UHLAKA_API_KEY (d4)
  *   uhlaka check-database <address>       whether a database answers, for the installer (ADR 0048)
  *   uhlaka update [--check]               the newest release, in place of this program, if its signature holds (ADR 0098)
+ *   uhlaka update --admin-button          as root on a server: the admin's update button (ADR 0167); --status and --restart are its own
  *   uhlaka rollback [<site.db>] [--yes]   the program before the last update, and the site as it was then if the update changed it
  *   uhlaka version
  */
@@ -73,6 +74,7 @@ import { databaseKind, shownAddress, Store } from './store.ts';
 import { type ExtensionOffer, extensionHost } from './extensions.ts';
 import type { Signer } from './signature.ts';
 import { startConfined } from './extension-runner.ts';
+import { installUpdateUnits, type UpdateStatus, writeUpdateStatus } from './self-update.ts';
 import { isCompiled, newer, newerRelease, outsideRange, update } from './update.ts';
 import { desktop, inputEnded } from './desktop.ts';
 import { closeSiteFiles } from './site-files.ts';
@@ -114,7 +116,7 @@ Usage:
   ${NAME} mcp <site.db> [--allow=read,write,publish,media]
   ${NAME} mcp --site=https://cms.example.com      (the key in UHLAKA_API_KEY)
   ${NAME} check-database <postgres://... | mysql://...>
-  ${NAME} update [--check]
+  ${NAME} update [--check] [--admin-button]   (--admin-button, as root: the admin's Security screen may update it)
   ${NAME} cloudflare [name] [--account=<id>] [--skip-plan-check]   (the site on Cloudflare: made, or sent this version)
   ${NAME} cloudflare domain <host> [name]
   ${NAME} rollback [<site.db>] [--yes]
@@ -432,7 +434,37 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
     return;
   }
   if (command === 'update') {
-    const done = await update({ check: flags.includes('--check') });
+    // A server installed by install.sh gets the admin's update button (ADR 0167 d2) from the first update made as root.
+    const root = process.getuid?.() === 0;
+    if (flags.includes('--admin-button') || (root && !flags.includes('--check') && !option('status') && isCompiled())) {
+      if (!root) throw new Error(`run it as root: sudo ${NAME} update --admin-button`);
+      const done = await installUpdateUnits({ bin: process.execPath });
+      if (done === 'installed') console.log(`The admin's Security screen can now update ${NAME}: it asks ${NAME}-update.path, which runs "${NAME} update" as root and restarts the site.`);
+      else if (done === 'none' && flags.includes('--admin-button')) throw new Error(`there is no ${NAME}.service here: the button is for a server installed by install.sh`);
+      if (flags.includes('--admin-button')) return;
+    }
+    // Asked for in the admin (ADR 0167): how it goes is written for the admin, and the site restarted once updated.
+    const status = option('status');
+    const restart = option('restart');
+    const said = (state: UpdateStatus['state'], more: Partial<UpdateStatus> = {}) => (status ? writeUpdateStatus(status, { state, at: new Date().toISOString(), from: VERSION, ...more }) : Promise.resolve());
+    await said('running');
+    let to = '';
+    let done: Awaited<ReturnType<typeof update>>;
+    try {
+      done = await update({ check: flags.includes('--check'), updated: (version) => (to = version) });
+    } catch (error) {
+      await said('failed', { message: error instanceof Error ? error.message : String(error) });
+      throw error;
+    }
+    await said(done === 'updated' ? 'updated' : 'newest', to ? { to } : {});
+    if (done === 'updated' && restart) {
+      const restarted = Bun.spawnSync(['systemctl', 'restart', restart], { stdio: ['ignore', 'inherit', 'inherit'] });
+      if (restarted.exitCode !== 0) {
+        await said('failed', { to, message: `${to} is installed, but systemctl restart ${restart} failed: run it on the server` });
+        throw new Error(`systemctl restart ${restart} failed`);
+      }
+      return;
+    }
     // The sites this computer made on Cloudflare get the new version too (ADR 0116 d9), sent by the program just installed.
     if (done === 'updated') {
       for (const name of await cloudflareSites()) Bun.spawnSync([process.execPath, 'cloudflare', name], { stdio: ['inherit', 'inherit', 'inherit'] });

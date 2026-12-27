@@ -104,9 +104,12 @@ export function outsideRange(manifest: { uhlakaMinVersion: string; uhlakaMaxVers
 /** GitHub's list of releases: the program's and its extensions', in an order of GitHub's own. */
 export const RELEASES = `https://api.github.com/repos/${REPOSITORY}/releases?per_page=100`;
 
-interface Listed {
+export interface Listed {
   tag_name?: string;
   draft?: boolean;
+  name?: string;
+  body?: string;
+  html_url?: string;
 }
 
 /**
@@ -117,11 +120,16 @@ interface Listed {
  * compared, not the place.
  */
 export function newestTag(list: Listed[]): string {
-  let best = '';
+  return String(newestRelease(list)?.tag_name ?? '');
+}
+
+/** The program's newest release itself, with its notes (`body`): what the admin's update button says it fixes (ADR 0167 d3). */
+export function newestRelease(list: Listed[]): Listed | null {
+  let best: Listed | null = null;
   for (const one of list) {
     const tag = String(one?.tag_name ?? '');
     if (one?.draft || !/^v\d+\.\d+/.test(tag)) continue;
-    if (!best || newer(tag, best)) best = tag;
+    if (!best || newer(tag, String(best.tag_name))) best = one;
   }
   return best;
 }
@@ -149,6 +157,8 @@ export interface UpdateOptions {
   /** The keys a release may be signed with: Uhlaka's, unless a test gives its own. */
   keys?: Readonly<Record<string, string>>;
   say?: (line: string) => void;
+  /** Told the version put in place, once it is (the admin's update button writes it down, ADR 0167). */
+  updated?: (version: string) => void;
 }
 
 export async function update(options: UpdateOptions = {}): Promise<'newest' | 'available' | 'updated'> {
@@ -197,6 +207,7 @@ export async function update(options: UpdateOptions = {}): Promise<'newest' | 'a
   await rename(executable, old);
   await rename(fresh, executable);
   if ((options.platform ?? platformName()).startsWith('darwin')) Bun.spawnSync(['codesign', '--force', '--sign', '-', executable]);
+  options.updated?.(tag.replace(/^v/, ''));
   say(`${NAME} is now ${tag.replace(/^v/, '')} (it was ${current}). Start it again to use it; installed as a server: systemctl restart ${NAME}`);
   say(`${current} is kept as ${old}; to go back, put it in place of ${executable}.`);
   return 'updated';

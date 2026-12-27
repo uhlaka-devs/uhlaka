@@ -73,7 +73,8 @@ import { downloadGoogle, FONT_FILE_MAX_BYTES, GOOGLE_FAMILIES, googleFamily, isW
 import { ADMIN_ICON, ADMIN_TOKENS, BASE_CSS, SHIPPED_FACES, SHIPPED_STATS, SHIPPED_STYLES, shippedFont } from './shipped.ts';
 import { STATS, TRASH_DAYS, type NotFound, type Store, type TrashItem, trashKey, type User, useExtensionPackWords, writesAll } from './store.ts';
 import { reportsOf, rowWrites } from '../view/index.ts';
-import { newer, newestTag, outsideRange, RELEASES } from './update.ts';
+import { askForUpdate, findUpdateHere, readUpdateStatus, UPDATE_STATUS, type UpdateHere, updateWay } from './self-update.ts';
+import { isCompiled, type Listed as Release, newer, newestRelease, outsideRange, RELEASES } from './update.ts';
 import { reportSignature, type SecurityReport, securityReport } from './security.ts';
 import { catalog, type CatalogFetch, changesSince } from './catalog.ts';
 import { cleanTrustedKeys, fingerprint } from './signature.ts';
@@ -344,6 +345,10 @@ export async function startEditor(
     webhookFetch?: (url: string, init: RequestInit) => Promise<Response>;
     /** The newest release of the program, for the security screen (ADR 0133 d2.9); GitHub's unless a test gives its own. */
     latestRelease?: () => Promise<string | null>;
+    /** The newest release with its notes, for the update button (ADR 0167); GitHub's unless a test gives its own. */
+    releaseNotes?: () => Promise<Release | null>;
+    /** Where this server runs and where root says how an update went (ADR 0167); found on this machine unless a test gives its own. */
+    updates?: { here?: () => UpdateHere; status?: string };
     /** How Google Fonts is asked for a family's files (ADR 0085 d6); the tests give their own. */
     fontsFetch?: (url: string, init?: RequestInit) => Promise<Response>;
     /** How long one build may draw on Cloudflare, and who is told when it stopped with more to draw (ADR 0116 d3). */
@@ -600,21 +605,25 @@ export async function startEditor(
    * release, asked at most every six hours (d2.9).
    */
   let plainSeen = false;
-  let release: { at: number; tag: string | null } | null = null;
-  const latestRelease =
-    options.latestRelease ??
-    (async (): Promise<string | null> => {
-      if (release && Date.now() - release.at < 6 * 3_600_000) return release.tag;
-      let tag: string | null = null;
-      try {
-        const answered = await fetch(RELEASES, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'uhlaka' }, signal: AbortSignal.timeout(5000) });
-        tag = answered.ok ? newestTag((await answered.json()) as { tag_name?: string }[]) || null : null;
-      } catch {
-        tag = null;
-      }
-      release = { at: Date.now(), tag };
-      return tag;
-    });
+  let release: { at: number; newest: Release | null } | null = null;
+  const newestListed = async (): Promise<Release | null> => {
+    if (release && Date.now() - release.at < 6 * 3_600_000) return release.newest;
+    let newest: Release | null = null;
+    try {
+      const answered = await fetch(RELEASES, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'uhlaka' }, signal: AbortSignal.timeout(5000) });
+      newest = answered.ok ? newestRelease((await answered.json()) as Release[]) : null;
+    } catch {
+      newest = null;
+    }
+    release = { at: Date.now(), newest };
+    return newest;
+  };
+  const latestRelease = options.latestRelease ?? (async (): Promise<string | null> => String((await newestListed())?.tag_name ?? '') || null);
+  const releaseNotes = options.releaseNotes ?? (options.latestRelease ? async () => null : newestListed);
+  /** The update button (ADR 0167): how this installation is updated, and when the owner last asked, in this process. */
+  const updateHere = options.updates?.here ?? (() => findUpdateHere({ cloudflare: !!options.cloudflare, compiled: isCompiled() }));
+  const updateStatusFile = options.updates?.status ?? UPDATE_STATUS;
+  let updateAsked = '';
   /** Example words of a ready-made part, and a ready-made site's sentences in every language it carries: a page that holds one is not published (ADR 0107 d1, ADR 0123 p2). */
   const exampleSentences = async (): Promise<string[]> => [...patternExamples(), ...readyExamples(await readySites(store))];
   const security = async (me: User, looked = false): Promise<SecurityReport> => {
@@ -1829,6 +1838,36 @@ export async function startEditor(
       // The owner's security screen (ADR 0133): reading it is looking, so the dot goes until something changes.
       if (!people) return json({ local: true, checks: [], needs: 0, looks: 0, at: new Date().toISOString() });
       return json(await security(me, true));
+    }
+    if (url.pathname === '/api/security/update') {
+      // The update button (ADR 0167): what is newer and what it fixes, how this installation is updated, and how the last update went.
+      if (!people) return json({ error: 'not found' }, 404);
+      const here = updateHere();
+      const way = updateWay(here);
+      const latest = ((await latestRelease()) ?? '').replace(/^v/, '');
+      const later = !!latest && newer(latest, VERSION);
+      if (request.method === 'GET') {
+        const notes = later ? await releaseNotes() : null;
+        const same = notes && String(notes.tag_name ?? '').replace(/^v/, '') === latest;
+        return json({
+          version: VERSION,
+          latest,
+          newer: later,
+          notes: same ? { name: String(notes.name ?? ''), url: String(notes.html_url ?? ''), body: String(notes.body ?? '').slice(0, 20_000) } : null,
+          way,
+          status: await readUpdateStatus(updateStatusFile),
+          asked: updateAsked,
+        });
+      }
+      if (request.method === 'POST') {
+        if (way !== 'button') return json({ error: 'this installation is not updated from the admin; the Security screen says how' }, 409);
+        if (!later) return json({ error: `${VERSION} is the newest` }, 409);
+        await askForUpdate(here.request);
+        updateAsked = new Date().toISOString();
+        (options.log ?? console.log)(`${me.email} asked in the admin for ${latest} in place of ${VERSION}.`);
+        return json({ asked: updateAsked });
+      }
+      return json({ error: 'not found' }, 404);
     }
     if (url.pathname === '/api/security/dot' && request.method === 'GET') {
       // The dot beside Security in the menu (d3): something is not good, and the owner has not looked since it changed.

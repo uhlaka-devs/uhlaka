@@ -647,8 +647,39 @@ SystemCallArchitectures=native
 MemoryMax=256M
 TasksMax=64
 EOF
+# The admin's update button (ADR 0167): the site may only ask, by a file in its own folder; systemd sees it and
+# runs "uhlaka update" as root, which takes only a release signed by Uhlaka, then restarts the site.
+# src/site/self-update.ts writes the same for a server installed before (a test holds the two together).
+cat >"/etc/systemd/system/$NAME-update.path" <<EOF
+[Unit]
+Description=Updates $NAME when its owner asks in the admin
+
+[Path]
+PathExists=$home/update-requested
+
+[Install]
+WantedBy=paths.target
+EOF
+cat >"/etc/systemd/system/$NAME-update.service" <<EOF
+[Unit]
+Description=Updates $NAME to its newest signed release, asked for in the admin
+
+[Service]
+Type=oneshot
+ExecStartPre=rm -f $home/update-requested
+ExecStart=$bin_dir/$NAME update --status=/var/lib/$NAME-update/status.json --restart=$NAME
+StateDirectory=$NAME-update
+StateDirectoryMode=0755
+TimeoutStartSec=15min
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=$bin_dir $home
+EOF
 systemctl daemon-reload
 systemctl enable --now "$NAME-extensions.socket" >/dev/null 2>&1
+systemctl enable --now "$NAME-update.path" >/dev/null 2>&1
 systemctl enable "$NAME" >/dev/null 2>&1
 systemctl restart "$NAME"
 

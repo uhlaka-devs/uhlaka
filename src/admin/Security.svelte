@@ -3,13 +3,14 @@
  * Security (ADR 0133): how safe the site is, on one page, for the owner. Each
  * check is a line with a mark, a sentence, the people, keys or extensions it
  * names, and a button to the screen where it is fixed. Nothing is changed
- * here. Opening it is looking: the dot beside it in the menu goes until
+ * here, but for the update button under Uhlaka's version (ADR 0167). Opening it is looking: the dot beside it in the menu goes until
  * something changes (d3).
  */
 import { onMount } from 'svelte';
 import { api, type SecurityCheck, type SecurityReport } from './api.ts';
 import { say, t } from './messages.ts';
 import { SECURITY_GO as GO, securitySentences as sentences } from './security.ts';
+import UpdateProgram from './UpdateProgram.svelte';
 
 let { onopen }: { onopen?: (view: string) => void } = $props();
 
@@ -72,6 +73,7 @@ function dated(c: SecurityCheck, item: SecurityCheck['items'][number]): string {
             {#if GO[c.id] && c.state !== 'good'}<button type="button" class="quiet" onclick={() => onopen?.(GO[c.id] as string)} data-security-go={c.id}>{s.go}</button>{/if}
           </div>
           {#each sentences(c) as line, i (i)}<p>{line}</p>{/each}
+          {#if c.id === 'version'}<UpdateProgram />{/if}
           {#if c.items.length}
             <ul class="items">
               {#each c.items as item, i (i)}

@@ -212,6 +212,67 @@ async function authenticator(page) {
     }
     await page.locator('[data-nav="people"]').click();
 
+    // The update button (ADR 0167), its server answers given here: this server has no newer release, and no systemd.
+    let answer = null;
+    let posted = 0;
+    await page.route('**/api/security/update', (route) => {
+      if (route.request().method() === 'POST') {
+        posted++;
+        return route.fulfill({ json: { asked: '2026-12-27T10:00:00.000Z' } });
+      }
+      const json = answer();
+      // null: the site is restarting, and nothing answers.
+      return json ? route.fulfill({ json }) : route.abort();
+    });
+    const base = { version: '1.0.0-beta.1', latest: '1.0.0-beta.2', newer: true, notes: { name: 'Uhlaka 1.0.0-beta.2', url: 'https://github.com/uhlaka-devs/uhlaka/releases/tag/v1.0.0-beta.2', body: '## Fixed\n- The update button.' }, way: 'button', status: null, asked: '' };
+    const update = page.locator('[data-program-update]');
+    const openSecurity = async () => {
+      await page.locator('[data-nav="people"]').click();
+      await page.locator('[data-nav="security"]').click();
+      await update.waitFor();
+    };
+    // Where the admin cannot update: the command for that installation.
+    answer = () => ({ ...base, way: 'docker' });
+    await openSecurity();
+    assert((await update.locator('[data-update-command]').textContent()).includes('docker compose up -d --build'), 'in a container, the command to update it');
+    await update.locator('summary').click();
+    assert((await update.textContent()).includes('The update button.'), 'what the new version brings');
+    // The button, a change of mind, then yes; the server says it failed.
+    answer = () => base;
+    await openSecurity();
+    await update.locator('[data-update-button]').click();
+    await update.getByRole('button', { name: 'Cancel' }).click();
+    await update.locator('[data-update-button]').click();
+    if (shots) await update.screenshot({ path: join(shots, 'update-confirm.png') });
+    await update.locator('[data-update-yes]').click();
+    await update.locator('[data-update-running]').waitFor();
+    answer = () => ({ ...base, status: { state: 'failed', at: '2026-12-27T10:00:05.000Z', from: '1.0.0-beta.1', message: 'the signature of release v1.0.0-beta.2 does not hold.' } });
+    await update.locator('[data-update-failed]').waitFor();
+    assert(posted === 1 && (await update.locator('[data-update-failed]').textContent()).includes('does not hold'), 'asked once; a failure says why');
+    // Asked again: nothing newer was found.
+    answer = () => base;
+    await openSecurity();
+    await update.locator('[data-update-button]').click();
+    await update.locator('[data-update-yes]').click();
+    answer = () => ({ ...base, status: { state: 'newest', at: '2026-12-27T10:00:05.000Z', from: '1.0.0-beta.1' } });
+    await page.waitForFunction(() => document.querySelector('[data-program-update] [role="status"]')?.textContent.includes('nothing was changed'));
+    // Opened while an update goes on: it waits, through the restart, for the new version.
+    let restarting = true;
+    answer = () => ({ ...base, asked: '2026-12-27T10:00:00.000Z', status: { state: 'running', at: '2026-12-27T10:00:01.000Z', from: '1.0.0-beta.1' } });
+    await openSecurity();
+    await update.locator('[data-update-running]').waitFor();
+    answer = () => {
+      if (restarting) {
+        restarting = false;
+        return null;
+      }
+      return { ...base, version: '1.0.0-beta.2', newer: false, status: { state: 'updated', at: '2026-12-27T10:00:09.000Z', from: '1.0.0-beta.1', to: '1.0.0-beta.2' } };
+    };
+    await update.locator('[data-update-done]').waitFor({ timeout: 20000 });
+    assert((await update.locator('[data-update-done]').textContent()).includes('1.0.0-beta.2'), 'the page waits for the site to come back, then says the new version');
+    await page.unroute('**/api/security/update');
+    await page.locator('[data-nav="people"]').click();
+
     // Signed out everywhere, by the owner; Ion's passkey removed with "turn off two-factor".
     const ion = page.locator('[data-user="ion@example.com"]');
     await ion.locator('[data-sign-out-everywhere]').click();

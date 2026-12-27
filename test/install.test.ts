@@ -207,8 +207,11 @@ describe('update', () => {
     const executable = join(dir, 'program');
     await writeFile(executable, 'the old program');
     await chmod(executable, 0o755);
-    expect(await update({ fetch: releases('v1.0.0'), current: '0.9.0', compiled: true, executable, platform: 'linux-x64', say, keys: testKeys })).toBe('updated');
+    let put = '';
+    expect(await update({ fetch: releases('v1.0.0'), current: '0.9.0', compiled: true, executable, platform: 'linux-x64', say, keys: testKeys, updated: (version) => (put = version) })).toBe('updated');
     expect(await Bun.file(executable).text()).toBe('the new program');
+    // The admin's update button writes down what was put in place (ADR 0167).
+    expect(put).toBe('1.0.0');
     expect(said.at(-2)).toContain('is now 1.0.0 (it was 0.9.0)');
     // The program it replaced is kept, to go back to.
     expect(await Bun.file(`${executable}.previous`).text()).toBe('the old program');
