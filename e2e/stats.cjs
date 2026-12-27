@@ -10,7 +10,7 @@
 const { chromium } = require('playwright');
 const coverage = require('./coverage.cjs');
 const { spawn, execFileSync } = require('node:child_process');
-const { mkdtempSync, rmSync } = require('node:fs');
+const { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 
@@ -111,6 +111,28 @@ const GOOGLEBOT = 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.co
     await page.locator('[data-report-range="today"]').click();
     await page.waitForFunction(() => document.querySelector('[data-report-total="1"] strong')?.textContent === '5', null, { timeout: 5000 }).catch(() => {});
     assert((await page.locator('[data-report-total="1"] strong').textContent()) === '5', 'counted again, now that it is installed');
+
+    // An older version installed: the newer one the program carries is offered on its card in Extensions too.
+    const old = join(dir, 'old-stats');
+    cpSync(join(root, 'extensions/stats'), old, { recursive: true, filter: (from) => !from.endsWith('.uhlaka-extension') });
+    const manifest = JSON.parse(readFileSync(join(old, 'manifest.json'), 'utf8'));
+    const carried = manifest.version;
+    writeFileSync(join(old, 'manifest.json'), JSON.stringify({ ...manifest, version: '0.9.0' }));
+    const oldFile = execFileSync('bun', ['tools/pack-extension.ts', old, dir], { cwd: root, encoding: 'utf8' }).trim().split('  ')[1];
+    await page.locator('[data-nav="extensions"]').click();
+    await page.locator('[data-extension="stats"] [data-extension-remove]').click();
+    await page.locator('[data-extension-remove-sure]').click();
+    await page.locator('[data-extension="stats"]').waitFor({ state: 'detached' });
+    await page.locator('[data-extension-file]').setInputFiles(oldFile);
+    await page.locator('[data-accept]').click();
+    await page.locator('[data-extension="stats"] [data-extension-newer]').waitFor();
+    assert((await page.locator('[data-extension="stats"] [data-extension-newer]').innerText()).includes(carried), 'the version the program carries is offered on the card');
+    await page.locator('[data-extension="stats"] [data-extension-update]').click();
+    assert((await page.locator('[data-extension="stats"] [data-signed]').getAttribute('data-signed')) === 'program', 'offered as the one that comes with the program');
+    if (shots) await page.screenshot({ path: join(shots, 'stats-update-card.png') });
+    await page.locator('[data-extension="stats"] [data-accept]').click();
+    await page.locator('[data-extension="stats"] [data-extension-newer]').waitFor({ state: 'detached' });
+    assert((await page.locator('[data-extension="stats"] .who > small').innerText()).startsWith(carried), 'updated from its card');
     assert(errors.length === 0, `no errors in the browser ${errors.join(' | ')}`);
   } catch (error) {
     if (shots) await browser.contexts()[0]?.pages()[0]?.screenshot({ path: join(shots, 'failure.png') }).catch(() => {});

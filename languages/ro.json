@@ -1213,6 +1213,8 @@
   "admin.ext.installVersion": "Instalează {version}",
   "admin.ext.installedVersion": "Instalată: {version}",
   "admin.ext.newerOut": "A apărut versiunea {version}",
+  "admin.ext.newerCarried": "Versiunea {version} vine cu programul",
+  "admin.ext.updateAbove": "Actualizeaz-o de pe cardul ei, la Extensii instalate.",
   "admin.ext.update": "Actualizează la {version}",
   "admin.ext.changes": "Ce s-a schimbat",
   "admin.ext.notForThis": "Nu pentru această versiune de Uhlaka: {why}",
