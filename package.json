@@ -17,7 +17,7 @@
     "bench": "bun bench/all.ts"
   },
   "dependencies": {
-    "ssh2": "1.17.0",
+    "ssh2": "2.0.0",
     "svelte": "^5.63.0"
   },
   "devDependencies": {
