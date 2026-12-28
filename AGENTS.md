@@ -855,6 +855,16 @@ What Uhlaka is and what it does: [README.md](README.md),
   moves out those an older program left in the public bucket.
 - **Pictures fetched by an import** go through `imageFetcher` (public
   addresses only, each redirect checked), never a plain `fetch`.
+- **The store** (`Store`, `src/site/store.ts`) is one class written in
+  parts, each in its own file and extending the one before: `store-base.ts`
+  (the database, files, events, settings and style), then `store-pages.ts`,
+  `store-content.ts`, `store-media.ts`, `store-messages.ts`,
+  `store-people.ts`, `store-extensions.ts`, and `Store` itself, with how a
+  store is opened and the settings kept beside it. A method goes in the
+  part of what it keeps; one that an earlier part calls goes in that part
+  (an earlier part never calls a later one). The SQL of the three databases
+  is `store-schema.ts`; the rows the program reads, `store-types.ts`;
+  `store.ts` re-exports both. Import from `store.ts` only.
 - **The core** (`src/core/`) is pure TypeScript: no database, no framework, no
   runtime. `test/gates.test.ts` holds it to that.
 - **A visitor's address** is `clientAddress` (`src/site/client-address.ts`):
