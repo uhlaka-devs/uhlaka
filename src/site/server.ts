@@ -84,7 +84,7 @@ import {
 import { editorContentParts } from './editor-content.ts';
 import { editorImportParts } from './editor-import.ts';
 import { editorBuilderParts } from './editor-builder.ts';
-import type { EditorCore } from './editor-core.ts';
+import type { EditorCore } from './editor-common.ts';
 export type { ImportPreview, ImportProgress } from './editor-common.ts';
 
 /**

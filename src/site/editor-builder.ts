@@ -14,7 +14,7 @@ import { shown } from './accounts.ts';
 import { type NotFound, type Store, writesAll } from './store.ts';
 import { seoRows, setSeo } from './seo-table.ts';
 import { json, type ContentCall } from './editor-common.ts';
-import type { EditorCore } from './editor-core.ts';
+import type { EditorCore } from './editor-common.ts';
 import type { EditorContentParts } from './editor-content.ts';
 
 export function editorBuilderParts(parts: EditorCore & EditorContentParts) {
