@@ -86,7 +86,8 @@ import BlockInspector from './BlockInspector.svelte';
 import DesignPanel from './DesignPanel.svelte';
 // Light, dark or like the device, as this person chose on this device (ADR 0084 d4).
 applyScheme(storedScheme());
-import { DESIGN_PARTS, type DesignPart } from './siteStyleEdit.ts';
+import type { DesignPart } from './siteStyleEdit.ts';
+import { addressFor, askedBy, atOf, hereOf } from './address.ts';
 import { type Device, type TypeAsked, type View, WIDTHS } from './views.ts';
 
 let site = $state.raw<State | null>(null);
@@ -1012,77 +1013,51 @@ async function showTemplate(id: string): Promise<void> {
   if (first && (kind !== of || page?.slug !== first.slug)) await open(first.slug, of);
 }
 
-/**
- * Each screen has an address of its own, after the key in the address's end:
- * `#at=media`, `#at=edit/page/about`. Reloading keeps the screen, Back goes to
- * the one before, and a screen opens in a new tab. The key stays where it is.
- */
-const AT = 'at';
-const SCREENS = new Set(['pages', 'sections', 'forms', 'layouts', 'media', 'trash', 'proposals', 'messages', 'orders', 'coupons', 'giftcards', 'reviews', 'backups', 'security', 'check', 'stats', 'comments', 'people', 'me', 'review', 'notes', 'types', 'import', 'export', 'deploy', 'extensions', 'ready']);
 /** A list asked to start a new page or entry at once (`#at=new/page`), until it has. */
 let adding = $state('');
 /** Set while an address is being followed, so following it does not write a new one. */
 let following = false;
 /** Addresses are written once the one the admin was opened at has been followed. */
 let routed = $state(false);
-const here = $derived(view !== 'edit' ? view : design ? `design/${design}` : page ? `edit/${kind}/${page.slug}` : 'pages');
+const here = $derived(hereOf(view, design, page, kind));
 
 $effect(() => {
   const at = here;
   if (!routed || following) return;
-  const params = new URLSearchParams(location.hash.slice(1));
-  if (params.get(AT) === at) return;
-  // An address that only asks for something new (from the bar over the site) is not one to go back to.
-  const first = !params.has(AT) || (params.get(AT) ?? '').startsWith('new/');
-  params.delete(AT);
-  // Written by hand so the address reads as it is: `at=edit/page/about`, not `at=edit%2Fpage%2Fabout`.
-  const rest = params.toString();
-  const next = `${location.pathname}${location.search}#${rest ? `${rest}&` : ''}${AT}=${encodeURIComponent(at).replaceAll('%2F', '/').replaceAll('%3A', ':')}`;
-  if (first) history.replaceState(history.state, '', next);
-  else history.pushState(history.state, '', next);
+  const address = addressFor(location, at);
+  if (!address) return;
+  if (address.replace) history.replaceState(history.state, '', address.next);
+  else history.pushState(history.state, '', address.next);
 });
 
-/** Opens the screen an address names; one it does not know, or that is not this person's, leaves things as they are. */
+/** Opens the screen an address names (`address.ts`); one it does not know, or that is not this person's, leaves things as they are. */
 async function follow(): Promise<void> {
-  const at = new URLSearchParams(location.hash.slice(1)).get(AT);
+  const at = atOf(location.hash);
   if (!at || at === here || !site) return;
-  // Only what a proposal holds has a screen while working in one (ADR 0166 d3).
-  if (site.proposal && !/^(pages$|media$|new\/page$|edit\/page\/|design\/|style$|theme$)/.test(at)) return;
+  const asked = askedBy(at, { types: types.map((ty) => ty.id), extensions: site.extensions.map((e) => e.name), proposal: !!site.proposal, designer, staff: site.me.role === 'owner' || site.me.role === 'editor' });
+  if (!asked) return;
   following = true;
   try {
-    if (at === 'settings') {
+    if (asked.to === 'settings') {
       if (owner) {
         design = '';
         view = 'settings';
       }
-    } else if (at === 'theme' || at === 'style' || at.startsWith('design/')) {
-      // `#at=theme` (before ADR 0082) and `#at=style` still lead to the style.
-      const part = at === 'theme' || at === 'style' ? 'style' : at.slice('design/'.length);
-      if (designer && (DESIGN_PARTS as readonly string[]).includes(part) && !(proposal && part === 'templates')) await openDesign(part as DesignPart);
-    } else if (at.startsWith('edit/')) {
-      const rest = at.slice('edit/'.length);
-      const cut = rest.indexOf('/');
-      const next = (cut < 0 ? rest : rest.slice(0, cut)) as Kind;
-      const slug = cut < 0 ? '' : rest.slice(cut + 1);
+    } else if (asked.to === 'design') {
+      await openDesign(asked.part);
+    } else if (asked.to === 'edit') {
       design = '';
-      if (!page || next !== kind || slug !== page.slug) await open(slug, next);
+      if (!page || asked.kind !== kind || asked.slug !== page.slug) await open(asked.slug, asked.kind as Kind);
       view = 'edit';
-    } else if (at.startsWith('notes/')) {
-      // From the email that told of a note (ADR 0160 d3): its page, with the notes beside it.
-      const [next = '', ...rest] = at.slice('notes/'.length).split('/');
-      await openAtNotes(rest.join('/'), next);
-    } else if (at.startsWith('new/')) {
-      // From the bar over the site (ADR 0075): the list, with the title of a new one asked at once.
-      const wanted = at.slice('new/'.length);
-      const listed = wanted === 'page' ? ((site.me.role === 'owner' || site.me.role === 'editor') ? 'pages' : '') : types.some((ty) => ty.id === wanted) ? `list:${wanted}` : '';
-      if (listed) {
-        design = '';
-        adding = wanted;
-        view = listed as typeof view;
-      }
-    } else if (SCREENS.has(at) || (at.startsWith('list:') && types.some((ty) => `list:${ty.id}` === at)) || (at.startsWith('ext:') && site.extensions.some((e) => at.startsWith(`ext:${e.name}/`)))) {
+    } else if (asked.to === 'notes') {
+      await openAtNotes(asked.slug, asked.kind as Kind);
+    } else if (asked.to === 'new') {
       design = '';
-      view = at as typeof view;
+      adding = asked.wanted;
+      view = asked.view;
+    } else {
+      design = '';
+      view = asked.view;
     }
   } finally {
     following = false;
