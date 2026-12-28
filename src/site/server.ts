@@ -52,7 +52,8 @@ import { askDraft, draftFile, draftPage, keptDraft, shownDraft, takeDraft } from
 import { applyFix, FixRefused, readiness } from './readiness.ts';
 import { applyReadySite, hasNothingOwn, NeedsExtension, readyCards, readyExamples, readyPicture, readySites } from './ready-sites.ts';
 import { changes, sameOrigin } from './same-origin.ts';
-import { accounts, allowedBeforeSecondFactor, cleanPublicAddress, cookieOf, hasSecondFactor, ownerOnly, shown } from './accounts.ts';
+import { accounts, allowedBeforeSecondFactor, cleanPublicAddress, cookieOf, hasSecondFactor, shown } from './accounts.ts';
+import { authorsRefused, ownerOnly } from './rights.ts';
 import { type ApiLimitNumbers, apiLimits, DEFAULT_LIMITS } from './api-limits.ts';
 import { API_V1, apiV1, PAUSED } from './api-v1.ts';
 import { type ApiKey, ENDED, fillPreviewUrl, keyEnded, SCOPES, type Scope } from './api-keys.ts';
@@ -1348,20 +1349,10 @@ export async function startEditor(
     const path = url.pathname;
     const method = request.method;
     const reading = method === 'GET';
-    if (path === '/api/me' || path === '/api/state' || path === '/api/lists' || path === '/api/render' || path === '/api/versions' || path === '/api/version' || path === '/api/forms' || path === '/api/parts') return reading || path === '/api/me' || path === '/api/render' ? null : no();
-    if (path === '/api/media/used' || path === '/api/media/edit') return null;
-    if (path === '/api/media/replace') return no('only the owner and the editors replace a file everywhere');
-    if (path === '/api/media/describe') return reading ? null : no('only the owner and the editors describe pictures');
-    if (path.startsWith('/api/fonts')) return reading ? null : no('only the owner chooses the typefaces');
-    if (path === '/api/media') return method === 'DELETE' ? no('only the owner and the editors delete from the library') : method === 'PUT' ? no('only the owner and the editors rename files and describe pictures') : null;
-    if (path.startsWith('/api/extensions')) return path.split('/')[4] === 'each' ? no() : null;
-    if (path === '/api/locks') return reading ? null : no();
-    // The trash shows an author what they deleted, and only that (ADR 0155 d5): the call itself says so.
-    if (path === '/api/trash') return null;
-    // Saying who has a page open is everyone's (ADR 0098 d2); a preview link is for what they may change (d3), and only those who write everything stop them all.
-    // A note changes nothing on the page: whoever may read it may leave one (ADR 0160 d2).
-    if (path === '/api/editing' || path === '/api/notes') return null;
-    if (path === '/api/preview' && method === 'DELETE') return no('only the owner and the editors stop the preview links');
+    // What the table of rights refuses them (`rights.ts`); what it lets through goes on to their own entries.
+    const refused = authorsRefused(method, path);
+    if (refused !== null) return no(refused);
+    if (!['/api/schedule', '/api/review', '/api/preview', '/api/page', '/api/publish', '/api/translate', '/api/split'].includes(path)) return null;
     const body = reading || method === 'DELETE' ? {} : ((await request.clone().json().catch(() => ({}))) as Record<string, unknown>);
     const kind = String(url.searchParams.get('kind') ?? body.kind ?? 'page');
     if (path === '/api/schedule') {
@@ -1369,9 +1360,8 @@ export async function startEditor(
       if (me.role === 'contributor') return no('a contributor sends an entry for review; an editor publishes it');
       return method === 'POST' ? mine(kind, String(body.slug ?? '')) : mine(url.searchParams.get('kind') ?? '', url.searchParams.get('slug') ?? '');
     }
-    if (path === '/api/review') return method === 'POST' ? mine(kind, String(body.slug ?? '')) : no();
-    if (path === '/api/preview') return mine(kind, String(body.slug ?? ''));
-    if (!['/api/page', '/api/publish', '/api/translate', '/api/split'].includes(path)) return no();
+    // Sent for review (the table lets only POST through), and a preview link for what they may change (ADR 0098 d3).
+    if (path === '/api/review' || path === '/api/preview') return mine(kind, String(body.slug ?? ''));
     if (reading) return null;
     if (path === '/api/publish' && me.role === 'contributor') return no('a contributor sends an entry for review; an editor publishes it');
     const translation = isObject(body.translation) ? body.translation : null;
