@@ -85,13 +85,12 @@ import NotesScreen from './NotesScreen.svelte';
 import PopupPanel from './PopupPanel.svelte';
 import PreviewLink from './PreviewLink.svelte';
 import Icon from './Icon.svelte';
+import AddPanel from './AddPanel.svelte';
 import NavRail from './NavRail.svelte';
 import { applyScheme, storedScheme } from './SchemeChoice.svelte';
 import ContentList from './ContentList.svelte';
 import Layouts from './Layouts.svelte';
 import { layoutName } from './layouts.ts';
-import { BLOCK_GROUPS, BLOCK_WORDS, matches } from './blockGroups.ts';
-import ReadyParts from './ReadyParts.svelte';
 import { blockNeeds as needsOf, giveStaticSite } from './staticSite.ts';
 import Extensions from './Extensions.svelte';
 import ExtensionScreen from './ExtensionScreen.svelte';
@@ -141,7 +140,6 @@ import SitePanel from './SitePanel.svelte';
 import StylePanel from './StylePanel.svelte';
 import WhoPanel from './WhoPanel.svelte';
 import FromPanel from './FromPanel.svelte';
-import PageTree from './PageTree.svelte';
 import BlockTools from './BlockTools.svelte';
 import GroupPanel from './GroupPanel.svelte';
 import TabsPanel from './TabsPanel.svelte';
@@ -825,24 +823,6 @@ const broughtTemplates = $derived(
     }),
 );
 
-/** What is typed in the search over "Add a block" (ADR 0073). */
-let blockQuery = $state('');
-/**
- * The blocks offered, group by group, as the search leaves them; a group left
- * empty is not shown. An extension's block is in the group of what it does,
- * with the program's own (ADR 0089 d4): there is no group of extensions.
- */
-const blockGroups = $derived(
-  BLOCK_GROUPS.map((group) => ({
-    id: group.id,
-    // A part of the entry only on a type's page; a page of the site's own part only on that page, and once (ADR 0089 d5).
-    types: group.types.filter((ty) => (ty !== 'entry' || !!designed) && (ty !== 'own' || (!!sitePage && !!page && !hasOwn(page.blocks))) && matches(blockQuery, t.types[ty] ?? ty, t.blockNames[ty] ?? '', t.blockHints[ty] ?? '', BLOCK_WORDS[ty] ?? '', ty)),
-    extensions: extensionBlocks.filter((one) => one.group === group.id && matches(blockQuery, one.label, one.id)),
-  })).filter((group) => group.types.length + group.extensions.length > 0),
-);
-
-/** Whether the page of the site holds its own part already. */
-const hasOwn = (blocks: Block[]): boolean => blocks.some((b) => b.type === 'own' || hasOwn(b.children ?? []));
 
 /** A block dropped at a place on the page. `index` counts the blocks there with the moved one left out. */
 function move(id: string, parent: string | null, index: number): void {
@@ -1914,60 +1894,7 @@ onMount(() => {
       </div>
     {/if}
 
-    <aside class="left">
-      <h2>{t.app.blocks}</h2>
-      <div class="devices left-tabs" role="group" aria-label={t.app.blocks}>
-        <button type="button" aria-pressed={leftTab === 'blocks'} onclick={() => (leftTab = 'blocks')} data-left-tab="blocks">{t.patterns.tabBlocks}</button>
-        <button type="button" aria-pressed={leftTab === 'ready'} onclick={() => (leftTab = 'ready')} data-left-tab="ready">{t.patterns.tabReady}</button>
-        <button type="button" aria-pressed={leftTab === 'tree'} onclick={() => (leftTab = 'tree')} data-left-tab="tree">{t.patterns.tabTree}</button>
-      </div>
-      {#if leftTab === 'tree'}
-        <PageTree blocks={page?.blocks ?? []} {selected} onselect={selectFromTree} onmove={move} />
-      {:else if leftTab === 'ready'}
-        <ReadyParts onpick={addPattern} {mine} onmine={(part) => addCopies(part.blocks)} onforget={forgetPart} />
-      {:else}
-      <input type="search" class="find" placeholder={t.app.blockSearch} aria-label={t.app.blockSearch} bind:value={blockQuery} data-block-search />
-      {#each blockGroups as group (group.id)}
-        <details class="blocks" open data-block-group={group.id}>
-          <summary>{t.blockGroups[group.id] ?? group.id}</summary>
-          <ul class="library">
-            {#each group.types as type (type)}
-              <li>
-                <button
-                  type="button"
-                  draggable="true"
-                  title={blockNeeds(type) ? t.staticMarks[blockNeeds(type) ?? ''] : (t.blockHints[type] ?? '')}
-                  data-needs-server={blockNeeds(type) ?? undefined}
-                  ondragstart={(e) => {
-                    e.dataTransfer?.setData('application/x-uhlaka-type', type);
-                    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy';
-                  }}
-                  onclick={() => add(type)}
-                  data-add={type}>{t.blockNames[type] ?? t.types[type] ?? type}{#if blockNeeds(type)}<span class="needs-server" aria-label={t.staticMarks.badge}>!</span>{/if}</button>
-              </li>
-            {/each}
-            {#each group.extensions as one (one.id)}
-              <li>
-                <button
-                  type="button"
-                  draggable="true"
-                  title={one.label}
-                  ondragstart={(e) => {
-                    e.dataTransfer?.setData('application/x-uhlaka-type', `extension:${one.id}`);
-                    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy';
-                  }}
-                  onclick={() => add('extension', { block: one.id })}
-                  data-add-extension={one.id}>{one.label}</button>
-              </li>
-            {/each}
-          </ul>
-        </details>
-      {:else}
-        <p class="hint" data-no-block>{t.app.noBlock}</p>
-      {/each}
-      <p class="hint">{t.app.blocksHint}</p>
-      {/if}
-    </aside>
+    <AddPanel page={page} {selected} bind:leftTab bind:mine {selectFromTree} {move} {addPattern} {addCopies} {forgetPart} {extensionBlocks} {designed} {sitePage} {blockNeeds} {add} />
 
     <main class="canvas">
       <iframe bind:this={frame} src="/preview" title={page.title} style:max-width={WIDTHS[device]} data-showing={device}></iframe>
@@ -2440,8 +2367,7 @@ onMount(() => {
   .sep { width: 1px; align-self: stretch; background: var(--outline-variant); }
   .status, .state { color: var(--on-surface-variant); font: var(--body-s); }
   .status[data-state='error'] { color: var(--error); }
-  .left, .right { --under: var(--surface-lowest); overflow-y: auto; padding: var(--sp-4); background: var(--surface-lowest); }
-  .left { grid-area: left; border-right: 1px solid var(--outline-variant); }
+  .right { --under: var(--surface-lowest); overflow-y: auto; padding: var(--sp-4); background: var(--surface-lowest); }
   .right { grid-area: right; border-left: 1px solid var(--outline-variant); }
   .canvas { grid-area: canvas; padding: var(--sp-4); min-width: 0; background: var(--surface-container); }
   .canvas { display: grid; justify-items: center; }
@@ -2454,15 +2380,6 @@ onMount(() => {
   .devices button[aria-pressed='true'] { background: var(--secondary-container); color: var(--on-secondary-container); position: relative; }
   h2 { margin: var(--sp-5) 0 var(--sp-2); font: var(--label-m); letter-spacing: 0.04em; text-transform: uppercase; color: var(--on-surface-variant); }
   h2:first-child { margin-top: 0; }
-  ul { list-style: none; margin: 0 0 var(--sp-3); padding: 0; display: grid; gap: var(--sp-1); }
-  .library { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .left-tabs { display: flex; margin-bottom: var(--sp-3); }
-  .left-tabs button { flex: 1; white-space: nowrap; }
-  .left-tabs button:first-child, .left-tabs button:last-child { padding-inline: var(--sp-2); }
-  .find { width: 100%; min-height: var(--target); margin-bottom: var(--sp-3); padding: 0 var(--sp-4); border: 0; border-radius: var(--shape-full); background: var(--surface-high); color: inherit; font: var(--body-m); }
-  .blocks { margin-bottom: var(--sp-2); }
-  .blocks summary { cursor: pointer; padding: var(--sp-1) 0; font: var(--title-s); color: var(--on-surface-variant); }
-  .blocks .library { margin-top: var(--sp-1); }
   /* Buttons: pills, by weight. Outlined is the ordinary one; .primary is filled, .quiet is text. */
   :global(.editor button) { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2); min-height: var(--target); padding: 0 var(--sp-4); border: 1px solid var(--outline); border-radius: var(--shape-full); background: transparent; color: var(--primary); font: var(--label-l); cursor: pointer; transition: background-color var(--dur-short-2) var(--ease-standard), box-shadow var(--dur-short-2) var(--ease-standard); }
   :global(.editor button:hover:not(:disabled)) { background-color: color-mix(in oklch, var(--primary) var(--state-hover), transparent); }
@@ -2474,11 +2391,6 @@ onMount(() => {
   :global(.editor button.quiet) { border-color: transparent; padding-inline: var(--sp-3); }
   :global(.editor button.danger) { border-color: transparent; color: var(--error); margin-top: var(--sp-4); }
   :global(.editor button.danger:hover:not(:disabled)) { background-color: color-mix(in oklch, var(--error) var(--state-hover), transparent); }
-  /* The blocks to add: small cards, not pills. */
-  .library button { width: 100%; height: 100%; min-height: var(--target); padding: var(--sp-2) var(--sp-3); justify-content: flex-start; border-color: var(--outline-variant); border-radius: var(--shape-sm); color: var(--on-surface); font: var(--body-m); text-align: start; line-height: 1.25; }
-  .library button:hover:not(:disabled) { background-color: color-mix(in oklch, var(--on-surface) var(--state-hover), transparent); }
-  /* A block a static host cannot answer (ADR 0086 d7): a small mark, the reason in its title. It can still be added. */
-  .library .needs-server { display: inline-grid; place-items: center; flex: none; width: 1.1rem; height: 1.1rem; margin-inline-start: auto; border-radius: 50%; background: var(--warning-container); color: var(--on-surface); font: var(--label-s); }
   /* Tabs: an indicator under the chosen one. */
   .tabs { display: flex; margin-bottom: var(--sp-4); border-bottom: 1px solid var(--outline-variant); }
   .tabs button { flex: 1; position: relative; min-height: 48px; border: 0; border-radius: 0; color: var(--on-surface-variant); font: var(--title-s); }
