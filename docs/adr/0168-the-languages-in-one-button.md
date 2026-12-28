@@ -1,6 +1,6 @@
 # ADR 0168 — The languages in one button
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-28: "perfect")
 - **Date:** 2026-12-28
 - **Asked by:** David, 2026-12-28, looking at uhlaka.org's header with its
   eight languages: the names in a row weigh the menu bar down, it should be a
