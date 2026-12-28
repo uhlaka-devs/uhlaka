@@ -24,7 +24,7 @@ import { newer, outsideRange } from './update.ts';
 import { catalog, changesSince } from './catalog.ts';
 import { fingerprint } from './signature.ts';
 import { text } from './editor-common.ts';
-import type { EditorCore } from './editor-core.ts';
+import type { EditorCore } from './editor-common.ts';
 
 export function editorContentParts(parts: EditorCore) {
   const { backed, listed, mailEnvironment, offeredLanguages, options, people, publicAddress, readyStyles, shared, shop, siteStore, siteStyle, spoken, store, uploaded } = parts;

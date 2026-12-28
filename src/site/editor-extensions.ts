@@ -22,7 +22,7 @@ import { newer } from './update.ts';
 import { catalog } from './catalog.ts';
 import { cleanTrustedKeys, fingerprint } from './signature.ts';
 import { text, json } from './editor-common.ts';
-import type { EditorCore } from './editor-core.ts';
+import type { EditorCore } from './editor-common.ts';
 import type { EditorContentParts } from './editor-content.ts';
 import type { EditorImportParts } from './editor-import.ts';
 

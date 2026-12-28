@@ -77,7 +77,7 @@ import { editorBuilderParts } from './editor-builder.ts';
 import { editorExtensionParts } from './editor-extensions.ts';
 import { editorCallParts } from './editor-calls.ts';
 import { editorPublicParts } from './editor-public.ts';
-import type { EditorCore } from './editor-core.ts';
+import type { EditorCore } from './editor-common.ts';
 export type { ImportPreview, ImportProgress } from './editor-common.ts';
 
 /**

@@ -25,7 +25,7 @@ import { askForUpdate, readUpdateStatus, updateWay } from './self-update.ts';
 import { newer } from './update.ts';
 import { describeNext, describePictures, describer } from './describe-media.ts';
 import { text, json, preview } from './editor-common.ts';
-import type { EditorCore } from './editor-core.ts';
+import type { EditorCore } from './editor-common.ts';
 import type { EditorContentParts } from './editor-content.ts';
 import type { EditorImportParts } from './editor-import.ts';
 import type { EditorBuilderParts } from './editor-builder.ts';

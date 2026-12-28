@@ -28,7 +28,7 @@ import { SHIPPED_FACES } from './shipped.ts';
 import { type User } from './store.ts';
 import { exportedFiles } from './export.ts';
 import { html, text, json, type ImportProgress, preview } from './editor-common.ts';
-import type { EditorCore } from './editor-core.ts';
+import type { EditorCore } from './editor-common.ts';
 import type { EditorContentParts } from './editor-content.ts';
 
 export function editorImportParts(parts: EditorCore & EditorContentParts) {

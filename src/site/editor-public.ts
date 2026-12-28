@@ -20,7 +20,7 @@ import { VERSION } from './version.ts';
 import { barHtml, barLinks, barWords, withBar } from './admin-bar.ts';
 import { type User, writesAll } from './store.ts';
 import { html, text, json, sameToken, preview } from './editor-common.ts';
-import type { EditorCore } from './editor-core.ts';
+import type { EditorCore } from './editor-common.ts';
 import type { EditorContentParts } from './editor-content.ts';
 import type { EditorExtensionParts } from './editor-extensions.ts';
 import type { EditorCallParts } from './editor-calls.ts';
