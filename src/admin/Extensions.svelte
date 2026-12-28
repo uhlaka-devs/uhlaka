@@ -170,11 +170,6 @@ async function accept(): Promise<void> {
   }
 }
 
-/**
- * The step before an extension that brings types is turned on (ADR 0089 d1):
- * a name for each type the site lacks, filled with the one it proposes.
- * Nothing is made until the owner confirms.
- */
 /** The shop's products, named before it is turned on when it would make their type (ADR 0089 d1). */
 let namingShop = $state<Naming[] | null>(null);
 async function turnShop(on: boolean, box: HTMLInputElement): Promise<void> {
@@ -199,6 +194,11 @@ async function confirmShop(types: Naming[]): Promise<void> {
   if (!problem) namingShop = null;
 }
 
+/**
+ * The step before an extension that brings types is turned on (ADR 0089 d1):
+ * a name for each type the site lacks, filled with the one it proposes.
+ * Nothing is made until the owner confirms.
+ */
 let naming = $state<{ extension: string; types: Naming[] } | null>(null);
 function nameTypes(extension: ExtensionInfo): void {
   naming = { extension: extension.name, types: (extension.unnamed ?? []).map((type) => ({ key: type.trait, name: word(extension, type.name), singular: word(extension, type.singular) })) };

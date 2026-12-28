@@ -1011,6 +1011,11 @@ What Uhlaka is and what it does: [README.md](README.md),
   20000 --gate` on every pull request; a change past the limits in
   `bench/publish.ts` fails. A release measures `bun run bench` again and
   updates `bench/figures.json` with the guide.
+- **Two at once, where money is:** a change to anything that takes or gives
+  money, stock or a limited use (checkout, coupons, gift cards, refunds, an
+  extension's action on an order) gets a test that runs it twice together
+  with `atOnce` (`test/at-once.ts`): a test that sends one request at a time
+  never meets the second.
 - **Before you push:** `bun run check` (types, then every test). Development
   setup: [docs/development.md](docs/development.md). Contributions fall under
   [CLA.md](CLA.md).

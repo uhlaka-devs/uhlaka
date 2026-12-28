@@ -418,11 +418,6 @@ function choicesOf(input: unknown): string[] {
   return out;
 }
 
-/**
- * Untrusted input as the types an owner added. One whose name or address is
- * taken (by the site, by posts, by an earlier type) is left out: two types
- * can never answer at one address.
- */
 /** An extension's mark on a type: its name and the trait, `courses/course` (ADR 0089 d1). */
 const TRAIT = /^[a-z][a-z0-9-]{1,39}\/[a-z][a-z0-9_]{0,39}$/;
 
@@ -461,6 +456,11 @@ function conversationOf(raw: Record<string, unknown>): Partial<ContentType> {
   return { comments: true, ...writers, ...topicsOf(raw, writers) };
 }
 
+/**
+ * Untrusted input as the types an owner added. One whose name or address is
+ * taken (by the site, by posts, by an earlier type) is left out: two types
+ * can never answer at one address.
+ */
 export function normalizeTypes(input: unknown): ContentType[] {
   const out: ContentType[] = [];
   const ids = new Set<string>(['page', 'post']);

@@ -1168,11 +1168,6 @@ export interface PublishedTimes {
   entries?: Record<string, string>;
 }
 
-/**
- * The sitemap: each address, the day it was last published when that is
- * known, and the site's own pictures it shows (ADR 0058 d3). A picture on
- * another site is that site's to list.
- */
 /** How many addresses one sitemap may list: a larger site's is split, and `sitemap.xml` names the parts (the sitemaps protocol). */
 export const SITEMAP_MAX = 50_000;
 
@@ -1185,6 +1180,11 @@ export function sitemapFiles(site: Site, paths: string[], about: Map<string, { a
   return [['sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${index}\n</sitemapindex>\n`], ...parts];
 }
 
+/**
+ * The sitemap: each address, the day it was last published when that is
+ * known, and the site's own pictures it shows (ADR 0058 d3). A picture on
+ * another site is that site's to list.
+ */
 function sitemapFile(site: Site, paths: string[], about: Map<string, { at?: string | undefined; images: string[] }>): string {
   let pictures = false;
   const urls = paths.map((path) => {
@@ -1350,12 +1350,6 @@ async function colourProblems(store: Store): Promise<AccessProblem[]> {
   return found.sort((a, b) => Number(a.text) - Number(b.text));
 }
 
-/**
- * The published site as the files an export writes, in memory: what is checked
- * before anything is written. `served`: for the runtime, which reads documents,
- * sound and video from the library as they are asked for, so they are only
- * checked to be there and stand in the map empty (ADR 0046).
- */
 /** Whether the home page follows the visitor's browser (ADR 0071 d3): on as soon as there is a second language, unless the owner turned it off. */
 const following = (site: Site): boolean => site.languages.length > 0 && site.visitorLanguage !== false;
 
@@ -1393,6 +1387,12 @@ export async function listsNameToday(store: Store): Promise<boolean> {
   return named((await store.published()).map((one) => one.blocks));
 }
 
+/**
+ * The published site as the files an export writes, in memory: what is checked
+ * before anything is written. `served`: for the runtime, which reads documents,
+ * sound and video from the library as they are asked for, so they are only
+ * checked to be there and stand in the map empty (ADR 0046).
+ */
 export async function publishedSite(store: Store, served = false, targets?: Map<string, EditTarget>, out?: BuildOut, stamp = ''): Promise<Map<string, string | Uint8Array>> {
   // "Today" in a list is the site's day while it is drawn.
   setListToday(await siteToday(store));

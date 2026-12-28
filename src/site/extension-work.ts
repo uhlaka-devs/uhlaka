@@ -60,8 +60,7 @@ export class ExtensionWork {
     return this.store.extensionRow(this.extension, collection, id);
   }
 
-  /** Every row of a collection, as this action sees them, oldest first. */
-  /** The rows the action sees; with `holding`, those of the database narrowed to rows whose text holds each piece (its own writes are all there). */
+  /** Every row of a collection, as this action sees them, oldest first; with `holding`, only rows whose text holds each piece (its own writes are all there). */
   async rows(collection: string, holding: readonly string[] = []): Promise<ExtensionRow[]> {
     const kept = await this.store.extensionRows(this.extension, collection, holding);
     const prefix = `${collection}\n`;

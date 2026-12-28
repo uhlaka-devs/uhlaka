@@ -17,6 +17,7 @@ import { asCoupon, shopSchema, stockId } from '../src/parts/shop/schema.ts';
 import { totalsOf } from '../src/parts/shop/shop.ts';
 import { importOrders, importShop } from '../src/parts/shop/transfer.ts';
 import { Store } from '../src/site/store.ts';
+import { atOnce } from './at-once.ts';
 import { contentParts, exportContent } from '../src/site/transfer.ts';
 import plain from '../styles/plain.json';
 
@@ -207,6 +208,33 @@ describe('coupons in the cart and the order', () => {
       expect((await call('DELETE', '/api/shop/coupons?code=OLD')).status).toBe(200);
       expect((await call('DELETE', '/api/shop/coupons?code=OLD')).status).toBe(404);
       expect((await call('POST', '/api/shop/coupons', {})).status).toBe(404);
+    } finally {
+      runtime.stop();
+      editor.stop();
+      await store.close();
+    }
+  });
+
+  test('a coupon of one use, at checkout in two carts at once: one order has it, the other goes back to its cart', async () => {
+    const store = await site('at-once');
+    const { editor, call } = await admin(store);
+    const runtime = startRuntime(store, { listen: false, log: () => {} });
+    try {
+      await shop(store, call);
+      await call('PUT', '/api/shop/coupons', { code: 'ONCE', kind: 'amount', value: '25', uses: 1 });
+      const tabs = [browser((r) => runtime.fetch(r)), browser((r) => runtime.fetch(r))];
+      for (const tab of tabs) {
+        await tab.go('POST', '/_/cart', { product: 'products/mug', quantity: '2' });
+        await tab.go('POST', '/_/cart', { coupon: 'ONCE', shipping: 'm1' });
+        expect(totalIn(await tab.read('GET', '/_/checkout'))).toBe('9500');
+      }
+      const placed = await atOnce(2, (i) => (tabs[i] as (typeof tabs)[number]).go('POST', '/_/checkout', { ...buyer, email: `buyer${i}@example.com`, total: '9500' }));
+      // One order has it; the other, caught in the same moment, goes back to its cart, which says what changed.
+      expect(placed.map((r) => r.status)).toEqual([303, 303]);
+      expect(placed.map((r) => r.headers.get('location')).filter((l) => l === '/_/cart?said=changed')).toHaveLength(1);
+      const { orders } = (await call('GET', '/api/shop/orders')).body as { orders: { total: number }[] };
+      expect(orders.map((o) => o.total)).toEqual([9500]);
+      expect(((await call('GET', '/api/shop/coupons')).body.coupons as { code: string; used: number }[]).find((c) => c.code === 'ONCE')?.used).toBe(1);
     } finally {
       runtime.stop();
       editor.stop();

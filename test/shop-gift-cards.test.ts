@@ -24,6 +24,7 @@ import type { Mail } from '../src/site/mail.ts';
 import { startRuntime } from '../src/site/runtime.ts';
 import { startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
+import { atOnce } from './at-once.ts';
 import plain from '../styles/plain.json';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-gift-'));
@@ -318,6 +319,29 @@ describe('buying, sending and spending a gift card', () => {
     }
   });
 
+  test('one card, at checkout in two carts at once: it pays only what it holds, once', async () => {
+    const { store, call, runtime, stop } = await shop('card-at-once');
+    try {
+      const code = (await call('POST', '/api/shop/giftcards', { value: '30' })).body.code as string;
+      const tabs = [browser((r) => runtime.fetch(r)), browser((r) => runtime.fetch(r))];
+      const totals: string[] = [];
+      for (const tab of tabs) {
+        await tab.go('POST', '/_/cart', { product: 'products/mug' });
+        await tab.go('POST', '/_/cart', { card: code });
+        totals.push(totalIn(await tab.read('GET', '/_/checkout')));
+      }
+      const placed = await atOnce(2, (i) =>
+        (tabs[i] as (typeof tabs)[number]).go('POST', '/_/checkout', { ...BUYER, email: `buyer${i}@example.com`, payment: 'transfer', street: 'Str. Mare 2', town: 'Cluj', county: 'Cluj', shipping: 'm1', total: totals[i] as string }),
+      );
+      expect(placed.map((r) => r.status)).toEqual([303, 303]);
+      // One order was made with the card; the other went back to its cart, which says the card changed.
+      expect(placed.map((r) => r.headers.get('location')).filter((l) => l === '/_/cart?said=changed')).toHaveLength(1);
+      expect((await store.database().rows('SELECT id FROM shop_orders')).length).toBe(1);
+      expect(await store.database().rows('SELECT balance FROM shop_gift_cards')).toEqual([{ balance: 0 }]);
+    } finally {
+      await stop();
+    }
+  });
   test('a card spent elsewhere while the buyer checks out: the coupon’s use and the stock go back, and no order is made', async () => {
     const { store, call, runtime, stop } = await shop('card-spent-meanwhile');
     try {
