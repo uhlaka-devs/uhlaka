@@ -48,6 +48,37 @@ const MP4 = join8('\0\0\0\x20ftypisom\0\0\x02\0', new Uint8Array(16));
 const M4A = join8('\0\0\0\x20ftypM4A \0\0\x02\0', new Uint8Array(16));
 const WEBM = join8(Uint8Array.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01]), '\x42\x82\x84webm', new Uint8Array(16));
 
+/**
+ * An OLE2 compound file of 512-byte sectors (ADR 0169 d7): the allocation table
+ * in sector 0, then the directory, over as many sectors as `names` asks (four
+ * entries each), chained in that table. The first entry is the root.
+ */
+const ole = (...names: string[]): Uint8Array<ArrayBuffer> => {
+  const entries = ['Root Entry', ...names];
+  const dirSectors = Math.ceil(entries.length / 4);
+  const out = new Uint8Array(512 * (2 + dirSectors));
+  const view = new DataView(out.buffer);
+  out.set([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+  view.setUint16(0x1a, 0x3e, true);
+  view.setUint16(0x1c, 0xfffe, true);
+  view.setUint16(0x1e, 9, true);
+  view.setUint16(0x20, 6, true);
+  view.setUint32(0x2c, 1, true);
+  view.setUint32(0x30, 1, true);
+  for (let i = 0; i < 109; i++) view.setUint32(0x4c + i * 4, i === 0 ? 0 : 0xffffffff, true);
+  const fat = 512;
+  for (let i = 0; i < 128; i++) view.setUint32(fat + i * 4, 0xffffffff, true);
+  view.setUint32(fat, 0xfffffffd, true);
+  for (let d = 0; d < dirSectors; d++) view.setUint32(fat + (1 + d) * 4, d === dirSectors - 1 ? 0xfffffffe : 2 + d, true);
+  entries.forEach((name, i) => {
+    const at = 1024 + i * 128;
+    for (let c = 0; c < name.length; c++) view.setUint16(at + c * 2, name.charCodeAt(c), true);
+    view.setUint16(at + 0x40, (name.length + 1) * 2, true);
+    out[at + 0x42] = i === 0 ? 5 : 2;
+  });
+  return out;
+};
+
 describe('what the library takes', () => {
   test('a file is what its bytes say, whatever it is called', () => {
     const cases: [Uint8Array, string][] = [
@@ -68,6 +99,26 @@ describe('what the library takes', () => {
     // A Matroska file that is not WebM, and an MP4 of a kind a browser may not play, are not taken either.
     expect(fileExt(join8(Uint8Array.from([0x1a, 0x45, 0xdf, 0xa3]), '\x42\x82\x88matroska', new Uint8Array(16)))).toBeNull();
     expect(fileExt(join8('\0\0\0\x20ftypqt  \0\0\x02\0', new Uint8Array(16)))).toBeNull();
+  });
+
+  test('Word, Excel and PowerPoint from before 2007 are known by their main stream (ADR 0169 d7)', () => {
+    expect(fileExt(ole('\x01CompObj', 'WordDocument', '1Table'))).toBe('doc');
+    expect(fileExt(ole('Workbook', '\x05SummaryInformation'))).toBe('xls');
+    expect(fileExt(ole('Book'))).toBe('xls');
+    expect(fileExt(ole('Current User', 'PowerPoint Document'))).toBe('ppt');
+    // Found in a later sector of the directory, followed through the allocation table.
+    expect(fileExt(ole('a', 'b', 'c', 'd', 'e', 'f', 'WordDocument'))).toBe('doc');
+    expect(mediaKindOf('x.xls')).toBe('document');
+    expect(mediaNameOf(`/media/${'a'.repeat(32)}.doc`)).toBe(`${'a'.repeat(32)}.doc`);
+  });
+
+  test('anything else made as an OLE2 file is not taken: an installer, a mail, a broken file', () => {
+    expect(fileExt(ole('\u4840\u3f3f', '_StringData'))).toBeNull();
+    expect(fileExt(ole('__substg1.0_0037001F'))).toBeNull();
+    expect(fileExt(ole('WordDocument').subarray(0, 700))).toBeNull();
+    const odd = ole('WordDocument');
+    odd[0x1e] = 7;
+    expect(fileExt(odd)).toBeNull();
   });
 
   test('only the names the store makes are names', () => {

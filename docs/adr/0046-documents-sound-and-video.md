@@ -16,7 +16,8 @@ record) need them in the library first.
 As with images, a file is what its bytes say, never its name or what the
 browser claims:
 
-- **documents:** PDF; Word, Excel and PowerPoint (`docx`, `xlsx`, `pptx`);
+- **documents:** PDF; Word, Excel and PowerPoint (`docx`, `xlsx`, `pptx`,
+  and since ADR 0169 d7 also `doc`, `xls`, `ppt` from before 2007);
   OpenDocument (`odt`, `ods`, `odp`); a ZIP archive of anything else;
 - **sound:** MP3, M4A, OGG, WAV;
 - **video:** MP4 and WebM, the two every browser plays.
