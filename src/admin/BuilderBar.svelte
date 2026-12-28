@@ -172,10 +172,4 @@ let {
   .sep { width: 1px; align-self: stretch; background: var(--outline-variant); }
   .status, .state { color: var(--on-surface-variant); font: var(--body-s); }
   .status[data-state='error'] { color: var(--error); }
-  /* Segmented buttons: the devices, light and dark. */
-  .devices { display: inline-flex; }
-  .devices button { border-radius: 0; margin-inline-start: -1px; padding: 0 var(--sp-3); color: var(--on-surface); }
-  .devices button:first-child { border-start-start-radius: var(--shape-full); border-end-start-radius: var(--shape-full); padding-inline-start: var(--sp-4); }
-  .devices button:last-child { border-start-end-radius: var(--shape-full); border-end-end-radius: var(--shape-full); padding-inline-end: var(--sp-4); }
-  .devices button[aria-pressed='true'] { background: var(--secondary-container); color: var(--on-secondary-container); position: relative; }
 </style>

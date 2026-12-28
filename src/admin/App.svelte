@@ -2318,6 +2318,12 @@ onMount(() => {
   .canvas { grid-area: canvas; padding: var(--sp-4); min-width: 0; background: var(--surface-container); }
   .canvas { display: grid; justify-items: center; }
   iframe { width: 100%; height: 100%; border: 1px solid var(--outline-variant); border-radius: var(--shape-md); background: var(--surface-lowest); box-shadow: var(--elev-1); transition: max-width var(--dur-medium-2) var(--ease-standard); }
+  /* Segmented buttons: the devices, light and dark. */
+  :global(.editor .devices) { display: inline-flex; }
+  :global(.editor .devices button) { border-radius: 0; margin-inline-start: -1px; padding: 0 var(--sp-3); color: var(--on-surface); }
+  :global(.editor .devices button:first-child) { border-start-start-radius: var(--shape-full); border-end-start-radius: var(--shape-full); padding-inline-start: var(--sp-4); }
+  :global(.editor .devices button:last-child) { border-start-end-radius: var(--shape-full); border-end-end-radius: var(--shape-full); padding-inline-end: var(--sp-4); }
+  :global(.editor .devices button[aria-pressed='true']) { background: var(--secondary-container); color: var(--on-secondary-container); position: relative; }
   h2 { margin: var(--sp-5) 0 var(--sp-2); font: var(--label-m); letter-spacing: 0.04em; text-transform: uppercase; color: var(--on-surface-variant); }
   h2:first-child { margin-top: 0; }
   /* Buttons: pills, by weight. Outlined is the ordinary one; .primary is filled, .quiet is text. */

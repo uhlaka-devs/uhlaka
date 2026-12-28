@@ -122,12 +122,6 @@ const hasOwn = (blocks: Block[]): boolean => blocks.some((b) => b.type === 'own'
 <style>
   .left { --under: var(--surface-lowest); overflow-y: auto; padding: var(--sp-4); background: var(--surface-lowest); }
   .left { grid-area: left; border-right: 1px solid var(--outline-variant); }
-  /* Segmented buttons: the devices, light and dark. */
-  .devices { display: inline-flex; }
-  .devices button { border-radius: 0; margin-inline-start: -1px; padding: 0 var(--sp-3); color: var(--on-surface); }
-  .devices button:first-child { border-start-start-radius: var(--shape-full); border-end-start-radius: var(--shape-full); padding-inline-start: var(--sp-4); }
-  .devices button:last-child { border-start-end-radius: var(--shape-full); border-end-end-radius: var(--shape-full); padding-inline-end: var(--sp-4); }
-  .devices button[aria-pressed='true'] { background: var(--secondary-container); color: var(--on-secondary-container); position: relative; }
   h2 { margin: var(--sp-5) 0 var(--sp-2); font: var(--label-m); letter-spacing: 0.04em; text-transform: uppercase; color: var(--on-surface-variant); }
   h2:first-child { margin-top: 0; }
   ul { list-style: none; margin: 0 0 var(--sp-3); padding: 0; display: grid; gap: var(--sp-1); }
