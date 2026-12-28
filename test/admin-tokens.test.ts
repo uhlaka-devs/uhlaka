@@ -56,7 +56,9 @@ test('the tokens give every role a value for light and for dark', async () => {
 });
 
 test('the admin page loads the tokens before its own styles', async () => {
+  // The page is written in editor-common.ts; server.ts answers for its styles.
+  const page = await Bun.file(new URL('../src/site/editor-common.ts', import.meta.url)).text();
   const server = await Bun.file(new URL('../src/site/server.ts', import.meta.url)).text();
-  expect(server).toContain('<link rel="stylesheet" href="/admin/admin.css">');
+  expect(page).toContain('<link rel="stylesheet" href="/admin/admin.css">');
   expect(server).toContain("case '/admin/admin.css':");
 });

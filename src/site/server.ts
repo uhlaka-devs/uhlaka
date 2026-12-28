@@ -18,39 +18,26 @@ import { mediaResponse } from './serve-media.ts';
 import { type ClockState, startClock } from './clock.ts';
 import { counted, METRICS } from './metrics.ts';
 import { HEALTH_PATH, METRICS_PATH } from './operator.ts';
-import { cleanMoveFrom, type Fetch as MoveFetch, type MoveFrom } from './move.ts';
-import { type BackupShelf, backups, keptElsewhere, type LastBackup, type Remote, type S3Settings } from './backup.ts';
+import { type Fetch as MoveFetch } from './move.ts';
+import { type BackupShelf, backups, type LastBackup, type Remote, type S3Settings } from './backup.ts';
 import { isEmail, type Mailer, smtpMailer } from './mail.ts';
-import { backupFailedMail, colleagueNoteMail, defaultTemplate as defaultMail, extensionMailKey, mailAddress, newBrowserMail, normalizeMailSettings, normalizeTemplates, ORDER_TEMPLATES, siteMailer, type Template, TEMPLATES } from './site-mail.ts';
+import { backupFailedMail, defaultTemplate as defaultMail, extensionMailKey, mailAddress, newBrowserMail, normalizeMailSettings, normalizeTemplates, ORDER_TEMPLATES, siteMailer, type Template, TEMPLATES } from './site-mail.ts';
 import { openMailQueue } from './mail-queue.ts';
 import { startRuntime } from './runtime.ts';
 import { zoneFor } from './stats.ts';
 import { isValkeyAddress, openShared, type Shared, shownAddress, switchable, testValkey } from './shared.ts';
-
-/** The admin's own addresses; every other is the site's (ADR 0044). */
-const ADMIN_PATHS = new Set(['/admin', '/preview']);
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compile } from 'svelte/compiler';
-import { exampleWordsIn, importRedirects, likelyPage, prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_PACKAGE_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, normalizeSite, parseSiteStyle, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss, fontSlug, defaultSitePage, isSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage, withOwnPart, FieldRulesError, FormulaError, CLOSED_LAYOUT, closedSite, slugify, stockKey, cleanPerson, PEOPLE_AT_ONCE, type PersonBrought, entryTextKeys, textPlaces, localizeBlocks, queryEntries } from '../core/index.ts';
-import type { EntryLists } from '../blocks/editing.ts';
-import { readOldSite, type SiteFetch, siteImages, siteRoot } from '../import/crawl.ts';
-import { planOldSite } from '../import/oldsite.ts';
-import { type FetchImage, fetchImage as fetchOverNetwork, IMPORT_MAX_BYTES, type ImportReport, runImport } from '../import/run.ts';
-import { type ImportPlan, planImport } from '../import/wxr.ts';
-import { contentPreview, isContentFile, readContentFile, runContentImport } from '../import/uhlaka.ts';
-import { contentFileName, contentParts, exportContent } from './transfer.ts';
-import { zipFiles } from './zip.ts';
-import { type MenuItem, menuOf, pageSetting, renderListParts, renderPage, renderParts, renderPostParts, STYLESHEET } from './document.ts';
-import { ownExample, sitePageTitle } from './site-pages.ts';
+import { SECTION_KIND, takeWords, cleanRow, EXTENSION_PACKAGE_MAX_BYTES, extensionWord, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, MEDIA_PREFIX, UPLOAD_MAX_BYTES, normalizePage, contentTypes, normalizePost, parseSiteStyle, POSTS_TYPE, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss, fontSlug, SITE_PAGE_KIND, stockKey, cleanPerson, PEOPLE_AT_ONCE, type PersonBrought } from '../core/index.ts';
+import { type SiteFetch } from '../import/crawl.ts';
+import { type FetchImage, IMPORT_MAX_BYTES } from '../import/run.ts';
 import { PREVIEW_PATH, previewToken, readPreviewToken } from './preview.ts';
 import { extensionPackWords, languages, packFor, patternExamples, useDownloads } from './languages.ts';
 import { languageCatalog, type LanguagesFetch, packForVersion } from './language-catalog.ts';
 import { inProposal, outsideProposal, partOfProposal, type Proposal, ProposalProblem, proposalNow, proposals, type Proposer, proposedStore, proposing } from './proposals.ts';
 import { PROPOSAL_KIND } from './proposal-preview.ts';
-import { askDraft, draftFile, draftPage, keptDraft, shownDraft, takeDraft } from './site-draft.ts';
-import { applyFix, FixRefused, readiness } from './readiness.ts';
-import { applyReadySite, hasNothingOwn, NeedsExtension, readyCards, readyExamples, readyPicture, readySites } from './ready-sites.ts';
+import { readyExamples, readyPicture, readySites } from './ready-sites.ts';
 import { changes, sameOrigin } from './same-origin.ts';
 import { accounts, allowedBeforeSecondFactor, cleanPublicAddress, cookieOf, hasSecondFactor, shown } from './accounts.ts';
 import { authorsRefused, ownerOnly } from './rights.ts';
@@ -60,33 +47,45 @@ import { type ApiKey, ENDED, fillPreviewUrl, keyEnded, SCOPES, type Scope } from
 import { apiRequest, MCP_PATH, mcpServer } from './mcp.ts';
 import { WEBHOOK_EVENTS, webhooks } from './webhooks.ts';
 import { moderate, moderation } from './conversations.ts';
-import { colleagueNotes } from './notes.ts';
 import { VERSION } from './version.ts';
 import { backTo, barHtml, barLinks, barWords, SIGN_OUT_PATH, withBar } from './admin-bar.ts';
-import { productsTypeFor, shopGate } from '../parts/shop/gate.ts';
+import { shopGate } from '../parts/shop/gate.ts';
 import { bringAddress } from './extension-addresses.ts';
-import { productsPlanner, shopImporter } from '../parts/shop/importer.ts';
-import { looksLikeCsv, planProducts, productsCsv } from '../import/products-csv.ts';
-import { wooAnswers } from '../import/woo.ts';
+import { productsCsv } from '../import/products-csv.ts';
 import { extensionHost, type Isolation, type Spawn } from './extensions.ts';
 import { BUILT_ADMIN } from './built-admin.ts';
 import { downloadGoogle, FONT_FILE_MAX_BYTES, GOOGLE_FAMILIES, googleFamily, isWoff2 } from './google-fonts.ts';
 import { ADMIN_ICON, ADMIN_TOKENS, BASE_CSS, SHIPPED_FACES, SHIPPED_STATS, SHIPPED_STYLES, shippedFont } from './shipped.ts';
-import { STATS, TRASH_DAYS, type NotFound, type Store, type TrashItem, trashKey, type User, useExtensionPackWords, writesAll } from './store.ts';
+import { STATS, TRASH_DAYS, type Store, type TrashItem, trashKey, type User, useExtensionPackWords, writesAll } from './store.ts';
 import { reportsOf, rowWrites } from '../view/index.ts';
 import { askForUpdate, findUpdateHere, readUpdateStatus, UPDATE_STATUS, type UpdateHere, updateWay } from './self-update.ts';
-import { isCompiled, type Listed as Release, newer, newestRelease, outsideRange, RELEASES } from './update.ts';
+import { isCompiled, type Listed as Release, newer, newestRelease, RELEASES } from './update.ts';
 import { reportSignature, type SecurityReport, securityReport } from './security.ts';
-import { catalog, type CatalogFetch, changesSince } from './catalog.ts';
+import { catalog, type CatalogFetch } from './catalog.ts';
 import { cleanTrustedKeys, fingerprint } from './signature.ts';
-import { exportedFiles } from './export.ts';
 import { type Fetch, uploads } from './upload.ts';
 import { describeNext, describePictures, describer } from './describe-media.ts';
 import { mediaStorage } from './media-storage.ts';
 import { indexNow } from './indexnow.ts';
-import { seoRows, setSeo } from './seo-table.ts';
 import { keptText } from './compress.ts';
-
+import {
+  ADMIN_PATHS,
+  SECURITY,
+  html,
+  text,
+  json,
+  adminPage,
+  previewPage,
+  sameToken,
+  preview,
+  CRON_MS,
+  CRON_LAST,
+} from './editor-common.ts';
+import { editorContentParts } from './editor-content.ts';
+import { editorImportParts } from './editor-import.ts';
+import { editorBuilderParts } from './editor-builder.ts';
+import type { EditorCore } from './editor-common.ts';
+export type { ImportPreview, ImportProgress } from './editor-common.ts';
 
 /**
  * The admin and the canvas script, built for a browser from their sources.
@@ -143,53 +142,6 @@ export function bundledSiteStyles(): SiteStyle[] {
 }
 
 // The canvas plays the players a page may show (ADR 0047).
-const CSP = `default-src 'self'; img-src 'self' http: https: data:; style-src 'self' 'unsafe-inline'; frame-src 'self' ${EMBED_ORIGINS.join(' ')}; frame-ancestors 'self'; base-uri 'none'; form-action 'none'`;
-const SECURITY = { 'content-security-policy': CSP, 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cache-control': 'no-store' };
-
-const html = (body: string): Response => new Response(body, { headers: { 'content-type': 'text/html; charset=utf-8', ...SECURITY } });
-const text = (body: string, type: string): Response => new Response(body, { headers: { 'content-type': `${type}; charset=utf-8`, ...SECURITY } });
-const json = (data: unknown, status = 200): Response =>
-  new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', ...SECURITY } });
-
-/** The admin's page, with the words of its language in it, read before the admin starts (ADR 0021). */
-const adminPage = (pack: LanguagePack | null): string => `<!doctype html>
-<html lang="${(pack?.language ?? 'en').replace(/[^A-Za-z0-9-]/g, '')}">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${DISPLAY_NAME}</title>
-<link rel="icon" href="/admin/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/admin/admin.css">
-</head>
-<body>
-<div id="app"></div>
-<script type="application/json" id="cms-language">${JSON.stringify(pack).replace(/</g, '\\u003c')}</script>
-<script type="module" src="/admin/app.js"></script>
-</body>
-</html>
-`;
-
-const previewPage = (language: string): string => `<!doctype html>
-<html lang="${language.replace(/[^A-Za-z0-9-]/g, '')}">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="/admin/site.css" id="cms-style">
-<style id="cms-own"></style>
-</head>
-<body>
-<div id="cms-root"></div>
-<script type="module" src="/admin/frame.js"></script>
-</body>
-</html>
-`;
-
-function sameToken(given: string | null, token: string): boolean {
-  if (!given || given.length !== token.length) return false;
-  let diff = 0;
-  for (let i = 0; i < token.length; i++) diff |= given.charCodeAt(i) ^ token.charCodeAt(i);
-  return diff === 0;
-}
 
 export interface EditorServer {
   /** The address to open, token included. */
@@ -220,79 +172,6 @@ export interface EditorServer {
   edgeSeen: (request: Request, ip: string) => void;
   stop: () => void;
 }
-
-/** One of the builder's calls on what it edits, read once: `asked` is the `kind` it names (a page when left out). */
-interface ContentCall {
-  request: Request;
-  url: URL;
-  me: User;
-  body: Record<string, unknown>;
-  /** `METHOD /path`. */
-  route: string;
-  slug: string;
-  asked: string;
-}
-
-/** What an export file would bring, counted, for the owner to look at before anything is written. */
-export interface ImportPreview {
-  /** Where it came from: a WordPress export when left out, a Uhlaka content export (ADR 0057), or a site read by its address (ADR 0161). */
-  kind?: 'uhlaka' | 'address';
-  /** This site has nothing of its own yet, so the old one's settings are offered ticked (ADR 0161). */
-  blank?: true;
-  site: { name: string; url: string };
-  pages: number;
-  posts: number;
-  /** A Uhlaka content export's sections and forms. */
-  sections?: number;
-  forms?: number;
-  /** The kinds of entry asked for, as content types. */
-  types: { id: string; name: string; count: number }[];
-  /** Kinds a plugin or theme added that could be brought as content types. */
-  others: { type: string; count: number }[];
-  /** Categories of posts that could each become a content type (ADR 0016). */
-  categories: { nicename: string; name: string; count: number }[];
-  /** The site's own types a category or a kind may go into instead (ADR 0150). */
-  into?: { id: string; name: string }[];
-  /** What the file holds of a WooCommerce shop (ADR 0136), and what the shop here is: absent when it holds none. */
-  woo?: { products: number; coupons: number; reviews: number; currency: string; type: string; on: boolean };
-  /** What a CSV of products holds (ADR 0158): how many are new, how many the shop has, and what it says of those; and what the shop here is. */
-  csv?: { products: number; here: number; prices: boolean; stock: boolean; currency: string; type: string; on: boolean };
-  images: number;
-  redirects: number;
-  menu: boolean;
-  notes: string[];
-}
-
-/** Where an import started from the admin has got to. */
-export type ImportProgress =
-  | { status: 'idle' }
-  | { status: 'running'; done: number; total: number }
-  /** A site is being read by its address (ADR 0161): nothing is written. */
-  | { status: 'reading'; done: number; total: number }
-  /** It was read, and waits for the owner to look at what would come. */
-  | { status: 'read'; preview: ImportPreview }
-  | { status: 'done'; report: ImportReport }
-  | { status: 'failed'; error: string };
-
-const preview = (plan: ImportPlan, shop?: { currency: string; type: string; on: boolean }, into: { id: string; name: string }[] = []): ImportPreview => ({
-  site: { name: plan.site.name, url: plan.site.url },
-  ...(plan.woo && shop ? { woo: { ...plan.woo, ...shop } } : {}),
-  ...(plan.csv && shop ? { csv: { ...plan.csv, ...shop } } : {}),
-  pages: plan.pages.length,
-  posts: plan.posts.length,
-  types: plan.types.map((type) => ({ id: type.id, name: type.name, count: plan.entries[type.id]?.length ?? 0 })),
-  others: plan.others,
-  categories: plan.categories,
-  ...(into.length ? { into } : {}),
-  images: plan.images.length,
-  redirects: plan.redirects.length,
-  menu: plan.menu !== null,
-  notes: plan.notes,
-});
-
-/** How often Cloudflare's cron trigger runs the clock, and where the last look is kept for every isolate (ADR 0116 d5). */
-const CRON_MS = 60_000;
-const CRON_LAST = 'clock:last-cron';
 
 export async function startEditor(
   /** The site's store; the calls of the admin use {@link proposing}'s, which is a proposal's while a request works in one (ADR 0166). */
@@ -462,127 +341,6 @@ export async function startEditor(
     const own = within && !query.get('try') && (await siteStore.proposal(within)) ? await proposedStore(siteStore, within).siteStyle() : null;
     return own ?? siteStyle(query.get('try'));
   };
-  type Listed = Awaited<ReturnType<Store['entries']>>;
-  /** Each content type's entries, by the type's name. */
-  const allEntries = async (): Promise<Record<string, Listed>> => {
-    const out: Record<string, Listed> = {};
-    // Each entry says which link to it (ADR 0052 d4), so deleting it is never a surprise.
-    const uses = await store.linkedFrom();
-    // Who wrote each, and where it is in its review (ADR 0055).
-    const authors = await store.entryAuthors();
-    const reviews = new Map((await store.reviews()).map((r) => [`${r.type}/${r.slug}`, { state: r.state, note: r.note, at: r.at }]));
-    for (const type of contentTypes(await store.site())) {
-      out[type.id] = (await store.entries(type.id)).map((entry) => {
-        const key = `${type.id}/${entry.slug}`;
-        return { ...entry, ...(uses.get(key) ? { usedBy: uses.get(key) } : {}), ...(authors.get(key) ? { author: authors.get(key) } : {}), ...(reviews.get(key) ? { review: reviews.get(key) } : {}) };
-      });
-    }
-    return out;
-  };
-  // The menu as the editor shows it: from the drafts, with each content type as soon as it has an entry.
-  const menuLists = async (): Promise<MenuList[]> => {
-    const entries = await allEntries();
-    return contentTypes(await store.site())
-      .filter((type) => (entries[type.id]?.length ?? 0) > 0)
-      .map((type): MenuList => ({ id: type.id, title: type.name, href: listPath(type) }));
-  };
-  /** The main language's menu: entries are in it (ADR 0024). */
-  const menu = async (): Promise<MenuItem[]> => {
-    const site = await store.site();
-    return menuOf(site, pagesIn(site, site.language, await store.pages()), await menuLists());
-  };
-  // What a block that lists entries shows in the editor: the drafts, so a post just written is there.
-  const entryLists = async (): Promise<EntryLists> => {
-    const out: EntryLists = {};
-    for (const type of contentTypes(await store.site())) out[type.id] = { type, entries: await store.draftEntries(type.id) };
-    return out;
-  };
-  /** Every list the admin shows: the pages, and each content type's entries by the type's name. */
-  /** Each type's own page (ADR 0015): whether it has one, and whether visitors see what is being worked on. */
-  const templates = async (): Promise<Record<string, { custom: boolean; published: boolean; changed: boolean }>> => {
-    const state = (draft: unknown, live: unknown) => ({ custom: draft !== null, published: live !== null || draft === null, changed: JSON.stringify(draft) !== JSON.stringify(live) });
-    // Asked all at once: on D1 each read is a trip, and none waits for another.
-    // Its words in the other languages (ADR 0152 d5) are part of what changed.
-    const types = await Promise.all(
-      contentTypes(await store.site()).map(async (type) => {
-        const [draft, live, changed] = await Promise.all([store.template(type.id), store.publishedTemplate(type.id), store.templateChanged(type.id)]);
-        return [type.id, { ...state(draft, live), changed }] as const;
-      }),
-    );
-    // A page for one of a type's categories (ADR 0152 d4), as `<type>@<category>`: listed while it has a draft or is published.
-    const categories = (
-      await Promise.all(
-        contentTypes(await store.site())
-          .filter((type) => type.categories)
-          .map(async (type) => {
-            const [drafts, live] = await Promise.all([store.categoryTemplates(type.id), store.categoryTemplates(type.id, true)]);
-            return Promise.all([...new Set([...Object.keys(drafts), ...Object.keys(live)])].map(async (category) => [`${type.id}@${category}`, { ...state(drafts[category] ?? null, live[category] ?? null), changed: await store.templateChanged(`${type.id}@${category}`) }] as const));
-          }),
-      )
-    ).flat();
-    // The pages of the site (ADR 0089 d5), as `site:<page>`: no type's name has a colon.
-    const pages = await Promise.all(SITE_PAGES.map(async (id) => [`${SITE_PAGE_KIND}${id}`, state(...(await Promise.all([store.sitePage(id), store.publishedSitePage(id)])))] as const));
-    return Object.fromEntries([...types, ...categories, ...pages]);
-  };
-  /** The forms, where each is shown, and how many messages each has (ADR 0049). */
-  const formsState = async (): Promise<{ forms: Form[]; usedOn: Record<string, string[]>; counts: Record<string, number> }> => {
-    const counts: Record<string, number> = {};
-    for (const m of await store.messages()) counts[m.form] = (counts[m.form] ?? 0) + 1;
-    return { forms: await store.forms(), usedOn: Object.fromEntries(await store.formUses()), counts };
-  };
-  const lists = async (): Promise<{ pages: Awaited<ReturnType<Store['pages']>>; sections: Awaited<ReturnType<Store['sections']>>; forms: { name: string; title: string }[]; posts: Listed; entries: Record<string, Listed>; templates: Awaited<ReturnType<typeof templates>> }> => {
-    // Asked all at once: on D1 each read is a trip, and none waits for another.
-    const [pages, sections, forms, posts, entries, kept] = await Promise.all([
-      store.pages(),
-      store.sections(),
-      store.forms(),
-      // A site may have no posts (ADR 0025): it then lists none, rather than failing to open the admin.
-      store.site().then((site) => (contentTypes(site).some((t) => t.id === POSTS_TYPE) ? store.posts() : [])),
-      allEntries(),
-      templates(),
-    ]);
-    return { pages, sections, forms: forms.map((f) => ({ name: f.name, title: f.title })), posts, entries, templates: kept };
-  };
-  /** Blocks as the canvas draws them: each section block with its section's drafts, in the language (ADR 0033). */
-  /** The site with what its layouts' sections hold (ADR 0035), from the drafts, in its language. */
-  const framed = async (site?: Site): Promise<Site> => {
-    // A product's Buy part is drawn on the canvas as the site will show it, while the shop is on (ADR 0065 d3).
-    const selling = await shop.shown();
-    const levels = ((await store.visitorSettings()) as { levels?: { id?: unknown; name?: unknown }[] } | null)?.levels ?? [];
-    const levelNames = Object.fromEntries(levels.filter((l) => typeof l.id === 'string' && typeof l.name === 'string').map((l) => [l.id as string, l.name as string]));
-    const drawn = { ...(site ?? (await store.site())), formDefs: await store.formsByName(), extensionBlocks: await store.extensionBlocks(), levelNames, ...(selling ? { shop: selling } : {}) };
-    return withAreas(drawn, await store.draftSections(), drawn.language);
-  };
-  const filled = async (blocks: Block[], language?: string): Promise<Block[]> => fillSections(blocks, await store.draftSections(), language ?? (await store.site()).language);
-  /** A page at its address as the builder edits it: no more than a page. */
-  const asPage = (p: PlacedPage): Page => ({ slug: p.slug, title: p.title, description: p.description, inMenu: p.inMenu, blocks: p.blocks, ...cleanSeo(p) });
-  /** What the builder is told of a translation: the page it is of, its language, whether it is split. */
-  const translationOf = (p: PlacedPage) => ({ of: p.of, language: p.language, split: p.split });
-  /** A type's page as the builder edits it: a page whose blocks are the type's page, named after the type. */
-  const templateDoc = async (type: ContentType, category = ''): Promise<Page> => ({
-    slug: category ? `${type.id}@${category}` : type.id,
-    title: `${type.singular} page`,
-    description: '',
-    inMenu: false,
-    // A category's page starts from the type's (ADR 0152 d4).
-    blocks: (category ? await store.template(`${type.id}@${category}`) : null) ?? (await store.template(type.id)) ?? defaultTemplate(),
-  });
-  /** A page of the site (ADR 0089 d5) as the builder edits it: a page whose blocks surround its own part. */
-  const sitePageDoc = async (id: SitePage): Promise<Page> => ({
-    slug: id,
-    title: sitePageTitle(id, (await store.site()).language),
-    description: '',
-    inMenu: false,
-    blocks: (await store.sitePage(id)) ?? defaultSitePage(),
-  });
-  /** What a type's page is drawn with in the builder: its newest entry, or an example when it has none. */
-  const sampleEntry = async (type: ContentType): Promise<Post> =>
-    (await store.draftEntries(type.id))[0] ??
-    normalizePost(
-      { slug: 'example', title: `An example ${type.singular.toLowerCase()}`, excerpt: '', blocks: [{ type: 'text', content: { body: [{ type: 'paragraph', children: [{ text: `What a ${type.singular.toLowerCase()} says goes here.` }] }] } }] },
-      new Date().toISOString().slice(0, 10),
-      type,
-    ).post;
   const extensions = extensionHost(siteStore, { spawn: options.spawnExtension, isolation: options.extensionIsolation, log: options.log, keys: options.extensionKeys, unsigned: options.unsignedExtensions });
   const listed = catalog({ fetch: options.catalogFetch });
   // Deploy as static site (ADR 0086): the site sent to its host, by the button or after each publish.
@@ -677,420 +435,21 @@ export async function startEditor(
     // Cloudflare compresses what it sends itself.
     compress: !options.cloudflare,
   });
-  /**
-   * The extensions as the admin shows them. The owner sees each one, with what
-   * it asked for and its screens; an editor sees what the ones turned on offer
-   * in the editor.
-   */
-  const extensionsFor = async (me: User) => {
-    const siteTypes = me.role === 'owner' ? (await store.site()).types : [];
-    const listed = (await store.extensions()).filter((e) => me.role === 'owner' || e.enabled);
-    // Turned off by the program after it crashed too often, and why (ADR 0110 d2): the owner's to see.
-    const stoppedOf = new Map(me.role === 'owner' ? await Promise.all(listed.filter((e) => !e.enabled).map(async (e) => [e.manifest.name, await store.extensionStopped(e.manifest.name)] as const)) : []);
-    return listed
-      .map(({ manifest, sha256, enabled, installedAt, outside, signature }) => {
-        // An editor opens an extension's reports, and runs the actions they name (ADR 0062 d8).
-        const reports = me.role === 'editor' ? reportsOf(manifest) : [];
-        return {
-          name: manifest.name,
-          displayName: manifest.displayName,
-          description: manifest.description,
-          version: manifest.version,
-          publisher: manifest.publisher,
-          enabled,
-          actions: manifest.actions.filter((a) => me.role === 'owner' || a.on || reports.includes(a.name)).map(({ name, label, on, ask, each }) => ({ name, label, on, ask, each })),
-          messages: manifest.messages,
-          // The blocks it adds to the site's pages (ADR 0062 d6), which any author places.
-          blocks: manifest.blocks.map(({ name, label, group, asks }) => ({ name, label, group, ...(asks ? { asks } : {}) })),
-          // The ready-made templates it brings for its types (ADR 0090 d5), offered in Design → Templates.
-          templates: manifest.types.flatMap((type) => (type.templates ? [{ trait: type.trait, ...type.templates }] : [])),
-          ...(me.role === 'owner'
-            ? {
-                sha256,
-                installedAt,
-                // Off for this version of the program, and why (ADR 0096 d4).
-                outside,
-                stopped: stoppedOf.get(manifest.name) ?? null,
-                // The key it was signed by (ADR 0096 d2), by its fingerprint.
-                signedBy: signature ? { key: signature.key, fingerprint: fingerprint(signature.publicKey) } : null,
-                asks: extensionAsks(manifest),
-                views: manifest.views,
-                collections: manifest.collections,
-                // The types it brings that the site lacks: named by the owner before it is turned on (ADR 0089 d1).
-                unnamed: missingTypes(manifest, siteTypes),
-                // The section of My account it shows a signed-in visitor (ADR 0089 d6).
-                account: manifest.answers.find((a) => a.question === 'account.section')?.title ?? '',
-              }
-            : reports.length
-              ? { views: manifest.views.filter((v) => v.type === 'report'), collections: [] }
-              : {}),
-        };
-      });
+
+  /** The link that shows a whole proposal to whoever has it, for 7 days (ADR 0166 d4). */
+  const proposalLink = async (id: string): Promise<{ path: string; url: string; until: string }> => {
+    const { token, until } = previewToken(await siteStore.previewSecret(), PROPOSAL_KIND, id);
+    const path = `${PREVIEW_PATH}${token}/`;
+    return { path, url: `${publicAddress || `http://127.0.0.1:${port}`}${path}`, until: until.toISOString() };
   };
-  /** What the list of extensions offers this site (ADR 0096 d3): each with the version installed, whether it is newer, and what changed since. */
-  const catalogFor = async () => {
-    const entries = await listed.entries();
-    if (!entries) return { catalog: null };
-    const installed = new Map((await store.extensions()).map((e) => [e.manifest.name, e.manifest.version]));
-    return {
-      catalog: entries.map((entry) => {
-        const version = installed.get(entry.name) ?? null;
-        return { ...entry, installed: version, newer: version !== null && newer(entry.version, version), outside: outsideRange(entry), changes: changesSince(entry, version) };
-      }),
-    };
-  };
-  const state = async (me: User): Promise<unknown> => ({
-    extensions: await extensionsFor(me),
-    site: await store.site(),
-    siteStyle: await siteStyle(),
-    siteStyleChanged: await store.siteStyleChanged(),
-    ...(await readyStyles()),
-    languages: languages(),
-    // The community's languages not here yet (ADR 0137 d4): the owner may download one by choosing it.
-    ...(spoken && me.role === 'owner' ? { offeredLanguages: await Promise.race([offeredLanguages().catch(() => []), Bun.sleep(1500).then(() => [])]) } : {}),
-    me: shown(me),
-    // Who may be named an entry's author, and whose name a list shows (ADR 0055 d2).
-    people: (await store.users()).map((u) => ({ id: u.id, name: u.name || (writesAll(me.role) ? u.email : ''), role: u.role })),
-    accounts: people !== null,
-    // How an AI agent reaches the site (ADR 0103 d5): on one's own computer, the command and its site.
-    ...(people ? {} : { siteFile: options.siteFile ?? '' }),
-    shared: shared.status(),
-    // A backup that failed is said at the top of the admin until one succeeds (ADR 0051 d6).
-    backupFailed: me.role === 'owner' && backed !== null && (await backed.last())?.ok === false,
-    // A static site lives only on the computer it is made on until a copy is kept elsewhere (ADR 0086 d8).
-    alone: me.role === 'owner' && backed !== null && (await uploaded.settings()).reach === 'files' && !keptElsewhere(await backed.settings()),
-    // The shop's settings (ADR 0065 d10): whether to show "sells" on a type and a product's fields.
-    shop: await shop.settings(),
-    // Whether visitor accounts are on (ADR 0064 d8): My account is then one of the pages of the site in Design (ADR 0089 d5).
-    visitorAccounts: ((await store.visitorSettings()) as { on?: unknown } | null)?.on === true,
-    // Whether the site is closed to visitors (ADR 0139 d8): said at the top of the admin to everyone in it.
-    closed: await store.closed(),
-    // The proposal this page of the admin works in, and how many wait for the owner's answer (ADR 0166).
-    proposal: proposalNow(),
-    proposalsWaiting: writesAll(me.role) ? await siteStore.proposalsWaiting() : 0,
-    // How many conversations between colleagues wait for this person (ADR 0160 d3).
-    notesWaiting: await noted.waiting(me),
-    ...(await lists()),
-  });
 
-  /** One import at a time; it outlives the request that started it, because copying images takes minutes. */
-  let importing: ImportProgress = { status: 'idle' };
-  /** A site read by its address (ADR 0161), kept until it is imported or forgotten. */
-  let oldSite: ImportPlan | null = null;
-  let stopReading: AbortController | null = null;
-
-  /** Reads a site by its address, then imports what was read: two calls, the plan shown between them. */
-  async function addressApi(request: Request, url: URL): Promise<Response> {
-    if (importing.status === 'running' || (importing.status === 'reading' && url.pathname === '/api/import/site')) return json({ error: 'an import is already running' }, 409);
-    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
-    if (url.pathname === '/api/import/site') {
-      if (body.mine !== true) return json({ error: 'say that the site is yours, or that its owner asked you to move it' }, 400);
-      siteRoot(String(body.address ?? ''));
-      const stop = new AbortController();
-      stopReading = stop;
-      oldSite = null;
-      importing = { status: 'reading', done: 0, total: 1 };
-      void inBackground(
-        readOldSite(String(body.address), {
-          fetch: options.fetchSite,
-          signal: stop.signal,
-          onPage: (done, total) => {
-            if (!stop.signal.aborted) importing = { status: 'reading', done, total };
-          },
-        }).then(async (site) => {
-          const blank = await hasNothingOwn(store);
-          if (stop.signal.aborted) return;
-          oldSite = planOldSite(site, new Date().toISOString().slice(0, 10));
-          importing = { status: 'read', preview: { ...preview(oldSite), kind: 'address', ...(blank ? { blank } : {}) } };
-        }),
-      ).catch((error: unknown) => {
-        if (!stop.signal.aborted) importing = { status: 'failed', error: error instanceof Error ? error.message : String(error) };
-      });
-      return json(importing, 202);
-    }
-    if (!oldSite || importing.status !== 'read') return json({ error: 'the old site was not read yet, or the server was started again since: read it once more' }, 409);
-    const plan = oldSite;
-    oldSite = null;
-    importing = { status: 'running', done: 0, total: plan.images.length };
-    const starter = await hasNothingOwn(store);
-    void inBackground(
-      runImport(store, plan, {
-        fetchImage: body.images === false ? null : siteImages(options.fetchSite),
-        fresh: body.settings === true,
-        starter,
-        onImage: (done, total) => {
-          importing = { status: 'running', done, total };
-        },
-      }),
-    ).then(
-      (report) => {
-        importing = { status: 'done', report };
-      },
-      (error: unknown) => {
-        importing = { status: 'failed', error: error instanceof Error ? error.message : String(error) };
-      },
-    );
-    return json(importing, 202);
-  }
-
-  async function importApi(request: Request, url: URL): Promise<Response> {
-    if (request.method === 'GET' && url.pathname === '/api/import') return json(importing);
-    if (request.method === 'DELETE' && url.pathname === '/api/import') {
-      // The report was read: forget it, so the screen starts clean. A running import is not stopped.
-      if (importing.status !== 'running') {
-        stopReading?.abort();
-        oldSite = null;
-        importing = { status: 'idle' };
-      }
-      return json(importing);
-    }
-    if (request.method !== 'POST') return json({ error: 'not found' }, 404);
-    if (url.pathname === '/api/import/site' || url.pathname === '/api/import/site/run') return addressApi(request, url);
-    if (Number(request.headers.get('content-length') ?? 0) > IMPORT_MAX_BYTES) return json({ error: 'the export file is too large' }, 413);
-    // The body is the export file itself. It is read and understood before anything is written.
-    const listed = (name: string): string[] => (url.searchParams.get(name) ?? '').split(',').map((value) => value.trim()).filter(Boolean);
-    const text = await request.text();
-    // A Uhlaka content export comes back in by the same screen (ADR 0057 d2).
-    if (isContentFile(text)) {
-      const file = readContentFile(text);
-      if (url.pathname === '/api/import/plan') return json(contentPreview(file));
-      if (url.pathname !== '/api/import/run') return json({ error: 'not found' }, 404);
-      if (importing.status === 'running' || importing.status === 'reading') return json({ error: 'an import is already running' }, 409);
-      importing = { status: 'running', done: 0, total: file.media.length };
-      void runContentImport(store, file, {
-        fresh: url.searchParams.get('settings') === '1',
-        onImage: (done, total) => {
-          importing = { status: 'running', done, total };
-        },
-      }).then(
-        (report) => {
-          importing = { status: 'done', report };
-        },
-        (error: unknown) => {
-          importing = { status: 'failed', error: error instanceof Error ? error.message : String(error) };
-        },
-      );
-      return json(importing, 202);
-    }
-    // A WooCommerce shop's products come unless the owner unticks them (ADR 0136), with what they said of the old shop.
-    const wantShop = url.searchParams.get('shop') !== '0';
-    const shopAsked = wantShop
-      ? {
-          type: await productsTypeFor(store),
-          answers: wooAnswers({ currency: url.searchParams.get('currency'), prices: url.searchParams.get('prices'), weight: url.searchParams.get('weight') }, (await store.site()).business?.currency || 'RON'),
-        }
-      : null;
-    // A list of products (ADR 0158), read beside those the shop has.
-    const csv = looksLikeCsv(text);
-    const plan = csv
-      ? planProducts(text, await productsPlanner(store, { currency: url.searchParams.get('currency'), prices: url.searchParams.get('prices'), weight: url.searchParams.get('weight') }))
-      : planImport(text, new Date().toISOString().slice(0, 10), { types: listed('types'), categories: listed('categories'), shop: shopAsked, siteTypes: (await store.site()).types });
-    if (url.pathname === '/api/import/plan') {
-      const here = { currency: (await store.site()).business?.currency || 'RON', type: (await productsTypeFor(store)).name, on: (await shopGate(store).settings()).on };
-      // A category or a kind may go into one of the site's types that does not sell (ADR 0150).
-      const into = (await store.site()).types.filter((t) => t.id !== POSTS_TYPE && !t.sells).map((t) => ({ id: t.id, name: t.name }));
-      return json(preview(plan, here, into));
-    }
-    if (url.pathname !== '/api/import/run') return json({ error: 'not found' }, 404);
-    if (importing.status === 'running' || importing.status === 'reading') return json({ error: 'an import is already running' }, 409);
-    importing = { status: 'running', done: 0, total: plan.images.length };
-    void runImport(store, plan, {
-      fetchImage: url.searchParams.get('images') === '0' ? null : (options.fetchImage ?? fetchOverNetwork),
-      fresh: !csv && url.searchParams.get('settings') === '1',
-      onImage: (done, total) => {
-        importing = { status: 'running', done, total };
-      },
-      shop: shopImporter(store),
-      ...(csv ? { change: { prices: listed('update').includes('prices'), stock: listed('update').includes('stock') } } : {}),
-    }).then(
-      (report) => {
-        importing = { status: 'done', report };
-      },
-      (error: unknown) => {
-        importing = { status: 'failed', error: error instanceof Error ? error.message : String(error) };
-      },
-    );
-    return json(importing, 202);
-  }
-
-  /**
-   * Ready-made sites (ADR 0123): listed in a language, with whether the site
-   * may take one whole; copied as the owner chose, after a backup when the
-   * site has pages of its own.
-   */
-  async function readyApi(request: Request, url: URL, me: User): Promise<Response> {
-    if (request.method === 'GET' && url.pathname === '/api/ready-sites') {
-      const site = await store.site();
-      const language = url.searchParams.get('language') || site.adminLanguage || site.language;
-      return json({ sites: await readyCards(store, language), blank: await hasNothingOwn(store) });
-    }
-    const id = /^\/api\/ready-sites\/([a-z0-9-]{1,40})$/.exec(url.pathname)?.[1];
-    if (request.method !== 'POST' || !id) return json({ error: 'not found' }, 404);
-    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
-    const how = body.how === 'new' || body.how === 'style' || body.how === 'pages' ? body.how : null;
-    if (!how) return json({ error: 'say how: new, style or pages' }, 400);
-    try {
-      const report = await applyReadySite(store, id, how, {
-        without: body.without === true,
-        backup: beforeReadySite,
-      });
-      return json({ report, ...(await lists()) });
-    } catch (error) {
-      if (error instanceof NeedsExtension) return json({ error: error.message, needs: error.needs }, 409);
-      return json({ error: error instanceof Error ? error.message : String(error) }, 400);
-    }
-  }
-
-  /** The backup made before a whole site's pages are added beside the site's own (ADR 0123 d3); null where there are none. */
-  async function beforeReadySite(): Promise<string | null> {
-    if (!backed) return null;
-    const made = await backed.make('before-ready-site', new Date());
-    if (!made.ok) throw new Error(`the backup before it could not be made (${made.error}), so nothing was changed`);
-    return made.name;
-  }
-
-  /**
-   * A site written from a description (ADR 0157), the owner's: who writes it
-   * and what is kept; asked for, or changed; one page of it to look at;
-   * taken, as a ready-made site is; thrown away.
-   */
-  async function draftApi(request: Request, url: URL): Promise<Response> {
-    const styles = (await readyStyles()).siteStyles;
-    const shown = async () => ({ by: await extensions.drafter.who(), draft: shownDraft(await keptDraft(store)), blank: await hasNothingOwn(store) });
-    const route = `${request.method} ${url.pathname}`;
-    if (route === 'GET /api/site-draft') return json(await shown());
-    if (route === 'GET /api/site-draft/page') {
-      const kept = await keptDraft(store);
-      if (!kept?.draft) return json({ error: 'there is no written site' }, 404);
-      const site = await store.site();
-      const file = draftFile(kept.draft, site, styles, await siteStyle());
-      const found = draftPage(kept.draft, url.searchParams.get('slug') ?? '', file);
-      const style = file.style?.draft;
-      if (!found || !style) return json({ error: 'there is no such page' }, 404);
-      const drawn = await framed(normalizeSite({ ...site, ...file.settings, menu: null }));
-      const pages = (file.pages ?? []).map((p) => ({ slug: p.slug, ...(p.draft as { title: string; inMenu: boolean }) }));
-      let page = renderPage(drawn, style, found.page, menuOf(drawn, pages, false));
-      for (const [src, data] of found.pictures) page = page.replaceAll(src, data);
-      // Whole in one answer, for a frame that runs no script and follows no link.
-      const css = `${fontFacesCss([...SHIPPED_FACES, ...(await store.siteFaces())])}${baseCss}${siteStyleCss(style)}a,button,input,textarea,select{pointer-events:none}`;
-      return json({ html: page.replace(`<link rel="stylesheet" href="${STYLESHEET}">`, () => `<style>${css}</style>`) });
-    }
-    if (route === 'DELETE /api/site-draft') {
-      await store.setSiteDraft(null);
-      return json(await shown());
-    }
-    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
-    if (route === 'POST /api/site-draft') {
-      if (!(await extensions.drafter.who())) return json({ error: 'no extension that writes a site from a description is turned on' }, 409);
-      const { written } = await askDraft(store, extensions.drafter, styles, { description: body.description, change: body.change });
-      void inBackground(written).catch((error: unknown) => (options.log ?? console.log)(`The site was not written: ${error instanceof Error ? error.message : String(error)}`));
-      return json(await shown(), 202);
-    }
-    if (route === 'POST /api/site-draft/take') {
-      const how = body.how === 'new' || body.how === 'style' || body.how === 'pages' ? body.how : null;
-      if (!how) return json({ error: 'say how: new, style or pages' }, 400);
-      const report = await takeDraft(store, styles, how, beforeReadySite);
-      return json({ report, ...(await shown()) });
-    }
-    return json({ error: 'not found' }, 404);
-  }
-
-  /**
-   * The site leaving (ADR 0057): its content in one open file, or the
-   * published site as files in a ZIP for a static host. The owner's only.
-   */
-  async function exportApi(url: URL): Promise<Response> {
-    if (url.pathname === '/api/export/parts') return json({ parts: await contentParts(store) });
-    const day = new Date().toISOString().slice(0, 10);
-    if (url.pathname === '/api/export/content') {
-      const asked = (url.searchParams.get('parts') ?? '').split(',').map((p) => p.trim()).filter(Boolean);
-      try {
-        const file = await exportContent(store, asked);
-        return new Response(JSON.stringify(file), {
-          headers: { 'content-type': 'application/json; charset=utf-8', 'content-disposition': `attachment; filename="${contentFileName(await store.site())}"`, 'cache-control': 'no-store' },
-        });
-      } catch (error) {
-        return json({ error: error instanceof Error ? error.message : String(error) }, 400);
-      }
-    }
-    if (url.pathname === '/api/export/files') {
-      try {
-        const files = await exportedFiles(store);
-        return new Response(zipFiles(files) as BodyInit, {
-          headers: { 'content-type': 'application/zip', 'content-disposition': `attachment; filename="site-${day}.zip"`, 'cache-control': 'no-store' },
-        });
-      } catch (error) {
-        return json({ error: error instanceof Error ? error.message : String(error) }, 400);
-      }
-    }
-    return json({ error: 'not found' }, 404);
-  }
-
-  /**
-   * A page action run for each of the site's other languages (ADR 0034): on
-   * the page in that language, started when it is not there yet; what it gives
-   * back fills in only the words that translation does not say. A language the
-   * page is split for keeps its own blocks, and is left as it is.
-   */
-  async function eachLanguage(request: Request, name: string, manifest: ExtensionManifest, what: string, owner: boolean): Promise<Response> {
-    const action = manifest.actions.find((a) => a.name === what && a.each === 'language');
-    if (!action) return json({ error: `${manifest.displayName} has no action "${what}" for each language` }, 404);
-    const body = (await request.json()) as Record<string, unknown>;
-    // An entry is translated in every language as a page is (ADR 0054 d8).
-    if (typeof body.kind === 'string' && body.kind !== 'page' && body.kind !== SECTION_KIND) return eachLanguageEntry(body, name, manifest, action);
-    const kind = body.kind === SECTION_KIND ? 'section' : 'page';
-    if (kind === 'section' && !owner) return json({ error: 'only the owner may change this' }, 403);
-    const slug = String(body.slug ?? '');
-    const site = await store.site();
-    const main = kind === 'page' ? await store.draft(slug) : await store.sectionDraft(slug);
-    if (!main || (kind === 'page' && languageOf(site, slug) !== site.language)) return json({ error: `no ${kind} "${slug}" in the main language` }, 404);
-    const given = isObject(body.ask) ? body.ask : {};
-    const ask = Object.fromEntries(action.ask.map((a) => [a.key, str(given[a.key], 2000)]));
-    const done: string[] = [];
-    const skipped: string[] = [];
-    for (const language of site.languages) {
-      const had = main.translations?.[language];
-      if (had?.blocks) {
-        skipped.push(language);
-        continue;
-      }
-      const shown = had ? (translatedPage(site, main, language) as PlacedPage) : await store.translate(slug, language, kind);
-      const answer = (await extensions.run(name, action.name, { page: asPage(shown), language, ask, site: { name: site.name, language: site.language, languages: site.languages } })) as Record<string, unknown> | null;
-      if (!isObject(answer?.page)) return json({ error: `${manifest.displayName} did not give back a page`, done }, 400);
-      await store.fillTranslation(slug, language, answer.page, kind);
-      done.push(language);
-    }
-    return json({ done, skipped, ...(await lists()) });
-  }
-
-  /** The same for an entry: each language it is not split for, started where it is not there yet, filled in where it says nothing yet. */
-  async function eachLanguageEntry(body: Record<string, unknown>, name: string, manifest: ExtensionManifest, action: ExtensionManifest['actions'][number]): Promise<Response> {
-    const type = await store.type(body.kind === 'post' ? POSTS_TYPE : String(body.kind));
-    const slug = String(body.slug ?? '');
-    const site = await store.site();
-    const main = await store.entryDraft(type.id, slug);
-    if (!main) return json({ error: `no entry "${slug}" in the main language` }, 404);
-    const given = isObject(body.ask) ? body.ask : {};
-    const ask = Object.fromEntries(action.ask.map((a) => [a.key, str(given[a.key], 2000)]));
-    const done: string[] = [];
-    const skipped: string[] = [];
-    for (const language of site.languages) {
-      const had = main.translations?.[language];
-      if (had?.blocks) {
-        skipped.push(language);
-        continue;
-      }
-      const shown = had ? await store.locateEntry(type.id, `${prefixOf(language)}/${had.slug || main.slug}`) : await store.translateEntry(type.id, slug, language);
-      if (!shown) continue;
-      // Told which of its fields hold words (ADR 0152 d5): what comes back there fills the type's text fields too.
-      const answer = (await extensions.run(name, action.name, { page: shown.post, language, ask, texts: entryTextKeys(type, main), site: { name: site.name, language: site.language, languages: site.languages } })) as Record<string, unknown> | null;
-      if (!isObject(answer?.page)) return json({ error: `${manifest.displayName} did not give back a page`, done }, 400);
-      await store.fillEntryTranslation(type.id, slug, language, { ...answer.page, slug: main.slug });
-      done.push(language);
-    }
-    return json({ done, skipped, ...(await lists()) });
-  }
-
+  const core: EditorCore = { siteStore, store, options, inBackground, baseCss, token, publicAddress, fromEnvironment, keptAt, shared, mailEnvironment, spoken, proposed, offeredLanguages, downloadLanguage, people, LOCAL_OWNER, readyStyles, siteStyle, extensions, listed, uploaded, stored, latestRelease, releaseNotes, updateHere, updateStatusFile, exampleSentences, security, backed, shop, site, proposalLink };
+  const contentPart = editorContentParts(core);
+  const importingPart = editorImportParts({ ...core, ...contentPart });
+  const builderPart = editorBuilderParts({ ...core, ...contentPart, ...importingPart });
+  const { lists, extensionsFor, catalogFor, state, rowOf, nameOf, noted } = contentPart;
+  const { importApi, readyApi, draftApi, exportApi, eachLanguage, importAtSetup } = importingPart;
+  const { contentApi } = builderPart;
   /** Extensions (ADR 0026): installing them is the owner's; what they offer in the editor is everyone's. */
   async function extensionsApi(request: Request, url: URL, me: User): Promise<Response> {
     const owner = me.role === 'owner';
@@ -1261,13 +620,6 @@ export async function startEditor(
     }
     return json({ error: 'not found' }, 404);
   }
-
-  /** The link that shows a whole proposal to whoever has it, for 7 days (ADR 0166 d4). */
-  const proposalLink = async (id: string): Promise<{ path: string; url: string; until: string }> => {
-    const { token, until } = previewToken(await siteStore.previewSecret(), PROPOSAL_KIND, id);
-    const path = `${PREVIEW_PATH}${token}/`;
-    return { path, url: `${publicAddress || `http://127.0.0.1:${port}`}${path}`, until: until.toISOString() };
-  };
 
   /**
    * Proposals (ADR 0166): the owner and the editors make them, work in them
@@ -1524,68 +876,6 @@ export async function startEditor(
     }
     return json({ error: 'not found' }, 404);
   }
-
-  /**
-   * The first page's other way (ADR 0086 d10): a site imported from an existing
-   * Uhlaka installation, by its backup file or by its address and its owner's
-   * sign-in, instead of a new one. Only with the first owner's link, while the
-   * site has no owner; the link travels in a header, not in the address.
-   */
-  async function importAtSetup(request: Request): Promise<Response> {
-    if (!people) return json({ error: 'not found' }, 404);
-    const secret = request.headers.get('x-uhlaka-link') ?? '';
-    if (!(await people.setupOpen(secret))) return json({ error: 'this link has been used or has run out' }, 410);
-    if (!backed) return json({ error: 'backups are not kept here, so nothing can be imported; start the site with uhlaka restore' }, 404);
-    let name: string;
-    let from: MoveFrom | null = null;
-    if ((request.headers.get('content-type') ?? '').includes('application/json')) {
-      from = cleanMoveFrom(await request.json().catch(() => ({})));
-      name = await backed.fetchFrom(from);
-    } else {
-      if (Number(request.headers.get('content-length') ?? 0) > IMPORT_MAX_BYTES) return json({ error: 'the file is too large; put it back with uhlaka restore' }, 413);
-      name = await backed.keep(new Uint8Array(await request.arrayBuffer()));
-    }
-    // A second page with the same link may have got there first.
-    if (!(await people.setupOpen(secret))) return json({ error: 'this link has been used or has run out' }, 410);
-    await backed.restore(name);
-    return people.afterImport(secret, from);
-  }
-
-  /**
-   * The row a page, a section or an entry the builder names is kept in
-   * (ADR 0098 d1): its kind (`page`, `_section` or a type) and the address
-   * of what it is a translation of, with the translation's language ('' for
-   * the main one). Null for what is not kept that way: a
-   * type's page, a page of the site.
-   */
-  async function rowOf(asked: string, slug: string): Promise<{ kind: string; slug: string; language: string } | null> {
-    if (asked === 'page' || asked === SECTION_KIND) {
-      const placed = asked === 'page' ? await store.locate(slug) : await store.locateSection(slug);
-      return { kind: asked, slug: placed?.of ?? slug, language: placed?.translated ? placed.language : '' };
-    }
-    if (asked.startsWith('template:') || asked.startsWith(SITE_PAGE_KIND)) return null;
-    const type = await store.type(asked === 'post' ? POSTS_TYPE : asked);
-    const placed = await store.locateEntry(type.id, slug);
-    return { kind: type.id, slug: placed?.of ?? slug, language: placed?.language ?? '' };
-  }
-
-  /** What the builder is told of someone: their name, or their address when they gave none. */
-  const nameOf = async (id: string): Promise<string> => {
-    const user = await store.user(id);
-    return user ? user.name || user.email : '';
-  };
-
-  /** Notes between colleagues (ADR 0160), with the email that tells of one, through the site's queue. */
-  const noted = colleagueNotes(store, {
-    rowOf,
-    tell: async (to, note) => {
-      if (!publicAddress || !(await siteMailer(store, mailEnvironment))) return;
-      const site = await store.site();
-      const queue = await openMailQueue(store, mailEnvironment, options.log ?? console.log);
-      const link = `${publicAddress}/admin/#at=${encodeURIComponent(`notes/${note.kind}/${note.address}`).replaceAll('%2F', '/')}`;
-      for (const person of to) await queue.queue(person.email, 'note', colleagueNoteMail(site.adminLanguage || site.language, { name: person.name || person.email, who: note.who, site: site.name || new URL(publicAddress).host, title: note.title, note: note.text, link }));
-    },
-  });
 
   /**
    * Two people on one page (ADR 0098): `POST /api/editing` says the builder
@@ -1981,411 +1271,6 @@ export async function startEditor(
       return json({ scheduled: await store.scheduled() });
     }
     return null;
-  }
-
-  /**
-   * The builder's calls on what it edits: a page, an entry of a type (`kind`
-   * names the type), a section, a type's own page or a page of the site the
-   * program draws, and the site's settings and style.
-   */
-  async function contentApi(call: ContentCall): Promise<Response> {
-    const { route, asked } = call;
-    if (asked === SECTION_KIND) {
-      const answered = await sectionCalls(call);
-      if (answered) return answered;
-    }
-    if (asked.startsWith('template:')) {
-      const answered = await templateCalls(call);
-      if (answered) return answered;
-    }
-    if (asked.startsWith(SITE_PAGE_KIND)) return sitePageCalls(call);
-    // What was published before, kept to be brought back into the editor.
-    if (route === 'GET /api/versions' || route === 'GET /api/version') return versionCalls(call);
-    if (asked !== 'page') {
-      const answered = await entryCalls(call);
-      if (answered) return answered;
-    }
-    return pageCalls(call);
-  }
-
-  /** A section (ADR 0033) is written through the same calls, as `_section`; its translations as a page's are. */
-  async function sectionCalls(call: ContentCall): Promise<Response | null> {
-    const { request, url, me, body, route, slug, asked } = call;
-    switch (route) {
-      case 'GET /api/page': {
-        const section = await store.sectionDraft(slug);
-        if (section) return json({ page: section });
-        const found = await store.locateSection(slug);
-        return found ? json({ page: asPage(found), translation: translationOf(found) }) : json({ error: 'no such section' }, 404);
-      }
-      case 'PUT /api/page': {
-        if (isObject(body.translation)) {
-          const found = await store.saveTranslation(String(body.translation.of ?? ''), String(body.translation.language ?? ''), body.page, 'section');
-          return json({ page: asPage(found), translation: translationOf(found), issues: [], ...(await lists()) });
-        }
-        const { page, issues } = normalizePage(body.page);
-        if (body.create === true && (await store.sectionDraft(page.slug))) return json({ error: 'a section with this name already exists' }, 409);
-        return json({ page: await store.saveSection(body.page), issues, ...(await lists()) });
-      }
-      case 'DELETE /api/page':
-        // A translation goes alone; the section itself goes to the trash (ADR 0155).
-        if ((await store.locateSection(slug))?.translated) await store.deleteSection(slug);
-        else await store.putInTrash('section', slug, me.id);
-        return json(await lists());
-      case 'POST /api/publish':
-        await store.publishSection(String(body.slug ?? ''));
-        return json(await lists());
-      case 'POST /api/translate': {
-        const found = await store.translate(String(body.slug ?? ''), String(body.language ?? ''), 'section');
-        return json({ page: asPage(found), translation: translationOf(found), ...(await lists()) });
-      }
-      case 'POST /api/split': {
-        const found = await store.splitTranslation(String(body.of ?? ''), String(body.language ?? ''), 'section');
-        return json({ page: asPage(found), translation: translationOf(found), ...(await lists()) });
-      }
-      case 'POST /api/render': {
-        // A section is drawn as a page of its own, in its language, with nothing around it but the site.
-        const { page } = normalizePage(body.page);
-        const site = await store.site();
-        const language = languageOf(site, page.slug);
-        return json(renderParts(siteIn(site, language), await siteStyle(body.try), page, [], true, await entryLists()));
-      }
-      case 'GET /api/versions':
-      case 'GET /api/version': {
-        const found = await store.locateSection(slug);
-        const name = found?.translated ? found.of : slug;
-        if (route === 'GET /api/versions') return json({ versions: await store.versions('section', name) });
-        const raw = await store.version('section', name, url.searchParams.get('at') ?? '');
-        if (!raw) return json({ error: 'no such version' }, 404);
-        const kept = normalizePage(raw).page;
-        const shown = found?.translated ? translatedPage(await store.site(), kept, found.language) : null;
-        return json({ page: shown ? asPage(shown) : kept });
-      }
-    }
-    return null;
-  }
-
-  /** A type's own page (ADR 0015) is edited through the same calls, as `template:<type>`. */
-  async function templateCalls(call: ContentCall): Promise<Response | null> {
-    const { request, url, me, body, route, slug, asked } = call;
-    // How a type's page looks is the owner's; an editor sees it around what they write.
-    if (me.role !== 'owner' && route !== 'GET /api/page' && route !== 'POST /api/render') return json({ error: 'only the owner may change this' }, 403);
-    // A category's page is `template:<type>@<category>` (ADR 0152 d4).
-    const [typeId = '', rawCategory] = asked.slice(9).split('@');
-    const type = await store.type(typeId);
-    const category = rawCategory === undefined ? '' : slugify(rawCategory);
-    if (rawCategory !== undefined && (!type.categories || !category)) return json({ error: `"${type.name}" has no such category` }, 400);
-    const id = category ? `${type.id}@${category}` : type.id;
-    switch (route) {
-      case 'GET /api/page':
-        return json({ page: await templateDoc(type, category) });
-      case 'PUT /api/page': {
-        const { page, issues } = normalizePage({ ...(body.page as object), title: 'template' });
-        await store.setTemplate(id, page.blocks);
-        return json({ page: await templateDoc(type, category), issues, ...(await lists()) });
-      }
-      case 'DELETE /api/page':
-        // Back to the default page (a category's: back to the type's). Visitors keep what is published until it is published.
-        await store.setTemplate(id, null);
-        return json(await lists());
-      case 'POST /api/publish':
-        await store.publishTemplate(id);
-        return json(await lists());
-      case 'GET /api/template-words':
-        // Its words in each other language (ADR 0152 d5), with the places it has.
-        return json({ words: await store.templateWords(id), places: textPlaces((await store.template(id)) ?? []) });
-      case 'PUT /api/template-words':
-        return json({ words: await store.setTemplateWords(id, String(body.language ?? ''), body.words), ...(await lists()) });
-      case 'POST /api/render': {
-        const { page } = normalizePage({ ...(body.page as object), title: 'template' });
-        return json(renderPostParts(await framed(), await siteStyle(body.try), await sampleEntry(type), await menu(), true, type, await entryLists(), await filled(page.blocks), true));
-      }
-      case 'POST /api/render-list': {
-        // The type's list on the canvas while its template's list is open (ADR 0007): the entries as last left, kept by its condition (ADR 0109 d3).
-        const drafts = await store.draftEntries(type.id);
-        const kept = type.list?.where?.length ? queryEntries(type, drafts, type.list.where) : drafts;
-        const bylines = await store.bylines();
-        const posts = kept.map((post) => ({ ...post, ...(bylines[`${type.id}/${post.slug}`] ? { author: bylines[`${type.id}/${post.slug}`] } : {}) }));
-        return json(renderListParts(await framed(), await siteStyle(body.try), type, posts, await menu()));
-      }
-    }
-    return null;
-  }
-
-  /** A page of the site the program draws (ADR 0089 d5) is edited through the same calls, as `site:<page>`. */
-  async function sitePageCalls(call: ContentCall): Promise<Response> {
-    const { request, url, me, body, route, slug, asked } = call;
-    if (me.role !== 'owner') return json({ error: 'only the owner may change this' }, 403);
-    const id = asked.slice(SITE_PAGE_KIND.length);
-    if (!isSitePage(id)) return json({ error: 'no such page of the site' }, 404);
-    switch (route) {
-      case 'GET /api/page':
-        return json({ page: await sitePageDoc(id) });
-      case 'PUT /api/page': {
-        const { page, issues } = normalizePage({ ...(body.page as object), title: 'page' });
-        await store.setSitePage(id, page.blocks);
-        return json({ page: await sitePageDoc(id), issues, ...(await lists()) });
-      }
-      case 'DELETE /api/page':
-        // Back to its own part alone. Visitors keep what is published until it is published.
-        await store.setSitePage(id, null);
-        return json(await lists());
-      case 'POST /api/publish':
-        await store.publishSitePage(id);
-        return json(await lists());
-      case 'POST /api/render': {
-        const { page } = normalizePage({ ...(body.page as object), title: 'page' });
-        const site = await store.site();
-        const example = await ownExample(id, site.language, site.business?.currency || 'RON', await store.shopSettings(), { closed: await store.closed(), name: site.name });
-        // The closed page is drawn as visitors get it (ADR 0139 d2): without the header, the footer or pop-ups.
-        if (id === 'closed') return json(renderParts(closedSite(await framed()), await siteStyle(body.try), { ...page, slug: '_', layout: CLOSED_LAYOUT, blocks: withOwnPart(await filled(page.blocks)) }, [], true, await entryLists(), [], example));
-        return json(renderParts(await framed(), await siteStyle(body.try), { ...page, slug: '_', blocks: withOwnPart(await filled(page.blocks)) }, await menu(), true, await entryLists(), [], example));
-      }
-    }
-    return json({ error: 'not found' }, 404);
-  }
-
-  /** What was published of a page or an entry before, kept to be brought back into the editor. */
-  async function versionCalls(call: ContentCall): Promise<Response> {
-    const { request, url, me, body, route, slug, asked } = call;
-    const type = asked === 'page' ? null : await store.type(asked === 'post' ? POSTS_TYPE : asked);
-    const kind = type?.id ?? 'page';
-    if (route === 'GET /api/versions') return json({ versions: await store.versions(kind, slug) });
-    const raw = await store.version(kind, slug, url.searchParams.get('at') ?? '');
-    if (!raw) return json({ error: 'no such version' }, 404);
-    if (type) return json({ page: normalizePost(raw, undefined, type).post });
-    // A translation's versions are its page's (ADR 0032 d5): shown in its language.
-    const found = await store.locate(slug);
-    const kept = normalizePage(raw).page;
-    const shown = found?.translated ? translatedPage(await store.site(), kept, found.language) : null;
-    return json({ page: shown ? asPage(shown) : kept });
-  }
-
-  /** An entry of a content type is edited through the same calls as a page; `kind` names its type. */
-  async function entryCalls(call: ContentCall): Promise<Response | null> {
-    const { request, url, me, body, route, slug, asked } = call;
-    const type = await store.type(asked === 'post' ? POSTS_TYPE : asked);
-    /** What the editor is told of an entry in another language (ADR 0054): the entry, at `ro/<address>`, and what it is a translation of. */
-    const asTranslation = (found: Awaited<ReturnType<Store['locateEntry']>>) =>
-      found ? json({ page: found.post, translation: { of: found.of, language: found.language, split: found.split } }) : json({ error: 'no such entry' }, 404);
-    switch (route) {
-      case 'GET /api/page': {
-        const post = await store.entryDraft(type.id, slug);
-        return post ? json({ page: post }) : asTranslation(await store.locateEntry(type.id, slug));
-      }
-      case 'POST /api/translate': {
-        const found = await store.translateEntry(type.id, String(body.slug ?? ''), String(body.language ?? ''));
-        return json({ page: found.post, translation: { of: found.of, language: found.language, split: found.split }, ...(await lists()) });
-      }
-      case 'POST /api/split': {
-        const found = await store.splitEntryTranslation(type.id, String(body.of ?? ''), String(body.language ?? ''));
-        return json({ page: found.post, translation: { of: found.of, language: found.language, split: found.split }, ...(await lists()) });
-      }
-      case 'PUT /api/page': {
-        if (isObject(body.translation)) {
-          const found = await store.saveEntryTranslation(type.id, String(body.translation.of ?? ''), String(body.translation.language ?? ''), body.page);
-          return json({ page: found.post, translation: { of: found.of, language: found.language, split: found.split }, issues: [], ...(await lists()) });
-        }
-        const { post, issues } = normalizePost(body.page, undefined, type);
-        if (!post.title || !post.slug) return json({ error: 'an entry has a title', issues }, 400);
-        if (body.create === true && (await store.entryDraft(type.id, post.slug))) return json({ error: 'an entry with this address already exists' }, 409);
-        return json({ page: await store.saveEntry(type.id, body.page, me.id), issues, ...(await lists()) });
-      }
-      case 'DELETE /api/page': {
-        // A translation goes alone; the entry stays (ADR 0054).
-        const found = await store.locateEntry(type.id, slug);
-        if (found) await store.deleteEntryTranslation(type.id, found.of, found.language);
-        else await store.putInTrash(type.id, slug, me.id);
-        return json(await lists());
-      }
-      case 'POST /api/publish':
-        try {
-          await store.publishEntry(type.id, String(body.slug ?? ''));
-        } catch (error) {
-          // What its fields break, each said where it is, for the editor to show beside the field (ADR 0109 d1).
-          if (error instanceof FieldRulesError) return json({ error: error.message, fields: error.issues }, 422);
-          throw error;
-        }
-        return json(await lists());
-      case 'POST /api/render': {
-        // An entry in another language is drawn in it: its type's name and address there, and that language's menu (ADR 0054).
-        const site = await store.site();
-        const at = isObject(body.page) ? String(body.page.slug ?? '') : '';
-        const language = languageOf(site, at);
-        const local = language === site.language ? type : typeIn(site, type, language);
-        const raw = isObject(body.page) ? { ...body.page, slug: language === site.language ? at : at.slice(prefixOf(language).length + 1) } : body.page;
-        const post = normalizePost(raw, new Date().toISOString().slice(0, 10), local).post;
-        // Drawn in the page of its first category that has one (ADR 0152 d4), else its type's.
-        const main = language === site.language ? post : ((await store.locateEntry(type.id, at)) ? await store.entryDraft(type.id, (await store.locateEntry(type.id, at))?.of ?? '') : null);
-        const template = await store.entryTemplate(type.id, (main ?? post).categories, false, language === site.language ? '' : language);
-        const setting = language === site.language ? null : pageSetting(site, prefixOf(language), await store.pages(), await menuLists());
-        // Its byline as the site will show it (ADR 0055 d3); a translation's is its entry's.
-        const author = (await store.bylines())[`${type.id}/${(await store.locateEntry(type.id, at))?.of ?? at}`];
-        return json(renderPostParts(await framed(setting?.site), await siteStyle(), { ...post, ...(author ? { author } : {}), blocks: await filled(post.blocks, language) }, setting?.menu ?? (await menu()), true, local, await entryLists(), template && (await filled(template, language))));
-      }
-    }
-    return null;
-  }
-
-  /** A page, and the calls that are not about one thing edited: the lists, the check, forms, redirects, the style, the site. */
-  async function pageCalls(call: ContentCall): Promise<Response> {
-    const { request, url, me, body, route, slug, asked } = call;
-    switch (route) {
-      // The builder's lists alone, after a save or a publish made through the public API (ADR 0104 d2).
-      case 'GET /api/lists':
-        return json(await lists());
-      case 'GET /api/state':
-        return json(await state(me));
-      case 'GET /api/check':
-        // "Ready to publish" (ADR 0162): the site as it would be with every draft published, and what it would get wrong.
-        try {
-          return json({ check: await readiness({ store, examples: exampleSentences, security: people && me.role === 'owner' ? () => security(me) : null }) });
-        } catch (error) {
-          return json({ error: error instanceof Error ? error.message : String(error) }, 409);
-        }
-      case 'POST /api/check/fix':
-        try {
-          return json(await applyFix(store, body, me.role === 'owner'));
-        } catch (error) {
-          if (error instanceof FixRefused) return json({ error: error.message }, 409);
-          throw error;
-        }
-      case 'GET /api/page': {
-        const page = await store.draft(slug);
-        if (page) return json({ page });
-        // A translation is a page of its own address, written over its page (ADR 0032).
-        const found = await store.locate(slug);
-        return found ? json({ page: asPage(found), translation: translationOf(found) }) : json({ error: 'no such page' }, 404);
-      }
-      case 'POST /api/translate': {
-        const found = await store.translate(String(body.slug ?? ''), String(body.language ?? ''));
-        return json({ page: asPage(found), translation: translationOf(found), ...(await lists()) });
-      }
-      case 'POST /api/split': {
-        const found = await store.splitTranslation(String(body.of ?? ''), String(body.language ?? ''));
-        return json({ page: asPage(found), translation: translationOf(found), ...(await lists()) });
-      }
-      case 'PUT /api/page': {
-        if (isObject(body.translation)) {
-          const found = await store.saveTranslation(String(body.translation.of ?? ''), String(body.translation.language ?? ''), body.page);
-          return json({ page: asPage(found), translation: translationOf(found), issues: [], ...(await lists()) });
-        }
-        const { page, issues } = normalizePage(body.page);
-        if (!page.title) return json({ error: 'a page has a title', issues }, 400);
-        // A new page may not silently replace an existing one.
-        if (body.create === true && (await store.draft(page.slug))) return json({ error: 'a page with this address already exists' }, 409);
-        const site = await store.site();
-        const problem = slugProblem(site, page.slug, reservedSlugs(site));
-        if (problem) return json({ error: problem }, 409);
-        return json({ page: await store.savePage(page), issues, ...(await lists()) });
-      }
-      case 'DELETE /api/page':
-        if ((await store.locate(slug))?.translated) await store.deletePage(slug);
-        else await store.putInTrash('page', slug, me.id);
-        return json(await lists());
-      case 'POST /api/move': {
-        // A page at a new address (ADR 0036): what visitors knew leads there. An entry too, named by its type (ADR 0152 d1).
-        const page = typeof body.kind === 'string' && body.kind !== 'page' ? await store.moveEntry(body.kind, String(body.from ?? ''), String(body.to ?? '')) : await store.movePage(String(body.from ?? ''), String(body.to ?? ''));
-        return json({ page, ...(await lists()), redirects: await store.redirects() });
-      }
-      case 'GET /api/forms':
-        return json(await formsState());
-      case 'PUT /api/forms':
-        // A form a page shows is kept (ADR 0049 d1): the reason says where.
-        try {
-          await store.setForms(body.forms);
-        } catch (error) {
-          // A formula that does not read (ADR 0153 d4) is the request's fault, not a conflict.
-          return json({ error: error instanceof Error ? error.message : String(error) }, error instanceof FormulaError ? 400 : 409);
-        }
-        return json(await formsState());
-      // Blocks kept as ready-made (ADR 0107 d8): everyone who edits pages may use them and keep more.
-      case 'GET /api/parts':
-        return json({ parts: await store.keptParts() });
-      case 'PUT /api/parts':
-        return json({ parts: await store.setKeptParts(body.parts) });
-      case 'GET /api/redirects':
-        return json({ redirects: await store.redirects() });
-      case 'PUT /api/redirects':
-        return json({ redirects: await store.setRedirects(body.redirects) });
-      // A list brought in whole (ADR 0142 d1): CSV, or a host's `_redirects`; each line not kept is named.
-      case 'POST /api/redirects/import': {
-        const brought = importRedirects(await store.redirects(), str(body.text, 2_000_000));
-        return json({ ...brought, redirects: await store.setRedirects(brought.redirects) });
-      }
-      // Every page and entry with what it says to search engines, written in one table (ADR 0077 d2).
-      case 'GET /api/seo':
-        return json({ rows: await seoRows(store) });
-      case 'PUT /api/seo':
-        return json({ row: await setSeo(store, body) });
-      // The addresses visitors asked for that the site does not have (ADR 0063 d1).
-      case 'GET /api/not-found':
-        return json({ notFound: await notFoundLikely() });
-      case 'DELETE /api/not-found':
-        await store.forgetNotFound(url.searchParams.get('path'));
-        return json({ notFound: await notFoundLikely() });
-      case 'POST /api/publish': {
-        // Example words of a ready-made part left as they were are not published (ADR 0107 d1).
-        const draft = await store.draft(String(body.slug ?? ''));
-        // And a ready-made site's example sentences, in every language it carries (ADR 0123 p2).
-        const examples = draft ? exampleWordsIn(draft.blocks, await exampleSentences()) : [];
-        if (examples.length) return json({ error: `the page still holds example words: replace or delete "${examples.slice(0, 3).join('", "')}"${examples.length > 3 ? ` and ${examples.length - 3} more` : ''}`, examples }, 409);
-        await store.publish(String(body.slug ?? ''));
-        return json(await lists());
-      }
-      case 'POST /api/render': {
-        // Drawn from what the admin holds, cleaned first: the canvas shows what would be saved.
-        const { page } = normalizePage(body.page);
-        // Drawn in its own language, with that language's menu and words (ADR 0024).
-        const setting = pageSetting(await store.site(), page.slug, await store.pages(), await menuLists());
-        return json(renderParts(await framed(setting.site), await siteStyle(body.try), { ...page, blocks: await filled(page.blocks, setting.site.language) }, setting.menu, true, await entryLists(), setting.alternates));
-      }
-      // `/api/theme` and a body's `theme` are the names before ADR 0121, still taken.
-      case 'PUT /api/style':
-      case 'PUT /api/theme':
-        await store.setSiteStyle(body.style ?? body.theme);
-        return json(await state(me));
-      case 'POST /api/style/publish':
-      case 'POST /api/theme/publish':
-        await store.publishSiteStyle();
-        return json(await state(me));
-      case 'GET /api/columns': {
-        // The columns an extension's trait adds to a type's list (ADR 0089 step 4), for the entries shown.
-        const type = (await store.site()).types.find((one) => one.id === (url.searchParams.get('type') ?? ''));
-        if (!type) return json({ error: 'there is no such content type' }, 404);
-        // What an extension keeps of its own (who enrolled) is the owner's and the editors' to read.
-        if (!writesAll(me.role)) return json({ columns: [] });
-        const slugs = (url.searchParams.get('entries') ?? '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 100);
-        return json({ columns: await extensions.typeColumns(type, slugs, (url.searchParams.get('l') ?? '').slice(0, 20) || 'en') });
-      }
-      case 'GET /api/closed': {
-        // Who sees the site (ADR 0139): the owner's alone, with the link that lets someone in, when one was made.
-        const secret = await store.closedSecret();
-        return json({ closed: await store.closed(), link: secret ? `/_/open/${secret}` : '' });
-      }
-      case 'POST /api/languages': {
-        // A language of the community's list, downloaded and checked (ADR 0137 d4): the owner's, as an extension is.
-        const language = String(body.language ?? '').slice(0, 20);
-        try {
-          await downloadLanguage(language);
-        } catch (error) {
-          return json({ error: error instanceof Error ? error.message : String(error) }, 400);
-        }
-        return json(await state(me));
-      }
-      case 'PUT /api/closed':
-        await store.setClosed(body.closed ?? null);
-        return json(await state(me));
-      case 'POST /api/closed/link':
-        // A new link: the ones made before stop working (d3).
-        return json({ link: `/_/open/${await store.newClosedSecret()}` });
-      case 'PUT /api/site':
-        await store.setSite(body.site);
-        await store.keepTraits();
-        return json(await state(me));
-      default:
-        return json({ error: 'not found' }, 404);
-    }
   }
 
   /**
@@ -2836,16 +1721,6 @@ export async function startEditor(
     const index = String((await site.file('sitemap.xml')) ?? '');
     const parts = [...index.matchAll(/<sitemap><loc>[^<]*\/(sitemap-\d+\.xml)<\/loc><\/sitemap>/g)].map((found) => found[1] as string);
     return parts.length ? (await Promise.all(parts.map(async (part) => String((await site.file(part)) ?? '')))).join('\n') : index;
-  };
-  /** The addresses not found, each with the page a visitor most likely meant (ADR 0142 d6): among what is published. */
-  const notFoundLikely = async (): Promise<(NotFound & { likely?: string })[]> => {
-    const missing = await store.notFound();
-    if (!missing.length) return missing;
-    const pages = (await seoRows(store)).filter((row) => row.published).map((row) => row.path);
-    return missing.map((item) => {
-      const likely = likelyPage(item.path, pages);
-      return likely ? { ...item, likely } : item;
-    });
   };
   const told = indexNow(siteStore, { files: async () => new Map([['sitemap.xml', await sitemap()]]), claim: (key, ms) => shared.claim(key, ms), fetch: options.indexNowFetch, log: options.log });
   const unlisten = extensions.listen();
