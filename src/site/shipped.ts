@@ -86,3 +86,12 @@ export const DEFAULT_STYLE: unknown = plain;
  * a fresh pack of `extensions/stats`.
  */
 export const SHIPPED_STATS: string = statsPackage;
+/** Whether a package is the statistics this program carries, as stored or as packed: the program's own, run without a signature (ADR 0062 d8). */
+export function isShippedStats(text: string): boolean {
+  if (text === SHIPPED_STATS) return true;
+  try {
+    return JSON.stringify(JSON.parse(text)) === JSON.stringify(JSON.parse(SHIPPED_STATS));
+  } catch {
+    return false;
+  }
+}

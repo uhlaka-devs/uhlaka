@@ -144,6 +144,9 @@ export function bundledSiteStyles(): SiteStyle[] {
 
 // The canvas plays the players a page may show (ADR 0047).
 const CSP = `default-src 'self'; img-src 'self' http: https: data:; style-src 'self' 'unsafe-inline'; frame-src 'self' ${EMBED_ORIGINS.join(' ')}; frame-ancestors 'self'; base-uri 'none'; form-action 'none'`;
+/** How long the newest release GitHub named is believed (ADR 0133 d2.9): six hours for the clock, five minutes for the owner opening Security. */
+const RELEASE_KEPT_MS = 6 * 3_600_000;
+const RELEASE_LOOKED_MS = 5 * 60_000;
 const SECURITY = { 'content-security-policy': CSP, 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cache-control': 'no-store' };
 
 const html = (body: string): Response => new Response(body, { headers: { 'content-type': 'text/html; charset=utf-8', ...SECURITY } });
@@ -357,7 +360,7 @@ export async function startEditor(
     /** How webhooks are sent (ADR 0102); tests answer them here. */
     webhookFetch?: (url: string, init: RequestInit) => Promise<Response>;
     /** The newest release of the program, for the security screen (ADR 0133 d2.9); GitHub's unless a test gives its own. */
-    latestRelease?: () => Promise<string | null>;
+    latestRelease?: (looking?: boolean) => Promise<string | null>;
     /** The newest release with its notes, for the update button (ADR 0167); GitHub's unless a test gives its own. */
     releaseNotes?: () => Promise<Release | null>;
     /** Where this server runs and where root says how an update went (ADR 0167); found on this machine unless a test gives its own. */
@@ -615,24 +618,32 @@ export async function startEditor(
   /**
    * The owner's security screen (ADR 0133). Whether an admin request came over
    * plain http while the site's address is https (d2.1), and the newest
-   * release, asked at most every six hours (d2.9).
+   * release: asked at most every six hours by the clock (d2.9), and again when
+   * the owner opens Security, at most every five minutes, so a release that
+   * came out since is seen at once. Two asks at the same time share one answer.
    */
   let plainSeen = false;
   let release: { at: number; newest: Release | null } | null = null;
-  const newestListed = async (): Promise<Release | null> => {
-    if (release && Date.now() - release.at < 6 * 3_600_000) return release.newest;
-    let newest: Release | null = null;
-    try {
-      const answered = await fetch(RELEASES, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'uhlaka' }, signal: AbortSignal.timeout(5000) });
-      newest = answered.ok ? newestRelease((await answered.json()) as Release[]) : null;
-    } catch {
-      newest = null;
-    }
-    release = { at: Date.now(), newest };
-    return newest;
+  let asking: Promise<Release | null> | null = null;
+  const newestListed = async (looking = false): Promise<Release | null> => {
+    if (release && Date.now() - release.at < (looking ? RELEASE_LOOKED_MS : RELEASE_KEPT_MS)) return release.newest;
+    asking ??= (async () => {
+      let newest: Release | null = null;
+      try {
+        const answered = await fetch(RELEASES, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'uhlaka' }, signal: AbortSignal.timeout(5000) });
+        newest = answered.ok ? newestRelease((await answered.json()) as Release[]) : null;
+      } catch {
+        newest = null;
+      }
+      release = { at: Date.now(), newest };
+      return newest;
+    })().finally(() => {
+      asking = null;
+    });
+    return asking;
   };
-  const latestRelease = options.latestRelease ?? (async (): Promise<string | null> => String((await newestListed())?.tag_name ?? '') || null);
-  const releaseNotes = options.releaseNotes ?? (options.latestRelease ? async () => null : newestListed);
+  const latestRelease = options.latestRelease ?? (async (looking = false): Promise<string | null> => String((await newestListed(looking))?.tag_name ?? '') || null);
+  const releaseNotes = options.releaseNotes ?? (options.latestRelease ? async () => null : () => newestListed());
   /** The update button (ADR 0167): how this installation is updated, and when the owner last asked, in this process. */
   const updateHere = options.updates?.here ?? (() => findUpdateHere({ cloudflare: !!options.cloudflare, compiled: isCompiled() }));
   const updateStatusFile = options.updates?.status ?? UPDATE_STATUS;
@@ -640,7 +651,7 @@ export async function startEditor(
   /** Example words of a ready-made part, and a ready-made site's sentences in every language it carries: a page that holds one is not published (ADR 0107 d1, ADR 0123 p2). */
   const exampleSentences = async (): Promise<string[]> => [...patternExamples(), ...readyExamples(await readySites(store))];
   const security = async (me: User, looked = false): Promise<SecurityReport> => {
-    const report = await securityReport({ store, me, publicAddress, plainSeen: () => plainSeen, backups: backed !== null, proxy: untrustedProxy, version: VERSION, latest: latestRelease });
+    const report = await securityReport({ store, me, publicAddress, plainSeen: () => plainSeen, backups: backed !== null, proxy: untrustedProxy, version: VERSION, latest: () => latestRelease(looked) });
     await store.setSecurityState({ at: report.at, needs: report.needs, looks: report.looks, signature: reportSignature(report) }, looked);
     return report;
   };
@@ -1885,7 +1896,8 @@ export async function startEditor(
       if (!people) return json({ error: 'not found' }, 404);
       const here = updateHere();
       const way = updateWay(here);
-      const latest = ((await latestRelease()) ?? '').replace(/^v/, '');
+      // Opening Security asks GitHub again (d2.9), so the button shows a release that came out since.
+      const latest = ((await latestRelease(request.method === 'GET')) ?? '').replace(/^v/, '');
       const later = !!latest && newer(latest, VERSION);
       if (request.method === 'GET') {
         const notes = later ? await releaseNotes() : null;
@@ -2760,8 +2772,11 @@ export async function startEditor(
     if (url.pathname.startsWith(MEDIA_PREFIX)) {
       // An <img> cannot carry the token, so a stored file is read without it. Its name is the hash of its bytes.
       const name = url.pathname.slice(MEDIA_PREFIX.length);
+      // Named by its bytes, it never changes: kept a year by the browser and by a cache in front, such as Cloudflare's, as the site itself sends it (ADR 0099 d5).
+      const kept = { etag: `"${name}"`, 'cache-control': 'public, max-age=31536000, immutable' };
       const file = await store.mediaBlob(name);
-      return file ? mediaResponse(request, name, file, SECURITY) : json({ error: 'not found' }, 404);
+      if (file && request.headers.get('if-none-match') === kept.etag) return new Response(null, { status: 304, headers: kept });
+      return file ? mediaResponse(request, name, file, { ...SECURITY, ...kept }) : json({ error: 'not found' }, 404);
     }
     switch (url.pathname) {
       case '/admin':
