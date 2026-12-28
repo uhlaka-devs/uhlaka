@@ -43,6 +43,8 @@ so what the visitor agreed to can always be shown.
 service speaks SMTP itself (TLS from the start), so no library and no outside
 sending service is needed. A plain `smtp://` server is refused unless it is on
 the same machine, because the password would cross the network in the clear.
+With `smtps://`, port 465 is TLS from the start and any other port (587) is
+STARTTLS (added 2026-12-28, ADR 0116 d6).
 What a visitor typed never reaches a mail header unescaped. If the email
 cannot be sent, the message is still kept and the failure is logged.
 

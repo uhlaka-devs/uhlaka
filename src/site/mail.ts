@@ -6,9 +6,12 @@
  * The server is given as an address, like a database:
  *
  *   UHLAKA_SMTP=smtps://user:password@mail.example.com:465   (TLS from the start)
+ *   UHLAKA_SMTP=smtps://user:password@mail.example.com:587   (STARTTLS: TLS after the greeting)
  *   UHLAKA_SMTP=smtp://127.0.0.1:2525                          (plain, this machine only)
  *
- * A plain connection carries the password in the clear, so it is refused
+ * With smtps://, port 465 is TLS from the start and any other port is
+ * STARTTLS, which the server must accept before the password is sent. A
+ * plain connection carries the password in the clear, so it is refused
  * anywhere but on this machine.
  */
 import { isEmail } from '../core/form.ts';
@@ -100,38 +103,92 @@ export interface SmtpSocket {
 /** Opens a connection: TLS from the start when `tls`, unless the connection is one for STARTTLS (it then has `startTls`). */
 export type SmtpConnect = (host: string, port: number, tls: boolean) => Promise<SmtpSocket>;
 
-/** A connection with Bun's own sockets, on a server: TLS from the start, or plain on this machine. */
+/**
+ * A certificate authority trusted besides the system's, for the tests' own
+ * mail server: every other server's certificate is checked as a browser would.
+ */
+let extraAuthority: string | undefined;
+export function trustMailAuthority(certificate: string | null): void {
+  extraAuthority = certificate ?? undefined;
+}
+
+/**
+ * A connection with Bun's own sockets, on a server, by the same rule as the
+ * Worker's (ADR 0116 d6): with TLS, port 465 is TLS from the start and any
+ * other port is STARTTLS (587); without, plain on this machine.
+ */
 const bunConnect: SmtpConnect = async (host, port, tls) => {
-  let push: (chunk: Uint8Array) => void = () => {};
-  let done: (error?: Error) => void = () => {};
-  const readable = new ReadableStream<Uint8Array>({
-    start(controller) {
-      push = (chunk) => controller.enqueue(chunk);
-      done = (error) => {
-        try {
-          if (error) controller.error(error);
-          else controller.close();
-        } catch {
-          // Closed already.
-        }
-      };
-    },
-  });
-  const socket = await Bun.connect({
-    hostname: host,
-    port,
-    tls,
-    socket: {
-      data: (_, chunk) => push(new Uint8Array(chunk)),
-      error: (_, error) => done(error),
-      close: () => done(new Error('the mail server closed the connection')),
-    },
-  });
-  return {
-    readable,
-    writable: new WritableStream<Uint8Array>({ write: (chunk) => void socket.write(chunk) }),
-    close: () => void socket.end(),
+  const starttls = tls && port !== 465;
+  // The certificate is checked against the server's name; an address in numbers has no name to send.
+  const name = /^[\d.:[\]]+$/.test(host) ? undefined : host;
+  const given = { ...(name ? { serverName: name } : {}), ...(extraAuthority ? { ca: extraAuthority } : {}) };
+  // Bun takes `true` for TLS with nothing more to say; an empty object it refuses.
+  const tlsOptions = Object.keys(given).length ? given : true;
+  /**
+   * The bytes of one connection as a stream, the handlers Bun gives them to,
+   * and, under TLS, the handshake: nothing is written before it ends, and a
+   * certificate that is not vouched for ends the connection.
+   */
+  const incoming = () => {
+    let push: (chunk: Uint8Array) => void = () => {};
+    let done: (error?: Error) => void = () => {};
+    let shaken: (error?: Error) => void = () => {};
+    const handshake = new Promise<void>((resolve, reject) => {
+      shaken = (error) => (error ? reject(error) : resolve());
+    });
+    handshake.catch(() => {});
+    const readable = new ReadableStream<Uint8Array>({
+      start(controller) {
+        push = (chunk) => controller.enqueue(chunk);
+        done = (error) => {
+          try {
+            if (error) controller.error(error);
+            else controller.close();
+          } catch {
+            // Closed already.
+          }
+        };
+      },
+    });
+    const fail = (error: Error) => {
+      shaken(error);
+      done(error);
+    };
+    const handlers = {
+      data: (_: unknown, chunk: Uint8Array) => push(new Uint8Array(chunk)),
+      handshake: (socket: { end: () => void }, ok: boolean, error: Error | null) => {
+        if (ok) return shaken();
+        fail(new Error(`the mail server's certificate is not trusted: ${error?.message ?? 'unknown'}`));
+        socket.end();
+      },
+      error: (_: unknown, error: Error) => fail(error),
+      close: () => fail(new Error('the mail server closed the connection')),
+    };
+    return { readable, handlers, handshake };
   };
+  type BunSocket = Awaited<ReturnType<typeof Bun.connect>>;
+  const wrap = (socket: BunSocket, readable: ReadableStream<Uint8Array>, before: Promise<void> | null, canUpgrade: boolean): SmtpSocket => ({
+    readable,
+    writable: new WritableStream<Uint8Array>({
+      write: async (chunk) => {
+        if (before) await before;
+        socket.write(chunk);
+      },
+    }),
+    ...(canUpgrade
+      ? {
+          startTls: () => {
+            const secure = incoming();
+            const [, upgraded] = socket.upgradeTLS({ tls: tlsOptions, socket: secure.handlers });
+            return wrap(upgraded, secure.readable, secure.handshake, false);
+          },
+        }
+      : {}),
+    close: () => void socket.end(),
+  });
+  const first = incoming();
+  const socket = await Bun.connect({ hostname: host, port, tls: tls && !starttls ? tlsOptions : false, socket: first.handlers });
+  return wrap(socket, first.readable, null, starttls);
 };
 
 let connectWith: SmtpConnect = bunConnect;
