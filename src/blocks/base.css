@@ -78,11 +78,24 @@ main:focus{outline:0}
 .site-bar>.b{padding-block:var(--t-space-xs)}
 .site-bar p{margin:0}
 .menu-close{display:none}
-.site-languages,.site-currencies{display:flex;flex-wrap:wrap;gap:var(--t-space-xs) var(--t-space-sm);font-size:var(--t-size-sm)}
-.site-languages a,.site-currencies a{color:inherit;text-decoration:none;opacity:.75}
-.site-languages a:hover,.site-currencies a:hover{text-decoration:underline}
-.site-languages a[aria-current],.site-currencies a[aria-current]{opacity:1;font-weight:700}
-.lang-short{display:none}
+.site-currencies{display:flex;flex-wrap:wrap;gap:var(--t-space-xs) var(--t-space-sm);font-size:var(--t-size-sm)}
+.site-currencies a{color:inherit;text-decoration:none;opacity:.75}
+.site-currencies a:hover{text-decoration:underline}
+.site-currencies a[aria-current]{opacity:1;font-weight:700}
+/* The languages (ADR 0168): one small button with the page's language, and the list of all of them under it. */
+.site-languages{font-size:var(--t-size-sm)}
+.site-languages-pick{position:relative}
+.site-languages-pick>summary{display:inline-flex;align-items:center;gap:.3rem;height:2.25rem;padding:0 .6rem;border-radius:999px;color:inherit;cursor:pointer;list-style:none;letter-spacing:.04em;white-space:nowrap}
+.site-languages-pick>summary::-webkit-details-marker{display:none}
+.site-languages-pick>summary::after{content:"";width:.4rem;height:.4rem;margin-inline-start:.1rem;border:solid currentColor;border-width:0 1.5px 1.5px 0;rotate:45deg;translate:0 -.12rem;opacity:.75}
+.site-languages-pick[open]>summary::after{rotate:225deg;translate:0 .12rem}
+.site-languages-pick>summary:hover,.site-languages-pick[open]>summary{background-color:color-mix(in srgb,currentColor 12%,transparent)}
+.site-languages-pick>summary:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.site-languages-pick svg{width:1.15rem;height:1.15rem;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.site-languages-pick ul{position:absolute;z-index:7;top:calc(100% + var(--t-space-xs));inset-inline-end:0;display:grid;min-width:12rem;max-height:min(24rem,70vh);overflow:auto;margin:0;padding:var(--t-space-xs);list-style:none;background-color:var(--t-color-surface);color:var(--t-color-text);border:1px solid var(--t-color-border);border-radius:var(--t-radius-md);box-shadow:0 8px 24px rgb(0 0 0 / .12)}
+.site-languages-pick a{display:block;padding:.45em .7em;border-radius:var(--t-radius-sm);color:inherit;text-decoration:none;white-space:nowrap}
+.site-languages-pick a:hover,.site-languages-pick a:focus-visible{background-color:color-mix(in srgb,currentColor 8%,transparent)}
+.site-languages-pick a[aria-current]{font-weight:700}
 /* The switch between light and dark colours (ADR 0074 d4): it offers the scheme the page is not in; the style's stylesheet says which. */
 .scheme-switch{display:inline-flex;align-items:center;justify-content:center;width:2.25rem;height:2.25rem;padding:0;border:1px solid color-mix(in srgb,currentColor 35%,transparent);border-radius:999px;background:none;color:inherit;cursor:pointer}
 .scheme-switch[hidden]{display:none}
@@ -384,9 +397,10 @@ summary.faq-question{cursor:pointer}
 .site-in{flex-direction:row;justify-content:space-between;align-items:center;column-gap:var(--t-space-sm)}
 .site-nav{display:none;flex-basis:100%;flex-direction:column;align-items:stretch;text-align:start}
 .menu-check:checked~.site-nav{display:flex}
-/* The languages stay in the header's row, as short codes, between the name and the menu button (ADR 0071 d2). */
+/* The languages stay in the header's row, as their button, between the name and the menu button (ADR 0071 d2, ADR 0168). */
 .site-name{order:0;margin-inline-end:auto}
-.site-languages,.site-currencies{order:1;flex-wrap:nowrap;gap:var(--t-space-sm)}
+.site-languages,.site-currencies{order:1}
+.site-currencies{flex-wrap:nowrap;gap:var(--t-space-sm)}
 .scheme-switch{order:1}
 .site-tools{display:contents}
 .site-search,.site-cart{order:1}
@@ -397,8 +411,6 @@ summary.faq-question{cursor:pointer}
 .site-social{order:1}
 .menu-check,.menu-button{order:2}
 .site-nav{order:3}
-.site-languages .lang-long{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.site-languages .lang-short{display:inline;letter-spacing:.04em}
 .menu{flex-direction:column;align-items:stretch}
 .sub,.mega .sub{position:static;margin-top:var(--t-space-xs)}
 .menu details[open]>summary::before{content:none}

@@ -101,7 +101,8 @@ describe('the served site', () => {
       // On the served site the switcher leads through the choice; the head tells search engines where the main page is.
       const page = await (await runtime.fetch(ask('/about/'))).text();
       expect(page).toContain(`href="${choicePath('ro', '/ro/about/').replaceAll('&', '&amp;')}"`);
-      expect(page).toContain('<span class="lang-long">Română</span><span class="lang-short" aria-hidden="true">RO</span>');
+      expect(page).toContain('hreflang="ro" lang="ro">Română</a>');
+      expect(page).toContain('<span class="lang-short" aria-hidden="true">EN</span><span class="site-hide">Languages: English</span>');
       const home = await (await runtime.fetch(ask('/'))).text();
       expect(home).toContain('<link rel="alternate" hreflang="x-default" href="https://atelier.example/">');
       expect(page).not.toContain('x-default');
