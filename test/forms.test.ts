@@ -4,16 +4,19 @@
  * consent they ticked, tells the owner, and sends the visitor back.
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { TLSSocket } from 'node:tls';
 import { type Block, cleanFormsAddress, cleanOutsideFormsAddress, contactForm, normalizeBlocks, normalizeSite, parseSiteStyle, type Site, type SiteStyle } from '../src/core/index.ts';
 import { wordsFor } from '../src/blocks/words.ts';
 import '../src/site/languages.ts';
 import { renderPage } from '../src/site/document.ts';
 import { serverOnly } from '../src/site/check.ts';
 import { startForms } from '../src/site/forms.ts';
-import { type Mail, mailText, smtpMailer } from '../src/site/mail.ts';
+import { type Mail, mailText, smtpMailer, trustMailAuthority } from '../src/site/mail.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
 import plain from '../styles/plain.json';
@@ -200,6 +203,9 @@ describe('the form service', () => {
   });
 });
 
+const smtpCert = readFileSync(join(import.meta.dir, 'fixtures/smtp/cert.pem'), 'utf8');
+const smtpKey = readFileSync(join(import.meta.dir, 'fixtures/smtp/key.pem'), 'utf8');
+
 describe('telling the owner by email', () => {
   test('a header cannot be split by what a visitor typed, and the text arrives whole', () => {
     const text = mailText({ from: 'site@example.com', to: 'owner@example.com', replyTo: 'x@example.org\r\nBcc: all@example.org', subject: 'Hi\r\nBcc: all@example.org ăîș', text: 'Line one\n.\nȘtiu' }, new Date(0), 'id');
@@ -261,5 +267,88 @@ describe('telling the owner by email', () => {
     }
     expect(() => smtpMailer('smtp://mail.example.com')).toThrow('only used on this machine');
     expect(smtpMailer(undefined)).toBeNull();
+  });
+
+  /**
+   * A mail server on port 587 as Hetzner and others leave open (ADR 0116 d6, now on a server too): plain until STARTTLS,
+   * then TLS with its own certificate, trusted here only through the tests' authority. `starttls: false` is a server that does not offer it.
+   */
+  const submissionServer = (options: { starttls: boolean }) => {
+    const said: string[] = [];
+    let data = '';
+    const server = createServer((raw) => {
+      let socket: Socket | TLSSocket = raw;
+      let secure = false;
+      let inData = false;
+      let partial = '';
+      const write = (line: string) => socket.write(`${line}\r\n`);
+      const read = (chunk: Buffer) => {
+        const lines = (partial + chunk.toString('utf8')).split('\r\n');
+        partial = lines.pop() ?? '';
+        for (const line of lines) {
+          if (inData) {
+            if (line === '.') {
+              inData = false;
+              write('250 queued');
+            } else data += `${line}\n`;
+            continue;
+          }
+          said.push(`${secure ? 'tls' : 'plain'}: ${line}`);
+          if (line.startsWith('EHLO')) write(secure || !options.starttls ? '250-test\r\n250 AUTH PLAIN' : '250-test\r\n250 STARTTLS');
+          else if (line === 'STARTTLS') {
+            if (!options.starttls) return void write('502 not here');
+            write('220 go ahead');
+            raw.removeAllListeners('data');
+            socket = new TLSSocket(raw, { isServer: true, cert: smtpCert, key: smtpKey });
+            secure = true;
+            socket.on('data', read);
+          } else if (line.startsWith('AUTH')) write(secure ? '235 ok' : '530 TLS first');
+          else if (line === 'DATA') {
+            inData = true;
+            write('354 go');
+          } else if (line === 'QUIT') socket.end('221 bye\r\n');
+          else write('250 ok');
+        }
+      };
+      raw.on('data', read);
+      write('220 test ready');
+    });
+    server.listen(0, '127.0.0.1');
+    return { said, data: () => data, port: () => (server.address() as { port: number }).port, close: () => server.close() };
+  };
+
+  test('on port 587 the connection turns to TLS with STARTTLS before the password is sent (Bun\'s sockets, as on Hetzner)', async () => {
+    const server = submissionServer({ starttls: true });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    trustMailAuthority(smtpCert);
+    try {
+      const mailer = smtpMailer(`smtps://site%40example.com:s3cret@127.0.0.1:${server.port()}`);
+      await mailer?.({ from: 'site@example.com', to: 'owner@example.com', subject: 'Through 587', text: 'Hello' });
+      expect(server.said.slice(0, 3)).toEqual(['plain: EHLO 127.0.0.1', 'plain: STARTTLS', 'tls: EHLO 127.0.0.1']);
+      expect(server.said).toContain(`tls: AUTH PLAIN ${Buffer.from('\0site@example.com\0s3cret').toString('base64')}`);
+      expect(server.said.filter((line) => line.startsWith('plain: ')).join('\n')).not.toContain('AUTH');
+      expect(server.data()).toContain('Subject: Through 587');
+    } finally {
+      trustMailAuthority(null);
+      server.close();
+    }
+  });
+
+  test('on port 587 a server without STARTTLS, or a certificate nobody vouches for, is never sent the password', async () => {
+    const plainOnly = submissionServer({ starttls: false });
+    const untrusted = submissionServer({ starttls: true });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    try {
+      const mail = { from: 'site@example.com', to: 'owner@example.com', subject: 'x', text: 'x' };
+      trustMailAuthority(smtpCert);
+      await expect(smtpMailer(`smtps://u:p@127.0.0.1:${plainOnly.port()}`)?.(mail)).rejects.toThrow('refused TLS');
+      trustMailAuthority(null);
+      await expect(smtpMailer(`smtps://u:p@127.0.0.1:${untrusted.port()}`)?.(mail)).rejects.toThrow('not trusted');
+      expect([...plainOnly.said, ...untrusted.said].some((line) => line.includes('AUTH'))).toBe(false);
+    } finally {
+      trustMailAuthority(null);
+      plainOnly.close();
+      untrusted.close();
+    }
   });
 });

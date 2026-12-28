@@ -11,7 +11,7 @@ import './languages.ts';
 export interface MailSettings {
   host: string;
   port: number;
-  /** TLS from the start, or plain, which is only for a server on this machine (ADR 0019). */
+  /** TLS: from the start on port 465, by STARTTLS on any other (587); or plain, which is only for a server on this machine (ADR 0019). */
   security: 'tls' | 'plain';
   user: string;
   /** Kept as the site's other secrets are, and never given back to the admin. */

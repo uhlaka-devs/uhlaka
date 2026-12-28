@@ -130,6 +130,12 @@ The site's SMTP settings do not change. The Worker connects with
 `cloudflare:sockets` on port 465 (TLS) or 587 (STARTTLS). Port 25 is closed
 by Cloudflare; the settings screen says so when it is chosen.
 
+Amended 2026-12-28 (1.0.0-beta.3): a site on its own server follows the same
+rule. With TLS chosen, port 465 is TLS from the start and any other port is
+STARTTLS, which the server must accept before the password is sent. Hetzner
+Cloud and other hosts close outgoing 25 and 465 by default and leave 587
+open.
+
 ### d7. Each extension in a Dynamic Worker of its own
 
 ADR 0060 d5 point 7 said each extension would be a Worker of its own, bound

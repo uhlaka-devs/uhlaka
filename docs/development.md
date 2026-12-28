@@ -27,6 +27,9 @@ UHLAKA_SMTP=smtps://user:pass@mail.example.com UHLAKA_MAIL_TO=you@example.com \
   bun run cms forms site.db 4322     # receives at /send; messages show in the admin
 ```
 
+With `smtps://`, port 465 (the default) is TLS from the start; any other port,
+such as `smtps://user:pass@mail.example.com:587`, turns to TLS with STARTTLS.
+
 `site.db` can be a Postgres or MySQL address instead of a file, and every
 command takes it the same way (ADR 0013):
 
