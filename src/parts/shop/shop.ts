@@ -45,14 +45,9 @@ import {
   REVIEWS_SHOWN,
   UPLOAD_MAX_BYTES,
   sellerMissing,
-  renewalOf,
   todayOf,
   couponFor,
   couponLimited,
-  sameMailbox,
-  samePhone,
-  saleNext,
-  saleState,
   couponTakes,
   isFinal,
   isObject,
@@ -66,8 +61,6 @@ import {
   type OrderState,
   paid,
   methodsTo,
-  priceOf,
-  rateFor,
   type ShippingMethod,
   shippingCost,
   type ShopSettings,
@@ -75,7 +68,6 @@ import {
   type Product,
   stockKey,
   vatIn,
-  weightFor,
   type AccountSection,
   ACCOUNT_ROWS,
 } from '../../core/index.ts';
@@ -83,10 +75,10 @@ import { type Words, wordsFor } from '../../blocks/words.ts';
 import { viesCheck } from './vies.ts';
 import { keepRates } from './rates.ts';
 import { openMailQueue } from '../../site/mail-queue.ts';
-import { normalizeTemplates, type OrderValues, renderTemplate, type TemplateName } from '../../site/site-mail.ts';
-import { byExtension, dueOf, GIFT_PAID, giftToText, type CartLine, type ChargeAgain, type DownloadShown, type Invoicer, type Refunder, type Texting, backorderText, checkoutForm, dayOf, linesPart, type Order, type ReviewAsked, type OrderData, orderPart, orderText, type PayAsk, type PaymentChoice, renewsText, type ShopProviders, stateName, type Totals, totalsPart, type Typed } from './pages.ts';
+import { type TemplateName } from '../../site/site-mail.ts';
+import { byExtension, dueOf, GIFT_PAID, giftToText, type CartLine, type ChargeAgain, type DownloadShown, type Invoicer, type Refunder, type Texting, backorderText, checkoutForm, dayOf, linesPart, type Order, type ReviewAsked, type OrderData, orderPart, type PayAsk, type PaymentChoice, renewsText, type ShopProviders, stateName, type Totals, totalsPart, type Typed } from './pages.ts';
 import { keepLimits, readCoupons, sentId, shopSchema, stockId } from './schema.ts';
-import { cardIn, cardTaken, forBuyer, GIFT_CARDS_PER_ORDER, type GiftCard, giftCodeOf, giftEnds, giftId, type GiftTo, giftToOf, lastFour, newGiftCode, type Rates, sameTo, withoutGifts } from './giftcards.ts';
+import { cardIn, cardTaken, forBuyer, type GiftCard, giftCodeOf, giftEnds, giftId, giftToOf, lastFour, newGiftCode, sameTo, withoutGifts } from './giftcards.ts';
 import { type InvoiceDoc, type InvoiceDocKind, invoiceDoc, ublOf } from './invoice.ts';
 import { invoicePdf } from './invoice-pdf.ts';
 import { mediaNameOf } from '../../core/index.ts';
@@ -95,7 +87,6 @@ import { pngPicture, reviewPicture } from '../../site/media-files.ts';
 import { type MeasureEvent, measureMark } from '../../site/measure-script.ts';
 import { needsSiteScript, SITE_SCRIPT_PATH } from '../../site/site-script.ts';
 import { zipFiles } from '../../site/zip.ts';
-import { callingCode, cleanNumber } from '../../site/extension-addresses.ts';
 import { escape, framed, type Notice } from '../../site/framed.ts';
 import { cleanEmail, type Database, type OrderEvent, type Store, type User } from '../../site/store.ts';
 import { type Refund, type RefundWay, refundable, refundedPart, refundedWhole, refundOf, REFUND_REASON_MAX } from './refund.ts';
@@ -111,7 +102,6 @@ import {
   CART_LINES,
   QUANTITY_MAX,
   DAY,
-  CART_MAIL_DAYS,
   WAIT_DAYS,
   WAITS_MAX,
   WISHLIST_MAX,
@@ -150,8 +140,11 @@ import {
   keptLines,
   asOrder,
   GIVING_MS,
+  type ShopCore,
 } from './shop-common.ts';
 import { totalsOf, depositLines, depositCoupon } from './totals.ts';
+import { cartParts } from './shop-cart.ts';
+import { orderParts } from './shop-orders.ts';
 export { CART_COOKIE, CART_COUNT_COOKIE, CART_DAYS, WISHLIST_MAX, REVIEW_PICTURES, REVIEW_PICTURE_BYTES, SENT_STATES, INVOICE_TRIES, INVOICE_WAIT_MINUTES, DEPOSIT_MIN, DEPOSIT_MAX, MAKE_LINES_MAX, MAKE_QUANTITY_MAX, onward } from './shop-common.ts';
 export type { InvoiceKind, InvoiceRow, SentState, InvoiceSent, SentAsked, ShopDeps, Shop, FormOrder, LentOrder, MakeOrder, OrdersLent } from './shop-common.ts';
 export { totalsOf, goodsByRate, depositLines } from './totals.ts';
@@ -165,613 +158,11 @@ export async function openShop(store: Store, invoicerOf: () => Invoicer | null =
   const one = async (query: string, params: unknown[]): Promise<Row | null> => (await db.rows<Row>(query, params))[0] ?? null;
   const settingsOf = async (): Promise<ShopSettings> => normalizeShopSettings(await store.shopSettings());
 
-  /** What is left of one product: by its combination, '' for the product itself. */
-  const left = async (product: string): Promise<Record<string, number>> =>
-    Object.fromEntries((await db.rows<Row>('SELECT variant, quantity FROM shop_stock WHERE product = ?', [product])).map((r) => [String(r.variant), Number(r.quantity)]));
-
-  /** A line of a cart as it can be bought now: from the product as it is published, in stock or not. */
-  const resolve = async (site: Site, settings: ShopSettings, line: Kept, currency: ShopCurrency | null = null): Promise<CartLine> => {
-    const [typeId, ...rest] = line.product.split('/');
-    const slug = rest.join('/');
-    const gone: CartLine = { ...line, name: line.product, href: '', sku: '', weight: 0, price: null, rate: 0, left: null, delivered: true, files: 0 };
-    const type = site.types.find((t) => t.id === typeId && t.sells);
-    const entry = type && slug ? await store.publishedEntry(type.id, slug).catch(() => null) : null;
-    const product = entry?.product;
-    if (!type || !entry || !product) return gone;
-    const sold = product.options.length ? combinations(product.options).includes(line.variant) : line.variant === '';
-    // A gift card of the buyer's own value (ADR 0135 d2): what they typed, between the owner's limits in the cart's currency.
-    const own = product.giftCard && product.giftOwn && !product.options.length ? product.giftOwn : null;
-    const limit = (n: number): number => (currency ? convert(n, { ...currency, rounding: 'none' }) : n);
-    const typed = own && line.amount && line.amount >= limit(own.min) && line.amount <= limit(own.max) ? line.amount : null;
-    // In the buyer's currency (ADR 0134 d1): the owner's own price there, or the main one converted at the frozen rate.
-    const shown = sold && !own ? priceIn(product, line.variant, currency) : null;
-    const price = own ? typed : shown ? paid(shown) : null;
-    const main = own ? typed : sold ? paid(priceOf(product, line.variant)) : null;
-    const counted = product.counted ? ((await one('SELECT quantity FROM shop_stock WHERE id = ?', [stockId(line.product, line.variant)]))?.quantity ?? 0) : null;
-    const renewal = renewalOf(type, entry.fields);
-    return {
-      ...line,
-      // A product that renews is bought one at a time (ADR 0112 d1); by the week, or free at first (ADR 0151 d4).
-      ...(renewal ? { quantity: 1, renews: renewal.every, ...(renewal.unit === 'weeks' ? { renewsIn: 'weeks' as const } : {}), ...(renewal.trial ? { trial: renewal.trial } : {}) } : {}),
-      ...(entry.categories?.length ? { categories: entry.categories } : {}),
-      ...(product.backorders && counted !== null ? { backorders: true as const } : {}),
-      // On sale now (ADR 0154 d1): what a coupon that leaves sales alone reads.
-      ...(shown?.sale != null ? { onSale: true as const } : {}),
-      name: entry.title,
-      href: entryPath(type, slug),
-      sku: priceOf(product, line.variant).sku,
-      weight: weightFor(product, line.variant),
-      price,
-      main,
-      // A gift card bears no VAT when it is sold (ADR 0135 d2).
-      rate: product.giftCard ? 0 : rateFor(product, settings.rates),
-      left: counted === null ? null : Number(counted),
-      delivered: product.delivered,
-      files: filesFor(product, line.variant).length,
-      ...(product.giftCard ? { giftCard: true } : {}),
-    };
-  };
-
-  // Carts.
-  const cookieOf = (request: Request, name: string): string => {
-    for (const part of (request.headers.get('cookie') ?? '').split(';')) {
-      const [key, ...rest] = part.trim().split('=');
-      if (key === name) return rest.join('=');
-    }
-    return '';
-  };
-  // A cart's items are its lines, the coupon typed and the country it goes to (`{ lines, coupon, country }`); a cart kept before coupons is its lines alone.
-  // A gift card applied (ADR 0135 d2) is kept by its key, never its code.
-  const cartOf = async (secret: string, now = new Date()): Promise<{ lines: Kept[]; shipping: string; coupon: string; country: string; card: string } | null> => {
-    if (!secret || secret.length > 100) return null;
-    const row = await one('SELECT items, shipping, updated_at FROM shop_carts WHERE id = ?', [hashed(secret)]);
-    if (!row || String(row.updated_at) <= new Date(now.getTime() - CART_DAYS * DAY).toISOString()) return null;
-    const items: unknown = JSON.parse(String(row.items));
-    const kept = isObject(items) ? items : { lines: items };
-    return { lines: keptLines(kept.lines), shipping: String(row.shipping), coupon: couponCode(kept.coupon), country: countryOf(kept.country), card: typeof kept.card === 'string' && /^[a-f0-9]{64}$/.test(kept.card) ? kept.card : '' };
-  };
-  const keepCart = async (secret: string, lines: Kept[], shipping: string, coupon: string, country = '', card = ''): Promise<void> => {
-    await db.run(db.upsert('shop_carts', ['id', 'items', 'shipping', 'updated_at'], ['id'], ['items', 'shipping', 'updated_at']), [
-      hashed(secret),
-      JSON.stringify({ lines, coupon, ...(country ? { country } : {}), ...(card ? { card } : {}) }),
-      shipping,
-      new Date().toISOString(),
-    ]);
-  };
-
-  // Coupons (ADR 0065 d8).
-  const couponOf = async (code: string): Promise<Coupon | null> => {
-    if (!code) return null;
-    return (await readCoupons(db, code))[0] ?? null;
-  };
-  /**
-   * Takes one use of a coupon for an order, only while it has one left and
-   * has not ended: two buyers never both take its last use.
-   */
-  const takeCoupon = async (code: string): Promise<boolean> =>
-    (await db.changed("UPDATE shop_coupons SET used = used + 1 WHERE code = ? AND (uses IS NULL OR used < uses) AND (ends = '' OR ends >= ?)", [code, new Date().toISOString().slice(0, 10)])) === 1;
-  const giveCouponBack = async (code: string | undefined): Promise<void> => {
-    if (code) await db.run('UPDATE shop_coupons SET used = used - 1 WHERE code = ? AND used > 0', [code]);
-  };
-
-  // Gift cards (ADR 0135 d2).
-  const asCard = (row: Row): GiftCard => {
-    let to: GiftTo = { name: '', email: '', from: '', message: '', day: '' };
-    try {
-      to = { ...to, ...(JSON.parse(String(row.recipient)) as GiftTo) };
-    } catch {
-      // Kept before it said who it was for: the buyer.
-    }
-    const source = String(row.source);
-    return {
-      id: String(row.id),
-      last4: String(row.last4),
-      currency: String(row.currency),
-      value: Number(row.value),
-      balance: Number(row.balance),
-      state: String(row.state) === 'stopped' ? 'stopped' : 'active',
-      ends: String(row.ends),
-      source: source === 'owner' || source === 'refund' ? source : 'order',
-      order: String(row.order_id),
-      to,
-      sentAt: String(row.sent_at),
-      sendOn: String(row.send_at),
-      createdAt: String(row.created_at),
-    };
-  };
-  const today = (now = new Date()): string => now.toISOString().slice(0, 10);
-  /** A card by its key; null for none. */
-  const cardBy = async (id: string): Promise<GiftCard | null> => {
-    const row = id ? await one('SELECT * FROM shop_gift_cards WHERE id = ?', [id]) : null;
-    return row ? asCard(row) : null;
-  };
-  /** Whether a card pays today: not stopped, not past its last day, something left. */
-  const cardPays = (card: GiftCard | null, now = new Date()): card is GiftCard => !!card && card.state === 'active' && card.balance > 0 && (!card.ends || card.ends >= today(now));
-  /**
-   * Takes a sum from a card, in one statement, only while it holds that much
-   * and pays: two orders never both spend its last lei. Kept with the order.
-   */
-  const takeCard = async (id: string, value: number): Promise<boolean> =>
-    value <= 0 ||
-    (await db.changed("UPDATE shop_gift_cards SET balance = balance - ?, updated_at = ? WHERE id = ? AND state = 'active' AND balance >= ? AND (ends = '' OR ends >= ?)", [value, new Date().toISOString(), id, value, today()])) === 1;
-  const cardUsed = async (card: string, order: string, value: number): Promise<void> => {
-    await db.run('INSERT INTO shop_gift_uses (id, card, order_id, value, created_at) VALUES (?, ?, ?, ?, ?)', [crypto.randomUUID(), card, order, value, new Date().toISOString()]);
-  };
-  /** Gives back what a card paid on an order that was cancelled or refunded whole, once. */
-  const giveCardBack = async (order: Order): Promise<void> => {
-    const used = order.data.giftCard;
-    if (!used || used.taken <= 0) return;
-    const back = await one('SELECT id FROM shop_gift_uses WHERE card = ? AND order_id = ? AND value < 0', [used.id, order.id]);
-    if (back) return;
-    await db.run('UPDATE shop_gift_cards SET balance = balance + ?, updated_at = ? WHERE id = ?', [used.taken, new Date().toISOString(), used.id]);
-    await cardUsed(used.id, order.id, -used.taken);
-  };
-  /** Sends a card's code to whom it is for, and forgets the code. */
-  const sendCard = async (card: GiftCard, code: string, language: string, buyer: { name: string; email: string }): Promise<void> => {
-    const site = await store.site();
-    const said = wordsFor(language);
-    const to = card.to.email || buyer.email;
-    const values = {
-      name: card.to.name || buyer.name,
-      link: baseOf(site, null) || site.url,
-      site: site.name,
-      code,
-      amount: moneyText(card.value, card.currency, language),
-      // Bought for someone else: from the buyer, unless they named someone; the owner's and a refund's are the shop's.
-      from: (() => {
-        const who = card.to.from || (card.source === 'order' && card.to.email && card.to.email !== buyer.email ? buyer.name : '');
-        return who ? said.giftCardFromWho.replace('{from}', who) : '';
-      })(),
-      message: card.to.message,
-      ends: card.ends ? dayOf(`${card.ends}T00:00:00Z`, language) : said.giftCardNoEnd,
-    };
-    const message = renderTemplate(normalizeTemplates(await store.mailTemplates()), 'giftCard', language, values);
-    if (to) await mails.queue(to, 'gift-card', message);
-    await db.run("UPDATE shop_gift_cards SET code = '', sent_at = ?, updated_at = ? WHERE id = ?", [new Date().toISOString(), new Date().toISOString(), card.id]);
-  };
-  /**
-   * Makes a card: its code shown once (returned), its hash kept. Sent at once
-   * by e-mail when it has someone to go to and its day is today; kept plain
-   * until its day otherwise, for the clock to send.
-   */
-  const makeCard = async (asked: { value: number; currency: string; source: GiftCard['source']; order: string; madeFor: string; to: GiftTo; months: number; language: string; buyer: { name: string; email: string } }): Promise<{ card: GiftCard; code: string }> => {
-    const code = newGiftCode();
-    const now = new Date();
-    const at = now.toISOString();
-    const sendOn = asked.to.day && asked.to.day > today(now) ? asked.to.day : today(now);
-    const later = sendOn > today(now);
-    await db.run(
-      'INSERT INTO shop_gift_cards (id, last4, currency, value, balance, state, ends, source, order_id, made_for, recipient, code, send_at, sent_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [giftId(code), lastFour(code), asked.currency, asked.value, asked.value, 'active', giftEnds(now, asked.months), asked.source, asked.order, asked.madeFor, JSON.stringify(asked.to), later ? code : '', sendOn, '', at, at],
-    );
-    const card = (await cardBy(giftId(code))) as GiftCard;
-    if (!later && (card.to.email || asked.buyer.email)) await sendCard(card, code, asked.language, asked.buyer);
-    return { card: (await cardBy(card.id)) as GiftCard, code };
-  };
-  /** The cards an order bought, once it is paid: one for each piece of each gift card line, made once. */
-  const makeCards = async (order: Order): Promise<void> => {
-    const { giftMonths } = await settingsOf();
-    let made = 0;
-    for (const [index, line] of order.data.lines.entries()) {
-      if (!line.gift) continue;
-      for (let piece = 1; piece <= line.quantity && made < GIFT_CARDS_PER_ORDER; piece++, made++) {
-        const madeFor = `${order.id}:${index}:${piece}`;
-        if (await one('SELECT id FROM shop_gift_cards WHERE made_for = ?', [madeFor])) continue;
-        await makeCard({ value: line.price, currency: order.data.currency, source: 'order', order: order.id, madeFor, to: line.to ?? giftToOf({}, today()), months: giftMonths, language: order.language, buyer: { name: order.data.buyer.name, email: order.email } });
-      }
-    }
-  };
-  /** The frozen rates a card moves between currencies with (ADR 0134 d1). */
-  const ratesOf = async (settings: ShopSettings): Promise<Rates> => ({ main: (await store.site()).business?.currency || 'RON', currencies: settings.currencies });
-
-  /** A message that is not about an order (ADR 0135 d3, d4, d6), in the owner's words where they gave them. */
-  const mailTo = async (to: string, what: TemplateName, language: string, values: OrderValues & { name?: string; link?: string }, kind: string): Promise<void> => {
-    if (!to) return;
-    const site = await store.site();
-    const message = renderTemplate(normalizeTemplates(await store.mailTemplates()), what, language, { name: '', site: site.name, ...values, link: values.link ?? (baseOf(site, null) || site.url) });
-    await mails.queue(to, kind, message);
-  };
-  /** A product's page, at the site's own address. */
-  const productLink = async (product: string): Promise<{ name: string; href: string; entry: Awaited<ReturnType<Store['publishedEntry']>> | null }> => {
-    const site = await store.site();
-    const [typeId, ...rest] = product.split('/');
-    const type = site.types.find((t) => t.id === typeId && t.sells);
-    const entry = type ? await store.publishedEntry(type.id, rest.join('/')).catch(() => null) : null;
-    return { name: entry?.title ?? product, href: type && entry ? `${baseOf(site, null)}${entryPath(type, rest.join('/'))}` : baseOf(site, null) || site.url, entry };
-  };
-
-  // Stock e-mails (ADR 0135 d4).
-  /**
-   * After stock was taken: the owner is told once of each product or
-   * combination that went down to its number, until it goes back above.
-   */
-  const lowAfter = async (lines: { product: string; variant: string; name: string }[]): Promise<void> => {
-    const settings = await settingsOf();
-    if (!settings.stockMails.low) return;
-    const seen = new Set<string>();
-    for (const l of lines) {
-      const id = stockId(l.product, l.variant);
-      if (seen.has(id)) continue;
-      seen.add(id);
-      const row = await one('SELECT quantity FROM shop_stock WHERE id = ?', [id]);
-      if (!row) continue;
-      const { entry, href } = await productLink(l.product);
-      const under = entry?.product?.lowStock ?? settings.stockMails.under;
-      const left = Number(row.quantity);
-      if (left > under) continue;
-      // Told once: the row's key stands for it, so two buyers at once do not both tell.
-      try {
-        await db.run('INSERT INTO shop_stock_low (id, created_at) VALUES (?, ?)', [id, new Date().toISOString()]);
-      } catch {
-        continue;
-      }
-      const site = await store.site();
-      await mailTo(await ownerAddress(settings), 'stockLow', site.language, { product: `${l.name}${l.variant ? ` (${l.variant})` : ''}`, left: String(left), under: String(under), link: href }, 'stock-low');
-    }
-  };
-  /**
-   * What is left of a product or combination changed by hand or by an order
-   * given back: above its number, the owner may be told again; back from
-   * none, each buyer who asked is told once, in the order they asked, and
-   * their address forgotten.
-   */
-  const stockRose = async (product: string, variant: string, before: number, now: number): Promise<void> => {
-    if (now <= before) return;
-    const id = stockId(product, variant);
-    const settings = await settingsOf();
-    const { name, href, entry } = await productLink(product);
-    if (now > (entry?.product?.lowStock ?? settings.stockMails.under)) await db.run('DELETE FROM shop_stock_low WHERE id = ?', [id]);
-    if (before > 0 || now <= 0) return;
-    const waiting = await db.rows<Row>('SELECT * FROM shop_stock_waits WHERE stock = ? ORDER BY created_at, id', [id]);
-    for (const w of waiting) {
-      await mailTo(String(w.email), 'stockBack', String(w.language), { product: `${name}${variant ? ` (${variant})` : ''}`, link: href }, 'stock-back');
-      await db.run('DELETE FROM shop_stock_waits WHERE id = ?', [String(w.id)]);
-    }
-  };
-  /** How many wait for each combination of a product ('' for the product itself). */
-  const waitingFor = async (product: string): Promise<Record<string, number>> =>
-    Object.fromEntries((await db.rows<Row>('SELECT variant, COUNT(*) AS n FROM shop_stock_waits WHERE product = ? GROUP BY variant', [product])).map((r) => [String(r.variant), Number(r.n)]));
-
-  // Wishlists of accounts (ADR 0135 d5).
-  const wishlistOf = async (visitor: string): Promise<string[]> => {
-    const row = visitor ? await one('SELECT items FROM shop_wishlists WHERE id = ?', [visitor]) : null;
-    try {
-      const items: unknown = row ? JSON.parse(String(row.items)) : [];
-      return Array.isArray(items) ? items.filter((x): x is string => typeof x === 'string' && WISHED.test(x)).slice(-WISHLIST_MAX) : [];
-    } catch {
-      return [];
-    }
-  };
-  const keepWishlist = async (visitor: string, items: string[]): Promise<void> => {
-    if (!items.length) await db.run('DELETE FROM shop_wishlists WHERE id = ?', [visitor]);
-    else await db.run(db.upsert('shop_wishlists', ['id', 'items', 'updated_at'], ['id'], ['items', 'updated_at']), [visitor, JSON.stringify(items.slice(-WISHLIST_MAX)), new Date().toISOString()]);
-  };
-
-  // Carts left behind (ADR 0135 d3, ADR 0153 d3).
-  /**
-   * How many of the series' e-mails a cart was sent: each sent adds the hash
-   * of its link's secret to `token`, so the links of every e-mail work. A row
-   * from before ADR 0153 holds one.
-   */
-  const sentCount = (row: Row): number => String(row.token ?? '').split(' ').filter(Boolean).length;
-  /** The series ended without an order (the tick taken away, the cart emptied, the stop link): the address is forgotten now. */
-  const endSeries = async (where: string, value: string): Promise<void> => {
-    await db.run(`DELETE FROM shop_cart_mails WHERE ${where} = ? AND state = 'waiting'`, [value]);
-    await db.run(`UPDATE shop_cart_mails SET email = '', updated_at = ? WHERE ${where} = ? AND state = 'sent'`, [new Date().toISOString(), value]);
-  };
-  /**
-   * What the checkout says of a buyer's cart: they ticked the box (with their
-   * address), or took the tick away. Kept only while the owner reminds carts,
-   * and once for a cart: a series already begun is not begun again.
-   */
-  const keepRemind = async (cartKey: string, asked: { remind: boolean; email: string; name: string; language: string }): Promise<void> => {
-    if (!cartKey || !(await settingsOf()).carts.on) return;
-    const kept = await one('SELECT * FROM shop_cart_mails WHERE cart = ?', [cartKey]);
-    const now = new Date().toISOString();
-    if (!asked.remind || !asked.email) {
-      if (kept) await endSeries('id', String(kept.id));
-      return;
-    }
-    if (kept && kept.state !== 'waiting') return;
-    if (kept) await db.run('UPDATE shop_cart_mails SET email = ?, name = ?, language = ?, updated_at = ? WHERE id = ?', [asked.email, asked.name, asked.language, now, String(kept.id)]);
-    else await db.run('INSERT INTO shop_cart_mails (id, cart, email, name, language, state, token, created_at, updated_at, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [crypto.randomUUID(), cartKey, asked.email, asked.name, asked.language, 'waiting', '', now, now, '']);
-  };
-  /** An order was placed from a cart: one reminded is counted as brought back, by the last e-mail it was sent; one not yet reminded is forgotten. */
-  const cartOrdered = async (cartKey: string): Promise<void> => {
-    await db.run("DELETE FROM shop_cart_mails WHERE cart = ? AND state = 'waiting'", [cartKey]);
-    await db.run("UPDATE shop_cart_mails SET state = 'back', email = '', updated_at = ? WHERE cart = ? AND state = 'sent'", [new Date().toISOString(), cartKey]);
-  };
-  /**
-   * The clock (ADR 0135 d3, ADR 0153 d3): a cart left long enough is sent the
-   * series' next e-mail, each once; the address is forgotten after the last,
-   * and whatever is a month old is forgotten.
-   */
-  const remindCarts = async (now: Date): Promise<void> => {
-    await db.run('DELETE FROM shop_cart_mails WHERE created_at <= ?', [new Date(now.getTime() - CART_MAIL_DAYS * DAY).toISOString()]);
-    const settings = await settingsOf();
-    if (!settings.carts.on) return;
-    const series = settings.carts.mails;
-    const site = await store.site();
-    for (const row of await db.rows<Row>("SELECT * FROM shop_cart_mails WHERE state IN ('waiting', 'sent') AND email <> '' ORDER BY created_at LIMIT 50")) {
-      const id = String(row.id);
-      const count = sentCount(row);
-      // The owner made the series shorter since: it is over.
-      const mail = series[count];
-      if (!mail) {
-        await endSeries('id', id);
-        continue;
-      }
-      const kept = await one('SELECT items, updated_at FROM shop_carts WHERE id = ?', [String(row.cart)]);
-      const items: unknown = kept ? JSON.parse(String(kept.items)) : null;
-      const lines = keptLines(isObject(items) ? items.lines : items);
-      // Emptied, or gone: nothing to remind.
-      if (!kept || !lines.length) {
-        await endSeries('id', id);
-        continue;
-      }
-      if (String(kept.updated_at) > new Date(now.getTime() - mail.hours * 3_600_000).toISOString()) continue;
-      const language = languageOf(site, String(row.language));
-      const said = wordsFor(language);
-      const named: string[] = [];
-      for (const l of lines) {
-        const line = await resolve(site, settings, l);
-        if (line.price !== null) named.push(`${l.quantity} × ${line.name}${l.variant ? ` (${l.variant})` : ''}`);
-      }
-      if (!named.length) {
-        await endSeries('id', id);
-        continue;
-      }
-      // Claimed first: two processes never both send it. The last one forgets the address.
-      const token = newSecret();
-      const last = count + 1 >= series.length;
-      const claimed = await db.changed(`UPDATE shop_cart_mails SET state = 'sent', token = ?, ${last ? "email = ''," : ''} sent_at = ?, updated_at = ? WHERE id = ? AND token = ? AND state IN ('waiting', 'sent')`, [
-        [String(row.token ?? ''), hashed(token)].filter(Boolean).join(' '),
-        now.toISOString(),
-        now.toISOString(),
-        id,
-        String(row.token ?? ''),
-      ]);
-      if (claimed !== 1) continue;
-      const coupon = mail.coupon ? await couponOf(mail.coupon) : null;
-      const base = baseOf(site, null) || site.url;
-      const query = language === site.language ? '' : `?l=${encodeURIComponent(language)}`;
-      const off = coupon ? (coupon.kind === 'percent' ? `${coupon.value}%` : moneyText(coupon.value, site.business?.currency || 'RON', language)) : '';
-      const left = series.length - count - 1;
-      await mailTo(
-        String(row.email),
-        'cartLeft',
-        language,
-        {
-          name: String(row.name) || String(row.email),
-          cart: named.join('\n'),
-          coupon: coupon && !couponProblem(coupon, Number.MAX_SAFE_INTEGER) ? said.mailCartCoupon.replace('{code}', coupon.code).replace('{off}', off) : '',
-          more: series.length === 1 ? said.mailCartOnly : left === 0 ? said.mailCartLast : left === 1 ? said.mailCartOneMore : said.mailCartTwoMore,
-          link: `${base}/_/cart/back/${token}${query}`,
-          stop: `${base}/_/cart/stop/${token}${query}`,
-        },
-        'cart-left',
-      );
-    }
-  };
-
-  // Stock.
-  /**
-   * Takes what an order holds from the stock, all of it or nothing: each
-   * product counted is taken only while enough is left, so two buyers never
-   * take the last one both. The name of what ran short, or null.
-   */
-  const take = async (lines: CartLine[]): Promise<{ short: string | null; crossed: boolean; backordered: Map<string, number> }> => {
-    const wanted = new Map<string, { quantity: number; name: string; product: string; variant: string; backorders: boolean }>();
-    for (const l of lines) {
-      if (l.left === null) continue;
-      const id = stockId(l.product, l.variant);
-      const was = wanted.get(id);
-      wanted.set(id, { quantity: (was?.quantity ?? 0) + l.quantity, name: l.name, product: l.product, variant: l.variant, backorders: !!l.backorders });
-    }
-    const taken: [string, number][] = [];
-    const backordered = new Map<string, number>();
-    let crossed = false;
-    for (const [id, want] of wanted) {
-      // Ordered on backorder (ADR 0151 d2): taken whatever is left, the stock going below nought by what is owed.
-      const sql = want.backorders ? 'UPDATE shop_stock SET quantity = quantity - ? WHERE id = ?' : 'UPDATE shop_stock SET quantity = quantity - ? WHERE id = ? AND quantity >= ?';
-      if ((await db.changed(sql, want.backorders ? [want.quantity, id] : [want.quantity, id, want.quantity])) !== 1) {
-        for (const [back, quantity] of taken) await db.run('UPDATE shop_stock SET quantity = quantity + ? WHERE id = ?', [quantity, back]);
-        return { short: want.name, crossed: false, backordered: new Map() };
-      }
-      taken.push([id, want.quantity]);
-      const after = Number((await one('SELECT quantity FROM shop_stock WHERE id = ?', [id]))?.quantity ?? 0);
-      const before = after + want.quantity;
-      if (after <= 0 && before > 0) crossed = true;
-      const owed = want.quantity - Math.max(0, Math.min(want.quantity, before));
-      if (owed > 0) backordered.set(id, owed);
-    }
-    return { short: null, crossed, backordered };
-  };
-  /** Gives back what a cancelled order took; a product that comes back is said on its page again. */
-  const giveBack = async (order: Order, only?: Refund['lines']): Promise<void> => {
-    let crossed = false;
-    const lines = only ? only.map((x) => ({ ...order.data.lines[x.index]!, quantity: x.quantity })) : order.data.lines;
-    for (const l of lines) {
-      if (!l.product) continue;
-      const id = stockId(l.product, l.variant);
-      const row = await one('SELECT quantity FROM shop_stock WHERE id = ?', [id]);
-      // Only what is still counted: a product whose stock the owner stopped counting has nothing to give back to.
-      if (!row) continue;
-      await db.run('UPDATE shop_stock SET quantity = quantity + ? WHERE id = ?', [l.quantity, id]);
-      if (Number(row.quantity) <= 0 && Number(row.quantity) + l.quantity > 0) crossed = true;
-      // Back above its number, or back at all (ADR 0135 d4).
-      await stockRose(l.product, l.variant, Number(row.quantity), Number(row.quantity) + l.quantity).catch(() => undefined);
-    }
-    if (crossed) await store.touch();
-  };
-
-  // Orders.
-  const orderBy = async (column: 'id' | 'secret', value: string): Promise<Order | null> => {
-    if (!value || value.length > 100) return null;
-    const row = await one(`SELECT * FROM shop_orders WHERE ${column} = ?`, [value]);
-    return row ? asOrder(row) : null;
-  };
-  /** Where an order's link leads: the site's own address, or the one asked. */
-  const baseOf = (site: Site, url: URL | null): string => {
-    try {
-      const own = new URL(site.url);
-      if (own.protocol === 'https:' || own.protocol === 'http:') return own.origin;
-    } catch {
-      // No address set: the one asked.
-    }
-    return url?.origin ?? '';
-  };
-  const orderLink = (site: Site, url: URL | null, order: Order): string => `${baseOf(site, url)}/_/order/${order.secret}${order.language === site.language ? '' : `?l=${encodeURIComponent(order.language)}`}`;
-  /** A message about an order, in the owner's words where they gave them, in the order's language. */
-  const tell = async (to: string, what: TemplateName, order: Order, link: string, more: OrderValues = {}): Promise<void> => {
-    if (!to) return;
-    const site = await store.site();
-    const money = (n: number): string => moneyText(n, order.data.currency, order.language);
-    const values: { name: string; link: string; site: string } & OrderValues = {
-      name: order.data.buyer.name,
-      link,
-      site: site.name,
-      number: String(order.number),
-      total: money(order.data.totals.total),
-      order: orderText(order),
-      tracking: order.data.tracking,
-      ...more,
-    };
-    const message = renderTemplate(normalizeTemplates(await store.mailTemplates()), what, order.language, values);
-    await mails.queue(to, `order-${what.slice(5).toLowerCase()}`, message);
-  };
-  /** Where each new order is told: the address the owner gave, or the owner's own. */
-  /**
-   * A text message about an order (ADR 0153 d2), when the owner turned that
-   * one on and a text-message extension is on: to the buyer only when they
-   * ticked the box at checkout, or to the owner's own number. Never undoes
-   * what was done: a message not sent is in the site's log.
-   */
-  const textAbout = async (order: Order, what: 'paid' | 'sent' | 'ready' | 'owner', link: string): Promise<void> => {
-    const texting = textingOf();
-    if (!texting) return;
-    const settings = await settingsOf();
-    if (!settings.texts[what] || (what !== 'owner' && !order.data.texts)) return;
-    const site = await store.site();
-    const language = what === 'owner' ? site.language : order.language;
-    const said = wordsFor(language);
-    const words = { paid: said.textOrderPaid, sent: said.textOrderSent, ready: said.textOrderReady, owner: said.textOrderNew }[what];
-    const values: Record<string, string> = { site: site.name, number: String(order.number), tracking: order.data.tracking || '-', address: order.data.shipping.pickup, link };
-    const text = words.replace(/\{(site|number|tracking|address|link)\}/g, (_whole, k: string) => values[k] as string);
-    // The buyer's number in international form, read in their country, else the site's.
-    const to = what === 'owner' ? 'owner' : cleanNumber(order.data.buyer.phone, callingCode(order.data.buyer.country || countryOf(site.business?.country)));
-    if (!to) return;
-    await texting.send({ to, text, what: what === 'owner' ? 'order.new' : `order.${what}`, language, from: 'shop' }).catch(() => undefined);
-  };
-
-  const ownerAddress = async (settings: ShopSettings): Promise<string> => settings.notify || ((await store.users()).find((u) => u.role === 'owner' && u.active)?.email ?? '');
-
-  /**
-   * Places an order: its number follows the last. Two orders placed at once
-   * cannot both take one number, which the database keeps unique; the second
-   * takes the next.
-   */
-  const place = async (data: OrderData, email: string, visitorId: string, language: string, state: OrderState): Promise<Order> => {
-    for (let attempt = 0; ; attempt++) {
-      const last = Number((await one('SELECT MAX(number) AS n FROM shop_orders', []))?.n ?? 0);
-      const now = new Date().toISOString();
-      const order: Order = { id: crypto.randomUUID(), number: last + 1, secret: newSecret(), state, email, visitorId, language, total: data.totals.total, createdAt: now, updatedAt: now, data };
-      try {
-        await db.run('INSERT INTO shop_orders (id, number, secret, state, email, visitor_id, language, total, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
-          order.id,
-          order.number,
-          order.secret,
-          order.state,
-          email,
-          visitorId,
-          language,
-          order.total,
-          JSON.stringify(data),
-          now,
-          now,
-        ]);
-        return order;
-      } catch (error) {
-        if (attempt >= 5) throw error;
-      }
-    }
-  };
-
-  /** Lines with days free (ADR 0151 d4) cost nothing now: their price is what the first renewal asks. */
-  const freeFirst = <L extends { price: number; trial?: number }>(lines: L[]): L[] => lines.map((l) => (l.trial ? { ...l, price: 0 } : l));
-  /** How many of a line were ordered past its stock (ADR 0151 d2), once for each stock. */
-  const owedOf = (l: { product: string; variant: string }, owed: Map<string, number>): number => owed.get(stockId(l.product, l.variant)) ?? 0;
-  /**
-   * Whether a buyer already had days free for a product (ADR 0151 d4): an
-   * order of theirs, by address or account, with such a line that was not
-   * cancelled.
-   */
-  const hadTrial = async (product: string, email: string, visitor: string, phone = ''): Promise<boolean> =>
-    (await ordersOfBuyer(email, visitor, phone, '%"trial":%', (data) => data.lines.some((l) => l.product === product && !!l.trial))) > 0;
-
-  /** Whether a buyer has used a coupon as often as it lets one buyer (ADR 0154 d1); never, for one with no such limit. */
-  const usedByBuyer = async (coupon: Pick<Coupon, 'code' | 'perBuyer'>, email: string, visitor: string, phone: string): Promise<boolean> =>
-    !!coupon.perBuyer && (await ordersOfBuyer(email, visitor, phone, `%"coupon":"${coupon.code}"%`, (data) => (data.totals.coupon === coupon.code && !data.restOf) || data.deposit?.coupon?.code === coupon.code)) >= coupon.perBuyer;
-
-  /**
-   * How many orders of one buyer, not cancelled, `which` picks (ADR 0151 d4,
-   * ADR 0154 d3): told apart by their account, by their mailbox (an address
-   * with a `+tag` or Gmail's dots is the same one) and by their phone, so a
-   * visitor who is not signed in is not new again with a second spelling.
-   */
-  async function ordersOfBuyer(email: string, visitor: string, phone: string, like: string, which: (data: OrderData) => boolean): Promise<number> {
-    const box = email ? sameMailbox(email) : '';
-    const tel = phone ? samePhone(phone) : '';
-    if (!box && !visitor && !tel) return 0;
-    // Only orders that hold what is asked after (`like`) are read; the buyer is told apart here, as a phone is kept as typed.
-    const rows = await db.rows<Row>("SELECT email, visitor_id, data FROM shop_orders WHERE state <> 'cancelled' AND data LIKE ? ORDER BY number DESC LIMIT 5000", [like]);
-    let n = 0;
-    for (const r of rows) {
-      const data = JSON.parse(String(r.data)) as OrderData;
-      const same = (visitor !== '' && String(r.visitor_id) === visitor) || (box !== '' && sameMailbox(String(r.email)) === box) || (tel !== '' && samePhone(data.buyer?.phone ?? '') === tel);
-      if (same && which(data)) n++;
-    }
-    return n;
-  }
-
-  /** When the planned sales must be looked at again (ADR 0151 d1, ADR 0154 d2): 0 before the first look of this process. */
-  let saleLook = 0;
-  /** What each planned sale's state was at the last look, by product. */
-  const saleStates = new Map<string, string>();
-  /**
-   * At the next start or end of a planned sale, and every five minutes for
-   * those saved meanwhile (ADR 0151 d1, ADR 0154 d2): when a published
-   * product's sale started or ended since the last look, the site is said
-   * to have changed, and the build draws again the pages whose key carries
-   * that sale's state. The first look of a process says so for any planned
-   * sale, as its start or end may have passed unseen.
-   */
-  async function saleChores(now: Date): Promise<void> {
-    if (saleLook && now.getTime() < saleLook) return;
-    const first = saleLook === 0;
-    let next = now.getTime() + 5 * 60_000;
-    let changed = false;
-    const seen = new Set<string>();
-    for (const type of (await store.site()).types.filter((t) => t.sells)) {
-      for (const post of await store.publishedEntries(type.id)) {
-        const p = post.product;
-        if (!p || (!p.saleFrom && !p.saleUntil)) continue;
-        const key = `${type.id}/${post.slug}`;
-        seen.add(key);
-        const state = saleState(p, now);
-        if (first || (saleStates.has(key) && saleStates.get(key) !== state)) changed = true;
-        saleStates.set(key, state);
-        const ahead = saleNext(p, now);
-        if (ahead !== null) next = Math.min(next, ahead);
-      }
-    }
-    for (const key of [...saleStates.keys()]) if (!seen.has(key)) saleStates.delete(key);
-    saleLook = next;
-    if (changed) await store.touch();
-  }
-
-  /** The language a page is drawn in: the one asked for when the site has it, otherwise the site's. */
-  const languageOf = (site: Site, asked: string): string => ([site.language, ...site.languages].includes(asked) ? asked : site.language);
+  const core: ShopCore = { store, invoicerOf, refunderOf, textingOf, db, mails, one, settingsOf };
+  const cartPart = cartParts(core);
+  const ordersPart = orderParts({ ...core, ...cartPart });
+  const { left, resolve, cookieOf, cartOf, keepCart, couponOf, takeCoupon, giveCouponBack, asCard, today, cardBy, cardPays, takeCard, cardUsed, giveCardBack, sendCard, makeCard, makeCards, ratesOf, productLink, lowAfter, stockRose, waitingFor, wishlistOf, keepWishlist, sentCount, endSeries, keepRemind, cartOrdered, remindCarts, baseOf, ownerAddress, languageOf } = cartPart;
+  const { take, giveBack, orderBy, orderLink, tell, textAbout, place, freeFirst, owedOf, hadTrial, usedByBuyer, saleChores } = ordersPart;
 
   async function fetch(request: Request, url: URL, deps: ShopDeps): Promise<Response> {
     const route = url.pathname.replace(/\/+$/, '');
