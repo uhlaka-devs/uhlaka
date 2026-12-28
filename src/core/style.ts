@@ -105,23 +105,6 @@ export const choiceCss = (prop: StyleProp, name: unknown): string | null => {
   return list && typeof name === 'string' && Object.hasOwn(list, name) ? (list[name] as string) : null;
 };
 
-/**
- * Typefaces a site may use (ADR 0085 d6). A name from one of three lists, never
- * a CSS stack typed in:
- *
- * - a stack of this list: a face Uhlaka carries (`fonts/`, served by the site,
- *   ADR 0068 d1), or a typeface the visitor's device already has;
- * - `google:<family>`: a Google Fonts family the site downloaded once and serves
- *   as its own;
- * - `own:<name>`: a face the owner uploaded.
- *
- * Every stack ends in the Noto families of the other scripts, so a word in
- * Arabic, Hebrew, Thai or Chinese is drawn by a face the site carries too.
- * Chinese, Japanese and Korean share the Han characters but draw them
- * differently, so the order of their four faces follows the page's language
- * (ADR 0152 d7): `--t-han`, set for a Japanese, Korean or traditional Chinese
- * page by `HAN_CSS`; the simplified Chinese order otherwise.
- */
 /** The order of the Han faces for each page language that has its own. */
 const HAN = {
   zh: '"Noto Sans SC", "Noto Sans TC", "Noto Sans JP", "Noto Sans KR"',
@@ -144,6 +127,23 @@ const SANS_SCRIPTS = `"Noto Sans", "Noto Sans Arabic", "Noto Sans Hebrew", "Noto
 const SERIF_SCRIPTS = SANS_SCRIPTS.replace('"Noto Sans", ', '"Noto Serif", ');
 /** After the device's typefaces, which draw Latin, Greek and Cyrillic themselves: only the other scripts. */
 const OTHER_SCRIPTS = SANS_SCRIPTS.replace('"Noto Sans", ', '');
+/**
+ * Typefaces a site may use (ADR 0085 d6). A name from one of three lists, never
+ * a CSS stack typed in:
+ *
+ * - a stack of this list: a face Uhlaka carries (`fonts/`, served by the site,
+ *   ADR 0068 d1), or a typeface the visitor's device already has;
+ * - `google:<family>`: a Google Fonts family the site downloaded once and serves
+ *   as its own;
+ * - `own:<name>`: a face the owner uploaded.
+ *
+ * Every stack ends in the Noto families of the other scripts, so a word in
+ * Arabic, Hebrew, Thai or Chinese is drawn by a face the site carries too.
+ * Chinese, Japanese and Korean share the Han characters but draw them
+ * differently, so the order of their four faces follows the page's language
+ * (ADR 0152 d7): `--t-han`, set for a Japanese, Korean or traditional Chinese
+ * page by `HAN_CSS`; the simplified Chinese order otherwise.
+ */
 export const FONT_STACKS = {
   system: `system-ui, -apple-system, "Segoe UI", Roboto, ${OTHER_SCRIPTS}, sans-serif`,
   humanist: `Seravek, "Gill Sans Nova", Ubuntu, Calibri, "DejaVu Sans", ${OTHER_SCRIPTS}, sans-serif`,

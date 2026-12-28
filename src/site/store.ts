@@ -3630,14 +3630,6 @@ export class Store {
   }
 
   /**
-   * Puts one file of the library in another's place everywhere it is shown or
-   * linked to (ADR 0144 d1): pages, entries, sections, the types' pages, the
-   * site's own pages, the settings and the kept parts, in the draft and in
-   * what visitors see, at once. Both files stay in the library; the saved
-   * versions of a page are left as they were. Returns the places changed, as
-   * {@link mediaUsedBy} names them.
-   */
-  /**
    * A picture of the library edited by the server (ADR 0149 d6): a new
    * picture beside it, named `label` (else "<its name> (edited)"), with its
    * words for what it shows. The original is never changed.
@@ -3651,6 +3643,14 @@ export class Store {
     return item.alt && !made.alt ? this.setMediaTexts(made.name, { alt: item.alt }) : made;
   }
 
+  /**
+   * Puts one file of the library in another's place everywhere it is shown or
+   * linked to (ADR 0144 d1): pages, entries, sections, the types' pages, the
+   * site's own pages, the settings and the kept parts, in the draft and in
+   * what visitors see, at once. Both files stay in the library; the saved
+   * versions of a page are left as they were. Returns the places changed, as
+   * {@link mediaUsedBy} names them.
+   */
   async replaceMedia(from: string, to: string): Promise<string[]> {
     if (!isMediaName(from) || !isMediaName(to) || variantOf(from) || variantOf(to) || !(await this.hasMedia(from)) || !(await this.hasMedia(to))) throw new Error('no such file');
     if (from === to) throw new Error('choose another file to put in its place');

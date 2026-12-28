@@ -167,6 +167,9 @@ export interface ExtensionOffer {
   signer: Signer;
 }
 
+/** How an extension's code is kept apart: a server's runner, a user of its own, the developer's, a Dynamic Worker on Cloudflare (ADR 0116 d7), or not at all. */
+export type Isolation = { how: 'server' | 'user' | 'development' | 'worker' } | { how: 'none'; why: string };
+
 /**
  * How an extension's code is kept apart on this computer (ADR 0076 d7, as
  * amended 2026-11-30):
@@ -178,11 +181,9 @@ export interface ExtensionOffer {
  *   own tests and development; a released program never is;
  * - `none`: nowhere to keep it apart (Windows, macOS, Linux as an ordinary
  *   user): extensions that bring code are refused, with `why`.
- * On Linux the process also bans itself every socket (`confine.ts`).
+ * On Linux the process also bans itself every socket (`confine.ts`). On
+ * Cloudflare the Worker says `worker` itself (ADR 0116 d7), without asking here.
  */
-/** How an extension's code is kept apart: a server's runner, a user of its own, the developer's, a Dynamic Worker on Cloudflare (ADR 0116 d7), or not at all. */
-export type Isolation = { how: 'server' | 'user' | 'development' | 'worker' } | { how: 'none'; why: string };
-
 export function isolation(
   options: { env?: Record<string, string | undefined>; platform?: string; compiled?: boolean; maySwitch?: () => boolean; setpriv?: () => string | null } = {},
 ): Isolation {

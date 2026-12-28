@@ -497,7 +497,6 @@ function storageError(error: unknown, what: string): UploadError {
   return new UploadError('storage', `${what}: ${said}`);
 }
 
-/** Any S3 storage: Cloudflare R2, Amazon S3, Backblaze B2 and others. */
 /**
  * Checks the bucket for files sold (ADR 0163): Uhlaka writes in it with the
  * key and reads the file back, and nobody reads it without the key, neither
@@ -527,6 +526,7 @@ async function testPrivate(storage: StorageSettings, fetcher: Fetch): Promise<vo
   }
 }
 
+/** Any S3 storage: Cloudflare R2, Amazon S3, Backblaze B2 and others. */
 export function s3Storage(storage: StorageSettings, fetcher: Fetch = fetch): FileStorage {
   const client = new Bun.S3Client({
     endpoint: storage.endpoint || undefined,
