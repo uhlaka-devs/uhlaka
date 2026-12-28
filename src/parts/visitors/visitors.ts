@@ -336,6 +336,19 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
   const backOf = (value: string): string => (/^\/(?!\/)[^\s\\]*$/.test(value) && !value.startsWith('/_/account') ? value : '');
 
   async function fetch(request: Request, url: URL, ip: string): Promise<Response> {
+    const visit = await visitOf(request, url, ip);
+    if (visit instanceof Response) return visit;
+    if (visit.route.startsWith('/_/account/with/')) return visit.withProvider(visit.route.slice('/_/account/with/'.length));
+    const page = ACCOUNT_PAGES.get(visit.route);
+    return page ? page(visit) : plain('not found', 404);
+  }
+
+  /**
+   * What every page of My account reads first: who is signed in, the form
+   * sent, the language and the frame, and the helpers that draw and answer.
+   * A response when the request ends here.
+   */
+  async function visitOf(request: Request, url: URL, ip: string) {
     const route = url.pathname.replace(/\/+$/, '') || '/_/account';
     const site = await siteOf();
     const settings = normalizeVisitorSettings(await store.visitorSettings());
@@ -782,396 +795,469 @@ export async function openVisitors(store: Store, deps: VisitorDeps): Promise<Vis
       return `<h2>${escape(said.accountLevels)}</h2>${list}`;
     };
     const passwordProblem = (value: string): string => (value.length < PASSWORD_MIN || value.length > PASSWORD_MAX ? said.accountShortPassword : '');
-
-    if (route.startsWith('/_/account/with/')) return withProvider(route.slice('/_/account/with/'.length));
-    switch (route) {
-      case '/_/account': {
-        if (post) return plain('not found', 404);
-        if (me) return accountPage(me, shownNotice(), 200, url.searchParams.has('prove') && !(await provedHere(request)));
-        return signInForm(shownNotice(), '', backOf(url.searchParams.get('back') ?? ''));
-      }
-      case '/_/account/signin': {
-        if (!post || !settings.ways.password) return to('/_/account');
-        const address = cleanEmail(field('email', 300));
-        const back = backOf(field('back'));
-        if (await tooMany(address, ip)) return signInForm({ text: said.accountTooMany, failed: true }, address, back, 429);
-        const visitor = address ? await byEmail(address) : null;
-        const given = field('current', PASSWORD_MAX + 1);
-        if (visitor?.confirmedAt && (await checkHash(given, visitor.password))) {
-          await tries.clear(address, ip);
-          return signIn(visitor, back);
-        }
-        await failed(address, ip);
-        // An address not yet confirmed, with the password it was signed up with: the link goes again.
-        if (visitor && !visitor.confirmedAt) {
-          const pending = await db.rows<Row>("SELECT data FROM visitor_links WHERE visitor_id = ? AND kind = 'confirm' ORDER BY expires_at DESC LIMIT 3", [visitor.id]);
-          for (const row of pending) {
-            const data = JSON.parse(String(row.data)) as { password?: string; name?: string; language?: string };
-            if (data.password && (await checkHash(given, data.password))) {
-              if (await mayMail(address, ip)) await enqueue(address, 'confirm', data.language ?? language, { name: data.name ?? '', link: linkUrl(await makeLink('confirm', visitor.id, data)) });
-              return signInForm({ text: said.accountNotConfirmed, failed: true }, address, back, 403);
-            }
-          }
-        }
-        return signInForm({ text: said.accountWrong, failed: true }, address, back, 401);
-      }
-      case '/_/account/signup': {
-        if (me) return to('/_/account');
-        if (!post || settings.signup !== 'open' || !settings.ways.password) return signupForm();
-        const typed = { name: field('name', 120).trim(), email: field('email', 300).trim() };
-        const address = cleanEmail(typed.email);
-        const chosen = field('password', PASSWORD_MAX + 1);
-        if (!typed.name || !address || fields.get('consent') !== 'yes') return signupForm({ text: said.accountInvalid, failed: true }, typed, 400);
-        const weak = passwordProblem(chosen);
-        if (weak) return signupForm({ text: weak, failed: true }, typed, 400);
-        if (!(await mailReady())) return signupForm({ text: said.accountNoMail, failed: true }, typed, 503);
-        const checkMail = (): Response => draw(said.accountSignUp, `<p class="lead" data-account-check-mail>${escape(said.accountCheckMail.replace('{email}', address))}</p>`);
-        // Whether the address has an account is never said: the page is the same either way.
-        if (!(await mayMail(address, ip))) return checkMail();
-        let visitor = await byEmail(address);
-        if (visitor?.confirmedAt || visitor?.invited) return checkMail();
-        const id = visitor?.id ?? crypto.randomUUID();
-        if (!visitor) {
-          await db.run('INSERT INTO visitors (id, email, name, password, language, created_at, confirmed_at, last_at) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)', [id, address, typed.name, '', language, new Date().toISOString()]);
-          visitor = await byId(id);
-        }
-        // The password, the name and the language go with the link: whoever opens it, from that mailbox, takes the account as they asked for it.
-        const data = { password: await Bun.password.hash(chosen, { algorithm: 'argon2id' }), name: typed.name, language };
-        await enqueue(address, 'confirm', language, { name: typed.name, link: linkUrl(await makeLink('confirm', id, data)) });
-        return checkMail();
-      }
-      case '/_/account/forgot': {
-        if (!settings.ways.password) return to('/_/account');
-        const hint = `<p class="lead">${escape(said.accountForgotHint)}</p>`;
-        const forgotForm = (notice?: Notice): Response => draw(said.accountForgot, hint + form('/forgot', email(), said.accountForgotSend) + `<p>${linkTo('', said.accountSignIn)}</p>`, notice);
-        if (!(await mailReady())) return draw(said.accountForgot, `<p class="lead">${escape(said.accountNoMail)}</p>`, undefined, 503);
-        if (!post) return forgotForm();
-        const address = cleanEmail(field('email', 300));
-        const visitor = address ? await byEmail(address) : null;
-        if (visitor?.confirmedAt && (await mayMail(address, ip))) await enqueue(address, 'reset', visitor.language, { name: visitor.name, link: linkUrl(await makeLink('reset', visitor.id)) });
-        return draw(said.accountForgot, `<p class="lead" data-account-forgot-sent>${escape(said.accountForgotSent)}</p><p>${linkTo('', said.accountSignIn)}</p>`);
-      }
-      case '/_/account/link': {
-        const k = (url.searchParams.get('k') ?? field('k', 100)).slice(0, 100);
-        const found = await link(k);
-        const gone = (): Response => draw(said.accountLinkGone, `<p>${linkTo('', said.accountSignIn)}</p>`, undefined, 410);
-        if (!found) return gone();
-        const hidden = { k, ...(language === site.language ? {} : { l: language }) };
-        if (found.kind === 'confirm' || found.kind === 'email') {
-          if (!post) return draw(said.accountConfirm, `<p class="lead">${escape(said.accountConfirmHint)}</p>` + form('/link', '', said.accountConfirmButton, hidden));
-          const spent = await link(k, true);
-          if (!spent) return gone();
-          const { visitor, data } = spent;
-          if (spent.kind === 'email') {
-            const address = cleanEmail(String(data.email ?? ''));
-            if (!address || (await byEmail(address))) return gone();
-            await db.run('UPDATE visitors SET email = ? WHERE id = ?', [address, visitor.id]);
-            // The old address is told, so a change they did not make does not go unseen.
-            if (visitor.email && visitor.email !== address) await enqueue(visitor.email, 'addressChanged', visitor.language, { name: visitor.name, email: address, link: `${base}/_/account` });
-            return to('/_/account', 'saved');
-          }
-          if (visitor.confirmedAt) return gone();
-          const kept = { name: String(data.name ?? visitor.name).slice(0, 120), language: String(data.language ?? visitor.language).slice(0, 20) };
-          await db.run('UPDATE visitors SET password = ?, name = ?, language = ?, confirmed_at = ? WHERE id = ?', [String(data.password ?? ''), kept.name, kept.language, new Date().toISOString(), visitor.id]);
-          await db.run("DELETE FROM visitor_links WHERE visitor_id = ? AND kind = 'confirm'", [visitor.id]);
-          await welcomed(visitor.id);
-          await enqueue(visitor.email, 'welcome', kept.language, { name: kept.name, link: `${base}/_/account` });
-          return signIn(visitor, '', 'confirmed');
-        }
-        const isInvite = found.kind === 'invite';
-        const title = isInvite ? said.accountJoin : said.accountChoosePassword;
-        const choose = (notice?: Notice, status = 200): Response =>
-          draw(
-            title,
-            (isInvite ? `<p class="lead">${escape(said.accountJoinHint)}</p>` : '') +
-              form('/link', (isInvite ? name(found.visitor.name) : '') + password(said.accountNewPassword, 'new-password') + (isInvite ? consent(settings.privacy) : ''), isInvite ? said.accountMake : said.accountChoosePassword, hidden),
-            notice,
-            status,
-          );
-        if (!post) return choose();
-        const chosen = field('password', PASSWORD_MAX + 1);
-        const named = field('name', 120).trim();
-        const weak = passwordProblem(chosen);
-        if (weak) return choose({ text: weak, failed: true }, 400);
-        if (isInvite && (!named || fields.get('consent') !== 'yes')) return choose({ text: said.accountInvalid, failed: true }, 400);
-        const spent = await link(k, true);
-        if (!spent) return gone();
-        const hash = await Bun.password.hash(chosen, { algorithm: 'argon2id' });
-        await db.run('DELETE FROM visitor_sessions WHERE visitor_id = ?', [spent.visitor.id]);
-        if (isInvite) {
-          await db.run('UPDATE visitors SET password = ?, name = ?, language = ?, confirmed_at = ? WHERE id = ?', [hash, named, language, new Date().toISOString(), spent.visitor.id]);
-          await welcomed(spent.visitor.id);
-          await enqueue(spent.visitor.email, 'welcome', language, { name: named, link: `${base}/_/account` });
-        } else await db.run('UPDATE visitors SET password = ? WHERE id = ?', [hash, spent.visitor.id]);
-        await tries.clear(spent.visitor.email, ip);
-        return signIn(spent.visitor, '', isInvite ? 'confirmed' : 'password');
-      }
-      case '/_/account/code': {
-        // A code by e-mail (ADR 0138 d3): asked for, then its link opened.
-        // Its link also comes with the code a provider's sign-in asks for (ADR 0138 d6).
-        if (!settings.ways.code && !(anyProvider(settings.ways) && !post)) return plain('not found', 404);
-        if (me) return to('/_/account');
-        if (!post) {
-          const k = (url.searchParams.get('k') ?? '').slice(0, 100);
-          if (!k || !(await shared.get(`visitor-code-link:${hashed(k)}`))) return draw(said.accountLinkGone, `<p>${linkTo('', said.accountSignIn)}</p>`, undefined, 410);
-          // A click: mail programs that open links to look at them do not sign anyone in.
-          return draw(said.accountCodeLink.replace('{site}', site.name), `<p class="lead">${escape(said.accountCodeLinkHint)}</p>` + form('/code/check', '', said.accountCodeCheck, { k }));
-        }
-        const address = cleanEmail(field('email', 300));
-        const back = backOf(field('back'));
-        if (!address) return signInForm({ text: said.accountInvalid, failed: true }, '', back, 400);
-        if (!(await mailReady())) return signInForm({ text: said.accountNoMail, failed: true }, address, back, 503);
-        const visitor = await byEmail(address);
-        // Only to an account, or to someone new where anyone may sign up; the page is the same either way.
-        // Each ask is an attempt of its own, tied to this browser by a cookie: a code works only where it was asked for,
-        // and wrong tries spend only that attempt, so nobody can keep another from signing in (ADR 0138 d3).
-        const attempt = newSecret();
-        if (
-          (visitor || settings.signup === 'open') &&
-          (await shared.hit(`visitor-code-mail:${hashed(address)}`, HOUR)) <= CODES_PER_ADDRESS &&
-          (await shared.hit(`visitor-mail-from:${hashed(ip || 'unknown')}`, HOUR)) <= MAILS_PER_VISITOR
-        ) {
-          const code = newCode();
-          const k = newSecret();
-          const ends = Date.now() + CODE_MS;
-          await shared.set(`visitor-code:${hashed(attempt)}`, JSON.stringify({ email: address, code: hashed(`${attempt}:${code}`), tries: 0, ends, link: hashed(k) }), CODE_MS);
-          await shared.set(`visitor-code-link:${hashed(k)}`, JSON.stringify({ email: address, back, attempt: hashed(attempt) }), CODE_MS);
-          const params = new URLSearchParams({ k });
-          if (language !== site.language) params.set('l', language);
-          await enqueue(address, 'signInCode', visitor?.language ?? language, { name: visitor?.name ?? '', code: `${code.slice(0, 4)} ${code.slice(4)}`, link: `${base}/_/account/code?${params}` });
-        }
-        return codePage(address, back, undefined, 200, { 'set-cookie': codeCookie(secure, attempt, CODE_MS / 1000) });
-      }
-      case '/_/account/code/check': {
-        // Also the code a provider's sign-in asks for (ADR 0138 d6).
-        if (!settings.ways.code && !anyProvider(settings.ways)) return plain('not found', 404);
-        if (!post) return to('/_/account');
-        const k = field('k', 100);
-        if (k) {
-          const raw = await shared.take(`visitor-code-link:${hashed(k)}`);
-          if (!raw) return draw(said.accountLinkGone, `<p>${linkTo('', said.accountSignIn)}</p>`, undefined, 410);
-          const { email: address, back, attempt, pending } = JSON.parse(raw) as { email: string; back: string; attempt: string; pending?: Pending };
-          await shared.del(`visitor-code:${attempt}`);
-          // A provider waiting on the address is linked only in the browser that started it (ADR 0138 d6); elsewhere the link signs in, and links nothing.
-          const here = hashed(cookieOf(request, CODE_COOKIE).slice(0, 100)) === attempt;
-          return proved(address, backOf(back), here ? { 'set-cookie': codeCookie(secure, '', 0) } : {}, here ? pending : undefined);
-        }
-        const address = cleanEmail(field('email', 300));
-        const back = backOf(field('back'));
-        if (!address) return to('/_/account');
-        const attempt = cookieOf(request, CODE_COOKIE).slice(0, 100);
-        const key = `visitor-code:${hashed(attempt)}`;
-        // Taken while it is checked, and put back after a wrong try: two tries at once never both use it.
-        const raw = attempt ? await shared.take(key) : null;
-        const kept = raw ? (JSON.parse(raw) as { email: string; code: string; tries: number; ends: number; link: string; pending?: Pending }) : null;
-        const given = field('code', 20).replace(/\s+/g, '');
-        if (kept && kept.email === address && kept.ends > Date.now() && /^\d{8}$/.test(given) && hashed(`${attempt}:${given}`) === kept.code) {
-          await shared.del(`visitor-code-link:${kept.link}`);
-          return proved(address, back, { 'set-cookie': codeCookie(secure, '', 0) }, kept.pending);
-        }
-        // Wrong tries are counted on the attempt: the fifth spends it.
-        if (kept) {
-          const tries = kept.tries + 1;
-          if (tries >= CODE_TRIES || kept.ends <= Date.now()) await shared.del(`visitor-code-link:${kept.link}`);
-          else await shared.set(key, JSON.stringify({ ...kept, tries }), kept.ends - Date.now());
-        }
-        return codePage(address, back, { text: said.accountCodeWrong, failed: true }, 401, {}, kept?.pending?.provider);
-      }
-      case '/_/account/code/finish': {
-        if (!settings.ways.code && !anyProvider(settings.ways)) return plain('not found', 404);
-        if (!post) return to('/_/account');
-        const t = field('t', 100);
-        const raw = t ? await shared.get(`visitor-code-new:${hashed(t)}`) : null;
-        if (!raw) return draw(said.accountLinkGone, `<p>${linkTo('', said.accountSignIn)}</p>`, undefined, 410);
-        const { email: address, back, pending } = JSON.parse(raw) as { email: string; back: string; pending?: Pending };
-        const named = field('name', 120).trim();
-        if (!named || fields.get('consent') !== 'yes') return finishPage(t, { text: said.accountInvalid, failed: true }, named, 400);
-        if (!(await shared.take(`visitor-code-new:${hashed(t)}`))) return draw(said.accountLinkGone, `<p>${linkTo('', said.accountSignIn)}</p>`, undefined, 410);
-        const visitor = await byEmail(address);
-        if (visitor?.confirmedAt) {
-          if (pending) await linkIdentity(visitor.id, pending);
-          return signIn(visitor, backOf(back));
-        }
-        if (!visitor && settings.signup !== 'open') return signupForm();
-        return welcome(visitor, address, named, backOf(back), pending);
-      }
-      case '/_/account/passkey': {
-        // Signing in with a passkey alone (ADR 0138 d4): the person verified, so no other step.
-        if (!settings.ways.passkey) return plain('not found', 404);
-        if (!post) return to('/_/account');
-        const back = backOf(field('back'));
-        const refused = async (): Promise<Response> => signInForm({ text: said.accountPasskeyFailed, failed: true }, '', back, 401);
-        let answer: AssertionAnswer;
-        let challenge = '';
-        try {
-          answer = JSON.parse(field('answer', 16_000)) as AssertionAnswer;
-          challenge = String((JSON.parse(Buffer.from(String(answer.clientDataJSON), 'base64url').toString()) as { challenge?: unknown }).challenge ?? '').replace(/=+$/, '');
-        } catch {
-          return refused();
-        }
-        // Read and forgotten in one step: of two answers to one question at once, only one signs in.
-        if (!challenge || typeof answer.id !== 'string' || !(await shared.take(`visitor-passkey-sign:${challenge}`))) return refused();
-        const row = await one('SELECT * FROM visitor_passkeys WHERE credential = ?', [answer.id.replace(/=+$/, '').slice(0, 255)]);
-        const kept = row ? asPasskey(row) : null;
-        const visitor = row ? await byId(String(row.visitor_id)) : null;
-        if (!kept || !visitor?.confirmedAt) return refused();
-        try {
-          const count = verifyAssertion(answer, { challenge, origin, rpId, userVerified: true }, kept);
-          await db.run('UPDATE visitor_passkeys SET sign_count = ?, used_at = ? WHERE credential = ?', [count, new Date().toISOString(), kept.id]);
-        } catch {
-          return refused();
-        }
-        return signIn(visitor, back);
-      }
-      case '/_/account/prove': {
-        // Confirm it is you (audit of 2026-12-24): the password, or a code sent to the address for one who has none.
-        if (!me || !post) return to('/_/account');
-        const kept = await byId(me.id);
-        if (!kept) return to('/_/account');
-        const secret = cookieOf(request);
-        const wrong = (sent = false): Promise<Response> => accountPage(me, { text: said.accountProveWrong, failed: true }, 400, true, sent);
-        if (await tooMany(me.email, ip)) return accountPage(me, { text: said.accountTooMany, failed: true }, 429, true);
-        if (hasPassword(kept)) {
-          if (!(await checkHash(field('current', PASSWORD_MAX + 1), kept.password))) {
-            await failed(me.email, ip);
-            return wrong();
-          }
-        } else if (fields.get('send') === 'yes') {
-          if (!(await mailReady())) return accountPage(me, { text: said.accountNoMail, failed: true }, 503, true);
-          const code = newCode();
-          await shared.set(`visitor-prove-code:${hashed(secret)}`, hashed(code), CODE_MS);
-          if (await mayMail(me.email, ip)) await enqueue(me.email, 'proveCode', me.language, { name: me.name, code: `${code.slice(0, 4)} ${code.slice(4)}`, link: `${base}/_/account` });
-          return accountPage(me, { text: said.accountCodeSent.replace('{email}', me.email) }, 200, true, true);
-        } else {
-          const typed = field('code', 20).replace(/\D/g, '');
-          const key = `visitor-prove-code:${hashed(secret)}`;
-          const expected = await shared.get(key);
-          if (!expected || typed.length !== 8 || hashed(typed) !== expected) {
-            await failed(me.email, ip);
-            return wrong(expected !== null);
-          }
-          await shared.del(key);
-        }
-        await shared.set(proofKey(secret), '1', PROVE_MS);
-        return to('/_/account', 'proved');
-      }
-      case '/_/account/passkeys': {
-        // Adding a passkey, by a visitor signed in (ADR 0138 d4).
-        if (!settings.ways.passkey) return plain('not found', 404);
-        if (!me || !post) return to('/_/account');
-        if (!(await provedHere(request))) return accountPage(me, { text: said.accountProveFirst, failed: true }, 403, true);
-        const challenge = await shared.take(`visitor-passkey-new:${me.id}`);
-        const keys = await passkeysOf(me.id);
-        if (keys.length >= PASSKEYS_MAX) return accountPage(me, { text: said.accountPasskeyTooMany, failed: true }, 400);
-        let made: ReturnType<typeof verifyRegistration>;
-        try {
-          if (!challenge) throw new Error('too late');
-          made = verifyRegistration(JSON.parse(field('answer', 16_000)) as RegistrationAnswer, { challenge, origin, rpId });
-        } catch {
-          return accountPage(me, { text: said.accountPasskeyFailed, failed: true }, 400);
-        }
-        if (await one('SELECT credential FROM visitor_passkeys WHERE credential = ?', [made.id])) return accountPage(me, { text: said.accountPasskeyFailed, failed: true }, 400);
-        const named = field('name', 80).trim() || said.accountPasskeys;
-        await db.run('INSERT INTO visitor_passkeys (credential, visitor_id, label, public_key, alg, sign_count, transports, created_at, used_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)', [
-          made.id,
-          me.id,
-          named,
-          made.publicKey,
-          made.alg,
-          made.signCount,
-          made.transports.join(' '),
-          new Date().toISOString(),
-        ]);
-        return to('/_/account', 'passkey');
-      }
-      case '/_/account/passkeys/remove': {
-        if (!me || !post) return to('/_/account');
-        if (!(await provedHere(request))) return accountPage(me, { text: said.accountProveFirst, failed: true }, 403, true);
-        await db.run('DELETE FROM visitor_passkeys WHERE credential = ? AND visitor_id = ?', [field('id', 255), me.id]);
-        return to('/_/account', 'unpasskeyed');
-      }
-      case '/_/account/picture': {
-        if (!me) return to('/_/account');
-        if (!post) {
-          // Their own picture, for My account: theirs only, never kept by a cache.
-          const kept = await store.visitorPicture(me.id);
-          return kept ? new Response(kept.bytes as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'image/webp', 'cache-control': 'private, max-age=3600' } }) : plain('not found', 404);
-        }
-        if (sent?.remove) {
-          await store.setVisitorPicture(me.id, null);
-          return to('/_/account', 'unpictured');
-        }
-        if ((await shared.hit(`visitor-picture:${me.id}`, HOUR)) > PICTURES_PER_HOUR) return accountPage(me, { text: said.accountTooMany, failed: true }, 429);
-        const made = sent?.bytes ? await profilePicture(sent.bytes) : null;
-        if (!made) return accountPage(me, { text: said.accountPictureBad, failed: true }, 400);
-        await store.setVisitorPicture(me.id, made);
-        return to('/_/account', 'picture');
-      }
-      case '/_/account/data': {
-        if (!me) return to('/_/account');
-        const { password: _hidden, invited: _invited, ...account } = me;
-        // Their picture, as it is kept (ADR 0130).
-        const picture = await store.visitorPicture(me.id);
-        const mine = { ...(picture ? { ...account, picture: `data:image/webp;base64,${Buffer.from(picture.bytes).toString('base64')}` } : account), ...(await passkeysShown(me.id)), ...(await identitiesShown(me.id)) };
-        // With what each extension keeps of them: their courses, their bookings (ADR 0089 step 6).
-        const kept = (await deps.data?.(me.id)) ?? {};
-        return new Response(JSON.stringify(Object.keys(kept).length ? { ...mine, extensions: kept } : mine, null, 2), {
-          headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'private, no-store', 'content-disposition': 'attachment; filename="my-account.json"' },
-        });
-      }
-      case '/_/account/profile': {
-        if (!me || !post) return to('/_/account');
-        const named = field('name', 120).trim();
-        const address = cleanEmail(field('email', 300));
-        if (!named || !address) return accountPage(me, { text: said.accountInvalid, failed: true }, 400);
-        await db.run('UPDATE visitors SET name = ? WHERE id = ?', [named, me.id]);
-        if (address === me.email) return to('/_/account', 'saved');
-        // A new address only once it is them (audit of 2026-12-24): the name is kept either way.
-        if (!(await provedHere(request))) return accountPage({ ...me, name: named }, { text: said.accountProveFirst, failed: true }, 403, true);
-        // A new address is confirmed by a link sent to it; whether another account has it is never said.
-        if (!(await mailReady())) return accountPage({ ...me, name: named }, { text: said.accountNoMail, failed: true }, 503);
-        if (!(await byEmail(address)) && (await mayMail(address, ip))) await enqueue(address, 'confirm', me.language, { name: named, link: linkUrl(await makeLink('email', me.id, { email: address })) });
-        return accountPage({ ...me, name: named }, { text: said.accountEmailSent.replace('{email}', address) });
-      }
-      case '/_/account/password': {
-        if (!me || !post) return to('/_/account');
-        if (await tooMany(me.email, ip)) return accountPage(me, { text: said.accountTooMany, failed: true }, 429);
-        // One without a password sets a first one, while passwords are offered (ADR 0138 d6).
-        if (!hasPassword(me) && !settings.ways.password) return to('/_/account');
-        // A first password is a way to sign in, and would then confirm it is them: set only once it is them.
-        if (!hasPassword(me) && !(await provedHere(request))) return accountPage(me, { text: said.accountProveFirst, failed: true }, 403, true);
-        if (hasPassword(me) && !(await checkHash(field('current', PASSWORD_MAX + 1), me.password))) {
-          await failed(me.email, ip);
-          return accountPage(me, { text: said.accountWrong, failed: true }, 401);
-        }
-        const chosen = field('password', PASSWORD_MAX + 1);
-        const weak = passwordProblem(chosen);
-        if (weak) return accountPage(me, { text: weak, failed: true }, 400);
-        await db.run('UPDATE visitors SET password = ? WHERE id = ?', [await Bun.password.hash(chosen, { algorithm: 'argon2id' }), me.id]);
-        // Signed out everywhere else; signed in here again.
-        await db.run('DELETE FROM visitor_sessions WHERE visitor_id = ?', [me.id]);
-        return to('/_/account', 'password', { 'set-cookie': cookie(secure, await startSession(me.id), SESSION_DAYS * 86_400) });
-      }
-      case '/_/account/delete': {
-        if (!me || !post) return to('/_/account');
-        if (await tooMany(me.email, ip)) return accountPage(me, { text: said.accountTooMany, failed: true }, 429);
-        if (!hasPassword(me) ? fields.get('sure') !== 'yes' : !(await checkHash(field('current', PASSWORD_MAX + 1), me.password))) {
-          await failed(me.email, ip);
-          return accountPage(me, { text: said.accountWrong, failed: true }, 401);
-        }
-        await enqueue(me.email, 'deleted', me.language, { name: me.name, link: '' });
-        await remove(me.id);
-        return to('/_/account', 'deleted', { 'set-cookie': cookie(secure, '', 0) });
-      }
-      case '/_/account/signout': {
-        if (!post) return to('/_/account');
-        if (secret) await db.run('DELETE FROM visitor_sessions WHERE id = ?', [hashed(secret)]);
-        return to('/_/account', 'out', { 'set-cookie': cookie(secure, '', 0) });
-      }
-      default:
-        return plain('not found', 404);
-    }
+    return { request, url, ip, route, site, settings, secret, me, post, fields, sent, field, language, query, said, at, field_, form, name, email, password, consent, linkTo, frame, withScript, draw, to, secure, signIn, mailReady, proved, welcome, base, linkUrl, NOTICES, shownNotice, codeForm, signInForm, providerButtons, origin, rpId, passkeyForm, passkeysPart, waysPart, sendCode, withCookie, withProvider, addressPage, codePage, finishPage, signupForm, accountPage, provePart, picturePart, hasPassword, passwordPart, sure, sectionPart, levelsPart, passwordProblem };
   }
+  /** One request to a page of My account, read by `visitOf`. */
+  type Visit = Exclude<Awaited<ReturnType<typeof visitOf>>, Response>;
+
+  /** `/_/account`. */
+  async function accountHome(visit: Visit): Promise<Response> {
+    const { request, url, me, post, shownNotice, signInForm, accountPage } = visit;
+    if (post) return plain('not found', 404);
+    if (me) return accountPage(me, shownNotice(), 200, url.searchParams.has('prove') && !(await provedHere(request)));
+    return signInForm(shownNotice(), '', backOf(url.searchParams.get('back') ?? ''));
+  }
+
+  /** `/_/account/signin`. */
+  async function accountSignin(visit: Visit): Promise<Response> {
+    const { ip, settings, post, field, language, said, name, email, password, to, signIn, linkUrl, signInForm } = visit;
+    if (!post || !settings.ways.password) return to('/_/account');
+    const address = cleanEmail(field('email', 300));
+    const back = backOf(field('back'));
+    if (await tooMany(address, ip)) return signInForm({ text: said.accountTooMany, failed: true }, address, back, 429);
+    const visitor = address ? await byEmail(address) : null;
+    const given = field('current', PASSWORD_MAX + 1);
+    if (visitor?.confirmedAt && (await checkHash(given, visitor.password))) {
+      await tries.clear(address, ip);
+      return signIn(visitor, back);
+    }
+    await failed(address, ip);
+    // An address not yet confirmed, with the password it was signed up with: the link goes again.
+    if (visitor && !visitor.confirmedAt) {
+      const pending = await db.rows<Row>("SELECT data FROM visitor_links WHERE visitor_id = ? AND kind = 'confirm' ORDER BY expires_at DESC LIMIT 3", [visitor.id]);
+      for (const row of pending) {
+        const data = JSON.parse(String(row.data)) as { password?: string; name?: string; language?: string };
+        if (data.password && (await checkHash(given, data.password))) {
+          if (await mayMail(address, ip)) await enqueue(address, 'confirm', data.language ?? language, { name: data.name ?? '', link: linkUrl(await makeLink('confirm', visitor.id, data)) });
+          return signInForm({ text: said.accountNotConfirmed, failed: true }, address, back, 403);
+        }
+      }
+    }
+    return signInForm({ text: said.accountWrong, failed: true }, address, back, 401);
+  }
+
+  /** `/_/account/signup`. */
+  async function accountSignup(visit: Visit): Promise<Response> {
+    const { ip, settings, me, post, fields, field, language, said, name, email, password, consent, draw, to, mailReady, linkUrl, signupForm, passwordProblem } = visit;
+    if (me) return to('/_/account');
+    if (!post || settings.signup !== 'open' || !settings.ways.password) return signupForm();
+    const typed = { name: field('name', 120).trim(), email: field('email', 300).trim() };
+    const address = cleanEmail(typed.email);
+    const chosen = field('password', PASSWORD_MAX + 1);
+    if (!typed.name || !address || fields.get('consent') !== 'yes') return signupForm({ text: said.accountInvalid, failed: true }, typed, 400);
+    const weak = passwordProblem(chosen);
+    if (weak) return signupForm({ text: weak, failed: true }, typed, 400);
+    if (!(await mailReady())) return signupForm({ text: said.accountNoMail, failed: true }, typed, 503);
+    const checkMail = (): Response => draw(said.accountSignUp, `<p class="lead" data-account-check-mail>${escape(said.accountCheckMail.replace('{email}', address))}</p>`);
+    // Whether the address has an account is never said: the page is the same either way.
+    if (!(await mayMail(address, ip))) return checkMail();
+    let visitor = await byEmail(address);
+    if (visitor?.confirmedAt || visitor?.invited) return checkMail();
+    const id = visitor?.id ?? crypto.randomUUID();
+    if (!visitor) {
+      await db.run('INSERT INTO visitors (id, email, name, password, language, created_at, confirmed_at, last_at) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)', [id, address, typed.name, '', language, new Date().toISOString()]);
+      visitor = await byId(id);
+    }
+    // The password, the name and the language go with the link: whoever opens it, from that mailbox, takes the account as they asked for it.
+    const data = { password: await Bun.password.hash(chosen, { algorithm: 'argon2id' }), name: typed.name, language };
+    await enqueue(address, 'confirm', language, { name: typed.name, link: linkUrl(await makeLink('confirm', id, data)) });
+    return checkMail();
+  }
+
+  /** `/_/account/forgot`. */
+  async function accountForgot(visit: Visit): Promise<Response> {
+    const { ip, settings, post, sent, field, said, form, name, email, linkTo, draw, to, mailReady, linkUrl } = visit;
+    if (!settings.ways.password) return to('/_/account');
+    const hint = `<p class="lead">${escape(said.accountForgotHint)}</p>`;
+    const forgotForm = (notice?: Notice): Response => draw(said.accountForgot, hint + form('/forgot', email(), said.accountForgotSend) + `<p>${linkTo('', said.accountSignIn)}</p>`, notice);
+    if (!(await mailReady())) return draw(said.accountForgot, `<p class="lead">${escape(said.accountNoMail)}</p>`, undefined, 503);
+    if (!post) return forgotForm();
+    const address = cleanEmail(field('email', 300));
+    const visitor = address ? await byEmail(address) : null;
+    if (visitor?.confirmedAt && (await mayMail(address, ip))) await enqueue(address, 'reset', visitor.language, { name: visitor.name, link: linkUrl(await makeLink('reset', visitor.id)) });
+    return draw(said.accountForgot, `<p class="lead" data-account-forgot-sent>${escape(said.accountForgotSent)}</p><p>${linkTo('', said.accountSignIn)}</p>`);
+  }
+
+  /** `/_/account/link`. */
+  async function accountLink(visit: Visit): Promise<Response> {
+    const { url, ip, site, settings, post, fields, field, language, said, form, name, email, password, consent, linkTo, draw, to, signIn, welcome, base, passwordProblem } = visit;
+    const k = (url.searchParams.get('k') ?? field('k', 100)).slice(0, 100);
+    const found = await link(k);
+    const gone = (): Response => draw(said.accountLinkGone, `<p>${linkTo('', said.accountSignIn)}</p>`, undefined, 410);
+    if (!found) return gone();
+    const hidden = { k, ...(language === site.language ? {} : { l: language }) };
+    if (found.kind === 'confirm' || found.kind === 'email') {
+      if (!post) return draw(said.accountConfirm, `<p class="lead">${escape(said.accountConfirmHint)}</p>` + form('/link', '', said.accountConfirmButton, hidden));
+      const spent = await link(k, true);
+      if (!spent) return gone();
+      const { visitor, data } = spent;
+      if (spent.kind === 'email') {
+        const address = cleanEmail(String(data.email ?? ''));
+        if (!address || (await byEmail(address))) return gone();
+        await db.run('UPDATE visitors SET email = ? WHERE id = ?', [address, visitor.id]);
+        // The old address is told, so a change they did not make does not go unseen.
+        if (visitor.email && visitor.email !== address) await enqueue(visitor.email, 'addressChanged', visitor.language, { name: visitor.name, email: address, link: `${base}/_/account` });
+        return to('/_/account', 'saved');
+      }
+      if (visitor.confirmedAt) return gone();
+      const kept = { name: String(data.name ?? visitor.name).slice(0, 120), language: String(data.language ?? visitor.language).slice(0, 20) };
+      await db.run('UPDATE visitors SET password = ?, name = ?, language = ?, confirmed_at = ? WHERE id = ?', [String(data.password ?? ''), kept.name, kept.language, new Date().toISOString(), visitor.id]);
+      await db.run("DELETE FROM visitor_links WHERE visitor_id = ? AND kind = 'confirm'", [visitor.id]);
+      await welcomed(visitor.id);
+      await enqueue(visitor.email, 'welcome', kept.language, { name: kept.name, link: `${base}/_/account` });
+      return signIn(visitor, '', 'confirmed');
+    }
+    const isInvite = found.kind === 'invite';
+    const title = isInvite ? said.accountJoin : said.accountChoosePassword;
+    const choose = (notice?: Notice, status = 200): Response =>
+      draw(
+        title,
+        (isInvite ? `<p class="lead">${escape(said.accountJoinHint)}</p>` : '') +
+          form('/link', (isInvite ? name(found.visitor.name) : '') + password(said.accountNewPassword, 'new-password') + (isInvite ? consent(settings.privacy) : ''), isInvite ? said.accountMake : said.accountChoosePassword, hidden),
+        notice,
+        status,
+      );
+    if (!post) return choose();
+    const chosen = field('password', PASSWORD_MAX + 1);
+    const named = field('name', 120).trim();
+    const weak = passwordProblem(chosen);
+    if (weak) return choose({ text: weak, failed: true }, 400);
+    if (isInvite && (!named || fields.get('consent') !== 'yes')) return choose({ text: said.accountInvalid, failed: true }, 400);
+    const spent = await link(k, true);
+    if (!spent) return gone();
+    const hash = await Bun.password.hash(chosen, { algorithm: 'argon2id' });
+    await db.run('DELETE FROM visitor_sessions WHERE visitor_id = ?', [spent.visitor.id]);
+    if (isInvite) {
+      await db.run('UPDATE visitors SET password = ?, name = ?, language = ?, confirmed_at = ? WHERE id = ?', [hash, named, language, new Date().toISOString(), spent.visitor.id]);
+      await welcomed(spent.visitor.id);
+      await enqueue(spent.visitor.email, 'welcome', language, { name: named, link: `${base}/_/account` });
+    } else await db.run('UPDATE visitors SET password = ? WHERE id = ?', [hash, spent.visitor.id]);
+    await tries.clear(spent.visitor.email, ip);
+    return signIn(spent.visitor, '', isInvite ? 'confirmed' : 'password');
+  }
+
+  /** `/_/account/code`. */
+  async function accountCode(visit: Visit): Promise<Response> {
+    const { url, ip, site, settings, me, post, field, language, said, at, form, name, email, linkTo, draw, to, secure, mailReady, base, signInForm, codePage } = visit;
+    // A code by e-mail (ADR 0138 d3): asked for, then its link opened.
+    // Its link also comes with the code a provider's sign-in asks for (ADR 0138 d6).
+    if (!settings.ways.code && !(anyProvider(settings.ways) && !post)) return plain('not found', 404);
+    if (me) return to('/_/account');
+    if (!post) {
+      const k = (url.searchParams.get('k') ?? '').slice(0, 100);
+      if (!k || !(await shared.get(`visitor-code-link:${hashed(k)}`))) return draw(said.accountLinkGone, `<p>${linkTo('', said.accountSignIn)}</p>`, undefined, 410);
+      // A click: mail programs that open links to look at them do not sign anyone in.
+      return draw(said.accountCodeLink.replace('{site}', site.name), `<p class="lead">${escape(said.accountCodeLinkHint)}</p>` + form('/code/check', '', said.accountCodeCheck, { k }));
+    }
+    const address = cleanEmail(field('email', 300));
+    const back = backOf(field('back'));
+    if (!address) return signInForm({ text: said.accountInvalid, failed: true }, '', back, 400);
+    if (!(await mailReady())) return signInForm({ text: said.accountNoMail, failed: true }, address, back, 503);
+    const visitor = await byEmail(address);
+    // Only to an account, or to someone new where anyone may sign up; the page is the same either way.
+    // Each ask is an attempt of its own, tied to this browser by a cookie: a code works only where it was asked for,
+    // and wrong tries spend only that attempt, so nobody can keep another from signing in (ADR 0138 d3).
+    const attempt = newSecret();
+    if (
+      (visitor || settings.signup === 'open') &&
+      (await shared.hit(`visitor-code-mail:${hashed(address)}`, HOUR)) <= CODES_PER_ADDRESS &&
+      (await shared.hit(`visitor-mail-from:${hashed(ip || 'unknown')}`, HOUR)) <= MAILS_PER_VISITOR
+    ) {
+      const code = newCode();
+      const k = newSecret();
+      const ends = Date.now() + CODE_MS;
+      await shared.set(`visitor-code:${hashed(attempt)}`, JSON.stringify({ email: address, code: hashed(`${attempt}:${code}`), tries: 0, ends, link: hashed(k) }), CODE_MS);
+      await shared.set(`visitor-code-link:${hashed(k)}`, JSON.stringify({ email: address, back, attempt: hashed(attempt) }), CODE_MS);
+      const params = new URLSearchParams({ k });
+      if (language !== site.language) params.set('l', language);
+      await enqueue(address, 'signInCode', visitor?.language ?? language, { name: visitor?.name ?? '', code: `${code.slice(0, 4)} ${code.slice(4)}`, link: `${base}/_/account/code?${params}` });
+    }
+    return codePage(address, back, undefined, 200, { 'set-cookie': codeCookie(secure, attempt, CODE_MS / 1000) });
+  }
+
+  /** `/_/account/code/check`. */
+  async function accountCodeCheck(visit: Visit): Promise<Response> {
+    const { request, settings, post, field, said, at, email, linkTo, draw, to, secure, proved, codePage } = visit;
+    // Also the code a provider's sign-in asks for (ADR 0138 d6).
+    if (!settings.ways.code && !anyProvider(settings.ways)) return plain('not found', 404);
+    if (!post) return to('/_/account');
+    const k = field('k', 100);
+    if (k) {
+      const raw = await shared.take(`visitor-code-link:${hashed(k)}`);
+      if (!raw) return draw(said.accountLinkGone, `<p>${linkTo('', said.accountSignIn)}</p>`, undefined, 410);
+      const { email: address, back, attempt, pending } = JSON.parse(raw) as { email: string; back: string; attempt: string; pending?: Pending };
+      await shared.del(`visitor-code:${attempt}`);
+      // A provider waiting on the address is linked only in the browser that started it (ADR 0138 d6); elsewhere the link signs in, and links nothing.
+      const here = hashed(cookieOf(request, CODE_COOKIE).slice(0, 100)) === attempt;
+      return proved(address, backOf(back), here ? { 'set-cookie': codeCookie(secure, '', 0) } : {}, here ? pending : undefined);
+    }
+    const address = cleanEmail(field('email', 300));
+    const back = backOf(field('back'));
+    if (!address) return to('/_/account');
+    const attempt = cookieOf(request, CODE_COOKIE).slice(0, 100);
+    const key = `visitor-code:${hashed(attempt)}`;
+    // Taken while it is checked, and put back after a wrong try: two tries at once never both use it.
+    const raw = attempt ? await shared.take(key) : null;
+    const kept = raw ? (JSON.parse(raw) as { email: string; code: string; tries: number; ends: number; link: string; pending?: Pending }) : null;
+    const given = field('code', 20).replace(/\s+/g, '');
+    if (kept && kept.email === address && kept.ends > Date.now() && /^\d{8}$/.test(given) && hashed(`${attempt}:${given}`) === kept.code) {
+      await shared.del(`visitor-code-link:${kept.link}`);
+      return proved(address, back, { 'set-cookie': codeCookie(secure, '', 0) }, kept.pending);
+    }
+    // Wrong tries are counted on the attempt: the fifth spends it.
+    if (kept) {
+      const tries = kept.tries + 1;
+      if (tries >= CODE_TRIES || kept.ends <= Date.now()) await shared.del(`visitor-code-link:${kept.link}`);
+      else await shared.set(key, JSON.stringify({ ...kept, tries }), kept.ends - Date.now());
+    }
+    return codePage(address, back, { text: said.accountCodeWrong, failed: true }, 401, {}, kept?.pending?.provider);
+  }
+
+  /** `/_/account/code/finish`. */
+  async function accountCodeFinish(visit: Visit): Promise<Response> {
+    const { settings, post, fields, field, said, name, email, consent, linkTo, draw, to, signIn, welcome, finishPage, signupForm } = visit;
+    if (!settings.ways.code && !anyProvider(settings.ways)) return plain('not found', 404);
+    if (!post) return to('/_/account');
+    const t = field('t', 100);
+    const raw = t ? await shared.get(`visitor-code-new:${hashed(t)}`) : null;
+    if (!raw) return draw(said.accountLinkGone, `<p>${linkTo('', said.accountSignIn)}</p>`, undefined, 410);
+    const { email: address, back, pending } = JSON.parse(raw) as { email: string; back: string; pending?: Pending };
+    const named = field('name', 120).trim();
+    if (!named || fields.get('consent') !== 'yes') return finishPage(t, { text: said.accountInvalid, failed: true }, named, 400);
+    if (!(await shared.take(`visitor-code-new:${hashed(t)}`))) return draw(said.accountLinkGone, `<p>${linkTo('', said.accountSignIn)}</p>`, undefined, 410);
+    const visitor = await byEmail(address);
+    if (visitor?.confirmedAt) {
+      if (pending) await linkIdentity(visitor.id, pending);
+      return signIn(visitor, backOf(back));
+    }
+    if (!visitor && settings.signup !== 'open') return signupForm();
+    return welcome(visitor, address, named, backOf(back), pending);
+  }
+
+  /** `/_/account/passkey`. */
+  async function accountPasskey(visit: Visit): Promise<Response> {
+    const { settings, post, field, said, at, to, signIn, signInForm, origin, rpId } = visit;
+    // Signing in with a passkey alone (ADR 0138 d4): the person verified, so no other step.
+    if (!settings.ways.passkey) return plain('not found', 404);
+    if (!post) return to('/_/account');
+    const back = backOf(field('back'));
+    const refused = async (): Promise<Response> => signInForm({ text: said.accountPasskeyFailed, failed: true }, '', back, 401);
+    let answer: AssertionAnswer;
+    let challenge = '';
+    try {
+      answer = JSON.parse(field('answer', 16_000)) as AssertionAnswer;
+      challenge = String((JSON.parse(Buffer.from(String(answer.clientDataJSON), 'base64url').toString()) as { challenge?: unknown }).challenge ?? '').replace(/=+$/, '');
+    } catch {
+      return refused();
+    }
+    // Read and forgotten in one step: of two answers to one question at once, only one signs in.
+    if (!challenge || typeof answer.id !== 'string' || !(await shared.take(`visitor-passkey-sign:${challenge}`))) return refused();
+    const row = await one('SELECT * FROM visitor_passkeys WHERE credential = ?', [answer.id.replace(/=+$/, '').slice(0, 255)]);
+    const kept = row ? asPasskey(row) : null;
+    const visitor = row ? await byId(String(row.visitor_id)) : null;
+    if (!kept || !visitor?.confirmedAt) return refused();
+    try {
+      const count = verifyAssertion(answer, { challenge, origin, rpId, userVerified: true }, kept);
+      await db.run('UPDATE visitor_passkeys SET sign_count = ?, used_at = ? WHERE credential = ?', [count, new Date().toISOString(), kept.id]);
+    } catch {
+      return refused();
+    }
+    return signIn(visitor, back);
+  }
+
+  /** `/_/account/prove`. */
+  async function accountProve(visit: Visit): Promise<Response> {
+    const { request, ip, me, post, fields, sent, field, said, name, email, password, to, mailReady, proved, base, accountPage, hasPassword } = visit;
+    // Confirm it is you (audit of 2026-12-24): the password, or a code sent to the address for one who has none.
+    if (!me || !post) return to('/_/account');
+    const kept = await byId(me.id);
+    if (!kept) return to('/_/account');
+    const secret = cookieOf(request);
+    const wrong = (sent = false): Promise<Response> => accountPage(me, { text: said.accountProveWrong, failed: true }, 400, true, sent);
+    if (await tooMany(me.email, ip)) return accountPage(me, { text: said.accountTooMany, failed: true }, 429, true);
+    if (hasPassword(kept)) {
+      if (!(await checkHash(field('current', PASSWORD_MAX + 1), kept.password))) {
+        await failed(me.email, ip);
+        return wrong();
+      }
+    } else if (fields.get('send') === 'yes') {
+      if (!(await mailReady())) return accountPage(me, { text: said.accountNoMail, failed: true }, 503, true);
+      const code = newCode();
+      await shared.set(`visitor-prove-code:${hashed(secret)}`, hashed(code), CODE_MS);
+      if (await mayMail(me.email, ip)) await enqueue(me.email, 'proveCode', me.language, { name: me.name, code: `${code.slice(0, 4)} ${code.slice(4)}`, link: `${base}/_/account` });
+      return accountPage(me, { text: said.accountCodeSent.replace('{email}', me.email) }, 200, true, true);
+    } else {
+      const typed = field('code', 20).replace(/\D/g, '');
+      const key = `visitor-prove-code:${hashed(secret)}`;
+      const expected = await shared.get(key);
+      if (!expected || typed.length !== 8 || hashed(typed) !== expected) {
+        await failed(me.email, ip);
+        return wrong(expected !== null);
+      }
+      await shared.del(key);
+    }
+    await shared.set(proofKey(secret), '1', PROVE_MS);
+    return to('/_/account', 'proved');
+  }
+
+  /** `/_/account/passkeys`. */
+  async function accountPasskeys(visit: Visit): Promise<Response> {
+    const { request, settings, me, post, field, said, name, to, origin, rpId, accountPage } = visit;
+    // Adding a passkey, by a visitor signed in (ADR 0138 d4).
+    if (!settings.ways.passkey) return plain('not found', 404);
+    if (!me || !post) return to('/_/account');
+    if (!(await provedHere(request))) return accountPage(me, { text: said.accountProveFirst, failed: true }, 403, true);
+    const challenge = await shared.take(`visitor-passkey-new:${me.id}`);
+    const keys = await passkeysOf(me.id);
+    if (keys.length >= PASSKEYS_MAX) return accountPage(me, { text: said.accountPasskeyTooMany, failed: true }, 400);
+    let made: ReturnType<typeof verifyRegistration>;
+    try {
+      if (!challenge) throw new Error('too late');
+      made = verifyRegistration(JSON.parse(field('answer', 16_000)) as RegistrationAnswer, { challenge, origin, rpId });
+    } catch {
+      return accountPage(me, { text: said.accountPasskeyFailed, failed: true }, 400);
+    }
+    if (await one('SELECT credential FROM visitor_passkeys WHERE credential = ?', [made.id])) return accountPage(me, { text: said.accountPasskeyFailed, failed: true }, 400);
+    const named = field('name', 80).trim() || said.accountPasskeys;
+    await db.run('INSERT INTO visitor_passkeys (credential, visitor_id, label, public_key, alg, sign_count, transports, created_at, used_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)', [
+      made.id,
+      me.id,
+      named,
+      made.publicKey,
+      made.alg,
+      made.signCount,
+      made.transports.join(' '),
+      new Date().toISOString(),
+    ]);
+    return to('/_/account', 'passkey');
+  }
+
+  /** `/_/account/passkeys/remove`. */
+  async function accountPasskeysRemove(visit: Visit): Promise<Response> {
+    const { request, me, post, field, said, to, accountPage } = visit;
+    if (!me || !post) return to('/_/account');
+    if (!(await provedHere(request))) return accountPage(me, { text: said.accountProveFirst, failed: true }, 403, true);
+    await db.run('DELETE FROM visitor_passkeys WHERE credential = ? AND visitor_id = ?', [field('id', 255), me.id]);
+    return to('/_/account', 'unpasskeyed');
+  }
+
+  /** `/_/account/picture`. */
+  async function accountPicture(visit: Visit): Promise<Response> {
+    const { me, post, sent, said, to, accountPage } = visit;
+    if (!me) return to('/_/account');
+    if (!post) {
+      // Their own picture, for My account: theirs only, never kept by a cache.
+      const kept = await store.visitorPicture(me.id);
+      return kept ? new Response(kept.bytes as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'image/webp', 'cache-control': 'private, max-age=3600' } }) : plain('not found', 404);
+    }
+    if (sent?.remove) {
+      await store.setVisitorPicture(me.id, null);
+      return to('/_/account', 'unpictured');
+    }
+    if ((await shared.hit(`visitor-picture:${me.id}`, HOUR)) > PICTURES_PER_HOUR) return accountPage(me, { text: said.accountTooMany, failed: true }, 429);
+    const made = sent?.bytes ? await profilePicture(sent.bytes) : null;
+    if (!made) return accountPage(me, { text: said.accountPictureBad, failed: true }, 400);
+    await store.setVisitorPicture(me.id, made);
+    return to('/_/account', 'picture');
+  }
+
+  /** `/_/account/data`. */
+  async function accountData(visit: Visit): Promise<Response> {
+    const { me, password, to } = visit;
+    if (!me) return to('/_/account');
+    const { password: _hidden, invited: _invited, ...account } = me;
+    // Their picture, as it is kept (ADR 0130).
+    const picture = await store.visitorPicture(me.id);
+    const mine = { ...(picture ? { ...account, picture: `data:image/webp;base64,${Buffer.from(picture.bytes).toString('base64')}` } : account), ...(await passkeysShown(me.id)), ...(await identitiesShown(me.id)) };
+    // With what each extension keeps of them: their courses, their bookings (ADR 0089 step 6).
+    const kept = (await deps.data?.(me.id)) ?? {};
+    return new Response(JSON.stringify(Object.keys(kept).length ? { ...mine, extensions: kept } : mine, null, 2), {
+      headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'private, no-store', 'content-disposition': 'attachment; filename="my-account.json"' },
+    });
+  }
+
+  /** `/_/account/profile`. */
+  async function accountProfile(visit: Visit): Promise<Response> {
+    const { request, ip, me, post, sent, field, said, name, email, to, mailReady, linkUrl, accountPage } = visit;
+    if (!me || !post) return to('/_/account');
+    const named = field('name', 120).trim();
+    const address = cleanEmail(field('email', 300));
+    if (!named || !address) return accountPage(me, { text: said.accountInvalid, failed: true }, 400);
+    await db.run('UPDATE visitors SET name = ? WHERE id = ?', [named, me.id]);
+    if (address === me.email) return to('/_/account', 'saved');
+    // A new address only once it is them (audit of 2026-12-24): the name is kept either way.
+    if (!(await provedHere(request))) return accountPage({ ...me, name: named }, { text: said.accountProveFirst, failed: true }, 403, true);
+    // A new address is confirmed by a link sent to it; whether another account has it is never said.
+    if (!(await mailReady())) return accountPage({ ...me, name: named }, { text: said.accountNoMail, failed: true }, 503);
+    if (!(await byEmail(address)) && (await mayMail(address, ip))) await enqueue(address, 'confirm', me.language, { name: named, link: linkUrl(await makeLink('email', me.id, { email: address })) });
+    return accountPage({ ...me, name: named }, { text: said.accountEmailSent.replace('{email}', address) });
+  }
+
+  /** `/_/account/password`. */
+  async function accountPassword(visit: Visit): Promise<Response> {
+    const { request, ip, settings, me, post, field, said, password, to, secure, accountPage, hasPassword, passwordProblem } = visit;
+    if (!me || !post) return to('/_/account');
+    if (await tooMany(me.email, ip)) return accountPage(me, { text: said.accountTooMany, failed: true }, 429);
+    // One without a password sets a first one, while passwords are offered (ADR 0138 d6).
+    if (!hasPassword(me) && !settings.ways.password) return to('/_/account');
+    // A first password is a way to sign in, and would then confirm it is them: set only once it is them.
+    if (!hasPassword(me) && !(await provedHere(request))) return accountPage(me, { text: said.accountProveFirst, failed: true }, 403, true);
+    if (hasPassword(me) && !(await checkHash(field('current', PASSWORD_MAX + 1), me.password))) {
+      await failed(me.email, ip);
+      return accountPage(me, { text: said.accountWrong, failed: true }, 401);
+    }
+    const chosen = field('password', PASSWORD_MAX + 1);
+    const weak = passwordProblem(chosen);
+    if (weak) return accountPage(me, { text: weak, failed: true }, 400);
+    await db.run('UPDATE visitors SET password = ? WHERE id = ?', [await Bun.password.hash(chosen, { algorithm: 'argon2id' }), me.id]);
+    // Signed out everywhere else; signed in here again.
+    await db.run('DELETE FROM visitor_sessions WHERE visitor_id = ?', [me.id]);
+    return to('/_/account', 'password', { 'set-cookie': cookie(secure, await startSession(me.id), SESSION_DAYS * 86_400) });
+  }
+
+  /** `/_/account/delete`. */
+  async function accountDelete(visit: Visit): Promise<Response> {
+    const { ip, me, post, fields, field, said, name, to, secure, accountPage, hasPassword, sure } = visit;
+    if (!me || !post) return to('/_/account');
+    if (await tooMany(me.email, ip)) return accountPage(me, { text: said.accountTooMany, failed: true }, 429);
+    if (!hasPassword(me) ? fields.get('sure') !== 'yes' : !(await checkHash(field('current', PASSWORD_MAX + 1), me.password))) {
+      await failed(me.email, ip);
+      return accountPage(me, { text: said.accountWrong, failed: true }, 401);
+    }
+    await enqueue(me.email, 'deleted', me.language, { name: me.name, link: '' });
+    await remove(me.id);
+    return to('/_/account', 'deleted', { 'set-cookie': cookie(secure, '', 0) });
+  }
+
+  /** `/_/account/signout`. */
+  async function accountSignout(visit: Visit): Promise<Response> {
+    const { secret, post, to, secure } = visit;
+    if (!post) return to('/_/account');
+    if (secret) await db.run('DELETE FROM visitor_sessions WHERE id = ?', [hashed(secret)]);
+    return to('/_/account', 'out', { 'set-cookie': cookie(secure, '', 0) });
+  }
+
+  /** Each page of My account, by its address. */
+  const ACCOUNT_PAGES = new Map<string, (visit: Visit) => Promise<Response>>([
+    ['/_/account', accountHome],
+    ['/_/account/signin', accountSignin],
+    ['/_/account/signup', accountSignup],
+    ['/_/account/forgot', accountForgot],
+    ['/_/account/link', accountLink],
+    ['/_/account/code', accountCode],
+    ['/_/account/code/check', accountCodeCheck],
+    ['/_/account/code/finish', accountCodeFinish],
+    ['/_/account/passkey', accountPasskey],
+    ['/_/account/prove', accountProve],
+    ['/_/account/passkeys', accountPasskeys],
+    ['/_/account/passkeys/remove', accountPasskeysRemove],
+    ['/_/account/picture', accountPicture],
+    ['/_/account/data', accountData],
+    ['/_/account/profile', accountProfile],
+    ['/_/account/password', accountPassword],
+    ['/_/account/delete', accountDelete],
+    ['/_/account/signout', accountSignout],
+  ]);
 
   const json = (data: unknown, status = 200): Response =>
     new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
