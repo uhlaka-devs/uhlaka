@@ -26,17 +26,14 @@ import { openMailQueue } from './mail-queue.ts';
 import { startRuntime } from './runtime.ts';
 import { zoneFor } from './stats.ts';
 import { isValkeyAddress, openShared, type Shared, shownAddress, switchable, testValkey } from './shared.ts';
-
-/** The admin's own addresses; every other is the site's (ADR 0044). */
-const ADMIN_PATHS = new Set(['/admin', '/preview']);
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compile } from 'svelte/compiler';
-import { exampleWordsIn, importRedirects, likelyPage, prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_PACKAGE_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, DISPLAY_NAME, type LanguagePack, defaultTemplate, MEDIA_MAX_BYTES, MEDIA_PREFIX, UPLOAD_MAX_BYTES, EMBED_ORIGINS, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, normalizeSite, parseSiteStyle, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss, fontSlug, defaultSitePage, isSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage, withOwnPart, FieldRulesError, FormulaError, CLOSED_LAYOUT, closedSite, slugify, stockKey, cleanPerson, PEOPLE_AT_ONCE, type PersonBrought, entryTextKeys, textPlaces, localizeBlocks, queryEntries } from '../core/index.ts';
+import { exampleWordsIn, importRedirects, likelyPage, prefixOf, typeIn, SECTION_KIND, type Block, cleanSeo, type Form, fillSections, takeWords, withAreas, type Site, siteIn, type PlacedPage, translatedPage, cleanRow, EXTENSION_PACKAGE_MAX_BYTES, type ExtensionManifest, extensionAsks, extensionWord, missingTypes, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, type ContentType, defaultTemplate, MEDIA_PREFIX, UPLOAD_MAX_BYTES, normalizePage, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, normalizeSite, parseSiteStyle, pagesIn, POSTS_TYPE, reservedSlugs, slugProblem, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss, fontSlug, defaultSitePage, isSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage, withOwnPart, FieldRulesError, FormulaError, CLOSED_LAYOUT, closedSite, slugify, stockKey, cleanPerson, PEOPLE_AT_ONCE, type PersonBrought, entryTextKeys, textPlaces, queryEntries } from '../core/index.ts';
 import type { EntryLists } from '../blocks/editing.ts';
 import { readOldSite, type SiteFetch, siteImages, siteRoot } from '../import/crawl.ts';
 import { planOldSite } from '../import/oldsite.ts';
-import { type FetchImage, fetchImage as fetchOverNetwork, IMPORT_MAX_BYTES, type ImportReport, runImport } from '../import/run.ts';
+import { type FetchImage, fetchImage as fetchOverNetwork, IMPORT_MAX_BYTES, runImport } from '../import/run.ts';
 import { type ImportPlan, planImport } from '../import/wxr.ts';
 import { contentPreview, isContentFile, readContentFile, runContentImport } from '../import/uhlaka.ts';
 import { contentFileName, contentParts, exportContent } from './transfer.ts';
@@ -86,7 +83,22 @@ import { mediaStorage } from './media-storage.ts';
 import { indexNow } from './indexnow.ts';
 import { seoRows, setSeo } from './seo-table.ts';
 import { keptText } from './compress.ts';
-
+import {
+  ADMIN_PATHS,
+  SECURITY,
+  html,
+  text,
+  json,
+  adminPage,
+  previewPage,
+  sameToken,
+  type ContentCall,
+  type ImportProgress,
+  preview,
+  CRON_MS,
+  CRON_LAST,
+} from './editor-common.ts';
+export type { ImportPreview, ImportProgress } from './editor-common.ts';
 
 /**
  * The admin and the canvas script, built for a browser from their sources.
@@ -143,53 +155,6 @@ export function bundledSiteStyles(): SiteStyle[] {
 }
 
 // The canvas plays the players a page may show (ADR 0047).
-const CSP = `default-src 'self'; img-src 'self' http: https: data:; style-src 'self' 'unsafe-inline'; frame-src 'self' ${EMBED_ORIGINS.join(' ')}; frame-ancestors 'self'; base-uri 'none'; form-action 'none'`;
-const SECURITY = { 'content-security-policy': CSP, 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cache-control': 'no-store' };
-
-const html = (body: string): Response => new Response(body, { headers: { 'content-type': 'text/html; charset=utf-8', ...SECURITY } });
-const text = (body: string, type: string): Response => new Response(body, { headers: { 'content-type': `${type}; charset=utf-8`, ...SECURITY } });
-const json = (data: unknown, status = 200): Response =>
-  new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', ...SECURITY } });
-
-/** The admin's page, with the words of its language in it, read before the admin starts (ADR 0021). */
-const adminPage = (pack: LanguagePack | null): string => `<!doctype html>
-<html lang="${(pack?.language ?? 'en').replace(/[^A-Za-z0-9-]/g, '')}">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${DISPLAY_NAME}</title>
-<link rel="icon" href="/admin/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/admin/admin.css">
-</head>
-<body>
-<div id="app"></div>
-<script type="application/json" id="cms-language">${JSON.stringify(pack).replace(/</g, '\\u003c')}</script>
-<script type="module" src="/admin/app.js"></script>
-</body>
-</html>
-`;
-
-const previewPage = (language: string): string => `<!doctype html>
-<html lang="${language.replace(/[^A-Za-z0-9-]/g, '')}">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="/admin/site.css" id="cms-style">
-<style id="cms-own"></style>
-</head>
-<body>
-<div id="cms-root"></div>
-<script type="module" src="/admin/frame.js"></script>
-</body>
-</html>
-`;
-
-function sameToken(given: string | null, token: string): boolean {
-  if (!given || given.length !== token.length) return false;
-  let diff = 0;
-  for (let i = 0; i < token.length; i++) diff |= given.charCodeAt(i) ^ token.charCodeAt(i);
-  return diff === 0;
-}
 
 export interface EditorServer {
   /** The address to open, token included. */
@@ -220,79 +185,6 @@ export interface EditorServer {
   edgeSeen: (request: Request, ip: string) => void;
   stop: () => void;
 }
-
-/** One of the builder's calls on what it edits, read once: `asked` is the `kind` it names (a page when left out). */
-interface ContentCall {
-  request: Request;
-  url: URL;
-  me: User;
-  body: Record<string, unknown>;
-  /** `METHOD /path`. */
-  route: string;
-  slug: string;
-  asked: string;
-}
-
-/** What an export file would bring, counted, for the owner to look at before anything is written. */
-export interface ImportPreview {
-  /** Where it came from: a WordPress export when left out, a Uhlaka content export (ADR 0057), or a site read by its address (ADR 0161). */
-  kind?: 'uhlaka' | 'address';
-  /** This site has nothing of its own yet, so the old one's settings are offered ticked (ADR 0161). */
-  blank?: true;
-  site: { name: string; url: string };
-  pages: number;
-  posts: number;
-  /** A Uhlaka content export's sections and forms. */
-  sections?: number;
-  forms?: number;
-  /** The kinds of entry asked for, as content types. */
-  types: { id: string; name: string; count: number }[];
-  /** Kinds a plugin or theme added that could be brought as content types. */
-  others: { type: string; count: number }[];
-  /** Categories of posts that could each become a content type (ADR 0016). */
-  categories: { nicename: string; name: string; count: number }[];
-  /** The site's own types a category or a kind may go into instead (ADR 0150). */
-  into?: { id: string; name: string }[];
-  /** What the file holds of a WooCommerce shop (ADR 0136), and what the shop here is: absent when it holds none. */
-  woo?: { products: number; coupons: number; reviews: number; currency: string; type: string; on: boolean };
-  /** What a CSV of products holds (ADR 0158): how many are new, how many the shop has, and what it says of those; and what the shop here is. */
-  csv?: { products: number; here: number; prices: boolean; stock: boolean; currency: string; type: string; on: boolean };
-  images: number;
-  redirects: number;
-  menu: boolean;
-  notes: string[];
-}
-
-/** Where an import started from the admin has got to. */
-export type ImportProgress =
-  | { status: 'idle' }
-  | { status: 'running'; done: number; total: number }
-  /** A site is being read by its address (ADR 0161): nothing is written. */
-  | { status: 'reading'; done: number; total: number }
-  /** It was read, and waits for the owner to look at what would come. */
-  | { status: 'read'; preview: ImportPreview }
-  | { status: 'done'; report: ImportReport }
-  | { status: 'failed'; error: string };
-
-const preview = (plan: ImportPlan, shop?: { currency: string; type: string; on: boolean }, into: { id: string; name: string }[] = []): ImportPreview => ({
-  site: { name: plan.site.name, url: plan.site.url },
-  ...(plan.woo && shop ? { woo: { ...plan.woo, ...shop } } : {}),
-  ...(plan.csv && shop ? { csv: { ...plan.csv, ...shop } } : {}),
-  pages: plan.pages.length,
-  posts: plan.posts.length,
-  types: plan.types.map((type) => ({ id: type.id, name: type.name, count: plan.entries[type.id]?.length ?? 0 })),
-  others: plan.others,
-  categories: plan.categories,
-  ...(into.length ? { into } : {}),
-  images: plan.images.length,
-  redirects: plan.redirects.length,
-  menu: plan.menu !== null,
-  notes: plan.notes,
-});
-
-/** How often Cloudflare's cron trigger runs the clock, and where the last look is kept for every isolate (ADR 0116 d5). */
-const CRON_MS = 60_000;
-const CRON_LAST = 'clock:last-cron';
 
 export async function startEditor(
   /** The site's store; the calls of the admin use {@link proposing}'s, which is a proposal's while a request works in one (ADR 0166). */
