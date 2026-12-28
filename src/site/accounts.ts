@@ -75,15 +75,8 @@ export const cookieOf = (request: Request, name = SESSION_COOKIE): string => {
   return '';
 };
 
-/**
- * What only the owner may do. An editor writes and publishes pages, posts and
- * entries, and uploads images; an author and a contributor are kept to their
- * own entries by the server's other check (ADR 0055).
- */
-export function ownerOnly(method: string, path: string): boolean {
-  if (path.startsWith('/api/import') || path.startsWith('/api/export/') || (path === '/api/messages' || path === '/api/messages/file') || path.startsWith('/api/users') || path.startsWith('/api/backups') || path.startsWith('/api/visitors') || path.startsWith('/api/mail') || path === '/api/upload' || path === '/api/upload/test' || path === '/api/upload/storage-test' || path === '/api/upload/sites' || path.startsWith('/api/media/storage') || path.startsWith('/api/webhooks') || path.startsWith('/api/security') || path.startsWith('/api/closed') || path === '/api/proposals/accept' || path === '/api/proposals/refuse' || path === '/api/proposals/back' || path === '/api/languages' || path.startsWith('/api/site-draft') || (path.startsWith('/api/ready-sites') && method !== 'GET')) return true;
-  return (path === '/api/style' || path === '/api/style/publish' || path === '/api/theme' || path === '/api/theme/publish' || path === '/api/site' || path === '/api/redirects' || path === '/api/redirects/import' || path === '/api/not-found' || path === '/api/forms' || path === '/api/performance' || path === '/api/keys/origins' || path.startsWith('/api/fonts')) && method !== 'GET';
-}
+/** What only the owner may do: one row of the table of rights (`rights.ts`, ADR 0055). */
+export { ownerOnly } from './rights.ts';
 
 /** What the admin may know about the person signed in. */
 export const shown = (user: User): { id: string; email: string; name: string; role: Role; bio: string; picture: string; bar: boolean; twoFactor: boolean; passkeys: number } => ({
