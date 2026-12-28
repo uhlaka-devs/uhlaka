@@ -17,7 +17,6 @@ import {
   ENTRY_PARTS,
   type BlockDef,
   BLOCKS,
-  type BlockStyle,
   type BlockType,
   countFreeColors,
   shownBy,
@@ -64,7 +63,6 @@ import {
   type LinkTarget,
   linkChoices,
   altFromName,
-  type Field,
   checkEntryFields,
   type FieldIssue,
   type BroughtReady,
@@ -85,7 +83,6 @@ import { blockNeeds as needsOf, giveStaticSite } from './staticSite.ts';
 import Extensions from './Extensions.svelte';
 import ExtensionScreen from './ExtensionScreen.svelte';
 import { findView, type ViewPlace } from '../view/index.ts';
-import ExtensionTools from './ExtensionTools.svelte';
 import SiteCheck from './SiteCheck.svelte';
 import Sections from './Sections.svelte';
 import ContentTypes from './ContentTypes.svelte';
@@ -112,19 +109,13 @@ import Comments from './Comments.svelte';
 import Trash from './Trash.svelte';
 import Proposals from './Proposals.svelte';
 import TemplateWords from './TemplateWords.svelte';
-import Fields from './Fields.svelte';
 import { adminLanguage, say, t } from './messages.ts';
 import { uploadFile } from './sizes.ts';
 import { setPath } from './paths.ts';
 import SeoTable from './SeoTable.svelte';
 import ClosedSite from './ClosedSite.svelte';
 import SitePanel from './SitePanel.svelte';
-import StylePanel from './StylePanel.svelte';
-import WhoPanel from './WhoPanel.svelte';
-import FromPanel from './FromPanel.svelte';
-import BlockTools from './BlockTools.svelte';
-import GroupPanel from './GroupPanel.svelte';
-import TabsPanel from './TabsPanel.svelte';
+import BlockInspector from './BlockInspector.svelte';
 import DesignPanel from './DesignPanel.svelte';
 // Light, dark or like the device, as this person chose on this device (ADR 0084 d4).
 applyScheme(storedScheme());
@@ -774,8 +765,6 @@ function addPattern(id: string): void {
   tab = 'content';
 }
 
-/** An extension's block that is not a Test asks no questions (ADR 0089 step 6). */
-const withoutTest = (fields: Record<string, Field>): Record<string, Field> => Object.fromEntries(Object.entries(fields).filter(([key]) => key !== 'questions' && key !== 'pass'));
 
 /** The blocks the extensions that are on add (ADR 0062 d6), each offered in the list by its own name. */
 const extensionBlocks = $derived(
@@ -1870,87 +1859,7 @@ onMount(() => {
           <NotesPanel slug={page.slug} {kind} {notes} blocks={page.blocks} {selected} me={site.me.id} people={site.people} mails={site.accounts} onselect={selectFromTree} onchange={tookNotes} onclose={() => (notesOpen = false)} />
         {/key}
       {:else if block && def}
-        <h2>{t.types[block.type] ?? block.type}</h2>
-        {#key block.id}
-          <BlockTools
-            {block}
-            onnote={designing ? undefined : () => showNotes()}
-            onpaste={pasteBlock}
-            onstyle={(style) =>
-              patch(block.id, (b) => {
-                const { style: _old, ...rest } = b;
-                return Object.keys(style).length ? { ...rest, style } : rest;
-              })}
-            onkeep={(name) => keepPart(block, name)}
-          />
-        {/key}
-        <div class="tabs" role="tablist">
-          <button type="button" role="tab" aria-selected={tab === 'content'} onclick={() => (tab = 'content')}>{t.inspector.content}</button>
-          <button type="button" role="tab" aria-selected={tab === 'style'} onclick={() => (tab = 'style')}>{t.inspector.style}</button>
-        </div>
-        {#if tab === 'content' && block.type === 'group'}
-          {#key block.id}
-            <GroupPanel {block} siteStyle={site.siteStyle} onpatch={(change) => patch(block.id, change)} />
-          {/key}
-        {:else if tab === 'content' && block.type === 'tabs'}
-          {#key block.id}
-            <TabsPanel {block} onpatch={(change) => patch(block.id, change)} />
-          {/key}
-        {:else if tab === 'content'}
-          {#key block.id}
-            <Fields
-              fields={block.type === 'extension' && !extensionBlocks.find((one) => one.id === block.content.block)?.asks ? withoutTest(def.fields) : def.fields}
-              content={block.content}
-              sources={types}
-              sections={site.sections.filter((one) => !sectioning || one.slug !== page?.slug)}
-              forms={site.forms}
-              blocks={extensionBlocks}
-              onform={owner ? openForm : undefined}
-              {parts}
-              onchange={(path, value) => patch(block.id, (b) => ({ ...b, content: setPath(b.content, path, value) }))}
-            />
-          {/key}
-          <ExtensionTools extensions={proposal ? [] : site.extensions} on="block" languages={siteLanguages} onrun={runOnBlock} />
-          {#key block.id}
-            <FromPanel
-              {block}
-              types={designed ? [designed] : type ? [type] : sectioning ? types : []}
-              onfrom={(from) =>
-                patch(block.id, (b) => {
-                  const { from: _old, ...rest } = b;
-                  return from ? { ...rest, from } : rest;
-                })}
-            />
-            <WhoPanel
-              {block}
-              language={site.site.language}
-              languages={[site.site.language, ...site.site.languages]}
-              onwho={(who) =>
-                patch(block.id, (b) => {
-                  const { who: _old, ...rest } = b;
-                  return who ? { ...rest, who } : rest;
-                })}
-            />
-          {/key}
-        {:else}
-          {#key block.id}
-            <StylePanel
-              {block}
-              siteStyle={site.siteStyle}
-              phone={device === 'phone'}
-              onstyle={(style: BlockStyle) =>
-                patch(block.id, (b) => {
-                  const { style: _old, ...rest } = b;
-                  return Object.keys(style).length ? { ...rest, style } : rest;
-                })}
-              onvariant={(variant) =>
-                patch(block.id, (b) => {
-                  const { variant: _old, ...rest } = b;
-                  return variant ? { ...rest, variant } : rest;
-                })}
-            />
-          {/key}
-        {/if}
+        <BlockInspector bind:tab {block} {def} {page} {site} {types} {type} {designed} {sectioning} {designing} {owner} {proposal} {device} {parts} {extensionBlocks} {siteLanguages} {patch} {showNotes} {pasteBlock} {keepPart} {openForm} {runOnBlock} />
       {:else if sitePage}
         <h2>{t.sitePages.names[sitePage]}</h2>
         <p class="hint">{t.sitePages.intro[sitePage]}</p>
@@ -2061,12 +1970,6 @@ onMount(() => {
   :global(.editor button.quiet) { border-color: transparent; padding-inline: var(--sp-3); }
   :global(.editor button.danger) { border-color: transparent; color: var(--error); margin-top: var(--sp-4); }
   :global(.editor button.danger:hover:not(:disabled)) { background-color: color-mix(in oklch, var(--error) var(--state-hover), transparent); }
-  /* Tabs: an indicator under the chosen one. */
-  .tabs { display: flex; margin-bottom: var(--sp-4); border-bottom: 1px solid var(--outline-variant); }
-  .tabs button { flex: 1; position: relative; min-height: 48px; border: 0; border-radius: 0; color: var(--on-surface-variant); font: var(--title-s); }
-  .tabs button::after { content: ''; position: absolute; inset-inline: 25%; bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--primary); transform: scaleX(0); transition: transform var(--dur-medium) var(--ease-decel); }
-  .tabs button[aria-selected='true'] { color: var(--primary); }
-  .tabs button[aria-selected='true']::after { transform: scaleX(1); }
   :global(.editor .field) { display: block; margin-bottom: var(--sp-4); }
   :global(.editor label > span, .editor legend) { display: block; margin-bottom: var(--sp-1); font: var(--label-m); color: var(--on-surface-variant); }
   /*
