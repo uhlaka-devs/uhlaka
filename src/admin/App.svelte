@@ -88,6 +88,7 @@ import DesignPanel from './DesignPanel.svelte';
 applyScheme(storedScheme());
 import type { DesignPart } from './siteStyleEdit.ts';
 import { addressFor, askedBy, atOf, hereOf } from './address.ts';
+import { hostUpload, type PublishedNote } from './hostUpload.ts';
 import { type Device, type TypeAsked, type View, WIDTHS } from './views.ts';
 
 let site = $state.raw<State | null>(null);
@@ -303,60 +304,34 @@ $effect(() => {
 const blockNeeds = (type: string) => needsOf(staticSite, type);
 /** The upload pressed for, said in its panel once it is done. */
 let uploadDone = $state<UploadRecord | null>(null);
-let uploadPressed = false;
-let uploadTimer: ReturnType<typeof setTimeout> | undefined;
 /** What the snackbar says after Publish on such a site, and whether it offers the button. */
-let published = $state<{ text: string; button: boolean; cancel?: boolean } | null>(null);
-let publishedTimer: ReturnType<typeof setTimeout> | undefined;
-
-/** Asks again: each second while an upload waits or goes, otherwise now and then, for one made by itself. */
-async function followUpload(): Promise<void> {
-  clearTimeout(uploadTimer);
-  if (!staff) return;
-  const before = upload?.running ?? null;
-  try {
-    upload = await api.uploadStatus();
-  } catch {
-    upload = null;
-    return;
-  }
-  if (before && !upload.running && uploadPressed) {
-    uploadPressed = false;
-    uploadDone = upload.last;
-  }
-  if (upload.reach !== 'files') return;
-  uploadTimer = setTimeout(() => void followUpload(), upload.running || upload.queued ? 1000 : 15_000);
-}
-async function uploadNow(): Promise<void> {
-  uploadDone = null;
-  uploadPressed = true;
-  published = null;
-  try {
-    upload = await api.uploadNow();
-  } catch (error) {
-    fail(error);
-  }
-  void followUpload();
-}
-/** "Cancel" in the snackbar: the upload waiting to go by itself does not, until the next change. */
-async function cancelUpload(): Promise<void> {
-  clearTimeout(publishedTimer);
-  try {
-    upload = await api.cancelUpload();
-    published = { text: t.deploy.cancelled, button: true };
-    publishedTimer = setTimeout(() => (published = null), 8000);
-  } catch (error) {
-    fail(error);
-  }
-}
-/** Said after Publish on a site that is files on a host (ADR 0086 d4). */
-function saidPublished(): void {
-  if (!upload || upload.reach !== 'files' || !upload.host) return;
-  published = upload.auto ? { text: t.deploy.published, button: false, cancel: true } : { text: t.deploy.publishedManual, button: true };
-  clearTimeout(publishedTimer);
-  publishedTimer = setTimeout(() => (published = null), 8000);
-  setTimeout(() => void followUpload(), 300);
-}
+let published = $state<PublishedNote | null>(null);
+// Followed, pressed for, cancelled and said after Publish by hostUpload.ts, through this state.
+const { followUpload, uploadNow, cancelUpload, saidPublished } = hostUpload(
+  {
+    get upload() {
+      return upload;
+    },
+    set upload(next) {
+      upload = next;
+    },
+    get uploadDone() {
+      return uploadDone;
+    },
+    set uploadDone(next) {
+      uploadDone = next;
+    },
+    get published() {
+      return published;
+    },
+    set published(next) {
+      published = next;
+    },
+  },
+  api,
+  () => staff,
+  (error) => fail(error),
+);
 /** A contributor publishes nothing: their entries are sent for review (ADR 0055 d4). */
 const contributor = $derived(site?.me.role === 'contributor');
 /** Where the open entry is in its review, if anywhere. */
