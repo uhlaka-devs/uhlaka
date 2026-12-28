@@ -3,3 +3,8 @@ export type View = 'settings' | 'pages' | 'sections' | 'forms' | 'layouts' | 'me
 
 /** A type opened from the side menu (ADR 0094): '' for "+ New type", an id for its gear; `n` opens it again when asked twice; `from` is the screen to go back to. */
 export type TypeAsked = { id?: string; n: number; from: View };
+
+/** The canvas as a phone or a tablet shows the page: the same page, narrower. */
+export const DEVICES = ['wide', 'tablet', 'phone'] as const;
+export type Device = (typeof DEVICES)[number];
+export const WIDTHS: Record<Device, string | undefined> = { wide: undefined, tablet: '820px', phone: '390px' };

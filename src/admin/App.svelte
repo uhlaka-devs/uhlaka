@@ -24,7 +24,6 @@ import {
   type BlockType,
   countFreeValues,
   countFreeColors,
-  otherPalette,
   shownBy,
   createBlock,
   duplicate,
@@ -79,13 +78,13 @@ import {
   traitOf,
 } from '../core/index.ts';
 import { api, enterProposal, ExamplesLeft, FieldsRefused, SavedByOther, type SaveConflict, signedIn, type Doc, type Kind, type MediaItem, type NotesState, type NoteThread, type PostInfo, type State, type TranslationInfo, type UploadStatus } from './api.ts';
-import EditingNow from './EditingNow.svelte';
 import NotesPanel from './NotesPanel.svelte';
 import NotesScreen from './NotesScreen.svelte';
 import PopupPanel from './PopupPanel.svelte';
 import PreviewLink from './PreviewLink.svelte';
 import Icon from './Icon.svelte';
 import AddPanel from './AddPanel.svelte';
+import BuilderBar from './BuilderBar.svelte';
 import NavRail from './NavRail.svelte';
 import { applyScheme, storedScheme } from './SchemeChoice.svelte';
 import ContentList from './ContentList.svelte';
@@ -147,7 +146,7 @@ import DesignPanel from './DesignPanel.svelte';
 // Light, dark or like the device, as this person chose on this device (ADR 0084 d4).
 applyScheme(storedScheme());
 import { DESIGN_PARTS, type DesignPart } from './siteStyleEdit.ts';
-import type { TypeAsked, View } from './views.ts';
+import { type Device, type TypeAsked, type View, WIDTHS } from './views.ts';
 
 let site = $state.raw<State | null>(null);
 /** What is open in the editor: a page or a blog post. */
@@ -242,10 +241,7 @@ const canvasScheme = $derived.by(() => {
   const shows = site ? shownBy(site.siteStyle) : 'light';
   return shows !== 'visitor' ? shows : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 });
-/** The canvas as a phone or a tablet shows the page: the same page, narrower. */
-const DEVICES = ['wide', 'tablet', 'phone'] as const;
-const WIDTHS: Record<(typeof DEVICES)[number], string | undefined> = { wide: undefined, tablet: '820px', phone: '390px' };
-let device = $state<(typeof DEVICES)[number]>('wide');
+let device = $state<Device>('wide');
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let renderTimer: ReturnType<typeof setTimeout> | undefined;
 let siteStyleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1835,50 +1831,7 @@ onMount(() => {
 
     <!-- The builder stays in the page while a list shows, so the canvas is ready when a page is chosen. -->
     <div class="builder" hidden={view !== 'edit'}>
-    <header class="bar">
-      <button type="button" class="quiet" onclick={() => (sitePage && design !== 'templates' ? openTemplates() : ((design = ''), (view = home)))} data-back>← {sitePage ? t.look.parts.templates : designed ? t.ctypes.heading : type ? type.name : t.nav.pages}</button>
-      <strong class="doc">{page.title}</strong>
-      {#if styleUndo}
-        <button type="button" onclick={undoStyle} disabled={stylePast.length === 0} data-undo-style title={t.look.undoStyle} aria-label={t.look.undoStyle}>↶</button>
-        <button type="button" onclick={redoStyle} disabled={styleFuture.length === 0} data-redo-style title={t.look.redoStyle} aria-label={t.look.redoStyle}>↷</button>
-      {:else}
-        <button type="button" onclick={undo} disabled={past.length === 0} data-undo title={t.bar.undo} aria-label={t.bar.undo}>↶</button>
-        <button type="button" onclick={redo} disabled={future.length === 0} title={t.bar.redo} aria-label={t.bar.redo}>↷</button>
-      {/if}
-      <span class="devices" role="group" aria-label={t.bar.device}>
-        {#each DEVICES as d (d)}<button type="button" aria-pressed={device === d} onclick={() => (device = d)} data-device={d}>{t.bar[d]}</button>{/each}
-      </span>
-      {#if otherPalette(site.siteStyle)}
-        <span class="devices" role="group" aria-label={t.siteStyle.schemes.preview}>
-          {#each ['light', 'dark'] as const as scheme (scheme)}<button type="button" aria-pressed={canvasScheme === scheme} onclick={() => { previewScheme = scheme; draw(); }} data-preview-scheme={scheme}>{scheme === 'light' ? t.siteStyle.schemes.previewLight : t.siteStyle.schemes.previewDark}</button>{/each}
-        </span>
-      {/if}
-      <span class="status" data-state={saving} role="status">{failure && saving === 'error' ? `${t.bar.error}: ${failure}` : notice || t.bar[saving]}</span>
-      {#if !designing}{#key `${kind}/${page.slug}`}<EditingNow slug={page.slug} {kind} onnewer={heardNewer} onnotes={heardNotes} />{/key}{/if}
-      <span class="grow"></span>
-      {#if !designing && !proposal}<button type="button" class={{ on: notesOpen }} onclick={() => (notesOpen ? (notesOpen = false) : showNotes())} aria-pressed={notesOpen} title={openNotes.length ? say(t.notes.openCount, { count: openNotes.length }) : t.notes.hint} data-notes-mode>{t.notes.open}{openNotes.length ? ` (${openNotes.length})` : ''}</button>{/if}
-      {#if designer}
-      <!-- One way in to how the site looks: Design, beside the page (ADR 0082). -->
-      <button type="button" class={{ on: !!design }} onclick={toggleDesign} aria-pressed={!!design} data-design-mode>{design ? t.look.done : t.look.open}</button>
-      {#if site.siteStyleChanged && !proposal}<button type="button" onclick={publishSiteStyle} title={t.siteStyle.changed} data-publish-style>{t.siteStyle.publish}</button>{/if}
-      {/if}
-      {#if publicPath && info?.published && !proposal}<a class="out" href={publicPath} target="_blank" rel="noopener" title={t.bar.viewPageHint} data-view-page>{t.bar.viewPage} ↗</a>{/if}
-      {#if upload?.reach === 'files'}<UploadBar status={upload} done={uploadDone} compact onupload={uploadNow} onclose={() => (uploadDone = null)} onsettings={() => (view = 'deploy')} />{/if}
-      <span class="sep"></span>
-      {#if proposal}
-        <!-- Nothing is published from inside a proposal: it is seen whole, and sent. -->
-        <span class="state" title={t.proposals.bandHint} data-proposal-tag>{say(t.proposals.band, { title: proposal.title })}</span>
-        <button type="button" onclick={previewProposal} data-proposal-band-preview>{t.proposals.preview}</button>
-        <button type="button" class="primary" onclick={() => finishProposal(!owner)} data-proposal-finish>{owner ? t.proposals.toAccept : t.proposals.send}</button>
-      {:else}
-      <span class="state" data-review-state={review?.state ?? ''}>{review ? (review.state === 'waiting' ? t.review.waiting : t.review.returned) : !info?.published ? t.bar.draft : info.changed || saving !== 'saved' ? t.bar.changed : t.bar.published}</span>
-      {#if contributor}
-        <button type="button" class="primary" onclick={askReview} disabled={!type || info?.published || (review?.state === 'waiting' && saving === 'saved')} data-ask-review>{t.review.send}</button>
-      {:else}
-        <button type="button" class="primary" onclick={publish} disabled={info?.published && !info.changed && saving === 'saved'}>{t.bar.publish}</button>
-      {/if}
-      {/if}
-    </header>
+    <BuilderBar bind:view bind:design bind:device bind:previewScheme bind:notesOpen bind:uploadDone {page} {site} {kind} {sitePage} {designed} {type} {home} {styleUndo} {undoStyle} {redoStyle} {stylePast} {styleFuture} {undo} {redo} {past} {future} {canvasScheme} {draw} {failure} {saving} {notice} {designing} {heardNewer} {heardNotes} {proposal} {showNotes} {openNotes} {designer} {toggleDesign} {publishSiteStyle} {publicPath} {info} {upload} {uploadNow} {previewProposal} {finishProposal} {owner} {review} {contributor} {askReview} {publish} {openTemplates} />
 
     {#if conflict}
       <!-- Someone else saved the page after it was opened here (ADR 0098 d1): their save or this one, and nothing is lost either way. -->
@@ -2329,8 +2282,6 @@ onMount(() => {
   :global(.editor .rail .type button.gear) { flex: none; justify-content: center; width: var(--target); padding: 0; opacity: 0.7; }
   :global(.editor .rail .type button.gear:hover) { opacity: 1; }
   :global(.editor .rail button.new-type) { color: var(--primary); }
-  .out { display: inline-flex; align-items: center; min-height: var(--target); padding: 0 var(--sp-4); border: 1px solid var(--outline); border-radius: var(--shape-full); color: var(--primary); font: var(--label-l); text-decoration: none; white-space: nowrap; }
-  .out:hover { background: color-mix(in oklch, var(--primary) var(--state-hover), transparent); }
   :global(.editor .rail button) { justify-content: flex-start; gap: var(--sp-3); min-height: var(--target); padding: 0 var(--sp-4); border: 0; border-radius: var(--shape-full); background: none; color: var(--on-surface-variant); font: var(--label-l); text-align: start; }
   :global(.editor .rail button:hover:not(:disabled):not([aria-current='page'])) { background: color-mix(in oklch, var(--on-surface) var(--state-hover), transparent); }
   :global(.editor .rail button[aria-current='page']) { background: var(--secondary-container); color: var(--on-secondary-container); font-weight: 650; }
@@ -2361,23 +2312,12 @@ onMount(() => {
   .toast { position: fixed; inset-block-end: var(--sp-4); inset-inline-end: var(--sp-4); display: flex; align-items: center; min-height: 48px; padding: var(--sp-2) var(--sp-4); border-radius: var(--shape-xs); background: var(--inverse-surface); color: var(--inverse-on-surface); box-shadow: var(--elev-3); }
   .builder { display: grid; min-width: 0; height: 100vh; grid-template: 'bar bar bar' auto 'left canvas right' 1fr / 15rem 1fr 20rem; }
   .builder[hidden] { display: none; }
-  .doc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 16rem; font: var(--title-s); }
-  .bar { grid-area: bar; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); background: var(--surface-lowest); border-bottom: 1px solid var(--outline-variant); }
   .grow { flex: 1; }
-  .sep { width: 1px; align-self: stretch; background: var(--outline-variant); }
-  .status, .state { color: var(--on-surface-variant); font: var(--body-s); }
-  .status[data-state='error'] { color: var(--error); }
   .right { --under: var(--surface-lowest); overflow-y: auto; padding: var(--sp-4); background: var(--surface-lowest); }
   .right { grid-area: right; border-left: 1px solid var(--outline-variant); }
   .canvas { grid-area: canvas; padding: var(--sp-4); min-width: 0; background: var(--surface-container); }
   .canvas { display: grid; justify-items: center; }
   iframe { width: 100%; height: 100%; border: 1px solid var(--outline-variant); border-radius: var(--shape-md); background: var(--surface-lowest); box-shadow: var(--elev-1); transition: max-width var(--dur-medium-2) var(--ease-standard); }
-  /* Segmented buttons: the devices, light and dark. */
-  .devices { display: inline-flex; }
-  .devices button { border-radius: 0; margin-inline-start: -1px; padding: 0 var(--sp-3); color: var(--on-surface); }
-  .devices button:first-child { border-start-start-radius: var(--shape-full); border-end-start-radius: var(--shape-full); padding-inline-start: var(--sp-4); }
-  .devices button:last-child { border-start-end-radius: var(--shape-full); border-end-end-radius: var(--shape-full); padding-inline-end: var(--sp-4); }
-  .devices button[aria-pressed='true'] { background: var(--secondary-container); color: var(--on-secondary-container); position: relative; }
   h2 { margin: var(--sp-5) 0 var(--sp-2); font: var(--label-m); letter-spacing: 0.04em; text-transform: uppercase; color: var(--on-surface-variant); }
   h2:first-child { margin-top: 0; }
   /* Buttons: pills, by weight. Outlined is the ordinary one; .primary is filled, .quiet is text. */
