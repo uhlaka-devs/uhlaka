@@ -24,7 +24,6 @@ import {
   type BlockType,
   countFreeValues,
   countFreeColors,
-  otherPalette,
   shownBy,
   createBlock,
   duplicate,
@@ -78,19 +77,19 @@ import {
   type BroughtReady,
   traitOf,
 } from '../core/index.ts';
-import { api, enterProposal, type ExtensionInfo, ExamplesLeft, FieldsRefused, SavedByOther, type SaveConflict, signedIn, type Doc, type Kind, type MediaItem, type NotesState, type NoteThread, type PostInfo, type State, type TranslationInfo, type UploadStatus } from './api.ts';
-import EditingNow from './EditingNow.svelte';
+import { api, enterProposal, ExamplesLeft, FieldsRefused, SavedByOther, type SaveConflict, signedIn, type Doc, type Kind, type MediaItem, type NotesState, type NoteThread, type PostInfo, type State, type TranslationInfo, type UploadStatus } from './api.ts';
 import NotesPanel from './NotesPanel.svelte';
 import NotesScreen from './NotesScreen.svelte';
 import PopupPanel from './PopupPanel.svelte';
 import PreviewLink from './PreviewLink.svelte';
 import Icon from './Icon.svelte';
+import AddPanel from './AddPanel.svelte';
+import BuilderBar from './BuilderBar.svelte';
+import NavRail from './NavRail.svelte';
 import { applyScheme, storedScheme } from './SchemeChoice.svelte';
 import ContentList from './ContentList.svelte';
 import Layouts from './Layouts.svelte';
 import { layoutName } from './layouts.ts';
-import { BLOCK_GROUPS, BLOCK_WORDS, matches } from './blockGroups.ts';
-import ReadyParts from './ReadyParts.svelte';
 import { blockNeeds as needsOf, giveStaticSite } from './staticSite.ts';
 import Extensions from './Extensions.svelte';
 import ExtensionScreen from './ExtensionScreen.svelte';
@@ -140,7 +139,6 @@ import SitePanel from './SitePanel.svelte';
 import StylePanel from './StylePanel.svelte';
 import WhoPanel from './WhoPanel.svelte';
 import FromPanel from './FromPanel.svelte';
-import PageTree from './PageTree.svelte';
 import BlockTools from './BlockTools.svelte';
 import GroupPanel from './GroupPanel.svelte';
 import TabsPanel from './TabsPanel.svelte';
@@ -148,6 +146,7 @@ import DesignPanel from './DesignPanel.svelte';
 // Light, dark or like the device, as this person chose on this device (ADR 0084 d4).
 applyScheme(storedScheme());
 import { DESIGN_PARTS, type DesignPart } from './siteStyleEdit.ts';
+import { type Device, type TypeAsked, type View, WIDTHS } from './views.ts';
 
 let site = $state.raw<State | null>(null);
 /** What is open in the editor: a page or a blog post. */
@@ -176,7 +175,7 @@ const linkTargets = $derived.by((): LinkTarget[] => {
 });
 const fixed = $derived(translation !== null && !translation.split);
 /** Which section of the admin is showing: a list, or the builder with one page or post open. */
-let view = $state<'settings' | 'pages' | 'sections' | 'forms' | 'layouts' | 'media' | 'trash' | 'proposals' | 'messages' | 'orders' | 'coupons' | 'giftcards' | 'reviews' | 'backups' | 'security' | 'check' | 'stats' | 'seo' | 'comments' | 'people' | 'me' | 'review' | 'notes' | 'types' | 'import' | 'export' | 'deploy' | 'extensions' | 'ready' | 'edit' | `list:${string}` | `ext:${string}`>('pages');
+let view = $state<View>('pages');
 /** Put off until this time, on this device (ADR 0106 d6): the reminder to set up a second factor. */
 const LATER_KEY = 'uhlaka:second-factor-later';
 const LATER_DAYS = 7;
@@ -193,12 +192,7 @@ let selected = $state<string | null>(null);
 /** The form the Forms screen opens on, when a form block asked for it (ADR 0049). */
 let formAsked = $state('');
 /** A type opened from the side menu (ADR 0094): '' for "+ New type", an id for its gear; `n` opens it again when asked twice; `from` is the screen to go back to. */
-let typeAsked = $state<{ id?: string; n: number; from: typeof view }>({ n: 0, from: 'pages' });
-/** Opens a type's fields, or a new type, from the side menu. */
-const askType = (id: string): void => {
-  typeAsked = { id, n: typeAsked.n + 1, from: view === 'types' ? typeAsked.from : view };
-  view = 'types';
-};
+let typeAsked = $state<TypeAsked>({ n: 0, from: 'pages' });
 let tab = $state<'content' | 'style'>('content');
 let saving = $state<'saved' | 'saving' | 'unsaved' | 'error'>('saved');
 let failure = $state('');
@@ -247,10 +241,7 @@ const canvasScheme = $derived.by(() => {
   const shows = site ? shownBy(site.siteStyle) : 'light';
   return shows !== 'visitor' ? shows : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 });
-/** The canvas as a phone or a tablet shows the page: the same page, narrower. */
-const DEVICES = ['wide', 'tablet', 'phone'] as const;
-const WIDTHS: Record<(typeof DEVICES)[number], string | undefined> = { wide: undefined, tablet: '820px', phone: '390px' };
-let device = $state<(typeof DEVICES)[number]>('wide');
+let device = $state<Device>('wide');
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let renderTimer: ReturnType<typeof setTimeout> | undefined;
 let siteStyleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -828,24 +819,6 @@ const broughtTemplates = $derived(
     }),
 );
 
-/** What is typed in the search over "Add a block" (ADR 0073). */
-let blockQuery = $state('');
-/**
- * The blocks offered, group by group, as the search leaves them; a group left
- * empty is not shown. An extension's block is in the group of what it does,
- * with the program's own (ADR 0089 d4): there is no group of extensions.
- */
-const blockGroups = $derived(
-  BLOCK_GROUPS.map((group) => ({
-    id: group.id,
-    // A part of the entry only on a type's page; a page of the site's own part only on that page, and once (ADR 0089 d5).
-    types: group.types.filter((ty) => (ty !== 'entry' || !!designed) && (ty !== 'own' || (!!sitePage && !!page && !hasOwn(page.blocks))) && matches(blockQuery, t.types[ty] ?? ty, t.blockNames[ty] ?? '', t.blockHints[ty] ?? '', BLOCK_WORDS[ty] ?? '', ty)),
-    extensions: extensionBlocks.filter((one) => one.group === group.id && matches(blockQuery, one.label, one.id)),
-  })).filter((group) => group.types.length + group.extensions.length > 0),
-);
-
-/** Whether the page of the site holds its own part already. */
-const hasOwn = (blocks: Block[]): boolean => blocks.some((b) => b.type === 'own' || hasOwn(b.children ?? []));
 
 /** A block dropped at a place on the page. `index` counts the blocks there with the moved one left out. */
 function move(id: string, parent: string | null, index: number): void {
@@ -1586,11 +1559,6 @@ function openExtensionView(name: string, id: string): void {
   view = `ext:${name}/${id}`;
 }
 
-/** The extensions' screens of the Shop group (ADR 0114 d6), in the order they are on. */
-const shopScreens = $derived((site?.extensions ?? []).filter((e) => e.enabled).flatMap((extension) => (extension.views ?? []).filter((doc) => doc.place === 'shop').map((doc) => ({ extension, doc }))));
-/** The extensions' screens of the People group (ADR 0115 d4): the newsletter's subscribers. */
-const peopleScreens = $derived((site?.extensions ?? []).filter((e) => e.enabled).flatMap((extension) => (extension.views ?? []).filter((doc) => doc.place === 'people').map((doc) => ({ extension, doc }))));
-const screenTitle = (extension: ExtensionInfo, text: string): string => extension.messages[adminLanguage()]?.[text] || extension.messages[adminLanguage().split('-')[0] ?? '']?.[text] || text;
 
 /** From Extensions to where one of its screens is drawn (ADR 0089 d2): Settings, Orders, Statistics or its own screen in the Shop, at that screen. */
 function onplace(place: ViewPlace, name: string, id: string): void {
@@ -1731,119 +1699,7 @@ onMount(() => {
   </datalist>
   <div class={['editor admin', { building: view === 'edit' }]}>
     <!-- Like a page builder elsewhere, the builder takes the whole window: the page needs the width. -->
-    <nav class="rail" aria-label={t.nav.label} hidden={view === 'edit'}>
-      {#if proposal}
-        <!-- Working in a proposal (ADR 0166 d3): only what it may change. -->
-        <span class="site"><strong>{site.site.name}</strong><small>{t.proposals.working}</small></span>
-        <span class="group">{t.nav.groups.content}</span>
-        <button type="button" aria-current={view === 'pages' ? 'page' : undefined} onclick={() => (view = 'pages')} data-nav="pages"><Icon name="file-text" />{t.nav.pages}</button>
-        <button type="button" aria-current={view === 'media' ? 'page' : undefined} onclick={() => (view = 'media')} data-nav="media"><Icon name="image" />{t.nav.media}</button>
-        <span class="group">{t.nav.groups.design}</span>
-        <button type="button" onclick={() => openDesign('style')} data-nav="style"><Icon name="palette" />{t.look.parts.style}</button>
-        <button type="button" onclick={() => openDesign('header')} data-nav="header"><Icon name="panel-top" />{t.look.parts.header}</button>
-        <button type="button" onclick={() => openDesign('footer')} data-nav="footer"><Icon name="panel-bottom" />{t.look.parts.footer}</button>
-      {:else}
-      <!-- The way out to the site, as visitors see it, in a tab of its own (like the admin bar elsewhere). -->
-      <a class="site" href="/" target="_blank" rel="noopener" data-view-site><strong>{site.site.name}</strong><small>{t.nav.viewSite} ↗</small></a>
-      <!-- In groups, each named by what it holds (ADR 0082 d5). Content types come first: they are the site's own (ADR 0094). -->
-      {#if owner}
-        <!-- The group's name leads to all the types at once, with their templates. -->
-        <button type="button" class="group" aria-current={view === 'types' && typeAsked.id === undefined ? 'page' : undefined} onclick={() => ((typeAsked = { n: typeAsked.n + 1, from: view }), (view = 'types'))} data-nav="types">{t.nav.groups.types}</button>
-      {:else if types.length}
-        <span class="group">{t.nav.groups.types}</span>
-      {/if}
-      {#each types as ty (ty.id)}
-        <span class="type" data-nav-type={ty.id}>
-          <button type="button" aria-current={view === `list:${ty.id}` || (view === 'types' && typeAsked.id === ty.id) ? 'page' : undefined} onclick={() => (view = `list:${ty.id}`)} data-nav={ty.id}><Icon name={ty.id === POSTS_TYPE ? 'newspaper' : 'folder'} />{ty.name}</button>
-          {#if owner}<button type="button" class="gear" onclick={() => askType(ty.id)} aria-label={say(t.nav.typeFields, { type: ty.name })} title={say(t.nav.typeFields, { type: ty.name })} data-type-gear={ty.id}><Icon name="settings" /></button>{/if}
-        </span>
-      {/each}
-      {#if owner}
-        <button type="button" class="new-type" aria-current={view === 'types' && typeAsked.id === '' ? 'page' : undefined} onclick={() => askType('')} data-nav="new-type"><Icon name="plus" />{t.nav.newType}</button>
-      {/if}
-      <span class="group">{t.nav.groups.content}</span>
-      {#if staff}
-      <button type="button" aria-current={view === 'pages' ? 'page' : undefined} onclick={() => (view = 'pages')} data-nav="pages"><Icon name="file-text" />{t.nav.pages}</button>
-      {/if}
-      {#if staff}
-      <button type="button" aria-current={view === 'sections' ? 'page' : undefined} onclick={() => (view = 'sections')} data-nav="sections"><Icon name="layout-template" />{t.nav.sections}</button>
-      {/if}
-      <button type="button" aria-current={view === 'media' ? 'page' : undefined} onclick={() => (view = 'media')} data-nav="media"><Icon name="image" />{t.nav.media}</button>
-      {#if owner}
-        <button type="button" aria-current={view === 'forms' ? 'page' : undefined} onclick={() => ((formAsked = ''), (view = 'forms'))} data-nav="forms"><Icon name="clipboard-list" />{t.nav.forms}</button>
-      {/if}
-      <button type="button" aria-current={view === 'trash' ? 'page' : undefined} onclick={() => (view = 'trash')} data-nav="trash"><Icon name="trash" />{t.nav.trash}</button>
-      {#if owner}
-        <span class="group">{t.nav.groups.design}</span>
-        <button type="button" aria-current={view === 'ready' ? 'page' : undefined} onclick={() => (view = 'ready')} data-nav="ready"><Icon name="layout-grid" />{t.nav.ready}</button>
-        <button type="button" onclick={() => openDesign('style')} data-nav="style"><Icon name="palette" />{t.look.parts.style}</button>
-        <button type="button" onclick={() => openDesign('header')} data-nav="header"><Icon name="panel-top" />{t.look.parts.header}</button>
-        <button type="button" onclick={() => openDesign('footer')} data-nav="footer"><Icon name="panel-bottom" />{t.look.parts.footer}</button>
-        <button type="button" aria-current={view === 'layouts' ? 'page' : undefined} onclick={() => (view = 'layouts')} data-nav="layouts"><Icon name="layout-dashboard" />{t.nav.layouts}</button>
-        <button type="button" onclick={() => openTemplates()} data-nav="templates"><Icon name="layout-list" />{t.look.parts.templates}</button>
-      {/if}
-      <span class="group">{t.nav.groups.people}</span>
-      {#if staff}
-      <button type="button" aria-current={view === 'review' ? 'page' : undefined} onclick={() => (view = 'review')} data-nav="review"><Icon name="clipboard-check" />{t.nav.review}{waiting ? ` (${waiting})` : ''}</button>
-      <button type="button" aria-current={view === 'proposals' ? 'page' : undefined} onclick={() => (view = 'proposals')} data-nav="proposals"><Icon name="layers" />{t.nav.proposals}{site.proposalsWaiting ? ` (${site.proposalsWaiting})` : ''}</button>
-      {/if}
-      <!-- Notes from colleagues are everyone's, whatever their role (ADR 0160 d2). -->
-      <button type="button" aria-current={view === 'notes' ? 'page' : undefined} onclick={() => (view = 'notes')} data-nav="notes"><Icon name="sticky-note" />{t.nav.notes}{site.notesWaiting ? ` (${site.notesWaiting})` : ''}</button>
-      {#if owner}
-        <button type="button" aria-current={view === 'messages' ? 'page' : undefined} onclick={() => (view = 'messages')} data-nav="messages"><Icon name="mail" />{t.nav.messages}</button>
-      {/if}
-      {#if staff && types.some((ty) => ty.comments)}
-        <button type="button" aria-current={view === 'comments' ? 'page' : undefined} onclick={() => (view = 'comments')} data-nav="comments"><Icon name="message-square" />{t.nav.comments}</button>
-      {/if}
-      {#if owner && site.accounts}
-        <button type="button" aria-current={view === 'people' ? 'page' : undefined} onclick={() => (view = 'people')} data-nav="people"><Icon name="users" />{t.nav.people}</button>
-      {/if}
-      {#if owner}
-        {#each peopleScreens as { extension, doc } (`${extension.name}/${doc.id}`)}
-          <!-- An extension's screen of the People group (ADR 0115 d4): the newsletter's subscribers. -->
-          <button type="button" aria-current={view === `ext:${extension.name}/${doc.id}` ? 'page' : undefined} onclick={() => (view = `ext:${extension.name}/${doc.id}`)} data-nav={`people-${extension.name}-${doc.id}`}><Icon name="mail" />{screenTitle(extension, doc.title)}</button>
-        {/each}
-      {/if}
-      <!-- With the shop off, the group still holds an extension's screens of it: free bookings need no shop (ADR 0114 d6). -->
-      {#if (site.shop.on || shopScreens.length) && (owner || (staff && site.shop.editors))}
-        <span class="group">{t.nav.groups.shop}</span>
-        {#if site.shop.on}
-          <button type="button" aria-current={view === 'orders' ? 'page' : undefined} onclick={() => (view = 'orders')} data-nav="orders"><Icon name="shopping-cart" />{t.nav.orders}</button>
-          <button type="button" aria-current={view === 'coupons' ? 'page' : undefined} onclick={() => (view = 'coupons')} data-nav="coupons"><Icon name="ticket-percent" />{t.nav.coupons}</button>
-          <button type="button" aria-current={view === 'giftcards' ? 'page' : undefined} onclick={() => (view = 'giftcards')} data-nav="giftcards"><Icon name="gift" />{t.nav.giftCards}</button>
-          {#if site.site.types.some((ty) => ty.sells && ty.reviews)}
-            <button type="button" aria-current={view === 'reviews' ? 'page' : undefined} onclick={() => (view = 'reviews')} data-nav="reviews"><Icon name="star" />{t.nav.reviews}</button>
-          {/if}
-        {/if}
-        {#each shopScreens as { extension, doc } (`${extension.name}/${doc.id}`)}
-          <!-- An extension's screen of the Shop (ADR 0114 d6): the bookings' calendar. -->
-          <button type="button" aria-current={view === `ext:${extension.name}/${doc.id}` ? 'page' : undefined} onclick={() => (view = `ext:${extension.name}/${doc.id}`)} data-nav={`shop-${extension.name}-${doc.id}`}><Icon name={doc.type === 'calendar' ? 'calendar' : 'clipboard-list'} />{screenTitle(extension, doc.title)}</button>
-        {/each}
-      {/if}
-      {#if staff}
-      <span class="group">{t.nav.groups.tools}</span>
-      {#if staff}<button type="button" aria-current={view === 'check' ? 'page' : undefined} onclick={() => (view = 'check')} data-nav="check"><Icon name="circle-check-big" />{t.check.heading}</button>{/if}
-      <button type="button" aria-current={view === 'stats' ? 'page' : undefined} onclick={() => (view = 'stats')} data-nav="stats"><Icon name="chart-line" />{t.nav.stats}</button>
-      <button type="button" aria-current={view === 'seo' ? 'page' : undefined} onclick={() => (view = 'seo')} data-nav="seo"><Icon name="search" />{t.nav.seo}</button>
-      {/if}
-      {#if owner}
-        <button type="button" aria-current={view === 'import' ? 'page' : undefined} onclick={() => (view = 'import')} data-nav="import"><Icon name="upload" />{t.nav.import}</button>
-        <button type="button" aria-current={view === 'export' ? 'page' : undefined} onclick={() => (view = 'export')} data-nav="export"><Icon name="download" />{t.nav.export}</button>
-        <!-- Only on a site of files on a host (ADR 0086 d2): a served site sees nothing of hosts. -->
-        {#if owner && upload?.reach === 'files'}<button type="button" aria-current={view === 'deploy' ? 'page' : undefined} onclick={() => (view = 'deploy')} data-nav="deploy"><Icon name="cloud-upload" />{t.deploy.heading}</button>{/if}
-        <button type="button" aria-current={view === 'extensions' || view.startsWith('ext:') ? 'page' : undefined} onclick={() => (view = 'extensions')} data-nav="extensions"><Icon name="puzzle" />{t.ext.heading}</button>
-        <button type="button" aria-current={view === 'backups' ? 'page' : undefined} onclick={() => (view = 'backups')} data-nav="backups"><Icon name="archive" />{t.nav.backups}</button>
-        {#if site.accounts}<button type="button" aria-current={view === 'security' ? 'page' : undefined} onclick={() => ((securityDot = false), (view = 'security'))} data-nav="security"><Icon name="shield-check" />{t.nav.security}{#if securityDot}<span class="security-dot" role="img" aria-label={t.nav.securityDot} title={t.nav.securityDot} data-security-dot></span>{/if}</button>{/if}
-        <button type="button" aria-current={view === 'settings' ? 'page' : undefined} onclick={() => ((design = ''), (view = 'settings'))} data-nav="settings"><Icon name="settings" />{t.nav.settings}</button>
-      {/if}
-      {#if site.accounts}
-        <span class="grow"></span>
-        <button type="button" aria-current={view === 'me' ? 'page' : undefined} onclick={() => (view = 'me')} data-nav="me"><Icon name="circle-user" />{t.nav.me}</button>
-        <small class="me">{site.me.name || site.me.email}</small>
-        <button type="button" onclick={signOut} data-sign-out>{t.door.signOut}</button>
-      {/if}
-      {/if}
-    </nav>
+    <NavRail {site} bind:view bind:typeAsked bind:formAsked bind:securityDot bind:design {proposal} {owner} {staff} {types} {waiting} {upload} {openDesign} {openTemplates} {signOut} />
 
     {#if view !== 'edit'}
     <div class="main">
@@ -1975,50 +1831,7 @@ onMount(() => {
 
     <!-- The builder stays in the page while a list shows, so the canvas is ready when a page is chosen. -->
     <div class="builder" hidden={view !== 'edit'}>
-    <header class="bar">
-      <button type="button" class="quiet" onclick={() => (sitePage && design !== 'templates' ? openTemplates() : ((design = ''), (view = home)))} data-back>← {sitePage ? t.look.parts.templates : designed ? t.ctypes.heading : type ? type.name : t.nav.pages}</button>
-      <strong class="doc">{page.title}</strong>
-      {#if styleUndo}
-        <button type="button" onclick={undoStyle} disabled={stylePast.length === 0} data-undo-style title={t.look.undoStyle} aria-label={t.look.undoStyle}>↶</button>
-        <button type="button" onclick={redoStyle} disabled={styleFuture.length === 0} data-redo-style title={t.look.redoStyle} aria-label={t.look.redoStyle}>↷</button>
-      {:else}
-        <button type="button" onclick={undo} disabled={past.length === 0} data-undo title={t.bar.undo} aria-label={t.bar.undo}>↶</button>
-        <button type="button" onclick={redo} disabled={future.length === 0} title={t.bar.redo} aria-label={t.bar.redo}>↷</button>
-      {/if}
-      <span class="devices" role="group" aria-label={t.bar.device}>
-        {#each DEVICES as d (d)}<button type="button" aria-pressed={device === d} onclick={() => (device = d)} data-device={d}>{t.bar[d]}</button>{/each}
-      </span>
-      {#if otherPalette(site.siteStyle)}
-        <span class="devices" role="group" aria-label={t.siteStyle.schemes.preview}>
-          {#each ['light', 'dark'] as const as scheme (scheme)}<button type="button" aria-pressed={canvasScheme === scheme} onclick={() => { previewScheme = scheme; draw(); }} data-preview-scheme={scheme}>{scheme === 'light' ? t.siteStyle.schemes.previewLight : t.siteStyle.schemes.previewDark}</button>{/each}
-        </span>
-      {/if}
-      <span class="status" data-state={saving} role="status">{failure && saving === 'error' ? `${t.bar.error}: ${failure}` : notice || t.bar[saving]}</span>
-      {#if !designing}{#key `${kind}/${page.slug}`}<EditingNow slug={page.slug} {kind} onnewer={heardNewer} onnotes={heardNotes} />{/key}{/if}
-      <span class="grow"></span>
-      {#if !designing && !proposal}<button type="button" class={{ on: notesOpen }} onclick={() => (notesOpen ? (notesOpen = false) : showNotes())} aria-pressed={notesOpen} title={openNotes.length ? say(t.notes.openCount, { count: openNotes.length }) : t.notes.hint} data-notes-mode>{t.notes.open}{openNotes.length ? ` (${openNotes.length})` : ''}</button>{/if}
-      {#if designer}
-      <!-- One way in to how the site looks: Design, beside the page (ADR 0082). -->
-      <button type="button" class={{ on: !!design }} onclick={toggleDesign} aria-pressed={!!design} data-design-mode>{design ? t.look.done : t.look.open}</button>
-      {#if site.siteStyleChanged && !proposal}<button type="button" onclick={publishSiteStyle} title={t.siteStyle.changed} data-publish-style>{t.siteStyle.publish}</button>{/if}
-      {/if}
-      {#if publicPath && info?.published && !proposal}<a class="out" href={publicPath} target="_blank" rel="noopener" title={t.bar.viewPageHint} data-view-page>{t.bar.viewPage} ↗</a>{/if}
-      {#if upload?.reach === 'files'}<UploadBar status={upload} done={uploadDone} compact onupload={uploadNow} onclose={() => (uploadDone = null)} onsettings={() => (view = 'deploy')} />{/if}
-      <span class="sep"></span>
-      {#if proposal}
-        <!-- Nothing is published from inside a proposal: it is seen whole, and sent. -->
-        <span class="state" title={t.proposals.bandHint} data-proposal-tag>{say(t.proposals.band, { title: proposal.title })}</span>
-        <button type="button" onclick={previewProposal} data-proposal-band-preview>{t.proposals.preview}</button>
-        <button type="button" class="primary" onclick={() => finishProposal(!owner)} data-proposal-finish>{owner ? t.proposals.toAccept : t.proposals.send}</button>
-      {:else}
-      <span class="state" data-review-state={review?.state ?? ''}>{review ? (review.state === 'waiting' ? t.review.waiting : t.review.returned) : !info?.published ? t.bar.draft : info.changed || saving !== 'saved' ? t.bar.changed : t.bar.published}</span>
-      {#if contributor}
-        <button type="button" class="primary" onclick={askReview} disabled={!type || info?.published || (review?.state === 'waiting' && saving === 'saved')} data-ask-review>{t.review.send}</button>
-      {:else}
-        <button type="button" class="primary" onclick={publish} disabled={info?.published && !info.changed && saving === 'saved'}>{t.bar.publish}</button>
-      {/if}
-      {/if}
-    </header>
+    <BuilderBar bind:view bind:design bind:device bind:previewScheme bind:notesOpen bind:uploadDone {page} {site} {kind} {sitePage} {designed} {type} {home} {styleUndo} {undoStyle} {redoStyle} {stylePast} {styleFuture} {undo} {redo} {past} {future} {canvasScheme} {draw} {failure} {saving} {notice} {designing} {heardNewer} {heardNotes} {proposal} {showNotes} {openNotes} {designer} {toggleDesign} {publishSiteStyle} {publicPath} {info} {upload} {uploadNow} {previewProposal} {finishProposal} {owner} {review} {contributor} {askReview} {publish} {openTemplates} />
 
     {#if conflict}
       <!-- Someone else saved the page after it was opened here (ADR 0098 d1): their save or this one, and nothing is lost either way. -->
@@ -2034,60 +1847,7 @@ onMount(() => {
       </div>
     {/if}
 
-    <aside class="left">
-      <h2>{t.app.blocks}</h2>
-      <div class="devices left-tabs" role="group" aria-label={t.app.blocks}>
-        <button type="button" aria-pressed={leftTab === 'blocks'} onclick={() => (leftTab = 'blocks')} data-left-tab="blocks">{t.patterns.tabBlocks}</button>
-        <button type="button" aria-pressed={leftTab === 'ready'} onclick={() => (leftTab = 'ready')} data-left-tab="ready">{t.patterns.tabReady}</button>
-        <button type="button" aria-pressed={leftTab === 'tree'} onclick={() => (leftTab = 'tree')} data-left-tab="tree">{t.patterns.tabTree}</button>
-      </div>
-      {#if leftTab === 'tree'}
-        <PageTree blocks={page?.blocks ?? []} {selected} onselect={selectFromTree} onmove={move} />
-      {:else if leftTab === 'ready'}
-        <ReadyParts onpick={addPattern} {mine} onmine={(part) => addCopies(part.blocks)} onforget={forgetPart} />
-      {:else}
-      <input type="search" class="find" placeholder={t.app.blockSearch} aria-label={t.app.blockSearch} bind:value={blockQuery} data-block-search />
-      {#each blockGroups as group (group.id)}
-        <details class="blocks" open data-block-group={group.id}>
-          <summary>{t.blockGroups[group.id] ?? group.id}</summary>
-          <ul class="library">
-            {#each group.types as type (type)}
-              <li>
-                <button
-                  type="button"
-                  draggable="true"
-                  title={blockNeeds(type) ? t.staticMarks[blockNeeds(type) ?? ''] : (t.blockHints[type] ?? '')}
-                  data-needs-server={blockNeeds(type) ?? undefined}
-                  ondragstart={(e) => {
-                    e.dataTransfer?.setData('application/x-uhlaka-type', type);
-                    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy';
-                  }}
-                  onclick={() => add(type)}
-                  data-add={type}>{t.blockNames[type] ?? t.types[type] ?? type}{#if blockNeeds(type)}<span class="needs-server" aria-label={t.staticMarks.badge}>!</span>{/if}</button>
-              </li>
-            {/each}
-            {#each group.extensions as one (one.id)}
-              <li>
-                <button
-                  type="button"
-                  draggable="true"
-                  title={one.label}
-                  ondragstart={(e) => {
-                    e.dataTransfer?.setData('application/x-uhlaka-type', `extension:${one.id}`);
-                    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy';
-                  }}
-                  onclick={() => add('extension', { block: one.id })}
-                  data-add-extension={one.id}>{one.label}</button>
-              </li>
-            {/each}
-          </ul>
-        </details>
-      {:else}
-        <p class="hint" data-no-block>{t.app.noBlock}</p>
-      {/each}
-      <p class="hint">{t.app.blocksHint}</p>
-      {/if}
-    </aside>
+    <AddPanel page={page} {selected} bind:leftTab bind:mine {selectFromTree} {move} {addPattern} {addCopies} {forgetPart} {extensionBlocks} {designed} {sitePage} {blockNeeds} {add} />
 
     <main class="canvas">
       <iframe bind:this={frame} src="/preview" title={page.title} style:max-width={WIDTHS[device]} data-showing={device}></iframe>
@@ -2514,28 +2274,14 @@ onMount(() => {
   .notice { margin: var(--sp-16) auto; max-width: 30rem; text-align: center; }
   .admin { display: grid; height: 100vh; grid-template-columns: 13.5rem 1fr; }
   .admin.building { grid-template-columns: 1fr; }
-  .rail[hidden] { display: none; }
-  /* The menu at the side: a light surface, a pill behind the screen you are on. */
-  .rail { display: flex; flex-direction: column; gap: 2px; padding: var(--sp-3); overflow-y: auto; background: var(--surface-low); color: var(--on-surface-variant); }
-  .rail .group { margin: var(--sp-4) var(--sp-4) var(--sp-1); font: var(--label-m); letter-spacing: 0.04em; text-transform: uppercase; color: var(--on-surface-variant); }
-  .rail .site + .group { margin-top: var(--sp-1); }
   /* The name of the first group leads to all the types: it looks like the other names, and shows it can be pressed. */
   :global(.editor .rail button.group) { min-height: 0; margin: var(--sp-1) var(--sp-4) var(--sp-1); padding: var(--sp-1) 0; border-radius: var(--shape-xs, 4px); font: var(--label-m); letter-spacing: 0.04em; text-transform: uppercase; }
   :global(.editor .rail button.group:hover) { text-decoration: underline; background: none !important; }
   :global(.editor .rail button.group[aria-current='page']) { background: none; color: var(--on-surface); }
-  /* A type, and its gear at the end: the fields are a click away, never in Tools. */
-  .rail .type { display: flex; align-items: center; }
   :global(.editor .rail .type button:first-child) { flex: 1; min-width: 0; }
   :global(.editor .rail .type button.gear) { flex: none; justify-content: center; width: var(--target); padding: 0; opacity: 0.7; }
   :global(.editor .rail .type button.gear:hover) { opacity: 1; }
   :global(.editor .rail button.new-type) { color: var(--primary); }
-  .rail .me { padding: 0 var(--sp-4); color: var(--on-surface-variant); font: var(--body-s); overflow-wrap: anywhere; }
-  .rail .site { display: grid; gap: 2px; padding: var(--sp-2) var(--sp-4) var(--sp-3); margin-bottom: var(--sp-2); border-radius: var(--shape-md); color: var(--on-surface); font: var(--title-m); text-decoration: none; overflow-wrap: anywhere; }
-  .rail .site small { font: var(--body-s); color: var(--on-surface-variant); }
-  .rail .site:hover { background: color-mix(in oklch, var(--on-surface) var(--state-hover), transparent); }
-  .rail .site:hover small { text-decoration: underline; }
-  .out { display: inline-flex; align-items: center; min-height: var(--target); padding: 0 var(--sp-4); border: 1px solid var(--outline); border-radius: var(--shape-full); color: var(--primary); font: var(--label-l); text-decoration: none; white-space: nowrap; }
-  .out:hover { background: color-mix(in oklch, var(--primary) var(--state-hover), transparent); }
   :global(.editor .rail button) { justify-content: flex-start; gap: var(--sp-3); min-height: var(--target); padding: 0 var(--sp-4); border: 0; border-radius: var(--shape-full); background: none; color: var(--on-surface-variant); font: var(--label-l); text-align: start; }
   :global(.editor .rail button:hover:not(:disabled):not([aria-current='page'])) { background: color-mix(in oklch, var(--on-surface) var(--state-hover), transparent); }
   :global(.editor .rail button[aria-current='page']) { background: var(--secondary-container); color: var(--on-secondary-container); font-weight: 650; }
@@ -2566,35 +2312,20 @@ onMount(() => {
   .toast { position: fixed; inset-block-end: var(--sp-4); inset-inline-end: var(--sp-4); display: flex; align-items: center; min-height: 48px; padding: var(--sp-2) var(--sp-4); border-radius: var(--shape-xs); background: var(--inverse-surface); color: var(--inverse-on-surface); box-shadow: var(--elev-3); }
   .builder { display: grid; min-width: 0; height: 100vh; grid-template: 'bar bar bar' auto 'left canvas right' 1fr / 15rem 1fr 20rem; }
   .builder[hidden] { display: none; }
-  .doc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 16rem; font: var(--title-s); }
-  .bar { grid-area: bar; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); background: var(--surface-lowest); border-bottom: 1px solid var(--outline-variant); }
   .grow { flex: 1; }
-  .sep { width: 1px; align-self: stretch; background: var(--outline-variant); }
-  .status, .state { color: var(--on-surface-variant); font: var(--body-s); }
-  .status[data-state='error'] { color: var(--error); }
-  .left, .right { --under: var(--surface-lowest); overflow-y: auto; padding: var(--sp-4); background: var(--surface-lowest); }
-  .left { grid-area: left; border-right: 1px solid var(--outline-variant); }
+  .right { --under: var(--surface-lowest); overflow-y: auto; padding: var(--sp-4); background: var(--surface-lowest); }
   .right { grid-area: right; border-left: 1px solid var(--outline-variant); }
   .canvas { grid-area: canvas; padding: var(--sp-4); min-width: 0; background: var(--surface-container); }
   .canvas { display: grid; justify-items: center; }
   iframe { width: 100%; height: 100%; border: 1px solid var(--outline-variant); border-radius: var(--shape-md); background: var(--surface-lowest); box-shadow: var(--elev-1); transition: max-width var(--dur-medium-2) var(--ease-standard); }
   /* Segmented buttons: the devices, light and dark. */
-  .devices { display: inline-flex; }
-  .devices button { border-radius: 0; margin-inline-start: -1px; padding: 0 var(--sp-3); color: var(--on-surface); }
-  .devices button:first-child { border-start-start-radius: var(--shape-full); border-end-start-radius: var(--shape-full); padding-inline-start: var(--sp-4); }
-  .devices button:last-child { border-start-end-radius: var(--shape-full); border-end-end-radius: var(--shape-full); padding-inline-end: var(--sp-4); }
-  .devices button[aria-pressed='true'] { background: var(--secondary-container); color: var(--on-secondary-container); position: relative; }
+  :global(.editor .devices) { display: inline-flex; }
+  :global(.editor .devices button) { border-radius: 0; margin-inline-start: -1px; padding: 0 var(--sp-3); color: var(--on-surface); }
+  :global(.editor .devices button:first-child) { border-start-start-radius: var(--shape-full); border-end-start-radius: var(--shape-full); padding-inline-start: var(--sp-4); }
+  :global(.editor .devices button:last-child) { border-start-end-radius: var(--shape-full); border-end-end-radius: var(--shape-full); padding-inline-end: var(--sp-4); }
+  :global(.editor .devices button[aria-pressed='true']) { background: var(--secondary-container); color: var(--on-secondary-container); position: relative; }
   h2 { margin: var(--sp-5) 0 var(--sp-2); font: var(--label-m); letter-spacing: 0.04em; text-transform: uppercase; color: var(--on-surface-variant); }
   h2:first-child { margin-top: 0; }
-  ul { list-style: none; margin: 0 0 var(--sp-3); padding: 0; display: grid; gap: var(--sp-1); }
-  .library { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .left-tabs { display: flex; margin-bottom: var(--sp-3); }
-  .left-tabs button { flex: 1; white-space: nowrap; }
-  .left-tabs button:first-child, .left-tabs button:last-child { padding-inline: var(--sp-2); }
-  .find { width: 100%; min-height: var(--target); margin-bottom: var(--sp-3); padding: 0 var(--sp-4); border: 0; border-radius: var(--shape-full); background: var(--surface-high); color: inherit; font: var(--body-m); }
-  .blocks { margin-bottom: var(--sp-2); }
-  .blocks summary { cursor: pointer; padding: var(--sp-1) 0; font: var(--title-s); color: var(--on-surface-variant); }
-  .blocks .library { margin-top: var(--sp-1); }
   /* Buttons: pills, by weight. Outlined is the ordinary one; .primary is filled, .quiet is text. */
   :global(.editor button) { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2); min-height: var(--target); padding: 0 var(--sp-4); border: 1px solid var(--outline); border-radius: var(--shape-full); background: transparent; color: var(--primary); font: var(--label-l); cursor: pointer; transition: background-color var(--dur-short-2) var(--ease-standard), box-shadow var(--dur-short-2) var(--ease-standard); }
   :global(.editor button:hover:not(:disabled)) { background-color: color-mix(in oklch, var(--primary) var(--state-hover), transparent); }
@@ -2606,12 +2337,6 @@ onMount(() => {
   :global(.editor button.quiet) { border-color: transparent; padding-inline: var(--sp-3); }
   :global(.editor button.danger) { border-color: transparent; color: var(--error); margin-top: var(--sp-4); }
   :global(.editor button.danger:hover:not(:disabled)) { background-color: color-mix(in oklch, var(--error) var(--state-hover), transparent); }
-  /* The blocks to add: small cards, not pills. */
-  .library button { width: 100%; height: 100%; min-height: var(--target); padding: var(--sp-2) var(--sp-3); justify-content: flex-start; border-color: var(--outline-variant); border-radius: var(--shape-sm); color: var(--on-surface); font: var(--body-m); text-align: start; line-height: 1.25; }
-  .library button:hover:not(:disabled) { background-color: color-mix(in oklch, var(--on-surface) var(--state-hover), transparent); }
-  /* A block a static host cannot answer (ADR 0086 d7): a small mark, the reason in its title. It can still be added. */
-  .security-dot { width: 0.5rem; height: 0.5rem; margin-inline-start: auto; border-radius: 50%; background: var(--error); flex: none; }
-  .library .needs-server { display: inline-grid; place-items: center; flex: none; width: 1.1rem; height: 1.1rem; margin-inline-start: auto; border-radius: 50%; background: var(--warning-container); color: var(--on-surface); font: var(--label-s); }
   /* Tabs: an indicator under the chosen one. */
   .tabs { display: flex; margin-bottom: var(--sp-4); border-bottom: 1px solid var(--outline-variant); }
   .tabs button { flex: 1; position: relative; min-height: 48px; border: 0; border-radius: 0; color: var(--on-surface-variant); font: var(--title-s); }
