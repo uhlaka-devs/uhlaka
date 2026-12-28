@@ -855,12 +855,31 @@ What Uhlaka is and what it does: [README.md](README.md),
   moves out those an older program left in the public bucket.
 - **Pictures fetched by an import** go through `imageFetcher` (public
   addresses only, each redirect checked), never a plain `fetch`.
+- **The store** (`Store`, `src/site/store.ts`) is one class written in
+  parts, each in its own file and extending the one before: `store-base.ts`
+  (the database, files, events, settings and style), then `store-pages.ts`,
+  `store-content.ts`, `store-media.ts`, `store-messages.ts`,
+  `store-people.ts`, `store-extensions.ts`, and `Store` itself, with how a
+  store is opened and the settings kept beside it. A method goes in the
+  part of what it keeps; one that an earlier part calls goes in that part
+  (an earlier part never calls a later one). The SQL of the three databases
+  is `store-schema.ts`; the rows the program reads, `store-types.ts`;
+  `store.ts` re-exports both. Import from `store.ts` only.
 - **The core** (`src/core/`) is pure TypeScript: no database, no framework, no
   runtime. `test/gates.test.ts` holds it to that.
 - **A visitor's address** is `clientAddress` (`src/site/client-address.ts`):
   `X-Forwarded-For` is believed only from a proxy on this machine, a private
   network or `UHLAKA_TRUSTED_PROXIES`, read from its end. Never read the
   header yourself; a limit counted by address would be the visitor's to pick.
+- **Who may make each call of the admin** is one table, `RIGHTS` in
+  `src/site/rights.ts`: a row per address (exact, a start, or a pattern),
+  for some methods, saying `owner`, `editors` or `everyone`, what an author
+  is told when refused, and in `more` what the call's own code checks
+  besides (an author's own entries, orders for editors). The first row that
+  fits decides; `ownerOnly` and the authors' check (`refusedTo` in
+  `server.ts`) read it. A new call of the admin gets its row in the same
+  change: `test/rights.test.ts` fails for an `/api/` address the sources
+  name without one, and walks every row with every role below it.
 - **Signing in, hardened** (ADR 0106 and ADR 0138, amended 2026-12-18): a
   one-time value in `Shared` (a passkey's question, a provider's `state`, a
   code's link) is read with `take`, never `get` then `del`. Wrong tries are
