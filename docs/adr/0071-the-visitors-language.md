@@ -36,6 +36,9 @@ for the addresses a site already has.
 
 ### d2. The switcher stays, always in sight, and remembers a choice
 
+> **Changed by ADR 0168:** the switcher is now one button with the page's
+> language code, which opens the list of languages, on every screen.
+
 The header's switcher (ADR 0024 d5) stays outside the folded menu, so it is
 there on a phone too. On a narrow screen it stays in the header's row,
 between the name and the menu button, as short codes (EN, RO); the
