@@ -1,24 +1,26 @@
 /**
- * A WP-Filebase library brought in as a package (ADR 0169 d11).
+ * A library of documents brought in as a package (ADR 0169 d11), from a
+ * plugin of the old site that keeps them where WordPress's export file does
+ * not: WP-Filebase first, others by the same package.
  *
- * WP-Filebase keeps its categories, files and rights in tables of its own
- * (`wp_wpfb_cats`, `wp_wpfb_files`) and its files in a folder of its own, so
- * WordPress's export file holds none of them. They come as a ZIP: a
- * `documents.json` at its root, which says what each category and file is,
- * and the files under `files/`, at their path in WP-Filebase's folder.
+ * A ZIP: a `documents.json` at its root, which says where it comes from and
+ * what each category and file is, and the files under `files/<path>`. Each
+ * file lists the addresses it was downloaded at on the old site, so nothing
+ * here knows one plugin's addresses.
  *
  * ```json
  * { "format": "uhlaka-documents", "version": 1, "source": "wp-filebase", "site": "https://old.example",
  *   "categories": [{ "id": 3, "parent": 0, "name": "Reports", "path": "reports", "order": 0, "limited": false }],
  *   "files": [{ "id": 12, "category": 3, "title": "Annual report", "description": "", "date": "2024-03-01 10:00:00",
- *               "hidden": false, "limited": false, "downloads": 34, "path": "reports/annual-2024.pdf", "name": "annual-2024.pdf" }] }
+ *               "hidden": false, "limited": false, "downloads": 34, "path": "reports/annual-2024.pdf", "name": "annual-2024.pdf",
+ *               "addresses": ["/download/reports/annual-2024.pdf", "/wpfb-file/annual-2024.pdf", "/?wpfb_dl=12"] }] }
  * ```
  *
- * The import makes the categories and the documents, remembers WP-Filebase's
- * ids (`document_sources`), so that a second import updates instead of
- * doubling and the shortcodes of pages can be read; fills every Documents
- * block a WordPress import left waiting for a list or a file; and leads the
- * old download addresses to the documents' fixed ones.
+ * The import makes the categories and the documents, remembers the plugin's
+ * ids and old addresses by `source` (`document_sources`), so that a second
+ * import updates instead of doubling and the plugin's shortcodes can be read;
+ * fills every Documents block a WordPress import left waiting for a list or
+ * a file of that source; and leads the old addresses to the documents.
  */
 import { cleanWaiting, documentPath, isObject, MAX_REDIRECTS, normalizeRedirects, type Redirect, str, strictPath, type WaitingValue } from '../core/index.ts';
 import { type ZipEntry, unzipFiles } from '../site/zip.ts';
@@ -29,8 +31,12 @@ import type { ImportReport } from './run.ts';
 export const PACKAGE_INDEX = 'documents.json';
 /** Where its files are, inside. */
 const FILES = 'files/';
-/** What `source` the import's ids are kept under. */
-const SOURCE = 'wp-filebase';
+/** A source: the plugin a package comes from, as its ids are kept under (`wp-filebase`, `download-monitor`). */
+const SOURCE_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
+/** The plugins this program knows by name, for what the owner reads. Any other source is read the same way. */
+export const SOURCE_LABELS: Record<string, string> = { 'wp-filebase': 'WP-Filebase', 'download-monitor': 'Download Monitor', 'download-manager': 'WordPress Download Manager' };
+const labelOf = (source: string): string => SOURCE_LABELS[source] ?? source;
 
 /** The most a package may hold: files, and bytes unpacked. The admin takes less, by the size of what is sent (`IMPORT_MAX_BYTES`). */
 export const PACKAGE_LIMITS = { entries: 50_000, total: 8 * 1024 * 1024 * 1024 };
@@ -41,7 +47,7 @@ export interface PackageCategory {
   parent: number;
   name: string;
   order: number;
-  /** WP-Filebase gave it to some roles only. */
+  /** The plugin gave it to some roles only. */
   limited: boolean;
 }
 
@@ -52,17 +58,21 @@ export interface PackageFile {
   title: string;
   /** When it was added there, as an ISO date; '' when unknown. */
   date: string;
-  /** Offline in WP-Filebase. */
+  /** Offline, unpublished or hidden in the plugin. */
   hidden: boolean;
   limited: boolean;
-  /** Its path in WP-Filebase's folder: `reports/annual-2024.pdf`. Its download address was `/download/<path>`. */
+  /** Its path in the package's `files/`: `reports/annual-2024.pdf`. */
   path: string;
-  /** Its file name: `annual-2024.pdf`. Its other address was `/wpfb-file/<name>`. */
+  /** Its file name: `annual-2024.pdf`. */
   name: string;
+  /** The addresses it was downloaded at on the old site, from its root: a path, with a query when that is what named it (`/?wpfb_dl=12`). */
+  addresses: string[];
 }
 
 /** A package read, its files not unpacked until each is stored. */
 export interface DocumentsPackage {
+  /** The plugin it comes from. */
+  source: string;
   /** The old site's address, or ''. */
   site: string;
   categories: PackageCategory[];
@@ -89,10 +99,28 @@ function isoDate(raw: unknown): string {
   return Number.isFinite(at.getTime()) ? at.toISOString() : '';
 }
 
-/** A path inside WP-Filebase's folder, as written: relative, with no part that climbs. */
+/** A path inside the package's folder, as written: relative, with no part that climbs. */
 function cleanFilePath(raw: unknown): string {
   const path = str(raw, 500).replace(/\\/g, '/').replace(/^\/+/, '');
   return path && !path.split('/').some((part) => !part || part === '.' || part === '..') ? path : '';
+}
+
+/**
+ * A file's old addresses, cleaned: each a path from the site's root, every
+ * part written as an address holds it (`strictPath`), with a query only of
+ * plain names and values; at most 10.
+ */
+function oldAddresses(raw: unknown): string[] {
+  const out = new Set<string>();
+  for (const value of Array.isArray(raw) ? raw.slice(0, 10) : []) {
+    const given = str(value, 500).trim();
+    if (!given.startsWith('/') || given.startsWith('//')) continue;
+    const [path = '', query = ''] = given.split('#')[0]?.split('?') ?? [];
+    if (path.split('/').some((part) => part === '..' || part === '.')) continue;
+    if (query && !/^[A-Za-z0-9_.~-]+=[A-Za-z0-9_.~%-]*(&[A-Za-z0-9_.~-]+=[A-Za-z0-9_.~%-]*)*$/.test(query)) continue;
+    out.add(`${strictPath(path) || '/'}${query ? `?${query}` : ''}`);
+  }
+  return [...out];
 }
 
 /**
@@ -112,7 +140,8 @@ export function readDocumentsPackage(bytes: Uint8Array): DocumentsPackage {
   }
   if (!isObject(raw) || raw.format !== 'uhlaka-documents') throw new Error(`${PACKAGE_INDEX} is not a list of documents for Uhlaka`);
   if (raw.version !== 1) throw new Error(`${PACKAGE_INDEX} was written for a newer Uhlaka (version ${str(raw.version, 10)}); update this site first`);
-  if (raw.source !== SOURCE) throw new Error(`${PACKAGE_INDEX} comes from ${str(raw.source, 40) || 'an unknown program'}; this version reads only WP-Filebase's`);
+  const source = typeof raw.source === 'string' && SOURCE_NAME.test(raw.source) ? raw.source : '';
+  if (!source) throw new Error(`${PACKAGE_INDEX} does not say which plugin it comes from`);
   let site = '';
   try {
     const url = new URL(str(raw.site, 400));
@@ -162,9 +191,11 @@ export function readDocumentsPackage(bytes: Uint8Array): DocumentsPackage {
       limited: f.limited === true,
       path,
       name,
+      addresses: oldAddresses(f.addresses),
     });
   }
   return {
+    source,
     site,
     categories,
     files,
@@ -194,29 +225,27 @@ export function packagePreview(pkg: DocumentsPackage) {
   const limited = limitedOf(pkg);
   const notes: string[] = [];
   const shut = pkg.files.filter(limited).length;
-  if (shut) notes.push(`${shut === 1 ? 'One file was' : `${shut} files were`} for some roles only in WP-Filebase: here ${shut === 1 ? 'it opens' : 'they open'} to visitors signed in. Visitor accounts must be on for anyone else to open ${shut === 1 ? 'it' : 'them'}; you can choose member levels instead in Media.`);
+  if (shut) notes.push(`${shut === 1 ? 'One file was' : `${shut} files were`} for some roles only in ${labelOf(pkg.source)}: here ${shut === 1 ? 'it opens' : 'they open'} to visitors signed in. Visitor accounts must be on for anyone else to open ${shut === 1 ? 'it' : 'them'}; you can choose member levels instead in Media.`);
   const hidden = pkg.files.filter((f) => f.hidden).length;
-  if (hidden) notes.push(`${hidden === 1 ? 'One file was' : `${hidden} files were`} offline in WP-Filebase, and ${hidden === 1 ? 'comes' : 'come'} withdrawn: no one can open ${hidden === 1 ? 'it' : 'them'} until you publish ${hidden === 1 ? 'it' : 'them'} in Media.`);
+  if (hidden) notes.push(`${hidden === 1 ? 'One file was' : `${hidden} files were`} hidden in ${labelOf(pkg.source)}, and ${hidden === 1 ? 'comes' : 'come'} withdrawn: no one can open ${hidden === 1 ? 'it' : 'them'} until you publish ${hidden === 1 ? 'it' : 'them'} in Media.`);
   if (pkg.missing.length) notes.push(`The list names files the package does not hold, which are left out: ${names(pkg.missing)}.`);
   notes.push('Descriptions and download counts are not kept here.');
   return {
     kind: 'documents' as const,
-    site: { name: 'WP-Filebase', url: pkg.site },
+    site: { name: labelOf(pkg.source), url: pkg.site },
     pages: 0,
     posts: 0,
     types: [],
     others: [],
     categories: [],
     images: 0,
-    redirects: pkg.files.length * 2,
+    redirects: pkg.files.reduce((n, f) => n + f.addresses.filter((a) => !a.includes('?')).length, 0),
     menu: false,
     library: { categories: pkg.categories.length, documents: pkg.files.length, limited: shut, hidden },
     notes,
   };
 }
 
-/** The two addresses WP-Filebase served a file at, with no slash at the end. */
-const oldAddresses = (file: PackageFile): string[] => [strictPath(`/download/${file.path}`), strictPath(`/wpfb-file/${file.name}`)];
 
 export interface PackageOptions {
   /** Called after each file, with how many are done. */
@@ -227,7 +256,7 @@ export interface PackageOptions {
 
 /**
  * The package written into the site: categories first, each under its
- * parent, in WP-Filebase's order; then the files, each a document, or a new
+ * parent, in the plugin's order; then the files, each a document, or a new
  * version of the one an earlier import made; then the old addresses as
  * redirects, and the blocks and links that waited for them.
  */
@@ -236,7 +265,7 @@ export async function runDocumentsPackage(store: Store, pkg: DocumentsPackage, o
   const categoryOf = new Map<number, string>();
   let madeCategories = 0;
   const placed = new Set<number>();
-  // Parents before children; beside each other, in WP-Filebase's order, then by name.
+  // Parents before children; beside each other, in the plugin's order, then by name.
   const ordered = [...pkg.categories].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
   const tooMany: string[] = [];
   while (placed.size < ordered.length) {
@@ -244,7 +273,7 @@ export async function runDocumentsPackage(store: Store, pkg: DocumentsPackage, o
     if (!ready.length) break;
     for (const c of ready) {
       placed.add(c.id);
-      const known = await store.documentSource(SOURCE, 'category', String(c.id));
+      const known = await store.documentSource(pkg.source, 'category', String(c.id));
       if (known) {
         categoryOf.set(c.id, known);
         continue;
@@ -253,7 +282,7 @@ export async function runDocumentsPackage(store: Store, pkg: DocumentsPackage, o
       if (c.parent && !parent) continue;
       try {
         const made = await store.addDocumentCategory(c.name, parent);
-        await store.setDocumentSource(SOURCE, 'category', String(c.id), made.id);
+        await store.setDocumentSource(pkg.source, 'category', String(c.id), made.id);
         categoryOf.set(c.id, made.id);
         madeCategories++;
       } catch (error) {
@@ -272,7 +301,7 @@ export async function runDocumentsPackage(store: Store, pkg: DocumentsPackage, o
   for (const file of pkg.files) {
     try {
       const bytes = pkg.read(file.path);
-      const known = await store.documentSource(SOURCE, 'file', String(file.id));
+      const known = await store.documentSource(pkg.source, 'file', String(file.id));
       if (known) {
         // Imported before: a file that changed there is a new version here; what was changed here stays.
         const before = await store.libraryDocument(known);
@@ -286,7 +315,7 @@ export async function runDocumentsPackage(store: Store, pkg: DocumentsPackage, o
         // The same bytes were already a document, which the WordPress import may have copied from a page (d10): it takes its place in the library.
         if (!document.category && category) document = await store.setDocument(document.name, { category, ...(file.title ? { title: file.title } : {}), published: !file.hidden && document.published, limit: limit ?? document.limit });
         else made++;
-        await store.setDocumentSource(SOURCE, 'file', String(file.id), document.name);
+        await store.setDocumentSource(pkg.source, 'file', String(file.id), document.name);
         nameOf.set(file.id, document.name);
       }
     } catch (error) {
@@ -296,15 +325,22 @@ export async function runDocumentsPackage(store: Store, pkg: DocumentsPackage, o
   }
   if (refused.length) notes.push(`These files were left out: ${names(refused)}. Media keeps PDF, Word, Excel, PowerPoint, OpenDocument, ZIP and EPUB files, up to 25 MB each.`);
 
-  // The old download addresses lead to the documents (ADR 0142); one already led somewhere is left as it was.
+  // The old addresses lead to the documents: each kept, for links in pages imported later, and as a redirect (ADR 0142)
+  // where it is a path; one that already led somewhere is left as it was.
   const before = await store.redirects();
-  const wanted: Redirect[] = pkg.files.flatMap((file) => {
+  const wanted: Redirect[] = [];
+  for (const file of pkg.files) {
     const name = nameOf.get(file.id);
-    return name ? oldAddresses(file).map((from) => ({ from, to: documentPath(name) })) : [];
-  });
-  const kept = await store.setRedirects([...before, ...normalizeRedirects(wanted)]);
+    if (!name) continue;
+    for (const address of file.addresses) {
+      await store.setDocumentSource(pkg.source, 'address', addressKey(address), name);
+      if (!address.includes('?')) wanted.push({ from: address, to: documentPath(name) });
+    }
+  }
+  const asked = normalizeRedirects(wanted);
+  const kept = await store.setRedirects([...before, ...asked]);
   const redirects = kept.length - before.length;
-  if (before.length + normalizeRedirects(wanted).length > MAX_REDIRECTS) notes.push(`A site keeps at most ${MAX_REDIRECTS} redirects, so some old download addresses do not lead anywhere. Links in the imported pages lead to the documents all the same.`);
+  if (before.length + asked.length > MAX_REDIRECTS) notes.push(`A site keeps at most ${MAX_REDIRECTS} redirects, so some old download addresses do not lead anywhere. Links in the imported pages lead to the documents all the same.`);
 
   const filled = await fillWaiting(store, pkg.site);
   if (filled.waiting) notes.push(`${filled.waiting === 1 ? 'One Documents block still waits' : `${filled.waiting} Documents blocks still wait`} for a list or a file this package does not have.`);
@@ -325,61 +361,33 @@ export async function runDocumentsPackage(store: Store, pkg: DocumentsPackage, o
   };
 }
 
-/** The document an old address of the old site leads to, from the redirects an import of the package wrote. */
-function oldLinks(redirects: readonly Redirect[]): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const r of redirects) {
-    if (!/^\/(download|wpfb-file)\//.test(r.from) || !r.to.startsWith(documentPath(''))) continue;
-    out.set(r.from.replace(/\/$/, ''), r.to);
-  }
-  return out;
+/** An old address as it is kept and looked up: its path written strictly, without a slash at the end, and its query as it came. */
+function addressKey(address: string): string {
+  const [path = '/', query = ''] = address.split('?');
+  const strict = strictPath(path);
+  const trimmed = strict.length > 1 ? strict.replace(/\/+$/, '') : strict;
+  return `${trimmed || '/'}${query ? `?${query}` : ''}`.slice(0, 255);
 }
 
 /**
- * Every Documents block that waits for a WP-Filebase list or file (ADR 0169
- * d11), filled from what an import of the package made; and every link to an
- * old download address (`/download/…`, `/wpfb-file/…`, `?wpfb_dl=<id>`) on
- * the old site led to the document's fixed address. Run after a package and
+ * Every Documents block that waits for a list or a file of a plugin (ADR
+ * 0169 d11), filled from what an import of that plugin's package made; and
+ * every link to one of its old addresses, on the old site or written from
+ * its root, led to the document's fixed address. Run after a package and
  * after a WordPress import, whichever comes second. Says how many blocks were
  * filled, and how many still wait.
  */
 export async function fillWaiting(store: Store, site: string): Promise<{ blocks: number; waiting: number }> {
-  const categories = new Map<number, string | null>();
-  const files = new Map<number, string | null>();
-  const category = async (n: number): Promise<string | null> => {
-    if (!categories.has(n)) categories.set(n, await store.documentSource(SOURCE, 'category', String(n)));
-    return categories.get(n) ?? null;
-  };
-  const file = async (n: number): Promise<string | null> => {
-    if (!files.has(n)) files.set(n, await store.documentSource(SOURCE, 'file', String(n)));
-    return files.get(n) ?? null;
-  };
-  const links = oldLinks(await store.redirects());
+  const addresses = await store.documentSourceTargets('address');
   let host = '';
   try {
     host = site ? new URL(site).host : '';
   } catch {
     host = '';
   }
-  // What each waiting block becomes, and each old address, found first: `changeKept` changes in a plain function.
-  const found = new Map<string, Record<string, unknown> | null>();
-  const keyOf = (w: WaitingValue): string => `${w.kind}:${w.id}`;
-  const resolve = async (w: WaitingValue): Promise<void> => {
-    const key = keyOf(w);
-    if (found.has(key)) return;
-    if (w.kind === 'file') {
-      const name = await file(w.id);
-      const document = name ? await store.libraryDocument(name) : null;
-      found.set(key, document ? { items: [{ file: { src: documentPath(document.name), label: document.title }, text: '' }] } : null);
-    } else {
-      const id = await category(w.id);
-      found.set(key, id ? { category: id, below: w.kind === 'tree' } : null);
-    }
-  };
-  const ids = new Map<number, string | null>();
-  /** The document an address leads to, or null for any other: an old download address on the old site, or a relative one. */
+  /** The document an address leads to now, or null for any other. */
   const linked = (value: string): string | null => {
-    if (!/\/download\/|\/wpfb-file\/|wpfb_dl=/.test(value)) return null;
+    if (!addresses.size || value.length > 1000 || !(value.startsWith('/') || /^https?:\/\//i.test(value))) return null;
     let url: URL;
     try {
       url = new URL(value, 'http://here.invalid');
@@ -387,48 +395,44 @@ export async function fillWaiting(store: Store, site: string): Promise<{ blocks:
       return null;
     }
     if (url.host !== 'here.invalid' && url.host !== host) return null;
-    const dl = Number(url.searchParams.get('wpfb_dl'));
-    if (dl) {
-      const name = ids.get(dl);
-      return name ? `${documentPath(name)}${url.hash}` : null;
-    }
-    const to = links.get(strictPath(url.pathname).replace(/\/$/, ''));
-    return to ? `${to}${url.hash}` : null;
+    const name = addresses.get(addressKey(`${url.pathname}${url.search}`));
+    return name ? `${documentPath(name)}${url.hash}` : null;
   };
-  // First pass: what is asked for.
-  const asked: WaitingValue[] = [];
-  const dls = new Set<number>();
-  const look = (value: unknown): void => {
-    if (typeof value === 'string') {
-      const m = /[?&]wpfb_dl=(\d+)/.exec(value);
-      if (m) dls.add(Number(m[1]));
-    } else if (Array.isArray(value)) value.forEach(look);
+  // What each waiting block asks for, found first: `changeKept` changes in a plain function.
+  const asked = new Map<string, WaitingValue>();
+  const keyOf = (w: WaitingValue): string => `${w.from}:${w.kind}:${w.id}`;
+  const each = (value: unknown, seen: (w: WaitingValue) => void): void => {
+    if (Array.isArray(value)) value.forEach((v) => each(v, seen));
     else if (isObject(value)) {
       if (value.type === 'files' && isObject(value.content)) {
-        const waiting = cleanWaiting(value.content.waiting);
-        if (waiting) asked.push(waiting);
+        const w = cleanWaiting(value.content.waiting);
+        if (w) seen(w);
       }
-      Object.values(value).forEach(look);
+      Object.values(value).forEach((v) => each(v, seen));
     }
   };
   await store.changeKept((value) => {
-    look(value);
+    each(value, (w) => asked.set(keyOf(w), w));
     return { value, count: 0 };
   });
-  for (const w of asked) await resolve(w);
-  for (const n of dls) ids.set(n, await file(n));
-  let blocks = 0;
-  let waiting = 0;
-  const change = (value: unknown): { value: unknown; count: number } => {
+  const found = new Map<string, Record<string, unknown>>();
+  for (const [key, w] of asked) {
+    if (w.kind === 'file') {
+      const name = await store.documentSource(w.from, 'file', String(w.id));
+      const document = name ? await store.libraryDocument(name) : null;
+      if (document) found.set(key, { items: [{ file: { src: documentPath(document.name), label: document.title }, text: '' }] });
+    } else {
+      const id = await store.documentSource(w.from, 'category', String(w.id));
+      if (id) found.set(key, { category: id, below: w.kind === 'tree' });
+    }
+  }
+  await store.changeKept((value) => {
     let count = 0;
     const walk = (v: unknown): unknown => {
       if (typeof v === 'string') {
         const to = linked(v);
-        if (to) {
-          count++;
-          return to;
-        }
-        return v;
+        if (to) count++;
+        return to ?? v;
       }
       if (Array.isArray(v)) return v.map(walk);
       if (!isObject(v)) return v;
@@ -436,36 +440,17 @@ export async function fillWaiting(store: Store, site: string): Promise<{ blocks:
       for (const [k, inner] of Object.entries(v)) out[k] = walk(inner);
       if (out.type === 'files' && isObject(out.content)) {
         const w = cleanWaiting(out.content.waiting);
-        if (w) {
-          const fill = found.get(keyOf(w));
-          if (fill) {
-            out.content = { ...out.content, ...fill, waiting: null };
-            count++;
-          }
+        const fill = w ? found.get(keyOf(w)) : undefined;
+        if (fill) {
+          out.content = { ...out.content, ...fill, waiting: null };
+          count++;
         }
       }
       return out;
     };
     return { value: walk(value), count };
-  };
-  await store.changeKept(change);
-  // Counted once more, as they now are: a block in a draft and the same in what visitors see are one.
-  const left = new Set<string>();
-  await store.changeKept((value) => {
-    const walk = (v: unknown): void => {
-      if (Array.isArray(v)) v.forEach(walk);
-      else if (isObject(v)) {
-        if (v.type === 'files' && isObject(v.content)) {
-          const w = cleanWaiting(v.content.waiting);
-          if (w) left.add(String(v.id));
-        }
-        Object.values(v).forEach(walk);
-      }
-    };
-    walk(value);
-    return { value, count: 0 };
   });
-  waiting = left.size;
-  blocks = new Set(asked.map(keyOf)).size - new Set(asked.filter((w) => !found.get(keyOf(w))).map(keyOf)).size;
-  return { blocks: Math.max(0, blocks), waiting };
+  const left = new Set<string>();
+  for (const key of asked.keys()) if (!found.has(key)) left.add(key);
+  return { blocks: found.size, waiting: left.size };
 }

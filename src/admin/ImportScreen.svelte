@@ -13,7 +13,7 @@ import { say, t } from './messages.ts';
 
 /** What the import brought over, in as many sentences as it needs. */
 function summary(r: { pages: number; posts: number; entries: number; drafts: number; images: number; documents?: number; categories?: number; versions?: number; filled?: number; redirects: number; menu: boolean; products?: number; coupons?: number; reviews?: number; changed?: number }): string {
-  // A WP-Filebase package (ADR 0169 d11) brings documents only.
+  // A package of a documents plugin (ADR 0169 d11) brings documents only.
   if (r.categories !== undefined)
     return [
       say(t.imp.packageSummary, { count: r.documents ?? 0 }),
@@ -268,7 +268,7 @@ onMount(() =>
     {#if preview?.library}
       {const library = $derived(preview.library)}
       <div class="card" data-import-preview data-import-package>
-        <h2>{t.imp.packageFound}</h2>
+        <h2>{say(t.imp.packageFound, { name: preview.site.name })}</h2>
         {#if preview.site.url}<p class="quiet">{preview.site.url}</p>{/if}
         <ul class="counts">
           <li><strong>{library.categories}</strong> {t.imp.packageCategoryCount}</li>

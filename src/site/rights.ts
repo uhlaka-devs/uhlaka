@@ -53,7 +53,7 @@ export const DEFAULT_RIGHT: Right = { who: 'editors', refused: AUTHORS_REFUSED }
 
 export const RIGHTS: readonly Right[] = [
   // The owner's alone.
-  { start: '/api/import', who: 'owner', more: 'a WordPress export, a content file, a site read by its address, a WP-Filebase package and its WordPress plugin' },
+  { start: '/api/import', who: 'owner', more: 'a WordPress export, a content file, a site read by its address, a package of a documents plugin and the WordPress plugin that writes it' },
   { start: '/api/export/', who: 'owner' },
   { path: '/api/messages', who: 'owner' },
   { path: '/api/messages/file', who: 'owner' },

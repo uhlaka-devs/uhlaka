@@ -1229,7 +1229,7 @@ export const api = {
     if (!response.ok) await answer(response);
     return response.blob();
   },
-  /** The WordPress plugin that writes WP-Filebase's package (ADR 0169 d11): fetched, because a link could not carry the key. */
+  /** The WordPress plugin that writes a documents plugin's package (ADR 0169 d11): fetched, because a link could not carry the key. */
   async wordpressExporter(): Promise<Blob> {
     const response = await fetch('/api/import/wordpress-exporter', { headers: who() });
     if (!response.ok) await answer(response);

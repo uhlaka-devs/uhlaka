@@ -208,7 +208,7 @@ export const MIGRATIONS: readonly Migration[] = [
   },
   {
     to: 26,
-    what: "where the library's documents and categories came from, so a second import of a WP-Filebase package updates them (ADR 0169 d11)",
+    what: "where the library's documents and categories came from, by plugin, and their old addresses, so a second import of a package updates them (ADR 0169 d11)",
     // A new table, `document_sources`, which the schema makes; nothing that was there changes.
     up: async () => {},
   },

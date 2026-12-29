@@ -15,7 +15,7 @@
  *   uhlaka upload <site.db>               send what changed to the static host set in Deploy as static site (ADR 0086)
  *   uhlaka import <site.db> https://old.example --mine  bring in a public site by its address (Wix, Squarespace, Shopify and others)
  *   uhlaka import <site.db> <export.xml>  bring in a WordPress site, and a WooCommerce shop's products (add --no-images to skip copying images)
- *   uhlaka import <site.db> <documents.zip>  bring in WP-Filebase's documents, as a package (ADR 0169 d11)
+ *   uhlaka import <site.db> <documents.zip>  bring in a documents plugin's library (WP-Filebase), as a package (ADR 0169 d11)
  *   uhlaka forms <site.db> [port]         receive what visitors send through the site's forms (ADR 0019)
  *   uhlaka run <site.db> [--port=4323] [--host=127.0.0.1]
  *                                         serve the published site, and what cannot be static under /_/ (ADR 0038)
@@ -110,7 +110,7 @@ Usage:
   ${NAME} import <site.db> https://old.example --mine [--no-images]
   ${NAME} import <site.db> <products.csv> [--update=prices,stock] [--no-images] [--currency=EUR] [--prices=without] [--weight=kg|g|lb|oz]   (ADR 0158)
   ${NAME} import <site.db> <content.uhlaka.json> [--replace=docs,posts]
-  ${NAME} import <site.db> <documents.zip>   (WP-Filebase's documents as a package, ADR 0169 d11)
+  ${NAME} import <site.db> <documents.zip>   (a documents plugin's library as a package, ADR 0169 d11)
   ${NAME} extension <site.db> list | available
   ${NAME} extension <site.db> install <file | name> [--yes]
   ${NAME} extension <site.db> on|off|remove <name>
@@ -536,7 +536,7 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
           new Date().toISOString().slice(0, 10),
         )
       : null;
-    // A WP-Filebase package (ADR 0169 d11), of any size: read whole before the site is opened.
+    // A package of a documents plugin (ADR 0169 d11), of any size: read whole before the site is opened.
     const raw = old ? null : new Uint8Array(await Bun.file(extra).arrayBuffer());
     if (raw && isZip(raw)) {
       const pkg = readDocumentsPackage(raw);
@@ -548,7 +548,7 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
             if (done % 100 === 0) console.log(`  ${done} of ${total}`);
           },
         });
-        console.log(`Imported ${report.documents} documents and ${report.categories} categories into ${shown}.${report.versions ? ` ${report.versions} documents took a new version.` : ''}${report.filled ? ` ${report.filled} lists of WP-Filebase were filled in the pages.` : ''} ${report.redirects} old download addresses lead to them.`);
+        console.log(`Imported ${report.documents} documents and ${report.categories} categories into ${shown}.${report.versions ? ` ${report.versions} documents took a new version.` : ''}${report.filled ? ` ${report.filled} lists of documents were filled in the pages.` : ''} ${report.redirects} old download addresses lead to them.`);
         const notes = [...packagePreview(pkg).notes.filter((n) => !n.startsWith('The list names')), ...report.notes];
         if (notes.length) console.log(`\nWhat to know:\n${notes.map((n) => `  - ${n}`).join('\n')}`);
         console.log(`\nNext: ${NAME} edit ${shown}`);

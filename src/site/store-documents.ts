@@ -361,16 +361,26 @@ export abstract class StoreDocuments extends StoreMedia {
    * since), for `kind` `category` or `file` and the other program's id; null
    * when nothing was made, or what was made is gone.
    */
-  async documentSource(source: string, kind: 'category' | 'file', id: string): Promise<string | null> {
+  async documentSource(source: string, kind: 'category' | 'file' | 'address', id: string): Promise<string | null> {
     const target = (await this.row<{ target: string }>('SELECT target FROM document_sources WHERE source = ? AND kind = ? AND id = ?', [source, kind, id]))?.target;
     if (!target) return null;
-    if (kind === 'file') return this.documentAt(target);
+    if (kind !== 'category') return this.documentAt(target);
     return (await this.row('SELECT id FROM document_categories WHERE id = ?', [target])) ? target : null;
   }
 
-  /** Says what an import made from something of another program, so that the next import finds it. */
-  async setDocumentSource(source: string, kind: 'category' | 'file', id: string, target: string): Promise<void> {
-    await this.run(this.dialect.upsert('document_sources', ['source', 'kind', 'id', 'target'], ['source', 'kind', 'id'], ['target']), [str(source, 40), kind, str(id, 40), str(target, 255)]);
+  /** Says what an import made from something of another program, so that the next import finds it: a category, a file, or an old address (`id`) of a file. */
+  async setDocumentSource(source: string, kind: 'category' | 'file' | 'address', id: string, target: string): Promise<void> {
+    await this.run(this.dialect.upsert('document_sources', ['source', 'kind', 'id', 'target'], ['source', 'kind', 'id'], ['target']), [str(source, 40), kind, str(id, 255), str(target, 255)]);
+  }
+
+  /** Every old address an import kept, of any program, with the document it leads to now; one whose document is gone is left out. */
+  async documentSourceTargets(kind: 'address'): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    for (const row of await this.rows<{ id: string; target: string }>('SELECT id, target FROM document_sources WHERE kind = ?', [kind])) {
+      const name = await this.documentAt(row.target);
+      if (name && !out.has(row.id)) out.set(row.id, name);
+    }
+    return out;
   }
 
   /** The document whose current version is this file, by name; null for a file of the library. */

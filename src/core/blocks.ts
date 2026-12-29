@@ -61,7 +61,7 @@ export type Field =
   | { kind: 'moment' }
   /**
    * What a block waits for, set by an import and never by hand (ADR 0169 d11):
-   * a list or a file of WP-Filebase, filled when its package comes.
+   * a list or a file of a plugin's library, filled when its package comes.
    */
   | { kind: 'waiting' };
 
@@ -298,7 +298,7 @@ export const BLOCKS = {
       below: { kind: 'check' },
       sort: { kind: 'choice', options: DOCUMENT_SORTS },
       items: { kind: 'list', max: 30, item: { file: { kind: 'file', accept: 'document' }, text: multiline(300) } },
-      /** A WP-Filebase list or file a WordPress import found, until its package fills the block (ADR 0169 d11). */
+      /** A plugin's list or file a WordPress import found (WP-Filebase's), until its package fills the block (ADR 0169 d11). */
       waiting: { kind: 'waiting' },
     },
     create: () => ({ title: 'Documents', items: [] }),
@@ -577,9 +577,9 @@ export function cleanFile(accept: 'document' | 'audio' | 'video' | 'captions', r
   return embedOf(src)?.kind === accept ? { src, label } : null;
 }
 
-/** What a Documents block waits for (ADR 0169 d11): a WP-Filebase category's list, or one of its files, by WP-Filebase's id. */
+/** What a Documents block waits for (ADR 0169 d11): a category's list or one file of a plugin's library (`from`, its package's source), by the plugin's id. */
 export interface WaitingValue {
-  from: 'wp-filebase';
+  from: string;
   /** `list`: a category's files; `tree`: with the categories under it; `file`: one file. */
   kind: 'list' | 'tree' | 'file';
   id: number;
@@ -587,9 +587,9 @@ export interface WaitingValue {
 
 /** What a block waits for, or null. */
 export function cleanWaiting(raw: unknown): WaitingValue | null {
-  if (!isObject(raw) || raw.from !== 'wp-filebase' || (raw.kind !== 'list' && raw.kind !== 'tree' && raw.kind !== 'file')) return null;
+  if (!isObject(raw) || typeof raw.from !== 'string' || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(raw.from) || (raw.kind !== 'list' && raw.kind !== 'tree' && raw.kind !== 'file')) return null;
   const id = Number(raw.id);
-  return Number.isSafeInteger(id) && id > 0 ? { from: 'wp-filebase', kind: raw.kind, id } : null;
+  return Number.isSafeInteger(id) && id > 0 ? { from: raw.from, kind: raw.kind, id } : null;
 }
 
 /** A table, cleaned: every row as wide as the widest, plain text in each cell, at least one cell. */

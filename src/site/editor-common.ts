@@ -93,9 +93,9 @@ export interface ContentCall {
 
 /** What an export file would bring, counted, for the owner to look at before anything is written. */
 export interface ImportPreview {
-  /** Where it came from: a WordPress export when left out, a Uhlaka content export (ADR 0057), a site read by its address (ADR 0161), or a WP-Filebase package (ADR 0169 d11). */
+  /** Where it came from: a WordPress export when left out, a Uhlaka content export (ADR 0057), a site read by its address (ADR 0161), or a documents plugin's package (ADR 0169 d11). */
   kind?: 'uhlaka' | 'address' | 'documents';
-  /** What a WP-Filebase package holds (ADR 0169 d11): only with `kind` `documents`. */
+  /** What a documents plugin's package holds (ADR 0169 d11): only with `kind` `documents`. */
   library?: { categories: number; documents: number; limited: number; hidden: number };
   /** This site has nothing of its own yet, so the old one's settings are offered ticked (ADR 0161). */
   blank?: true;

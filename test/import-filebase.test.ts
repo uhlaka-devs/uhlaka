@@ -17,7 +17,7 @@ const LIMITS = { entries: 100, total: 1024 * 1024 };
 
 /** A package as an exporter on the old site would write it. */
 function packageOf(files: Map<string, Uint8Array>, list: Record<string, unknown> = {}): Uint8Array {
-  const index = {
+  const index: Record<string, unknown> = {
     format: 'uhlaka-documents',
     version: 1,
     source: 'wp-filebase',
@@ -35,6 +35,8 @@ function packageOf(files: Map<string, Uint8Array>, list: Record<string, unknown>
     ],
     ...list,
   };
+  // Each file's old addresses, as WP-Filebase's reader in the exporter writes them.
+  index.files = (index.files as Record<string, unknown>[]).map((f) => ({ addresses: [`/download/${f.path}`, `/wpfb-file/${f.name}`, `/?wpfb_dl=${f.id}`], ...f }));
   const all = new Map<string, string | Uint8Array>([['documents.json', JSON.stringify(index)]]);
   for (const [path, bytes] of files) all.set(`files/${path}`, bytes);
   return zipFiles(all);
@@ -85,7 +87,8 @@ describe('a package of documents', () => {
   test('a ZIP that is not one, or one for another program or version, is refused', () => {
     expect(() => readDocumentsPackage(zipFiles(new Map([['readme.txt', 'hi']])))).toThrow('no documents.json');
     expect(() => readDocumentsPackage(packageOf(FILES, { version: 2 }))).toThrow('newer Uhlaka');
-    expect(() => readDocumentsPackage(packageOf(FILES, { source: 'download-monitor' }))).toThrow('only WP-Filebase');
+    expect(() => readDocumentsPackage(packageOf(FILES, { source: 'Not a plugin!' }))).toThrow('which plugin');
+    expect(() => readDocumentsPackage(packageOf(FILES, { source: undefined }))).toThrow('which plugin');
   });
 });
 
@@ -106,7 +109,7 @@ describe("WP-Filebase's shortcodes in pages", () => {
     // What waits is kept by the block's own cleaning, and nothing else is.
     const clean = normalizeBlocks(files).blocks as Block[];
     expect(clean[0]?.content.waiting).toEqual({ from: 'wp-filebase', kind: 'list', id: 3 });
-    expect((normalizeBlocks([{ id: 'x', type: 'files', content: { items: [], waiting: { from: 'other', kind: 'list', id: 1 } } }]).blocks[0] as Block).content.waiting).toBeNull();
+    expect((normalizeBlocks([{ id: 'x', type: 'files', content: { items: [], waiting: { from: 'Not a source', kind: 'list', id: 1 } } }]).blocks[0] as Block).content.waiting).toBeNull();
   });
 
   test("a redirect may lead to a document's fixed address, as it is", () => {
@@ -200,6 +203,37 @@ describe('importing a package', () => {
     expect(library.find((d) => d.name === 'annual-2024.pdf')).toMatchObject({ title: 'Annual report 2024' });
     expect(library.find((d) => d.name === 'annual-2024.pdf')?.category).not.toBe('');
   });
+
+  test("another plugin's package: its own ids, its own old addresses, its own waiting blocks", async () => {
+    await runDocumentsPackage(store, readDocumentsPackage(packageOf(FILES)));
+    await store.savePage({
+      slug: 'prices',
+      title: 'Prices',
+      blocks: [
+        { id: 'w', type: 'files', content: { title: '', intro: '', items: [], waiting: { from: 'download-monitor', kind: 'file', id: 12 } } },
+        { id: 't', type: 'text', content: { body: [{ type: 'paragraph', children: [{ text: 'The list', href: 'https://old.example/?download=12#top' }, { text: ' and ' }, { text: 'the report', href: '/?wpfb_dl=12' }] }] } },
+      ],
+    });
+    const other = packageOf(new Map([['2024/prices.pdf', pdf('prices')]]), {
+      source: 'download-monitor',
+      categories: [],
+      files: [{ id: 12, category: 0, title: 'Price list', date: '2024-01-01 00:00:00', hidden: false, limited: false, path: '2024/prices.pdf', name: 'prices.pdf', addresses: ['/download/12/', '/?download=12', '//elsewhere.example/x', '/../up'] }],
+    });
+    const pkg = readDocumentsPackage(other);
+    expect(pkg.files[0]?.addresses).toEqual(['/download/12/', '/?download=12']);
+    expect(packagePreview(pkg).site.name).toBe('Download Monitor');
+    const report = await runDocumentsPackage(store, pkg);
+    expect(report).toMatchObject({ documents: 1, filled: 1, redirects: 1 });
+    // The same id in two plugins is two documents.
+    expect(await store.documentSource('wp-filebase', 'file', '12')).toBe('annual-2024.pdf');
+    expect(await store.documentSource('download-monitor', 'file', '12')).toBe('prices.pdf');
+    expect((await store.redirects()).find((r) => r.from.startsWith('/download/12'))?.to).toBe('/media/documents/prices.pdf');
+    const page = JSON.stringify(await store.draft('prices'));
+    expect(page).toContain('"src":"/media/documents/prices.pdf"');
+    expect(page).toContain('"href":"/media/documents/prices.pdf#top"');
+    expect(page).toContain('"href":"/media/documents/annual-2024.pdf"');
+    expect(page).not.toContain('"waiting":{');
+  });
 });
 
 /** PHP on this computer, for the plugin that writes the package on the old site; CI's Ubuntu has it. */
@@ -207,7 +241,7 @@ const php = Bun.which('php');
 const phpZip = php ? Bun.spawnSync([php, '-r', 'echo class_exists("ZipArchive") ? 1 : 0;']).stdout.toString() === '1' : false;
 
 describe('the WordPress plugin that writes the package (ADR 0169 d11)', () => {
-  test.skipIf(!phpZip)("writes what WP-Filebase holds as the package Uhlaka reads, never a file outside its folder", async () => {
+  test.skipIf(!phpZip)("writes what WP-Filebase holds as the package Uhlaka reads, with each file's old addresses, never a file outside its folder", async () => {
     const dir = await mkdtemp(join(tmpdir(), 'uhlaka-exporter-'));
     try {
       const folder = join(dir, 'filebase');
@@ -229,7 +263,7 @@ describe('the WordPress plugin that writes the package (ADR 0169 d11)', () => {
       };
       await writeFile(join(dir, 'rows.json'), JSON.stringify(rows));
       const plugin = new URL('../src/import/uhlaka-documents-export.php', import.meta.url).pathname;
-      const driver = `<?php define('UHLAKA_EXPORT_TEST', true); require $argv[1]; $rows = json_decode(file_get_contents($argv[2]), true); echo json_encode(uhlaka_export_package($rows['cats'], $rows['files'], $argv[3], 'https://old.example', $argv[4]));`;
+      const driver = `<?php define('UHLAKA_EXPORT_TEST', true); require $argv[1]; $rows = json_decode(file_get_contents($argv[2]), true); list($categories, $files) = uhlaka_export_wpfilebase($rows['cats'], $rows['files'], '/blog'); echo json_encode(uhlaka_export_package('wp-filebase', $categories, $files, $argv[3], 'https://old.example/blog', $argv[4]));`;
       await writeFile(join(dir, 'driver.php'), driver);
       const run = Bun.spawnSync([php as string, join(dir, 'driver.php'), plugin, join(dir, 'rows.json'), folder, join(dir, 'documents.zip')]);
       expect(run.stderr.toString()).toBe('');
@@ -239,10 +273,12 @@ describe('the WordPress plugin that writes the package (ADR 0169 d11)', () => {
       expect(pkg.categories.map((c) => [c.name, c.limited])).toEqual([['Reports & papers', false], ['Board', true]]);
       expect(pkg.files.map((f) => [f.title, f.hidden, f.path])).toEqual([['Annual report 2024', false, 'reports/annual-2024.pdf'], ['minutes (May).pdf', true, 'reports/board/minutes (May).pdf']]);
       expect(pkg.read('reports/annual-2024.pdf')).toEqual(pdf('annual'));
+      expect(pkg.source).toBe('wp-filebase');
+      expect(pkg.files[1]?.addresses).toEqual(['/blog/download/reports/board/minutes%20%28May%29.pdf', '/blog/wpfb-file/minutes%20%28May%29.pdf', '/blog/?wpfb_dl=13']);
       const store = await Store.open(':memory:');
       try {
         const report = await runDocumentsPackage(store, pkg);
-        expect(report).toMatchObject({ documents: 2, categories: 2 });
+        expect(report).toMatchObject({ documents: 2, categories: 2, redirects: 4 });
         expect((await store.libraryDocuments()).find((d) => d.name === 'minutes-may.pdf')).toMatchObject({ published: false, limit: { who: 'signed' } });
       } finally {
         await store.close();

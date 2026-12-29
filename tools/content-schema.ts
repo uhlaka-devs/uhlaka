@@ -75,8 +75,8 @@ function fieldSchema(field: Field): Schema {
         type: 'object',
         required: ['from', 'kind', 'id'],
         additionalProperties: false,
-        description: 'Set by the WordPress import only, for a WP-Filebase list or file whose package has not come yet: leave it out.',
-        properties: { from: { const: 'wp-filebase' }, kind: { enum: ['list', 'tree', 'file'] }, id: { type: 'integer', minimum: 1 } },
+        description: "Set by the WordPress import only, for a plugin's list or file (WP-Filebase's) whose package has not come yet: leave it out.",
+        properties: { from: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,39}$' }, kind: { enum: ['list', 'tree', 'file'] }, id: { type: 'integer', minimum: 1 } },
       });
     case 'moment':
       return nullable({

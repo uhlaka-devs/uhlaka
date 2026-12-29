@@ -103,7 +103,7 @@ export function editorImportParts(parts: EditorCore & EditorContentParts) {
 
   async function importApi(request: Request, url: URL, me?: User): Promise<Response> {
     if (request.method === 'GET' && url.pathname === '/api/import') return json(importing);
-    // The plugin that writes WP-Filebase's package on the old site (ADR 0169 d11), as WordPress installs it: a ZIP with its folder.
+    // The plugin that writes a documents plugin's package on the old site (ADR 0169 d11), as WordPress installs it: a ZIP with its folder.
     if (request.method === 'GET' && url.pathname === '/api/import/wordpress-exporter') {
       const zip = zipFiles(new Map([[`${EXPORTER_FOLDER}/${EXPORTER_FOLDER}.php`, exporterPlugin]]));
       return new Response(new Blob([zip as BlobPart]), { headers: { 'content-type': 'application/zip', 'content-disposition': `attachment; filename="${EXPORTER_FOLDER}.zip"`, 'cache-control': 'no-store' } });
@@ -123,7 +123,7 @@ export function editorImportParts(parts: EditorCore & EditorContentParts) {
     // The body is the export file itself. It is read and understood before anything is written.
     const listed = (name: string): string[] => (url.searchParams.get(name) ?? '').split(',').map((value) => value.trim()).filter(Boolean);
     const bytes = new Uint8Array(await request.arrayBuffer());
-    // A WP-Filebase package (ADR 0169 d11): a ZIP, read whole before anything is written.
+    // A package of a documents plugin (ADR 0169 d11): a ZIP, read whole before anything is written.
     if (isZip(bytes)) {
       const pkg = readDocumentsPackage(bytes);
       if (url.pathname === '/api/import/plan') return json(packagePreview(pkg));
