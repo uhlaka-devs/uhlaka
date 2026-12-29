@@ -6,6 +6,10 @@
   library in Uhlaka and Zveltio ("si da, eu sunt de acord"): in Uhlaka it is
   built into the program, not as an extension, in four steps, ending with the
   import of WP-Filebase
+- **Amended:** 2026-12-29, d12 (a trash for documents; David, to the
+  question whether deleted documents should go to a trash: "da"), and d5
+  (a folder's folders, the formats before and after 2007), from the beta 4
+  repairs David asked for ("da, fa-le")
 - **Changes:** ADR 0046 d1 (old Office formats taken), d6 (documents in
   Media); ADR 0047 d1 (the Documents block may show a category)
 - **Builds on:** ADR 0046 (documents in the library), ADR 0047 (the
@@ -94,6 +98,14 @@ lists them: each file whose name a document already has, in any category,
 will be a new version of it; the others will be new documents in the category
 chosen. The author confirms the list, or takes files out of it.
 
+- A file in the same office format from before or after 2007 counts as the
+  same name (`report.xlsx` dropped on `report.xls`, and `doc`/`docx`,
+  `ppt`/`pptx`): it becomes a new version, and the document takes the new
+  extension (d3).
+- A folder's own folders become categories inside the category chosen, as
+  they are on the computer; a category of that name already there is used, so
+  a folder uploaded again goes where it went the first time.
+
 ### d6. Published or withdrawn, and who may open it
 
 A document is **published** or **withdrawn**. A withdrawn document's address
@@ -174,12 +186,29 @@ Uhlaka defines the package and reads it; the WordPress side that writes it is
 decided when this step is built (FileShelf, a GPL plugin that already reads
 these tables, or a small exporter of our own).
 
+### d12. Deleted documents go to the trash
+
+Deleting a document asks first and puts it in the trash (ADR 0155), as a page
+is. Until it is put back:
+
+- its address answers 404 and it leaves every list, as a withdrawn one does;
+- its name and every address it had stay its own, so a new file of that name
+  is numbered and nothing else takes its address;
+- it is not changed, and its category may be deleted.
+
+Put back, it is as it was: at its address, with its versions, published if it
+was, and in no category if its own is gone. The trash deletes it for good
+after 30 days, or at once with "Delete for good" (for a document holding
+personal data), with its versions, addresses and files. A document a page
+links to is still refused, with the page named.
+
+Its files take space until then: that is the cost of being able to bring it
+back.
+
 ## Not done here
 
 - Approval before publishing, publishing and withdrawing at a date.
 - Searching inside the text of PDFs.
-- A trash for documents: deleting one asks first (ADR 0155 d2) and keeps
-  nothing.
 - Categories for pictures, sound and video.
 
 ## Order of work
@@ -188,5 +217,6 @@ these tables, or a small exporter of our own).
 2. d9 (the Documents block).
 3. d10 (the WordPress import).
 4. d11 (WP-Filebase).
+5. d12, and d5's formats and folders (beta 4).
 
 Each step is its own pull request, with its guide in `uhlaka-website`.

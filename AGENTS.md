@@ -566,7 +566,8 @@ What Uhlaka is and what it does: [README.md](README.md),
   them. A new table that names an entry must be moved in `moveBeside`, and a
   query over all of them must leave out addresses that start with `~`.
   `deletePage`, `deleteSection` and `deleteEntry` still delete for good (a
-  moderator's topic, a ready-made site laid over another).
+  moderator's topic, a ready-made site laid over another). Documents go to the
+  same trash under their own kind (ADR 0169 d12, below).
 - **Proposals** (ADR 0166): `src/site/proposals.ts`. In the editor's server
   `store` is `proposing(siteStore)`: a request with the header
   `x-uhlaka-proposal` reads the site with that proposal laid over it and
@@ -859,6 +860,16 @@ What Uhlaka is and what it does: [README.md](README.md),
   and keeps the old address. Each copied one's address on the old site's host gets a
   redirect to the fixed address (`documentRedirects`, the path written by
   `strictPath`), never one under `/media/`.
+  A deleted document goes to the trash (d12): a `trash` row of kind
+  `_document` (`DOCUMENT_TRASH`) named by the document, which stays in
+  `documents` withdrawn, so its name and old addresses stay taken
+  (`documentAt` still finds it). Every query that lists documents, or picks
+  one by its file, leaves those out (`NOT_TRASHED`); one in the trash is not
+  changed. `putBack` and `deleteForGood` in `store-documents.ts` handle that
+  kind before the pages' own. `planDocuments` takes a file of the other
+  office format of the same name (`report.xlsx` for `report.xls`,
+  `formatSibling`) as a new version; Media's folder upload makes each folder
+  a category with `categoryForFolders` (`documentTree.ts`).
   A documents plugin's library (WP-Filebase today) comes as a package
   (d11, `src/import/filebase.ts`), one format for every plugin: a ZIP with
   `documents.json` (`format: "uhlaka-documents"`, `version: 1`, `source`

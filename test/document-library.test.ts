@@ -134,10 +134,81 @@ describe('the library of documents', () => {
     await expect(store.setMediaFocus(file, { x: 10, y: 10 })).rejects.toThrow('only a picture');
     await expect(store.replaceMedia(file, item.name)).rejects.toThrow('new version');
     expect(await store.mediaUsedBy(file)).toEqual([]);
+    // Deleted, it goes to the trash (d12); deleted for good there, with its versions and addresses.
     await store.deleteMedia(file);
+    expect((await store.media()).some((m) => m.document)).toBe(false);
+    const [trashed] = await store.trash();
+    expect(trashed).toMatchObject({ kind: '_document', slug: 'price-list.pdf', title: 'Prices 2026', published: true });
+    await store.deleteForGood(trashed?.id as string);
     expect(await store.libraryDocument('price-list.pdf')).toBeNull();
     expect(await store.documentAt(item.name)).toBeNull();
-    expect((await store.media()).some((m) => m.document)).toBe(false);
+  });
+
+  test('a deleted document goes to the trash: gone from the site at once, its name kept, put back as it was', async () => {
+    const reports = await store.addDocumentCategory('Reports');
+    const doc = await store.addDocument(pdf(1), { label: 'annual.pdf', category: reports.id });
+    await store.addDocumentVersion(doc.name, pdf(2));
+    await store.setDocument(doc.name, { name: 'annual-2026.pdf' });
+    const runtime = startRuntime(store, { listen: false, log: () => {} });
+    try {
+      const item = await store.deleteDocument('annual-2026.pdf', 'u1');
+      expect(item).toMatchObject({ kind: '_document', slug: 'annual-2026.pdf', userId: 'u1', published: true });
+      await expect(store.deleteDocument('annual-2026.pdf')).rejects.toThrow('no such document');
+      expect((await runtime.fetch(new Request('http://site/media/documents/annual-2026.pdf'))).status).toBe(404);
+      expect(await store.libraryDocuments()).toEqual([]);
+      // While it is there, its name and its old ones are its own: a new file of that name is numbered, and replaces nothing.
+      expect((await store.planDocuments(['annual-2026.pdf']))[0]?.replaces).toBeNull();
+      expect((await store.addDocument(pdf(9), { label: 'annual.pdf' })).name).toBe('annual-2.pdf');
+      // The same bytes make a new document, not the one in the trash.
+      expect((await store.addDocument(pdf(2), { label: 'copy.pdf' })).name).toBe('copy.pdf');
+      await expect(store.setDocument('annual-2026.pdf', { published: true })).rejects.toThrow('in the trash');
+      await expect(store.addDocumentVersion('annual-2026.pdf', pdf(3))).rejects.toThrow('in the trash');
+      // Its category is empty for the list, so it may go; put back, the document is then in none.
+      await store.deleteDocumentCategory(reports.id);
+      expect(await store.putBack(item.id)).toEqual({ kind: '_document', slug: 'annual-2026.pdf' });
+      const back = await store.libraryDocument('annual-2026.pdf');
+      expect(back).toMatchObject({ published: true, category: '', versions: 2 });
+      expect((await runtime.fetch(new Request('http://site/media/documents/annual-2026.pdf'))).status).toBe(200);
+      expect((await runtime.fetch(new Request('http://site/media/documents/annual.pdf'))).status).toBe(301);
+      expect(await store.trash()).toEqual([]);
+    } finally {
+      runtime.stop();
+    }
+  });
+
+  test('a withdrawn document comes back withdrawn; the trash forgets it after 30 days, files and all', async () => {
+    const doc = await store.addDocument(pdf(1), { label: 'old.pdf', published: false });
+    const item = await store.deleteDocument(doc.name);
+    expect(item.published).toBe(false);
+    await store.putBack(item.id);
+    expect((await store.libraryDocument(doc.name))?.published).toBe(false);
+    const again = await store.deleteDocument(doc.name, '', new Date(Date.now() - 31 * 86_400_000));
+    await store.forgetOldTrash();
+    expect(await store.trash()).toEqual([]);
+    expect(await store.libraryDocument(doc.name)).toBeNull();
+    expect(await store.documentFile(doc.name)).toBeNull();
+    await expect(store.putBack(again.id)).rejects.toThrow('no longer in the trash');
+  });
+
+  test('a file of the format before or after 2007 is a new version of the document of the other', async () => {
+    const word = await store.addDocument(DOCX, { label: 'Raport.docx' });
+    expect(word.name).toBe('raport.docx');
+    const plan = await store.planDocuments(['raport.doc', 'Raport.DOCX', 'raport.pdf']);
+    expect(plan.map((p) => p.replaces?.name ?? null)).toEqual(['raport.docx', 'raport.docx', null]);
+  });
+
+  test('in the admin, a document is put back and deleted for good through the trash', async () => {
+    const doc = await store.addDocument(pdf(1), { label: 'form.pdf' });
+    expect((await call(`/api/media?name=${doc.file}`, { method: 'DELETE' })).status).toBe(200);
+    const listed = (await (await call('/api/trash')).json()) as { trash: { id: string; kind: string }[] };
+    expect(listed.trash.map((t) => t.kind)).toEqual(['_document']);
+    const back = await call('/api/trash', { method: 'POST', body: JSON.stringify({ id: listed.trash[0]?.id }), headers: { 'content-type': 'application/json' } });
+    expect(back.status).toBe(200);
+    expect((await store.libraryDocument('form.pdf'))?.published).toBe(true);
+    expect((await call('/api/documents?name=form.pdf', { method: 'DELETE' })).status).toBe(200);
+    const id = (await store.trash())[0]?.id as string;
+    expect((await call(`/api/trash?id=${id}`, { method: 'DELETE' })).status).toBe(200);
+    expect(await store.libraryDocument('form.pdf')).toBeNull();
   });
 
   test('a new version keeps the address; the last ten earlier ones are kept, and any comes back', async () => {
