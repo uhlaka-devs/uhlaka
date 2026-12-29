@@ -6,15 +6,20 @@
  * taken is left as it is and named in the report, so running an import twice,
  * or into a site someone has started, loses no work.
  */
-import { authorPath, authorSlugs, combinations, type ContentType, type Coupon, FieldRulesError, MEDIA_MAX_BYTES, type MenuNode, normalizeProduct, POSTS_TYPE, postsType, reservedSlugs, slugify } from '../core/index.ts';
+import { authorPath, authorSlugs, combinations, type ContentType, type Coupon, FieldRulesError, MAX_BYTES, MEDIA_MAX_BYTES, type MenuNode, normalizeProduct, POSTS_TYPE, postsType, reservedSlugs, slugify } from '../core/index.ts';
 import { cleanEmail, type Store } from '../site/store.ts';
 import { publicFetch } from '../site/public-address.ts';
 import { raiser, withPrices } from './products-csv.ts';
 import { type PlannedReview, withVat } from './woo.ts';
 import type { ImportPlan } from './wxr.ts';
 
-/** Gets the bytes at an address. Throws, with a reason a person can read, when it cannot. */
-export type FetchImage = (url: string) => Promise<Uint8Array>;
+/**
+ * Gets the bytes at an address, refusing more than `most` (an image's limit
+ * when not said). Throws, with a reason a person can read, when it cannot.
+ */
+export type FetchImage = (url: string, most?: number) => Promise<Uint8Array>;
+
+const megabytes = (bytes: number): string => `larger than ${Math.round(bytes / 1024 / 1024)} MB`;
 
 export interface ImportReport {
   pages: number;
@@ -32,6 +37,8 @@ export interface ImportReport {
   /** Products already here whose prices or stock a CSV changed (ADR 0158 d3). */
   changed?: number;
   images: number;
+  /** Documents copied into the library (ADR 0169 d10); absent when the plan had none. */
+  documents?: number;
   redirects: number;
   menu: boolean;
   notes: string[];
@@ -47,7 +54,7 @@ export const IMPORT_MAX_BYTES = 64 * 1024 * 1024;
  * an export file names any address, the server's own network included.
  */
 export function imageFetcher(send: (url: string, init: RequestInit) => Promise<Response> = publicFetch()): FetchImage {
-  return async (url) => {
+  return async (url, most = MEDIA_MAX_BYTES) => {
     let at = url;
     let response = await send(at, { signal: AbortSignal.timeout(TIMEOUT_MS), redirect: 'manual' });
     for (let hops = 0; response.status >= 300 && response.status < 400 && response.headers.get('location'); hops++) {
@@ -58,9 +65,9 @@ export function imageFetcher(send: (url: string, init: RequestInit) => Promise<R
     }
     if (!response.ok) throw new Error(`the old site answered ${response.status}`);
     // Said up front, it is refused before the download; a server that does not say is caught after.
-    if (Number(response.headers.get('content-length') ?? 0) > MEDIA_MAX_BYTES) throw new Error('larger than 10 MB');
+    if (Number(response.headers.get('content-length') ?? 0) > most) throw new Error(megabytes(most));
     const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.length > MEDIA_MAX_BYTES) throw new Error('larger than 10 MB');
+    if (bytes.length > most) throw new Error(megabytes(most));
     return bytes;
   };
 }
@@ -77,14 +84,22 @@ async function inTurns<T>(items: T[], workers: number, work: (item: T) => Promis
   );
 }
 
-/** Every `src` in a document, passed through `to`. Images are the only things that carry one. */
-function repoint<T>(value: T, to: (src: string) => string): T {
-  if (Array.isArray(value)) return value.map((v) => repoint(v, to)) as T;
+/**
+ * Every `src` in a document, passed through `to` (images are the only things
+ * that carry one), and every other text passed through `other`: a link to a
+ * document copied, in a paragraph or a field, is the whole text.
+ */
+function repoint<T>(value: T, to: (src: string) => string, other: (text: string) => string = (text) => text): T {
+  if (typeof value === 'string') return other(value) as T;
+  if (Array.isArray(value)) return value.map((v) => repoint(v, to, other)) as T;
   if (typeof value !== 'object' || value === null) return value;
   const out: Record<string, unknown> = {};
-  for (const [key, inner] of Object.entries(value)) out[key] = key === 'src' && typeof inner === 'string' ? to(inner) : repoint(inner, to);
+  for (const [key, inner] of Object.entries(value)) out[key] = key === 'src' && typeof inner === 'string' ? to(inner) : repoint(inner, to, other);
   return out as T;
 }
+
+/** Up to 20 failures, one a line, for a note. */
+const failures = (failed: string[]): string => `${failed.slice(0, 20).map((f) => `    ${f}`).join('\n')}${failed.length > 20 ? `\n    and ${failed.length - 20} more` : ''}`;
 
 /**
  * What the shop does for an import of a WooCommerce shop (ADR 0136), given by
@@ -114,7 +129,7 @@ export interface ImportOptions {
   fresh: boolean;
   /** The site holds only the pages every new site starts with (`hasNothingOwn`): one at an address the old site has takes the old site's page (ADR 0161). */
   starter?: boolean;
-  /** Called as each image is done, for a sign of life on a long import. */
+  /** Called as each image or document is done, for a sign of life on a long import. */
   onImage?: (done: number, total: number) => void;
   /** The shop, for a plan that brings a WooCommerce shop's products (ADR 0136); without it they are left out. */
   shop?: ShopImporter | null;
@@ -125,28 +140,69 @@ export interface ImportOptions {
 export async function runImport(store: Store, plan: ImportPlan, options: ImportOptions): Promise<ImportReport> {
   const notes = [...plan.notes];
 
-  // Images first: a page is written once, already pointing at this site's copy.
+  // Images and documents first: a page is written once, already pointing at this site's copy.
   const stored = new Map<string, string>();
   const failed: string[] = [];
+  // Documents (ADR 0169 d10) go into the library, and links lead to their fixed address.
+  // One an image's place already brings (a field's file) comes that way.
+  const documents = (plan.documents ?? []).filter((d) => !plan.images.includes(d.url));
+  const filed = new Map<string, string>();
+  const unfiled: string[] = [];
   if (options.fetchImage) {
     const fetchOne = options.fetchImage;
+    const total = plan.images.length + documents.length;
     let done = 0;
+    const labelOf = (url: string): string => {
+      try {
+        return decodeURIComponent(new URL(url).pathname.split('/').pop() ?? '');
+      } catch {
+        return '';
+      }
+    };
+    const reason = (error: unknown): string => (error instanceof Error ? error.message : String(error));
     await inTurns(plan.images, 4, async (url) => {
       try {
-        const label = decodeURIComponent(new URL(url).pathname.split('/').pop() ?? '');
-        stored.set(url, (await store.addMedia(await fetchOne(url), label, true)).path);
+        stored.set(url, (await store.addMedia(await fetchOne(url), labelOf(url), true)).path);
       } catch (error) {
-        failed.push(`${url} (${error instanceof Error ? error.message : String(error)})`);
+        failed.push(`${url} (${reason(error)})`);
       }
-      options.onImage?.(++done, plan.images.length);
+      options.onImage?.(++done, total);
     });
-    if (failed.length) {
-      notes.push(`${failed.length} images could not be copied and still point at the old site:\n${failed.slice(0, 20).map((f) => `    ${f}`).join('\n')}${failed.length > 20 ? `\n    and ${failed.length - 20} more` : ''}`);
-    }
-  } else if (plan.images.length) {
-    notes.push(`${plan.images.length} images were not copied (you asked for that) and still point at the old site. They will break when the old site is gone.`);
+    // Fetched four at a time, kept one at a time: the same file under two addresses becomes one document.
+    let keeping: Promise<unknown> = Promise.resolve();
+    const keep = <T>(work: () => Promise<T>): Promise<T> => {
+      const next = keeping.then(work, work);
+      keeping = next.catch(() => {});
+      return next;
+    };
+    await inTurns(documents, 4, async ({ url, title, hidden }) => {
+      try {
+        const bytes = await fetchOne(url, MAX_BYTES.document);
+        filed.set(url, (await keep(() => store.addDocument(bytes, { label: labelOf(url), title, published: !hidden }))).path);
+      } catch (error) {
+        unfiled.push(`${url} (${reason(error)})`);
+      }
+      options.onImage?.(++done, total);
+    });
+    const held = documents.filter((d) => d.hidden && filed.has(d.url)).length;
+    if (held) notes.push(`${held === 1 ? 'One document belonged' : `${held} documents belonged`} to a page or post that was not public, so ${held === 1 ? 'it came' : 'they came'} unpublished. Publish ${held === 1 ? 'it' : 'them'} in Media if visitors should see ${held === 1 ? 'it' : 'them'}.`);
+    if (failed.length) notes.push(`${failed.length} images could not be copied and still point at the old site:\n${failures(failed)}`);
+    if (unfiled.length) notes.push(`${unfiled.length === 1 ? 'One document' : `${unfiled.length} documents`} could not be copied into Media, and ${unfiled.length === 1 ? 'its links still point' : 'their links still point'} at the old site:\n${failures(unfiled)}`);
+  } else if (plan.images.length || documents.length) {
+    const what = [plan.images.length ? `${plan.images.length} images` : '', documents.length ? (documents.length === 1 ? '1 document' : `${documents.length} documents`) : ''].filter(Boolean).join(' and ');
+    notes.push(`${what} were not copied (you asked for that) and still point at the old site. They will break when the old site is gone.`);
   }
-  const src = (address: string): string => stored.get(address) ?? address;
+  // A field's file (Advanced Custom Fields) that is a document takes its fixed address too.
+  const src = (address: string): string => stored.get(address) ?? filed.get(address) ?? address;
+  // A link to a document copied, kept with its `#page=2`.
+  const linked = (text: string): string => {
+    if (!(filed.size + stored.size) || !/^https?:\/\//.test(text)) return text;
+    const hash = text.indexOf('#');
+    const address = hash < 0 ? text : text.slice(0, hash);
+    const path = filed.get(address) ?? stored.get(address);
+    return path ? `${path}${hash < 0 ? '' : text.slice(hash)}` : text;
+  };
+  const moved = <T>(value: T): T => repoint(value, src, linked);
 
   const kept: string[] = [];
   let pages = 0;
@@ -237,7 +293,7 @@ export async function runImport(store: Store, plan: ImportPlan, options: ImportO
       kept.push(`the page "${page.title}"`);
       continue;
     }
-    const saved = await store.savePage(repoint(page, src));
+    const saved = await store.savePage(moved(page));
     if (publish) await store.publish(saved.slug);
     else drafts++;
     pages++;
@@ -260,7 +316,7 @@ export async function runImport(store: Store, plan: ImportPlan, options: ImportO
       kept.push(`the post "${post.title}"`);
       continue;
     }
-    const saved = await store.savePost(repoint(post, src));
+    const saved = await store.savePost(moved(post));
     if (author && people.has(author)) signed.push([POSTS_TYPE, saved.slug, people.get(author) as string]);
     if (publish) await store.publishPost(saved.slug);
     else drafts++;
@@ -273,7 +329,7 @@ export async function runImport(store: Store, plan: ImportPlan, options: ImportO
         kept.push(`"${entry.title}" (${type.name})`);
         continue;
       }
-      const saved = await store.saveEntry(type.id, repoint(entry, src));
+      const saved = await store.saveEntry(type.id, moved(entry));
       if (author && people.has(author)) signed.push([type.id, saved.slug, people.get(author) as string]);
       if (publish) await store.publishEntry(type.id, saved.slug);
       else drafts++;
@@ -331,7 +387,7 @@ export async function runImport(store: Store, plan: ImportPlan, options: ImportO
           vat,
           variants: Object.fromEntries(Object.entries(product.variants).map(([key, v]) => [key, { ...v, price: raise(v.price), sale: raise(v.sale) }])),
         });
-        const saved = await store.saveEntry(opened.type.id, { ...repoint(entry, src), product: own });
+        const saved = await store.saveEntry(opened.type.id, { ...moved(entry), product: own });
         if (author && people.has(author)) signed.push([opened.type.id, saved.slug, people.get(author) as string]);
         if (stock) await options.shop?.stock(opened.type.id, saved.slug, stock);
         // A product kept as a draft is said in the report's notes, not among the pages and posts.
@@ -406,5 +462,5 @@ export async function runImport(store: Store, plan: ImportPlan, options: ImportO
   const before = await store.redirects();
   const redirects = (await store.setRedirects([...before, ...plan.redirects, ...authorRedirects])).length - before.length;
 
-  return { pages, posts, entries, drafts, images: stored.size, redirects, menu: menu !== null, notes, ...(plan.shop ? { products, coupons, reviews } : {}), ...(plan.csv ? { changed } : {}) };
+  return { pages, posts, entries, drafts, images: stored.size, ...(documents.length ? { documents: filed.size } : {}), redirects, menu: menu !== null, notes, ...(plan.shop ? { products, coupons, reviews } : {}), ...(plan.csv ? { changed } : {}) };
 }

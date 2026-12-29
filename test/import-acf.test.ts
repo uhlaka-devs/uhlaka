@@ -116,11 +116,24 @@ describe('Advanced Custom Fields (ADR 0150)', () => {
     });
     expect(plan.entries.project?.find((e) => e.slug === 'hill-school')?.fields).toMatchObject({ award: false, related: ['oak-house'] });
     expect(plan.images).toContain('https://old.example/wp-content/uploads/side.jpg');
+    // The file is a document: the import copies it into the library (ADR 0169 d10).
+    expect(plan.documents).toEqual([{ url: 'https://old.example/wp-content/uploads/plans.pdf', title: 'Plans' }]);
     const notes = plan.notes.join('\n');
     expect(notes).toContain('Project (Client, Kind');
     expect(notes).toContain('(a map): Where');
     // ACF's own records are not offered as content.
     expect(plan.others.map((o) => o.type)).not.toContain('acf-field');
+  });
+
+  test("a field's file that is a document is copied, and the field leads to its fixed address (ADR 0169 d10)", async () => {
+    const plan = planImport(wxr([...pictures, ...defined, ...projects]), TODAY, { types: ['project'] });
+    const store = await Store.open(':memory:');
+    await store.setSiteStyle(plain);
+    const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='), (c) => c.charCodeAt(0));
+    const report = await runImport(store, plan, { fetchImage: async (url) => (url.endsWith('.pdf') ? new TextEncoder().encode('%PDF-1.4\n%%EOF\n') : PNG), fresh: false });
+    expect(report.documents).toBe(1);
+    expect((await store.entryDraft('project', 'oak-house'))?.fields?.plans).toEqual({ src: '/media/documents/plans.pdf', label: 'Plans' });
+    await store.close();
   });
 
   test('without its definitions, the fields are read from their values', () => {

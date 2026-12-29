@@ -74,7 +74,7 @@ export function editorImportParts(parts: EditorCore & EditorContentParts) {
     if (!oldSite || importing.status !== 'read') return json({ error: 'the old site was not read yet, or the server was started again since: read it once more' }, 409);
     const plan = oldSite;
     oldSite = null;
-    importing = { status: 'running', done: 0, total: plan.images.length };
+    importing = { status: 'running', done: 0, total: plan.images.length + (plan.documents?.length ?? 0) };
     const starter = await hasNothingOwn(store);
     void inBackground(
       runImport(store, plan, {
@@ -156,7 +156,7 @@ export function editorImportParts(parts: EditorCore & EditorContentParts) {
     }
     if (url.pathname !== '/api/import/run') return json({ error: 'not found' }, 404);
     if (importing.status === 'running' || importing.status === 'reading') return json({ error: 'an import is already running' }, 409);
-    importing = { status: 'running', done: 0, total: plan.images.length };
+    importing = { status: 'running', done: 0, total: plan.images.length + (plan.documents?.length ?? 0) };
     void runImport(store, plan, {
       fetchImage: url.searchParams.get('images') === '0' ? null : (options.fetchImage ?? fetchOverNetwork),
       fresh: !csv && url.searchParams.get('settings') === '1',

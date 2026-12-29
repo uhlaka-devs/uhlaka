@@ -116,6 +116,8 @@ export interface ImportPreview {
   /** What a CSV of products holds (ADR 0158): how many are new, how many the shop has, and what it says of those; and what the shop here is. */
   csv?: { products: number; here: number; prices: boolean; stock: boolean; currency: string; type: string; on: boolean };
   images: number;
+  /** Documents the WordPress export links to or lists, to be copied into Media (ADR 0169 d10). */
+  documents?: number;
   redirects: number;
   menu: boolean;
   notes: string[];
@@ -143,6 +145,7 @@ export const preview = (plan: ImportPlan, shop?: { currency: string; type: strin
   categories: plan.categories,
   ...(into.length ? { into } : {}),
   images: plan.images.length,
+  ...(plan.documents?.length ? { documents: plan.documents.length } : {}),
   redirects: plan.redirects.length,
   menu: plan.menu !== null,
   notes: plan.notes,

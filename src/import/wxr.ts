@@ -8,6 +8,7 @@
  */
 import {
   BLOG_SLUG,
+  DOCUMENT_EXTS,
   POSTS_TYPE,
   type Block,
   blogPath,
@@ -107,6 +108,14 @@ export interface ImportPlan {
   menu: MenuNode[] | null;
   /** Images the content shows that lived on the old site, by full address. */
   images: string[];
+  /**
+   * Documents (PDF, office files, ZIP) the content links to on the old site,
+   * or that the export lists as attachments (ADR 0169 d10), by full address
+   * without a `#`, each with the title WordPress gave it ('' when none);
+   * `hidden` when it belongs to an entry that was not public, so it comes
+   * unpublished.
+   */
+  documents?: { url: string; title: string; hidden?: true }[];
   /** Old addresses that changed, and where each one leads now. */
   redirects: { from: string; to: string }[];
   /** Kinds of entry a plugin or theme added that were not brought, for a screen that offers them. */
@@ -205,6 +214,9 @@ function keyOf(url: URL): string {
   return `${host(url)}${url.pathname.replace(/\/+$/, '')}${id ? `?${id}` : ''}`;
 }
 
+/** An address of a file this site keeps as a library document, told by its name's ending (ADR 0169 d10). */
+export const isDocumentAddress = (url: URL): boolean => (DOCUMENT_EXTS as string[]).includes(/\.([a-z0-9]+)$/i.exec(url.pathname)?.[1]?.toLowerCase() ?? '');
+
 const list = (titles: Set<string>): string => {
   const all = [...titles];
   const shown = all.slice(0, 5).map((t) => `"${t}"`).join(', ');
@@ -251,6 +263,11 @@ export function planImport(
   // Attachments: the files the old site held.
   const attachments = new Map<string, { src: string; alt: string; title: string }>();
   const attachmentKeys = new Map<string, string>();
+  // The documents to copy, by address: those listed as attachments, and below those the content links to.
+  const documents = new Map<string, { title: string; hidden?: true }>();
+  // A shop's paid downloads are never made public: WooCommerce keeps them in its own folder and names them on the product.
+  const sold = items.map((item) => item.meta.get('_downloadable_files') ?? '').join('\n');
+  const forSale = (url: URL): boolean => /\/woocommerce_uploads\/|\/edd\//.test(url.pathname) || sold.includes(url.pathname);
   for (const el of childrenOf(channel, 'item')) {
     if (textOf(el, 'wp:post_type') !== 'attachment') continue;
     const url = parse(textOf(el, 'wp:attachment_url'), base);
@@ -258,6 +275,10 @@ export function planImport(
     const item = byId.get(textOf(el, 'wp:post_id')) as Item;
     attachments.set(item.id, { src: url.href, alt: (item.meta.get('_wp_attachment_image_alt') ?? '').trim(), title: item.title });
     attachmentKeys.set(keyOf(url), url.href);
+    if (isDocumentAddress(url) && !forSale(url)) {
+      const parent = byId.get(item.parent);
+      documents.set(url.href.replace(/#.*$/, ''), { title: item.title, ...(parent && parent.status !== 'publish' ? { hidden: true as const } : {}) });
+    }
   }
 
   // Which entries become pages and posts, and under which address.
@@ -503,6 +524,12 @@ export function planImport(
       const key = keyOf(url);
       const path = paths.get(key) ?? (key === baseKey ? '/' : undefined);
       if (path !== undefined) return `${path}${url.hash}`;
+      // A document is copied into the library (ADR 0169 d10); the link is pointed at it when it is.
+      if (isDocumentAddress(url) && !forSale(url)) {
+        const address = attachmentKeys.get(key) ?? url.href.replace(/#.*$/, '');
+        if (!documents.has(address)) documents.set(address, { title: '' });
+        return `${address}${url.hash}`;
+      }
       if (attachmentKeys.has(key) || /\/wp-content\/uploads\//.test(url.pathname)) files.add(title);
       else strays.add(title);
       return url.href;
@@ -852,7 +879,7 @@ export function planImport(
     notes.push(`Changed or left out: ${what}${named}. In: ${list(titles)}.`);
   }
   if (held.size) notes.push(`Private and password-protected entries were imported as drafts, because a site here has no hidden pages: ${list(held)}.`);
-  if (files.size) notes.push(`Links to files (a PDF, a download) still point at the old site, because only images are copied. Keep those files reachable or upload them elsewhere. In: ${list(files)}.`);
+  if (files.size) notes.push(`Links to files that are neither images nor documents (a sound, a film, an archive of another kind) still point at the old site, because they are not copied. Keep those files reachable or upload them in Media. In: ${list(files)}.`);
   if (strays.size) notes.push(`Some links lead to addresses on the old site that are not pages or posts (an archive, a tag, a plugin's page). They were left as they were. In: ${list(strays)}.`);
   if (elsewhere.size) notes.push(`Images kept on other sites stay where they are and are not copied. In: ${list(elsewhere)}.`);
   const comments = items.reduce((sum, item) => sum + (productSlugs.has(item) ? 0 : item.comments), 0);
@@ -879,5 +906,5 @@ export function planImport(
   if (items.some((i) => i.type === 'page' && i.parent !== '0' && live(i))) notes.push('Pages that sat under other pages now sit at the top level (/services/web/ became /web/). Their old addresses lead to the new ones.');
 
   const language = textOf(channel, 'language');
-  return { site: { name, language: mainLanguage || language, url: /^https?:\/\//i.test(base) ? base : '', ...(otherLanguages.length ? { languages: otherLanguages } : {}) }, pages, posts, types, entries, ...(into.length ? { into } : {}), menu, images: [...images], redirects, others: [...other].filter(([type]) => type !== 'wp_block').map(([type, n]) => ({ type, count: n })), categories: [...postCategories.values()], authors, notes, ...(planned ? { shop: planned.shop } : {}), ...(woo ? { woo } : {}) };
+  return { site: { name, language: mainLanguage || language, url: /^https?:\/\//i.test(base) ? base : '', ...(otherLanguages.length ? { languages: otherLanguages } : {}) }, pages, posts, types, entries, ...(into.length ? { into } : {}), menu, images: [...images], ...(documents.size ? { documents: [...documents].map(([url, about]) => ({ url, ...about })) } : {}), redirects, others: [...other].filter(([type]) => type !== 'wp_block').map(([type, n]) => ({ type, count: n })), categories: [...postCategories.values()], authors, notes, ...(planned ? { shop: planned.shop } : {}), ...(woo ? { woo } : {}) };
 }

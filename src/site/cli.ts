@@ -570,7 +570,7 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
         await store.publishSiteStyle();
       }
       const copy = !flags.includes('--no-images');
-      if (copy && plan.images.length) console.log(`Copying ${plan.images.length} images from the old site...`);
+      if (copy && plan.images.length + (plan.documents?.length ?? 0)) console.log(`Copying ${plan.images.length} images${plan.documents?.length ? ` and ${plan.documents.length} documents` : ''} from the old site...`);
       const report = await runImport(store, plan, {
         ...(old ? { starter: await hasNothingOwn(store) } : {}),
         fetchImage: copy ? (old ? siteImages() : fetchImage) : null,
@@ -587,7 +587,7 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
         return;
       }
       console.log(
-        `Imported ${report.pages} pages, ${report.posts} posts${report.entries ? ` and ${report.entries} entries of other types` : ''} into ${shown} (${report.drafts} of them as drafts), with ${report.images} images.` +
+        `Imported ${report.pages} pages, ${report.posts} posts${report.entries ? ` and ${report.entries} entries of other types` : ''} into ${shown} (${report.drafts} of them as drafts), with ${report.images} images${report.documents ? ` and ${report.documents} documents` : ''}.` +
           `${report.menu ? ' The menu came over too.' : ''}${report.redirects ? ` ${report.redirects} old addresses now lead to their new ones.` : ''}` +
           `${report.products || report.coupons || report.reviews ? ` From the shop: ${report.products ?? 0} products, ${report.coupons ?? 0} coupons and ${report.reviews ?? 0} reviews.` : ''}`,
       );
