@@ -206,6 +206,12 @@ export const MIGRATIONS: readonly Migration[] = [
       await store.documentsFromMedia();
     },
   },
+  {
+    to: 26,
+    what: "where the library's documents and categories came from, by plugin, and their old addresses, so a second import of a package updates them (ADR 0169 d11)",
+    // A new table, `document_sources`, which the schema makes; nothing that was there changes.
+    up: async () => {},
+  },
 ];
 
 /** The schema version from which the site's key for signing in is kept outside the database. */

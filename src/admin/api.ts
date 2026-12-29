@@ -1229,6 +1229,12 @@ export const api = {
     if (!response.ok) await answer(response);
     return response.blob();
   },
+  /** The WordPress plugin that writes a documents plugin's package (ADR 0169 d11): fetched, because a link could not carry the key. */
+  async wordpressExporter(): Promise<Blob> {
+    const response = await fetch('/api/import/wordpress-exporter', { headers: who() });
+    if (!response.ok) await answer(response);
+    return response.blob();
+  },
   importProgress: () => call<ImportProgress>('GET', '/api/import'),
   importForget: () => call<ImportProgress>('DELETE', '/api/import'),
   /** The body is the file itself; the server reads what it is from its bytes. */

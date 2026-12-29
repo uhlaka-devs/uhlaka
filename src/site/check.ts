@@ -103,7 +103,7 @@ export function serverBlock(type: string, options: { formsElsewhere?: boolean } 
   return need === 'forms' && options.formsElsewhere ? null : need;
 }
 
-import { LONG_TITLE, type Redirect, type RedirectProblem, redirectProblems } from '../core/index.ts';
+import { DOCUMENTS_PREFIX, LONG_TITLE, type Redirect, type RedirectProblem, redirectProblems } from '../core/index.ts';
 
 const LINK = /<a\b[^>]*?\shref="([^"]*)"/g;
 const IMAGE = /<img\b[^>]*>/g;
@@ -261,6 +261,8 @@ export function checkRedirects(files: Map<string, string | Uint8Array>, redirect
   const answered = new Set<string>();
   for (const [file, contents] of files) {
     if (file.endsWith('.html') && typeof contents === 'string' && !contents.includes('http-equiv="refresh"')) answered.add(addressOf(file));
+    // A document's fixed address is answered by the server; the build keeps its mark there (ADR 0169 d3, d11).
+    else if (file.startsWith(DOCUMENTS_PREFIX.slice(1))) answered.add(`/${file}`);
   }
   return redirectProblems(redirects, answered);
 }

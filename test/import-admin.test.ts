@@ -6,6 +6,16 @@ import { type EditorServer, type ImportPreview, type ImportProgress, startEditor
 import { Store } from '../src/site/store.ts';
 import plain from '../styles/plain.json';
 import { postsType } from '../src/core/index.ts';
+import { unzipFiles, zipFiles } from '../src/site/zip.ts';
+
+/** A small WP-Filebase package (ADR 0169 d11): one category, one file. */
+const tinyPackage = (): Uint8Array =>
+  zipFiles(
+    new Map<string, string | Uint8Array>([
+      ['documents.json', JSON.stringify({ format: 'uhlaka-documents', version: 1, source: 'wp-filebase', site: 'https://old.example', categories: [{ id: 3, parent: 0, name: 'Reports', order: 0, limited: false }], files: [{ id: 12, category: 3, title: 'Annual report', date: '2024-03-01 10:00:00', hidden: false, limited: true, path: 'reports/annual.pdf', name: 'annual.pdf' }] })],
+      ['files/reports/annual.pdf', new TextEncoder().encode('%PDF-1.4\n% annual\n%%EOF\n')],
+    ]),
+  );
 
 const WXR = await Bun.file(new URL('./fixtures/wordpress.xml', import.meta.url)).text();
 const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='), (c) => c.charCodeAt(0));
@@ -47,6 +57,27 @@ describe('an import from the admin (ADR 0012)', () => {
     }
     throw new Error('the import never finished');
   };
+
+  test("a WP-Filebase package is shown first, then brought in (ADR 0169 d11)", async () => {
+    const body = tinyPackage();
+    const send = (path: string): Promise<Response> => editor.fetch(new Request(`http://${HOST}${path}`, { method: 'POST', headers: { host: HOST, 'x-uhlaka-token': editor.token }, body: new Blob([body as BlobPart]) }));
+    const preview = (await (await send('/api/import/plan')).json()) as ImportPreview;
+    expect(preview).toMatchObject({ kind: 'documents', library: { categories: 1, documents: 1, limited: 1, hidden: 0 } });
+    expect(await store.libraryDocuments()).toHaveLength(0);
+    expect((await send('/api/import/nothing')).status).toBe(404);
+    expect((await send('/api/import/run')).status).toBe(202);
+    const done = await finished();
+    expect(done).toMatchObject({ status: 'done', report: { documents: 1, categories: 1 } });
+    expect((await store.libraryDocuments())[0]?.limit).toEqual({ who: 'signed' });
+  });
+
+  test('the WordPress plugin that writes the package is handed out as WordPress installs it (ADR 0169 d11)', async () => {
+    const response = await call('/api/import/wordpress-exporter');
+    expect(response.headers.get('content-disposition')).toContain('uhlaka-documents-export.zip');
+    const [entry] = unzipFiles(new Uint8Array(await response.arrayBuffer()), { entries: 5, total: 1024 * 1024 });
+    expect(entry?.path).toBe('uhlaka-documents-export/uhlaka-documents-export.php');
+    expect(new TextDecoder().decode(entry?.read())).toContain('Plugin Name: Uhlaka documents export');
+  });
 
   test('the file is read and counted, and nothing is written', async () => {
     const before = JSON.stringify([await store.pages(), await store.posts(), await store.site(), await store.media(), await store.redirects()]);

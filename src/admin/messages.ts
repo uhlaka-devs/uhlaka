@@ -1884,6 +1884,15 @@ export const en = {
     summary: 'Imported {pages} pages and {posts} posts ({drafts} of them as drafts), with {images} images.',
     summaryEntries: { one: '1 entry of another type came too.', other: '{count} entries of other types came too.' } as Plural,
     summaryDocuments: { one: '1 document went into Media.', other: '{count} documents went into Media.' } as Plural,
+    introPackage: 'Documents kept by a plugin of the old site (WP-Filebase) come as a package: a ZIP made there by a small plugin, with the files, their categories, who could open them and their old addresses. Install the plugin there, then go to Tools, Export for Uhlaka. Import the WordPress export file too, before or after: the plugin\'s lists become Documents blocks, filled from the package.',
+    exporter: 'Download the plugin for WordPress',
+    packageFound: 'A package of documents from {name}',
+    packageCategoryCount: 'categories',
+    packageHint: 'Each file becomes a document in Media, in its category, at an address that stays the same; the old download addresses lead there. A second import of a newer package adds what is new and gives a new version to each file that changed.',
+    packageSummary: { one: '1 document went into Media.', other: '{count} documents went into Media.' } as Plural,
+    packageCategories: { one: '1 category was made.', other: '{count} categories were made.' } as Plural,
+    packageVersions: { one: '1 document took a new version.', other: '{count} documents took a new version.' } as Plural,
+    packageFilled: { one: '1 list of documents was filled in the pages.', other: '{count} lists of documents were filled in the pages.' } as Plural,
     summaryMenu: 'The menu came over too.',
     summaryRedirects: { one: '1 old address now leads to its new one.', other: '{count} old addresses now lead to their new ones.' } as Plural,
     another: 'Import another file',
@@ -3196,6 +3205,7 @@ export const en = {
     category: 'Which documents',
     below: 'With the categories under it',
     sort: 'In the order',
+    waiting: 'A list of documents from a plugin of the old site. It fills itself when you import that plugin\'s package (Tools, Import); until then, the site shows nothing here.',
   } as Record<string, string>,
   /** The options of a closed list, by the field's name (ADR 0107 d2). */
   choices: {
@@ -3207,7 +3217,7 @@ export const en = {
   icons: {"check": "Tick", "circle-check": "Tick in a circle", "star": "Star", "heart": "Heart", "thumbs-up": "Thumbs up", "smile": "Smile", "award": "Award", "shield-check": "Shield", "lock": "Lock", "key": "Key", "phone": "Phone", "mail": "Envelope", "message-circle": "Speech bubble", "map-pin": "Place", "globe": "Globe", "clock": "Clock", "calendar": "Calendar", "truck": "Delivery truck", "package": "Parcel", "shopping-cart": "Cart", "credit-card": "Card", "gift": "Gift", "tag": "Price tag", "percent": "Percent", "house": "House", "building-2": "Building", "user": "Person", "users": "People", "baby": "Baby", "paw-print": "Paw", "briefcase": "Briefcase", "graduation-cap": "Graduation cap", "book-open": "Book", "lightbulb": "Light bulb", "rocket": "Rocket", "target": "Target", "trending-up": "Growth", "chart-line": "Chart", "zap": "Lightning", "sparkles": "Sparkles", "leaf": "Leaf", "flower-2": "Flower", "sun": "Sun", "mountain": "Mountain", "recycle": "Recycling", "wrench": "Wrench", "hammer": "Hammer", "paintbrush": "Paintbrush", "palette": "Palette", "scissors": "Scissors", "camera": "Camera", "image": "Picture", "video": "Video", "music": "Music", "headphones": "Headphones", "coffee": "Coffee", "utensils": "Fork and knife", "car": "Car", "plane": "Plane", "bike": "Bicycle", "dumbbell": "Dumbbell", "stethoscope": "Stethoscope", "heart-pulse": "Health", "wifi": "Wi-Fi", "settings": "Settings", "info": "Information", "arrow-right": "Arrow"} as Record<string, string>,
   tabsPanel: { tabs: 'Tabs', title: 'Title of tab {n}', add: 'Add a tab', remove: 'Remove this tab and what it holds', hint: 'Each tab holds a group: drop blocks into it on the page.' },
   moment: { zone: 'In your time zone ({zone}).' },
-  empty: { image: 'Choose an image in the panel on the right', gallery: 'Add pictures in the panel on the right', group: 'An empty group. Select it, then add a block.', section: 'Choose a section in the panel on the right.', page: 'An empty page. Add a block from the left.', buttons: 'Write the buttons in the panel on the right', embed: 'Paste the address of a YouTube or Vimeo video, a song on Spotify or SoundCloud, or a map, in the panel on the right', embedUnknown: 'This address cannot be shown here. It can come from YouTube, Vimeo, Spotify, SoundCloud, Google Maps (Share → Embed a map) or OpenStreetMap (Share → HTML).', video: 'Upload a video, or paste a YouTube or Vimeo address, in the panel on the right', audio: 'Upload a sound file, or paste a Spotify or SoundCloud address, in the panel on the right', files: 'Add documents in the panel on the right', countdown: 'Choose when it ends in the panel on the right' } as Record<string, string>,
+  empty: { image: 'Choose an image in the panel on the right', gallery: 'Add pictures in the panel on the right', group: 'An empty group. Select it, then add a block.', section: 'Choose a section in the panel on the right.', page: 'An empty page. Add a block from the left.', buttons: 'Write the buttons in the panel on the right', embed: 'Paste the address of a YouTube or Vimeo video, a song on Spotify or SoundCloud, or a map, in the panel on the right', embedUnknown: 'This address cannot be shown here. It can come from YouTube, Vimeo, Spotify, SoundCloud, Google Maps (Share → Embed a map) or OpenStreetMap (Share → HTML).', video: 'Upload a video, or paste a YouTube or Vimeo address, in the panel on the right', audio: 'Upload a sound file, or paste a Spotify or SoundCloud address, in the panel on the right', files: 'Add documents in the panel on the right', filesWaiting: 'Documents from a plugin of the old site: they come when you import its package (Tools, Import)', countdown: 'Choose when it ends in the panel on the right' } as Record<string, string>,
   actions: { drag: 'Drag to move', up: 'Move up', down: 'Move down', duplicate: 'Duplicate', delete: 'Delete' } as Record<string, string>,
 };
 

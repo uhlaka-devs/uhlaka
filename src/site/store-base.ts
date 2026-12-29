@@ -393,6 +393,7 @@ export const BACKUP_TABLES = [
   'documents',
   'document_versions',
   'document_addresses',
+  'document_sources',
   'messages',
   'message_answers',
   'message_files',

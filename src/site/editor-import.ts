@@ -12,6 +12,11 @@ import { readOldSite, siteImages, siteRoot } from '../import/crawl.ts';
 import { planOldSite } from '../import/oldsite.ts';
 import { fetchImage as fetchOverNetwork, IMPORT_MAX_BYTES, runImport } from '../import/run.ts';
 import { type ImportPlan, planImport } from '../import/wxr.ts';
+import { isZip, packagePreview, readDocumentsPackage, runDocumentsPackage } from '../import/filebase.ts';
+import exporterPlugin from '../import/uhlaka-documents-export.php' with { type: 'text' };
+
+/** The WordPress plugin's folder and file name. */
+const EXPORTER_FOLDER = 'uhlaka-documents-export';
 import { contentPreview, isContentFile, readContentFile, runContentImport } from '../import/uhlaka.ts';
 import { contentFileName, contentParts, exportContent } from './transfer.ts';
 import { zipFiles } from './zip.ts';
@@ -96,8 +101,13 @@ export function editorImportParts(parts: EditorCore & EditorContentParts) {
     return json(importing, 202);
   }
 
-  async function importApi(request: Request, url: URL): Promise<Response> {
+  async function importApi(request: Request, url: URL, me?: User): Promise<Response> {
     if (request.method === 'GET' && url.pathname === '/api/import') return json(importing);
+    // The plugin that writes a documents plugin's package on the old site (ADR 0169 d11), as WordPress installs it: a ZIP with its folder.
+    if (request.method === 'GET' && url.pathname === '/api/import/wordpress-exporter') {
+      const zip = zipFiles(new Map([[`${EXPORTER_FOLDER}/${EXPORTER_FOLDER}.php`, exporterPlugin]]));
+      return new Response(new Blob([zip as BlobPart]), { headers: { 'content-type': 'application/zip', 'content-disposition': `attachment; filename="${EXPORTER_FOLDER}.zip"`, 'cache-control': 'no-store' } });
+    }
     if (request.method === 'DELETE' && url.pathname === '/api/import') {
       // The report was read: forget it, so the screen starts clean. A running import is not stopped.
       if (importing.status !== 'running') {
@@ -112,7 +122,32 @@ export function editorImportParts(parts: EditorCore & EditorContentParts) {
     if (Number(request.headers.get('content-length') ?? 0) > IMPORT_MAX_BYTES) return json({ error: 'the export file is too large' }, 413);
     // The body is the export file itself. It is read and understood before anything is written.
     const listed = (name: string): string[] => (url.searchParams.get(name) ?? '').split(',').map((value) => value.trim()).filter(Boolean);
-    const text = await request.text();
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    // A package of a documents plugin (ADR 0169 d11): a ZIP, read whole before anything is written.
+    if (isZip(bytes)) {
+      const pkg = readDocumentsPackage(bytes);
+      if (url.pathname === '/api/import/plan') return json(packagePreview(pkg));
+      if (url.pathname !== '/api/import/run') return json({ error: 'not found' }, 404);
+      if (importing.status === 'running' || importing.status === 'reading') return json({ error: 'an import is already running' }, 409);
+      importing = { status: 'running', done: 0, total: pkg.files.length };
+      void inBackground(
+        runDocumentsPackage(store, pkg, {
+          userId: me?.id ?? '',
+          onFile: (done, total) => {
+            importing = { status: 'running', done, total };
+          },
+        }),
+      ).then(
+        (report) => {
+          importing = { status: 'done', report };
+        },
+        (error: unknown) => {
+          importing = { status: 'failed', error: error instanceof Error ? error.message : String(error) };
+        },
+      );
+      return json(importing, 202);
+    }
+    const text = new TextDecoder().decode(bytes);
     // A Uhlaka content export comes back in by the same screen (ADR 0057 d2).
     if (isContentFile(text)) {
       const file = readContentFile(text);

@@ -1,5 +1,5 @@
 /** What each block type's `content` holds once cleaned: the shapes `BLOCKS` declares. */
-import type { FileValue, ImageValue, LinkValue, MomentValue, TableValue } from './blocks.ts';
+import type { FileValue, ImageValue, LinkValue, MomentValue, TableValue, WaitingValue } from './blocks.ts';
 import type { RichText } from './richtext.ts';
 import type { DocumentSort, ListedDocument } from './documents.ts';
 
@@ -142,6 +142,8 @@ export interface FilesContent {
   /** Its order: '' is by title. */
   sort?: '' | DocumentSort;
   items: { file: FileValue | null; text: string }[];
+  /** A WP-Filebase list or file the block waits for (ADR 0169 d11); null once filled. */
+  waiting?: WaitingValue | null;
   /** The category's documents, filled when the page is drawn (`fillDocuments`); never kept. */
   listed?: ListedDocument[];
 }

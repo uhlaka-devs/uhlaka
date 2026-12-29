@@ -7,6 +7,11 @@ declare module '*.svg' {
   const text: string;
   export default text;
 }
+/** The WordPress plugin that writes a package of WP-Filebase's documents (ADR 0169 d11), handed out as it is. */
+declare module '*.php' {
+  const text: string;
+  export default text;
+}
 declare module '*.uhlaka-extension' {
   const text: string;
   export default text;

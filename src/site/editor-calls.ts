@@ -166,7 +166,7 @@ export function editorCallParts(parts: EditorCore & EditorContentParts & EditorI
     if (refused) return refused;
     if (url.pathname === '/api/proposals' || url.pathname.startsWith('/api/proposals/')) return proposalsApi(request, url, me);
     if (url.pathname === '/api/extensions' || url.pathname.startsWith('/api/extensions/')) return extensionsApi(request, url, me);
-    if (url.pathname.startsWith('/api/import')) return importApi(request, url);
+    if (url.pathname.startsWith('/api/import')) return importApi(request, url, me);
     if (url.pathname === '/api/shop/products.csv' && request.method === 'GET') return productsCsvApi(url, me);
     if (url.pathname === '/api/ready-sites' || url.pathname.startsWith('/api/ready-sites/')) return readyApi(request, url, me);
     if (url.pathname === '/api/site-draft' || url.pathname.startsWith('/api/site-draft/')) return draftApi(request, url);
