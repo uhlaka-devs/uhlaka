@@ -12,7 +12,7 @@ link the site prints the first time it starts, which works once.
 ## Docker
 
 ```sh
-curl -fsSL https://github.com/uhlaka-devs/uhlaka/releases/download/v1.0.0-beta.3/install.sh | sh -s -- --host=docker
+curl -fsSL https://github.com/uhlaka-devs/uhlaka/releases/download/v1.0.0-beta.4/install.sh | sh -s -- --host=docker
 ```
 
 It asks which database (SQLite, PostgreSQL, MySQL, MariaDB, or one of yours)
