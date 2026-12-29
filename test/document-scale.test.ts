@@ -9,7 +9,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type StorageSettings } from '../src/core/index.ts';
+import { type StorageSettings } from '../src/site/upload.ts';
 import { publishedSite } from '../src/site/export.ts';
 import { s3Files } from '../src/site/media-files.ts';
 import { startRuntime } from '../src/site/runtime.ts';
@@ -64,7 +64,7 @@ function buckets() {
     secretAccessKey: 'secret',
     prefix: 'media/',
     publicUrl: `http://127.0.0.1:${server.port}/files`,
-  } as StorageSettings;
+  };
   return { server, objects, settings };
 }
 
