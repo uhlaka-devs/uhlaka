@@ -7,7 +7,7 @@
  * has no block to become (a form, a script, an embedded player) is left out
  * and named through `lost`, so the owner is told instead of finding out.
  */
-import { type Block, CODE_MAX, codeLanguage, TABLE_MAX_COLUMNS, TABLE_MAX_ROWS, type Mark, newId, type RichNode, type Span } from '../core/index.ts';
+import { type Block, CODE_MAX, codeLanguage, TABLE_MAX_COLUMNS, TABLE_MAX_ROWS, type Mark, newId, type RichNode, type Span, type WaitingValue } from '../core/index.ts';
 import { find, type HtmlElement, type HtmlNode, isElement, parseHtml, plainText } from './html.ts';
 
 export interface ContentContext {
@@ -27,7 +27,8 @@ type Item =
   | { kind: 'image'; src: string; alt: string; caption: string }
   | { kind: 'gallery'; images: { src: string; alt: string; caption: string }[]; intro: string; slide: boolean }
   | { kind: 'code'; code: string; language: string }
-  | { kind: 'table'; header: boolean; rows: string[][] };
+  | { kind: 'table'; header: boolean; rows: string[][] }
+  | { kind: 'files'; waiting: WaitingValue };
 
 const INLINE = new Set([
   'a', 'abbr', 'b', 'big', 'br', 'cite', 'code', 'del', 'em', 'font', 'i', 'img', 'ins', 'kbd', 'label', 'mark', 'q', 's',
@@ -47,6 +48,31 @@ export const LOST = {
   nested: 'lists inside lists: the items were kept in one list',
   dynamic: 'blocks WordPress fills in by itself',
   shortcode: 'shortcodes, which call a plugin of the old site',
+  library: "a plugin's lists and files of documents: each became a Documents block, which fills itself when you import that plugin's package (Tools, Import)",
+};
+
+/** The tag a library plugin's shortcode is turned into before the HTML is read (ADR 0169 d11); no page writes it. */
+const WAITING_TAG = 'uhlaka-waiting';
+
+/**
+ * The shortcodes of plugins that keep a library of documents, which wait as
+ * Documents blocks for the plugin's package (ADR 0169 d11): the source its
+ * package says it comes from, and what each `tag` (or the shortcode itself,
+ * under `''`) shows. `link` is the address a shortcode that writes a file's
+ * link stands for, kept by the package among the file's old addresses.
+ */
+interface LibraryShortcode {
+  source: string;
+  /** The attribute that says what it shows, or none. */
+  tagKey: string;
+  /** What a value of it shows: a category's list, a tree under one, or a file. */
+  kinds: Record<string, 'list' | 'tree' | 'file' | 'link'>;
+  /** The attribute holding the ids, comma-separated. */
+  idKey: string;
+  link?: (id: number) => string;
+}
+const LIBRARY_SHORTCODES: Record<string, LibraryShortcode> = {
+  wpfilebase: { source: 'wp-filebase', tagKey: 'tag', kinds: { list: 'list', browser: 'tree', file: 'file', fileurl: 'link' }, idKey: 'id', link: (id) => `/?wpfb_dl=${id}` },
 };
 
 /** How many pictures one gallery block holds (`BLOCKS.gallery`). */
@@ -116,7 +142,8 @@ class Converter {
             },
           });
         }
-      } else if (item.kind === 'code') out.push({ id: newId(), type: 'code', content: { title: '', code: item.code, language: item.language, caption: '' } });
+      } else if (item.kind === 'files') out.push({ id: newId(), type: 'files', content: { title: '', intro: '', items: [], waiting: item.waiting } });
+      else if (item.kind === 'code') out.push({ id: newId(), type: 'code', content: { title: '', code: item.code, language: item.language, caption: '' } });
       else out.push({ id: newId(), type: 'image', content: { image: { src: item.src, alt: item.alt }, caption: item.caption } });
     }
     flush();
@@ -141,6 +168,12 @@ class Converter {
         continue;
       }
       if (node.tag === 'br') out.push('break');
+      else if (node.tag === WAITING_TAG) {
+        const kind = node.attrs['data-kind'];
+        const id = Number(node.attrs['data-id']);
+        const from = node.attrs['data-from'] ?? '';
+        if ((kind === 'list' || kind === 'tree' || kind === 'file') && Number.isSafeInteger(id) && id > 0 && from) images.push({ kind: 'files', waiting: { from, kind, id } });
+      }
       // A gallery written inside a paragraph (a shortcode in the classic editor) is still one (ADR 0150).
       else if ((GALLERY.test(node.attrs.class ?? '') || (node.tag === 'figure' && node.children.some((c) => isElement(c) && find([c], 'figure')))) && find(node.children, 'img')) this.gallery(node, images);
       else if (node.tag === 'img') {
@@ -393,6 +426,21 @@ function shortcodes(html: string, ctx: ContentContext): string {
     // The pictures' own captions are their attachments' excerpts, which the export does not join to them here.
     return images.length ? `<figure class="wp-block-gallery">${images.map((image) => `<figure><img src="${attr(image.src)}" alt="${attr(image.alt)}"></figure>`).join('')}</figure>` : '';
   });
+  // A library plugin's lists and files wait for its package as Documents blocks (ADR 0169 d11); its link to a file waits as the old address.
+  for (const [name, known] of Object.entries(LIBRARY_SHORTCODES)) {
+    out = out.replace(new RegExp(`\\[${name}\\b([^\\]]*?)\\/?\\]`, 'gi'), (_, attrs: string) => {
+      const value = (key: string): string => new RegExp(`\\b${key}\\s*=\\s*["']?([^"'\\s\\]]*)`, 'i').exec(attrs)?.[1]?.toLowerCase() ?? '';
+      const kind = known.kinds[known.tagKey ? value(known.tagKey) : ''];
+      const ids = value(known.idKey).split(',').map(Number).filter((n) => Number.isSafeInteger(n) && n > 0);
+      if (kind === 'link' && ids[0] && known.link) return known.link(ids[0]);
+      if (!kind || kind === 'link' || !ids.length) {
+        ctx.lost(LOST.shortcode, name);
+        return '';
+      }
+      ctx.lost(LOST.library);
+      return ids.map((id) => `<${WAITING_TAG} data-from="${known.source}" data-kind="${kind}" data-id="${id}"></${WAITING_TAG}>`).join('');
+    });
+  }
   // Only what is plainly a call: `[name key="value"]`, or a pair `[name]…[/name]`. "[sic]" is someone's words.
   const closed = new Set([...out.matchAll(/\[\/([a-zA-Z][\w-]*)\]/g)].map((m) => m[1]));
   return out.replace(/\[(\/?)([a-zA-Z][\w-]*)(\s[^\]<>]*)?\]/g, (whole, slash: string, name: string, rest: string | undefined) => {

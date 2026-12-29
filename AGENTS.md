@@ -857,6 +857,42 @@ What Uhlaka is and what it does: [README.md](README.md),
   and points every text that is a copied address (a link's `href`, a field)
   at the fixed address, its `#…` kept. One not copied is named in the notes
   and keeps the old address.
+  A documents plugin's library (WP-Filebase today) comes as a package
+  (d11, `src/import/filebase.ts`), one format for every plugin: a ZIP with
+  `documents.json` (`format: "uhlaka-documents"`, `version: 1`, `source`
+  any slug naming the plugin, `site`, `categories`, `files`, each file
+  with `addresses`, the paths and `?query` it was downloaded at on the old
+  site) and the files under `files/<path>`, read by `unzipFiles`
+  (`src/site/zip.ts`: plain relative paths, stored or deflate, limits, CRC
+  checked) and recognised by the import screen and `uhlaka import` from its
+  first bytes (`isZip`). Nothing here knows one plugin's addresses.
+  `runDocumentsPackage` makes the categories and documents (a role limit
+  becomes `{ who: 'signed' }`, hidden becomes withdrawn, the date kept as
+  the version's), keeps the plugin's ids and old addresses in
+  `document_sources` by `source` (schema 26; `documentSource` resolves a
+  renamed document), so a second run gives new versions instead of
+  doubles, and adds a redirect for each old address that is a path
+  (written by `strictPath`, which `redirectMatcher` also tries; a
+  redirect's `to` may be a document's fixed address as it is). The
+  WordPress import turns a known plugin's shortcodes (`LIBRARY_SHORTCODES`
+  in `content.ts`: a list, a tree, a file, a link) into a files block with
+  `waiting` (`{ from: <source>, kind, id }`, field kind `waiting`, never
+  edited, drawn as nothing) or the old link; `fillWaiting` fills the
+  blocks and points every link at a kept old address, run by the package
+  import and at the end of `runImport`, whichever comes second. A new
+  plugin is a reader in the exporter and, if it has shortcodes, a row of
+  `LIBRARY_SHORTCODES`.
+  The package is written on the old site by our own WordPress plugin,
+  `src/import/uhlaka-documents-export.php` (GPL-2.0-or-later, as WordPress
+  plugins are; Tools → Export for Uhlaka, administrators only, reads only),
+  which the admin hands out as WordPress installs it at
+  `GET /api/import/wordpress-exporter`. `uhlaka_export_readers` lists the
+  plugins it reads, each saying whether the site has it and turning its
+  rows into the package's (`uhlaka_export_wpfilebase`); the screen offers
+  each one found. `uhlaka_export_package` takes a reader's categories and
+  files and the folder, so `test/import-filebase.test.ts` runs both with
+  PHP's command line where there is one; a file outside the plugin's folder
+  is never read. A change to the package changes both sides together.
 - **Mail** goes one way for everything the site sends (`siteMailer` in
   `src/site/site-mail.ts`): the environment's server, else Settings →
   E-mail, else the platform's; a form's or a comment's notice goes to

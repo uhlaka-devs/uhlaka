@@ -8,6 +8,7 @@
  * what a small page cannot say (a pattern, an address gone) is answered by the
  * site's own server and written in the lists hosts read.
  */
+import { documentNameOf, documentPath } from './documents.ts';
 import { isObject, str } from './util.ts';
 
 export interface Redirect {
@@ -40,6 +41,27 @@ function cleanExternal(value: string): string {
   } catch {
     return '';
   }
+}
+
+/**
+ * A path with each part written only in what a kept address may hold
+ * (`[A-Za-z0-9._~%-]`): a space, brackets or an accent percent-encoded. An
+ * old file's address (`/download/minutes (May).pdf`) is kept so, and a
+ * browser's ask is read so too when it is not found as it came (ADR 0169 d11).
+ */
+export function strictPath(path: string): string {
+  return path
+    .split('/')
+    .map((part) => {
+      let plain = part;
+      try {
+        plain = decodeURIComponent(part);
+      } catch {
+        plain = part;
+      }
+      return encodeURIComponent(plain).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+    })
+    .join('/');
 }
 
 /** A redirect from a section (ADR 0142 d2): its old address ends in `/*`. */
@@ -95,7 +117,9 @@ function cleanRedirect(raw: Record<string, unknown>): Redirect | null {
     if (!to) return null;
   } else {
     const [path = '', hash = ''] = given.split('#');
-    const clean = cleanPath(path);
+    // A document's fixed address (ADR 0169 d3) is a file's, kept as it is: an old download leads there (d11).
+    const document = documentNameOf(path);
+    const clean = document && path === documentPath(document) ? path : cleanPath(path);
     if (!clean) return null;
     to = hash && !carries && /^[A-Za-z0-9._~%-]+$/.test(hash) ? `${clean}#${hash}` : clean;
     // A section led into itself would grow at every hop (`/a/x` → `/a/b/x` → `/a/b/b/x`).
@@ -150,7 +174,8 @@ export function redirectMatcher(list: readonly Redirect[]): (path: string) => Re
   const sections = list.filter(isPattern).sort((a, b) => b.from.length - a.from.length);
   const answer = (r: Redirect, rest: string): RedirectAnswer => ({ status: codeOf(r), location: r.to.endsWith('*') ? r.to.slice(0, -1) + rest : r.to });
   return (path) => {
-    const own = exact.get(path) ?? (path.endsWith('/') || /\.html?$/.test(path) ? undefined : exact.get(`${path}/`));
+    const one = (p: string): Redirect | undefined => exact.get(p) ?? (p.endsWith('/') || /\.html?$/.test(p) ? undefined : exact.get(`${p}/`));
+    const own = one(path) ?? (exact.size && strictPath(path) !== path ? one(strictPath(path)) : undefined);
     if (own) return answer(own, '');
     for (const r of sections) {
       const prefix = r.from.slice(0, -1);

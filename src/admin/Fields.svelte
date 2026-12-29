@@ -181,6 +181,8 @@ const input = (e: Event): string => (e.currentTarget as HTMLInputElement | HTMLT
           {#each field.options as option (option)}<option value={option}>{t.choices[name]?.[option] ?? option}</option>{/each}
         </select>
       </label>
+    {:else if field.kind === 'waiting'}
+      {#if getPath(content, name)}<p class="hint" data-waiting>{t.fields.waiting}</p>{/if}
     {:else if field.kind === 'moment'}
       <label>
         <span>{t.fields[name] ?? name}</span>

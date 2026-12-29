@@ -3,7 +3,7 @@
  * any computer and taken by any static host. Each file is compressed with
  * deflate; a ZIP of a few hundred megabytes needs nothing more (no ZIP64).
  */
-import { deflateRawSync } from 'node:zlib';
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
 
 const encoder = new TextEncoder();
 
@@ -75,6 +75,86 @@ export function zipFiles(files: Map<string, string | Uint8Array>, at = new Date(
   for (const part of all) {
     out.set(part, position);
     position += part.length;
+  }
+  return out;
+}
+
+/** One file of a ZIP being read: its path, its size once unpacked, and its bytes when asked for. */
+export interface ZipEntry {
+  path: string;
+  size: number;
+  read(): Uint8Array;
+}
+
+/** What a ZIP read from someone else may hold, at most. */
+export interface ZipLimits {
+  entries: number;
+  /** Bytes, every file unpacked, together. */
+  total: number;
+}
+
+const decoder = new TextDecoder();
+
+/**
+ * The files of a ZIP brought from elsewhere (ADR 0169 d11), read only as far
+ * as they are safe: each path plain and relative (no `..`, no leading `/`,
+ * no `\`), compressed with deflate or not at all, within `limits`, and each
+ * file's bytes checked against its CRC when read. Folders are left out.
+ */
+export function unzipFiles(zip: Uint8Array, limits: ZipLimits): ZipEntry[] {
+  const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+  // The end record is in the last 64 KB and 22 bytes: its comment is at most 65 535 bytes.
+  let end = -1;
+  for (let at = zip.length - 22; at >= Math.max(0, zip.length - 22 - 0xffff); at--) {
+    if (view.getUint32(at, true) === 0x06054b50) {
+      end = at;
+      break;
+    }
+  }
+  if (end < 0) throw new Error('this is not a ZIP file');
+  const count = view.getUint16(end + 10, true);
+  const start = view.getUint32(end + 16, true);
+  if (count > limits.entries) throw new Error(`the ZIP holds more than ${limits.entries} files`);
+  if (start >= zip.length) throw new Error('the ZIP is not whole');
+  const out: ZipEntry[] = [];
+  const seen = new Set<string>();
+  let total = 0;
+  let at = start;
+  for (let n = 0; n < count; n++) {
+    if (at + 46 > zip.length || view.getUint32(at, true) !== 0x02014b50) throw new Error('the ZIP is not whole');
+    const flags = view.getUint16(at + 8, true);
+    const method = view.getUint16(at + 10, true);
+    const crc = view.getUint32(at + 16, true);
+    const packed = view.getUint32(at + 20, true);
+    const size = view.getUint32(at + 24, true);
+    const nameLength = view.getUint16(at + 28, true);
+    const extra = view.getUint16(at + 30, true);
+    const comment = view.getUint16(at + 32, true);
+    const local = view.getUint32(at + 42, true);
+    const path = decoder.decode(zip.subarray(at + 46, at + 46 + nameLength));
+    at += 46 + nameLength + extra + comment;
+    if (path.endsWith('/')) continue;
+    if (flags & 0x0001) throw new Error(`${path}: a file with a password cannot be read`);
+    if (method !== 0 && method !== 8) throw new Error(`${path}: packed in a way this program does not read; make the ZIP again with ordinary compression`);
+    if (packed === 0xffffffff || size === 0xffffffff) throw new Error('the ZIP is larger than 4 GB');
+    if (!path || path.startsWith('/') || path.includes('\\') || path.includes('\0') || path.split('/').some((part) => part === '' || part === '.' || part === '..')) throw new Error(`${path}: not a path this program takes`);
+    if (seen.has(path)) throw new Error(`${path} is twice in the ZIP`);
+    seen.add(path);
+    total += size;
+    if (total > limits.total) throw new Error(`the files in the ZIP are larger than ${Math.round(limits.total / 1024 / 1024)} MB unpacked`);
+    if (local + 30 > zip.length || view.getUint32(local, true) !== 0x04034b50) throw new Error('the ZIP is not whole');
+    const body = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+    if (body + packed > zip.length) throw new Error('the ZIP is not whole');
+    out.push({
+      path,
+      size,
+      read: () => {
+        const raw = zip.subarray(body, body + packed);
+        const bytes = method === 0 ? raw.slice() : new Uint8Array(inflateRawSync(raw, { maxOutputLength: Math.max(1, size) }));
+        if (bytes.length !== size || Bun.hash.crc32(bytes) >>> 0 !== crc) throw new Error(`${path} is damaged in the ZIP`);
+        return bytes;
+      },
+    });
   }
   return out;
 }

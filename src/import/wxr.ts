@@ -521,6 +521,8 @@ export function planImport(
       const url = parse(href, base);
       if (!url || !/^https?:$/.test(url.protocol)) return href;
       if (host(url) !== siteHost) return url.href;
+      // A WP-Filebase download by its id waits for its package (ADR 0169 d11), which leads it to the document.
+      if (url.searchParams.has('wpfb_dl')) return url.href;
       const key = keyOf(url);
       const path = paths.get(key) ?? (key === baseKey ? '/' : undefined);
       if (path !== undefined) return `${path}${url.hash}`;

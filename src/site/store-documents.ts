@@ -234,7 +234,7 @@ export abstract class StoreDocuments extends StoreMedia {
    * never replaced without being asked (d5 asks with {@link addDocumentVersion}).
    * The same bytes as a document's current version give that document back.
    */
-  async addDocument(bytes: Uint8Array, given: { label?: unknown; title?: unknown; category?: unknown; published?: boolean; limit?: unknown } = {}, userId = ''): Promise<LibraryDocument> {
+  async addDocument(bytes: Uint8Array, given: { label?: unknown; title?: unknown; category?: unknown; published?: boolean; limit?: unknown; at?: string } = {}, userId = ''): Promise<LibraryDocument> {
     const { ext, file } = this.documentBytes(bytes);
     const same = await this.row<{ name: string }>('SELECT name FROM documents WHERE file = ? ORDER BY created_at, name', [file]);
     if (same) return (await this.libraryDocument(same.name)) as LibraryDocument;
@@ -244,7 +244,9 @@ export abstract class StoreDocuments extends StoreMedia {
     const name = await this.freeName(documentName(label || str(given.title, 200), ext));
     const title = str(given.title, 200).trim() || titleFromLabel(label) || name;
     const limit = cleanDocumentLimit(given.limit);
-    const now = new Date().toISOString();
+    // An import gives the date the old site had (ADR 0169 d11), never one to come.
+    const then = given.at ? new Date(given.at) : null;
+    const now = then && Number.isFinite(then.getTime()) && then.getTime() <= Date.now() ? then.toISOString() : new Date().toISOString();
     // The file first, then the rows that name it: a row never names a file that is not there.
     await this.keepDocumentFile(file, bytes);
     await this.run('INSERT INTO documents (name, title, category, file, published, audience, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [name, title, category, file, given.published === false ? 0 : 1, limit ? JSON.stringify(limit) : '', now, now]);
@@ -351,6 +353,34 @@ export abstract class StoreDocuments extends StoreMedia {
     await this.run('DELETE FROM document_addresses WHERE document = ?', [name]);
     // The rows first: a file left behind by a failure is only space.
     for (const file of files) await this.forgetDocumentFile(file);
+  }
+
+  /**
+   * What an import made from something of another program (ADR 0169 d11):
+   * the category's id, or the document's name now (it may have been renamed
+   * since), for `kind` `category` or `file` and the other program's id; null
+   * when nothing was made, or what was made is gone.
+   */
+  async documentSource(source: string, kind: 'category' | 'file' | 'address', id: string): Promise<string | null> {
+    const target = (await this.row<{ target: string }>('SELECT target FROM document_sources WHERE source = ? AND kind = ? AND id = ?', [source, kind, id]))?.target;
+    if (!target) return null;
+    if (kind !== 'category') return this.documentAt(target);
+    return (await this.row('SELECT id FROM document_categories WHERE id = ?', [target])) ? target : null;
+  }
+
+  /** Says what an import made from something of another program, so that the next import finds it: a category, a file, or an old address (`id`) of a file. */
+  async setDocumentSource(source: string, kind: 'category' | 'file' | 'address', id: string, target: string): Promise<void> {
+    await this.run(this.dialect.upsert('document_sources', ['source', 'kind', 'id', 'target'], ['source', 'kind', 'id'], ['target']), [str(source, 40), kind, str(id, 255), str(target, 255)]);
+  }
+
+  /** Every old address an import kept, of any program, with the document it leads to now; one whose document is gone is left out. */
+  async documentSourceTargets(kind: 'address'): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    for (const row of await this.rows<{ id: string; target: string }>('SELECT id, target FROM document_sources WHERE kind = ?', [kind])) {
+      const name = await this.documentAt(row.target);
+      if (name && !out.has(row.id)) out.set(row.id, name);
+    }
+    return out;
   }
 
   /** The document whose current version is this file, by name; null for a file of the library. */

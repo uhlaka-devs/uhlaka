@@ -15,6 +15,7 @@
  *   uhlaka upload <site.db>               send what changed to the static host set in Deploy as static site (ADR 0086)
  *   uhlaka import <site.db> https://old.example --mine  bring in a public site by its address (Wix, Squarespace, Shopify and others)
  *   uhlaka import <site.db> <export.xml>  bring in a WordPress site, and a WooCommerce shop's products (add --no-images to skip copying images)
+ *   uhlaka import <site.db> <documents.zip>  bring in a documents plugin's library (WP-Filebase), as a package (ADR 0169 d11)
  *   uhlaka forms <site.db> [port]         receive what visitors send through the site's forms (ADR 0019)
  *   uhlaka run <site.db> [--port=4323] [--host=127.0.0.1]
  *                                         serve the published site, and what cannot be static under /_/ (ADR 0038)
@@ -49,6 +50,7 @@ import { cloudflare, cloudflareSites } from './cloudflare.ts';
 import { backupHeader, backupName, backups, backupsFolder, isBackupName, normalizeBackupSettings, readBackup } from './backup.ts';
 import { fileBytes, sealedFile, unseal, writeAll } from './backup-crypt.ts';
 import { fill, type Start, startOf } from './start.ts';
+import { isZip, packagePreview, readDocumentsPackage, runDocumentsPackage } from '../import/filebase.ts';
 import { fetchImage, runImport } from '../import/run.ts';
 import { readOldSite, siteImages } from '../import/crawl.ts';
 import { planOldSite } from '../import/oldsite.ts';
@@ -108,6 +110,7 @@ Usage:
   ${NAME} import <site.db> https://old.example --mine [--no-images]
   ${NAME} import <site.db> <products.csv> [--update=prices,stock] [--no-images] [--currency=EUR] [--prices=without] [--weight=kg|g|lb|oz]   (ADR 0158)
   ${NAME} import <site.db> <content.uhlaka.json> [--replace=docs,posts]
+  ${NAME} import <site.db> <documents.zip>   (a documents plugin's library as a package, ADR 0169 d11)
   ${NAME} extension <site.db> list | available
   ${NAME} extension <site.db> install <file | name> [--yes]
   ${NAME} extension <site.db> on|off|remove <name>
@@ -533,9 +536,30 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
           new Date().toISOString().slice(0, 10),
         )
       : null;
+    // A package of a documents plugin (ADR 0169 d11), of any size: read whole before the site is opened.
+    const raw = old ? null : new Uint8Array(await Bun.file(extra).arrayBuffer());
+    if (raw && isZip(raw)) {
+      const pkg = readDocumentsPackage(raw);
+      const store = await openSite(dbPath);
+      try {
+        console.log(`Storing ${pkg.files.length} documents in ${pkg.categories.length} categories...`);
+        const report = await runDocumentsPackage(store, pkg, {
+          onFile: (done, total) => {
+            if (done % 100 === 0) console.log(`  ${done} of ${total}`);
+          },
+        });
+        console.log(`Imported ${report.documents} documents and ${report.categories} categories into ${shown}.${report.versions ? ` ${report.versions} documents took a new version.` : ''}${report.filled ? ` ${report.filled} lists of documents were filled in the pages.` : ''} ${report.redirects} old download addresses lead to them.`);
+        const notes = [...packagePreview(pkg).notes.filter((n) => !n.startsWith('The list names')), ...report.notes];
+        if (notes.length) console.log(`\nWhat to know:\n${notes.map((n) => `  - ${n}`).join('\n')}`);
+        console.log(`\nNext: ${NAME} edit ${shown}`);
+      } finally {
+        await store.close();
+      }
+      return;
+    }
     // Read and understood before anything is written: a file that is not an export creates nothing.
     const listed = (flag: string): string[] => flags.find((f) => f.startsWith(`${flag}=`))?.slice(flag.length + 1).split(',').map((name) => name.trim()).filter(Boolean) ?? [];
-    const text = old ? '' : await Bun.file(extra).text();
+    const text = raw ? new TextDecoder().decode(raw) : '';
     // A Uhlaka content export goes into a new site or one that has content (ADR 0057 d2).
     const content = isContentFile(text) ? readContentFile(text) : null;
     const store = await openSite(dbPath);
