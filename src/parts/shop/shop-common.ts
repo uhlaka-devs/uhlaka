@@ -13,10 +13,12 @@ import {
   paid,
   type SitePage,
   type AccountSection,
+  type ShopSettings,
 } from '../../core/index.ts';
-import { type ChargeAgain, type Order, type OrderData, type ShopProviders, type Totals } from './pages.ts';
+import { type ChargeAgain, type Invoicer, type Order, type OrderData, type Refunder, type ShopProviders, type Texting, type Totals } from './pages.ts';
 import { forBuyer, type GiftTo, giftToOf } from './giftcards.ts';
-import { type User } from '../../site/store.ts';
+import { type Database, type Store, type User } from '../../site/store.ts';
+import { type MailQueue } from '../../site/mail-queue.ts';
 import { refundable } from './refund.ts';
 
 export type Row = Record<string, unknown>;
@@ -417,3 +419,19 @@ export const asOrder = (row: Row): Order => ({
 });
 /** How long a refund being asked of the provider holds off another: longer than any provider takes to answer. */
 export const GIVING_MS = 10 * 60_000;
+
+/**
+ * What every part of the open shop shares (`openShop`): the store and its
+ * database, the mail queue, the providers asked for at the moment of use, and
+ * the two small readers each part calls. Built once when the shop opens.
+ */
+export interface ShopCore {
+  store: Store;
+  invoicerOf: () => Invoicer | null;
+  refunderOf: () => Refunder | null;
+  textingOf: () => Texting | null;
+  db: Database;
+  mails: MailQueue;
+  one: (query: string, params: unknown[]) => Promise<Row | null>;
+  settingsOf: () => Promise<ShopSettings>;
+}

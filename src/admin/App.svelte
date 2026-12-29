@@ -10,21 +10,15 @@ import {
   type ContentType,
   contentTypes,
   entryPath,
-  pageDescription,
   pagePath,
-  MAX_ORDER,
-  postDescription,
   listPath,
   type MenuList,
   POSTS_TYPE,
   ENTRY_PARTS,
   type BlockDef,
   BLOCKS,
-  type BlockStyle,
   type BlockType,
-  countFreeValues,
   countFreeColors,
-  otherPalette,
   shownBy,
   createBlock,
   duplicate,
@@ -52,9 +46,7 @@ import {
   PAGE_STARTS,
   patchById,
   removeById,
-  resetToSiteStyle,
   slugify,
-  slugIn,
   pagesIn,
   languageName,
   prefixOf,
@@ -63,7 +55,6 @@ import {
   SITE_PAGE_KIND,
   isSitePage,
   type SitePage,
-  languageOf,
   type Layout,
   READY_LAYOUTS,
   STANDARD,
@@ -71,83 +62,32 @@ import {
   type LinkTarget,
   linkChoices,
   altFromName,
-  linkSuggestions,
-  type Field,
   checkEntryFields,
   type FieldIssue,
   type BroughtReady,
   traitOf,
 } from '../core/index.ts';
-import { api, enterProposal, type ExtensionInfo, ExamplesLeft, FieldsRefused, SavedByOther, type SaveConflict, signedIn, type Doc, type Kind, type MediaItem, type NotesState, type NoteThread, type PostInfo, type State, type TranslationInfo, type UploadStatus } from './api.ts';
-import EditingNow from './EditingNow.svelte';
+import { api, enterProposal, ExamplesLeft, FieldsRefused, SavedByOther, type SaveConflict, signedIn, type Doc, type Kind, type MediaItem, type NotesState, type NoteThread, type PostInfo, type State, type TranslationInfo, type UploadStatus } from './api.ts';
 import NotesPanel from './NotesPanel.svelte';
-import NotesScreen from './NotesScreen.svelte';
-import PopupPanel from './PopupPanel.svelte';
-import PreviewLink from './PreviewLink.svelte';
-import Icon from './Icon.svelte';
+import AddPanel from './AddPanel.svelte';
+import BuilderBar from './BuilderBar.svelte';
+import NavRail from './NavRail.svelte';
+import PageInspector from './PageInspector.svelte';
 import { applyScheme, storedScheme } from './SchemeChoice.svelte';
-import ContentList from './ContentList.svelte';
-import Layouts from './Layouts.svelte';
-import { layoutName } from './layouts.ts';
-import { BLOCK_GROUPS, BLOCK_WORDS, matches } from './blockGroups.ts';
-import ReadyParts from './ReadyParts.svelte';
 import { blockNeeds as needsOf, giveStaticSite } from './staticSite.ts';
-import Extensions from './Extensions.svelte';
-import ExtensionScreen from './ExtensionScreen.svelte';
-import { findView, type ViewPlace } from '../view/index.ts';
-import ExtensionTools from './ExtensionTools.svelte';
-import SiteCheck from './SiteCheck.svelte';
-import Sections from './Sections.svelte';
-import Schedule from './Schedule.svelte';
-import Versions from './Versions.svelte';
-import ContentTypes from './ContentTypes.svelte';
-import EntryFieldsForm from './EntryFieldsForm.svelte';
-import ProductForm from './ProductForm.svelte';
-import ImageField from './ImageField.svelte';
-import ImportScreen from './ImportScreen.svelte';
-import ExportScreen from './ExportScreen.svelte';
-import ReadySites from './ReadySites.svelte';
-import MediaLibrary from './MediaLibrary.svelte';
-import People from './People.svelte';
-import Profile from './Profile.svelte';
-import Reviews from './Reviews.svelte';
-import Messages from './Messages.svelte';
-import Orders from './Orders.svelte';
-import Coupons from './Coupons.svelte';
-import GiftCards from './GiftCards.svelte';
-import ShopReviews from './ShopReviews.svelte';
-import Backups from './Backups.svelte';
-import Security from './Security.svelte';
-import StaticHost from './StaticHost.svelte';
-import UploadBar from './UploadBar.svelte';
+import type { ViewPlace } from '../view/index.ts';
 import type { UploadRecord } from '../site/upload.ts';
-import Stats from './Stats.svelte';
-import Forms from './Forms.svelte';
-import Comments from './Comments.svelte';
-import PageLock from './PageLock.svelte';
-import Trash from './Trash.svelte';
-import Proposals from './Proposals.svelte';
 import TemplateWords from './TemplateWords.svelte';
-import Audience from './Audience.svelte';
-import Fields from './Fields.svelte';
 import { adminLanguage, say, t } from './messages.ts';
 import { uploadFile } from './sizes.ts';
 import { setPath } from './paths.ts';
-import SeoPanel from './SeoPanel.svelte';
-import SeoTable from './SeoTable.svelte';
-import ClosedSite from './ClosedSite.svelte';
-import SitePanel from './SitePanel.svelte';
-import StylePanel from './StylePanel.svelte';
-import WhoPanel from './WhoPanel.svelte';
-import FromPanel from './FromPanel.svelte';
-import PageTree from './PageTree.svelte';
-import BlockTools from './BlockTools.svelte';
-import GroupPanel from './GroupPanel.svelte';
-import TabsPanel from './TabsPanel.svelte';
+import Screens from './Screens.svelte';
+import BlockInspector from './BlockInspector.svelte';
 import DesignPanel from './DesignPanel.svelte';
 // Light, dark or like the device, as this person chose on this device (ADR 0084 d4).
 applyScheme(storedScheme());
 import { DESIGN_PARTS, type DesignPart } from './siteStyleEdit.ts';
+import { type Device, type TypeAsked, type View, WIDTHS } from './views.ts';
 
 let site = $state.raw<State | null>(null);
 /** What is open in the editor: a page or a blog post. */
@@ -176,29 +116,12 @@ const linkTargets = $derived.by((): LinkTarget[] => {
 });
 const fixed = $derived(translation !== null && !translation.split);
 /** Which section of the admin is showing: a list, or the builder with one page or post open. */
-let view = $state<'settings' | 'pages' | 'sections' | 'forms' | 'layouts' | 'media' | 'trash' | 'proposals' | 'messages' | 'orders' | 'coupons' | 'giftcards' | 'reviews' | 'backups' | 'security' | 'check' | 'stats' | 'seo' | 'comments' | 'people' | 'me' | 'review' | 'notes' | 'types' | 'import' | 'export' | 'deploy' | 'extensions' | 'ready' | 'edit' | `list:${string}` | `ext:${string}`>('pages');
-/** Put off until this time, on this device (ADR 0106 d6): the reminder to set up a second factor. */
-const LATER_KEY = 'uhlaka:second-factor-later';
-const LATER_DAYS = 7;
-let secondFactorLater = $state(Number(globalThis.localStorage?.getItem(LATER_KEY) ?? 0) > Date.now());
-function putOffSecondFactor(): void {
-  try {
-    localStorage.setItem(LATER_KEY, String(Date.now() + LATER_DAYS * 86_400_000));
-  } catch {
-    // Without storage, it is put off until the admin is opened again.
-  }
-  secondFactorLater = true;
-}
+let view = $state<View>('pages');
 let selected = $state<string | null>(null);
 /** The form the Forms screen opens on, when a form block asked for it (ADR 0049). */
 let formAsked = $state('');
 /** A type opened from the side menu (ADR 0094): '' for "+ New type", an id for its gear; `n` opens it again when asked twice; `from` is the screen to go back to. */
-let typeAsked = $state<{ id?: string; n: number; from: typeof view }>({ n: 0, from: 'pages' });
-/** Opens a type's fields, or a new type, from the side menu. */
-const askType = (id: string): void => {
-  typeAsked = { id, n: typeAsked.n + 1, from: view === 'types' ? typeAsked.from : view };
-  view = 'types';
-};
+let typeAsked = $state<TypeAsked>({ n: 0, from: 'pages' });
 let tab = $state<'content' | 'style'>('content');
 let saving = $state<'saved' | 'saving' | 'unsaved' | 'error'>('saved');
 let failure = $state('');
@@ -247,10 +170,7 @@ const canvasScheme = $derived.by(() => {
   const shows = site ? shownBy(site.siteStyle) : 'light';
   return shows !== 'visitor' ? shows : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 });
-/** The canvas as a phone or a tablet shows the page: the same page, narrower. */
-const DEVICES = ['wide', 'tablet', 'phone'] as const;
-const WIDTHS: Record<(typeof DEVICES)[number], string | undefined> = { wide: undefined, tablet: '820px', phone: '390px' };
-let device = $state<(typeof DEVICES)[number]>('wide');
+let device = $state<Device>('wide');
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let renderTimer: ReturnType<typeof setTimeout> | undefined;
 let siteStyleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -438,8 +358,6 @@ function saidPublished(): void {
 }
 /** A contributor publishes nothing: their entries are sent for review (ADR 0055 d4). */
 const contributor = $derived(site?.me.role === 'contributor');
-/** The entries a list shows: all of them, or for an author and a contributor their own. */
-const listedOf = (id: string): PostInfo[] => (site?.entries[id] ?? []).filter((e) => staff || e.author === site?.me.id);
 /** Where the open entry is in its review, if anywhere. */
 const review = $derived(info && 'review' in info ? (info as PostInfo).review : undefined);
 /** The note an editor writes to send an entry back. */
@@ -448,7 +366,6 @@ let returnNote = $state('');
 const openNotes = $derived(notes.filter((n) => !n.done));
 /** How many entries wait to be read (ADR 0055 d4). */
 const waiting = $derived(site ? Object.values(site.entries).flat().filter((e) => e.review?.state === 'waiting').length : 0);
-const freeOnPage = $derived(page ? countFreeValues(page.blocks) : 0);
 /** Where visitors find what is open: none for a section or a content type's own page, which have no address. */
 const publicPath = $derived(
   !page || !site || designing || sectioning
@@ -488,8 +405,6 @@ async function runOnPage(name: string, action: string, ask: Record<string, strin
   }
 }
 
-/** On a page of the main language, an action for each language runs on every translation of it (ADR 0034). */
-const everyLanguage = $derived(!!site && !!page && !translation && !designing && site.site.languages.length > 0 && (sectioning || !!type || (kind === 'page' && languageOf(site.site, page.slug) === site.site.language)));
 /** Saves the page, then fills in what each translation does not say yet; says which languages it did. */
 async function runEveryLanguage(name: string, action: string, ask: Record<string, string>): Promise<string> {
   if (!page || !site) return '';
@@ -803,8 +718,6 @@ function addPattern(id: string): void {
   tab = 'content';
 }
 
-/** An extension's block that is not a Test asks no questions (ADR 0089 step 6). */
-const withoutTest = (fields: Record<string, Field>): Record<string, Field> => Object.fromEntries(Object.entries(fields).filter(([key]) => key !== 'questions' && key !== 'pass'));
 
 /** The blocks the extensions that are on add (ADR 0062 d6), each offered in the list by its own name. */
 const extensionBlocks = $derived(
@@ -828,24 +741,6 @@ const broughtTemplates = $derived(
     }),
 );
 
-/** What is typed in the search over "Add a block" (ADR 0073). */
-let blockQuery = $state('');
-/**
- * The blocks offered, group by group, as the search leaves them; a group left
- * empty is not shown. An extension's block is in the group of what it does,
- * with the program's own (ADR 0089 d4): there is no group of extensions.
- */
-const blockGroups = $derived(
-  BLOCK_GROUPS.map((group) => ({
-    id: group.id,
-    // A part of the entry only on a type's page; a page of the site's own part only on that page, and once (ADR 0089 d5).
-    types: group.types.filter((ty) => (ty !== 'entry' || !!designed) && (ty !== 'own' || (!!sitePage && !!page && !hasOwn(page.blocks))) && matches(blockQuery, t.types[ty] ?? ty, t.blockNames[ty] ?? '', t.blockHints[ty] ?? '', BLOCK_WORDS[ty] ?? '', ty)),
-    extensions: extensionBlocks.filter((one) => one.group === group.id && matches(blockQuery, one.label, one.id)),
-  })).filter((group) => group.types.length + group.extensions.length > 0),
-);
-
-/** Whether the page of the site holds its own part already. */
-const hasOwn = (blocks: Block[]): boolean => blocks.some((b) => b.type === 'own' || hasOwn(b.children ?? []));
 
 /** A block dropped at a place on the page. `index` counts the blocks there with the moved one left out. */
 function move(id: string, parent: string | null, index: number): void {
@@ -1586,11 +1481,6 @@ function openExtensionView(name: string, id: string): void {
   view = `ext:${name}/${id}`;
 }
 
-/** The extensions' screens of the Shop group (ADR 0114 d6), in the order they are on. */
-const shopScreens = $derived((site?.extensions ?? []).filter((e) => e.enabled).flatMap((extension) => (extension.views ?? []).filter((doc) => doc.place === 'shop').map((doc) => ({ extension, doc }))));
-/** The extensions' screens of the People group (ADR 0115 d4): the newsletter's subscribers. */
-const peopleScreens = $derived((site?.extensions ?? []).filter((e) => e.enabled).flatMap((extension) => (extension.views ?? []).filter((doc) => doc.place === 'people').map((doc) => ({ extension, doc }))));
-const screenTitle = (extension: ExtensionInfo, text: string): string => extension.messages[adminLanguage()]?.[text] || extension.messages[adminLanguage().split('-')[0] ?? '']?.[text] || text;
 
 /** From Extensions to where one of its screens is drawn (ADR 0089 d2): Settings, Orders, Statistics or its own screen in the Shop, at that screen. */
 function onplace(place: ViewPlace, name: string, id: string): void {
@@ -1731,240 +1621,10 @@ onMount(() => {
   </datalist>
   <div class={['editor admin', { building: view === 'edit' }]}>
     <!-- Like a page builder elsewhere, the builder takes the whole window: the page needs the width. -->
-    <nav class="rail" aria-label={t.nav.label} hidden={view === 'edit'}>
-      {#if proposal}
-        <!-- Working in a proposal (ADR 0166 d3): only what it may change. -->
-        <span class="site"><strong>{site.site.name}</strong><small>{t.proposals.working}</small></span>
-        <span class="group">{t.nav.groups.content}</span>
-        <button type="button" aria-current={view === 'pages' ? 'page' : undefined} onclick={() => (view = 'pages')} data-nav="pages"><Icon name="file-text" />{t.nav.pages}</button>
-        <button type="button" aria-current={view === 'media' ? 'page' : undefined} onclick={() => (view = 'media')} data-nav="media"><Icon name="image" />{t.nav.media}</button>
-        <span class="group">{t.nav.groups.design}</span>
-        <button type="button" onclick={() => openDesign('style')} data-nav="style"><Icon name="palette" />{t.look.parts.style}</button>
-        <button type="button" onclick={() => openDesign('header')} data-nav="header"><Icon name="panel-top" />{t.look.parts.header}</button>
-        <button type="button" onclick={() => openDesign('footer')} data-nav="footer"><Icon name="panel-bottom" />{t.look.parts.footer}</button>
-      {:else}
-      <!-- The way out to the site, as visitors see it, in a tab of its own (like the admin bar elsewhere). -->
-      <a class="site" href="/" target="_blank" rel="noopener" data-view-site><strong>{site.site.name}</strong><small>{t.nav.viewSite} ↗</small></a>
-      <!-- In groups, each named by what it holds (ADR 0082 d5). Content types come first: they are the site's own (ADR 0094). -->
-      {#if owner}
-        <!-- The group's name leads to all the types at once, with their templates. -->
-        <button type="button" class="group" aria-current={view === 'types' && typeAsked.id === undefined ? 'page' : undefined} onclick={() => ((typeAsked = { n: typeAsked.n + 1, from: view }), (view = 'types'))} data-nav="types">{t.nav.groups.types}</button>
-      {:else if types.length}
-        <span class="group">{t.nav.groups.types}</span>
-      {/if}
-      {#each types as ty (ty.id)}
-        <span class="type" data-nav-type={ty.id}>
-          <button type="button" aria-current={view === `list:${ty.id}` || (view === 'types' && typeAsked.id === ty.id) ? 'page' : undefined} onclick={() => (view = `list:${ty.id}`)} data-nav={ty.id}><Icon name={ty.id === POSTS_TYPE ? 'newspaper' : 'folder'} />{ty.name}</button>
-          {#if owner}<button type="button" class="gear" onclick={() => askType(ty.id)} aria-label={say(t.nav.typeFields, { type: ty.name })} title={say(t.nav.typeFields, { type: ty.name })} data-type-gear={ty.id}><Icon name="settings" /></button>{/if}
-        </span>
-      {/each}
-      {#if owner}
-        <button type="button" class="new-type" aria-current={view === 'types' && typeAsked.id === '' ? 'page' : undefined} onclick={() => askType('')} data-nav="new-type"><Icon name="plus" />{t.nav.newType}</button>
-      {/if}
-      <span class="group">{t.nav.groups.content}</span>
-      {#if staff}
-      <button type="button" aria-current={view === 'pages' ? 'page' : undefined} onclick={() => (view = 'pages')} data-nav="pages"><Icon name="file-text" />{t.nav.pages}</button>
-      {/if}
-      {#if staff}
-      <button type="button" aria-current={view === 'sections' ? 'page' : undefined} onclick={() => (view = 'sections')} data-nav="sections"><Icon name="layout-template" />{t.nav.sections}</button>
-      {/if}
-      <button type="button" aria-current={view === 'media' ? 'page' : undefined} onclick={() => (view = 'media')} data-nav="media"><Icon name="image" />{t.nav.media}</button>
-      {#if owner}
-        <button type="button" aria-current={view === 'forms' ? 'page' : undefined} onclick={() => ((formAsked = ''), (view = 'forms'))} data-nav="forms"><Icon name="clipboard-list" />{t.nav.forms}</button>
-      {/if}
-      <button type="button" aria-current={view === 'trash' ? 'page' : undefined} onclick={() => (view = 'trash')} data-nav="trash"><Icon name="trash" />{t.nav.trash}</button>
-      {#if owner}
-        <span class="group">{t.nav.groups.design}</span>
-        <button type="button" aria-current={view === 'ready' ? 'page' : undefined} onclick={() => (view = 'ready')} data-nav="ready"><Icon name="layout-grid" />{t.nav.ready}</button>
-        <button type="button" onclick={() => openDesign('style')} data-nav="style"><Icon name="palette" />{t.look.parts.style}</button>
-        <button type="button" onclick={() => openDesign('header')} data-nav="header"><Icon name="panel-top" />{t.look.parts.header}</button>
-        <button type="button" onclick={() => openDesign('footer')} data-nav="footer"><Icon name="panel-bottom" />{t.look.parts.footer}</button>
-        <button type="button" aria-current={view === 'layouts' ? 'page' : undefined} onclick={() => (view = 'layouts')} data-nav="layouts"><Icon name="layout-dashboard" />{t.nav.layouts}</button>
-        <button type="button" onclick={() => openTemplates()} data-nav="templates"><Icon name="layout-list" />{t.look.parts.templates}</button>
-      {/if}
-      <span class="group">{t.nav.groups.people}</span>
-      {#if staff}
-      <button type="button" aria-current={view === 'review' ? 'page' : undefined} onclick={() => (view = 'review')} data-nav="review"><Icon name="clipboard-check" />{t.nav.review}{waiting ? ` (${waiting})` : ''}</button>
-      <button type="button" aria-current={view === 'proposals' ? 'page' : undefined} onclick={() => (view = 'proposals')} data-nav="proposals"><Icon name="layers" />{t.nav.proposals}{site.proposalsWaiting ? ` (${site.proposalsWaiting})` : ''}</button>
-      {/if}
-      <!-- Notes from colleagues are everyone's, whatever their role (ADR 0160 d2). -->
-      <button type="button" aria-current={view === 'notes' ? 'page' : undefined} onclick={() => (view = 'notes')} data-nav="notes"><Icon name="sticky-note" />{t.nav.notes}{site.notesWaiting ? ` (${site.notesWaiting})` : ''}</button>
-      {#if owner}
-        <button type="button" aria-current={view === 'messages' ? 'page' : undefined} onclick={() => (view = 'messages')} data-nav="messages"><Icon name="mail" />{t.nav.messages}</button>
-      {/if}
-      {#if staff && types.some((ty) => ty.comments)}
-        <button type="button" aria-current={view === 'comments' ? 'page' : undefined} onclick={() => (view = 'comments')} data-nav="comments"><Icon name="message-square" />{t.nav.comments}</button>
-      {/if}
-      {#if owner && site.accounts}
-        <button type="button" aria-current={view === 'people' ? 'page' : undefined} onclick={() => (view = 'people')} data-nav="people"><Icon name="users" />{t.nav.people}</button>
-      {/if}
-      {#if owner}
-        {#each peopleScreens as { extension, doc } (`${extension.name}/${doc.id}`)}
-          <!-- An extension's screen of the People group (ADR 0115 d4): the newsletter's subscribers. -->
-          <button type="button" aria-current={view === `ext:${extension.name}/${doc.id}` ? 'page' : undefined} onclick={() => (view = `ext:${extension.name}/${doc.id}`)} data-nav={`people-${extension.name}-${doc.id}`}><Icon name="mail" />{screenTitle(extension, doc.title)}</button>
-        {/each}
-      {/if}
-      <!-- With the shop off, the group still holds an extension's screens of it: free bookings need no shop (ADR 0114 d6). -->
-      {#if (site.shop.on || shopScreens.length) && (owner || (staff && site.shop.editors))}
-        <span class="group">{t.nav.groups.shop}</span>
-        {#if site.shop.on}
-          <button type="button" aria-current={view === 'orders' ? 'page' : undefined} onclick={() => (view = 'orders')} data-nav="orders"><Icon name="shopping-cart" />{t.nav.orders}</button>
-          <button type="button" aria-current={view === 'coupons' ? 'page' : undefined} onclick={() => (view = 'coupons')} data-nav="coupons"><Icon name="ticket-percent" />{t.nav.coupons}</button>
-          <button type="button" aria-current={view === 'giftcards' ? 'page' : undefined} onclick={() => (view = 'giftcards')} data-nav="giftcards"><Icon name="gift" />{t.nav.giftCards}</button>
-          {#if site.site.types.some((ty) => ty.sells && ty.reviews)}
-            <button type="button" aria-current={view === 'reviews' ? 'page' : undefined} onclick={() => (view = 'reviews')} data-nav="reviews"><Icon name="star" />{t.nav.reviews}</button>
-          {/if}
-        {/if}
-        {#each shopScreens as { extension, doc } (`${extension.name}/${doc.id}`)}
-          <!-- An extension's screen of the Shop (ADR 0114 d6): the bookings' calendar. -->
-          <button type="button" aria-current={view === `ext:${extension.name}/${doc.id}` ? 'page' : undefined} onclick={() => (view = `ext:${extension.name}/${doc.id}`)} data-nav={`shop-${extension.name}-${doc.id}`}><Icon name={doc.type === 'calendar' ? 'calendar' : 'clipboard-list'} />{screenTitle(extension, doc.title)}</button>
-        {/each}
-      {/if}
-      {#if staff}
-      <span class="group">{t.nav.groups.tools}</span>
-      {#if staff}<button type="button" aria-current={view === 'check' ? 'page' : undefined} onclick={() => (view = 'check')} data-nav="check"><Icon name="circle-check-big" />{t.check.heading}</button>{/if}
-      <button type="button" aria-current={view === 'stats' ? 'page' : undefined} onclick={() => (view = 'stats')} data-nav="stats"><Icon name="chart-line" />{t.nav.stats}</button>
-      <button type="button" aria-current={view === 'seo' ? 'page' : undefined} onclick={() => (view = 'seo')} data-nav="seo"><Icon name="search" />{t.nav.seo}</button>
-      {/if}
-      {#if owner}
-        <button type="button" aria-current={view === 'import' ? 'page' : undefined} onclick={() => (view = 'import')} data-nav="import"><Icon name="upload" />{t.nav.import}</button>
-        <button type="button" aria-current={view === 'export' ? 'page' : undefined} onclick={() => (view = 'export')} data-nav="export"><Icon name="download" />{t.nav.export}</button>
-        <!-- Only on a site of files on a host (ADR 0086 d2): a served site sees nothing of hosts. -->
-        {#if owner && upload?.reach === 'files'}<button type="button" aria-current={view === 'deploy' ? 'page' : undefined} onclick={() => (view = 'deploy')} data-nav="deploy"><Icon name="cloud-upload" />{t.deploy.heading}</button>{/if}
-        <button type="button" aria-current={view === 'extensions' || view.startsWith('ext:') ? 'page' : undefined} onclick={() => (view = 'extensions')} data-nav="extensions"><Icon name="puzzle" />{t.ext.heading}</button>
-        <button type="button" aria-current={view === 'backups' ? 'page' : undefined} onclick={() => (view = 'backups')} data-nav="backups"><Icon name="archive" />{t.nav.backups}</button>
-        {#if site.accounts}<button type="button" aria-current={view === 'security' ? 'page' : undefined} onclick={() => ((securityDot = false), (view = 'security'))} data-nav="security"><Icon name="shield-check" />{t.nav.security}{#if securityDot}<span class="security-dot" role="img" aria-label={t.nav.securityDot} title={t.nav.securityDot} data-security-dot></span>{/if}</button>{/if}
-        <button type="button" aria-current={view === 'settings' ? 'page' : undefined} onclick={() => ((design = ''), (view = 'settings'))} data-nav="settings"><Icon name="settings" />{t.nav.settings}</button>
-      {/if}
-      {#if site.accounts}
-        <span class="grow"></span>
-        <button type="button" aria-current={view === 'me' ? 'page' : undefined} onclick={() => (view = 'me')} data-nav="me"><Icon name="circle-user" />{t.nav.me}</button>
-        <small class="me">{site.me.name || site.me.email}</small>
-        <button type="button" onclick={signOut} data-sign-out>{t.door.signOut}</button>
-      {/if}
-      {/if}
-    </nav>
+    <NavRail {site} bind:view bind:typeAsked bind:formAsked bind:securityDot bind:design {proposal} {owner} {staff} {types} {waiting} {upload} {openDesign} {openTemplates} {signOut} />
 
     {#if view !== 'edit'}
-    <div class="main">
-      <!-- A nudge, not a rule (ADR 0106 d6): whoever has no second factor is reminded, and may put it off for a week. -->
-      {#if site.accounts && !site.me.twoFactor && !site.me.passkeys && !secondFactorLater && view !== 'me'}
-        <p class="nudge" role="status" data-second-factor-nudge>
-          <span>{t.secondFactorNudge.text}</span>
-          <button type="button" class="text" onclick={() => (view = 'me')} data-second-factor-nudge-go>{t.secondFactorNudge.go}</button>
-          <button type="button" class="text" onclick={putOffSecondFactor} data-second-factor-nudge-later>{t.secondFactorNudge.later}</button>
-        </p>
-      {/if}
-      {#if upload?.reach === 'files'}
-        <!-- The top bar on a site that is files on a host: where it stands, always in the same place (ADR 0086 d4). -->
-        <header class="topbar" data-topbar>
-          <strong class="brand">UH</strong><span class="where">{site.site.name}</span><span class="grow"></span>
-          {#if site.alone}<button type="button" class="alone" onclick={() => (view = 'backups')} title={t.backups.keepCopy} data-site-alone>{t.backups.alone} · {t.backups.keepCopy}</button>{/if}
-          <UploadBar status={upload} done={uploadDone} onupload={uploadNow} onclose={() => (uploadDone = null)} onsettings={() => (view = 'deploy')} />
-        </header>
-      {/if}
-      {#if site.closed}
-        <!-- The site closed to visitors (ADR 0139 d8): said at the top of every screen, so it is never forgotten. -->
-        <p class="closed-note" role="status" data-closed-note><strong>{site.closed.how === 'soon' ? t.closed.badgeSoon : t.closed.badgeMaintenance}</strong> {t.closed.badgeHint}{#if owner} <button type="button" class="text" onclick={() => ((design = ''), (view = 'settings'))} data-closed-open>{t.closed.change}</button>{/if}</p>
-      {/if}
-      {#if proposal}
-        <div class="proposal" role="status" data-proposal-band>
-          <span><strong>{say(t.proposals.band, { title: proposal.title })}</strong> {t.proposals.bandHint}</span>
-          <span class="grow"></span>
-          <button type="button" onclick={previewProposal} data-proposal-band-preview>{t.proposals.preview}</button>
-          <button type="button" onclick={() => finishProposal(false)} data-proposal-leave>{t.proposals.leave}</button>
-          <button type="button" class="primary" onclick={() => finishProposal(!owner)} data-proposal-finish>{owner ? t.proposals.toAccept : t.proposals.send}</button>
-        </div>
-      {/if}
-      <div class="content">
-        {#if view === 'pages'}
-          <div class="stack">
-            <ContentList kind="page" items={site.pages} site={site.site} adding={adding === 'page'} onadding={() => (adding = '')} onopen={(slug) => edit(slug, 'page')} layouts={site.site.layouts ?? READY_LAYOUTS} oncreate={(title, layout, start) => createPage(title, 'page', layout, start)} ontranslate={translatePage} onduplicate={staff ? (slug) => duplicatePage(slug, 'page') : undefined} />
-            {#if !proposal}<p class="to-check"><button type="button" onclick={() => (view = 'check')} data-to-check><Icon name="circle-check-big" />{t.check.heading}</button></p>{/if}
-          </div>
-        {:else if view === 'sections'}
-          <Sections sections={site.sections} site={site.site} onopen={(slug) => edit(slug, SECTION_KIND)} oncreate={(title) => createPage(title, SECTION_KIND)} ontranslate={(slug, language) => translatePage(slug, language, SECTION_KIND)} />
-        {:else if view === 'settings'}
-          <section class="screen settings" data-screen="settings">
-            <h1>{t.site.heading}</h1>
-            <p class="hint" data-panel-intro="site">{t.site.intro}</p>
-            <ClosedSite closed={site.closed} onchange={reload} ondesign={() => ((design = ''), edit('closed', `${SITE_PAGE_KIND}closed`))} />
-            <SitePanel site={site.site} languages={site.languages} offered={site.offeredLanguages ?? []} ondownload={downloadLanguage} onchange={editSite} onadminlanguage={setAdminLanguage} shop={site.shop} onshop={reload} extensions={site.extensions} onopen={openExtensionView} />
-          </section>
-        {:else if view === 'layouts'}
-          <Layouts site={site.site} sections={site.sections} onsave={saveLayouts} />
-        {:else if view === 'types'}
-          {#key typeAsked.n}<ContentTypes open={typeAsked.id} onclose={(id) => (view = id && types.some((ty) => ty.id === id) ? `list:${id}` : typeAsked.from === 'types' ? 'pages' : typeAsked.from)} site={site.site} shop={site.shop.on} counts={Object.fromEntries(types.map((ty) => [ty.id, site?.entries[ty.id]?.length ?? 0]))} templates={site.templates} terms={Object.fromEntries(types.map((ty) => [ty.id, [...new Set((site?.entries[ty.id] ?? []).flatMap((e) => e.terms ?? []))]]))} onsave={saveTypes} ontemplate={(id) => openTemplates(id)} />{/key}
-        {:else if view.startsWith('list:')}
-          {const listed = $derived(types.find((ty) => `list:${ty.id}` === view))}
-          {#if listed}
-            {#key listed.id}
-              <ContentList kind={listed.id} type={listed} adding={adding === listed.id} onadding={() => (adding = '')} items={listedOf(listed.id)} people={site.people} site={site.site} onopen={(slug) => edit(slug, listed.id)} oncreate={(title, _layout, _start, only) => createPage(title, listed.id, '', 'empty', only)} ontranslate={(slug, language) => translatePage(slug, language, listed.id)} onduplicate={(slug) => duplicatePage(slug, listed.id)} ontake={staff ? () => void takeProducts(listed.id, listed.path) : undefined} />
-            {/key}
-          {/if}
-        {:else if view === 'media'}
-          <MediaLibrary {owner} />
-        {:else if view === 'trash'}
-          <Trash {types} people={site.people} onback={({ pages, sections, posts, entries, templates }) => site && (site = { ...site, pages, sections, posts, entries, templates })} />
-        {:else if view === 'proposals'}
-          <Proposals {owner} me={site.me.id} onwaiting={(count) => site && (site = { ...site, proposalsWaiting: count })} onsite={() => void reload()} />
-        {:else if view === 'forms'}
-          {#key formAsked}<Forms site={site.site} open={formAsked} pages={site.pages.filter((p) => !p.translated && languageOf(site!.site, p.slug) === site!.site.language)} onchange={(forms) => site && (site = { ...site, forms: forms.map((f) => ({ name: f.name, title: f.title })) })} />{/key}
-        {:else if view === 'messages'}
-          <Messages />
-        {:else if view === 'orders'}
-          <Orders extensions={site.extensions} onopen={openExtensionView} />
-        {:else if view === 'giftcards'}
-          <GiftCards currency={site.site.business?.currency || 'RON'} currencies={(site.shop.currencies ?? []).map((c) => c.code)} />
-        {:else if view === 'coupons'}
-          <Coupons currency={site.site.business?.currency || 'RON'} />
-        {:else if view === 'reviews'}
-          <ShopReviews types={site.site.types} entries={site.entries} />
-        {:else if view === 'deploy' && owner && upload?.reach === 'files'}
-          <section class="screen" data-screen="deploy">
-            <h1>{t.deploy.heading}</h1>
-            <p class="hint">{t.deploy.intro}</p>
-            {#if !upload?.host}<p class="hint" data-deploy-moving>{t.deploy.moving} <button type="button" class="move-link" onclick={() => (view = 'backups')} data-deploy-move>{t.deploy.moveLink}</button></p>{/if}
-            <StaticHost site={site.site} last={upload?.last?.at ?? ''} alone={site.alone} onkeep={() => (view = 'backups')} onaddress={(url) => site && editSite({ ...site.site, url })} onchanged={followUpload} />
-          </section>
-        {:else if view === 'check' && staff}
-          <SiteCheck {owner} pages={site.pages.length + Object.values(site.entries).reduce((n, list) => n + list.length, 0)} statement={!site.pages.some((p) => p.slug === slugify(t.patterns.words.accessibilityPage ?? ''))} onstatement={() => createPage(t.patterns.words.accessibilityPage ?? '', 'page', '', 'accessibility')} onedit={editAt} onopen={openFromCheck} onlists={takeLists} onfixed={rereadAll} />
-        {:else if view === 'security'}
-          <Security onopen={(to) => (view = to as typeof view)} />
-        {:else if view === 'backups'}
-          <Backups alone={site.alone} staticSite={upload?.reach === 'files'} onchanged={reload} />
-        {:else if view === 'stats'}
-          <Stats onchange={(next) => site && (site = { ...site, extensions: next })} onopen={openExtensionView} />
-        {:else if view === 'seo'}
-          <SeoTable extensions={site.extensions} onopen={(slug, kind) => edit(slug, kind)} />
-        {:else if view === 'comments'}
-          <Comments site={site.site} entries={site.entries} pages={site.pages.filter((p) => !p.translated && languageOf(site!.site, p.slug) === site!.site.language)} />
-        {:else if view === 'import'}
-          <ImportScreen ondone={reload} />
-        {:else if view === 'ready'}
-          <ReadySites siteStyle={site.siteStyle} ondone={reload} onextensions={() => (view = 'extensions')} />
-        {:else if view === 'export'}
-          <ExportScreen site={site.site} />
-        {:else if view === 'people'}
-          <People />
-        {:else if view === 'notes'}
-          <NotesScreen {site} {types} onopen={openAtNotes} onwaiting={(count) => site && (site = { ...site, notesWaiting: count })} />
-        {:else if view === 'review'}
-          <Reviews {types} entries={site.entries} people={site.people} onopen={(slug, of) => edit(slug, of)} />
-        {:else if view === 'me'}
-          <Profile me={site.me} accounts={site.accounts} siteFile={site.siteFile} onsaved={(next) => (site = next)} />
-        {:else if view === 'extensions'}
-          <Extensions extensions={site.extensions} shop={site.shop.on} onchange={(next) => site && (site = { ...site, extensions: next })} {onplace} onparts={reload} onsettings={() => ((design = ''), (view = 'settings'))} />
-        {:else if view.startsWith('ext:')}
-          {const [name, screen] = $derived(view.slice(4).split('/'))}
-          {const extension = $derived(site.extensions.find((e) => e.name === name))}
-          {const found = $derived(extension ? findView(extension.views ?? [], screen ?? '') : null)}
-          {#if extension && found}
-            {#key view}<ExtensionScreen {extension} doc={found.view === found.doc ? found.doc : { ...found.view, spec: found.doc.spec, id: screen ?? '', title: found.view.title ?? found.doc.title }} onnavigate={(id) => (view = `ext:${extension.name}/${id}`)} />{/key}
-          {/if}
-        {/if}
-      </div>
-    </div>
+    <Screens bind:site={() => site!, (next) => (site = next)} bind:view bind:adding bind:design bind:uploadDone {owner} {staff} {proposal} {types} {upload} {typeAsked} {formAsked} {edit} {createPage} {translatePage} {duplicatePage} {takeProducts} {reload} {editSite} {downloadLanguage} {setAdminLanguage} {openExtensionView} {onplace} {saveLayouts} {saveTypes} {openTemplates} {followUpload} {editAt} {openFromCheck} {takeLists} {rereadAll} {openAtNotes} {uploadNow} {previewProposal} {finishProposal} />
     {/if}
     {#if failure && view !== 'edit'}<p class="bad toast" role="alert">{failure}</p>{/if}
     {#if published && upload?.host}
@@ -1975,50 +1635,7 @@ onMount(() => {
 
     <!-- The builder stays in the page while a list shows, so the canvas is ready when a page is chosen. -->
     <div class="builder" hidden={view !== 'edit'}>
-    <header class="bar">
-      <button type="button" class="quiet" onclick={() => (sitePage && design !== 'templates' ? openTemplates() : ((design = ''), (view = home)))} data-back>← {sitePage ? t.look.parts.templates : designed ? t.ctypes.heading : type ? type.name : t.nav.pages}</button>
-      <strong class="doc">{page.title}</strong>
-      {#if styleUndo}
-        <button type="button" onclick={undoStyle} disabled={stylePast.length === 0} data-undo-style title={t.look.undoStyle} aria-label={t.look.undoStyle}>↶</button>
-        <button type="button" onclick={redoStyle} disabled={styleFuture.length === 0} data-redo-style title={t.look.redoStyle} aria-label={t.look.redoStyle}>↷</button>
-      {:else}
-        <button type="button" onclick={undo} disabled={past.length === 0} data-undo title={t.bar.undo} aria-label={t.bar.undo}>↶</button>
-        <button type="button" onclick={redo} disabled={future.length === 0} title={t.bar.redo} aria-label={t.bar.redo}>↷</button>
-      {/if}
-      <span class="devices" role="group" aria-label={t.bar.device}>
-        {#each DEVICES as d (d)}<button type="button" aria-pressed={device === d} onclick={() => (device = d)} data-device={d}>{t.bar[d]}</button>{/each}
-      </span>
-      {#if otherPalette(site.siteStyle)}
-        <span class="devices" role="group" aria-label={t.siteStyle.schemes.preview}>
-          {#each ['light', 'dark'] as const as scheme (scheme)}<button type="button" aria-pressed={canvasScheme === scheme} onclick={() => { previewScheme = scheme; draw(); }} data-preview-scheme={scheme}>{scheme === 'light' ? t.siteStyle.schemes.previewLight : t.siteStyle.schemes.previewDark}</button>{/each}
-        </span>
-      {/if}
-      <span class="status" data-state={saving} role="status">{failure && saving === 'error' ? `${t.bar.error}: ${failure}` : notice || t.bar[saving]}</span>
-      {#if !designing}{#key `${kind}/${page.slug}`}<EditingNow slug={page.slug} {kind} onnewer={heardNewer} onnotes={heardNotes} />{/key}{/if}
-      <span class="grow"></span>
-      {#if !designing && !proposal}<button type="button" class={{ on: notesOpen }} onclick={() => (notesOpen ? (notesOpen = false) : showNotes())} aria-pressed={notesOpen} title={openNotes.length ? say(t.notes.openCount, { count: openNotes.length }) : t.notes.hint} data-notes-mode>{t.notes.open}{openNotes.length ? ` (${openNotes.length})` : ''}</button>{/if}
-      {#if designer}
-      <!-- One way in to how the site looks: Design, beside the page (ADR 0082). -->
-      <button type="button" class={{ on: !!design }} onclick={toggleDesign} aria-pressed={!!design} data-design-mode>{design ? t.look.done : t.look.open}</button>
-      {#if site.siteStyleChanged && !proposal}<button type="button" onclick={publishSiteStyle} title={t.siteStyle.changed} data-publish-style>{t.siteStyle.publish}</button>{/if}
-      {/if}
-      {#if publicPath && info?.published && !proposal}<a class="out" href={publicPath} target="_blank" rel="noopener" title={t.bar.viewPageHint} data-view-page>{t.bar.viewPage} ↗</a>{/if}
-      {#if upload?.reach === 'files'}<UploadBar status={upload} done={uploadDone} compact onupload={uploadNow} onclose={() => (uploadDone = null)} onsettings={() => (view = 'deploy')} />{/if}
-      <span class="sep"></span>
-      {#if proposal}
-        <!-- Nothing is published from inside a proposal: it is seen whole, and sent. -->
-        <span class="state" title={t.proposals.bandHint} data-proposal-tag>{say(t.proposals.band, { title: proposal.title })}</span>
-        <button type="button" onclick={previewProposal} data-proposal-band-preview>{t.proposals.preview}</button>
-        <button type="button" class="primary" onclick={() => finishProposal(!owner)} data-proposal-finish>{owner ? t.proposals.toAccept : t.proposals.send}</button>
-      {:else}
-      <span class="state" data-review-state={review?.state ?? ''}>{review ? (review.state === 'waiting' ? t.review.waiting : t.review.returned) : !info?.published ? t.bar.draft : info.changed || saving !== 'saved' ? t.bar.changed : t.bar.published}</span>
-      {#if contributor}
-        <button type="button" class="primary" onclick={askReview} disabled={!type || info?.published || (review?.state === 'waiting' && saving === 'saved')} data-ask-review>{t.review.send}</button>
-      {:else}
-        <button type="button" class="primary" onclick={publish} disabled={info?.published && !info.changed && saving === 'saved'}>{t.bar.publish}</button>
-      {/if}
-      {/if}
-    </header>
+    <BuilderBar bind:view bind:design bind:device bind:previewScheme bind:notesOpen bind:uploadDone {page} {site} {kind} {sitePage} {designed} {type} {home} {styleUndo} {undoStyle} {redoStyle} {stylePast} {styleFuture} {undo} {redo} {past} {future} {canvasScheme} {draw} {failure} {saving} {notice} {designing} {heardNewer} {heardNotes} {proposal} {showNotes} {openNotes} {designer} {toggleDesign} {publishSiteStyle} {publicPath} {info} {upload} {uploadNow} {previewProposal} {finishProposal} {owner} {review} {contributor} {askReview} {publish} {openTemplates} />
 
     {#if conflict}
       <!-- Someone else saved the page after it was opened here (ADR 0098 d1): their save or this one, and nothing is lost either way. -->
@@ -2034,60 +1651,7 @@ onMount(() => {
       </div>
     {/if}
 
-    <aside class="left">
-      <h2>{t.app.blocks}</h2>
-      <div class="devices left-tabs" role="group" aria-label={t.app.blocks}>
-        <button type="button" aria-pressed={leftTab === 'blocks'} onclick={() => (leftTab = 'blocks')} data-left-tab="blocks">{t.patterns.tabBlocks}</button>
-        <button type="button" aria-pressed={leftTab === 'ready'} onclick={() => (leftTab = 'ready')} data-left-tab="ready">{t.patterns.tabReady}</button>
-        <button type="button" aria-pressed={leftTab === 'tree'} onclick={() => (leftTab = 'tree')} data-left-tab="tree">{t.patterns.tabTree}</button>
-      </div>
-      {#if leftTab === 'tree'}
-        <PageTree blocks={page?.blocks ?? []} {selected} onselect={selectFromTree} onmove={move} />
-      {:else if leftTab === 'ready'}
-        <ReadyParts onpick={addPattern} {mine} onmine={(part) => addCopies(part.blocks)} onforget={forgetPart} />
-      {:else}
-      <input type="search" class="find" placeholder={t.app.blockSearch} aria-label={t.app.blockSearch} bind:value={blockQuery} data-block-search />
-      {#each blockGroups as group (group.id)}
-        <details class="blocks" open data-block-group={group.id}>
-          <summary>{t.blockGroups[group.id] ?? group.id}</summary>
-          <ul class="library">
-            {#each group.types as type (type)}
-              <li>
-                <button
-                  type="button"
-                  draggable="true"
-                  title={blockNeeds(type) ? t.staticMarks[blockNeeds(type) ?? ''] : (t.blockHints[type] ?? '')}
-                  data-needs-server={blockNeeds(type) ?? undefined}
-                  ondragstart={(e) => {
-                    e.dataTransfer?.setData('application/x-uhlaka-type', type);
-                    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy';
-                  }}
-                  onclick={() => add(type)}
-                  data-add={type}>{t.blockNames[type] ?? t.types[type] ?? type}{#if blockNeeds(type)}<span class="needs-server" aria-label={t.staticMarks.badge}>!</span>{/if}</button>
-              </li>
-            {/each}
-            {#each group.extensions as one (one.id)}
-              <li>
-                <button
-                  type="button"
-                  draggable="true"
-                  title={one.label}
-                  ondragstart={(e) => {
-                    e.dataTransfer?.setData('application/x-uhlaka-type', `extension:${one.id}`);
-                    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy';
-                  }}
-                  onclick={() => add('extension', { block: one.id })}
-                  data-add-extension={one.id}>{one.label}</button>
-              </li>
-            {/each}
-          </ul>
-        </details>
-      {:else}
-        <p class="hint" data-no-block>{t.app.noBlock}</p>
-      {/each}
-      <p class="hint">{t.app.blocksHint}</p>
-      {/if}
-    </aside>
+    <AddPanel page={page} {selected} bind:leftTab bind:mine {selectFromTree} {move} {addPattern} {addCopies} {forgetPart} {extensionBlocks} {designed} {sitePage} {blockNeeds} {add} />
 
     <main class="canvas">
       <iframe bind:this={frame} src="/preview" title={page.title} style:max-width={WIDTHS[device]} data-showing={device}></iframe>
@@ -2130,87 +1694,7 @@ onMount(() => {
           <NotesPanel slug={page.slug} {kind} {notes} blocks={page.blocks} {selected} me={site.me.id} people={site.people} mails={site.accounts} onselect={selectFromTree} onchange={tookNotes} onclose={() => (notesOpen = false)} />
         {/key}
       {:else if block && def}
-        <h2>{t.types[block.type] ?? block.type}</h2>
-        {#key block.id}
-          <BlockTools
-            {block}
-            onnote={designing ? undefined : () => showNotes()}
-            onpaste={pasteBlock}
-            onstyle={(style) =>
-              patch(block.id, (b) => {
-                const { style: _old, ...rest } = b;
-                return Object.keys(style).length ? { ...rest, style } : rest;
-              })}
-            onkeep={(name) => keepPart(block, name)}
-          />
-        {/key}
-        <div class="tabs" role="tablist">
-          <button type="button" role="tab" aria-selected={tab === 'content'} onclick={() => (tab = 'content')}>{t.inspector.content}</button>
-          <button type="button" role="tab" aria-selected={tab === 'style'} onclick={() => (tab = 'style')}>{t.inspector.style}</button>
-        </div>
-        {#if tab === 'content' && block.type === 'group'}
-          {#key block.id}
-            <GroupPanel {block} siteStyle={site.siteStyle} onpatch={(change) => patch(block.id, change)} />
-          {/key}
-        {:else if tab === 'content' && block.type === 'tabs'}
-          {#key block.id}
-            <TabsPanel {block} onpatch={(change) => patch(block.id, change)} />
-          {/key}
-        {:else if tab === 'content'}
-          {#key block.id}
-            <Fields
-              fields={block.type === 'extension' && !extensionBlocks.find((one) => one.id === block.content.block)?.asks ? withoutTest(def.fields) : def.fields}
-              content={block.content}
-              sources={types}
-              sections={site.sections.filter((one) => !sectioning || one.slug !== page?.slug)}
-              forms={site.forms}
-              blocks={extensionBlocks}
-              onform={owner ? openForm : undefined}
-              {parts}
-              onchange={(path, value) => patch(block.id, (b) => ({ ...b, content: setPath(b.content, path, value) }))}
-            />
-          {/key}
-          <ExtensionTools extensions={proposal ? [] : site.extensions} on="block" languages={siteLanguages} onrun={runOnBlock} />
-          {#key block.id}
-            <FromPanel
-              {block}
-              types={designed ? [designed] : type ? [type] : sectioning ? types : []}
-              onfrom={(from) =>
-                patch(block.id, (b) => {
-                  const { from: _old, ...rest } = b;
-                  return from ? { ...rest, from } : rest;
-                })}
-            />
-            <WhoPanel
-              {block}
-              language={site.site.language}
-              languages={[site.site.language, ...site.site.languages]}
-              onwho={(who) =>
-                patch(block.id, (b) => {
-                  const { who: _old, ...rest } = b;
-                  return who ? { ...rest, who } : rest;
-                })}
-            />
-          {/key}
-        {:else}
-          {#key block.id}
-            <StylePanel
-              {block}
-              siteStyle={site.siteStyle}
-              phone={device === 'phone'}
-              onstyle={(style: BlockStyle) =>
-                patch(block.id, (b) => {
-                  const { style: _old, ...rest } = b;
-                  return Object.keys(style).length ? { ...rest, style } : rest;
-                })}
-              onvariant={(variant) =>
-                patch(block.id, (b) => {
-                  const { variant: _old, ...rest } = b;
-                  return variant ? { ...rest, variant } : rest;
-                })}
-            />
-          {/key}
-        {/if}
+        <BlockInspector bind:tab {block} {def} {page} {site} {types} {type} {designed} {sectioning} {designing} {owner} {proposal} {device} {parts} {extensionBlocks} {siteLanguages} {patch} {showNotes} {pasteBlock} {keepPart} {openForm} {runOnBlock} />
       {:else if sitePage}
         <h2>{t.sitePages.names[sitePage]}</h2>
         <p class="hint">{t.sitePages.intro[sitePage]}</p>
@@ -2236,263 +1720,7 @@ onMount(() => {
           <small>{t.design.resetHint}</small>
         {/if}
       {:else}
-        <h2>{type ? type.singular : sectioning ? t.sections.one : t.inspector.page}</h2>
-        <label class="field">
-          <span>{t.inspector.title}</span>
-          <input type="text" maxlength="200" value={page.title} oninput={(e) => page && e.currentTarget.value.trim() && change({ ...page, title: e.currentTarget.value }, { step: false })} />
-        </label>
-        <label class="field">
-          <span>{t.inspector.description}</span>
-          <textarea rows="3" maxlength="300" value={page.description} placeholder={type && 'date' in page ? postDescription({ ...page, description: '' }) : pageDescription({ ...(page as Page), description: '' })} data-description oninput={(e) => page && change({ ...page, description: e.currentTarget.value }, { step: false, redraw: false })}></textarea>
-          <small>{t.inspector.descriptionHint}</small>
-        </label>
-        {#if !sectioning}
-          {const entry = $derived(type && 'date' in page ? page : null)}
-          <SeoPanel
-            seo={page}
-            title={page.slug || entry ? `${page.title} · ${site.site.name}` : site.site.name}
-            description={entry ? postDescription(entry) : pageDescription(page as Page)}
-            address={`${site.site.url || ''}${type && entry ? (translation ? entryPath(typeIn(site.site, type, translation.language), page.slug.slice(prefixOf(translation.language).length + 1)) : entryPath(type, page.slug)) : pagePath(page.slug)}`}
-            fallback={entry?.cover ?? site.site.shareImage ?? null}
-            suggestions={linkSuggestions(page.blocks, linkTargets, type && entry ? entryPath(type, page.slug) : pagePath(page.slug))}
-            translation={!!translation}
-            onchange={(seo) => page && change({ ...page, ...seo }, { step: false, redraw: false })}
-          />
-        {/if}
-        {#if type && 'date' in page && translation}
-          {const post = $derived(page)}
-          {const within = $derived(translation)}
-          {const languageLabel = $derived(languageName(within.language))}
-          <label class="field">
-            <span>{say(t.inspector.address, { language: languageLabel })}</span>
-            <input
-              type="text"
-              value={post.slug.slice(prefixOf(within.language).length + 1)}
-              onchange={(e) => site && change({ ...post, slug: slugIn(site.site, within.language, slugify(e.currentTarget.value) || within.of) }, { step: false, redraw: false })}
-              data-translation-address
-            />
-          </label>
-          <label class="field">
-            <span>{t.posts.excerpt}</span>
-            <textarea rows="3" maxlength="400" value={post.excerpt} oninput={(e) => change({ ...post, excerpt: e.currentTarget.value }, { step: false, redraw: false })} data-post-excerpt></textarea>
-          </label>
-          {#if post.cover}
-            {const cover = $derived(post.cover)}
-            <label class="field">
-              <span>{say(t.ctypes.coverAlt, { language: languageLabel })}</span>
-              <input type="text" maxlength="300" value={cover.alt} onchange={(e) => change({ ...post, cover: { ...cover, alt: e.currentTarget.value } }, { step: false })} data-cover-alt />
-            </label>
-          {/if}
-          {#each type.fields.filter((f) => f.kind === 'text' || f.kind === 'longtext') as field (field.key)}
-            <label class="field">
-              <span>{field.label}</span>
-              {#if field.kind === 'longtext'}
-                <textarea rows="3" maxlength="2000" value={String(post.fields[field.key] ?? '')} onchange={(e) => change({ ...post, fields: { ...post.fields, [field.key]: e.currentTarget.value } }, { step: false })} data-entry-field={field.key}></textarea>
-              {:else}
-                <input type="text" maxlength="300" value={String(post.fields[field.key] ?? '')} onchange={(e) => change({ ...post, fields: { ...post.fields, [field.key]: e.currentTarget.value } }, { step: false })} data-entry-field={field.key} />
-              {/if}
-            </label>
-          {/each}
-          <!-- A repeating group's words, item by item (ADR 0109 d2): the rest of each item is the main entry's. -->
-          {#each type.fields.filter((f) => f.kind === 'group') as group (group.key)}
-            {const items = $derived(Array.isArray(post.fields[group.key]) ? (post.fields[group.key] as Record<string, unknown>[]) : [])}
-            {#each items as item, i (i)}
-              {#each (group.fields ?? []).filter((f) => f.kind === 'text' || f.kind === 'longtext') as inner (inner.key)}
-                <label class="field">
-                  <span>{group.label} {i + 1}: {inner.label}</span>
-                  <input type="text" maxlength={inner.kind === 'longtext' ? 2000 : 300} value={String(item[inner.key] ?? '')} onchange={(e) => change({ ...post, fields: { ...post.fields, [group.key]: items.map((one, j) => (j === i ? { ...one, [inner.key]: e.currentTarget.value } : one)) } }, { step: false })} data-entry-group-word={`${group.key}.${i}.${inner.key}`} />
-                </label>
-              {/each}
-            {/each}
-          {/each}
-          {#if within.split}
-            <p class="hint" data-split-note>{say(t.ctypes.splitEntryNote, { language: languageLabel })}</p>
-          {:else}
-            <p class="hint">{t.ctypes.translationNote}</p>
-            <button type="button" onclick={splitPage} data-split>{say(t.ctypes.splitEntry, { language: languageLabel })}</button>
-            <small>{t.ctypes.splitEntryHint}</small>
-          {/if}
-        {:else if type && 'date' in page}
-          {const post = $derived(page)}
-          {#if staff && !type.sells}
-            <label class="field">
-              <span>{t.inspector.pageAddress}</span>
-              <input type="text" value={post.slug} onchange={(e) => moveEntry(e.currentTarget)} data-entry-address />
-              <small>{t.inspector.pageAddressHint}</small>
-            </label>
-          {/if}
-          {#if type.dated}
-          <label class="field">
-            <span>{t.posts.date}</span>
-            <input type="date" value={post.date} onchange={(e) => e.currentTarget.value && change({ ...post, date: e.currentTarget.value }, { step: false })} data-post-date />
-          </label>
-          {/if}
-          {#if type.categories}
-          <label class="field">
-            <span>{t.posts.categories}</span>
-            <input
-              type="text"
-              value={post.categories.join(', ')}
-              onchange={(e) => change({ ...post, categories: e.currentTarget.value.split(',').map((c) => c.trim()).filter(Boolean) }, { step: false })}
-              data-post-categories
-            />
-            <small>{t.posts.categoriesHint}</small>
-          </label>
-          <label class="field">
-            <span>{t.posts.tags}</span>
-            <input
-              type="text"
-              value={post.tags.join(', ')}
-              onchange={(e) => change({ ...post, tags: e.currentTarget.value.split(',').map((c) => c.trim()).filter(Boolean) }, { step: false })}
-              data-post-tags
-            />
-            <small>{t.posts.tagsHint}</small>
-          </label>
-          {/if}
-          <label class="field">
-            <span>{t.posts.excerpt}</span>
-            <textarea rows="3" maxlength="400" value={post.excerpt} oninput={(e) => change({ ...post, excerpt: e.currentTarget.value }, { step: false, redraw: false })} data-post-excerpt></textarea>
-            <small>{t.posts.excerptHint}</small>
-          </label>
-          {#if !type.dated}
-          <label class="field">
-            <span>{t.posts.order}</span>
-            <input
-              type="number"
-              min="0"
-              max={MAX_ORDER}
-              step="1"
-              value={post.order ?? ''}
-              onchange={(e) => {
-                const n = e.currentTarget.valueAsNumber;
-                const { order: _old, ...rest } = post;
-                change(Number.isInteger(n) && n >= 0 && n <= MAX_ORDER ? { ...rest, order: n } : rest, { step: false });
-              }}
-              data-post-order
-            />
-            <small>{t.posts.orderHint}</small>
-          </label>
-          {/if}
-          <div class="field">
-            <ImageField label={t.posts.cover} value={post.cover} onchange={(cover) => change({ ...post, cover: cover.src ? cover : null }, { step: false })} />
-          </div>
-          <EntryFieldsForm {type} {types} entries={site.entries} own={post.slug} values={post.fields} issues={fieldIssues} onchange={(fields) => change({ ...post, fields }, { step: false })} />
-          {#if type.sells && site.shop.on}
-            <ProductForm product={post.product} shop={site.shop} kind={type.id} slug={post.slug} onchange={(product) => change({ ...post, product }, { step: false })} />
-          {/if}
-          {const entry = $derived(info as PostInfo | undefined)}
-          {#if staff && site.accounts}
-            <label class="field">
-              <span>{t.review.author}</span>
-              <select value={entry?.author ?? ''} onchange={(e) => setAuthor(e.currentTarget.value)} data-entry-author>
-                <option value="">{t.review.nobody}</option>
-                {#each site.people as person (person.id)}<option value={person.id}>{person.name}</option>{/each}
-              </select>
-            </label>
-          {/if}
-          {#if staff && entry?.review?.state === 'waiting'}
-            <label class="field">
-              <span>{t.review.note}</span>
-              <textarea rows="3" maxlength="500" bind:value={returnNote} data-review-note></textarea>
-            </label>
-            <button type="button" onclick={() => returnReview(returnNote).then(() => (returnNote = ''))} data-review-back>{t.review.back}</button>
-          {/if}
-          {#if contributor && entry?.review?.state === 'returned'}
-            <p class="hint" data-review-returned>{say(t.review.returnedNote, { note: entry.review.note })}</p>
-          {:else if contributor && entry?.review?.state === 'waiting'}
-            <p class="hint">{t.review.sent}</p>
-          {:else if contributor && entry?.published}
-            <p class="hint" data-review-published>{t.review.published}</p>
-          {/if}
-        {:else if 'inMenu' in page && translation}
-          {const within = $derived(translation)}
-          {const languageLabel = $derived(languageName(within.language))}
-          {#if !sectioning}
-          <label class="field">
-            <span>{say(t.inspector.address, { language: languageLabel })}</span>
-            <input
-              type="text"
-              value={page.slug.slice(prefixOf(within.language).length + 1)}
-              disabled={within.of === ''}
-              onchange={(e) => page && site && change({ ...page, slug: slugIn(site.site, within.language, slugify(e.currentTarget.value) || within.of) }, { step: false, redraw: false })}
-              data-translation-address
-            />
-          </label>
-          {/if}
-          {#if within.split}
-            <p class="hint" data-split-note>{say(t.inspector.splitNote, { language: languageLabel })}</p>
-          {:else}
-            <p class="hint">{t.inspector.translationNote}</p>
-            <button type="button" onclick={splitPage} data-split>{say(t.inspector.split, { language: languageLabel })}</button>
-            <small>{t.inspector.splitHint}</small>
-          {/if}
-        {:else if sectioning}
-          {const info = $derived(site.sections.find((one) => one.slug === page?.slug))}
-          <p class="hint" data-section-used>{t.sections.usedOn}: {info?.usedOn.length ? info.usedOn.join(', ') : t.sections.unused}</p>
-          <PopupPanel
-            popup={(page as Page).popup}
-            name={page.title}
-            layouts={site.site.layouts ?? READY_LAYOUTS}
-            pages={site.pages.filter((p) => !p.translated && languageOf(site!.site, p.slug) === site!.site.language)}
-            onchange={(popup) => {
-              if (!page) return;
-              const { popup: _was, ...rest } = page as Page;
-              change(popup ? { ...rest, popup } : rest, { step: false, redraw: false });
-            }}
-          />
-        {:else if 'inMenu' in page}
-          {#if kind === 'page' && page.slug !== '' && !proposal}
-            <label class="field">
-              <span>{t.inspector.pageAddress}</span>
-              <input type="text" value={page.slug} onchange={(e) => movePage(e.currentTarget)} data-page-address />
-              <small>{t.inspector.pageAddressHint}</small>
-            </label>
-          {/if}
-          <label class={['check', { off: site.site.menu !== null }]} title={site.site.menu !== null ? t.inspector.inMenuOff : undefined}>
-            <input type="checkbox" disabled={site.site.menu !== null} checked={page.inMenu} onchange={(e) => page && 'inMenu' in page && change({ ...page, inMenu: e.currentTarget.checked }, { step: false })} />
-            <span>{t.inspector.inMenu}</span>
-          </label>
-          <label class="field">
-            <span>{t.layouts.pick}</span>
-            <select value={page.layout ?? STANDARD} onchange={(e) => page && 'inMenu' in page && change({ ...page, layout: e.currentTarget.value === STANDARD ? undefined : e.currentTarget.value })} data-page-layout>
-              {#each site.site.layouts ?? READY_LAYOUTS as layout (layout.id)}<option value={layout.id}>{layoutName(layout)}</option>{/each}
-            </select>
-          </label>
-          {#if page.blocks[0]?.type === 'hero'}
-            <label class="field">
-              <span>{t.inspector.over}</span>
-              <select value={page.over === undefined ? '' : page.over ? 'yes' : 'no'} onchange={(e) => page && 'inMenu' in page && change({ ...page, over: e.currentTarget.value === '' ? undefined : e.currentTarget.value === 'yes' })} data-page-over>
-                <option value="">{t.inspector.overStyle}</option>
-                <option value="yes">{t.inspector.overYes}</option>
-                <option value="no">{t.inspector.overNo}</option>
-              </select>
-              <small>{t.inspector.overHint}</small>
-            </label>
-          {/if}
-        {/if}
-        {#if freeOnPage > 0}
-          <p class="hint">{say(t.style.free, { count: freeOnPage })}</p>
-          <button type="button" onclick={() => page && setBlocks(resetToSiteStyle(page.blocks))}>{t.style.resetPage}</button>
-        {/if}
-        <p class="hint">{t.inspector.nothing}</p>
-        <ExtensionTools extensions={proposal ? [] : site.extensions} on="page" languages={siteLanguages} onrun={runOnPage} oneach={everyLanguage && staff ? runEveryLanguage : undefined} />
-        {#if !designing && !sectioning && !translation && !contributor && !proposal}
-          {#key `${kind}/${page.slug}`}<Schedule slug={page.slug} {kind} />{/key}
-          {#if kind === 'page' && page.slug !== ''}{#key page.slug}<PageLock slug={page.slug} />{/key}{/if}
-          {#if type}{#key `${kind}/${page.slug}`}<PageLock slug={page.slug} type={kind} />{/key}{/if}
-          {#if type || kind === 'page'}{#key `${kind}/${page.slug}`}<PreviewLink slug={page.slug} {kind} stopper={staff} />{/key}{/if}
-          {#if type || page.slug !== ''}{#key `${kind}/${page.slug}`}<Audience kind={type ? 'entry' : 'page'} key={type ? `${kind}/${page.slug}` : page.slug} />{/key}{/if}
-        {/if}
-        {#if !designing && !(type && translation)}
-          {#key `${kind}/${page.slug}`}<Versions slug={page.slug} {kind} onrestore={(doc) => change(doc)} />{/key}
-        {/if}
-        {#if !designing && !sectioning && !translation && (type || (kind === 'page' && staff))}
-          <button type="button" onclick={() => page && duplicatePage(page.slug, kind)} title={t.app.duplicateHint} data-duplicate-page>{t.app.duplicate}</button>
-        {/if}
-        {#if (type || page.slug !== '') && !(contributor && info?.published)}
-          {#if usedBy.length}<p class="hint" data-used-by>{say(t.ctypes.usedBy, { count: usedBy.length, titles: usedBy.join(', ') })}</p>{/if}
-          <button type="button" class="danger" onclick={removePage}>{translation ? say(t.inspector.deleteTranslation, { language: languageName(translation.language) }) : sectioning ? t.sections.delete : !type ? t.inspector.deletePage : kind === POSTS_TYPE ? t.posts.deletePost : t.ctypes.deleteEntry}</button>
-        {/if}
+        <PageInspector bind:returnNote {page} {site} {kind} {type} {types} {sectioning} {designing} {translation} {proposal} {staff} {contributor} {info} {linkTargets} {fieldIssues} {usedBy} {siteLanguages} {change} {setBlocks} {splitPage} {movePage} {moveEntry} {setAuthor} {returnReview} {runOnPage} {runEveryLanguage} {duplicatePage} {removePage} />
       {/if}
       {#if failure && saving !== 'error'}<p class="bad" role="alert">{failure}</p>{/if}
     </aside>
@@ -2505,7 +1733,6 @@ onMount(() => {
   .conflict h2 { margin: 0; font-size: var(--size-l); text-transform: none; letter-spacing: normal; }
   .conflict p { margin: 0; }
   .conflict .choices { display: flex; gap: var(--sp-2); justify-content: flex-end; }
-  .move-link { margin: 0; padding: 0; border: 0; background: none; color: var(--primary); text-decoration: underline; cursor: pointer; font: inherit; }
   /* Everything below is drawn with the admin's tokens (src/admin/tokens.css, ADR 0084): roles and steps, never values. */
   :global(html, body) { height: 100%; margin: 0; }
   :global(body) { --under: var(--surface); font: var(--body-m); color: var(--on-surface); background: var(--surface); -webkit-font-smoothing: antialiased; }
@@ -2514,87 +1741,38 @@ onMount(() => {
   .notice { margin: var(--sp-16) auto; max-width: 30rem; text-align: center; }
   .admin { display: grid; height: 100vh; grid-template-columns: 13.5rem 1fr; }
   .admin.building { grid-template-columns: 1fr; }
-  .rail[hidden] { display: none; }
-  /* The menu at the side: a light surface, a pill behind the screen you are on. */
-  .rail { display: flex; flex-direction: column; gap: 2px; padding: var(--sp-3); overflow-y: auto; background: var(--surface-low); color: var(--on-surface-variant); }
-  .rail .group { margin: var(--sp-4) var(--sp-4) var(--sp-1); font: var(--label-m); letter-spacing: 0.04em; text-transform: uppercase; color: var(--on-surface-variant); }
-  .rail .site + .group { margin-top: var(--sp-1); }
   /* The name of the first group leads to all the types: it looks like the other names, and shows it can be pressed. */
   :global(.editor .rail button.group) { min-height: 0; margin: var(--sp-1) var(--sp-4) var(--sp-1); padding: var(--sp-1) 0; border-radius: var(--shape-xs, 4px); font: var(--label-m); letter-spacing: 0.04em; text-transform: uppercase; }
   :global(.editor .rail button.group:hover) { text-decoration: underline; background: none !important; }
   :global(.editor .rail button.group[aria-current='page']) { background: none; color: var(--on-surface); }
-  /* A type, and its gear at the end: the fields are a click away, never in Tools. */
-  .rail .type { display: flex; align-items: center; }
   :global(.editor .rail .type button:first-child) { flex: 1; min-width: 0; }
   :global(.editor .rail .type button.gear) { flex: none; justify-content: center; width: var(--target); padding: 0; opacity: 0.7; }
   :global(.editor .rail .type button.gear:hover) { opacity: 1; }
   :global(.editor .rail button.new-type) { color: var(--primary); }
-  .rail .me { padding: 0 var(--sp-4); color: var(--on-surface-variant); font: var(--body-s); overflow-wrap: anywhere; }
-  .rail .site { display: grid; gap: 2px; padding: var(--sp-2) var(--sp-4) var(--sp-3); margin-bottom: var(--sp-2); border-radius: var(--shape-md); color: var(--on-surface); font: var(--title-m); text-decoration: none; overflow-wrap: anywhere; }
-  .rail .site small { font: var(--body-s); color: var(--on-surface-variant); }
-  .rail .site:hover { background: color-mix(in oklch, var(--on-surface) var(--state-hover), transparent); }
-  .rail .site:hover small { text-decoration: underline; }
-  .out { display: inline-flex; align-items: center; min-height: var(--target); padding: 0 var(--sp-4); border: 1px solid var(--outline); border-radius: var(--shape-full); color: var(--primary); font: var(--label-l); text-decoration: none; white-space: nowrap; }
-  .out:hover { background: color-mix(in oklch, var(--primary) var(--state-hover), transparent); }
   :global(.editor .rail button) { justify-content: flex-start; gap: var(--sp-3); min-height: var(--target); padding: 0 var(--sp-4); border: 0; border-radius: var(--shape-full); background: none; color: var(--on-surface-variant); font: var(--label-l); text-align: start; }
   :global(.editor .rail button:hover:not(:disabled):not([aria-current='page'])) { background: color-mix(in oklch, var(--on-surface) var(--state-hover), transparent); }
   :global(.editor .rail button[aria-current='page']) { background: var(--secondary-container); color: var(--on-secondary-container); font-weight: 650; }
   :global(.editor .screen) { overflow-y: auto; padding: var(--sp-6) var(--sp-8); }
-  .stack { min-width: 0; overflow-y: auto; }
-  .to-check { margin: 0 var(--sp-8) var(--sp-8); }
-  /* Settings: one column at reading width, each group of settings a card of its own. */
-  .settings { max-width: 46rem; }
-  .settings :global(h3) { margin-top: var(--sp-6); padding-top: var(--sp-5); border-top: 1px solid var(--outline-variant); font: var(--title-m); }
   :global(.editor .bar button.on) { background: var(--secondary-container); border-color: transparent; color: var(--on-secondary-container); }
-  .stack > :global(.screen) { overflow-y: visible; }
   /* The message at the bottom. */
   .toast.published { gap: var(--sp-3); z-index: 40; }
-  /* In the flow above the screen, not over it: it covers nothing. */
-  .nudge { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin: 0; padding: var(--sp-2) var(--sp-8); background: var(--secondary-container); color: var(--on-secondary-container, var(--on-surface)); border-bottom: 1px solid var(--outline-variant); font-size: var(--size-s); }
-  .nudge span { flex: 1 1 20rem; }
-  .nudge button { min-height: 0; padding: var(--sp-1) var(--sp-2); border: 0; background: none; color: var(--primary); font-weight: 700; cursor: pointer; }
-  .main { display: flex; flex-direction: column; min-width: 0; height: 100vh; }
-  .content { flex: 1; min-height: 0; overflow-y: auto; }
-  .topbar { display: flex; align-items: center; gap: var(--sp-3); min-height: 3.5rem; padding: var(--sp-2) var(--sp-6); border-bottom: 1px solid var(--outline-variant); background: var(--surface); }
-  .topbar .brand { color: var(--primary); font: var(--title-m); font-weight: 800; }
-  .topbar .where { font: var(--title-s); }
-  .proposal { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-2) var(--sp-4); background: var(--warning-container); color: var(--on-warning-container); }
-  .closed-note { margin: 0; padding: var(--sp-1) var(--sp-3); border-inline-start: 3px solid var(--warning); background: var(--warning-container); color: var(--on-surface); font-size: var(--size-s); }
-  .topbar .grow { flex: 1; }
-  .topbar .alone { padding: var(--sp-1) var(--sp-3); border: 1px solid var(--warning); border-radius: var(--shape-full); background: var(--warning-container); color: var(--on-surface); font: var(--label-l); white-space: nowrap; }
   :global(.editor .toast button.text) { min-height: 0; padding: 0 var(--sp-2); border: 0; color: var(--inverse-primary, var(--primary-container)); font-weight: 700; }
   .toast { position: fixed; inset-block-end: var(--sp-4); inset-inline-end: var(--sp-4); display: flex; align-items: center; min-height: 48px; padding: var(--sp-2) var(--sp-4); border-radius: var(--shape-xs); background: var(--inverse-surface); color: var(--inverse-on-surface); box-shadow: var(--elev-3); }
   .builder { display: grid; min-width: 0; height: 100vh; grid-template: 'bar bar bar' auto 'left canvas right' 1fr / 15rem 1fr 20rem; }
   .builder[hidden] { display: none; }
-  .doc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 16rem; font: var(--title-s); }
-  .bar { grid-area: bar; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); background: var(--surface-lowest); border-bottom: 1px solid var(--outline-variant); }
-  .grow { flex: 1; }
-  .sep { width: 1px; align-self: stretch; background: var(--outline-variant); }
-  .status, .state { color: var(--on-surface-variant); font: var(--body-s); }
-  .status[data-state='error'] { color: var(--error); }
-  .left, .right { --under: var(--surface-lowest); overflow-y: auto; padding: var(--sp-4); background: var(--surface-lowest); }
-  .left { grid-area: left; border-right: 1px solid var(--outline-variant); }
+  .right { --under: var(--surface-lowest); overflow-y: auto; padding: var(--sp-4); background: var(--surface-lowest); }
   .right { grid-area: right; border-left: 1px solid var(--outline-variant); }
   .canvas { grid-area: canvas; padding: var(--sp-4); min-width: 0; background: var(--surface-container); }
   .canvas { display: grid; justify-items: center; }
   iframe { width: 100%; height: 100%; border: 1px solid var(--outline-variant); border-radius: var(--shape-md); background: var(--surface-lowest); box-shadow: var(--elev-1); transition: max-width var(--dur-medium-2) var(--ease-standard); }
   /* Segmented buttons: the devices, light and dark. */
-  .devices { display: inline-flex; }
-  .devices button { border-radius: 0; margin-inline-start: -1px; padding: 0 var(--sp-3); color: var(--on-surface); }
-  .devices button:first-child { border-start-start-radius: var(--shape-full); border-end-start-radius: var(--shape-full); padding-inline-start: var(--sp-4); }
-  .devices button:last-child { border-start-end-radius: var(--shape-full); border-end-end-radius: var(--shape-full); padding-inline-end: var(--sp-4); }
-  .devices button[aria-pressed='true'] { background: var(--secondary-container); color: var(--on-secondary-container); position: relative; }
+  :global(.editor .devices) { display: inline-flex; }
+  :global(.editor .devices button) { border-radius: 0; margin-inline-start: -1px; padding: 0 var(--sp-3); color: var(--on-surface); }
+  :global(.editor .devices button:first-child) { border-start-start-radius: var(--shape-full); border-end-start-radius: var(--shape-full); padding-inline-start: var(--sp-4); }
+  :global(.editor .devices button:last-child) { border-start-end-radius: var(--shape-full); border-end-end-radius: var(--shape-full); padding-inline-end: var(--sp-4); }
+  :global(.editor .devices button[aria-pressed='true']) { background: var(--secondary-container); color: var(--on-secondary-container); position: relative; }
   h2 { margin: var(--sp-5) 0 var(--sp-2); font: var(--label-m); letter-spacing: 0.04em; text-transform: uppercase; color: var(--on-surface-variant); }
   h2:first-child { margin-top: 0; }
-  ul { list-style: none; margin: 0 0 var(--sp-3); padding: 0; display: grid; gap: var(--sp-1); }
-  .library { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .left-tabs { display: flex; margin-bottom: var(--sp-3); }
-  .left-tabs button { flex: 1; white-space: nowrap; }
-  .left-tabs button:first-child, .left-tabs button:last-child { padding-inline: var(--sp-2); }
-  .find { width: 100%; min-height: var(--target); margin-bottom: var(--sp-3); padding: 0 var(--sp-4); border: 0; border-radius: var(--shape-full); background: var(--surface-high); color: inherit; font: var(--body-m); }
-  .blocks { margin-bottom: var(--sp-2); }
-  .blocks summary { cursor: pointer; padding: var(--sp-1) 0; font: var(--title-s); color: var(--on-surface-variant); }
-  .blocks .library { margin-top: var(--sp-1); }
   /* Buttons: pills, by weight. Outlined is the ordinary one; .primary is filled, .quiet is text. */
   :global(.editor button) { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2); min-height: var(--target); padding: 0 var(--sp-4); border: 1px solid var(--outline); border-radius: var(--shape-full); background: transparent; color: var(--primary); font: var(--label-l); cursor: pointer; transition: background-color var(--dur-short-2) var(--ease-standard), box-shadow var(--dur-short-2) var(--ease-standard); }
   :global(.editor button:hover:not(:disabled)) { background-color: color-mix(in oklch, var(--primary) var(--state-hover), transparent); }
@@ -2606,18 +1784,6 @@ onMount(() => {
   :global(.editor button.quiet) { border-color: transparent; padding-inline: var(--sp-3); }
   :global(.editor button.danger) { border-color: transparent; color: var(--error); margin-top: var(--sp-4); }
   :global(.editor button.danger:hover:not(:disabled)) { background-color: color-mix(in oklch, var(--error) var(--state-hover), transparent); }
-  /* The blocks to add: small cards, not pills. */
-  .library button { width: 100%; height: 100%; min-height: var(--target); padding: var(--sp-2) var(--sp-3); justify-content: flex-start; border-color: var(--outline-variant); border-radius: var(--shape-sm); color: var(--on-surface); font: var(--body-m); text-align: start; line-height: 1.25; }
-  .library button:hover:not(:disabled) { background-color: color-mix(in oklch, var(--on-surface) var(--state-hover), transparent); }
-  /* A block a static host cannot answer (ADR 0086 d7): a small mark, the reason in its title. It can still be added. */
-  .security-dot { width: 0.5rem; height: 0.5rem; margin-inline-start: auto; border-radius: 50%; background: var(--error); flex: none; }
-  .library .needs-server { display: inline-grid; place-items: center; flex: none; width: 1.1rem; height: 1.1rem; margin-inline-start: auto; border-radius: 50%; background: var(--warning-container); color: var(--on-surface); font: var(--label-s); }
-  /* Tabs: an indicator under the chosen one. */
-  .tabs { display: flex; margin-bottom: var(--sp-4); border-bottom: 1px solid var(--outline-variant); }
-  .tabs button { flex: 1; position: relative; min-height: 48px; border: 0; border-radius: 0; color: var(--on-surface-variant); font: var(--title-s); }
-  .tabs button::after { content: ''; position: absolute; inset-inline: 25%; bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--primary); transform: scaleX(0); transition: transform var(--dur-medium) var(--ease-decel); }
-  .tabs button[aria-selected='true'] { color: var(--primary); }
-  .tabs button[aria-selected='true']::after { transform: scaleX(1); }
   :global(.editor .field) { display: block; margin-bottom: var(--sp-4); }
   :global(.editor label > span, .editor legend) { display: block; margin-bottom: var(--sp-1); font: var(--label-m); color: var(--on-surface-variant); }
   /*
@@ -2643,7 +1809,4 @@ onMount(() => {
   :global(.editor .own) { color: var(--warning); font-style: normal; margin-inline-start: var(--sp-1); }
   :global(.editor .custom) { display: flex; gap: var(--sp-1); margin-top: var(--sp-1); }
   :global(.editor .custom input[type='color']) { width: var(--target); min-height: var(--target); padding: 2px; border: 1px solid var(--outline); border-radius: var(--shape-xs); background: none; }
-  .check { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-3); }
-  .check span { margin: 0; }
-  .check.off { opacity: 0.55; }
 </style>
