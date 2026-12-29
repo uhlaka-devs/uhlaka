@@ -74,7 +74,7 @@ const assert = (condition, message) => {
     await canvas.locator('.b-files .file-kind', { hasText: 'PDF' }).waitFor();
     const files = await block('files');
     const doc = files.content.items[0].file;
-    assert(/^\/media\/[a-f0-9]{32}\.pdf$/.test(doc.src) && doc.label === 'Summer menu', `the PDF is stored with the site, its link named after the file (${doc.src}, ${doc.label})`);
+    assert(/^\/media\/documents\/summer-menu\.pdf$/.test(doc.src) && doc.label === 'Summer menu', `the PDF is stored with the site, its link named after the file (${doc.src}, ${doc.label})`);
     await page.locator('[data-file-words]').fill('Meniul de vară');
     assert((await block('files')).content.items[0].file.label === 'Meniul de vară', 'the words of its link are changed in the panel');
     // The same document, picked again from the library.
@@ -167,7 +167,7 @@ const assert = (condition, message) => {
     await page.locator('[data-media-kind="document"]').click();
     assert((await page.locator('[data-list="media"] [data-media-item]').count()) === 1, 'the media screen shows the documents alone');
     await page.locator('[data-list="media"] [data-media-item]').getByRole('button', { name: 'Delete this file' }).click();
-    assert((await page.locator('[data-list="media"] [role="alert"]').innerText()).includes('this file is used on'), 'a document a page links to is not deleted');
+    assert((await page.locator('[data-list="media"] [role="alert"]').innerText()).includes('this document is linked to on'), 'a document a page links to is not deleted');
     await page.locator('[data-media-kind="audio"]').click();
     assert((await page.locator('[data-list="media"] audio').count()) === 1, 'sound is shown with a player');
     if (shots) await page.screenshot({ path: join(shots, 'admin-media-kinds.png') });
@@ -182,7 +182,7 @@ const assert = (condition, message) => {
   const out = join(dir, 'out');
   cli('export', db, out);
   const home = readFileSync(join(out, 'index.html'), 'utf8');
-  const pdfPath = /href="(\/media\/[a-f0-9]{32}\.pdf)"/.exec(home)?.[1];
+  const pdfPath = /href="(\/media\/documents\/summer-menu\.pdf)"/.exec(home)?.[1];
   assert(pdfPath && readFileSync(join(out, pdfPath), 'utf8').startsWith('%PDF-'), 'the export carries the document the page links to');
   assert(home.includes('Meniul de vară') && home.includes('<th scope="col">') && home.includes('Closed') === false, 'the list of documents and the table are exported');
   assert(home.includes('data-embed-src="https://www.openstreetmap.org/export/embed.html?bbox=26.08,44.42,26.12,44.44&amp;layer=mapnik"') && home.includes('/assets/site.js'), 'the map is exported as a card that loads its player on Load');

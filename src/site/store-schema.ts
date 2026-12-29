@@ -88,6 +88,10 @@ export const SQLITE: Dialect = {
     'CREATE TABLE IF NOT EXISTS trash (id TEXT PRIMARY KEY, kind TEXT NOT NULL, slug TEXT NOT NULL, title TEXT NOT NULL, doc TEXT NOT NULL, user_id TEXT NOT NULL, at TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS proposals (id TEXT PRIMARY KEY, title TEXT NOT NULL, note TEXT NOT NULL, state TEXT NOT NULL, user_id TEXT NOT NULL, via TEXT NOT NULL, answer TEXT NOT NULL, put_back TEXT NOT NULL, made_at TEXT NOT NULL, updated_at TEXT NOT NULL, decided_by TEXT NOT NULL, decided_at TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS proposal_changes (proposal TEXT NOT NULL, what TEXT NOT NULL, doc TEXT NOT NULL, base TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (proposal, what))',
+    'CREATE TABLE IF NOT EXISTS document_categories (id TEXT PRIMARY KEY, parent TEXT NOT NULL, name TEXT NOT NULL, slug TEXT NOT NULL, position INTEGER NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS documents (name TEXT PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL, file TEXT NOT NULL, published INTEGER NOT NULL, audience TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS document_versions (document TEXT NOT NULL, file TEXT NOT NULL, size INTEGER NOT NULL, at TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (document, file))',
+    'CREATE TABLE IF NOT EXISTS document_addresses (address TEXT PRIMARY KEY, document TEXT NOT NULL)',
   ],
   params: (query) => query,
   upsert: (table, columns, key, update) =>
@@ -162,6 +166,10 @@ const POSTGRES: Dialect = {
     'CREATE TABLE IF NOT EXISTS trash (id VARCHAR(40) PRIMARY KEY, kind VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, title TEXT NOT NULL, doc TEXT NOT NULL, user_id VARCHAR(40) NOT NULL, at VARCHAR(40) NOT NULL)',
     'CREATE TABLE IF NOT EXISTS proposals (id VARCHAR(40) PRIMARY KEY, title TEXT NOT NULL, note TEXT NOT NULL, state VARCHAR(20) NOT NULL, user_id VARCHAR(40) NOT NULL, via VARCHAR(255) NOT NULL, answer TEXT NOT NULL, put_back TEXT NOT NULL, made_at VARCHAR(40) NOT NULL, updated_at VARCHAR(40) NOT NULL, decided_by VARCHAR(40) NOT NULL, decided_at VARCHAR(40) NOT NULL)',
     'CREATE TABLE IF NOT EXISTS proposal_changes (proposal VARCHAR(40) NOT NULL, what VARCHAR(300) NOT NULL, doc TEXT NOT NULL, base VARCHAR(64) NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (proposal, what))',
+    'CREATE TABLE IF NOT EXISTS document_categories (id VARCHAR(40) PRIMARY KEY, parent VARCHAR(40) NOT NULL, name VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, position INTEGER NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS documents (name VARCHAR(255) PRIMARY KEY, title TEXT NOT NULL, category VARCHAR(40) NOT NULL, file VARCHAR(255) NOT NULL, published INTEGER NOT NULL, audience TEXT NOT NULL, created_at VARCHAR(40) NOT NULL, updated_at VARCHAR(40) NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS document_versions (document VARCHAR(255) NOT NULL, file VARCHAR(255) NOT NULL, size INTEGER NOT NULL, at VARCHAR(40) NOT NULL, user_id VARCHAR(40) NOT NULL, PRIMARY KEY (document, file))',
+    'CREATE TABLE IF NOT EXISTS document_addresses (address VARCHAR(255) PRIMARY KEY, document VARCHAR(255) NOT NULL)',
   ],
   params: (query) => {
     let n = 0;
@@ -240,6 +248,10 @@ const MYSQL: Dialect = {
     `CREATE TABLE IF NOT EXISTS trash (id VARCHAR(40) PRIMARY KEY, kind VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, title TEXT NOT NULL, doc LONGTEXT NOT NULL, user_id VARCHAR(40) NOT NULL, at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS proposals (id VARCHAR(40) PRIMARY KEY, title TEXT NOT NULL, note TEXT NOT NULL, state VARCHAR(20) NOT NULL, user_id VARCHAR(40) NOT NULL, via VARCHAR(255) NOT NULL, answer TEXT NOT NULL, put_back LONGTEXT NOT NULL, made_at VARCHAR(40) NOT NULL, updated_at VARCHAR(40) NOT NULL, decided_by VARCHAR(40) NOT NULL, decided_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS proposal_changes (proposal VARCHAR(40) NOT NULL, what VARCHAR(300) NOT NULL, doc LONGTEXT NOT NULL, base VARCHAR(64) NOT NULL, at VARCHAR(40) NOT NULL, PRIMARY KEY (proposal, what)) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS document_categories (id VARCHAR(40) PRIMARY KEY, parent VARCHAR(40) NOT NULL, name VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, position INTEGER NOT NULL) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS documents (name VARCHAR(255) PRIMARY KEY, title TEXT NOT NULL, category VARCHAR(40) NOT NULL, file VARCHAR(255) NOT NULL, published INTEGER NOT NULL, audience TEXT NOT NULL, created_at VARCHAR(40) NOT NULL, updated_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS document_versions (document VARCHAR(255) NOT NULL, file VARCHAR(255) NOT NULL, size INTEGER NOT NULL, at VARCHAR(40) NOT NULL, user_id VARCHAR(40) NOT NULL, PRIMARY KEY (document, file)) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS document_addresses (address VARCHAR(255) PRIMARY KEY, document VARCHAR(255) NOT NULL) ${MYSQL_TABLE}`,
   ],
   params: (query) => query,
   upsert: (table, columns, _key, update) =>

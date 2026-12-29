@@ -2,12 +2,12 @@ import { commentKey, type Answer, type Block, listed, type ShownComment, type Co
 import { marks } from './store-schema.ts';
 import { type Message, type MessageFile, type Comment, type Badges, type ConversationSummary, type NoticeMail, badgesOf, SITE_WRITER, isSiteWriter, CHECKER, NOTICE_MAILS, publicId } from './store-types.ts';
 import { type Kept, type Row, TRASHED, VISITOR_SETTINGS } from './store-base.ts';
-import { StoreMedia } from './store-media.ts';
+import { StoreDocuments } from './store-documents.ts';
 
 
 
 /** What visitors send: messages, comments, conversations, notices and their pictures. */
-export abstract class StoreMessages extends StoreMedia {
+export abstract class StoreMessages extends StoreDocuments {
   /**
    * Keeps what a visitor sent through a form (ADR 0019), with the words of the
    * consent they ticked, exactly as the page showed them.

@@ -117,8 +117,10 @@ export abstract class StoreMedia extends StoreContent {
 
   /** The names of the files products give (ADR 0126 d2) and of the pictures in reviews: kept apart from a public bucket (ADR 0163), backed up with the library's. */
   protected async shopFileNames(): Promise<string[]> {
-    if (!(await this.hasTable('shop_files'))) return [];
-    const files = (await this.rows<{ name: string }>('SELECT name FROM shop_files ORDER BY name')).map((r) => r.name);
+    // The versions of the library's documents are kept there too (ADR 0169 d6).
+    const documents = (await this.rows<{ file: string }>('SELECT DISTINCT file FROM document_versions ORDER BY file')).map((r) => r.file);
+    if (!(await this.hasTable('shop_files'))) return documents;
+    const files = [...documents, ...(await this.rows<{ name: string }>('SELECT name FROM shop_files ORDER BY name')).map((r) => r.name)];
     // And the pictures in reviews (ADR 0135 d7), kept the same way.
     if (!(await this.hasTable('shop_review_pictures'))) return files;
     return [...files, ...(await this.rows<{ name: string }>('SELECT name FROM shop_review_pictures ORDER BY name')).map((r) => r.name)];
@@ -239,41 +241,54 @@ export abstract class StoreMedia extends StoreContent {
 
   /** Where this file is shown or linked to: the titles of pages (draft or published), and the header when it is the logo. */
   async mediaUsedBy(name: string): Promise<string[]> {
+    return this.usedWhere((src) => mediaNameOf(src) === name, [name]);
+  }
+
+  /**
+   * Where an address that `uses` matches is shown or linked to, as
+   * {@link mediaUsedBy} names the places. What the trash and proposals keep
+   * is searched as text, for any of `texts`.
+   */
+  protected async usedWhere(uses: (src: string) => boolean, texts: string[]): Promise<string[]> {
     const site = await this.site();
-    const titles: string[] = mediaNameOf(site.logo?.src ?? '') === name ? ['the header (logo)'] : [];
-    if (mediaNameOf(site.logoDark?.src ?? '') === name) titles.push('the header (logo for the dark)');
-    if (mediaNameOf(site.background?.src ?? '') === name) titles.push('the picture around the page, in Design');
-    if (mediaNameOf(site.shareImage?.src ?? '') === name) titles.push('the picture for sharing, in Settings');
-    if (mediaNameOf(site.icon?.src ?? '') === name) titles.push('the icon of the site, in Settings');
+    const titles: string[] = uses(site.logo?.src ?? '') ? ['the header (logo)'] : [];
+    if (uses(site.logoDark?.src ?? '')) titles.push('the header (logo for the dark)');
+    if (uses(site.background?.src ?? '')) titles.push('the picture around the page, in Design');
+    if (uses(site.shareImage?.src ?? '')) titles.push('the picture for sharing, in Settings');
+    if (uses(site.icon?.src ?? '')) titles.push('the icon of the site, in Settings');
     for (const row of await this.rows<{ draft: string; published: string | null }>('SELECT draft, published FROM pages ORDER BY position, slug')) {
       const copies = [row.draft, row.published].filter((c): c is string => c !== null).map((c) => normalizePage(JSON.parse(c)).page);
-      if (copies.some((page) => [...mediaSources(page.blocks), page.shareImage?.src ?? ''].some((src) => mediaNameOf(src) === name))) titles.push((copies[0] as Page).title);
+      if (copies.some((page) => [...mediaSources(page.blocks), page.shareImage?.src ?? ''].some((src) => uses(src)))) titles.push((copies[0] as Page).title);
     }
     const types = new Map(contentTypes(site).map((t) => [t.id, t]));
     for (const row of await this.rows<{ type: string; draft: string; published: string | null }>('SELECT type, draft, published FROM entries ORDER BY type, slug')) {
       const copies = [row.draft, row.published].filter((c): c is string => c !== null).map((c) => normalizePost(JSON.parse(c), undefined, types.get(row.type)).post);
-      if (copies.some((post) => postImageSources(post).some((src) => mediaNameOf(src) === name))) titles.push((copies[0] as Post).title);
+      if (copies.some((post) => postImageSources(post).some((src) => uses(src)))) titles.push((copies[0] as Post).title);
     }
     for (const type of contentTypes(site)) {
       const copies = [await this.template(type.id), await this.publishedTemplate(type.id)];
-      if (copies.some((blocks) => mediaSources(blocks ?? []).some((src) => mediaNameOf(src) === name))) titles.push(`the page of "${type.name}"`);
+      if (copies.some((blocks) => mediaSources(blocks ?? []).some((src) => uses(src)))) titles.push(`the page of "${type.name}"`);
       // And its categories' pages (ADR 0152 d4).
       const own = [await this.categoryTemplates(type.id), await this.categoryTemplates(type.id, true)];
-      for (const category of new Set(own.flatMap((o) => Object.keys(o)))) if (own.some((o) => mediaSources(o[category] ?? []).some((src) => mediaNameOf(src) === name))) titles.push(`the page of "${type.name}" in "${category}"`);
+      for (const category of new Set(own.flatMap((o) => Object.keys(o)))) if (own.some((o) => mediaSources(o[category] ?? []).some((src) => uses(src)))) titles.push(`the page of "${type.name}" in "${category}"`);
     }
     for (const id of SITE_PAGES) {
       const copies = [await this.sitePage(id), await this.publishedSitePage(id)];
-      if (copies.some((blocks) => mediaSources(blocks ?? []).some((src) => mediaNameOf(src) === name))) titles.push(`the page "${SITE_PAGE_PATHS[id]}", in Design → Templates`);
+      if (copies.some((blocks) => mediaSources(blocks ?? []).some((src) => uses(src)))) titles.push(`the page "${SITE_PAGE_PATHS[id]}", in Design → Templates`);
     }
     // A section (a header, a footer, a pop-up, a part shown on many pages) shows it wherever it is placed.
     for (const row of await this.rows<{ draft: string; published: string | null }>('SELECT draft, published FROM sections ORDER BY position, slug')) {
       const copies = [row.draft, row.published].filter((c): c is string => c !== null).map((c) => normalizePage(JSON.parse(c)).page);
-      if (copies.some((page) => mediaSources(page.blocks).some((src) => mediaNameOf(src) === name))) titles.push(`the section "${(copies[0] as Page).title}"`);
+      if (copies.some((page) => mediaSources(page.blocks).some((src) => uses(src)))) titles.push(`the section "${(copies[0] as Page).title}"`);
     }
     // What is in the trash still shows it, once put back (ADR 0155 d4).
-    for (const row of await this.rows<{ title: string; doc: string }>('SELECT title, doc FROM trash ORDER BY at DESC, id')) if (row.doc.includes(name)) titles.push(`"${row.title}", in the trash`);
+    for (const row of await this.rows<{ title: string; doc: string }>('SELECT title, doc FROM trash ORDER BY at DESC, id')) if (texts.some((text) => row.doc.includes(text))) titles.push(`"${row.title}", in the trash`);
     // So does a proposal, once it is accepted or taken back (ADR 0166).
-    for (const row of await this.rows<{ title: string }>(`SELECT title FROM proposals WHERE ${this.dialect.contains('put_back')} OR id IN (SELECT proposal FROM proposal_changes WHERE ${this.dialect.contains('doc')}) ORDER BY made_at, id`, [name, name])) titles.push(`the proposal "${row.title}"`);
+    for (const text of texts) {
+      for (const row of await this.rows<{ title: string }>(`SELECT title FROM proposals WHERE ${this.dialect.contains('put_back')} OR id IN (SELECT proposal FROM proposal_changes WHERE ${this.dialect.contains('doc')}) ORDER BY made_at, id`, [text, text])) {
+        if (!titles.includes(`the proposal "${row.title}"`)) titles.push(`the proposal "${row.title}"`);
+      }
+    }
     return titles;
   }
 

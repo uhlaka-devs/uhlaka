@@ -34,6 +34,7 @@ export * from './layout.ts';
 export * from './localize.ts';
 export * from './measure.ts';
 export * from './media.ts';
+export * from './documents.ts';
 export * from './menu.ts';
 export * from './name.ts';
 export * from './navigation.ts';

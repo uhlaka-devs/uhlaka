@@ -178,6 +178,7 @@ export function editorCallParts(parts: EditorCore & EditorContentParts & EditorI
     if (inbox) return inbox;
     const media = await mediaApi(request, url);
     if (media) return media;
+    if (url.pathname === '/api/documents' || url.pathname.startsWith('/api/documents/')) return documentsApi(request, url, me);
     if (url.pathname === '/api/fonts' || url.pathname.startsWith('/api/fonts/')) return fontsApi(request, url);
     // A file a product gives its buyers (ADR 0126 d2): the body is the file itself.
     if (url.pathname === '/api/shop/files') return shop.admin(request, url, me, {});
@@ -297,6 +298,66 @@ export function editorCallParts(parts: EditorCore & EditorContentParts & EditorI
       }
     }
     return null;
+  }
+
+  /**
+   * The library of documents (ADR 0169): the documents and their categories,
+   * one document with its versions and where it is linked to, a new document
+   * or version (the body is the file itself), what a set of files dropped on
+   * Media would do (d5), and changes.
+   */
+  async function documentsApi(request: Request, url: URL, me: User): Promise<Response> {
+    const name = url.searchParams.get('name') ?? '';
+    const listed = async () => ({ documents: await store.libraryDocuments(), categories: await store.documentCategories() });
+    const bytes = async (): Promise<Uint8Array | Response> => {
+      if (Number(request.headers.get('content-length') ?? 0) > UPLOAD_MAX_BYTES) return json({ error: `the file is too large: at most ${UPLOAD_MAX_BYTES / 1024 / 1024} MB` }, 413);
+      return new Uint8Array(await request.arrayBuffer());
+    };
+    const asked = async (): Promise<Record<string, unknown>> => {
+      const read = (await request.json().catch(() => ({}))) as unknown;
+      return read && typeof read === 'object' && !Array.isArray(read) ? (read as Record<string, unknown>) : {};
+    };
+    switch (`${request.method} ${url.pathname}`) {
+      case 'GET /api/documents':
+        return json(await listed());
+      case 'POST /api/documents': {
+        const file = await bytes();
+        if (file instanceof Response) return file;
+        const document = await store.addDocument(file, { label: url.searchParams.get('label') ?? '', category: url.searchParams.get('category') ?? '' }, me.id);
+        return json({ document, ...(await listed()) });
+      }
+      case 'PUT /api/documents':
+        return json({ document: await store.setDocument(name, await asked()), ...(await listed()) });
+      case 'DELETE /api/documents':
+        await store.deleteDocument(name);
+        return json(await listed());
+      case 'GET /api/documents/one': {
+        const document = await store.libraryDocument(name);
+        return document ? json({ document, usedBy: await store.documentUsedBy(name) }) : json({ error: 'no such document' }, 404);
+      }
+      case 'POST /api/documents/plan': {
+        const files = (await asked()).files;
+        return json({ plan: await store.planDocuments(Array.isArray(files) ? files : []) });
+      }
+      case 'POST /api/documents/version': {
+        const file = await bytes();
+        if (file instanceof Response) return file;
+        return json({ document: await store.addDocumentVersion(name, file, me.id), ...(await listed()) });
+      }
+      case 'POST /api/documents/restore':
+        return json({ document: await store.restoreDocumentVersion(name, String((await asked()).file ?? '')), ...(await listed()) });
+      case 'POST /api/documents/categories': {
+        const given = await asked();
+        return json({ category: await store.addDocumentCategory(given.name, given.parent ?? ''), ...(await listed()) });
+      }
+      case 'PUT /api/documents/categories':
+        return json({ category: await store.setDocumentCategory(url.searchParams.get('id') ?? '', await asked()), ...(await listed()) });
+      case 'DELETE /api/documents/categories':
+        await store.deleteDocumentCategory(url.searchParams.get('id') ?? '');
+        return json(await listed());
+      default:
+        return json({ error: 'not found' }, 404);
+    }
   }
 
   /** The media library's words: pictures described by an extension, files renamed and described. */

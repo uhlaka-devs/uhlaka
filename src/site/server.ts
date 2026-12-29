@@ -28,7 +28,7 @@ import { openShared, type Shared, switchable } from './shared.ts';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compile } from 'svelte/compiler';
-import { MEDIA_PREFIX, UPLOAD_MAX_BYTES, parseSiteStyle, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss } from '../core/index.ts';
+import { MEDIA_PREFIX, DOCUMENTS_PREFIX, UPLOAD_MAX_BYTES, parseSiteStyle, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss } from '../core/index.ts';
 import { type SiteFetch } from '../import/crawl.ts';
 import { type FetchImage, IMPORT_MAX_BYTES } from '../import/run.ts';
 import { PREVIEW_PATH, previewToken } from './preview.ts';
@@ -552,7 +552,8 @@ export async function startEditor(
     }
     // A site just installed on a platform (ADR 0087 d3): its address leads to the first page, which asks for the setup code.
     if (url.pathname === '/' && request.method === 'GET' && people && (await people.asksCode())) return new Response(null, { status: 302, headers: { location: '/admin/', 'cache-control': 'no-store' } });
-    if (!ADMIN_PATHS.has(url.pathname) && !url.pathname.startsWith('/admin/') && !url.pathname.startsWith(MEDIA_PREFIX)) return barred(request, url, ip);
+    // A document's fixed address is the site's (ADR 0169 d3): published or not, and who may open it, are decided there.
+    if (!ADMIN_PATHS.has(url.pathname) && !url.pathname.startsWith('/admin/') && (!url.pathname.startsWith(MEDIA_PREFIX) || url.pathname.startsWith(DOCUMENTS_PREFIX))) return barred(request, url, ip);
     if (url.pathname === SIGN_OUT_PATH && request.method === 'POST' && people) {
       // The admin bar's form (ADR 0075): the session ends, and the person is left on the page, as a visitor.
       // A form from another site is refused, by its Origin or Referer (ADR 0106, amended 2026-12-18); the cookie is SameSite=Strict, so it would not come with one either.
@@ -566,6 +567,8 @@ export async function startEditor(
     if (url.pathname.startsWith(MEDIA_PREFIX)) {
       // An <img> cannot carry the token, so a stored file is read without it. Its name is the hash of its bytes.
       const name = url.pathname.slice(MEDIA_PREFIX.length);
+      // A document's address from before its fixed one (ADR 0169 d8): the site leads it there.
+      if (await store.documentAt(name)) return barred(request, url, ip);
       // Named by its bytes, it never changes: kept a year by the browser and by a cache in front, such as Cloudflare's, as the site itself sends it (ADR 0099 d5).
       const kept = { etag: `"${name}"`, 'cache-control': 'public, max-age=31536000, immutable' };
       const file = await store.mediaBlob(name);

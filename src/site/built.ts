@@ -333,7 +333,7 @@ export class SiteBuilder {
       const first = new Set<string>();
       const times: Record<string, string> = {};
       const media = new Set<string>();
-      for (const item of await this.store.media()) media.add(item.name);
+      for (const item of await this.store.media()) media.add(item.document ? `documents/${item.document.name}` : item.name);
       for (const size of Object.values(await this.store.mediaSizes())) for (const variant of size.variants) media.add(variant);
       const out: BuildOut = {
         drawn: (path) => (whole ? resumed.get(path) : before.get(path)),
