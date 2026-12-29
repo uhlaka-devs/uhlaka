@@ -68,6 +68,9 @@ export type Field =
 /** A category's id, as the library makes it (ADR 0169 d2). */
 export const DOCUMENT_CATEGORY_ID = /^c_[a-z0-9]{1,38}$/;
 
+/** A category's id, as the library makes it (ADR 0169 d2). */
+export const DOCUMENT_CATEGORY_ID = /^c_[a-z0-9]{1,38}$/;
+
 export interface ImageValue {
   src: string;
   alt: string;
