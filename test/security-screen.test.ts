@@ -3,7 +3,7 @@
  * site keeps, only for the owner; the dot until the owner has looked; the
  * site's health degraded while a check needs doing; and API keys that end.
  */
-import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +12,7 @@ import { ENDED, keyEnded } from '../src/site/api-keys.ts';
 import { clientAddress, forgetUntrustedProxy, trustedProxies, untrustedProxy } from '../src/site/client-address.ts';
 import { CHECK_IDS, reportSignature, type SecurityReport, securityReport } from '../src/site/security.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
+import { SHIPPED_STATS } from '../src/site/shipped.ts';
 import { Store, type User } from '../src/site/store.ts';
 import plain from '../styles/plain.json';
 
@@ -99,6 +100,18 @@ describe('the checks', () => {
     expect(check(await securityReport({ store, me: owner, ...base }), 'backups').state).toBe('do');
   });
 
+  test('the statistics the program carries are its own, not an extension without a signature', async () => {
+    await store.installExtension(JSON.parse(SHIPPED_STATS), 'shipped');
+    const extensions = check(await securityReport({ store, me: owner, ...base }), 'extensions');
+    expect(extensions.items.map((i) => i.tags)).toEqual([['program']]);
+    expect(extensions).toMatchObject({ state: 'good', facts: { on: 1, others: 0 } });
+    // The same name, other code, is any extension without a signature.
+    const changed = JSON.parse(SHIPPED_STATS);
+    changed.code = `${changed.code}\n`;
+    await store.installExtension(changed, 'changed');
+    expect(check(await securityReport({ store, me: owner, ...base }), 'extensions')).toMatchObject({ state: 'look', items: [{ tags: ['unsigned'] }] });
+  });
+
   test('a proxy the site does not trust is told of; a newer version too', async () => {
     clientAddress(new Request('https://x/', { headers: { 'x-forwarded-for': '198.51.100.4' } }), '203.0.113.9', trustedProxies({}));
     expect(untrustedProxy()?.peer).toBe('203.0.113.9');
@@ -151,6 +164,38 @@ describe('on the served admin', () => {
     expect(health.status).toBe('degraded');
     expect(health.checks.security).toEqual({ ok: false, needs: 3 });
     editor.stop();
+  });
+
+  test('opening Security asks GitHub again, at most every five minutes', async () => {
+    editor.stop();
+    const real = globalThis.fetch;
+    let asked = 0;
+    let tag = 'v1.0.0-beta.2';
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (!String(input).startsWith('https://api.github.com/')) return real(input, init);
+      asked++;
+      return Response.json([{ tag_name: tag, name: tag, html_url: '', body: '' }]);
+    }) as typeof fetch;
+    const start = Date.now();
+    try {
+      editor = await startEditor(store, { listen: false, public: PUBLIC });
+      const latest = async () => (await call('olga', '/api/security/update')).data.latest;
+      expect(await latest()).toBe('1.0.0-beta.2');
+      // A release comes out: within five minutes the answer kept stands, and one ask serves the screen and the button.
+      tag = 'v1.0.0-beta.3';
+      await call('olga', '/api/security');
+      expect(await latest()).toBe('1.0.0-beta.2');
+      expect(asked).toBe(1);
+      // Past five minutes, opening Security asks again and sees it.
+      setSystemTime(new Date(start + 6 * 60_000));
+      await call('olga', '/api/security');
+      expect(await latest()).toBe('1.0.0-beta.3');
+      expect(asked).toBe(2);
+    } finally {
+      setSystemTime();
+      globalThis.fetch = real;
+      editor.stop();
+    }
   });
 
   test('a key past its end is refused, by the API and by MCP', async () => {

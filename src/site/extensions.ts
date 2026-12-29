@@ -23,7 +23,7 @@ import { extensionUid, maySwitchUser } from './confine.ts';
 import { publicFetch, refusedAddress, type Resolve } from './public-address.ts';
 import { isCompiled, outsideRange } from './update.ts';
 import { cleanTrustedKeys, signatureOf, type Signer, signerOf } from './signature.ts';
-import { SHIPPED_STATS } from './shipped.ts';
+import { isShippedStats, SHIPPED_STATS } from './shipped.ts';
 import { readReadySite } from './ready-sites.ts';
 import { VERSION } from './version.ts';
 import { ExtensionWork } from './extension-work.ts';
@@ -400,7 +400,7 @@ export function extensionHost(
   async function signedNow(name: string): Promise<string | null> {
     const text = await store.extensionPackageText(name);
     if (text === null) return 'it is not installed';
-    if (text === SHIPPED_STATS || JSON.stringify(JSON.parse(text)) === JSON.stringify(JSON.parse(SHIPPED_STATS))) return null;
+    if (isShippedStats(text)) return null;
     try {
       const signer = signerOf(JSON.parse(text), { trusted: cleanTrustedKeys(await store.extensionKeys()), uhlaka: options.keys, unsigned });
       if (signer.by === 'new') return 'it is signed by a key this site no longer trusts';

@@ -441,7 +441,8 @@ export function editorCallParts(parts: EditorCore & EditorContentParts & EditorI
       if (!people) return json({ error: 'not found' }, 404);
       const here = updateHere();
       const way = updateWay(here);
-      const latest = ((await latestRelease()) ?? '').replace(/^v/, '');
+      // Opening Security asks GitHub again (ADR 0133 d2.9), so the button shows a release that came out since.
+      const latest = ((await latestRelease(request.method === 'GET')) ?? '').replace(/^v/, '');
       const later = !!latest && newer(latest, VERSION);
       if (request.method === 'GET') {
         const notes = later ? await releaseNotes() : null;

@@ -4237,6 +4237,7 @@
   "admin.security.tags.publishes": "publică",
   "admin.security.tags.noEnd": "fără dată de expirare",
   "admin.security.tags.uhlaka": "semnată de Uhlaka",
+  "admin.security.tags.program": "vine cu Uhlaka",
   "admin.security.tags.byHand": "o cheie în care ai avut încredere",
   "admin.security.tags.unsigned": "nesemnată",
   "admin.security.seen": "văzut ultima dată pe {date}",
