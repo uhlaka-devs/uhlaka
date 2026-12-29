@@ -13,6 +13,10 @@ import { planOldSite } from '../import/oldsite.ts';
 import { fetchImage as fetchOverNetwork, IMPORT_MAX_BYTES, runImport } from '../import/run.ts';
 import { type ImportPlan, planImport } from '../import/wxr.ts';
 import { isZip, packagePreview, readDocumentsPackage, runDocumentsPackage } from '../import/filebase.ts';
+import exporterPlugin from '../import/uhlaka-documents-export.php' with { type: 'text' };
+
+/** The WordPress plugin's folder and file name. */
+const EXPORTER_FOLDER = 'uhlaka-documents-export';
 import { contentPreview, isContentFile, readContentFile, runContentImport } from '../import/uhlaka.ts';
 import { contentFileName, contentParts, exportContent } from './transfer.ts';
 import { zipFiles } from './zip.ts';
@@ -99,6 +103,11 @@ export function editorImportParts(parts: EditorCore & EditorContentParts) {
 
   async function importApi(request: Request, url: URL, me?: User): Promise<Response> {
     if (request.method === 'GET' && url.pathname === '/api/import') return json(importing);
+    // The plugin that writes WP-Filebase's package on the old site (ADR 0169 d11), as WordPress installs it: a ZIP with its folder.
+    if (request.method === 'GET' && url.pathname === '/api/import/wordpress-exporter') {
+      const zip = zipFiles(new Map([[`${EXPORTER_FOLDER}/${EXPORTER_FOLDER}.php`, exporterPlugin]]));
+      return new Response(new Blob([zip as BlobPart]), { headers: { 'content-type': 'application/zip', 'content-disposition': `attachment; filename="${EXPORTER_FOLDER}.zip"`, 'cache-control': 'no-store' } });
+    }
     if (request.method === 'DELETE' && url.pathname === '/api/import') {
       // The report was read: forget it, so the screen starts clean. A running import is not stopped.
       if (importing.status !== 'running') {

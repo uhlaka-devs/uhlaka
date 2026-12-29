@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Block, normalizeBlocks, normalizeRedirects, redirectMatcher } from '../src/core/index.ts';
@@ -199,5 +199,56 @@ describe('importing a package', () => {
     expect(library).toHaveLength(3);
     expect(library.find((d) => d.name === 'annual-2024.pdf')).toMatchObject({ title: 'Annual report 2024' });
     expect(library.find((d) => d.name === 'annual-2024.pdf')?.category).not.toBe('');
+  });
+});
+
+/** PHP on this computer, for the plugin that writes the package on the old site; CI's Ubuntu has it. */
+const php = Bun.which('php');
+const phpZip = php ? Bun.spawnSync([php, '-r', 'echo class_exists("ZipArchive") ? 1 : 0;']).stdout.toString() === '1' : false;
+
+describe('the WordPress plugin that writes the package (ADR 0169 d11)', () => {
+  test.skipIf(!phpZip)("writes what WP-Filebase holds as the package Uhlaka reads, never a file outside its folder", async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'uhlaka-exporter-'));
+    try {
+      const folder = join(dir, 'filebase');
+      await mkdir(join(folder, 'reports', 'board'), { recursive: true });
+      await writeFile(join(folder, 'reports', 'annual-2024.pdf'), pdf('annual'));
+      await writeFile(join(folder, 'reports', 'board', 'minutes (May).pdf'), pdf('minutes'));
+      await writeFile(join(dir, 'secret.pdf'), pdf('outside'));
+      const rows = {
+        cats: [
+          { cat_id: '3', cat_parent: '0', cat_name: 'Reports &amp; papers', cat_path: 'reports', cat_order: '0', cat_user_roles: '' },
+          { cat_id: '4', cat_parent: '3', cat_name: 'Board', cat_path: 'reports/board', cat_order: '0', cat_user_roles: '|editor|' },
+        ],
+        files: [
+          { file_id: '12', file_name: 'annual-2024.pdf', file_path: 'reports/annual-2024.pdf', file_display_name: 'Annual report 2024', file_description: '<p>The year</p>', file_category: '3', file_date: '2024-03-01 10:00:00', file_hits: '34', file_offline: '0', file_user_roles: '', file_remote_uri: '' },
+          { file_id: '13', file_name: 'minutes (May).pdf', file_path: 'reports/board/minutes (May).pdf', file_display_name: '', file_category: '4', file_date: '2024-05-02 09:30:00', file_hits: '2', file_offline: '1', file_user_roles: '', file_remote_uri: '' },
+          { file_id: '14', file_name: 'secret.pdf', file_path: '../secret.pdf', file_display_name: 'Secret', file_category: '3', file_date: '', file_hits: '0', file_offline: '0', file_user_roles: '', file_remote_uri: '' },
+          { file_id: '15', file_name: 'far.pdf', file_path: 'far.pdf', file_display_name: 'Far', file_category: '3', file_date: '', file_hits: '0', file_offline: '0', file_user_roles: '', file_remote_uri: 'https://elsewhere.example/far.pdf' },
+        ],
+      };
+      await writeFile(join(dir, 'rows.json'), JSON.stringify(rows));
+      const plugin = new URL('../src/import/uhlaka-documents-export.php', import.meta.url).pathname;
+      const driver = `<?php define('UHLAKA_EXPORT_TEST', true); require $argv[1]; $rows = json_decode(file_get_contents($argv[2]), true); echo json_encode(uhlaka_export_package($rows['cats'], $rows['files'], $argv[3], 'https://old.example', $argv[4]));`;
+      await writeFile(join(dir, 'driver.php'), driver);
+      const run = Bun.spawnSync([php as string, join(dir, 'driver.php'), plugin, join(dir, 'rows.json'), folder, join(dir, 'documents.zip')]);
+      expect(run.stderr.toString()).toBe('');
+      expect(JSON.parse(run.stdout.toString())).toEqual({ categories: 2, files: 2, remote: 1, missing: ['../secret.pdf'] });
+
+      const pkg = readDocumentsPackage(new Uint8Array(await Bun.file(join(dir, 'documents.zip')).arrayBuffer()));
+      expect(pkg.categories.map((c) => [c.name, c.limited])).toEqual([['Reports & papers', false], ['Board', true]]);
+      expect(pkg.files.map((f) => [f.title, f.hidden, f.path])).toEqual([['Annual report 2024', false, 'reports/annual-2024.pdf'], ['minutes (May).pdf', true, 'reports/board/minutes (May).pdf']]);
+      expect(pkg.read('reports/annual-2024.pdf')).toEqual(pdf('annual'));
+      const store = await Store.open(':memory:');
+      try {
+        const report = await runDocumentsPackage(store, pkg);
+        expect(report).toMatchObject({ documents: 2, categories: 2 });
+        expect((await store.libraryDocuments()).find((d) => d.name === 'minutes-may.pdf')).toMatchObject({ published: false, limit: { who: 'signed' } });
+      } finally {
+        await store.close();
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

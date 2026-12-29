@@ -155,6 +155,16 @@ const run = (): Promise<void> =>
     await watch();
   });
 
+/** The plugin for the old WordPress site, saved by the browser (ADR 0169 d11). */
+const takeExporter = (): Promise<void> =>
+  attempt(async () => {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(await api.wordpressExporter());
+    link.download = 'uhlaka-documents-export.zip';
+    link.click();
+    URL.revokeObjectURL(link.href);
+  });
+
 function again(): void {
   void api.importForget();
   file = null;
@@ -242,7 +252,7 @@ onMount(() =>
     <p class="intro">{t.imp.intro}</p>
     <p class="intro">{t.imp.introContent}</p>
     <p class="intro">{t.imp.introCsv}</p>
-    <p class="intro">{t.imp.introPackage}</p>
+    <p class="intro">{t.imp.introPackage} <button type="button" class="link" onclick={takeExporter} disabled={busy} data-import-exporter>{t.imp.exporter}</button></p>
     <p><button type="button" class={preview ? '' : 'primary'} onclick={() => fileInput?.click()} disabled={busy} data-import-choose>{file ? t.imp.other : t.imp.choose}</button> {#if file}<span class="quiet">{file.name}</span>{/if}</p>
     {#if file && !preview && busy}<p class="hint">{t.imp.reading}</p>{/if}
     {#if !file}

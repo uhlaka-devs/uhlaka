@@ -875,6 +875,14 @@ What Uhlaka is and what it does: [README.md](README.md),
   `waiting` (field kind `waiting`, never edited, drawn as nothing) and
   keeps `?wpfb_dl=<id>` links; `fillWaiting` fills both, run by the
   package import and at the end of `runImport`, whichever comes second.
+  The package is written on the old site by our own WordPress plugin,
+  `src/import/uhlaka-documents-export.php` (GPL-2.0-or-later, as WordPress
+  plugins are; Tools → Export for Uhlaka, administrators only, reads only),
+  which the admin hands out as WordPress installs it at
+  `GET /api/import/wordpress-exporter`. Its `uhlaka_export_package` takes
+  the rows and the folder, so `test/import-filebase.test.ts` runs it with
+  PHP's command line where there is one; a file outside WP-Filebase's folder
+  is never read. A change to the package changes both sides together.
 - **Mail** goes one way for everything the site sends (`siteMailer` in
   `src/site/site-mail.ts`): the environment's server, else Settings →
   E-mail, else the platform's; a form's or a comment's notice goes to

@@ -6,7 +6,7 @@ import { type EditorServer, type ImportPreview, type ImportProgress, startEditor
 import { Store } from '../src/site/store.ts';
 import plain from '../styles/plain.json';
 import { postsType } from '../src/core/index.ts';
-import { zipFiles } from '../src/site/zip.ts';
+import { unzipFiles, zipFiles } from '../src/site/zip.ts';
 
 /** A small WP-Filebase package (ADR 0169 d11): one category, one file. */
 const tinyPackage = (): Uint8Array =>
@@ -69,6 +69,14 @@ describe('an import from the admin (ADR 0012)', () => {
     const done = await finished();
     expect(done).toMatchObject({ status: 'done', report: { documents: 1, categories: 1 } });
     expect((await store.libraryDocuments())[0]?.limit).toEqual({ who: 'signed' });
+  });
+
+  test('the WordPress plugin that writes the package is handed out as WordPress installs it (ADR 0169 d11)', async () => {
+    const response = await call('/api/import/wordpress-exporter');
+    expect(response.headers.get('content-disposition')).toContain('uhlaka-documents-export.zip');
+    const [entry] = unzipFiles(new Uint8Array(await response.arrayBuffer()), { entries: 5, total: 1024 * 1024 });
+    expect(entry?.path).toBe('uhlaka-documents-export/uhlaka-documents-export.php');
+    expect(new TextDecoder().decode(entry?.read())).toContain('Plugin Name: Uhlaka documents export');
   });
 
   test('the file is read and counted, and nothing is written', async () => {
