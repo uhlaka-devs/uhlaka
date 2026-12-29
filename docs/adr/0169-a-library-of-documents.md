@@ -7,9 +7,10 @@
   built into the program, not as an extension, in four steps, ending with the
   import of WP-Filebase
 - **Amended:** 2026-12-29, d12 (a trash for documents; David, to the
-  question whether deleted documents should go to a trash: "da"), and d5
-  (a folder's folders, the formats before and after 2007), from the beta 4
-  repairs David asked for ("da, fa-le")
+  question whether deleted documents should go to a trash: "da"), d5 (a
+  folder's folders, the formats before and after 2007) and d10 (the old
+  addresses of documents copied from WordPress), from the beta 4 repairs
+  David asked for ("da, fa-le")
 - **Changes:** ADR 0046 d1 (old Office formats taken), d6 (documents in
   Media); ADR 0047 d1 (the Documents block may show a category)
 - **Builds on:** ADR 0046 (documents in the library), ADR 0047 (the
