@@ -8,7 +8,9 @@ import type { DocumentCategory } from '../src/admin/api.ts';
 
 describe('a folder upload keeps its folders', () => {
   test('the folders a file sat in, from what the browser gives', () => {
-    expect(foldersOf({ webkitRelativePath: 'Hotărâri/2024/ian/a.pdf' })).toEqual(['Hotărâri', '2024', 'ian']);
+    // The folder chosen is the category shown; those inside it become categories.
+    expect(foldersOf({ webkitRelativePath: 'Hotărâri/2024/ian/a.pdf' })).toEqual(['2024', 'ian']);
+    expect(foldersOf({ webkitRelativePath: 'Hotărâri/a.pdf' })).toEqual([]);
     expect(foldersOf({ webkitRelativePath: '' })).toEqual([]);
     expect(foldersOf({})).toEqual([]);
   });

@@ -45,11 +45,15 @@ export function withBelow(categories: readonly DocumentCategory[], id: string): 
 /** Whether a file the browser gives is a document (ADR 0169 d1, d7), by its name: the server reads its bytes again. */
 export const isDocumentFile = (name: string): boolean => (DOCUMENT_EXTS as string[]).includes((name.split('.').pop() ?? '').toLowerCase());
 
-/** The folders a file sat in, as a folder upload gives it (`Reports/2024/a.pdf` → `Reports`, `2024`); none for a file chosen alone. */
+/**
+ * The folders a file sat in inside the folder chosen, as a folder upload
+ * gives it (`Reports/2024/may/a.pdf` → `2024`, `may`): the folder chosen is
+ * the category shown, so it is not one more. None for a file chosen alone.
+ */
 export const foldersOf = (file: { webkitRelativePath?: string }): string[] =>
   (file.webkitRelativePath ?? '')
     .split('/')
-    .slice(0, -1)
+    .slice(1, -1)
     .map((part) => part.trim())
     .filter(Boolean);
 

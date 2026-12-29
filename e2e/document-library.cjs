@@ -33,6 +33,9 @@ const pdf = (words) => Buffer.from(`%PDF-1.7\n% ${words}\n1 0 obj << >> endobj\n
   mkdirSync(folder);
   writeFileSync(join(folder, 'Parking permit.pdf'), pdf('parking'));
   writeFileSync(join(folder, 'Dog licence.pdf'), pdf('dogs'));
+  // A folder inside it becomes a category inside the one shown (ADR 0169 d5).
+  mkdirSync(join(folder, 'Archive'));
+  writeFileSync(join(folder, 'Archive', 'Old permit.pdf'), pdf('old permit'));
 
   const server = spawn('bun', ['src/site/cli.ts', 'edit', db, '4397'], { cwd: root });
   const url = await new Promise((resolve, reject) => {
@@ -174,6 +177,9 @@ const pdf = (words) => Buffer.from(`%PDF-1.7\n% ${words}\n1 0 obj << >> endobj\n
     await page.locator('[data-list="media"] [data-media-item]').filter({ hasText: 'Dog licence' }).waitFor();
     const forms = (await documents()).filter((d) => d.category === id('Forms')).map((d) => d.name).sort();
     assert(forms.join(',') === 'dog-licence.pdf,opening-hours.pdf,parking-permit.pdf', `a folder is uploaded into the category shown (${forms.join(',')})`);
+    const archive = (await ask('/api/documents')).categories.find((c) => c.name === 'Archive');
+    assert(archive && archive.parent === id('Forms'), 'a folder inside it becomes a category inside the one shown');
+    assert((await documents()).some((d) => d.name === 'old-permit.pdf' && d.category === archive.id), 'and its files go there');
 
     // A category that holds documents is not deleted.
     await page.locator('[data-document-category-row]').filter({ hasText: 'Local' }).getByRole('button', { name: 'Delete the category' }).click();
