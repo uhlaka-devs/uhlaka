@@ -10,7 +10,7 @@
  * an entry or a file opens on the site itself, which a proposal does not
  * change.
  */
-import { blocksForEveryone, contentTypes, entriesIn, fillSections, fontFacesCss, languageOf, listed, listPath, type MenuList, pagePath, type Site, siteStyleCss, slugsIn, typeIn, withAreas } from '../core/index.ts';
+import { blocksForEveryone, contentTypes, entriesIn, fillDocuments, fillSections, fontFacesCss, languageOf, listed, listPath, type MenuList, pagePath, type Site, siteStyleCss, slugsIn, typeIn, withAreas } from '../core/index.ts';
 import type { EntryLists } from '../blocks/editing.ts';
 import { wordsFor } from '../blocks/words.ts';
 import { shopGate } from '../parts/shop/gate.ts';
@@ -80,7 +80,7 @@ export async function proposalPage(store: Store, id: string, token: string, path
   const sections = await store.publishedSections();
   const setting = pageSetting(site, page?.slug ?? slug, pages, menuLists(site.language), menuLists);
   const shown = page
-    ? { ...page, blocks: fillSections(own ? page.blocks : blocksForEveryone(page.blocks), sections, language) }
+    ? { ...page, blocks: fillDocuments(fillSections(own ? page.blocks : blocksForEveryone(page.blocks), sections, language), { documents: await store.libraryDocuments(), categories: await store.documentCategories() }) }
     : { slug: slug || '_', title: words.notFound, description: '', inMenu: false, blocks: [] };
   const html = renderPage(withAreas(setting.site, sections, language), siteStyle, shown, setting.menu, lists, setting.alternates);
 

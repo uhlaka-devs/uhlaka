@@ -18,7 +18,7 @@ import type { EditorCore } from './editor-common.ts';
 import type { EditorContentParts } from './editor-content.ts';
 
 export function editorBuilderParts(parts: EditorCore & EditorContentParts) {
-  const { asPage, downloadLanguage, entryLists, exampleSentences, extensions, filled, formsState, framed, lists, menu, menuLists, people, sampleEntry, security, sitePageDoc, siteStyle, state, store, templateDoc, translationOf } = parts;
+  const { asPage, documented, downloadLanguage, entryLists, exampleSentences, extensions, filled, formsState, framed, lists, menu, menuLists, people, sampleEntry, security, sitePageDoc, siteStyle, state, store, templateDoc, translationOf } = parts;
 
   /**
    * The builder's calls on what it edits: a page, an entry of a type (`kind`
@@ -85,7 +85,7 @@ export function editorBuilderParts(parts: EditorCore & EditorContentParts) {
         const { page } = normalizePage(body.page);
         const site = await store.site();
         const language = languageOf(site, page.slug);
-        return json(renderParts(siteIn(site, language), await siteStyle(body.try), page, [], true, await entryLists()));
+        return json(renderParts(siteIn(site, language), await siteStyle(body.try), { ...page, blocks: await documented(page.blocks) }, [], true, await entryLists()));
       }
       case 'GET /api/versions':
       case 'GET /api/version': {

@@ -377,6 +377,20 @@ function mailServer(mails) {
       await page.waitForTimeout(400);
       assert((await slides.evaluate((el) => el.scrollLeft)) > before, 'a carousel takes the focus and moves with the arrow keys');
       assert((await slides.getAttribute('aria-label')) === 'Our work, one by one', 'and is named by its title');
+
+      // A long list of documents (ADR 0169 d9): a page at a time, searched and turned from the keyboard.
+      const list = page.locator('[data-documents]');
+      const visible = () => list.locator('li:not([hidden])').count();
+      assert((await visible()) === 25, 'a long list of documents shows 25 at a time');
+      await list.locator('[data-documents-next]').focus();
+      await page.keyboard.press('Enter');
+      assert((await visible()) === 2 && (await list.locator('[data-documents-shown]').innerText()).startsWith('26'), 'Next shows the rest, and says which');
+      await list.locator('[data-documents-search]').focus();
+      await page.keyboard.type('form 1');
+      const kept = await visible();
+      assert(kept === 11 && (await list.locator('[data-documents-pages]').isHidden()), `a search by title keeps what matches, on one page (${kept})`);
+      await page.keyboard.type('x');
+      assert((await list.locator('[data-documents-none]').isVisible()) && (await visible()) === 0, 'and says when nothing does');
       await page.context().close();
     }
 

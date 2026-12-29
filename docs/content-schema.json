@@ -2128,6 +2128,23 @@
               "maxLength": 600,
               "description": "Line breaks are kept."
             },
+            "category": {
+              "type": "string",
+              "pattern": "(^c_[a-z0-9]{1,38}$)|^$",
+              "description": "The id of a category of the site's documents (`c_…`), shown whole; '' for the files chosen in `items`. Only a running site has categories: leave it out of a content file."
+            },
+            "below": {
+              "type": "boolean"
+            },
+            "sort": {
+              "enum": [
+                "",
+                "title",
+                "title-desc",
+                "date",
+                "date-desc"
+              ]
+            },
             "items": {
               "type": "array",
               "maxItems": 30,

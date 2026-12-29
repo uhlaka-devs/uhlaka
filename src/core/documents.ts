@@ -8,6 +8,7 @@
  */
 import { type Audience, normalizeAudience } from './audience.ts';
 import { FILE_TYPES, MEDIA_PREFIX, mediaKindOf, type FileExt } from './media.ts';
+import type { Block } from './blocks.ts';
 import { isObject, slugify, str } from './util.ts';
 
 /** Where a document is served (d3). `/media/` is the site's own, so no page loses its address. */
@@ -106,6 +107,8 @@ export interface LibraryDocument {
   limit: DocumentLimit;
   createdAt: string;
   updatedAt: string;
+  /** When its current version came: the date a list of documents shows and sorts by (d9). */
+  at: string;
   /** How many versions it has, the current one included. */
   versions: number;
   path: string;
@@ -189,3 +192,86 @@ export function replaceLinkIn(value: unknown, from: string, to: string): { value
 
 /** A document's title from the name its file was uploaded under: without its extension. */
 export const titleFromLabel = (label: unknown): string => str(label, 200).trim().replace(/\.[A-Za-z0-9]{1,5}$/, '').trim();
+
+/** How a category's list is ordered (d9): by title or by date, each either way. '' is by title. */
+export const DOCUMENT_SORTS = ['title', 'title-desc', 'date', 'date-desc'] as const;
+export type DocumentSort = (typeof DOCUMENT_SORTS)[number];
+
+/** How many documents a list shows at once with the site's script, and past which it offers a search (d9). */
+export const DOCUMENT_PAGE = 25;
+
+/** A document as a list on the site shows it: drawn when the page is, never kept in the page. */
+export interface ListedDocument {
+  title: string;
+  /** Its fixed address (d3). */
+  href: string;
+  /** Its kind in letters: `pdf`, `docx`. */
+  ext: string;
+  /** When its current version came (`at`). */
+  at: string;
+  size: number;
+}
+
+/** What the lists of documents are drawn from: the library's documents and its categories. */
+export interface DocumentLibrary {
+  documents: readonly LibraryDocument[];
+  categories: readonly DocumentCategory[];
+}
+
+/** A list's order from untrusted input; '' and anything unknown is by title. */
+export const cleanDocumentSort = (raw: unknown): DocumentSort => (DOCUMENT_SORTS.includes(raw as DocumentSort) ? (raw as DocumentSort) : 'title');
+
+const byTitle = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
+
+/**
+ * The documents a Documents block shows for a category (d9): published, open
+ * to everyone, in the category, or in it and every category under it, in the
+ * order asked. A withdrawn document, or one only some visitors may open, is
+ * never listed: the list is drawn once for every visitor. A category that is
+ * no longer there lists nothing.
+ */
+export function documentsIn(library: DocumentLibrary, category: string, below: boolean, sort: unknown): ListedDocument[] {
+  if (!category || !library.categories.some((c) => c.id === category)) return [];
+  const within = below ? categoryAndBelow(library.categories, category) : new Set([category]);
+  const order = cleanDocumentSort(sort);
+  const listed = library.documents
+    .filter((d) => d.published && !d.limit && within.has(d.category))
+    .map((d): ListedDocument => ({ title: d.title, href: d.path, ext: d.name.slice(d.name.lastIndexOf('.') + 1), at: d.at, size: d.size }));
+  const title = (a: ListedDocument, b: ListedDocument): number => byTitle.compare(a.title, b.title) || a.href.localeCompare(b.href);
+  const date = (a: ListedDocument, b: ListedDocument): number => a.at.localeCompare(b.at);
+  // The newest first keeps those of one day by title, A to Z, as the site's script does.
+  const compare = { title, 'title-desc': (a: ListedDocument, b: ListedDocument) => title(b, a), date: (a: ListedDocument, b: ListedDocument) => date(a, b) || title(a, b), 'date-desc': (a: ListedDocument, b: ListedDocument) => date(b, a) || title(a, b) }[order];
+  return listed.sort(compare);
+}
+
+/** Whether a Documents block shows a category rather than files chosen one by one. */
+const showsCategory = (block: Block): boolean => block.type === 'files' && typeof block.content.category === 'string' && block.content.category !== '';
+
+/**
+ * The blocks with each Documents block that shows a category holding its
+ * documents, as `content.listed` (d9), for drawing. The same array when no
+ * block shows one, so what is kept by what it is drawn from stays kept
+ * (ADR 0099); otherwise the page's inputs change with the list, and only the
+ * pages that show it are drawn again.
+ */
+export function fillDocuments(blocks: Block[], library: DocumentLibrary | null | undefined): Block[] {
+  if (!library || !blocks.some(function has(b: Block): boolean { return showsCategory(b) || (b.children ?? []).some(has); })) return blocks;
+  const walk = (list: Block[]): Block[] =>
+    list.map((block) => {
+      if (showsCategory(block)) return { ...block, content: { ...block.content, listed: documentsIn(library, String(block.content.category), block.content.below === true, block.content.sort) } };
+      return block.children ? { ...block, children: walk(block.children) } : block;
+    });
+  return walk(blocks);
+}
+
+/** A page or a section with its lists of documents filled, its translations' own blocks too. */
+export function fillPageDocuments<T extends { blocks: Block[]; translations?: Record<string, { blocks?: Block[] | null | undefined } & object> | undefined }>(page: T, library: DocumentLibrary | null | undefined): T {
+  if (!library) return page;
+  const blocks = fillDocuments(page.blocks, library);
+  let translations = page.translations;
+  if (translations) {
+    const next = Object.fromEntries(Object.entries(translations).map(([language, t]) => [language, t.blocks ? { ...t, blocks: fillDocuments(t.blocks, library) } : t]));
+    if (Object.entries(next).some(([language, t]) => t !== translations?.[language])) translations = next as typeof translations;
+  }
+  return blocks === page.blocks && translations === page.translations ? page : { ...page, blocks, ...(translations ? { translations } : {}) };
+}

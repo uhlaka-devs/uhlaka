@@ -2678,6 +2678,9 @@ export const en = {
     useEditedHint: 'The original is used on: {places}.',
   },
   documents: {
+    chosen: 'The files I choose, one by one',
+    listHint: 'Every published document of the category is listed, the newest version of each, as soon as it is added. A withdrawn document, or one only some visitors may open, is left out. Over 25, visitors get a search and pages.',
+    noCategories: 'To show a whole category, make one in Media first.',
     category: 'Category',
     allCategories: 'All categories',
     noCategory: 'No category',
@@ -3182,12 +3185,16 @@ export const en = {
     size: 'Room',
     slide: 'One by one, sliding (a carousel)',
     start: 'Offer a form to start a conversation, where a type lets visitors',
+    category: 'Which documents',
+    below: 'With the categories under it',
+    sort: 'In the order',
   } as Record<string, string>,
   /** The options of a closed list, by the field's name (ADR 0107 d2). */
   choices: {
     look: { tabs: 'Tabs: the titles in a row', stack: 'One under another (an accordion)', '2': 'In two columns', '3': 'In three columns', '4': 'In four columns', list: 'As a list', line: 'A line', space: 'Only space' },
     size: { xs: 'Very little', sm: 'Little', md: 'Medium', lg: 'Large', xl: 'Very large' },
     end: { hide: 'Hide the block', text: 'Show a line of text' },
+    sort: { title: 'By title, A to Z', 'title-desc': 'By title, Z to A', date: 'Oldest first', 'date-desc': 'Newest first' },
   } as Record<string, Record<string, string>>,
   icons: {"check": "Tick", "circle-check": "Tick in a circle", "star": "Star", "heart": "Heart", "thumbs-up": "Thumbs up", "smile": "Smile", "award": "Award", "shield-check": "Shield", "lock": "Lock", "key": "Key", "phone": "Phone", "mail": "Envelope", "message-circle": "Speech bubble", "map-pin": "Place", "globe": "Globe", "clock": "Clock", "calendar": "Calendar", "truck": "Delivery truck", "package": "Parcel", "shopping-cart": "Cart", "credit-card": "Card", "gift": "Gift", "tag": "Price tag", "percent": "Percent", "house": "House", "building-2": "Building", "user": "Person", "users": "People", "baby": "Baby", "paw-print": "Paw", "briefcase": "Briefcase", "graduation-cap": "Graduation cap", "book-open": "Book", "lightbulb": "Light bulb", "rocket": "Rocket", "target": "Target", "trending-up": "Growth", "chart-line": "Chart", "zap": "Lightning", "sparkles": "Sparkles", "leaf": "Leaf", "flower-2": "Flower", "sun": "Sun", "mountain": "Mountain", "recycle": "Recycling", "wrench": "Wrench", "hammer": "Hammer", "paintbrush": "Paintbrush", "palette": "Palette", "scissors": "Scissors", "camera": "Camera", "image": "Picture", "video": "Video", "music": "Music", "headphones": "Headphones", "coffee": "Coffee", "utensils": "Fork and knife", "car": "Car", "plane": "Plane", "bike": "Bicycle", "dumbbell": "Dumbbell", "stethoscope": "Stethoscope", "heart-pulse": "Health", "wifi": "Wi-Fi", "settings": "Settings", "info": "Information", "arrow-right": "Arrow"} as Record<string, string>,
   tabsPanel: { tabs: 'Tabs', title: 'Title of tab {n}', add: 'Add a tab', remove: 'Remove this tab and what it holds', hint: 'Each tab holds a group: drop blocks into it on the page.' },

@@ -8,6 +8,8 @@ import ImageField from './ImageField.svelte';
 import PosterFromVideo from './PosterFromVideo.svelte';
 import TableField from './TableField.svelte';
 import { say, t } from './messages.ts';
+import { api, type DocumentCategory } from './api.ts';
+import { categoryTree, indented } from './documentTree.ts';
 import { getPath } from './paths.ts';
 
 let {
@@ -53,10 +55,26 @@ const local = (value: MomentValue | null | undefined): string => {
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 /** What the author typed, as the instant it means, with the zone it was meant in. */
 const moment = (typed: string): MomentValue | null => (typed && Number.isFinite(new Date(typed).getTime()) ? { at: new Date(typed).toISOString(), zone } : null);
+/** The library's categories, for a block that may show one whole (ADR 0169 d9): asked for only by such a block. */
+let categories = $state.raw<DocumentCategory[] | null>(null);
+$effect(() => {
+  if (categories === null && Object.values(fields).some((field) => field.kind === 'category')) {
+    api.documents().then(
+      (got) => (categories = got.categories),
+      () => (categories = []),
+    );
+  }
+});
+/** A Documents block shows a category or the files chosen: only the fields of the one it shows (ADR 0169 d9). */
+const shown = (name: string): boolean => {
+  if (!('category' in fields)) return true;
+  const whole = text('category') !== '';
+  return name === 'items' ? !whole : name === 'below' || name === 'sort' ? whole : true;
+};
 const input = (e: Event): string => (e.currentTarget as HTMLInputElement | HTMLTextAreaElement).value;
 </script>
 
-{#each Object.entries(fields).filter(([name]) => !(('where' in fields) && (name === 'order' || name === 'desc'))) as [name, field] (name)}
+{#each Object.entries(fields).filter(([name]) => !(('where' in fields) && (name === 'order' || name === 'desc')) && shown(name)) as [name, field] (name)}
   <div class="field">
     {#if name === 'where' && field.kind === 'list' && 'order' in fields}
       <!-- Kept and ordered by a field of the listed type (ADR 0109 d3), in one place. -->
@@ -99,6 +117,16 @@ const input = (e: Event): string => (e.currentTarget as HTMLInputElement | HTMLT
           {#each sections as section (section.slug)}<option value={section.slug}>{section.title}</option>{/each}
         </select>
       </label>
+    {:else if field.kind === 'category'}
+      <label>
+        <span>{t.fields[name] ?? name}</span>
+        <select value={text(name)} onchange={(e) => onchange(at(name), e.currentTarget.value)} data-field-category>
+          <option value="">{t.documents.chosen}</option>
+          {#each categoryTree(categories ?? []) as one (one.category.id)}<option value={one.category.id}>{indented(one)}</option>{/each}
+          {#if text(name) && categories && !categories.some((c) => c.id === text(name))}<option value={text(name)}>{t.documents.noCategory}</option>{/if}
+        </select>
+      </label>
+      {#if text(name)}<p class="hint">{t.documents.listHint}</p>{:else if categories && !categories.length}<p class="hint">{t.documents.noCategories}</p>{/if}
     {:else if field.kind === 'form'}
       <label>
         <span>{t.fields[name] ?? name}</span>

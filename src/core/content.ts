@@ -1,6 +1,7 @@
 /** What each block type's `content` holds once cleaned: the shapes `BLOCKS` declares. */
 import type { FileValue, ImageValue, LinkValue, MomentValue, TableValue } from './blocks.ts';
 import type { RichText } from './richtext.ts';
+import type { DocumentSort, ListedDocument } from './documents.ts';
 
 export interface HeroContent {
   eyebrow: string;
@@ -134,7 +135,15 @@ export interface AudioContent {
 export interface FilesContent {
   title: string;
   intro: string;
+  /** A category of the library shown whole (ADR 0169 d9); '' for the files chosen in `items`. */
+  category?: string;
+  /** With the categories under it. */
+  below?: boolean;
+  /** Its order: '' is by title. */
+  sort?: '' | DocumentSort;
   items: { file: FileValue | null; text: string }[];
+  /** The category's documents, filled when the page is drawn (`fillDocuments`); never kept. */
+  listed?: ListedDocument[];
 }
 
 /** Tabs (ADR 0107 d2): the title of each, its blocks the child at the same place. */
