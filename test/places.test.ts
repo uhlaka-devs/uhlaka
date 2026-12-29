@@ -96,7 +96,8 @@ describe('a block names its group', () => {
 });
 
 describe('the admin', () => {
-  const app = read('src/admin/App.svelte');
+  // The side menu is a component of its own, out of App.svelte.
+  const app = read('src/admin/NavRail.svelte');
   const nav = app.slice(app.indexOf('<nav class="rail"'), app.indexOf('</nav>'));
 
   test('the side menu has no group an extension added, only screens inside the Shop and People', () => {
