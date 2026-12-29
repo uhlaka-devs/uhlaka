@@ -1,6 +1,6 @@
 # ADR 0169 — A library of documents
 
-- **Status:** Proposed
+- **Status:** Accepted (David, 2026-12-29: "facem cum propui tu", to the question whether to accept it)
 - **Date:** 2026-12-28
 - **Asked by:** David, 2026-12-28, agreeing with a plan for a document
   library in Uhlaka and Zveltio ("si da, eu sunt de acord"): in Uhlaka it is
