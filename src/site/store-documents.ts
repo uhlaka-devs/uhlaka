@@ -42,11 +42,13 @@ interface DocumentRow {
   updated_at: string;
   size: number | string | null;
   versions: number | string | null;
+  at: string | null;
 }
 
 const LIST = `SELECT d.name, d.title, d.category, d.file, d.published, d.audience, d.created_at, d.updated_at,
   (SELECT v.size FROM document_versions v WHERE v.document = d.name AND v.file = d.file) AS size,
-  (SELECT COUNT(*) FROM document_versions v WHERE v.document = d.name) AS versions
+  (SELECT COUNT(*) FROM document_versions v WHERE v.document = d.name) AS versions,
+  (SELECT v.at FROM document_versions v WHERE v.document = d.name AND v.file = d.file) AS at
   FROM documents d`;
 
 /** The most categories a site keeps: a library, not a file system. */
@@ -156,6 +158,7 @@ export abstract class StoreDocuments extends StoreMedia {
       limit,
       createdAt: String(r.created_at),
       updatedAt: String(r.updated_at),
+      at: String(r.at ?? r.updated_at),
       versions: Number(r.versions ?? 0),
       path: documentPath(r.name),
     };

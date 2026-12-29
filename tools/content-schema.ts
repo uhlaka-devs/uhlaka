@@ -9,7 +9,7 @@
  *
  *   bun tools/content-schema.ts      writes docs/content-schema.json
  */
-import { BLOCKS, type BlockDef, COUPON_CODE_MAX, COUPON_KINDS, COUPON_PIECES_MAX, ENTRY_PART, MAX_COMBINATIONS, MAX_PRODUCT_OPTIONS, MAX_SHIPPING, PRODUCT_CONDITIONS, MAX_VALUES, ORDER_STATES, type Field, FORM_FIELD_KINDS, FILE_KINDS, FORM_FILES_MAX, FORM_PERCENTS_MAX, FORMULA_MAX, PRICE_STEPS_MAX, MAX_FORM_TO, LIST_LOOKS, MARKS, POPUP_LOOK, POPUP_OFTEN, POPUP_WHEN, POPUP_WHERE, TABLE_MAX_COLUMNS, TABLE_MAX_ROWS, TRAIT_PART_PLACES, TRAIT_PART_SHOWS, TYPE_FIELD_KINDS, FIELD_FORMATS, GROUP_FIELD_KINDS, LIST_WHERE_OPS, MAX_GROUP_FIELDS, MAX_LIST_WHERE } from '../src/core/index.ts';
+import { BLOCKS, type BlockDef, DOCUMENT_CATEGORY_ID, COUPON_CODE_MAX, COUPON_KINDS, COUPON_PIECES_MAX, ENTRY_PART, MAX_COMBINATIONS, MAX_PRODUCT_OPTIONS, MAX_SHIPPING, PRODUCT_CONDITIONS, MAX_VALUES, ORDER_STATES, type Field, FORM_FIELD_KINDS, FILE_KINDS, FORM_FILES_MAX, FORM_PERCENTS_MAX, FORMULA_MAX, PRICE_STEPS_MAX, MAX_FORM_TO, LIST_LOOKS, MARKS, POPUP_LOOK, POPUP_OFTEN, POPUP_WHEN, POPUP_WHERE, TABLE_MAX_COLUMNS, TABLE_MAX_ROWS, TRAIT_PART_PLACES, TRAIT_PART_SHOWS, TYPE_FIELD_KINDS, FIELD_FORMATS, GROUP_FIELD_KINDS, LIST_WHERE_OPS, MAX_GROUP_FIELDS, MAX_LIST_WHERE } from '../src/core/index.ts';
 
 /** A type's field's rules (ADR 0109 d1), checked when an entry is published, never when its draft is saved. */
 const FIELD_RULES = {
@@ -50,6 +50,8 @@ function fieldSchema(field: Field): Schema {
       return { type: 'string', pattern: SLUG, description: "A content type's id: `posts`, or one the file or the site defines." };
     case 'section':
       return { type: 'string', pattern: SLUG, description: 'The slug of a section in `sections`.' };
+    case 'category':
+      return { type: 'string', pattern: `(${DOCUMENT_CATEGORY_ID.source})|^$`, description: "The id of a category of the site's documents (`c_…`), shown whole; '' for the files chosen in `items`. Only a running site has categories: leave it out of a content file." };
     case 'form':
       return { type: 'string', pattern: SLUG, maxLength: 60, description: 'The name of a form in `forms`; `contact` is made for every site.' };
     case 'extension':

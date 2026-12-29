@@ -9,7 +9,7 @@
 import { keptElsewhere } from './backup.ts';
 import { colleagueNoteMail, siteMailer } from './site-mail.ts';
 import { openMailQueue } from './mail-queue.ts';
-import { SECTION_KIND, type Block, cleanSeo, type Form, fillSections, withAreas, type Site, type PlacedPage, extensionAsks, missingTypes, type ContentType, defaultTemplate, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, pagesIn, POSTS_TYPE, defaultSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage } from '../core/index.ts';
+import { SECTION_KIND, type Block, cleanSeo, type Form, fillSections, fillDocuments, withAreas, type Site, type PlacedPage, extensionAsks, missingTypes, type ContentType, defaultTemplate, type Page, type Post, contentTypes, listPath, type MenuList, normalizePost, pagesIn, POSTS_TYPE, defaultSitePage, SITE_PAGE_KIND, SITE_PAGES, type SitePage } from '../core/index.ts';
 import type { EntryLists } from '../blocks/editing.ts';
 import { type MenuItem, menuOf } from './document.ts';
 import { sitePageTitle } from './site-pages.ts';
@@ -127,7 +127,9 @@ export function editorContentParts(parts: EditorCore) {
     return withAreas(drawn, await store.draftSections(), drawn.language);
   };
 
-  const filled = async (blocks: Block[], language?: string): Promise<Block[]> => fillSections(blocks, await store.draftSections(), language ?? (await store.site()).language);
+  // A Documents block that shows a category shows its documents in the editor too (ADR 0169 d9), as they are now.
+  const documented = async (blocks: Block[]): Promise<Block[]> => fillDocuments(blocks, { documents: await store.libraryDocuments(), categories: await store.documentCategories() });
+  const filled = async (blocks: Block[], language?: string): Promise<Block[]> => documented(fillSections(blocks, await store.draftSections(), language ?? (await store.site()).language));
 
   /** A page at its address as the builder edits it: no more than a page. */
   const asPage = (p: PlacedPage): Page => ({ slug: p.slug, title: p.title, description: p.description, inMenu: p.inMenu, blocks: p.blocks, ...cleanSeo(p) });
@@ -297,7 +299,7 @@ export function editorContentParts(parts: EditorCore) {
     },
   });
 
-  return { menuLists, menu, entryLists, formsState, lists, framed, filled, asPage, translationOf, templateDoc, sitePageDoc, sampleEntry, extensionsFor, catalogFor, state, rowOf, nameOf, noted };
+  return { menuLists, menu, entryLists, formsState, lists, framed, filled, documented, asPage, translationOf, templateDoc, sitePageDoc, sampleEntry, extensionsFor, catalogFor, state, rowOf, nameOf, noted };
 }
 
 export type EditorContentParts = ReturnType<typeof editorContentParts>;

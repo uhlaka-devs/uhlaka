@@ -13,7 +13,7 @@ import { normalizeRichText, paragraphs, type RichText, richTextPlain, type Span 
 import { embedOf } from './embed.ts';
 import { SITE_ICON_NAMES } from './icons.ts';
 import { mediaKindOf, mediaNameOf } from './media.ts';
-import { documentNameOf } from './documents.ts';
+import { DOCUMENT_SORTS, documentNameOf } from './documents.ts';
 import { type BlockStyle, isTokenName, normalizeStyle } from './style.ts';
 import { normalizeWho, type Who } from './who.ts';
 import { type From, normalizeFrom } from './from.ts';
@@ -36,6 +36,8 @@ export type Field =
   | { kind: 'section' }
   /** A form the block shows (ADR 0049), by its name: built on the Forms screen. */
   | { kind: 'form' }
+  /** A category of the library's documents (ADR 0169 d9), by its id; '' for none. */
+  | { kind: 'category' }
   /** A block an extension adds (ADR 0062 d6), as `<extension>/<block>`. */
   | { kind: 'extension' }
   | { kind: 'list'; max: number; item: Record<string, Field> }
@@ -57,6 +59,9 @@ export type Field =
    * hours wherever its server runs.
    */
   | { kind: 'moment' };
+
+/** A category's id, as the library makes it (ADR 0169 d2). */
+export const DOCUMENT_CATEGORY_ID = /^c_[a-z0-9]{1,38}$/;
 
 export interface ImageValue {
   src: string;
@@ -274,9 +279,21 @@ export const BLOCKS = {
     },
     create: () => ({}),
   },
-  /** Documents to read or download (ADR 0047): a menu, a price list, a form to fill in. */
+  /**
+   * Documents to read or download (ADR 0047): a menu, a price list, a form to
+   * fill in. Either files chosen one by one, at most 30, or a whole category
+   * of the library (ADR 0169 d9), with those under it when `below`, in the
+   * order `sort`; a category's list is drawn with the page.
+   */
   files: {
-    fields: { title: text(200), intro: multiline(600), items: { kind: 'list', max: 30, item: { file: { kind: 'file', accept: 'document' }, text: multiline(300) } } },
+    fields: {
+      title: text(200),
+      intro: multiline(600),
+      category: { kind: 'category' },
+      below: { kind: 'check' },
+      sort: { kind: 'choice', options: DOCUMENT_SORTS },
+      items: { kind: 'list', max: 30, item: { file: { kind: 'file', accept: 'document' }, text: multiline(300) } },
+    },
     create: () => ({ title: 'Documents', items: [] }),
   },
   gallery: {
@@ -600,6 +617,10 @@ function cleanField(field: Field, raw: unknown): unknown {
       return slugify(raw);
     case 'form':
       return slugify(raw).slice(0, 60) || 'contact';
+    case 'category': {
+      const value = str(raw, 40);
+      return DOCUMENT_CATEGORY_ID.test(value) ? value : '';
+    }
     case 'extension': {
       const value = str(raw, 81);
       return EXTENSION_BLOCK.test(value) ? value : '';
@@ -888,6 +909,8 @@ export function linkTargets(blocks: Block[]): string[] {
   const walk = (list: Block[]): void => {
     for (const b of list) {
       collect((BLOCKS[b.type] as BlockDef).fields, b.content);
+      // A category's documents, filled when the page is drawn (ADR 0169 d9): a static host needs their files too.
+      if (b.type === 'files' && Array.isArray(b.content.listed)) for (const d of b.content.listed) if (isObject(d) && typeof d.href === 'string') out.push(d.href);
       if (b.children) walk(b.children);
     }
   };

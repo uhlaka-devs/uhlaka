@@ -371,7 +371,8 @@ onMount(() => {
               <!-- svelte-ignore a11y_media_has_caption -->
               <video src={item.path} preload="metadata" controls></video>
             {:else}
-              <button type="button" class="thumb file" onclick={() => show(item)} aria-label={say(t.media.open, { name: item.label || item.name })} data-media-open={item.name} data-kind={item.kind}>{badge(item.name)}</button>
+              <!-- Its kind, in letters; the name under it opens the same details, for the keyboard and screen readers. -->
+              <button type="button" class="thumb file" onclick={() => show(item)} tabindex="-1" aria-hidden="true" data-media-open={item.name} data-kind={item.kind}>{badge(item.name)}</button>
             {/if}
             {#if item.kind === 'audio'}<audio src={item.path} preload="none" controls></audio>{/if}
             <button type="button" class="label" title={item.label} onclick={() => show(item)} data-media-name={item.name}>{item.label || item.name}</button>

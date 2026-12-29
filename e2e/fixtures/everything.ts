@@ -121,6 +121,10 @@ try {
   const captions = await file(new TextEncoder().encode('WEBVTT\n\n00:00.000 --> 00:02.000\nThe saw starts.\n'), 'table.vtt');
   every.push({ type: 'video', content: { ...BLOCKS.video.create(), video: film, title: 'The table, filmed', captions, playlist: [{ video: film2, title: 'The chair, filmed' }] } });
   every.push({ type: 'audio', content: { ...BLOCKS.audio.create(), audio: sound, title: 'The saw', playlist: [{ audio: sound2, title: 'The plane' }] } });
+  // A whole category of documents, long enough for its search, order and pages (ADR 0169 d9).
+  const forms = await store.addDocumentCategory('Forms');
+  for (let n = 1; n <= 27; n++) await store.addDocument(new TextEncoder().encode(`%PDF-1.7\n% form ${n}\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF\n`), { label: `Request form ${n}.pdf`, category: forms.id });
+  every.push({ type: 'files', content: { ...BLOCKS.files.create(), title: 'Every form', category: forms.id, sort: 'date-desc' } });
   await store.savePage({ slug: 'everything', title: 'Every block', description: 'Every block the site draws.', blocks: every, inMenu: true });
   await store.publish('everything');
 

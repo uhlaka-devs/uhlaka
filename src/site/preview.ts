@@ -7,7 +7,7 @@
  * to list it, and no cache keeps it.
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { contentTypes, fillSections, languageOf, prefixOf, siteIn, siteStyleCss, typeIn, type Page, type Post, type Site, type SiteStyle } from '../core/index.ts';
+import { contentTypes, fillDocuments, fillSections, languageOf, prefixOf, siteIn, siteStyleCss, typeIn, type Page, type Post, type Site, type SiteStyle } from '../core/index.ts';
 import type { EntryLists } from '../blocks/editing.ts';
 import { wordsFor } from '../blocks/words.ts';
 import './languages.ts';
@@ -63,13 +63,15 @@ export async function previewPage(store: Store, opened: Previewed, frameFor: (la
   const lists: EntryLists = {};
   for (const type of contentTypes(site)) lists[type.id] = { type, entries: await store.publishedEntries(type.id) };
   const sections = await store.draftSections();
+  // A category's documents, as they will be listed (ADR 0169 d9).
+  const library = { documents: await store.libraryDocuments(), categories: await store.documentCategories() };
   let drawn: { body: string; css: string; title: string; language: string } | null = null;
   if (opened.kind === 'page') {
     const found = await store.locate(opened.slug);
     if (!found) return null;
     const language = found.language;
     const page: Page = found;
-    const blocks = fillSections(page.blocks, sections, language);
+    const blocks = fillDocuments(fillSections(page.blocks, sections, language), library);
     drawn = { ...renderParts(siteIn(site, language), siteStyle, { ...page, blocks }, [], false, lists), title: page.title, language };
   } else {
     const type = contentTypes(site).find((t) => t.id === opened.kind);
@@ -80,8 +82,8 @@ export async function previewPage(store: Store, opened: Previewed, frameFor: (la
     const local = language === site.language ? type : typeIn(site, type, language);
     // Drawn in its category's page when it has one (ADR 0152 d4).
     const template = await store.entryTemplate(type.id, ((await store.entryDraft(type.id, 'of' in found ? found.of : found.post.slug)) ?? found.post).categories, false, language === site.language ? '' : language);
-    const post = { ...found.post, blocks: fillSections(found.post.blocks, sections, language) };
-    drawn = { ...renderPostParts(siteIn(site, language), siteStyle, post, [], false, local, lists, template && fillSections(template, sections, language)), title: post.title, language };
+    const post = { ...found.post, blocks: fillDocuments(fillSections(found.post.blocks, sections, language), library) };
+    drawn = { ...renderPostParts(siteIn(site, language), siteStyle, post, [], false, local, lists, template && fillDocuments(fillSections(template, sections, language), library)), title: post.title, language };
   }
   // A site with nothing published yet has no frame: the page is drawn alone, in the style.
   const frame =

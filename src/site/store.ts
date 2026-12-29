@@ -434,6 +434,15 @@ const TOUCHING = [
   'setEntryAuthor',
   'setProfile',
   'removeUser',
+  // A Documents block may list a category (ADR 0169 d9): a document or a category changed draws the pages that list it.
+  'addDocument',
+  'addDocumentVersion',
+  'restoreDocumentVersion',
+  'setDocument',
+  'deleteDocument',
+  'addDocumentCategory',
+  'setDocumentCategory',
+  'deleteDocumentCategory',
 ] as const;
 for (const name of TOUCHING) {
   const done = Store.prototype[name] as (this: Store, ...args: unknown[]) => Promise<unknown>;

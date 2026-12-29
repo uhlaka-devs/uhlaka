@@ -33,6 +33,9 @@ import {
   mediaKindOf,
   mediaNameOf,
   documentNameOf,
+  type DocumentLibrary,
+  fillDocuments,
+  fillPageDocuments,
   type MediaSize,
   mediaPath,
   listed,
@@ -380,6 +383,8 @@ export async function buildSite(
   talk: Record<string, Conversation> = {},
   /** The site closed to visitors (ADR 0139), with the closed page's published blocks: the page visitors get, built in each language. */
   closed: { closed: Closed; blocks: Block[] | null } | null = null,
+  /** The library's documents and categories (ADR 0169 d9): what a Documents block that shows a category lists. */
+  library: DocumentLibrary | null = null,
 ): Promise<Map<string, string | Uint8Array>> {
   const files = new Map<string, string | Uint8Array>();
   /** Every file of the site, drawn now or kept as it was. */
@@ -412,6 +417,16 @@ export async function buildSite(
   /** Who sees an entry: its type's audience first, then its own. */
   const audienceOf = (typeId: string, post: Post): Audience | undefined => audiences.types[typeId] ?? audiences.entries[`${typeId}/${post.of ?? post.slug}`];
   site = { ...withScheme(site, siteStyle), pictures: { sizes: images, widths: siteStyle.tokens.width } };
+  // Each Documents block that shows a category holds its documents from here on (ADR 0169 d9): what a page is drawn from
+  // changes with its list, so only the pages that show one are drawn again when a document changes (ADR 0099).
+  if (library) {
+    pages = pages.map((p) => fillPageDocuments(p, library));
+    sections = sections.map((one) => fillPageDocuments(one, library));
+    templates = Object.fromEntries(Object.entries(templates).map(([key, blocks]) => [key, blocks && fillDocuments(blocks, library)]));
+    const fill = (list: Post[]): Post[] => list.map((post) => fillPageDocuments(post, library));
+    entries = Array.isArray(entries) ? fill(entries) : Object.fromEntries(Object.entries(entries).map(([id, list]) => [id, fill(list)]));
+    if (closed?.blocks) closed = { ...closed, blocks: fillDocuments(closed.blocks, library) };
+  }
   // Each section block holds its section's blocks from here on, so the pages, their pictures and their links include them.
   pages = pages.map((p) => ({ ...p, blocks: fillSections(p.blocks, sections, languageOf(site, p.slug)) }));
   const published = Array.isArray(entries) ? { [POSTS_TYPE]: entries } : entries;
@@ -1464,7 +1479,7 @@ export async function publishedSite(store: Store, served = false, targets?: Map<
       : out;
   const shut = await store.closed();
   const closed = shut ? { closed: shut, blocks: await store.publishedSitePage('closed') } : null;
-  const files = await buildSite(site, siteStyle, pages, media, entries, await store.redirects(), templates, await store.publishedSections(), await store.mediaSizes(), await store.shownComments(), locked, await store.bylines(), await timesOf(store, out), await store.audiences(), targets, (name) => store.fontFile(name), given, address ? `${stamp}\n${address('')}` : stamp, await store.conversations(), closed);
+  const files = await buildSite(site, siteStyle, pages, media, entries, await store.redirects(), templates, await store.publishedSections(), await store.mediaSizes(), await store.shownComments(), locked, await store.bylines(), await timesOf(store, out), await store.audiences(), targets, (name) => store.fontFile(name), given, address ? `${stamp}\n${address('')}` : stamp, await store.conversations(), closed, { documents: await store.libraryDocuments(), categories: await store.documentCategories() });
   return address && !out ? picturesFrom(files, address, site.url) : files;
 }
 
