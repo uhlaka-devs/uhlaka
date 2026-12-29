@@ -7,7 +7,7 @@
  * or into a site someone has started, loses no work.
  */
 import { fillWaiting } from './filebase.ts';
-import { authorPath, authorSlugs, combinations, type ContentType, type Coupon, FieldRulesError, MAX_BYTES, MEDIA_MAX_BYTES, type MenuNode, normalizeProduct, POSTS_TYPE, postsType, reservedSlugs, slugify } from '../core/index.ts';
+import { authorPath, authorSlugs, combinations, type ContentType, type Coupon, FieldRulesError, MAX_BYTES, MEDIA_MAX_BYTES, type MenuNode, normalizeProduct, POSTS_TYPE, postsType, type Redirect, reservedSlugs, slugify, strictPath } from '../core/index.ts';
 import { cleanEmail, type Store } from '../site/store.ts';
 import { publicFetch } from '../site/public-address.ts';
 import { raiser, withPrices } from './products-csv.ts';
@@ -467,7 +467,38 @@ export async function runImport(store: Store, plan: ImportPlan, options: ImportO
   // A WP-Filebase package imported before fills the lists and links that waited for it (ADR 0169 d11).
   if (!plan.csv) await fillWaiting(store, plan.site.url);
   const before = await store.redirects();
-  const redirects = (await store.setRedirects([...before, ...plan.redirects, ...authorRedirects])).length - before.length;
+  const redirects = (await store.setRedirects([...before, ...plan.redirects, ...authorRedirects, ...documentRedirects(filed, plan.site.url)])).length - before.length;
 
   return { pages, posts, entries, drafts, images: stored.size, ...(documents.length ? { documents: filed.size } : {}), redirects, menu: menu !== null, notes, ...(plan.shop ? { products, coupons, reviews } : {}), ...(plan.csv ? { changed } : {}) };
+}
+
+/**
+ * Each document copied from the old site keeps its old address (ADR 0169
+ * d10): `/wp-content/uploads/2024/03/report.pdf` leads to its fixed address
+ * here, for the links other sites and search engines kept once the domain
+ * points at this site. Only an address on the old site itself, never one on
+ * another host (a CDN's), and never one under `/media/`, which is this site's.
+ */
+export function documentRedirects(filed: ReadonlyMap<string, string>, site: string): Redirect[] {
+  let host = '';
+  try {
+    host = site ? new URL(site).host.replace(/^www\./, '') : '';
+  } catch {
+    host = '';
+  }
+  const out: Redirect[] = [];
+  for (const [address, path] of filed) {
+    let url: URL;
+    try {
+      url = new URL(address);
+    } catch {
+      continue;
+    }
+    if (host && url.host.replace(/^www\./, '') !== host) continue;
+    const from = strictPath(url.pathname);
+    const to = path.split('#')[0] ?? path;
+    if (from === '/' || from.startsWith('/media/') || from === to) continue;
+    out.push({ from, to });
+  }
+  return out;
 }

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { type Block, normalizeRedirects, normalizeSite, parseSiteStyle, type RichNode, type SiteStyle } from '../src/core/index.ts';
 import { type ContentContext, htmlToBlocks } from '../src/import/content.ts';
 import { parseHtml, plainText } from '../src/import/html.ts';
-import { fetchImage as publicImage, imageFetcher, runImport } from '../src/import/run.ts';
+import { documentRedirects, fetchImage as publicImage, imageFetcher, runImport } from '../src/import/run.ts';
 
 /** The fetcher as the program has it, but allowed to reach this computer, where the test's server is. */
 const realFetch = imageFetcher((url, init) => fetch(url, init));
@@ -13,6 +13,7 @@ import { planImport } from '../src/import/wxr.ts';
 import { parseXml, textOf } from '../src/import/xml.ts';
 import { buildSite, exportSite } from '../src/site/export.ts';
 import { Store } from '../src/site/store.ts';
+import { startRuntime } from '../src/site/runtime.ts';
 import plain from '../styles/plain.json';
 
 const siteStyle = parseSiteStyle(plain).siteStyle as SiteStyle;
@@ -273,7 +274,7 @@ describe('carrying the plan out', () => {
 
   test('images are copied into the site and the pages point at the copies; one that fails stays where it was and is named', async () => {
     const report = await runImport(store, plan(), { fetchImage, fresh: true });
-    expect(report).toMatchObject({ pages: 4, posts: 2, drafts: 2, images: 1, documents: 1, redirects: 7, menu: true });
+    expect(report).toMatchObject({ pages: 4, posts: 2, drafts: 2, images: 1, documents: 1, redirects: 8, menu: true });
     expect(fetched.sort()).toHaveLength(3);
     const [stored] = (await store.media()).filter((m) => !m.document);
     expect(stored?.label).toBe('photo.jpg');
@@ -346,9 +347,22 @@ describe('carrying the plan out', () => {
     expect(about).toContain('"href":"/media/documents/prices.pdf#page=2"');
     expect(about).not.toContain('old.example/wp-content/uploads/2024/01/prices.pdf');
     expect(report.notes.join('\n')).not.toContain('Links to files');
-    // Importing again finds the same documents, and adds none.
+    // Their old addresses lead to the fixed ones, for the links other sites and search engines kept.
+    const kept = await store.redirects();
+    expect(kept).toContainEqual({ from: '/wp-content/uploads/2024/02/Report-2024.pdf/', to: '/media/documents/report-2024.pdf' });
+    expect(kept).toContainEqual({ from: '/wp-content/uploads/2024/01/prices.pdf/', to: '/media/documents/prices.pdf' });
+    const runtime = startRuntime(store, { listen: false, log: () => {} });
+    try {
+      const moved = await runtime.fetch(new Request('http://site/wp-content/uploads/2024/02/Report-2024.pdf'));
+      expect(moved.status).toBe(301);
+      expect(moved.headers.get('location')).toBe('/media/documents/report-2024.pdf');
+    } finally {
+      runtime.stop();
+    }
+    // Importing again finds the same documents, and adds none, nor a redirect twice.
     await runImport(store, planImport(wxr, '2026-11-17'), { fetchImage: old, fresh: false });
     expect(await store.libraryDocuments()).toHaveLength(library.length);
+    expect((await store.redirects()).length).toBe(kept.length);
   });
 
   test('a document that cannot be copied is named, and its links stay on the old site', async () => {
@@ -505,5 +519,20 @@ describe('posts on a site whose owner removed the blog (ADR 0025)', () => {
     expect(refused.posts).toBe(0);
     expect(refused.notes.join('\n')).toContain('The posts were not imported: a page already lives at "/blog/"');
     await taken.close();
+  });
+});
+
+describe("documents' old addresses (ADR 0169 d10)", () => {
+  test('only those on the old site, written strictly, never under /media/', () => {
+    const filed = new Map([
+      ['https://www.old.example/wp-content/uploads/2024/Raport (anual).pdf', '/media/documents/raport-anual.pdf'],
+      ['https://cdn.other.example/files/a.pdf', '/media/documents/a.pdf'],
+      ['https://old.example/media/b.pdf', '/media/documents/b.pdf'],
+      ['https://old.example/wp-content/uploads/c.pdf#page=2', '/media/documents/c.pdf#page=2'],
+    ]);
+    expect(documentRedirects(filed, 'https://old.example')).toEqual([
+      { from: '/wp-content/uploads/2024/Raport%20%28anual%29.pdf', to: '/media/documents/raport-anual.pdf' },
+      { from: '/wp-content/uploads/c.pdf', to: '/media/documents/c.pdf' },
+    ]);
   });
 });

@@ -7,9 +7,10 @@
   built into the program, not as an extension, in four steps, ending with the
   import of WP-Filebase
 - **Amended:** 2026-12-29, d12 (a trash for documents; David, to the
-  question whether deleted documents should go to a trash: "da"), and d5
-  (a folder's folders, the formats before and after 2007), from the beta 4
-  repairs David asked for ("da, fa-le")
+  question whether deleted documents should go to a trash: "da"), d5 (a
+  folder's folders, the formats before and after 2007) and d10 (the old
+  addresses of documents copied from WordPress), from the beta 4 repairs
+  David asked for ("da, fa-le")
 - **Changes:** ADR 0046 d1 (old Office formats taken), d6 (documents in
   Media); ADR 0047 d1 (the Documents block may show a category)
 - **Builds on:** ADR 0046 (documents in the library), ADR 0047 (the
@@ -158,6 +159,12 @@ page links to, or that the export lists as attachments, as it copies images:
 each becomes a library document, and the page's links lead to its fixed
 address. A file that cannot be copied is named in the import's notes and
 still points at the old site.
+
+Its address on the old site (`/wp-content/uploads/2024/03/report.pdf`) gets a
+redirect (ADR 0142) to its fixed address, so the links other sites and search
+engines kept still work once the domain points here (amended 2026-12-29, from
+the beta 4 repairs David asked for: "da, fa-le"). Only an address on the old
+site's own host, never one under `/media/`.
 
 ### d11. Importing WP-Filebase
 

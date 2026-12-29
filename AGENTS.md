@@ -857,7 +857,9 @@ What Uhlaka is and what it does: [README.md](README.md),
   (`MAX_BYTES.document`), keeps them through `addDocument` one at a time,
   and points every text that is a copied address (a link's `href`, a field)
   at the fixed address, its `#…` kept. One not copied is named in the notes
-  and keeps the old address.
+  and keeps the old address. Each copied one's address on the old site's host gets a
+  redirect to the fixed address (`documentRedirects`, the path written by
+  `strictPath`), never one under `/media/`.
   A deleted document goes to the trash (d12): a `trash` row of kind
   `_document` (`DOCUMENT_TRASH`) named by the document, which stays in
   `documents` withdrawn, so its name and old addresses stay taken
