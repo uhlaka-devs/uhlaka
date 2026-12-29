@@ -1,6 +1,7 @@
 <script lang="ts">
 /**
- * The trash (ADR 0155): the pages, sections and entries deleted in the last
+ * The trash (ADR 0155): the pages, sections, entries and documents (ADR 0169
+ * d12) deleted in the last
  * days, the newest first, each put back as it was or deleted for good. The
  * owner and the editors see everything; the others what they deleted.
  */
@@ -20,7 +21,7 @@ const DAY = 86_400_000;
 const date = (at: string): string => new Date(at).toLocaleDateString(undefined, { dateStyle: 'medium' });
 const left = (at: string): number => Math.max(1, Math.ceil((new Date(at).getTime() + days * DAY - Date.now()) / DAY));
 const nameOf = (id: string): string => people.find((p) => p.id === id)?.name ?? '';
-const kindOf = (kind: string): string => (kind === 'page' ? t.trash.page : kind === 'section' ? t.trash.section : (types.find((type) => type.id === kind)?.singular ?? kind));
+const kindOf = (kind: string): string => (kind === 'page' ? t.trash.page : kind === 'section' ? t.trash.section : kind === '_document' ? t.trash.document : (types.find((type) => type.id === kind)?.singular ?? kind));
 
 async function attempt(work: () => Promise<void>): Promise<void> {
   problem = said = '';
@@ -37,7 +38,7 @@ const restore = (item: TrashItem) =>
   attempt(async () => {
     const answer = await api.putBack(item.id);
     trash = answer.trash;
-    said = say(item.published ? t.trash.backPublished : t.trash.back, { title: item.title });
+    said = say(item.published ? t.trash.backPublished : item.kind === '_document' ? t.trash.backDocument : t.trash.back, { title: item.title });
     onback(answer);
   });
 const forGood = (item: TrashItem) => {

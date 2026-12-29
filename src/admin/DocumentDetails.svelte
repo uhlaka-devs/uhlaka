@@ -5,9 +5,10 @@
  * who may open it (d6), and its versions: a new one uploaded over it keeps the
  * address, and an earlier one can be brought back (d4).
  */
+import type { Level } from '../core/index.ts';
 import { api, type DocumentCategory, type DocumentLimit, type LibraryDocument, signedIn } from './api.ts';
 import { categoryTree, indented } from './documentTree.ts';
-import { say, t } from './messages.ts';
+import { adminLanguage, say, t } from './messages.ts';
 
 let { name, categories, onchanged }: { name: string; categories: DocumentCategory[]; onchanged: (document: LibraryDocument) => void } = $props();
 
@@ -17,6 +18,9 @@ let address = $state('');
 let category = $state('');
 let published = $state(true);
 let who = $state<'' | 'signed' | 'members'>('');
+/** The member levels that may open it, when `who` is members; the levels the owner named, null while visitor accounts are off. */
+let chosen = $state<string[]>([]);
+let levels = $state<Level[] | null>(null);
 let busy = $state(false);
 let problem = $state('');
 let note = $state('');
@@ -30,6 +34,21 @@ function fill(given: LibraryDocument): void {
   category = given.category;
   published = given.published;
   who = given.limit?.who ?? '';
+  chosen = given.limit?.who === 'members' ? [...given.limit.levels] : [];
+}
+
+// The levels come from visitor accounts (ADR 0064 d3), as for a page's "Who sees it".
+$effect(() => {
+  void api.audiences(adminLanguage()).then(
+    (shown) => (levels = shown.levels ?? null),
+    () => (levels = null),
+  );
+});
+
+/** A level ticked or not: one at least stays, or members would mean nobody. */
+function toggleLevel(id: string, on: boolean): void {
+  const next = on ? [...chosen, id] : chosen.filter((l) => l !== id);
+  if (next.length) chosen = next;
 }
 
 $effect(() => {
@@ -42,9 +61,16 @@ $effect(() => {
   );
 });
 
-const limitOf = (): DocumentLimit => (who === 'signed' ? { who: 'signed' } : who === 'members' && document?.limit?.who === 'members' ? document.limit : null);
+const limitOf = (): DocumentLimit => (who === 'signed' ? { who: 'signed' } : who === 'members' && chosen.length ? { who: 'members', levels: [...chosen] } : null);
+const sameLevels = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((l) => b.includes(l));
 const changed = $derived(
-  !!document && (title.trim() !== document.title || address.trim() !== document.name || category !== document.category || published !== document.published || who !== (document.limit?.who ?? '')),
+  !!document &&
+    (title.trim() !== document.title ||
+      address.trim() !== document.name ||
+      category !== document.category ||
+      published !== document.published ||
+      who !== (document.limit?.who ?? '') ||
+      (who === 'members' && !sameLevels(chosen, document.limit?.who === 'members' ? document.limit.levels : []))),
 );
 
 async function work(step: () => Promise<{ document: LibraryDocument }>, said = t.documents.saved): Promise<void> {
@@ -107,12 +133,30 @@ const when = (iso: string): string => {
         {#if !published}<small class="hint">{t.documents.publishedHint}</small>{/if}
         <label class="field">
           <span>{t.documents.who}</span>
-          <select bind:value={who} data-document-who>
+          <select
+            bind:value={who}
+            onchange={() => {
+              if (who === 'members' && !chosen.length && levels?.[0]) chosen = [levels[0].id];
+            }}
+            data-document-who
+          >
             <option value="">{t.documents.everyone}</option>
             <option value="signed">{t.documents.signed}</option>
-            {#if document.limit?.who === 'members'}<option value="members">{say(t.documents.members, { levels: document.limit.levels.join(', ') })}</option>{/if}
+            {#if levels?.length || document.limit?.who === 'members'}<option value="members">{t.documents.membersOf}</option>{/if}
           </select>
         </label>
+        {#if who === 'members'}
+          <fieldset class="levels" data-document-levels>
+            <legend>{t.documents.levels}</legend>
+            {#each levels ?? [] as level (level.id)}
+              <label class="check"><input type="checkbox" checked={chosen.includes(level.id)} onchange={(e) => toggleLevel(level.id, e.currentTarget.checked)} data-document-level={level.id} /><span>{level.name}</span></label>
+            {/each}
+            <!-- A level the document names that is no longer among the owner's: shown, so it can be taken off. -->
+            {#each chosen.filter((id) => !(levels ?? []).some((l) => l.id === id)) as gone (gone)}
+              <label class="check"><input type="checkbox" checked onchange={(e) => toggleLevel(gone, e.currentTarget.checked)} data-document-level={gone} /><span>{gone}</span></label>
+            {/each}
+          </fieldset>
+        {/if}
         <p class="row">
           <button type="submit" class="primary" disabled={!changed || busy || !title.trim()} data-document-save>{t.documents.save}</button>
           {#if note}<span class="hint" role="status">{note}</span>{/if}
@@ -150,6 +194,8 @@ const when = (iso: string): string => {
   .document { display: grid; gap: var(--sp-3); }
   form { display: grid; gap: var(--sp-2); }
   .check { display: flex; align-items: center; gap: var(--sp-2); }
+  .levels { display: grid; gap: 0.2rem; margin: 0; padding: 0 0 0 var(--sp-6); border: 0; }
+  .levels legend { padding: 0; margin-bottom: var(--sp-1); color: var(--on-surface-variant); font-size: var(--size-s); }
   .row { display: flex; align-items: center; gap: var(--sp-2); margin: 0; }
   .title { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
   h3 { margin: 0 0 var(--sp-2); font-size: var(--size-m); }
