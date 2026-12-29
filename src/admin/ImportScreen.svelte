@@ -12,13 +12,14 @@ import { api, type ImportPreview, type ImportProgress } from './api.ts';
 import { say, t } from './messages.ts';
 
 /** What the import brought over, in as many sentences as it needs. */
-function summary(r: { pages: number; posts: number; entries: number; drafts: number; images: number; redirects: number; menu: boolean; products?: number; coupons?: number; reviews?: number; changed?: number }): string {
+function summary(r: { pages: number; posts: number; entries: number; drafts: number; images: number; documents?: number; redirects: number; menu: boolean; products?: number; coupons?: number; reviews?: number; changed?: number }): string {
   // A list of products (ADR 0158) brings nothing else.
   if (r.changed !== undefined) return [say(t.imp.csvSummary, { count: r.products ?? 0 }), say(t.imp.csvSummaryChanged, { count: r.changed })].join(' ');
   return [
     r.products || r.coupons || r.reviews ? say(t.imp.summaryShop, { products: r.products ?? 0, coupons: r.coupons ?? 0, reviews: r.reviews ?? 0 }) : '',
     say(t.imp.summary, { pages: r.pages, posts: r.posts, drafts: r.drafts, images: r.images }),
     r.entries ? say(t.imp.summaryEntries, { count: r.entries }) : '',
+    r.documents ? say(t.imp.summaryDocuments, { count: r.documents }) : '',
     r.menu ? t.imp.summaryMenu : '',
     r.redirects ? say(t.imp.summaryRedirects, { count: r.redirects }) : '',
   ]
@@ -288,6 +289,7 @@ onMount(() =>
             <li><strong>{preview.forms ?? 0}</strong> {t.imp.formCount}</li>
           {/if}
           <li><strong>{preview.images}</strong> {preview.kind === 'uhlaka' ? t.imp.files : t.imp.images}</li>
+          {#if preview.documents}<li><strong>{preview.documents}</strong> {t.imp.documents}</li>{/if}
           <li><strong>{preview.redirects}</strong> {t.imp.redirects}</li>
         </ul>
 
@@ -326,8 +328,8 @@ onMount(() =>
             <p class="hint">{t.imp.settingsContentHint}</p>
           {/if}
         {:else}
-          <label class="check"><input type="checkbox" bind:checked={images} data-import-images /> {t.imp.copyImages}</label>
-          <p class="hint">{t.imp.copyImagesHint}</p>
+          <label class="check"><input type="checkbox" bind:checked={images} data-import-images /> {preview.documents ? t.imp.copyFiles : t.imp.copyImages}</label>
+          <p class="hint">{preview.documents ? t.imp.copyFilesHint : t.imp.copyImagesHint}</p>
           <label class="check"><input type="checkbox" bind:checked={settings} data-import-settings /> {t.imp.settings}</label>
           <p class="hint">{preview.menu ? t.imp.settingsHint : t.imp.settingsNoMenu}</p>
         {/if}

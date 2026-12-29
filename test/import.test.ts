@@ -17,6 +17,7 @@ import plain from '../styles/plain.json';
 
 const siteStyle = parseSiteStyle(plain).siteStyle as SiteStyle;
 const WXR = await Bun.file(new URL('./fixtures/wordpress.xml', import.meta.url)).text();
+const PDF = new TextEncoder().encode('%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n');
 const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='), (c) => c.charCodeAt(0));
 const plan = () => planImport(WXR, '2026-11-17');
 
@@ -198,7 +199,7 @@ describe('a WordPress export as a plan', () => {
 
   test('the owner is told what did not come over', async () => {
     const notes = plan().notes.join('\n');
-    for (const said of ['2 menus', 'latest-posts', 'column layouts', 'contact-form-7', 'scripts', 'embedded media', '"Secret"', 'Links to files', '1 comment not', '"product"', 'sit at the top level']) {
+    for (const said of ['2 menus', 'latest-posts', 'column layouts', 'contact-form-7', 'scripts', 'embedded media', '"Secret"', '1 comment not', '"product"', 'sit at the top level']) {
       expect(notes).toContain(said);
     }
     expect(notes).not.toMatch(/\btags?\b[^\n]*not imported/);
@@ -255,7 +256,7 @@ describe('carrying the plan out', () => {
   const fetchImage = async (url: string): Promise<Uint8Array> => {
     fetched.push(url);
     if (url.endsWith('pic2.png')) throw new Error('the old site answered 404');
-    return PNG;
+    return url.endsWith('.pdf') ? PDF : PNG;
   };
 
   beforeEach(async () => {
@@ -272,9 +273,9 @@ describe('carrying the plan out', () => {
 
   test('images are copied into the site and the pages point at the copies; one that fails stays where it was and is named', async () => {
     const report = await runImport(store, plan(), { fetchImage, fresh: true });
-    expect(report).toMatchObject({ pages: 4, posts: 2, drafts: 2, images: 1, redirects: 7, menu: true });
-    expect(fetched.sort()).toHaveLength(2);
-    const [stored] = await store.media();
+    expect(report).toMatchObject({ pages: 4, posts: 2, drafts: 2, images: 1, documents: 1, redirects: 7, menu: true });
+    expect(fetched.sort()).toHaveLength(3);
+    const [stored] = (await store.media()).filter((m) => !m.document);
     expect(stored?.label).toBe('photo.jpg');
     expect(JSON.stringify(await store.draft(''))).toContain(stored?.path as string);
     expect((await store.publishedPosts())[0]?.cover?.src).toBe(stored?.path as string);
@@ -307,6 +308,56 @@ describe('carrying the plan out', () => {
     }
   });
 
+  test('documents linked or listed go into the library, and the links lead to their fixed address (ADR 0169 d10)', async () => {
+    const wxr = WXR.replace(
+      '</channel>',
+      `<item><title>Annual report 2024</title><wp:post_id>90</wp:post_id><wp:post_parent>0</wp:post_parent><wp:status><![CDATA[inherit]]></wp:status><wp:post_type><![CDATA[attachment]]></wp:post_type><wp:attachment_url><![CDATA[https://old.example/wp-content/uploads/2024/02/Report-2024.pdf]]></wp:attachment_url></item>
+<item><title>Paid guide</title><wp:post_id>91</wp:post_id><wp:post_parent>0</wp:post_parent><wp:status><![CDATA[inherit]]></wp:status><wp:post_type><![CDATA[attachment]]></wp:post_type><wp:attachment_url><![CDATA[https://old.example/wp-content/uploads/woocommerce_uploads/guide.pdf]]></wp:attachment_url></item>
+<item><title>Board minutes</title><wp:post_id>92</wp:post_id><wp:post_parent>6</wp:post_parent><wp:status><![CDATA[inherit]]></wp:status><wp:post_type><![CDATA[attachment]]></wp:post_type><wp:attachment_url><![CDATA[https://old.example/wp-content/uploads/minutes.docx]]></wp:attachment_url></item>
+</channel>`,
+    ).replace('price list</a>', 'price list</a> (<a href="https://old.example/wp-content/uploads/2024/01/prices.pdf#page=2">page 2</a>)');
+    const planned = planImport(wxr, '2026-11-17');
+    // The price list is linked; the report and the minutes are listed; a paid download of the shop never comes.
+    expect(planned.documents?.map((d) => d.url).sort()).toEqual([
+      'https://old.example/wp-content/uploads/2024/01/prices.pdf',
+      'https://old.example/wp-content/uploads/2024/02/Report-2024.pdf',
+      'https://old.example/wp-content/uploads/minutes.docx',
+    ]);
+    // The minutes belong to a private page, so they come unpublished.
+    expect(planned.documents?.find((d) => d.url.endsWith('minutes.docx'))?.hidden).toBe(true);
+    const docx = new Uint8Array([0x50, 0x4b, 0x03, 0x04, ...new TextEncoder().encode('[Content_Types].xml word/document.xml')]);
+    const pdf = (url: string): Uint8Array => new TextEncoder().encode(`%PDF-1.4\n% ${url}\n%%EOF\n`);
+    const old = async (url: string): Promise<Uint8Array> => (url.endsWith('.docx') ? docx : url.endsWith('.pdf') ? pdf(url) : PNG);
+    const report = await runImport(store, planned, { fetchImage: async (url, most) => (fetched.push(`${url} ${most}`), old(url)), fresh: true });
+    // A document may weigh more than an image.
+    expect(fetched.filter((f) => f.includes('.pdf')).every((f) => f.endsWith(` ${25 * 1024 * 1024}`))).toBe(true);
+    const library = await store.libraryDocuments();
+    // Without a title in the export, the file's name gives one.
+    const prices = library.find((d) => d.name === 'prices.pdf');
+    const annual = library.find((d) => d.title === 'Annual report 2024');
+    expect(prices).toMatchObject({ title: 'prices', path: '/media/documents/prices.pdf' });
+    expect(annual).toMatchObject({ name: 'report-2024.pdf', published: true });
+    expect(report.documents).toBe(3);
+    expect(library.find((d) => d.title === 'Board minutes')?.published).toBe(false);
+    expect(report.notes.join('\n')).toContain('One document belonged to a page or post that was not public');
+    // The page's links lead to the fixed address, the page asked kept.
+    const about = JSON.stringify(await store.draft('about'));
+    expect(about).toContain('"href":"/media/documents/prices.pdf"');
+    expect(about).toContain('"href":"/media/documents/prices.pdf#page=2"');
+    expect(about).not.toContain('old.example/wp-content/uploads/2024/01/prices.pdf');
+    expect(report.notes.join('\n')).not.toContain('Links to files');
+    // Importing again finds the same documents, and adds none.
+    await runImport(store, planImport(wxr, '2026-11-17'), { fetchImage: old, fresh: false });
+    expect(await store.libraryDocuments()).toHaveLength(library.length);
+  });
+
+  test('a document that cannot be copied is named, and its links stay on the old site', async () => {
+    const report = await runImport(store, plan(), { fetchImage: async (url) => (url.endsWith('.pdf') ? Promise.reject(new Error('larger than 25 MB')) : PNG), fresh: true });
+    expect(report.documents).toBe(0);
+    expect(report.notes.join('\n')).toContain('One document could not be copied into Media, and its links still point at the old site:\n    https://old.example/wp-content/uploads/2024/01/prices.pdf (larger than 25 MB)');
+    expect(JSON.stringify(await store.draft('about'))).toContain('https://old.example/wp-content/uploads/2024/01/prices.pdf');
+  });
+
   test('a page that is not an image is not stored as one', async () => {
     const report = await runImport(store, plan(), { fetchImage: async () => new TextEncoder().encode('<html>Not found, but 200</html>'), fresh: true });
     expect(report.images).toBe(0);
@@ -329,7 +380,7 @@ describe('carrying the plan out', () => {
     expect(first).toMatchObject({ pages: 3, images: 0, menu: false });
     expect((await store.draft('about'))?.title).toBe('My own about page');
     expect(await store.site()).toMatchObject({ name: 'Mine', menu: null });
-    expect(first.notes.join('\n')).toMatch(/2 images were not copied[\s\S]*the page "About & Team"/);
+    expect(first.notes.join('\n')).toMatch(/2 images and 1 document were not copied[\s\S]*the page "About & Team"/);
     const again = await runImport(store, plan(), { fetchImage: null, fresh: false });
     expect(again).toMatchObject({ pages: 0, posts: 0, redirects: 0 });
   });

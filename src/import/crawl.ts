@@ -107,14 +107,14 @@ async function ask(fetch: SiteFetch, address: string, accept: string, signal?: A
 }
 
 /** Pictures of the old site, wherever its service keeps them: public addresses only, at every redirect. */
-export const siteImages = (fetch: SiteFetch = publicFetch({ who: 'the import' })): FetchImage => async (address) => {
-  const { response } = await ask(fetch, address, 'image/*');
+export const siteImages = (fetch: SiteFetch = publicFetch({ who: 'the import' })): FetchImage => async (address, most = MEDIA_MAX_BYTES) => {
+  const { response } = await ask(fetch, address, most === MEDIA_MAX_BYTES ? 'image/*' : '*/*');
   if (!response.ok) {
     await response.body?.cancel();
     throw new Error(`the old site answered ${response.status}`);
   }
-  const bytes = await bodyOf(response, MEDIA_MAX_BYTES);
-  if (!bytes) throw new Error('larger than 10 MB');
+  const bytes = await bodyOf(response, most);
+  if (!bytes) throw new Error(`larger than ${Math.round(most / 1024 / 1024)} MB`);
   return bytes;
 };
 

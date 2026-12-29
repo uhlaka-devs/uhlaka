@@ -53,7 +53,7 @@ describe('an import from the admin (ADR 0012)', () => {
     const response = await call('/api/import/plan', { method: 'POST', body: WXR });
     expect(response.status).toBe(200);
     const preview = (await response.json()) as ImportPreview;
-    expect(preview).toMatchObject({ pages: 4, posts: 2, images: 2, redirects: 7, menu: true, types: [], others: [{ type: 'product', count: 1 }] });
+    expect(preview).toMatchObject({ pages: 4, posts: 2, images: 2, documents: 1, redirects: 7, menu: true, types: [], others: [{ type: 'product', count: 1 }] });
     expect(preview.site.url).toStartWith('http');
     expect(preview.notes.length).toBeGreaterThan(0);
     expect(JSON.stringify([await store.pages(), await store.posts(), await store.site(), await store.media(), await store.redirects()])).toBe(before);
@@ -82,14 +82,15 @@ describe('an import from the admin (ADR 0012)', () => {
     gate = new Promise((resolve) => (release = resolve));
     const started = await call('/api/import/run?types=product', { method: 'POST', body: WXR });
     expect(started.status).toBe(202);
-    expect(await started.json()).toEqual({ status: 'running', done: 0, total: 2 });
+    expect(await started.json()).toEqual({ status: 'running', done: 0, total: 3 });
     expect((await call('/api/import/run', { method: 'POST', body: WXR })).status).toBe(409);
     // Forgetting does not stop it.
     expect(await (await call('/api/import', { method: 'DELETE' })).json()).toMatchObject({ status: 'running' });
     release();
     const done = await finished();
-    expect(done).toMatchObject({ status: 'done', report: { pages: 2, posts: 2, entries: 1, images: 2, menu: false } });
-    expect(fetched).toHaveLength(2);
+    // The price list is not a PDF here (the fake old site answers a picture), so it is named and left.
+    expect(done).toMatchObject({ status: 'done', report: { pages: 2, posts: 2, entries: 1, images: 2, documents: 0, menu: false } });
+    expect(fetched).toHaveLength(3);
     // The site kept its own name, menu and home page; the content came beside them.
     expect((await store.site()).name).toBe(DEMO_SITE.name);
     expect((await store.draft(''))?.title).toBe(DEMO_PAGES.find((p) => p.slug === '')?.title as string);

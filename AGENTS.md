@@ -847,6 +847,16 @@ What Uhlaka is and what it does: [README.md](README.md),
   blocks must fill them too. Every document or category change is in
   `TOUCHING`. Past `DOCUMENT_PAGE` (25) the site's script adds the search,
   order and pages (`data-documents`).
+  The WordPress import brings documents (d10): `planImport` lists in
+  `plan.documents` those the content links to on the old site and the
+  attachments that are documents (`isDocumentAddress`), never a shop's paid
+  download (`woocommerce_uploads`, `_downloadable_files`); one belonging to
+  an entry that was not public comes unpublished (`hidden`). `runImport`
+  fetches them with the same `FetchImage`, given the document limit
+  (`MAX_BYTES.document`), keeps them through `addDocument` one at a time,
+  and points every text that is a copied address (a link's `href`, a field)
+  at the fixed address, its `#…` kept. One not copied is named in the notes
+  and keeps the old address.
 - **Mail** goes one way for everything the site sends (`siteMailer` in
   `src/site/site-mail.ts`): the environment's server, else Settings →
   E-mail, else the platform's; a form's or a comment's notice goes to
@@ -881,8 +891,9 @@ What Uhlaka is and what it does: [README.md](README.md),
   in R2; with the library in S3, the folder on the server or the owner's
   `privateBucket`. Never `store.files` for them. `keepShopFilesPrivate`
   moves out those an older program left in the public bucket.
-- **Pictures fetched by an import** go through `imageFetcher` (public
-  addresses only, each redirect checked), never a plain `fetch`.
+- **Pictures and documents fetched by an import** go through `imageFetcher`
+  (public addresses only, each redirect checked, at most the size it is
+  given), never a plain `fetch`.
 - **The store** (`Store`, `src/site/store.ts`) is one class written in
   parts, each in its own file and extending the one before: `store-base.ts`
   (the database, files, events, settings and style), then `store-pages.ts`,
