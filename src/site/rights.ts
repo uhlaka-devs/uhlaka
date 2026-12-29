@@ -107,6 +107,13 @@ export const RIGHTS: readonly Right[] = [
   { path: '/api/media', methods: ['DELETE'], who: 'editors', refused: 'only the owner and the editors delete from the library' },
   { path: '/api/media', methods: ['PUT'], who: 'editors', refused: 'only the owner and the editors rename files and describe pictures' },
   { path: '/api/media', who: 'everyone' },
+  // The library of documents (ADR 0169): anyone reads it and adds a document, as they add a file to Media; a new version,
+  // a change, a category or a deletion changes what a published page links to, and is the owner's and the editors'.
+  { path: '/api/documents', methods: READ, who: 'everyone' },
+  { path: '/api/documents', methods: ['POST'], who: 'everyone' },
+  { path: '/api/documents/one', methods: READ, who: 'everyone' },
+  { path: '/api/documents/plan', who: 'everyone' },
+  { start: '/api/documents', who: 'editors', refused: 'only the owner and the editors change documents and their categories' },
   // An extension's screen run for each row of a list is the staff's (`/api/extensions/<name>/each…`).
   { pattern: /^\/api\/extensions[^/]*\/[^/]*\/each(\/|$)/, who: 'editors' },
   {

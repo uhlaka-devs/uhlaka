@@ -8,7 +8,7 @@
  * (ADR 0064 d6), and even then without anything to sign in with; so are the
  * shop's orders, which name their buyers (ADR 0065).
  */
-import { type Audience, type ContentType, type Focus, type Form, type Layout, type Level, mediaNameOf, normalizeShopSettings, type Redirect, type Site, SITE_PAGES, type SitePage, slugify, type SiteStyle } from '../core/index.ts';
+import { type Audience, type ContentType, type Focus, type Form, type Layout, type Level, mediaNameOf, documentNameOf, normalizeShopSettings, type Redirect, type Site, SITE_PAGES, type SitePage, slugify, type SiteStyle } from '../core/index.ts';
 import type { Store } from './store.ts';
 import { normalizeVisitorSettings } from '../parts/visitors/gate.ts';
 import type { ContentVisitor } from '../parts/visitors/transfer.ts';
@@ -145,7 +145,8 @@ export async function contentParts(store: Store): Promise<{ id: string; name: st
 /** Every `/media/…` a value names, anywhere inside it. */
 function mediaIn(value: unknown, into: Set<string>): Set<string> {
   if (typeof value === 'string') {
-    const name = mediaNameOf(value);
+    // A document by its fixed address (ADR 0169 d3), named so in the file.
+    const name = mediaNameOf(value) ?? documentNameOf(value);
     if (name) into.add(name);
   } else if (Array.isArray(value)) for (const inner of value) mediaIn(inner, into);
   else if (value && typeof value === 'object') for (const inner of Object.values(value)) mediaIn(inner, into);
@@ -258,10 +259,12 @@ export async function exportContent(store: Store, asked: string[] = [], now = ne
   const library = await store.media();
   const wanted = whole ? new Set(library.map((m) => m.name)) : mediaIn(file, new Set());
   for (const item of library) {
-    if (!wanted.has(item.name)) continue;
+    // A document is carried under its name, so the pages linking to its address find it again (ADR 0169 d3).
+    const named = item.document?.name ?? item.name;
+    if (!wanted.has(named)) continue;
     const kept = await store.mediaFile(item.name);
     if (!kept) continue;
-    file.media.push({ name: item.name, label: item.label, ...(item.alt ? { alt: item.alt } : {}), data: base64(kept.bytes), variants: [], ...(item.focus ? { focus: item.focus } : {}) });
+    file.media.push({ name: named, label: item.label, ...(item.alt ? { alt: item.alt } : {}), data: base64(kept.bytes), variants: [], ...(item.focus ? { focus: item.focus } : {}) });
   }
   return file;
 }

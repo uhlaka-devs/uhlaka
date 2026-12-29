@@ -13,7 +13,7 @@ import { INSIDER_COOKIE, SESSION_COOKIE } from './accounts.ts';
 import { mediaResponse } from './serve-media.ts';
 import { acceptsGzip, COMPRESS_MIN_BYTES, COMPRESSIBLE, gzipKept, gzipTag, sameTag } from './compress.ts';
 import { faviconOf } from './favicon.ts';
-import { cleanServices, closedEnded, closedFile, closedOf, retryAfter, contentTypes, CURRENCY_COOKIE, currenciesShown, currencyCode, EMBED_ORIGINS, fillSections, hasWho, LANGUAGE_COOKIE, mediaKindOf, mediaNameOf, measures, nextWhoChange, preferredLanguage, prefixOf, redirectMatcher, type RedirectAnswer, serviceOrigins, type SiteServices, showWho, type SitePage, VISITOR_MARKS, whoAsksVisitor } from '../core/index.ts';
+import { cleanServices, closedEnded, closedFile, closedOf, retryAfter, contentTypes, CURRENCY_COOKIE, currenciesShown, currencyCode, EMBED_ORIGINS, fillSections, hasWho, LANGUAGE_COOKIE, mediaKindOf, mediaNameOf, DOCUMENTS_PREFIX, documentPath, measures, nextWhoChange, preferredLanguage, prefixOf, redirectMatcher, type RedirectAnswer, serviceOrigins, type SiteServices, showWho, type SitePage, VISITOR_MARKS, whoAsksVisitor } from '../core/index.ts';
 import { fillVisitorParts, hasVisitorParts } from './visitor-parts.ts';
 import { wordsFor } from '../blocks/words.ts';
 import { lockCookie, lockedPage } from './locks.ts';
@@ -128,6 +128,8 @@ const refererOf = (request: Request): string => {
 const HIDDEN = new Set(['_redirects', '.htaccess']);
 /** The library's files: answered by their own name, kept a year by any cache already. */
 const MEDIA_PREFIX_PATH = '/media/';
+/** Where documents are served (ADR 0169 d3), as a path of the built site. */
+const DOCUMENTS_OWN = DOCUMENTS_PREFIX.slice(1);
 /** The cookie the owner's link leaves (ADR 0139 d3), and the link's address. */
 const CLOSED_COOKIE = 'uhlaka_open';
 const CLOSED_OPEN = /^\/_\/open\/([A-Za-z0-9_-]{1,100})$/;
@@ -495,6 +497,32 @@ export function startRuntime(
     });
   };
 
+  /**
+   * A document at its fixed address (ADR 0169 d3, d6): null when there is no
+   * such document, or it is withdrawn, so the site's own 404 answers. An old
+   * name leads to the new one. Never kept for long by a browser or a cache in
+   * between: its ETag is its version's, so a new version reaches everyone at
+   * once, and one limited to some visitors is kept by none.
+   */
+  async function documentAnswer(request: Request, url: URL, name: string): Promise<Response | null> {
+    // Already decoded, as every path of the site is; a name is lower case, whatever a link wrote.
+    const asked = name.toLowerCase();
+    const at = await store.documentAt(asked);
+    if (!at) return null;
+    if (at !== asked) return new Response(null, { status: 301, headers: { location: documentPath(at), 'cache-control': 'public, max-age=3600' } });
+    const found = await store.documentFile(at);
+    if (!found || !found.document.published) return null;
+    const limit = found.document.limit;
+    if (limit) {
+      const closed = await visitors.guard(request, url, limit, (await store.site()).language);
+      if (closed) return closed;
+    }
+    const etag = `"${found.document.file}"`;
+    const kept = { etag, 'cache-control': limit ? 'private, no-store' : 'public, max-age=0, must-revalidate' };
+    if (sameTag(request, etag)) return new Response(null, { status: 304, headers: kept });
+    return mediaResponse(request, at, { type: found.type, blob: found.blob, label: found.document.title }, { ...HEADERS, ...kept });
+  }
+
   /** /_/health and /_/metrics (ADR 0110 d4, d5). The clock is this runtime's own, made below, unless it is part of an editor. */
   let ownClock: (() => ClockState) | null = null;
   const operated = operator(store, { shared: () => shared.status(), clock: () => (options.clock ? options.clock() : (ownClock?.() ?? null)), backups: options.backups ?? (() => false) });
@@ -718,7 +746,18 @@ export function startRuntime(
     if (greeting?.location) return new Response(null, { status: 302, headers: { location: greeting.location, vary: 'Accept-Language, Cookie', 'cache-control': 'private, no-store' } });
     // The site's icon where tools ask for it without reading a page (ADR 0117 d1), made once for each icon chosen.
     if (own === 'favicon.ico') return favicon(request);
-    const found = await builder.file(own);
+    // A document of the library at its fixed address (ADR 0169 d3), read from the library at each ask, never from the build.
+    if (own.startsWith(DOCUMENTS_OWN)) {
+      const answer = await documentAnswer(request, url, own.slice(DOCUMENTS_OWN.length));
+      if (answer) return answer;
+    }
+    // The build keeps only a mark for a document: one not answered above is not there for this visitor.
+    const found = own.startsWith(DOCUMENTS_OWN) ? undefined : await builder.file(own);
+    // A document's address from before the library of documents (d8), named by its bytes: it leads to the document now.
+    if (!found && /^media\/[a-f0-9]{32}\.[a-z0-9]{2,4}$/.test(own)) {
+      const moved = await store.documentAt(own.slice('media/'.length));
+      if (moved) return new Response(null, { status: 301, headers: { location: documentPath(moved), 'cache-control': 'public, max-age=3600' } });
+    }
     const body = found ? contentsOf(own, found.body) : undefined;
     // An old address the export keeps answers here with a real 301, as Cloudflare and Apache do with its lists (ADR 0036).
     const moved = typeof body === 'string' ? /<meta http-equiv="refresh" content="0; url=([^"]+)">/.exec(body)?.[1] : undefined;

@@ -17,6 +17,8 @@ const dir = await mkdtemp(join(tmpdir(), 'uhlaka-shop-private-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
 
 const PDF = new TextEncoder().encode('%PDF-1.7\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF\n');
+// A file of the library that is not a document: a document is kept with the files sold (ADR 0169 d6).
+const SOUND = new Uint8Array([...new TextEncoder().encode('OggS\0\x02'), ...new Uint8Array(20)]);
 const BOOK = new TextEncoder().encode('%PDF-1.7\n% the book sold\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF\n');
 const STORAGE = { on: false, endpoint: 'https://acc.r2.cloudflarestorage.com', bucket: 'files', region: 'auto', accessKeyId: 'id', secretAccessKey: 'secret', prefix: 'media/', publicUrl: 'https://media.atelier.example', privateBucket: '' };
 
@@ -38,7 +40,7 @@ describe('files sold, with the library in a public bucket', () => {
   test('they stay on the server when the library moves to the bucket, and come back with it', async () => {
     const store = await shop('stay');
     try {
-      const picture = await store.addMedia(PDF, 'menu.pdf');
+      const picture = await store.addMedia(SOUND, 'jingle.ogg');
       const sold = await store.addShopFile(BOOK, 'The book');
       const bucket = fakeS3();
       expect(await store.moveMedia(bucket, STORAGE)).toBe(1);
@@ -70,16 +72,16 @@ describe('files sold, with the library in a public bucket', () => {
     const store = await shop('legacy');
     try {
       const sold = await store.addShopFile(BOOK, 'The book');
-      const both = await store.addShopFile(PDF, 'Menu, sold too');
+      const both = await store.addShopFile(SOUND, 'Jingle, sold too');
       const bucket = fakeS3();
       await store.moveMedia(bucket, STORAGE);
       // As an older program kept them: in the bucket, beside the library's files.
-      for (const [name, bytes] of [[sold.id, BOOK], [both.id, PDF]] as const) {
+      for (const [name, bytes] of [[sold.id, BOOK], [both.id, SOUND]] as const) {
         await bucket.write(name, bytes);
         await store.localFiles().remove(name);
       }
       // The same bytes uploaded to the library as well: its copy is the library's.
-      const inLibrary = await store.addMedia(PDF, 'menu.pdf');
+      const inLibrary = await store.addMedia(SOUND, 'jingle.ogg');
       expect(inLibrary.name).toBe(both.id);
 
       expect(await read(store, sold.id)).toBe(new TextDecoder().decode(BOOK));

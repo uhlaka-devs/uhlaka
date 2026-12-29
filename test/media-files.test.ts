@@ -46,9 +46,10 @@ describe('where the files are kept (d1)', () => {
       const folder = join(dir, 'kept-media');
       expect(store.mediaPlace()).toEqual({ kind: 'disk', where: folder, folder, shop: folder });
       for (const name of [picture.name, pdf.name, `${picture.name.split('.')[0]}-480.webp`, `${picture.name.split('.')[0]}-960.webp`]) expect(existsSync(onDisk(folder, name))).toBe(true);
-      const blob = await store.mediaBlob(pdf.name);
-      expect(blob?.label).toBe('menu.pdf');
-      expect(new Uint8Array(await (blob?.blob as Blob).arrayBuffer())).toEqual(PDF);
+      // A document is read through the library of documents (ADR 0169), by its title.
+      const blob = await store.mediaFile(pdf.name);
+      expect(blob?.label).toBe('menu');
+      expect(blob?.bytes).toEqual(PDF);
       // Nothing of the file is in the database.
       expect(statSync(site).size).toBeLessThan(200_000);
       // A file lost from the folder is a file the site does not have, not a broken answer.
@@ -163,12 +164,13 @@ describe('an S3 storage (d2)', () => {
 
       const bucket = fakeS3();
       const steps: number[] = [];
-      expect(await store.moveMedia(bucket, STORAGE, (done) => steps.push(done))).toBe(4);
-      expect(steps.at(-1)).toBe(4);
+      // The document stays on the server, where files sold are kept (ADR 0169 d6): three files move.
+      expect(await store.moveMedia(bucket, STORAGE, (done) => steps.push(done))).toBe(3);
+      expect(steps.at(-1)).toBe(3);
       expect(store.mediaPlace().kind).toBe('s3');
       expect(await store.mediaStorage()).toMatchObject({ on: true, bucket: 'files' });
-      expect((await bucket.names()).size).toBe(4);
-      expect((await store.localFiles().names()).size).toBe(0);
+      expect((await bucket.names()).size).toBe(3);
+      expect([...(await store.localFiles().names())]).toEqual([pdf.name]);
 
       const home = String((await publishedSite(store, true)).get('index.html'));
       const hash = picture.name.split('.')[0];
@@ -185,7 +187,7 @@ describe('an S3 storage (d2)', () => {
       // Another bucket while the files are in this one would leave them behind.
       await expect(store.setMediaStorage({ ...STORAGE, bucket: 'other' })).rejects.toThrow('move them back to the server first');
 
-      expect(await store.moveMedia(store.localFiles(), null)).toBe(4);
+      expect(await store.moveMedia(store.localFiles(), null)).toBe(3);
       expect(store.mediaPlace().kind).toBe('disk');
       expect(await store.mediaStorage()).toMatchObject({ on: false, bucket: 'files' });
       // Back on the server, the storage may be changed freely.

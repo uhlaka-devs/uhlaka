@@ -5,7 +5,7 @@
  */
 import { SQL } from 'bun';
 import { D1_PARAMS } from './d1.ts';
-import { type FontFace, typeIn, contactForm, normalizeForms, type Block, type ExtensionPackage, READY_LAYOUTS, type Focus, type MediaKind, normalizePage, normalizePost, normalizeRedirects, normalizeSite, type Audience, slugify, cleanWords, defaultTemplate, type Words, type Page, parseSiteStyle, type Redirect, POSTS_TYPE, contentTypes, languageName, prefixOf, baseSlug, keepWords, languageOf, localizeBlocks, type PageTranslation, placePages, wordsFrom, isObject, typeById, type ContentType, listed, type ExtensionEventName, type Site, type SiteStyle, isSitePage, type Closed, normalizeClosed, type SitePage, withOwnPart, fieldValueRows, type KeptPart, normalizeKept } from '../core/index.ts';
+import { type FontFace, typeIn, contactForm, normalizeForms, type Block, type ExtensionPackage, READY_LAYOUTS, type Focus, type MediaKind, type DocumentLimit, normalizePage, normalizePost, normalizeRedirects, normalizeSite, type Audience, slugify, cleanWords, defaultTemplate, type Words, type Page, parseSiteStyle, type Redirect, POSTS_TYPE, contentTypes, languageName, prefixOf, baseSlug, keepWords, languageOf, localizeBlocks, type PageTranslation, placePages, wordsFrom, isObject, typeById, type ContentType, listed, type ExtensionEventName, type Site, type SiteStyle, isSitePage, type Closed, normalizeClosed, type SitePage, withOwnPart, fieldValueRows, type KeptPart, normalizeKept } from '../core/index.ts';
 import { wordsFor } from '../blocks/words.ts';
 import { DAYS_KEPT, KINDS, summed } from '../../extensions/stats/rows.ts';
 import { type PackageSignature } from './signature.ts';
@@ -121,6 +121,12 @@ export interface MediaItem {
   variants: number[];
   /** The point that stays in sight when a page crops the picture (ADR 0100 d4); none: the middle. */
   focus?: Focus;
+  /**
+   * A document of the library (ADR 0169 d1): its name, the end of its fixed
+   * address (`path`), its category, whether it is published, who may open it
+   * and how many versions it has. `name` is then its current version's file.
+   */
+  document?: { name: string; category: string; published: boolean; limit: DocumentLimit; versions: number };
 }
 
 
@@ -383,6 +389,10 @@ export const BACKUP_TABLES = [
   'media_variants',
   'media_texts',
   'media_focus',
+  'document_categories',
+  'documents',
+  'document_versions',
+  'document_addresses',
   'messages',
   'message_answers',
   'message_files',

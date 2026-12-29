@@ -6,7 +6,7 @@
  * (ADR 0092): the entries of the content types in `replace` take the file's
  * version, for a site whose entries are written somewhere else.
  */
-import { type Audience, cleanFocus, cleanServices, FieldRulesError, type Coupon, type Focus, fromOldName, isObject, normalizeShopSettings, OLD_NAME, normalizeAudience, normalizeLevels, normalizePost, normalizeTypes, POSTS_TYPE, READY_LAYOUTS, reservedSlugs, type ContentType, type Layout, type Site, type SiteStyle, SITE_PAGES } from '../core/index.ts';
+import { type Audience, cleanFocus, cleanServices, FieldRulesError, type Coupon, type Focus, fromOldName, isObject, isDocumentName, mediaKindOf, normalizeShopSettings, OLD_NAME, normalizeAudience, normalizeLevels, normalizePost, normalizeTypes, POSTS_TYPE, READY_LAYOUTS, reservedSlugs, type ContentType, type Layout, type Site, type SiteStyle, SITE_PAGES } from '../core/index.ts';
 import { CONTENT_FORMAT, type ContentDoc, type ContentFile } from '../site/transfer.ts';
 import { cleanEmail, type Store } from '../site/store.ts';
 import { normalizeVisitorSettings } from '../parts/visitors/gate.ts';
@@ -225,7 +225,15 @@ export async function runContentImport(store: Store, file: ContentFile, options:
   let images = 0;
   for (const [i, item] of file.media.entries()) {
     try {
-      const stored = await store.addMedia(new Uint8Array(Buffer.from(item.data, 'base64')), item.label);
+      const bytes = new Uint8Array(Buffer.from(item.data, 'base64'));
+      // A document carried under its name keeps it, so the pages linking to its address find it (ADR 0169 d3).
+      if (isDocumentName(item.name) && mediaKindOf(item.name) === 'document') {
+        await store.addDocument(bytes, { label: item.name, title: item.label });
+        images++;
+        options.onImage?.(i + 1, file.media.length);
+        continue;
+      }
+      const stored = await store.addMedia(bytes, item.label);
       if (item.alt) await store.setMediaTexts(stored.name, { alt: item.alt }).catch(() => undefined);
       if (item.focus) await store.setMediaFocus(stored.name, item.focus).catch(() => undefined);
       images++;

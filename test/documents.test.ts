@@ -168,7 +168,9 @@ describe('documents, sound and video stored with the site', () => {
   test('each kind is stored under a name made from its bytes, and listed with its kind', async () => {
     const pdf = await store.addMedia(PDF, 'Meniu de vară.pdf');
     const video = await store.addMedia(MP4, 'clip.mp4');
-    expect(pdf.path).toMatch(/^\/media\/[a-f0-9]{32}\.pdf$/);
+    // A document is kept under that name, and served at an address that does not change (ADR 0169 d3).
+    expect(pdf.name).toMatch(/^[a-f0-9]{32}\.pdf$/);
+    expect(pdf.path).toBe('/media/documents/meniu-de-vara.pdf');
     expect(pdf.kind).toBe('document');
     expect(pdf.type).toBe('application/pdf');
     expect(video.kind).toBe('video');
@@ -217,7 +219,7 @@ describe('documents, sound and video stored with the site', () => {
     const pdf = await store.addMedia(PDF, 'menu.pdf');
     await link(pdf.path);
     const refused = await call(`/api/media?name=${pdf.name}`, { method: 'DELETE' });
-    expect(((await refused.json()) as { error: string }).error).toContain('this file is used on: Home');
+    expect(((await refused.json()) as { error: string }).error).toContain('this document is linked to on: Home');
     await store.publish('');
     const out = join(dir, 'out');
     expect(await exportSite(store, out)).toContain(pdf.path.slice(1));
@@ -238,8 +240,8 @@ describe('documents, sound and video stored with the site', () => {
       expect(part.status).toBe(206);
       expect(part.headers.get('content-type')).toBe('video/mp4');
       expect(new Uint8Array(await part.arrayBuffer())).toEqual(MP4.slice(0, 4));
-      // A file nothing published links to is not served by the site.
-      const other = await store.addMedia(PDF, 'draft.pdf');
+      // A file nothing published links to is not served by the site (a document is, at its own address: ADR 0169 d3).
+      const other = await store.addMedia(WEBM, 'draft.webm');
       expect((await runtime.fetch(new Request(`http://site${other.path}`))).status).toBe(404);
     } finally {
       runtime.stop();

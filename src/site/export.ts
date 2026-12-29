@@ -32,6 +32,7 @@ import {
   type PlacedPage,
   mediaKindOf,
   mediaNameOf,
+  documentNameOf,
   type MediaSize,
   mediaPath,
   listed,
@@ -1026,6 +1027,19 @@ export async function buildSite(
   if (site.shareImage) shown.push(['the picture for sharing, in Settings', site.shareImage.src]);
   if (site.icon) shown.push(['the icon of the site, in Settings', site.icon.src]);
   for (const [where, src] of shown) {
+    // A document's fixed address (ADR 0169 d3): a served site answers it from the library as it is asked for, published
+    // and open to the visitor or not; a static host is given its current version, and only one anyone may open.
+    const document = documentNameOf(src);
+    if (document) {
+      const path = `media/documents/${document}`;
+      if (all.has(path)) continue;
+      const bytes = out ? (out.media.has(`documents/${document}`) ? new Uint8Array(0) : null) : await media(`documents/${document}`);
+      if (!bytes) throw new Error(`${where} links to a document this site does not have: ${src}`);
+      if (!out && !site.served && !bytes.length) throw new Error(`${where} links to a document that is withdrawn or open only to some visitors, which a static host cannot tell apart: ${src}. Publish it for everyone, or take the link away.`);
+      // A served site keeps only a mark, which the site check reads; the runtime answers the address itself.
+      await emit(path, () => 'media', () => bytes);
+      continue;
+    }
     const name = mediaNameOf(src);
     if (!name || all.has(src.slice(1))) continue;
     // A site kept by its server reads its files from the library as they are asked for (ADR 0099 d4): only marked here.
@@ -1429,7 +1443,17 @@ export async function publishedSite(store: Store, served = false, targets?: Map<
   const locks = new Set(await store.lockedPages());
   const locked = Object.fromEntries(pages.filter((p) => locks.has(p.of)).map((p) => [pagePath(p.slug), p.of]));
   // A served site reads each file from where it is kept when a visitor asks (ADR 0100): the build only learns that it is there.
-  const media: MediaSource = async (name) => (served ? ((await store.hasMedia(name)) ? new Uint8Array(0) : null) : ((await store.mediaFile(name))?.bytes ?? null));
+  const media: MediaSource = async (name) => {
+    // A document (ADR 0169): a served site only learns it is there; a static host gets the bytes of one anyone may open,
+    // and nothing (an empty file, not written) for one withdrawn or limited, whose link leads nowhere there.
+    if (name.startsWith('documents/')) {
+      const found = await store.documentFile(name.slice('documents/'.length));
+      if (!found) return null;
+      if (served || !found.document.published || found.document.limit) return new Uint8Array(0);
+      return new Uint8Array(await found.blob.arrayBuffer());
+    }
+    return served ? ((await store.hasMedia(name)) ? new Uint8Array(0) : null) : ((await store.mediaFile(name))?.bytes ?? null);
+  };
   // Pictures kept in an S3 storage are read by visitors from its public address (ADR 0100 d2).
   const storage = served && store.mediaPlace().kind === 's3' ? await store.mediaStorage() : null;
   const address = storage?.publicUrl ? (name: string) => `${storage.publicUrl}/${`${storage.prefix}${name}`.split('/').map(encodeURIComponent).join('/')}` : null;

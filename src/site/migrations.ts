@@ -197,6 +197,15 @@ export const MIGRATIONS: readonly Migration[] = [
     // A new table, `extension_claims`, which the schema makes; nothing that was there changes.
     up: async () => {},
   },
+  {
+    to: 25,
+    what: "the library's documents get a category, versions and an address that does not change (ADR 0169 d8)",
+    // Four new tables, which the schema makes; every document of the library becomes one of them, in no category, published,
+    // its file kept where files sold are (ADR 0163), and the pages that link to it lead to its new address.
+    up: async (_db, store) => {
+      await store.documentsFromMedia();
+    },
+  },
 ];
 
 /** The schema version from which the site's key for signing in is kept outside the database. */

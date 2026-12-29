@@ -29,7 +29,7 @@ import { isValkeyAddress, openShared, type Shared, shownAddress, switchable, tes
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compile } from 'svelte/compiler';
-import { SECTION_KIND, takeWords, cleanRow, EXTENSION_PACKAGE_MAX_BYTES, extensionWord, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, MEDIA_PREFIX, UPLOAD_MAX_BYTES, normalizePage, contentTypes, normalizePost, parseSiteStyle, POSTS_TYPE, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss, fontSlug, SITE_PAGE_KIND, stockKey, cleanPerson, PEOPLE_AT_ONCE, type PersonBrought } from '../core/index.ts';
+import { SECTION_KIND, takeWords, cleanRow, EXTENSION_PACKAGE_MAX_BYTES, extensionWord, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, MEDIA_PREFIX, DOCUMENTS_PREFIX, UPLOAD_MAX_BYTES, normalizePage, contentTypes, normalizePost, parseSiteStyle, POSTS_TYPE, type SiteStyle, siteStyleCss, FONTS_PATH, fontFacesCss, fontSlug, SITE_PAGE_KIND, stockKey, cleanPerson, PEOPLE_AT_ONCE, type PersonBrought } from '../core/index.ts';
 import { type SiteFetch } from '../import/crawl.ts';
 import { type FetchImage, IMPORT_MAX_BYTES } from '../import/run.ts';
 import { PREVIEW_PATH, previewToken, readPreviewToken } from './preview.ts';
@@ -973,6 +973,7 @@ export async function startEditor(
     if (inbox) return inbox;
     const media = await mediaApi(request, url);
     if (media) return media;
+    if (url.pathname === '/api/documents' || url.pathname.startsWith('/api/documents/')) return documentsApi(request, url, me);
     if (url.pathname === '/api/fonts' || url.pathname.startsWith('/api/fonts/')) return fontsApi(request, url);
     // A file a product gives its buyers (ADR 0126 d2): the body is the file itself.
     if (url.pathname === '/api/shop/files') return shop.admin(request, url, me, {});
@@ -1092,6 +1093,66 @@ export async function startEditor(
       }
     }
     return null;
+  }
+
+  /**
+   * The library of documents (ADR 0169): the documents and their categories,
+   * one document with its versions and where it is linked to, a new document
+   * or version (the body is the file itself), what a set of files dropped on
+   * Media would do (d5), and changes.
+   */
+  async function documentsApi(request: Request, url: URL, me: User): Promise<Response> {
+    const name = url.searchParams.get('name') ?? '';
+    const listed = async () => ({ documents: await store.libraryDocuments(), categories: await store.documentCategories() });
+    const bytes = async (): Promise<Uint8Array | Response> => {
+      if (Number(request.headers.get('content-length') ?? 0) > UPLOAD_MAX_BYTES) return json({ error: `the file is too large: at most ${UPLOAD_MAX_BYTES / 1024 / 1024} MB` }, 413);
+      return new Uint8Array(await request.arrayBuffer());
+    };
+    const asked = async (): Promise<Record<string, unknown>> => {
+      const read = (await request.json().catch(() => ({}))) as unknown;
+      return read && typeof read === 'object' && !Array.isArray(read) ? (read as Record<string, unknown>) : {};
+    };
+    switch (`${request.method} ${url.pathname}`) {
+      case 'GET /api/documents':
+        return json(await listed());
+      case 'POST /api/documents': {
+        const file = await bytes();
+        if (file instanceof Response) return file;
+        const document = await store.addDocument(file, { label: url.searchParams.get('label') ?? '', category: url.searchParams.get('category') ?? '' }, me.id);
+        return json({ document, ...(await listed()) });
+      }
+      case 'PUT /api/documents':
+        return json({ document: await store.setDocument(name, await asked()), ...(await listed()) });
+      case 'DELETE /api/documents':
+        await store.deleteDocument(name);
+        return json(await listed());
+      case 'GET /api/documents/one': {
+        const document = await store.libraryDocument(name);
+        return document ? json({ document, usedBy: await store.documentUsedBy(name) }) : json({ error: 'no such document' }, 404);
+      }
+      case 'POST /api/documents/plan': {
+        const files = (await asked()).files;
+        return json({ plan: await store.planDocuments(Array.isArray(files) ? files : []) });
+      }
+      case 'POST /api/documents/version': {
+        const file = await bytes();
+        if (file instanceof Response) return file;
+        return json({ document: await store.addDocumentVersion(name, file, me.id), ...(await listed()) });
+      }
+      case 'POST /api/documents/restore':
+        return json({ document: await store.restoreDocumentVersion(name, String((await asked()).file ?? '')), ...(await listed()) });
+      case 'POST /api/documents/categories': {
+        const given = await asked();
+        return json({ category: await store.addDocumentCategory(given.name, given.parent ?? ''), ...(await listed()) });
+      }
+      case 'PUT /api/documents/categories':
+        return json({ category: await store.setDocumentCategory(url.searchParams.get('id') ?? '', await asked()), ...(await listed()) });
+      case 'DELETE /api/documents/categories':
+        await store.deleteDocumentCategory(url.searchParams.get('id') ?? '');
+        return json(await listed());
+      default:
+        return json({ error: 'not found' }, 404);
+    }
   }
 
   /** The media library's words: pictures described by an extension, files renamed and described. */
@@ -1631,7 +1692,8 @@ export async function startEditor(
     }
     // A site just installed on a platform (ADR 0087 d3): its address leads to the first page, which asks for the setup code.
     if (url.pathname === '/' && request.method === 'GET' && people && (await people.asksCode())) return new Response(null, { status: 302, headers: { location: '/admin/', 'cache-control': 'no-store' } });
-    if (!ADMIN_PATHS.has(url.pathname) && !url.pathname.startsWith('/admin/') && !url.pathname.startsWith(MEDIA_PREFIX)) return barred(request, url, ip);
+    // A document's fixed address is the site's (ADR 0169 d3): published or not, and who may open it, are decided there.
+    if (!ADMIN_PATHS.has(url.pathname) && !url.pathname.startsWith('/admin/') && (!url.pathname.startsWith(MEDIA_PREFIX) || url.pathname.startsWith(DOCUMENTS_PREFIX))) return barred(request, url, ip);
     if (url.pathname === SIGN_OUT_PATH && request.method === 'POST' && people) {
       // The admin bar's form (ADR 0075): the session ends, and the person is left on the page, as a visitor.
       // A form from another site is refused, by its Origin or Referer (ADR 0106, amended 2026-12-18); the cookie is SameSite=Strict, so it would not come with one either.
@@ -1645,6 +1707,8 @@ export async function startEditor(
     if (url.pathname.startsWith(MEDIA_PREFIX)) {
       // An <img> cannot carry the token, so a stored file is read without it. Its name is the hash of its bytes.
       const name = url.pathname.slice(MEDIA_PREFIX.length);
+      // A document's address from before its fixed one (ADR 0169 d8): the site leads it there.
+      if (await store.documentAt(name)) return barred(request, url, ip);
       const file = await store.mediaBlob(name);
       return file ? mediaResponse(request, name, file, SECURITY) : json({ error: 'not found' }, 404);
     }

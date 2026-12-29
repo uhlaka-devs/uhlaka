@@ -288,9 +288,10 @@ export class Store extends StoreExtensions {
     for (const table of [...BACKUP_TABLES, ...optional]) {
       const key = TABLE_KEYS[table] as string[];
       // The files products give (ADR 0126 d2) are carried the same way.
-      const withFile = ((table === 'media' || table === 'media_variants') && !inDatabase) || table === 'shop_files';
+      // And the versions of the library's documents (ADR 0169 d4), by the file each names.
+      const withFile = ((table === 'media' || table === 'media_variants') && !inDatabase) || table === 'shop_files' || table === 'document_versions';
       const order = key.map((column) => (column === 'key' ? this.dialect.key : column)).join(', ');
-      const step = table === 'media' || table === 'media_variants' || table === 'extension_files' || table === 'font_files' || table === 'shop_files' ? 20 : 500;
+      const step = table === 'media' || table === 'media_variants' || table === 'extension_files' || table === 'font_files' || table === 'shop_files' || table === 'document_versions' ? 20 : 500;
       for (let offset = 0; ; offset += step) {
         const rows = await this.rows(`SELECT * FROM ${table} ORDER BY ${order} LIMIT ${step} OFFSET ${offset}`);
         for (const row of rows) {
@@ -300,7 +301,7 @@ export class Store extends StoreExtensions {
             !(value instanceof Uint8Array) ? value : column === 'bytes' ? new Uint8Array(value) : new TextDecoder().decode(value);
           const read = Object.fromEntries(Object.entries(row).map(([column, value]) => [column, asRead(column, value)]));
           if (withFile) {
-            const file = table === 'shop_files' ? await this.shopRead(String(row.name)) : await this.files.read(String(row.name));
+            const file = table === 'document_versions' ? await this.shopRead(String(row.file)) : table === 'shop_files' ? await this.shopRead(String(row.name)) : await this.files.read(String(row.name));
             // A file lost from the folder is left out with its row: the backup says what the site can show.
             if (!file) continue;
             read.bytes = new Uint8Array(await file.arrayBuffer());
@@ -356,10 +357,11 @@ export class Store extends StoreExtensions {
         if (!columns || !([...BACKUP_TABLES, ...optional] as readonly string[]).includes(table)) throw new Error(`a backup holds a table this program does not know: ${table}`);
         if (table === 'meta' && NOT_BACKED_UP_META.includes(String(row.key))) continue;
         // A file of the library goes to where files are kept, and its row without it (ADR 0100 d6).
-        if ((table === 'media' || table === 'media_variants' || table === 'shop_files') && row.bytes instanceof Uint8Array) {
+        if ((table === 'media' || table === 'media_variants' || table === 'shop_files' || table === 'document_versions') && row.bytes instanceof Uint8Array) {
           const { bytes, ...rest } = row;
-          // A file sold goes to where they are kept, never to a public bucket (ADR 0163).
-          await (table === 'shop_files' ? this.shop : this.files).write(String(row.name), bytes as Uint8Array);
+          // A file sold, or a document's version, goes to where they are kept, never to a public bucket (ADR 0163, ADR 0169 d6).
+          if (table === 'document_versions') await this.shop.write(String(row.file), bytes as Uint8Array);
+          else await (table === 'shop_files' ? this.shop : this.files).write(String(row.name), bytes as Uint8Array);
           row = rest;
         }
         const names = Object.keys(row);

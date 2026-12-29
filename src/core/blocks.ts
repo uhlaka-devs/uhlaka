@@ -13,6 +13,7 @@ import { normalizeRichText, paragraphs, type RichText, richTextPlain, type Span 
 import { embedOf } from './embed.ts';
 import { SITE_ICON_NAMES } from './icons.ts';
 import { mediaKindOf, mediaNameOf } from './media.ts';
+import { documentNameOf } from './documents.ts';
 import { type BlockStyle, isTokenName, normalizeStyle } from './style.ts';
 import { normalizeWho, type Who } from './who.ts';
 import { type From, normalizeFrom } from './from.ts';
@@ -543,6 +544,8 @@ export function cleanFile(accept: 'document' | 'audio' | 'video' | 'captions', r
   if (!src) return null;
   const stored = mediaNameOf(src);
   if (stored) return mediaKindOf(stored) === accept ? { src, label } : null;
+  // A document of the library at its fixed address (ADR 0169 d3).
+  if (documentNameOf(src)) return accept === 'document' ? { src, label } : null;
   if (src.startsWith('/media/')) return null;
   // Captions are read by the site's own player, from the site's own library (ADR 0152 d6).
   if (accept === 'captions') return null;
