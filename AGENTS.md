@@ -1035,7 +1035,12 @@ What Uhlaka is and what it does: [README.md](README.md),
   Design, notes and the templates' panels have their own components already.
   Put a new control in the part it belongs to, with its styles, not in
   `App.svelte`; the shapes the parts share (the screen shown, the devices)
-  are in `views.ts`.
+  are in `views.ts`. Logic of the screen that needs no component is in
+  plain modules beside it, each with its tests: the address bar's place and
+  what an asked address may open (`address.ts`), and the upload to a static
+  host (`hostUpload.ts`). The admin's build compiles `.svelte` files only,
+  so such a module takes the state it changes as getters and setters
+  rather than runes.
 - **The admin's files as a browser keeps them**: `buildAdmin` minifies
   the admin's scripts (not under `UHLAKA_COVERAGE`, whose maps read the code
   as written, so CI's browser tests run the unminified build: run a browser

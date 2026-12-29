@@ -7,6 +7,7 @@
  */
 import { type ApiKey, keyEnded } from './api-keys.ts';
 import { type LastBackup, normalizeBackupSettings } from './backup.ts';
+import { isShippedStats } from './shipped.ts';
 import { UHLAKA_KEYS } from './signature.ts';
 import type { Store, User } from './store.ts';
 import { newer } from './update.ts';
@@ -157,15 +158,17 @@ export async function securityReport(deps: SecurityDeps): Promise<SecurityReport
     checks.push({ id: 'keys', state: idleCount ? 'look' : 'good', facts: { keys: keys.length, idle: idleCount, publish: keys.filter((k) => k.scopes.includes('publish') && !k.review).length, days: IDLE_DAYS }, items });
   }
 
-  // d2.6: the extensions that are on, who signed each, and what each was given.
+  // d2.6: the extensions that are on, who signed each, and what each was given. The statistics the program carries are its own, with no signature to look for.
   {
     const on = (await store.extensions()).filter((e) => e.enabled);
+    const carried = new Set<string>();
+    for (const e of on) if (e.signature === null && isShippedStats((await store.extensionPackageText(e.manifest.name).catch(() => null)) ?? '')) carried.add(e.manifest.name);
     const items = on.map((e) => {
       const ours = e.signature !== null && UHLAKA_KEYS[e.signature.key] === e.signature.publicKey;
-      const signed = ours ? 'uhlaka' : e.signature ? 'byHand' : 'unsigned';
+      const signed = carried.has(e.manifest.name) ? 'program' : ours ? 'uhlaka' : e.signature ? 'byHand' : 'unsigned';
       return { name: e.manifest.displayName || e.manifest.name, tags: [signed], detail: [e.manifest.publisher, ...e.manifest.egress.map((h) => `net:${h}`), ...e.manifest.uses.map((u) => `uses:${u}`)] };
     });
-    const others = items.filter((i) => !i.tags.includes('uhlaka')).length;
+    const others = items.filter((i) => !i.tags.includes('uhlaka') && !i.tags.includes('program')).length;
     checks.push({ id: 'extensions', state: others ? 'look' : 'good', facts: { on: on.length, others }, items });
   }
 

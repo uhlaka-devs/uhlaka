@@ -82,8 +82,14 @@ date in the same work.
   address is https and the proxy did not send `X-Forwarded-Proto: https`.
   d2.8: `clientAddress` keeps the last proxy that sent `X-Forwarded-For` from
   an address not trusted. Both are kept in the process only.
-- d2.9: GitHub's list of releases, asked at most every six hours, five
-  seconds at most; unknown is shown as unknown, never as bad.
+- d2.9: GitHub's list of releases, asked at most every six hours by the
+  clock, and again when the owner opens Security (`GET /api/security` and
+  `GET /api/security/update`) if the answer kept is older than five minutes,
+  so a release that came out since shows at once (beta 4); five seconds at
+  most; unknown is shown as unknown, never as bad.
+- d2.6: the statistics the program carries (`isShippedStats`, ADR 0062 d8)
+  are tagged `program` ("comes with Uhlaka"), not `unsigned`, and do not
+  count among the others worth a look (beta 4).
 - d4: `api_key_ends` (schema 16); `days` of 30, 90 or 365 when a key is
   made; a key past its end is answered 401 by the API, MCP and `/_/metrics`.
 - Idle means 90 days (`IDLE_DAYS`); many browsers means more than three
