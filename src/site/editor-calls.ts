@@ -176,7 +176,7 @@ export function editorCallParts(parts: EditorCore & EditorContentParts & EditorI
     if (url.pathname === '/api/backups' || url.pathname.startsWith('/api/backups/')) return backed ? backed.api(request, url) : json({ error: 'backups are not kept here' }, 404);
     const inbox = await inboxApi(request, url, me);
     if (inbox) return inbox;
-    const media = await mediaApi(request, url);
+    const media = await mediaApi(request, url, me);
     if (media) return media;
     if (url.pathname === '/api/documents' || url.pathname.startsWith('/api/documents/')) return documentsApi(request, url, me);
     if (url.pathname === '/api/fonts' || url.pathname.startsWith('/api/fonts/')) return fontsApi(request, url);
@@ -261,7 +261,7 @@ export function editorCallParts(parts: EditorCore & EditorContentParts & EditorI
   }
 
   /** The media library before a body is read: where files are kept, where one is used, edits, replacing, listing, deleting and adding. */
-  async function mediaApi(request: Request, url: URL): Promise<Response | null> {
+  async function mediaApi(request: Request, url: URL, me: User): Promise<Response | null> {
     // Where the files are kept, and moving them (ADR 0100 d2): the owner's.
     if (url.pathname === '/api/media/storage' || url.pathname.startsWith('/api/media/storage/')) return stored.api(request, url);
     if (url.pathname === '/api/media/used' && request.method === 'GET') {
@@ -285,7 +285,7 @@ export function editorCallParts(parts: EditorCore & EditorContentParts & EditorI
     if (url.pathname === '/api/media') {
       if (request.method === 'GET') return json({ media: await store.media() });
       if (request.method === 'DELETE') {
-        await store.deleteMedia(url.searchParams.get('name') ?? '');
+        await store.deleteMedia(url.searchParams.get('name') ?? '', me.id);
         return json({ media: await store.media() });
       }
       if (request.method === 'POST') {
@@ -329,7 +329,7 @@ export function editorCallParts(parts: EditorCore & EditorContentParts & EditorI
       case 'PUT /api/documents':
         return json({ document: await store.setDocument(name, await asked()), ...(await listed()) });
       case 'DELETE /api/documents':
-        await store.deleteDocument(name);
+        await store.deleteDocument(name, me.id);
         return json(await listed());
       case 'GET /api/documents/one': {
         const document = await store.libraryDocument(name);

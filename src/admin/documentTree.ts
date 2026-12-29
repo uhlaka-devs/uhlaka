@@ -44,3 +44,42 @@ export function withBelow(categories: readonly DocumentCategory[], id: string): 
 
 /** Whether a file the browser gives is a document (ADR 0169 d1, d7), by its name: the server reads its bytes again. */
 export const isDocumentFile = (name: string): boolean => (DOCUMENT_EXTS as string[]).includes((name.split('.').pop() ?? '').toLowerCase());
+
+/**
+ * The folders a file sat in inside the folder chosen, as a folder upload
+ * gives it (`Reports/2024/may/a.pdf` → `2024`, `may`): the folder chosen is
+ * the category shown, so it is not one more. None for a file chosen alone.
+ */
+export const foldersOf = (file: { webkitRelativePath?: string }): string[] =>
+  (file.webkitRelativePath ?? '')
+    .split('/')
+    .slice(1, -1)
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+/**
+ * The category a file of an uploaded folder goes in (ADR 0169 d5): each of
+ * its folders a category inside the one before, starting in `base` ('' for
+ * none). A category of that name already there is used, whatever its case,
+ * so a folder uploaded again goes where it went the first time; one missing
+ * is made with `add`. Returns the category and the list as it is now.
+ */
+export async function categoryForFolders(
+  categories: readonly DocumentCategory[],
+  base: string,
+  folders: readonly string[],
+  add: (name: string, parent: string) => Promise<DocumentCategory>,
+): Promise<{ id: string; categories: DocumentCategory[] }> {
+  const all = [...categories];
+  let at = base;
+  for (const folder of folders) {
+    const found = all.find((c) => c.parent === at && c.name.trim().toLowerCase() === folder.toLowerCase());
+    if (found) at = found.id;
+    else {
+      const made = await add(folder, at);
+      all.push(made);
+      at = made.id;
+    }
+  }
+  return { id: at, categories: all };
+}

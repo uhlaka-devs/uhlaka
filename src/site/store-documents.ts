@@ -28,7 +28,7 @@ import {
   titleFromLabel,
   cleanDocumentLimit,
 } from '../core/index.ts';
-import { type MediaItem } from './store-base.ts';
+import { type MediaItem, type TrashItem } from './store-base.ts';
 import { StoreMedia } from './store-media.ts';
 
 interface DocumentRow {
@@ -50,6 +50,22 @@ const LIST = `SELECT d.name, d.title, d.category, d.file, d.published, d.audienc
   (SELECT COUNT(*) FROM document_versions v WHERE v.document = d.name) AS versions,
   (SELECT v.at FROM document_versions v WHERE v.document = d.name AND v.file = d.file) AS at
   FROM documents d`;
+
+/** The trash's kind for a document (ADR 0155, ADR 0169 d12): no content type's id starts with `_`. */
+export const DOCUMENT_TRASH = '_document';
+
+/** The same office format before and after 2007: a file of one is taken as a new version of a document of the other (d5). */
+const SIBLING_FORMATS: Record<string, string> = { doc: 'docx', docx: 'doc', xls: 'xlsx', xlsx: 'xls', ppt: 'pptx', pptx: 'ppt' };
+
+/** `report.xls` for `report.xlsx`, and back; the name itself for any other kind. */
+export function formatSibling(name: string): string {
+  const dot = name.lastIndexOf('.');
+  const other = SIBLING_FORMATS[name.slice(dot + 1)];
+  return other ? `${name.slice(0, dot)}.${other}` : name;
+}
+
+/** A document not in the trash, for a query on `documents d`. */
+const NOT_TRASHED = `NOT EXISTS (SELECT 1 FROM trash t WHERE t.kind = '${DOCUMENT_TRASH}' AND t.slug = d.name)`;
 
 /** The most categories a site keeps: a library, not a file system. */
 const CATEGORIES_MAX = 500;
@@ -113,7 +129,8 @@ export abstract class StoreDocuments extends StoreMedia {
   /** A category taken away; one that still holds documents or categories is not (d2). */
   async deleteDocumentCategory(id: string): Promise<void> {
     if (await this.row('SELECT id FROM document_categories WHERE parent = ?', [id])) throw new Error('this category holds other categories: move or delete them first');
-    if (await this.row('SELECT name FROM documents WHERE category = ?', [id])) throw new Error('this category holds documents: move or delete them first');
+    // One in the trash does not hold it: put back, it goes in no category.
+    if (await this.row(`SELECT d.name FROM documents d WHERE d.category = ? AND ${NOT_TRASHED}`, [id])) throw new Error('this category holds documents: move or delete them first');
     await this.run('DELETE FROM document_categories WHERE id = ?', [id]);
   }
 
@@ -124,20 +141,25 @@ export abstract class StoreDocuments extends StoreMedia {
     return slug;
   }
 
-  /** Every document of the library, by title. */
+  /** Every document of the library, by title; those in the trash are not (d12). */
   async libraryDocuments(): Promise<LibraryDocument[]> {
-    return (await this.rows<DocumentRow>(`${LIST} ORDER BY d.title, d.name`)).map((r) => this.documentOf(r));
+    return (await this.rows<DocumentRow>(`${LIST} WHERE ${NOT_TRASHED} ORDER BY d.title, d.name`)).map((r) => this.documentOf(r));
+  }
+
+  /** Whether a document is in the trash (d12). */
+  async documentTrashed(name: string): Promise<boolean> {
+    return !!(await this.row('SELECT id FROM trash WHERE kind = ? AND slug = ?', [DOCUMENT_TRASH, name]));
   }
 
   /** One document with its versions, newest first, and who brought each; null when there is none by that name. */
   async libraryDocument(name: string): Promise<(LibraryDocument & { history: DocumentVersion[] }) | null> {
     const row = isDocumentName(name) ? await this.row<DocumentRow>(`${LIST} WHERE d.name = ?`, [name]) : null;
     if (!row) return null;
-    const versions = await this.rows<{ file: string; size: number | string; at: string; by: string | null }>(
-      'SELECT v.file, v.size, v.at, u.name AS by FROM document_versions v LEFT JOIN users u ON u.id = v.user_id WHERE v.document = ? ORDER BY v.at DESC, v.file',
+    const versions = await this.rows<{ file: string; size: number | string; at: string; brought_by: string | null }>(
+      'SELECT v.file, v.size, v.at, u.name AS brought_by FROM document_versions v LEFT JOIN users u ON u.id = v.user_id WHERE v.document = ? ORDER BY v.at DESC, v.file',
       [name],
     );
-    return { ...this.documentOf(row), history: versions.map((v) => ({ file: v.file, size: Number(v.size), at: String(v.at), by: v.by ? String(v.by) : '' })) };
+    return { ...this.documentOf(row), history: versions.map((v) => ({ file: v.file, size: Number(v.size), at: String(v.at), by: v.brought_by ? String(v.brought_by) : '' })) };
   }
 
   private documentOf(r: DocumentRow): LibraryDocument {
@@ -198,8 +220,9 @@ export abstract class StoreDocuments extends StoreMedia {
       const label = str(raw, 300).trim();
       const ext = /\.([A-Za-z0-9]{2,5})$/.exec(label)?.[1]?.toLowerCase() ?? '';
       const name = documentName(label, ext || 'pdf');
-      const at = await this.documentAt(name);
-      const found = at ? await this.row<{ name: string; title: string; category: string }>('SELECT name, title, category FROM documents WHERE name = ?', [at]) : null;
+      const at = (await this.documentAt(name)) ?? (await this.documentAt(formatSibling(name)));
+      // One in the trash is not given a new version: the file becomes a new document, numbered (d12).
+      const found = at && !(await this.documentTrashed(at)) ? await this.row<{ name: string; title: string; category: string }>('SELECT name, title, category FROM documents WHERE name = ?', [at]) : null;
       out.push({ label, name, replaces: found ? { name: found.name, title: found.title, category: found.category } : null });
     }
     return out;
@@ -236,7 +259,7 @@ export abstract class StoreDocuments extends StoreMedia {
    */
   async addDocument(bytes: Uint8Array, given: { label?: unknown; title?: unknown; category?: unknown; published?: boolean; limit?: unknown; at?: string } = {}, userId = ''): Promise<LibraryDocument> {
     const { ext, file } = this.documentBytes(bytes);
-    const same = await this.row<{ name: string }>('SELECT name FROM documents WHERE file = ? ORDER BY created_at, name', [file]);
+    const same = await this.row<{ name: string }>(`SELECT d.name FROM documents d WHERE d.file = ? AND ${NOT_TRASHED} ORDER BY d.created_at, d.name`, [file]);
     if (same) return (await this.libraryDocument(same.name)) as LibraryDocument;
     const category = str(given.category, 40);
     if (category && !(await this.row('SELECT id FROM document_categories WHERE id = ?', [category]))) throw new Error('no such category');
@@ -263,6 +286,7 @@ export abstract class StoreDocuments extends StoreMedia {
   async addDocumentVersion(name: string, bytes: Uint8Array, userId = ''): Promise<LibraryDocument> {
     const now = await this.libraryDocument(name);
     if (!now) throw new Error('no such document');
+    if (await this.documentTrashed(name)) throw new Error('this document is in the trash: put it back first');
     const { ext, file } = this.documentBytes(bytes);
     await this.keepDocumentFile(file, bytes);
     const at = new Date().toISOString();
@@ -323,6 +347,7 @@ export abstract class StoreDocuments extends StoreMedia {
   async setDocument(name: string, raw: unknown): Promise<LibraryDocument> {
     const now = await this.libraryDocument(name);
     if (!now) throw new Error('no such document');
+    if (await this.documentTrashed(name)) throw new Error('this document is in the trash: put it back first');
     const change = cleanDocumentChange(raw);
     if (change.title !== undefined && !change.title) throw new Error('a document has a title');
     if (change.category && !(await this.row('SELECT id FROM document_categories WHERE id = ?', [change.category]))) throw new Error('no such category');
@@ -343,10 +368,57 @@ export abstract class StoreDocuments extends StoreMedia {
     return this.usedWhere((src) => names.has(documentNameOf(src) ?? '') || hashes.has(mediaNameOf(src) ?? ''), [documentPath(name), ...[...hashes].map(mediaPath)]);
   }
 
-  /** Deletes a document, its versions and its addresses (ADR 0169: no trash for documents). One a page still links to is refused, with the page named. */
-  async deleteDocument(name: string): Promise<void> {
+  /**
+   * Puts a document in the trash (d12, ADR 0155): it leaves the site and
+   * every list at once, its address answers 404, and its name and every
+   * address it had stay its own, so nothing else takes them while it can come
+   * back. One a page still links to is refused, with the page named.
+   */
+  async deleteDocument(name: string, userId = '', now = new Date()): Promise<TrashItem> {
+    const document = await this.libraryDocument(name);
+    if (!document || (await this.documentTrashed(name))) throw new Error('no such document');
     const used = await this.documentUsedBy(name);
     if (used.length) throw new Error(`this document is linked to on: ${used.join(', ')}`);
+    const id = crypto.randomUUID();
+    const item: TrashItem = { id, kind: DOCUMENT_TRASH, slug: name, title: document.title, published: document.published, userId, at: now.toISOString() };
+    await this.run('INSERT INTO trash (id, kind, slug, title, doc, user_id, at) VALUES (?, ?, ?, ?, ?, ?, ?)', [id, DOCUMENT_TRASH, name, item.title, JSON.stringify({ published: document.published ? {} : null }), userId, item.at]);
+    // Withdrawn while it is there: the runtime answers 404 for it, as for any withdrawn document (d6).
+    await this.run('UPDATE documents SET published = 0 WHERE name = ?', [name]);
+    return item;
+  }
+
+  /** A document back from the trash as it was (d12): published again if it was, in no category if its own is gone. */
+  override async putBack(id: string): Promise<{ kind: string; slug: string }> {
+    const row = await this.row<{ slug: string; doc: string }>('SELECT slug, doc FROM trash WHERE id = ? AND kind = ?', [id, DOCUMENT_TRASH]);
+    if (!row) return super.putBack(id);
+    const name = String(row.slug);
+    const now = await this.row<{ category: string }>('SELECT category FROM documents WHERE name = ?', [name]);
+    if (!now) {
+      await this.run('DELETE FROM trash WHERE id = ?', [id]);
+      throw new Error('this document is no longer kept');
+    }
+    let published = false;
+    try {
+      published = (JSON.parse(String(row.doc)) as { published?: unknown }).published != null;
+    } catch {
+      published = false;
+    }
+    const category = now.category && (await this.row('SELECT id FROM document_categories WHERE id = ?', [now.category])) ? now.category : '';
+    await this.run('UPDATE documents SET published = ?, category = ?, updated_at = ? WHERE name = ?', [published ? 1 : 0, category, new Date().toISOString(), name]);
+    await this.run('DELETE FROM trash WHERE id = ?', [id]);
+    return { kind: DOCUMENT_TRASH, slug: name };
+  }
+
+  /** A document in the trash deleted for good, with its versions, addresses and files; anything else as before. */
+  override async deleteForGood(id: string): Promise<void> {
+    const row = await this.row<{ slug: string }>('SELECT slug FROM trash WHERE id = ? AND kind = ?', [id, DOCUMENT_TRASH]);
+    if (!row) return super.deleteForGood(id);
+    await this.run('DELETE FROM trash WHERE id = ?', [id]);
+    await this.eraseDocument(String(row.slug));
+  }
+
+  /** A document gone for good: its rows, then the files nothing else keeps. */
+  private async eraseDocument(name: string): Promise<void> {
     const files = (await this.rows<{ file: string }>('SELECT file FROM document_versions WHERE document = ?', [name])).map((r) => r.file);
     await this.run('DELETE FROM documents WHERE name = ?', [name]);
     await this.run('DELETE FROM document_versions WHERE document = ?', [name]);
@@ -386,7 +458,7 @@ export abstract class StoreDocuments extends StoreMedia {
   /** The document whose current version is this file, by name; null for a file of the library. */
   private async documentOfFile(file: string): Promise<string | null> {
     if (!isMediaName(file) || mediaKindOf(file) !== 'document') return null;
-    return (await this.row<{ name: string }>('SELECT name FROM documents WHERE file = ? ORDER BY created_at, name', [file]))?.name ?? null;
+    return (await this.row<{ name: string }>(`SELECT d.name FROM documents d WHERE d.file = ? AND ${NOT_TRASHED} ORDER BY d.created_at, d.name`, [file]))?.name ?? null;
   }
 
   /** A document as Media lists it among its files (d1). */
@@ -430,9 +502,11 @@ export abstract class StoreDocuments extends StoreMedia {
     return document ? this.documentUsedBy(document) : super.mediaUsedBy(name);
   }
 
-  override async deleteMedia(name: string): Promise<void> {
+  /** A document goes to the trash (d12); any other file is deleted as before. */
+  override async deleteMedia(name: string, userId = ''): Promise<void> {
     const document = await this.documentOfFile(name);
-    return document ? this.deleteDocument(document) : super.deleteMedia(name);
+    if (!document) return super.deleteMedia(name);
+    await this.deleteDocument(document, userId);
   }
 
   /** A document renamed in Media is given that title; its address stays (d3). */

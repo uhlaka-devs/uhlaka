@@ -20,7 +20,7 @@ import { api, type MediaItem, signedIn } from './api.ts';
 import MediaStorage from './MediaStorage.svelte';
 import DocumentCategories from './DocumentCategories.svelte';
 import DocumentDetails from './DocumentDetails.svelte';
-import { categoryTree, indented, isDocumentFile, withBelow } from './documentTree.ts';
+import { categoryForFolders, categoryTree, foldersOf, indented, isDocumentFile, withBelow } from './documentTree.ts';
 import type { DocumentCategory, DocumentPlan, LibraryDocument } from './api.ts';
 import PictureEditor from './PictureEditor.svelte';
 import { say, t } from './messages.ts';
@@ -106,7 +106,12 @@ async function saveDocuments(each: { file: File; plan: DocumentPlan; keep: boole
   for (const one of each.filter((o) => o.keep)) {
     try {
       if (one.plan.replaces) await api.addDocumentVersion(one.plan.replaces.name, one.file);
-      else await api.addDocument(one.file, one.file.name, planCategory);
+      else {
+        // A folder's own folders become categories inside the one chosen, as they were on the computer (d5).
+        const into = await categoryForFolders(categories, planCategory, foldersOf(one.file), async (name, parent) => (await api.addDocumentCategory(name, parent)).category);
+        categories = into.categories;
+        await api.addDocument(one.file, one.file.name, into.id);
+      }
     } catch (error) {
       problem = `${one.file.name}: ${error instanceof Error ? error.message : String(error)}`;
     }
@@ -238,6 +243,8 @@ async function save(): Promise<void> {
 }
 
 async function remove(item: MediaItem): Promise<void> {
+  // A document goes to the trash (ADR 0169 d12): asked first, as a page is (ADR 0155 d6).
+  if (item.document && !confirm(say(item.document.published ? t.trash.confirmPublished : t.trash.confirm, { title: item.label || item.document.name }))) return;
   await attempt(() => api.removeMedia(item.name));
   if (!problem && open === item.name) open = null;
 }
@@ -310,7 +317,7 @@ onMount(() => {
           <li>
             <label class="check">
               <input type="checkbox" bind:checked={one.keep} aria-label={say(t.documents.planKeep, { name: one.file.name })} />
-              <span>{one.file.name}</span>
+              <span>{one.file.webkitRelativePath || one.file.name}</span>
             </label>
             <small data-documents-plan-will={one.plan.replaces ? 'version' : 'new'}>{one.plan.replaces ? say(t.documents.planVersion, { title: one.plan.replaces.title }) : t.documents.planNew}</small>
           </li>
@@ -319,6 +326,7 @@ onMount(() => {
       {#if plan.some((one) => !one.plan.replaces)}
         <label class="field">
           <span>{t.documents.planCategory}</span>
+          {#if plan.some((one) => !one.plan.replaces && foldersOf(one.file).length)}<small class="hint" data-documents-plan-folders>{t.documents.planFolders}</small>{/if}
           <select bind:value={planCategory}>
             <option value="">{t.documents.noCategory}</option>
             {#each tree as one (one.category.id)}<option value={one.category.id}>{indented(one)}</option>{/each}

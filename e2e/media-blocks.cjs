@@ -166,8 +166,15 @@ const assert = (condition, message) => {
     await page.locator('[data-list="media"] [data-media-item]').first().waitFor();
     await page.locator('[data-media-kind="document"]').click();
     assert((await page.locator('[data-list="media"] [data-media-item]').count()) === 1, 'the media screen shows the documents alone');
+    // Deleting a document asks first, and says it goes to the trash (ADR 0169 d12).
+    let question = '';
+    page.once('dialog', (dialog) => {
+      question = dialog.message();
+      void dialog.accept();
+    });
     await page.locator('[data-list="media"] [data-media-item]').getByRole('button', { name: 'Delete this file' }).click();
     assert((await page.locator('[data-list="media"] [role="alert"]').innerText()).includes('this document is linked to on'), 'a document a page links to is not deleted');
+    assert(question.includes('trash'), `the question says the document goes to the trash (${question})`);
     await page.locator('[data-media-kind="audio"]').click();
     assert((await page.locator('[data-list="media"] audio').count()) === 1, 'sound is shown with a player');
     if (shots) await page.screenshot({ path: join(shots, 'admin-media-kinds.png') });

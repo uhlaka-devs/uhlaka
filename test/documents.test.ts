@@ -13,6 +13,7 @@ import { startRuntime } from '../src/site/runtime.ts';
 import { type EditorServer, startEditor } from '../src/site/server.ts';
 import { Store } from '../src/site/store.ts';
 import plain from '../styles/plain.json';
+import { ole } from './fixtures/documents.ts';
 
 const enc = (text: string): Uint8Array<ArrayBuffer> => new TextEncoder().encode(text);
 const join8 = (...parts: (Uint8Array | string)[]): Uint8Array<ArrayBuffer> => {
@@ -47,37 +48,6 @@ const WAV = join8('RIFF\0\0\0\0WAVEfmt ', new Uint8Array(8));
 const MP4 = join8('\0\0\0\x20ftypisom\0\0\x02\0', new Uint8Array(16));
 const M4A = join8('\0\0\0\x20ftypM4A \0\0\x02\0', new Uint8Array(16));
 const WEBM = join8(Uint8Array.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01]), '\x42\x82\x84webm', new Uint8Array(16));
-
-/**
- * An OLE2 compound file of 512-byte sectors (ADR 0169 d7): the allocation table
- * in sector 0, then the directory, over as many sectors as `names` asks (four
- * entries each), chained in that table. The first entry is the root.
- */
-const ole = (...names: string[]): Uint8Array<ArrayBuffer> => {
-  const entries = ['Root Entry', ...names];
-  const dirSectors = Math.ceil(entries.length / 4);
-  const out = new Uint8Array(512 * (2 + dirSectors));
-  const view = new DataView(out.buffer);
-  out.set([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
-  view.setUint16(0x1a, 0x3e, true);
-  view.setUint16(0x1c, 0xfffe, true);
-  view.setUint16(0x1e, 9, true);
-  view.setUint16(0x20, 6, true);
-  view.setUint32(0x2c, 1, true);
-  view.setUint32(0x30, 1, true);
-  for (let i = 0; i < 109; i++) view.setUint32(0x4c + i * 4, i === 0 ? 0 : 0xffffffff, true);
-  const fat = 512;
-  for (let i = 0; i < 128; i++) view.setUint32(fat + i * 4, 0xffffffff, true);
-  view.setUint32(fat, 0xfffffffd, true);
-  for (let d = 0; d < dirSectors; d++) view.setUint32(fat + (1 + d) * 4, d === dirSectors - 1 ? 0xfffffffe : 2 + d, true);
-  entries.forEach((name, i) => {
-    const at = 1024 + i * 128;
-    for (let c = 0; c < name.length; c++) view.setUint16(at + c * 2, name.charCodeAt(c), true);
-    view.setUint16(at + 0x40, (name.length + 1) * 2, true);
-    out[at + 0x42] = i === 0 ? 5 : 2;
-  });
-  return out;
-};
 
 describe('what the library takes', () => {
   test('a file is what its bytes say, whatever it is called', () => {
