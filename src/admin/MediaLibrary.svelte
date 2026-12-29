@@ -9,12 +9,19 @@
  * The owner also chooses where the files are kept (ADR 0100 d2). A picture
  * is cropped, turned or flipped into a new one beside it (ADR 0127), its
  * light and colour changed (ADR 0144 d4); and a file is replaced by another
- * everywhere it is used (ADR 0144 d1).
+ * everywhere it is used (ADR 0144 d1). A document has a category, versions
+ * and an address that does not change (ADR 0169): its details are
+ * `DocumentDetails`; files dropped whose names documents already have become
+ * their new versions once the list of what will happen is confirmed (d5).
  */
 import { onMount } from 'svelte';
 import { canEditPicture } from '../core/index.ts';
 import { api, type MediaItem, signedIn } from './api.ts';
 import MediaStorage from './MediaStorage.svelte';
+import DocumentCategories from './DocumentCategories.svelte';
+import DocumentDetails from './DocumentDetails.svelte';
+import { categoryTree, indented, isDocumentFile, withBelow } from './documentTree.ts';
+import type { DocumentCategory, DocumentPlan, LibraryDocument } from './api.ts';
 import PictureEditor from './PictureEditor.svelte';
 import { say, t } from './messages.ts';
 import { ACCEPT_FILES, uploadFile } from './sizes.ts';
@@ -28,7 +35,18 @@ let fileInput: HTMLInputElement | undefined = $state();
 /** Which kind of file is shown; empty for all. */
 let only = $state<'' | MediaItem['kind']>('');
 const kinds = $derived([...new Set((items ?? []).map((item) => item.kind))]);
-const shown = $derived((items ?? []).filter((item) => !only || item.kind === only));
+/** The categories of documents (ADR 0169 d2), and the one shown: '' every file, '-' documents in none. */
+let categories = $state.raw<DocumentCategory[]>([]);
+let category = $state('');
+const tree = $derived(categoryTree(categories));
+const inCategory = $derived(category && category !== '-' ? withBelow(categories, category) : null);
+const shown = $derived(
+  (items ?? []).filter((item) => (!only || item.kind === only) && (!category || (item.document && (category === '-' ? !item.document.category : inCategory?.has(item.document.category))))),
+);
+const hasDocuments = $derived((items ?? []).some((item) => item.document));
+const loadCategories = async (): Promise<void> => {
+  categories = (await api.documents().catch(() => ({ categories: [] as DocumentCategory[] }))).categories;
+};
 /** What a file is, in a few letters: PDF, DOCX, MP3. */
 const badge = (name: string): string => (name.split('.').pop() ?? '').toUpperCase();
 
@@ -51,12 +69,57 @@ const attempt = async (work: () => Promise<{ media: MediaItem[] }>): Promise<voi
   }
 };
 
+let folderInput: HTMLInputElement | undefined = $state();
+
+/**
+ * Files dropped whose names documents already have, waiting for the author
+ * to confirm (d5): each with what it will be, and whether it is kept in.
+ */
+let plan = $state<{ file: File; plan: DocumentPlan; keep: boolean }[] | null>(null);
+let planCategory = $state('');
+
 async function upload(event: Event): Promise<void> {
-  const files = [...((event.currentTarget as HTMLInputElement).files ?? [])];
+  const input = event.currentTarget as HTMLInputElement;
+  const files = [...(input.files ?? [])];
+  input.value = '';
+  const documents = files.filter((file) => isDocumentFile(file.name));
   busy = true;
-  for (const file of files) await attempt(() => uploadFile(file));
+  for (const file of files.filter((file) => !isDocumentFile(file.name))) await attempt(() => uploadFile(file));
+  if (documents.length) {
+    try {
+      const planned = (await api.planDocuments(documents.map((file) => file.name))).plan;
+      const each = documents.map((file, i) => ({ file, plan: planned[i] as DocumentPlan, keep: true }));
+      planCategory = category && category !== '-' ? category : '';
+      // Nothing to replace: no list to confirm, they go straight into the category shown.
+      if (each.some((one) => one.plan.replaces)) plan = each;
+      else await saveDocuments(each);
+    } catch (error) {
+      problem = error instanceof Error ? error.message : String(error);
+    }
+  }
   busy = false;
-  if (fileInput) fileInput.value = '';
+}
+
+async function saveDocuments(each: { file: File; plan: DocumentPlan; keep: boolean }[]): Promise<void> {
+  busy = true;
+  problem = '';
+  for (const one of each.filter((o) => o.keep)) {
+    try {
+      if (one.plan.replaces) await api.addDocumentVersion(one.plan.replaces.name, one.file);
+      else await api.addDocument(one.file, one.file.name, planCategory);
+    } catch (error) {
+      problem = `${one.file.name}: ${error instanceof Error ? error.message : String(error)}`;
+    }
+  }
+  plan = null;
+  await attempt(api.media);
+  busy = false;
+}
+
+/** A document changed in its details: the list read again, the details kept open on it (its file changes with a version). */
+async function documentChanged(changed: LibraryDocument): Promise<void> {
+  await attempt(api.media);
+  open = changed.file;
 }
 
 const size = (bytes: number): string => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
@@ -225,6 +288,7 @@ async function describeAll(): Promise<void> {
 
 onMount(() => {
   void attempt(api.media);
+  void loadCategories();
   if (signedIn.staff) void api.describer().then((r) => (describer = r.describer), () => (describer = null));
 });
 </script>
@@ -234,7 +298,39 @@ onMount(() => {
     <h1>{t.nav.media}</h1>
     <button type="button" class="primary" onclick={() => fileInput?.click()} disabled={busy}>{busy ? t.media.uploading : t.media.uploadFile}</button>
     <input type="file" multiple accept={ACCEPT_FILES} bind:this={fileInput} onchange={upload} hidden data-library-file />
+    <button type="button" onclick={() => folderInput?.click()} disabled={busy} data-library-folder>{t.documents.uploadFolder}</button>
+    <input type="file" multiple webkitdirectory bind:this={folderInput} onchange={upload} hidden data-library-folder-file />
   </header>
+  {#if plan}
+    <section class="plan" aria-labelledby="documents-plan" data-documents-plan>
+      <h2 id="documents-plan">{t.documents.planTitle}</h2>
+      <p class="hint">{t.documents.planIntro}</p>
+      <ul>
+        {#each plan as one, i (i)}
+          <li>
+            <label class="check">
+              <input type="checkbox" bind:checked={one.keep} aria-label={say(t.documents.planKeep, { name: one.file.name })} />
+              <span>{one.file.name}</span>
+            </label>
+            <small data-documents-plan-will={one.plan.replaces ? 'version' : 'new'}>{one.plan.replaces ? say(t.documents.planVersion, { title: one.plan.replaces.title }) : t.documents.planNew}</small>
+          </li>
+        {/each}
+      </ul>
+      {#if plan.some((one) => !one.plan.replaces)}
+        <label class="field">
+          <span>{t.documents.planCategory}</span>
+          <select bind:value={planCategory}>
+            <option value="">{t.documents.noCategory}</option>
+            {#each tree as one (one.category.id)}<option value={one.category.id}>{indented(one)}</option>{/each}
+          </select>
+        </label>
+      {/if}
+      <p class="row">
+        <button type="button" class="primary" onclick={() => plan && saveDocuments(plan)} disabled={busy || !plan.some((one) => one.keep)} data-documents-plan-go>{t.documents.planConfirm}</button>
+        <button type="button" class="quiet" onclick={() => (plan = null)} disabled={busy}>{t.documents.planCancel}</button>
+      </p>
+    </section>
+  {/if}
   <p class="hint">{t.media.accepts}</p>
   {#if describer && signedIn.staff && (waiting || described)}
     <p class="row describe" data-media-describe>
@@ -247,6 +343,19 @@ onMount(() => {
       <button type="button" class="quiet" aria-pressed={only === ''} onclick={() => (only = '')}>{t.media.all}</button>
       {#each kinds as kind (kind)}<button type="button" class="quiet" aria-pressed={only === kind} onclick={() => (only = kind)} data-media-kind={kind}>{t.media.kinds[kind] ?? kind}</button>{/each}
     </div>
+  {/if}
+  {#if hasDocuments || categories.length}
+    <p class="row filter">
+      <label class="field">
+        <span>{t.documents.category}</span>
+        <select bind:value={category} data-media-category>
+          <option value="">{t.documents.allCategories}</option>
+          <option value="-">{t.documents.noCategory}</option>
+          {#each tree as one (one.category.id)}<option value={one.category.id}>{indented(one)}</option>{/each}
+        </select>
+      </label>
+    </p>
+    {#if signedIn.staff}<DocumentCategories {categories} onchanged={(given) => (categories = given)} />{/if}
   {/if}
   {#if problem}<p class="bad" role="alert">{problem}</p>{/if}
   {#if items && items.length === 0}
@@ -266,7 +375,7 @@ onMount(() => {
             {/if}
             {#if item.kind === 'audio'}<audio src={item.path} preload="none" controls></audio>{/if}
             <button type="button" class="label" title={item.label} onclick={() => show(item)} data-media-name={item.name}>{item.label || item.name}</button>
-            <small>{size(item.size)}</small>
+            <small>{size(item.size)}{#if item.document && !item.document.published} · {t.documents.withdrawn}{/if}</small>
             {#if signedIn.staff}<button type="button" class="quiet" onclick={() => remove(item)}>{item.kind === 'image' ? t.media.remove : t.media.removeFile}</button>{/if}
           </li>
         {/each}
@@ -304,7 +413,9 @@ onMount(() => {
           {:else if chosen.kind === 'audio'}
             <audio src={chosen.path} preload="none" controls></audio>
           {/if}
-          {#if signedIn.staff}
+          {#if chosen.document}
+            <DocumentDetails name={chosen.document.name} {categories} onchanged={documentChanged} />
+          {:else if signedIn.staff}
             <form onsubmit={(e) => (e.preventDefault(), save())}>
               <label class="field">
                 <span>{t.media.name}</span>
@@ -356,7 +467,7 @@ onMount(() => {
               <p class="row"><button type="button" onclick={() => editedFrom && chosen && replace(editedFrom.name, chosen.name)} disabled={replaceBusy}>{replaceBusy ? t.media.replaceWorking : t.media.useEdited}</button></p>
             </div>
           {/if}
-          {#if signedIn.staff && usedBy?.length}
+          {#if signedIn.staff && usedBy?.length && !chosen.document}
             {#if !replacing}
               <p class="row"><button type="button" onclick={() => ((replacing = true), (replaceTo = null))} data-media-replace>{t.media.replace}</button></p>
             {:else}
@@ -423,6 +534,12 @@ onMount(() => {
   .details .title { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
   .row { display: flex; align-items: center; gap: var(--sp-2); margin: 0; }
   .describe { flex-wrap: wrap; margin-bottom: var(--sp-4); }
+  .filter { margin-bottom: var(--sp-3); }
+  .plan { display: grid; gap: var(--sp-2); margin-bottom: var(--sp-4); padding: var(--sp-4); border: 1px solid var(--primary); border-radius: var(--shape-sm); }
+  .plan h2 { margin: 0; font-size: var(--size-l); }
+  .plan ul { display: grid; grid-template-columns: 1fr; gap: var(--sp-1); }
+  .plan li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); }
+  .check { display: flex; align-items: center; gap: var(--sp-2); }
   dl { display: grid; grid-template-columns: auto 1fr; gap: var(--sp-1) var(--sp-3); margin: 0; font-size: var(--size-m); }
   dt { color: var(--on-surface-variant); }
   dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }

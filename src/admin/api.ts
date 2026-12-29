@@ -651,7 +651,47 @@ export interface MediaItem {
   variants: number[];
   /** The point that stays in sight when a page crops the picture, in percent (ADR 0100 d4); none: the middle. */
   focus?: { x: number; y: number };
+  /** A document of the library (ADR 0169 d1): `path` is then its fixed address, `name` its current version's file. */
+  document?: { name: string; category: string; published: boolean; limit: DocumentLimit; versions: number };
 }
+
+/** Who may open a document (ADR 0169 d6): everyone, visitors signed in, or members of chosen levels. */
+export type DocumentLimit = { who: 'signed' } | { who: 'members'; levels: string[] } | null;
+
+/** A category of documents (ADR 0169 d2). */
+export interface DocumentCategory {
+  id: string;
+  parent: string;
+  name: string;
+  slug: string;
+  position: number;
+}
+
+/** A document of the library, with its versions when read alone. */
+export interface LibraryDocument {
+  name: string;
+  title: string;
+  category: string;
+  file: string;
+  size: number;
+  type: string;
+  published: boolean;
+  limit: DocumentLimit;
+  createdAt: string;
+  updatedAt: string;
+  versions: number;
+  path: string;
+  history?: { file: string; size: number; at: string; by: string }[];
+}
+
+/** What a file dropped on Media would do (ADR 0169 d5). */
+export interface DocumentPlan {
+  label: string;
+  name: string;
+  replaces: { name: string; title: string; category: string } | null;
+}
+
+type DocumentsListed = { documents: LibraryDocument[]; categories: DocumentCategory[] };
 
 /** An S3 storage, as Settings and Deploy keep it (ADR 0086 d9, ADR 0100 d2). */
 export interface MediaStorageSettings {
@@ -1157,6 +1197,18 @@ export const api = {
   describer: () => call<{ describer: string | null }>('GET', '/api/media/describe'),
   /** The next twelve pictures without a description, described; those in `skip` were tried already. */
   describeNext: (skip: string[]) => call<{ tried: string[]; described: string[]; left: number; media: MediaItem[] }>('POST', '/api/media/describe', { skip }),
+  /** The library of documents (ADR 0169). */
+  documents: () => call<DocumentsListed>('GET', '/api/documents'),
+  document: (name: string) => call<{ document: LibraryDocument; usedBy: string[] }>('GET', `/api/documents/one?name=${encodeURIComponent(name)}`),
+  planDocuments: (files: string[]) => call<{ plan: DocumentPlan[] }>('POST', '/api/documents/plan', { files }),
+  addDocument: (file: Blob, label: string, category: string) => send<DocumentsListed & { document: LibraryDocument }>(`/api/documents?label=${encodeURIComponent(label)}&category=${encodeURIComponent(category)}`, file),
+  addDocumentVersion: (name: string, file: Blob) => send<DocumentsListed & { document: LibraryDocument }>(`/api/documents/version?name=${encodeURIComponent(name)}`, file),
+  restoreDocumentVersion: (name: string, file: string) => call<DocumentsListed & { document: LibraryDocument }>('POST', `/api/documents/restore?name=${encodeURIComponent(name)}`, { file }),
+  setDocument: (name: string, change: { title?: string; category?: string; published?: boolean; limit?: DocumentLimit; name?: string }) =>
+    call<DocumentsListed & { document: LibraryDocument }>('PUT', `/api/documents?name=${encodeURIComponent(name)}`, change),
+  addDocumentCategory: (name: string, parent: string) => call<DocumentsListed & { category: DocumentCategory }>('POST', '/api/documents/categories', { name, parent }),
+  setDocumentCategory: (id: string, change: { name?: string; parent?: string; position?: number }) => call<DocumentsListed & { category: DocumentCategory }>('PUT', `/api/documents/categories?id=${encodeURIComponent(id)}`, change),
+  removeDocumentCategory: (id: string) => call<DocumentsListed>('DELETE', `/api/documents/categories?id=${encodeURIComponent(id)}`),
   removeMedia: (name: string) => call<{ media: MediaItem[] }>('DELETE', `/api/media?name=${encodeURIComponent(name)}`),
   importPlan: (file: Blob, types: string[], categories: string[], shop: ImportChoices['shop'] = undefined) =>
     send<ImportPreview>(`/api/import/plan?types=${encodeURIComponent(types.join(','))}&categories=${encodeURIComponent(categories.join(','))}${shop === undefined ? '' : shopQuery(shop)}`, file),

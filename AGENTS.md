@@ -819,6 +819,27 @@ What Uhlaka is and what it does: [README.md](README.md),
   sections, kept parts and the settings, drafts and published at once, and
   touches the site. A new place that holds a library file must be read by
   both, or deleting and replacing miss it.
+- **The library of documents** (ADR 0169): every document of Media (PDF,
+  office files, ZIP) is a row of `documents` (name, title, category,
+  current file, published, who may open it) with its versions in
+  `document_versions` (the last `DOCUMENT_VERSIONS_KEPT`, 10, besides the
+  current one), its categories in `document_categories` (a tree) and the
+  addresses it had in `document_addresses` (old names, and the
+  `<hash>.<ext>` it was served at before schema 25). Its fixed address is
+  `/media/documents/<name>` (`documentPath`, `documentNameOf` in
+  `src/core/documents.ts`): pages and the files block link to it, never to
+  the version's file. The runtime answers it at each ask (`documentAnswer`),
+  never from the build, which keeps only a mark: `max-age=0,
+  must-revalidate` with the version's file as ETag, 404 when withdrawn,
+  `visitors.guard` and `private, no-store` when limited, 301 from an old
+  address. The files are kept where files sold are (`this.shop`, ADR 0163),
+  never at the public bucket's address. `addMedia` sends a document to
+  `addDocument` (a name already taken is numbered: a new version is only
+  ever `addDocumentVersion`, after the admin's list of what a drop will do,
+  `planDocuments`); `media()` lists documents among the files, `name` the
+  current file and `path` the fixed address, with `document`. The admin's
+  calls are under `/api/documents`. A static export carries only a document
+  anyone may open, and stops on a link to one withdrawn or limited.
 - **Mail** goes one way for everything the site sends (`siteMailer` in
   `src/site/site-mail.ts`): the environment's server, else Settings →
   E-mail, else the platform's; a form's or a comment's notice goes to
