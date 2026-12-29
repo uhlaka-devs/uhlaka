@@ -1592,6 +1592,7 @@ export const en = {
       publishes: 'publishes',
       noEnd: 'no end date',
       uhlaka: 'signed by Uhlaka',
+      program: 'comes with Uhlaka',
       byHand: 'a key you trusted',
       unsigned: 'not signed',
     },

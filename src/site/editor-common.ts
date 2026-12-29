@@ -184,7 +184,7 @@ export interface EditorCore {
   listed: ReturnType<typeof catalog>;
   uploaded: ReturnType<typeof uploads>;
   stored: ReturnType<typeof mediaStorage>;
-  latestRelease: () => Promise<string | null>;
+  latestRelease: (looking?: boolean) => Promise<string | null>;
   releaseNotes: () => Promise<Release | null>;
   updateHere: () => UpdateHere;
   updateStatusFile: string;

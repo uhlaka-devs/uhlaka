@@ -169,6 +169,12 @@ describe('images stored with the site', () => {
     expect(shown.headers.get('content-type')).toBe('image/png');
     expect(shown.headers.get('x-content-type-options')).toBe('nosniff');
     expect(new Uint8Array(await shown.arrayBuffer())).toEqual(PNG);
+    // Named by its bytes, it never changes: a cache in front, such as Cloudflare's, keeps it, and a browser asks only whether it still is.
+    const name = item.path.slice('/media/'.length);
+    expect(shown.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+    expect(shown.headers.get('etag')).toBe(`"${name}"`);
+    expect((await editor.fetch(new Request(`http://${HOST}${item.path}`, { headers: { host: HOST, 'if-none-match': `"${name}"` } }))).status).toBe(304);
+    expect((await editor.fetch(new Request(`http://${HOST}/media/${'0'.repeat(32)}.png`, { headers: { host: HOST, 'if-none-match': `"${'0'.repeat(32)}.png"` } }))).status).toBe(404);
     expect((await call('/api/media', { method: 'POST', body: bytes('<script>alert(1)</script>') })).status).toBe(400);
     expect((await editor.fetch(new Request(`http://${HOST}/media/..%2Fsite.db`, { headers: { host: HOST } }))).status).toBe(404);
   });
