@@ -553,7 +553,7 @@ export async function main(args: string[]): Promise<{ stop: () => void } | undef
         if (notes.length) console.log(`\nWhat to know:\n${notes.map((n) => `  - ${n}`).join('\n')}`);
         console.log(`\nNext: ${NAME} edit ${shown}`);
       } finally {
-        store.close();
+        await store.close();
       }
       return;
     }

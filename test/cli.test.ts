@@ -10,6 +10,16 @@ import { join } from 'node:path';
 import { main } from '../src/site/cli.ts';
 import { Store } from '../src/site/store.ts';
 import { PATTERN_WORDS } from '../src/core/index.ts';
+import { zipFiles } from '../src/site/zip.ts';
+
+/** A small WP-Filebase package (ADR 0169 d11): one category, one file. */
+const tinyPackage = (): Uint8Array =>
+  zipFiles(
+    new Map<string, string | Uint8Array>([
+      ['documents.json', JSON.stringify({ format: 'uhlaka-documents', version: 1, source: 'wp-filebase', site: 'https://old.example', categories: [{ id: 3, parent: 0, name: 'Reports', order: 0, limited: false }], files: [{ id: 12, category: 3, title: 'Annual report', date: '2024-03-01 10:00:00', hidden: false, limited: true, path: 'reports/annual.pdf', name: 'annual.pdf' }] })],
+      ['files/reports/annual.pdf', new TextEncoder().encode('%PDF-1.4\n% annual\n%%EOF\n')],
+    ]),
+  );
 
 let dir: string;
 let said: string[];
@@ -134,6 +144,22 @@ describe('the command line', () => {
     const store = await Store.open(db);
     try {
       expect((await store.published()).length).toBeGreaterThan(0);
+    } finally {
+      await store.close();
+    }
+  });
+
+  test("import brings WP-Filebase's documents in from a package (ADR 0169 d11)", async () => {
+    const db = join(dir, 'files.db');
+    const zip = join(dir, 'documents.zip');
+    await Bun.write(zip, tinyPackage());
+    await run('import', db, zip);
+    const out = said.join('\n');
+    expect(out).toContain('Imported 1 documents and 1 categories');
+    expect(out).toContain('for some roles only');
+    const store = await Store.open(db);
+    try {
+      expect((await store.libraryDocuments()).map((d) => d.title)).toEqual(['Annual report']);
     } finally {
       await store.close();
     }
