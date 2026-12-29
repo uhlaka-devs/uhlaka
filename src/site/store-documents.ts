@@ -155,11 +155,11 @@ export abstract class StoreDocuments extends StoreMedia {
   async libraryDocument(name: string): Promise<(LibraryDocument & { history: DocumentVersion[] }) | null> {
     const row = isDocumentName(name) ? await this.row<DocumentRow>(`${LIST} WHERE d.name = ?`, [name]) : null;
     if (!row) return null;
-    const versions = await this.rows<{ file: string; size: number | string; at: string; by: string | null }>(
-      'SELECT v.file, v.size, v.at, u.name AS by FROM document_versions v LEFT JOIN users u ON u.id = v.user_id WHERE v.document = ? ORDER BY v.at DESC, v.file',
+    const versions = await this.rows<{ file: string; size: number | string; at: string; brought_by: string | null }>(
+      'SELECT v.file, v.size, v.at, u.name AS brought_by FROM document_versions v LEFT JOIN users u ON u.id = v.user_id WHERE v.document = ? ORDER BY v.at DESC, v.file',
       [name],
     );
-    return { ...this.documentOf(row), history: versions.map((v) => ({ file: v.file, size: Number(v.size), at: String(v.at), by: v.by ? String(v.by) : '' })) };
+    return { ...this.documentOf(row), history: versions.map((v) => ({ file: v.file, size: Number(v.size), at: String(v.at), by: v.brought_by ? String(v.brought_by) : '' })) };
   }
 
   private documentOf(r: DocumentRow): LibraryDocument {

@@ -159,6 +159,8 @@ for (const run of runs) {
             runtime.stop();
           }
         } finally {
+          // A database server is shared with the other tests: what this one made goes, as it came.
+          if (!run.address.endsWith('.db')) for (const table of TABLES) await store.rawForTests(`DROP TABLE IF EXISTS ${table}`).catch(() => undefined);
           await store.close();
           s3?.server.stop(true);
         }
