@@ -147,6 +147,12 @@ each becomes a library document, and the page's links lead to its fixed
 address. A file that cannot be copied is named in the import's notes and
 still points at the old site.
 
+Its address on the old site (`/wp-content/uploads/2024/03/report.pdf`) gets a
+redirect (ADR 0142) to its fixed address, so the links other sites and search
+engines kept still work once the domain points here (amended 2026-12-29, from
+the beta 4 repairs David asked for: "da, fa-le"). Only an address on the old
+site's own host, never one under `/media/`.
+
 ### d11. Importing WP-Filebase
 
 WP-Filebase's categories, files and rights live in its own tables
