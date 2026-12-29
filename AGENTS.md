@@ -840,6 +840,13 @@ What Uhlaka is and what it does: [README.md](README.md),
   current file and `path` the fixed address, with `document`. The admin's
   calls are under `/api/documents`. A static export carries only a document
   anyone may open, and stops on a link to one withdrawn or limited.
+  The files block may show a whole category (`category`, `below`, `sort`,
+  d9): `fillDocuments` puts its documents (published, open to everyone) in
+  `content.listed` wherever blocks are drawn (the build, the editor's
+  `filled`, the previews), never in what is saved; a new place that draws
+  blocks must fill them too. Every document or category change is in
+  `TOUCHING`. Past `DOCUMENT_PAGE` (25) the site's script adds the search,
+  order and pages (`data-documents`).
 - **Mail** goes one way for everything the site sends (`siteMailer` in
   `src/site/site-mail.ts`): the environment's server, else Settings →
   E-mail, else the platform's; a form's or a comment's notice goes to
