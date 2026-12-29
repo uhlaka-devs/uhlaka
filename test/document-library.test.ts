@@ -117,6 +117,29 @@ describe('the library of documents', () => {
     expect((await store.documentCategories()).map((c) => c.name)).toEqual(['Formulare', 'Taxe']);
   });
 
+  test('a category is renamed, moved and placed; Media treats a document as one, and deletes it with its versions', async () => {
+    const forms = await store.addDocumentCategory('Forms');
+    const taxes = await store.addDocumentCategory('Taxes');
+    await expect(store.setDocumentCategory(taxes.id, { parent: 'nowhere' })).rejects.toThrow('no such category');
+    await expect(store.setDocumentCategory(taxes.id, { name: '  ' })).rejects.toThrow('has a name');
+    expect(await store.setDocumentCategory(taxes.id, { name: 'Taxes and fees', parent: forms.id, position: 7 })).toMatchObject({ parent: forms.id, name: 'Taxes and fees', slug: 'taxes-and-fees', position: 7 });
+
+    const item = await store.addMedia(pdf(1), 'Price list.pdf');
+    await store.addDocumentVersion('price-list.pdf', pdf(2));
+    const file = (await store.libraryDocument('price-list.pdf'))?.file as string;
+    expect(item.name).not.toBe(file);
+    expect((await store.setMediaTexts(file, { label: 'Prices 2026' })).label).toBe('Prices 2026');
+    expect((await store.setMediaTexts(file, {})).label).toBe('Prices 2026');
+    await expect(store.setMediaTexts(file, { alt: 'a list' })).rejects.toThrow('only a picture');
+    await expect(store.setMediaFocus(file, { x: 10, y: 10 })).rejects.toThrow('only a picture');
+    await expect(store.replaceMedia(file, item.name)).rejects.toThrow('new version');
+    expect(await store.mediaUsedBy(file)).toEqual([]);
+    await store.deleteMedia(file);
+    expect(await store.libraryDocument('price-list.pdf')).toBeNull();
+    expect(await store.documentAt(item.name)).toBeNull();
+    expect((await store.media()).some((m) => m.document)).toBe(false);
+  });
+
   test('a new version keeps the address; the last ten earlier ones are kept, and any comes back', async () => {
     const first = await store.addDocument(pdf(0), { label: 'report.pdf' });
     for (let n = 1; n <= DOCUMENT_VERSIONS_KEPT + 2; n++) await store.addDocumentVersion(first.name, pdf(n));
