@@ -1043,6 +1043,17 @@ What Uhlaka is and what it does: [README.md](README.md),
   --no-package-lock playwright axe-core` then `node e2e/accessibility.cjs`.
   Motion goes under `@media (prefers-reduced-motion:no-preference)`; a
   focus is never hidden without a ring in its place.
+- **The admin's main screen in parts** (`src/admin/`): `App.svelte` holds
+  the state of the admin and the editor and the calls that change it; each
+  part of the screen is a component of its own, handed what it shows and
+  bound to what it changes: the side menu (`NavRail.svelte`), the screens it
+  opens (`Screens.svelte`), the builder's top bar (`BuilderBar.svelte`), its
+  left panel (`AddPanel.svelte`), and its right panel for a block
+  (`BlockInspector.svelte`) or the page itself (`PageInspector.svelte`);
+  Design, notes and the templates' panels have their own components already.
+  Put a new control in the part it belongs to, with its styles, not in
+  `App.svelte`; the shapes the parts share (the screen shown, the devices)
+  are in `views.ts`.
 - **The admin's files as a browser keeps them**: `buildAdmin` minifies
   the admin's scripts (not under `UHLAKA_COVERAGE`, whose maps read the code
   as written, so CI's browser tests run the unminified build: run a browser
