@@ -857,6 +857,24 @@ What Uhlaka is and what it does: [README.md](README.md),
   and points every text that is a copied address (a link's `href`, a field)
   at the fixed address, its `#…` kept. One not copied is named in the notes
   and keeps the old address.
+  WP-Filebase comes as a package (d11, `src/import/filebase.ts`): a ZIP
+  with `documents.json` (`format: "uhlaka-documents"`, `version: 1`,
+  `source: "wp-filebase"`, `site`, `categories`, `files`) and the files
+  under `files/<path>`, read by `unzipFiles` (`src/site/zip.ts`: plain
+  relative paths, stored or deflate, limits, CRC checked) and recognised by
+  the import screen and `uhlaka import` from its first bytes (`isZip`).
+  `runDocumentsPackage` makes the categories and documents (a role limit
+  becomes `{ who: 'signed' }`, offline becomes withdrawn, the date kept as
+  the version's), keeps WP-Filebase's ids in `document_sources` (schema
+  26; `documentSource` resolves a renamed document) so a second run gives
+  new versions instead of doubles, and adds redirects from
+  `/download/<path>` and `/wpfb-file/<name>` (written by `strictPath`,
+  which `redirectMatcher` also tries; a redirect's `to` may be a
+  document's fixed address as it is). The WordPress import turns
+  `[wpfilebase tag=list|browser|file id=…]` into a files block with
+  `waiting` (field kind `waiting`, never edited, drawn as nothing) and
+  keeps `?wpfb_dl=<id>` links; `fillWaiting` fills both, run by the
+  package import and at the end of `runImport`, whichever comes second.
 - **Mail** goes one way for everything the site sends (`siteMailer` in
   `src/site/site-mail.ts`): the environment's server, else Settings →
   E-mail, else the platform's; a form's or a comment's notice goes to

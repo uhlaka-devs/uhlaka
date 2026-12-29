@@ -7,7 +7,7 @@
  * has no block to become (a form, a script, an embedded player) is left out
  * and named through `lost`, so the owner is told instead of finding out.
  */
-import { type Block, CODE_MAX, codeLanguage, TABLE_MAX_COLUMNS, TABLE_MAX_ROWS, type Mark, newId, type RichNode, type Span } from '../core/index.ts';
+import { type Block, CODE_MAX, codeLanguage, TABLE_MAX_COLUMNS, TABLE_MAX_ROWS, type Mark, newId, type RichNode, type Span, type WaitingValue } from '../core/index.ts';
 import { find, type HtmlElement, type HtmlNode, isElement, parseHtml, plainText } from './html.ts';
 
 export interface ContentContext {
@@ -27,7 +27,8 @@ type Item =
   | { kind: 'image'; src: string; alt: string; caption: string }
   | { kind: 'gallery'; images: { src: string; alt: string; caption: string }[]; intro: string; slide: boolean }
   | { kind: 'code'; code: string; language: string }
-  | { kind: 'table'; header: boolean; rows: string[][] };
+  | { kind: 'table'; header: boolean; rows: string[][] }
+  | { kind: 'files'; waiting: WaitingValue };
 
 const INLINE = new Set([
   'a', 'abbr', 'b', 'big', 'br', 'cite', 'code', 'del', 'em', 'font', 'i', 'img', 'ins', 'kbd', 'label', 'mark', 'q', 's',
@@ -47,7 +48,11 @@ export const LOST = {
   nested: 'lists inside lists: the items were kept in one list',
   dynamic: 'blocks WordPress fills in by itself',
   shortcode: 'shortcodes, which call a plugin of the old site',
+  wpfilebase: "WP-Filebase's lists and files: each became a Documents block, which fills itself when you import WP-Filebase's package (Tools, Import)",
 };
+
+/** The tag a WP-Filebase shortcode is turned into before the HTML is read (ADR 0169 d11); no page writes it. */
+const WAITING_TAG = 'uhlaka-wpfilebase';
 
 /** How many pictures one gallery block holds (`BLOCKS.gallery`). */
 const GALLERY_MAX = 48;
@@ -116,7 +121,8 @@ class Converter {
             },
           });
         }
-      } else if (item.kind === 'code') out.push({ id: newId(), type: 'code', content: { title: '', code: item.code, language: item.language, caption: '' } });
+      } else if (item.kind === 'files') out.push({ id: newId(), type: 'files', content: { title: '', intro: '', items: [], waiting: item.waiting } });
+      else if (item.kind === 'code') out.push({ id: newId(), type: 'code', content: { title: '', code: item.code, language: item.language, caption: '' } });
       else out.push({ id: newId(), type: 'image', content: { image: { src: item.src, alt: item.alt }, caption: item.caption } });
     }
     flush();
@@ -141,6 +147,11 @@ class Converter {
         continue;
       }
       if (node.tag === 'br') out.push('break');
+      else if (node.tag === WAITING_TAG) {
+        const kind = node.attrs['data-kind'];
+        const id = Number(node.attrs['data-id']);
+        if ((kind === 'list' || kind === 'tree' || kind === 'file') && Number.isSafeInteger(id) && id > 0) images.push({ kind: 'files', waiting: { from: 'wp-filebase', kind, id } });
+      }
       // A gallery written inside a paragraph (a shortcode in the classic editor) is still one (ADR 0150).
       else if ((GALLERY.test(node.attrs.class ?? '') || (node.tag === 'figure' && node.children.some((c) => isElement(c) && find([c], 'figure')))) && find(node.children, 'img')) this.gallery(node, images);
       else if (node.tag === 'img') {
@@ -392,6 +403,20 @@ function shortcodes(html: string, ctx: ContentContext): string {
     if (!images.length) ctx.lost(LOST.shortcode, 'gallery');
     // The pictures' own captions are their attachments' excerpts, which the export does not join to them here.
     return images.length ? `<figure class="wp-block-gallery">${images.map((image) => `<figure><img src="${attr(image.src)}" alt="${attr(image.alt)}"></figure>`).join('')}</figure>` : '';
+  });
+  // WP-Filebase's lists and files wait for its package as Documents blocks (ADR 0169 d11); its address of a file waits as its download link.
+  out = out.replace(/\[wpfilebase\b([^\]]*?)\/?\]/gi, (_, attrs: string) => {
+    const value = (key: string): string => new RegExp(`\\b${key}\\s*=\\s*["']?([^"'\\s\\]]*)`, 'i').exec(attrs)?.[1]?.toLowerCase() ?? '';
+    const tag = value('tag');
+    const ids = value('id').split(',').map(Number).filter((n) => Number.isSafeInteger(n) && n > 0);
+    if (tag === 'fileurl' && ids[0]) return `/?wpfb_dl=${ids[0]}`;
+    const kind = tag === 'file' ? 'file' : tag === 'list' ? 'list' : tag === 'browser' ? 'tree' : '';
+    if (!kind || !ids.length) {
+      ctx.lost(LOST.shortcode, 'wpfilebase');
+      return '';
+    }
+    ctx.lost(LOST.wpfilebase);
+    return ids.map((id) => `<${WAITING_TAG} data-kind="${kind}" data-id="${id}"></${WAITING_TAG}>`).join('');
   });
   // Only what is plainly a call: `[name key="value"]`, or a pair `[name]…[/name]`. "[sic]" is someone's words.
   const closed = new Set([...out.matchAll(/\[\/([a-zA-Z][\w-]*)\]/g)].map((m) => m[1]));

@@ -92,6 +92,7 @@ export const SQLITE: Dialect = {
     'CREATE TABLE IF NOT EXISTS documents (name TEXT PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL, file TEXT NOT NULL, published INTEGER NOT NULL, audience TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS document_versions (document TEXT NOT NULL, file TEXT NOT NULL, size INTEGER NOT NULL, at TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (document, file))',
     'CREATE TABLE IF NOT EXISTS document_addresses (address TEXT PRIMARY KEY, document TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS document_sources (source TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL, target TEXT NOT NULL, PRIMARY KEY (source, kind, id))',
   ],
   params: (query) => query,
   upsert: (table, columns, key, update) =>
@@ -170,6 +171,7 @@ const POSTGRES: Dialect = {
     'CREATE TABLE IF NOT EXISTS documents (name VARCHAR(255) PRIMARY KEY, title TEXT NOT NULL, category VARCHAR(40) NOT NULL, file VARCHAR(255) NOT NULL, published INTEGER NOT NULL, audience TEXT NOT NULL, created_at VARCHAR(40) NOT NULL, updated_at VARCHAR(40) NOT NULL)',
     'CREATE TABLE IF NOT EXISTS document_versions (document VARCHAR(255) NOT NULL, file VARCHAR(255) NOT NULL, size INTEGER NOT NULL, at VARCHAR(40) NOT NULL, user_id VARCHAR(40) NOT NULL, PRIMARY KEY (document, file))',
     'CREATE TABLE IF NOT EXISTS document_addresses (address VARCHAR(255) PRIMARY KEY, document VARCHAR(255) NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS document_sources (source VARCHAR(40) NOT NULL, kind VARCHAR(20) NOT NULL, id VARCHAR(40) NOT NULL, target VARCHAR(255) NOT NULL, PRIMARY KEY (source, kind, id))',
   ],
   params: (query) => {
     let n = 0;
@@ -252,6 +254,7 @@ const MYSQL: Dialect = {
     `CREATE TABLE IF NOT EXISTS documents (name VARCHAR(255) PRIMARY KEY, title TEXT NOT NULL, category VARCHAR(40) NOT NULL, file VARCHAR(255) NOT NULL, published INTEGER NOT NULL, audience TEXT NOT NULL, created_at VARCHAR(40) NOT NULL, updated_at VARCHAR(40) NOT NULL) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS document_versions (document VARCHAR(255) NOT NULL, file VARCHAR(255) NOT NULL, size INTEGER NOT NULL, at VARCHAR(40) NOT NULL, user_id VARCHAR(40) NOT NULL, PRIMARY KEY (document, file)) ${MYSQL_TABLE}`,
     `CREATE TABLE IF NOT EXISTS document_addresses (address VARCHAR(255) PRIMARY KEY, document VARCHAR(255) NOT NULL) ${MYSQL_TABLE}`,
+    `CREATE TABLE IF NOT EXISTS document_sources (source VARCHAR(40) NOT NULL, kind VARCHAR(20) NOT NULL, id VARCHAR(40) NOT NULL, target VARCHAR(255) NOT NULL, PRIMARY KEY (source, kind, id)) ${MYSQL_TABLE}`,
   ],
   params: (query) => query,
   upsert: (table, columns, _key, update) =>

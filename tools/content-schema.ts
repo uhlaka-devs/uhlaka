@@ -70,6 +70,14 @@ function fieldSchema(field: Field): Schema {
       return { type: 'boolean' };
     case 'choice':
       return { enum: ['', ...field.options] };
+    case 'waiting':
+      return nullable({
+        type: 'object',
+        required: ['from', 'kind', 'id'],
+        additionalProperties: false,
+        description: 'Set by the WordPress import only, for a WP-Filebase list or file whose package has not come yet: leave it out.',
+        properties: { from: { const: 'wp-filebase' }, kind: { enum: ['list', 'tree', 'file'] }, id: { type: 'integer', minimum: 1 } },
+      });
     case 'moment':
       return nullable({
         type: 'object',

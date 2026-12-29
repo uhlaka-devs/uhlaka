@@ -78,5 +78,5 @@ const orders = $derived([
     {/each}
   </ul>
 {:else if editing}
-  <div class="cms-empty" data-empty="files"></div>
+  <div class="cms-empty" data-empty={c.waiting ? 'filesWaiting' : 'files'}></div>
 {/if}

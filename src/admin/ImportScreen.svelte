@@ -12,7 +12,18 @@ import { api, type ImportPreview, type ImportProgress } from './api.ts';
 import { say, t } from './messages.ts';
 
 /** What the import brought over, in as many sentences as it needs. */
-function summary(r: { pages: number; posts: number; entries: number; drafts: number; images: number; documents?: number; redirects: number; menu: boolean; products?: number; coupons?: number; reviews?: number; changed?: number }): string {
+function summary(r: { pages: number; posts: number; entries: number; drafts: number; images: number; documents?: number; categories?: number; versions?: number; filled?: number; redirects: number; menu: boolean; products?: number; coupons?: number; reviews?: number; changed?: number }): string {
+  // A WP-Filebase package (ADR 0169 d11) brings documents only.
+  if (r.categories !== undefined)
+    return [
+      say(t.imp.packageSummary, { count: r.documents ?? 0 }),
+      say(t.imp.packageCategories, { count: r.categories }),
+      r.versions ? say(t.imp.packageVersions, { count: r.versions }) : '',
+      r.filled ? say(t.imp.packageFilled, { count: r.filled }) : '',
+      r.redirects ? say(t.imp.summaryRedirects, { count: r.redirects }) : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
   // A list of products (ADR 0158) brings nothing else.
   if (r.changed !== undefined) return [say(t.imp.csvSummary, { count: r.products ?? 0 }), say(t.imp.csvSummaryChanged, { count: r.changed })].join(' ');
   return [
@@ -198,7 +209,7 @@ onMount(() =>
     <h1>{t.imp.heading}</h1>
   </header>
   {#if problem}<p class="bad" role="alert">{problem}</p>{/if}
-  <input type="file" accept=".xml,text/xml,application/xml,.json,application/json,.csv,.tsv,text/csv" bind:this={fileInput} onchange={choose} hidden data-import-file />
+  <input type="file" accept=".xml,text/xml,application/xml,.json,application/json,.csv,.tsv,text/csv,.zip,application/zip" bind:this={fileInput} onchange={choose} hidden data-import-file />
 
   {#if progress.status === 'reading'}
     <p role="status" data-import-reading>{say(t.imp.addressReading, { done: progress.done, total: progress.total })}</p>
@@ -231,6 +242,7 @@ onMount(() =>
     <p class="intro">{t.imp.intro}</p>
     <p class="intro">{t.imp.introContent}</p>
     <p class="intro">{t.imp.introCsv}</p>
+    <p class="intro">{t.imp.introPackage}</p>
     <p><button type="button" class={preview ? '' : 'primary'} onclick={() => fileInput?.click()} disabled={busy} data-import-choose>{file ? t.imp.other : t.imp.choose}</button> {#if file}<span class="quiet">{file.name}</span>{/if}</p>
     {#if file && !preview && busy}<p class="hint">{t.imp.reading}</p>{/if}
     {#if !file}
@@ -243,7 +255,25 @@ onMount(() =>
       </form>
     {/if}
     {/if}
-    {#if preview?.csv}
+    {#if preview?.library}
+      {const library = $derived(preview.library)}
+      <div class="card" data-import-preview data-import-package>
+        <h2>{t.imp.packageFound}</h2>
+        {#if preview.site.url}<p class="quiet">{preview.site.url}</p>{/if}
+        <ul class="counts">
+          <li><strong>{library.categories}</strong> {t.imp.packageCategoryCount}</li>
+          <li><strong data-import-package-documents>{library.documents}</strong> {t.imp.documents}</li>
+        </ul>
+        <p class="hint">{t.imp.packageHint}</p>
+        {#if preview.notes.length}
+          <h3>{t.imp.notes}</h3>
+          <ul class="notes">
+            {#each preview.notes as note}<li>{note}</li>{/each}
+          </ul>
+        {/if}
+        <button type="button" class="primary" onclick={run} disabled={busy || !library.documents} data-import-run>{t.imp.run}</button>
+      </div>
+    {:else if preview?.csv}
       {const csv = $derived(preview.csv)}
       <div class="card" data-import-preview data-import-csv>
         <h2>{t.imp.csvFound}</h2>

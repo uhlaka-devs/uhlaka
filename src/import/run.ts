@@ -6,6 +6,7 @@
  * taken is left as it is and named in the report, so running an import twice,
  * or into a site someone has started, loses no work.
  */
+import { fillWaiting } from './filebase.ts';
 import { authorPath, authorSlugs, combinations, type ContentType, type Coupon, FieldRulesError, MAX_BYTES, MEDIA_MAX_BYTES, type MenuNode, normalizeProduct, POSTS_TYPE, postsType, reservedSlugs, slugify } from '../core/index.ts';
 import { cleanEmail, type Store } from '../site/store.ts';
 import { publicFetch } from '../site/public-address.ts';
@@ -39,6 +40,10 @@ export interface ImportReport {
   images: number;
   /** Documents copied into the library (ADR 0169 d10); absent when the plan had none. */
   documents?: number;
+  /** A WP-Filebase package's (ADR 0169 d11): categories made, documents given a new version, Documents blocks filled. */
+  categories?: number;
+  versions?: number;
+  filled?: number;
   redirects: number;
   menu: boolean;
   notes: string[];
@@ -459,6 +464,8 @@ export async function runImport(store: Store, plan: ImportPlan, options: ImportO
     const slug = slugs.get(people.get(a.login) ?? '');
     return slug && slugify(a.login) ? [{ from: `/author/${slugify(a.login)}/`, to: authorPath('', slug) }] : [];
   });
+  // A WP-Filebase package imported before fills the lists and links that waited for it (ADR 0169 d11).
+  if (!plan.csv) await fillWaiting(store, plan.site.url);
   const before = await store.redirects();
   const redirects = (await store.setRedirects([...before, ...plan.redirects, ...authorRedirects])).length - before.length;
 

@@ -58,7 +58,12 @@ export type Field =
    * with the time zone it was chosen in, so the site says it in that zone's
    * hours wherever its server runs.
    */
-  | { kind: 'moment' };
+  | { kind: 'moment' }
+  /**
+   * What a block waits for, set by an import and never by hand (ADR 0169 d11):
+   * a list or a file of WP-Filebase, filled when its package comes.
+   */
+  | { kind: 'waiting' };
 
 /** A category's id, as the library makes it (ADR 0169 d2). */
 export const DOCUMENT_CATEGORY_ID = /^c_[a-z0-9]{1,38}$/;
@@ -293,6 +298,8 @@ export const BLOCKS = {
       below: { kind: 'check' },
       sort: { kind: 'choice', options: DOCUMENT_SORTS },
       items: { kind: 'list', max: 30, item: { file: { kind: 'file', accept: 'document' }, text: multiline(300) } },
+      /** A WP-Filebase list or file a WordPress import found, until its package fills the block (ADR 0169 d11). */
+      waiting: { kind: 'waiting' },
     },
     create: () => ({ title: 'Documents', items: [] }),
   },
@@ -570,6 +577,21 @@ export function cleanFile(accept: 'document' | 'audio' | 'video' | 'captions', r
   return embedOf(src)?.kind === accept ? { src, label } : null;
 }
 
+/** What a Documents block waits for (ADR 0169 d11): a WP-Filebase category's list, or one of its files, by WP-Filebase's id. */
+export interface WaitingValue {
+  from: 'wp-filebase';
+  /** `list`: a category's files; `tree`: with the categories under it; `file`: one file. */
+  kind: 'list' | 'tree' | 'file';
+  id: number;
+}
+
+/** What a block waits for, or null. */
+export function cleanWaiting(raw: unknown): WaitingValue | null {
+  if (!isObject(raw) || raw.from !== 'wp-filebase' || (raw.kind !== 'list' && raw.kind !== 'tree' && raw.kind !== 'file')) return null;
+  const id = Number(raw.id);
+  return Number.isSafeInteger(id) && id > 0 ? { from: 'wp-filebase', kind: raw.kind, id } : null;
+}
+
 /** A table, cleaned: every row as wide as the widest, plain text in each cell, at least one cell. */
 export function cleanTable(raw: unknown): TableValue {
   const header = isObject(raw) ? raw.header !== false : true;
@@ -647,6 +669,8 @@ function cleanField(field: Field, raw: unknown): unknown {
       return typeof raw === 'string' && field.options.includes(raw) ? raw : '';
     case 'moment':
       return cleanMoment(raw);
+    case 'waiting':
+      return cleanWaiting(raw);
   }
 }
 
