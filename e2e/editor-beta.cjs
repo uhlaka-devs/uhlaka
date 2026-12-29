@@ -87,7 +87,7 @@ const assert = (condition, message) => {
     assert(blocks.length === before + 2, `the drop added two blocks (${before} → ${blocks.length})`);
     assert(gallery?.content.images.length === 2 && gallery.content.images.every((i) => /^\/media\/[a-f0-9]{32}\.png$/.test(i.image.src)), 'two pictures dropped became one gallery, uploaded to the library');
     assert(gallery.content.images[0].image.alt.length > 0, 'each picture is offered words from its file name');
-    assert(/^\/media\/[a-f0-9]{32}\.pdf$/.test(files?.content.items[0]?.file.src) && files.content.items[0].file.label === 'price-list', 'the PDF became a list of files, named after it');
+    assert(/^\/media\/documents\/price-list\.pdf$/.test(files?.content.items[0]?.file.src) && files.content.items[0].file.label === 'price-list', 'the PDF became a list of files, named after it');
 
     // d1. A picture dropped onto a picture block takes its place there.
     await page.locator('[data-add="image"]').click();
