@@ -21,7 +21,7 @@ const src = $derived(value?.src ?? '');
 const words = $derived(value?.label ?? '');
 const stored = $derived(src.startsWith('/media/'));
 const ACCEPT = {
-  document: 'application/pdf,.docx,.xlsx,.pptx,.odt,.ods,.odp,.zip',
+  document: 'application/pdf,.docx,.xlsx,.pptx,.odt,.ods,.odp,.doc,.xls,.ppt,.zip',
   audio: 'audio/mpeg,audio/mp4,audio/ogg,audio/wav,.mp3,.m4a,.ogg,.wav',
   video: 'video/mp4,video/webm,.mp4,.webm',
   captions: 'text/vtt,.vtt',

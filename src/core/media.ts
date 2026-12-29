@@ -25,6 +25,10 @@ export const FILE_TYPES = {
   odt: 'application/vnd.oasis.opendocument.text',
   ods: 'application/vnd.oasis.opendocument.spreadsheet',
   odp: 'application/vnd.oasis.opendocument.presentation',
+  /** Word, Excel and PowerPoint from before 2007 (ADR 0169 d7): an OLE2 compound file, told apart by its main stream. */
+  doc: 'application/msword',
+  xls: 'application/vnd.ms-excel',
+  ppt: 'application/vnd.ms-powerpoint',
   zip: 'application/zip',
   mp3: 'audio/mpeg',
   m4a: 'audio/mp4',
@@ -111,6 +115,52 @@ function zipExt(bytes: Uint8Array): FileExt {
   return 'zip';
 }
 
+/** The streams that make an OLE2 file a Word, Excel or PowerPoint file, by name (ADR 0169 d7). */
+const OLE_STREAMS: Record<string, FileExt> = { worddocument: 'doc', workbook: 'xls', book: 'xls', 'powerpoint document': 'ppt' };
+
+/**
+ * What an OLE2 compound file is, by the names in its directory: a Word, Excel
+ * or PowerPoint file from before 2007, or null for anything else made the same
+ * way (an installer, a mail, a drawing). The directory's sectors are followed
+ * through the allocation table the header names; a file that does not read is
+ * not taken.
+ */
+function oleExt(bytes: Uint8Array): FileExt | null {
+  if (bytes.length < 512) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const shift = view.getUint16(0x1e, true);
+  if (shift !== 9 && shift !== 12) return null;
+  const size = 1 << shift;
+  const sector = (n: number): number => (n + 1) * size;
+  // The allocation table's sectors: the first 109 are listed in the header, which is enough for files up to about 6.8 MB of 512-byte sectors, 3.5 GB of 4 KB ones.
+  const tables: number[] = [];
+  for (let i = 0; i < 109; i++) {
+    const n = view.getUint32(0x4c + i * 4, true);
+    if (n >= 0xfffffffa) break;
+    tables.push(n);
+  }
+  const next = (n: number): number => {
+    const per = size / 4;
+    const table = tables[Math.floor(n / per)];
+    if (table === undefined || sector(table) + size > bytes.length) return 0xfffffffe;
+    return view.getUint32(sector(table) + (n % per) * 4, true);
+  };
+  let n = view.getUint32(0x30, true);
+  for (let steps = 0; n < 0xfffffffa && steps < 4096; steps++, n = next(n)) {
+    const at = sector(n);
+    if (at + size > bytes.length) return null;
+    for (let entry = at; entry < at + size; entry += 128) {
+      const length = view.getUint16(entry + 0x40, true);
+      if (length < 2 || length > 64 || bytes[entry + 0x42] !== 2) continue; // a stream, with a name
+      let name = '';
+      for (let i = 0; i < length - 2; i += 2) name += String.fromCharCode(view.getUint16(entry + i, true));
+      const ext = OLE_STREAMS[name.toLowerCase()];
+      if (ext) return ext;
+    }
+  }
+  return null;
+}
+
 /** The kind of document, sound or video these bytes are, or null when they are not one we take (ADR 0046). */
 export function fileExt(bytes: Uint8Array): FileExt | null {
   if (bytes.length < 12) return null;
@@ -119,6 +169,7 @@ export function fileExt(bytes: Uint8Array): FileExt | null {
   if (ascii(bytes, from, 6) === 'WEBVTT' && [0x20, 0x09, 0x0a, 0x0d].includes(bytes[from + 6] ?? 0) && !bytes.subarray(0, 4096).includes(0)) return 'vtt';
   if (ascii(bytes, 0, 5) === '%PDF-') return 'pdf';
   if (ascii(bytes, 0, 4) === 'PK\x03\x04') return zipExt(bytes);
+  if (bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0 && bytes[4] === 0xa1 && bytes[5] === 0xb1 && bytes[6] === 0x1a && bytes[7] === 0xe1) return oleExt(bytes);
   if (ascii(bytes, 0, 3) === 'ID3') return 'mp3';
   // An MP3 without tags starts with a frame: eleven bits set, then MPEG layer III.
   if (bytes[0] === 0xff && ((bytes[1] ?? 0) & 0xe6) === 0xe2) return 'mp3';
