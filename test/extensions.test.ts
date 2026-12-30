@@ -37,6 +37,7 @@ describe('a package', () => {
       collections: ['Settings', 'Log'],
       secrets: ['Settings: Key'],
       egress: ['api.shout.example', '*.cdn.example'],
+      ownerHost: '',
       points: [
         { action: 'Louder', on: 'block' },
         { action: 'Louder title', on: 'page' },

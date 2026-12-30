@@ -209,6 +209,7 @@ export function describeOffer(offer: ExtensionOffer): string {
   if (asks.people) lines.push('  take a list of people from another service, and write to each once to ask if they agree');
   if (asks.secrets.length) lines.push(`  hold secrets: ${asks.secrets.join(', ')}`);
   lines.push(asks.egress.length ? `  call ${asks.egress.join(', ')}` : '  call nothing outside this program');
+  if (asks.ownerHost) lines.push(`  call an address you choose, typed in "${asks.ownerHost}"`);
   for (const point of asks.points) lines.push(`  offer "${point.action}" on ${point.on === 'page' ? 'a page' : 'a block'} in the editor`);
   if (asks.routes.length) lines.push(`  answer visitors at ${asks.routes.join(', ')}`);
   for (const job of asks.jobs) lines.push(`  do "${job.action}" every ${job.everyMinutes === 1 ? 'minute' : `${job.everyMinutes} minutes`}`);

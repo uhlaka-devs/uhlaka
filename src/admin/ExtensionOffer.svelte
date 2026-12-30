@@ -32,7 +32,8 @@ const signed = $derived.by(() => {
   <ul data-asks>
     {#if offer.asks.collections.length}<li>{say(t.ext.keeps, { list: offer.asks.collections.join(', ') })}</li>{/if}
     {#if offer.asks.secrets.length}<li>{say(t.ext.secrets, { list: offer.asks.secrets.join(', ') })}</li>{/if}
-    <li>{offer.asks.egress.length ? say(t.ext.calls, { list: offer.asks.egress.join(', ') }) : t.ext.callsNothing}</li>
+    {#if offer.asks.egress.length || !offer.asks.ownerHost}<li>{offer.asks.egress.length ? say(t.ext.calls, { list: offer.asks.egress.join(', ') }) : t.ext.callsNothing}</li>{/if}
+    {#if offer.asks.ownerHost}<li>{say(t.ext.callsYours, { field: offer.asks.ownerHost })}</li>{/if}
     {#each offer.asks.points as point}
       <li>{say(point.on === 'page' ? t.ext.onPage : point.on === 'media' ? t.ext.onMedia : t.ext.onBlock, { action: point.action })}</li>
     {/each}

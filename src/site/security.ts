@@ -7,6 +7,7 @@
  */
 import { type ApiKey, keyEnded } from './api-keys.ts';
 import { type LastBackup, normalizeBackupSettings } from './backup.ts';
+import { ownerHostOf } from '../core/index.ts';
 import { isShippedStats } from './shipped.ts';
 import { UHLAKA_KEYS } from './signature.ts';
 import type { Store, User } from './store.ts';
@@ -163,10 +164,19 @@ export async function securityReport(deps: SecurityDeps): Promise<SecurityReport
     const on = (await store.extensions()).filter((e) => e.enabled);
     const carried = new Set<string>();
     for (const e of on) if (e.signature === null && isShippedStats((await store.extensionPackageText(e.manifest.name).catch(() => null)) ?? '')) carried.add(e.manifest.name);
+    // The address its owner chose (ADR 0170 r6), as it is now.
+    const chosen = new Map<string, string>();
+    for (const e of on) {
+      const owned = e.manifest.ownerHost;
+      if (!owned) continue;
+      const row = (await store.extensionRows(e.manifest.name, owned.collection)).find((r) => typeof r[owned.field] === 'string' && r[owned.field] !== '');
+      const host = ownerHostOf(row?.[owned.field]);
+      if (host) chosen.set(e.manifest.name, host);
+    }
     const items = on.map((e) => {
       const ours = e.signature !== null && UHLAKA_KEYS[e.signature.key] === e.signature.publicKey;
       const signed = carried.has(e.manifest.name) ? 'program' : ours ? 'uhlaka' : e.signature ? 'byHand' : 'unsigned';
-      return { name: e.manifest.displayName || e.manifest.name, tags: [signed], detail: [e.manifest.publisher, ...e.manifest.egress.map((h) => `net:${h}`), ...e.manifest.uses.map((u) => `uses:${u}`)] };
+      return { name: e.manifest.displayName || e.manifest.name, tags: [signed], detail: [e.manifest.publisher, ...e.manifest.egress.map((h) => `net:${h}`), ...(chosen.has(e.manifest.name) ? [`net:${chosen.get(e.manifest.name)} (owner)`] : []), ...e.manifest.uses.map((u) => `uses:${u}`)] };
     });
     const others = items.filter((i) => !i.tags.includes('uhlaka') && !i.tags.includes('program')).length;
     checks.push({ id: 'extensions', state: others ? 'look' : 'good', facts: { on: on.length, others }, items });

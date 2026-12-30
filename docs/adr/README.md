@@ -171,3 +171,4 @@ work it decides. A new one that changes an old one says so at its top.
 - [ADR 0167 — The update button in the admin](0167-the-update-button.md)
 - [ADR 0168 — The languages in one button](0168-the-languages-in-one-button.md)
 - [ADR 0169 — A library of documents](0169-a-library-of-documents.md)
+- [ADR 0170 — An address the owner chooses, for an extension](0170-an-address-the-owner-chooses.md) (Proposed)
