@@ -1207,6 +1207,7 @@ export const en = {
     secrets: "hold secrets: {list}",
     calls: "call: {list}",
     callsNothing: "call nothing outside this program",
+    callsYours: "call an address you choose, typed in “{field}”: only you set it, and a new address clears its secrets",
     onBlock: "offer “{action}” on a block in the editor",
     onPage: "offer “{action}” on a page in the editor",
     onMedia: "describe each picture uploaded, and those without a description in Media (“{action}”)",

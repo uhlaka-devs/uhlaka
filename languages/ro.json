@@ -1150,6 +1150,7 @@
   "admin.ext.secrets": "țină secrete: {list}",
   "admin.ext.calls": "apeleze: {list}",
   "admin.ext.callsNothing": "nu apeleze nimic în afara acestui program",
+  "admin.ext.callsYours": "apeleze o adresă aleasă de tine, scrisă în „{field}”: doar tu o stabilești, iar o adresă nouă îi șterge secretele",
   "admin.ext.onBlock": "ofere „{action}” pe un bloc în editor",
   "admin.ext.onPage": "ofere „{action}” pe o pagină în editor",
   "admin.ext.onMedia": "descrie fiecare poză încărcată și pe cele fără descriere din Media („{action}”)",

@@ -510,6 +510,12 @@ export interface ExtensionManifest {
   uhlakaMaxVersion: string;
   /** The hosts its code may call, and nothing else. */
   egress: string[];
+  /**
+   * One more host, named by the site's owner (ADR 0170): the address in a
+   * field of kind `url` of one of its collections, which only the owner
+   * writes. Absent when it asks for none.
+   */
+  ownerHost?: { collection: string; field: string };
   collections: ExtensionCollection[];
   actions: ExtensionAction[];
   /** Its screens, as data (ADR 0031): what they show and do, never how. */
@@ -1302,6 +1308,7 @@ export function parseExtension(given: unknown): { pkg: ExtensionPackage | null; 
       if (!ok) problems.push(`types.${type.trait}.page: each is a part of the entry (${ENTRY_PARTS.join(', ')}), one of its parts (trait:<id>) or one of its blocks (block:<name>) ("${item}")`);
     }
   const ready = readyParts(m, problems);
+  const owned = ownerHostPart(m, collections, problems);
   const code = typeof raw.code === 'string' ? raw.code : '';
   if (actions.length > 0 && !code.trim()) problems.push('it has actions and no code');
   if (code.length > EXTENSION_MAX_BYTES) problems.push('its code is larger than 5 MB');
@@ -1325,11 +1332,69 @@ export function parseExtension(given: unknown): { pkg: ExtensionPackage | null; 
         ...third,
         types,
         ...ready,
+        ...owned,
       },
       code,
     },
     problems,
   };
+}
+
+/** The address the owner names (ADR 0170 r1), checked: a field of kind `url` of one of its collections. */
+function ownerHostPart(m: Record<string, unknown>, collections: ExtensionCollection[], problems: string[]): { ownerHost?: { collection: string; field: string } } {
+  if (m.ownerHost === undefined) return {};
+  const given = isObject(m.ownerHost) ? m.ownerHost : {};
+  const collection = text(given.collection, 40);
+  const field = text(given.field, 40);
+  const of = collections.find((c) => c.name === collection);
+  if (!of || of.fields.find((f) => f.key === field)?.kind !== 'url') {
+    problems.push(`ownerHost names one of its collections and a field of kind "url" in it ("${collection}", "${field}")`);
+    return {};
+  }
+  return { ownerHost: { collection, field } };
+}
+
+/**
+ * The host the owner named (ADR 0170 r2), from the value of that field: an
+ * address over https, with no user or password, whose host is a name (not
+ * `localhost`, not an IP address). '' when there is none, or it is not such.
+ */
+export function ownerHostOf(value: unknown): string {
+  if (typeof value !== 'string' || !value) return '';
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return '';
+  }
+  if (url.protocol !== 'https:' || url.username || url.password) return '';
+  const host = url.hostname.toLowerCase();
+  return HOST.test(host) && !host.startsWith('*.') && host !== 'localhost' && !host.endsWith('.localhost') ? host : '';
+}
+
+/** Why the owner's address cannot be used, or '' when it can (ADR 0170 r2): said where the owner types it. */
+export function ownerHostProblem(value: unknown): string {
+  return typeof value === 'string' && value && !ownerHostOf(value) ? 'the address is https://, then a name such as invoices.example.com (no IP address, user or password)' : '';
+}
+
+/**
+ * A row the owner saves in the admin, for the collection that holds the
+ * address it chooses (ADR 0170): the address must be one the extension may
+ * call, and a new host clears the row's secrets unless they are given again
+ * with it (r5), so an old key never goes to a new address. `given` is what
+ * the owner sent; other collections pass as they are.
+ */
+export function ownerRowChecked(manifest: ExtensionManifest, collection: string, row: Record<string, unknown>, before: Record<string, unknown> | null, given: Record<string, unknown>): { row: Record<string, unknown>; problems: string[] } {
+  const owned = manifest.ownerHost;
+  const of = manifest.collections.find((c) => c.name === collection);
+  if (!owned || owned.collection !== collection || !of) return { row, problems: [] };
+  const problems: string[] = [];
+  const problem = ownerHostProblem(row[owned.field]);
+  if (problem) problems.push(`${of.fields.find((f) => f.key === owned.field)?.label ?? owned.field}: ${problem}`);
+  const next = { ...row };
+  if (before && ownerHostOf(row[owned.field]) !== ownerHostOf(before[owned.field]))
+    for (const f of of.fields) if (f.kind === 'secret' && !(typeof given[f.key] === 'string' && given[f.key] !== '')) next[f.key] = '';
+  return { row: next, problems };
 }
 
 /** May this host be called by an extension that declared these? `*.example.com` covers its subdomains, not itself. */
@@ -1343,6 +1408,8 @@ export function extensionAsks(manifest: ExtensionManifest): {
   collections: string[];
   secrets: string[];
   egress: string[];
+  /** It calls an address the owner chooses (ADR 0170 r6): the label of the field where it is typed. */
+  ownerHost: string;
   points: { action: string; on: ExtensionPoint }[];
   routes: string[];
   jobs: { action: string; everyMinutes: number }[];
@@ -1381,6 +1448,7 @@ export function extensionAsks(manifest: ExtensionManifest): {
     collections: manifest.collections.map((c) => c.label),
     secrets: manifest.collections.flatMap((c) => c.fields.filter((f) => f.kind === 'secret').map((f) => `${c.label}: ${f.label}`)),
     egress: manifest.egress,
+    ownerHost: manifest.ownerHost ? (manifest.collections.find((c) => c.name === manifest.ownerHost?.collection)?.fields.find((f) => f.key === manifest.ownerHost?.field)?.label ?? '') : '',
     points: manifest.actions.flatMap((a) => (a.on ? [{ action: a.label, on: a.on }] : [])),
     routes: manifest.routes.map((r) => `/_/x/${manifest.name}/${r.path}`),
     jobs: manifest.jobs.map((j) => ({ action: label(j.action), everyMinutes: j.everyMinutes })),

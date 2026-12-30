@@ -7,7 +7,7 @@
 import { isEmail, smtpMailer } from './mail.ts';
 import { defaultTemplate as defaultMail, extensionMailKey, mailAddress, normalizeMailSettings, normalizeTemplates, ORDER_TEMPLATES, siteMailer, type Template, TEMPLATES } from './site-mail.ts';
 import { zoneFor } from './stats.ts';
-import { takeWords, cleanRow, EXTENSION_PACKAGE_MAX_BYTES, extensionWord, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, normalizePage, fontSlug, cleanPerson, PEOPLE_AT_ONCE, type PersonBrought } from '../core/index.ts';
+import { takeWords, cleanRow, ownerRowChecked, EXTENSION_PACKAGE_MAX_BYTES, extensionWord, isObject, languageOf, normalizeBlocks, shownRow, uniqueFields, str, normalizePage, fontSlug, cleanPerson, PEOPLE_AT_ONCE, type PersonBrought } from '../core/index.ts';
 import { languages } from './languages.ts';
 import { inProposal, type Proposal, ProposalProblem, proposalNow, proposals, type Proposer } from './proposals.ts';
 import { changes } from './same-origin.ts';
@@ -144,7 +144,10 @@ export function editorExtensionParts(parts: EditorCore & EditorContentParts & Ed
     if (id ? !may.edit : !may.create) return json({ error: id ? 'no screen changes these rows' : 'no screen adds these rows' }, 403);
     const before = id ? await store.extensionRow(name, of.name, id) : null;
     if (id && !before) return json({ error: 'no such row' }, 404);
-    const { row, problems } = cleanRow(of, body.row, before);
+    const cleaned = cleanRow(of, body.row, before);
+    // The address the owner chooses (ADR 0170): one the extension may call; a new host clears the row's secrets.
+    const { row, problems: owned } = ownerRowChecked(installed.manifest, of.name, cleaned.row, before, isObject(body.row) ? body.row : {});
+    const problems = [...cleaned.problems, ...owned];
     if (problems.length) return json({ error: problems.join('; ') }, 400);
     try {
       await store.saveExtensionRow(name, of.name, row, id, new Date(), uniqueFields(of));
