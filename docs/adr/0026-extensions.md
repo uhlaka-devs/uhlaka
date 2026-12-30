@@ -3,7 +3,7 @@
 - **Status:** Accepted (owner, 2026-11-19: "aș implementa sistemul de extensii de la zveltio chiar de la bun început … ar trebui să mergem doar pe modelul third party"; asked whether a CMS needs first-party at all, agreed it does not)
 - **Date:** 2026-11-19
 - **Builds on:** ADR 0022 (accounts), ADR 0023 (installation), ADR 0025 (content types are the owner's)
-- **Changed by:** ADR 0170 (d2: one more host, an address the owner chooses; Proposed)
+- **Changed by:** ADR 0170 (d2: one more host, an address the owner chooses)
 
 thecms has a slim core and grows by extensions. The model is Zveltio's: an
 extension declares what it keeps and what it does, the program does the rest,

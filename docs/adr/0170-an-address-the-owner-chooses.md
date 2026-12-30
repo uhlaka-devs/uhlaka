@@ -1,8 +1,9 @@
 # ADR 0170 — An address the owner chooses, for an extension
 
-- **Status:** Proposed. David chose this direction on 2026-12-29 (to the
-  question whether the site's owner may name one address an extension
-  calls: "atunci alegem da"); the text waits for his acceptance.
+- **Status:** Accepted (David, 2026-12-30: "da", to the question whether to
+  merge this and accept the decision). He chose the direction on 2026-12-29
+  (to the question whether the site's owner may name one address an
+  extension calls: "atunci alegem da").
 - **Date:** 2026-12-30
 - **Changes:** ADR 0026 d2 (an extension calls only the hosts its package
   names)
